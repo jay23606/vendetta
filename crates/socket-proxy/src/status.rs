@@ -11,8 +11,9 @@ pub fn command(
     json_output: bool,
     describe: fn(&Value, u64) -> String,
 ) -> Result<()> {
-    let client = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, client)
-        .context("The worker is not running: vendetta notify start")?;
+    let client =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, client)
+            .context("The worker is not running: vendetta notify start")?;
     let status = client.call(method, serde_json::json!({}))?;
     if json_output {
         println!("{}", serde_json::to_string_pretty(&status)?);

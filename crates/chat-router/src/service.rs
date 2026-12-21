@@ -15,7 +15,8 @@ use std::{
     time::Duration,
 };
 use vendetta_protocol::services::{BOUND_TOPICS, BoundTopic, ENDPOINT, Endpoint, PAIR};
-use vendetta_protocol::{Client, Destination, Event, Heartbeat, ServiceCall, Topic};
+use vendetta_protocol::{Destination, Event, ServiceCall, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// The largest checkpoint read; the router keeps its own under this.
 const MAX_CHECKPOINT: u64 = 64 * 1024 * 1024;
@@ -318,7 +319,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let metadata = file.metadata()?;
     ensure!(
         metadata.is_file()
-            && metadata.uid() == vendetta_protocol::process::uid()
+            && metadata.uid() == vendetta_protocol_rt::process::uid()
             && metadata.mode() & 0o077 == 0
             && metadata.len() <= MAX_CHECKPOINT,
         "Unsafe messaging checkpoint {}",

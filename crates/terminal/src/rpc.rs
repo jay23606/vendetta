@@ -20,7 +20,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{Uncertain, bounded::Within};
+use vendetta_protocol_rt::{Uncertain, bounded::Within};
 
 /// A screen or a long paste fits; anything larger is refused.
 const MAX_LINE: u64 = 64 * 1024 * 1024;
@@ -148,7 +148,7 @@ struct Hello {
 
 /// The directory terminal sockets live in, for every state directory of this user.
 fn terminals_directory() -> Result<PathBuf> {
-    let control = vendetta_protocol::socket_path()?;
+    let control = vendetta_protocol_rt::socket_path()?;
     let root = control
         .parent()
         .and_then(Path::parent)
@@ -159,7 +159,7 @@ fn terminals_directory() -> Result<PathBuf> {
 /// A shared terminal's socket: as short as the control socket's path, beside the
 /// others of its state directory.
 pub fn shared_socket(kind: &str) -> Result<PathBuf> {
-    let control = vendetta_protocol::socket_path()?;
+    let control = vendetta_protocol_rt::socket_path()?;
     let name = control.file_stem().context("Invalid control socket")?;
     Ok(terminals_directory()?.join(format!("{}-{kind}.sock", name.to_string_lossy())))
 }
@@ -339,7 +339,7 @@ pub fn answer(backend: &dyn Backend, request: Request) -> Result<Value> {
 pub struct Remote {
     path: PathBuf,
     hello: Hello,
-    idle: vendetta_protocol::idle::Idle,
+    idle: vendetta_protocol_rt::idle::Idle,
     /// Its socket file as it answered its hello: a restarted terminal binds a new one.
     file: Option<(u64, u64)>,
     /// When it last answered a call whole.
@@ -385,7 +385,7 @@ impl Remote {
     /// [`Remote::connect`], answered within `timeout`.
     fn connect_within(path: &Path, timeout: Duration) -> Result<Self> {
         let file = file_of(path);
-        let idle = vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT);
+        let idle = vendetta_protocol_rt::idle::Idle::new(KEPT_MOST, KEPT);
         let hello = call_on(path, &idle, &Request::Hello, timeout)?;
         Ok(Self {
             path: path.to_owned(),
@@ -418,7 +418,7 @@ impl Remote {
     /// answers holds up no other.
     pub fn discover(known: &[Arc<Self>], deadline: Instant) -> Vec<(Arc<Self>, bool)> {
         let (Ok(directory), Ok(control)) =
-            (terminals_directory(), vendetta_protocol::socket_path())
+            (terminals_directory(), vendetta_protocol_rt::socket_path())
         else {
             return Vec::new();
         };
@@ -515,7 +515,7 @@ impl Remote {
 /// answered whole is kept again, one that failed or timed out never.
 fn call_on<T: DeserializeOwned>(
     path: &Path,
-    idle: &vendetta_protocol::idle::Idle,
+    idle: &vendetta_protocol_rt::idle::Idle,
     request: &Request,
     timeout: Duration,
 ) -> Result<T> {
@@ -526,7 +526,7 @@ fn call_on<T: DeserializeOwned>(
         // A kept connection the terminal closed between its check and this write (it
         // restarted) took nothing: the call goes once more on a connection of its own.
         Some(kept) => match Within::new(&kept, deadline).write_all(&line) {
-            Err(error) if vendetta_protocol::idle::closed_by_peer(&error) => {
+            Err(error) if vendetta_protocol_rt::idle::closed_by_peer(&error) => {
                 fresh(path, &line, deadline)?
             }
             sent => sent.map(|()| kept).map_err(uncertain)?,
@@ -553,7 +553,7 @@ fn call_on<T: DeserializeOwned>(
 /// `line` sent by `deadline` on a connection of its own.
 fn fresh(path: &Path, line: &[u8], deadline: Instant) -> Result<UnixStream> {
     // Nothing was sent until the connection stands; refusing here is certain.
-    let stream = vendetta_protocol::bounded::connect(path, deadline)
+    let stream = vendetta_protocol_rt::bounded::connect(path, deadline)
         .context("The terminal is not running")?;
     Within::new(&stream, deadline)
         .write_all(line)
@@ -812,8 +812,8 @@ mod tests {
 
     const WAIT: Duration = Duration::from_millis(300);
 
-    fn kept() -> vendetta_protocol::idle::Idle {
-        vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT)
+    fn kept() -> vendetta_protocol_rt::idle::Idle {
+        vendetta_protocol_rt::idle::Idle::new(KEPT_MOST, KEPT)
     }
 
     #[test]

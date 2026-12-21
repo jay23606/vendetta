@@ -142,11 +142,11 @@ struct Shared {
     tasks: AtomicBool,
     /// The web client's canonical folder, when one is served.
     web: Option<PathBuf>,
-    client: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    client: Mutex<Option<Arc<vendetta_protocol_rt::Client>>>,
     /// Drawn pictures' own connection (`agents::pictures_client`).
-    pictures: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    pictures: Mutex<Option<Arc<vendetta_protocol_rt::Client>>>,
     /// Sends' page marks' own connection (`agents::page_marks_client`).
-    page_marks: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    page_marks: Mutex<Option<Arc<vendetta_protocol_rt::Client>>>,
     calls: Mutex<Calls>,
     narrations: AtomicUsize,
     /// Tool calls being read, by connection.

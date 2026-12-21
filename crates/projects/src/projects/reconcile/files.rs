@@ -30,7 +30,8 @@ const MAX_FETCHED: usize = 64;
 /// Fetches each project's default branch now and then, one at a time, each
 /// bounded; its moved ref wakes the reconciler.
 pub(super) fn fetch_loop() {
-    let heartbeat = vendetta_protocol::Heartbeat::new("Project fetches", Duration::from_secs(120));
+    let heartbeat =
+        vendetta_protocol_rt::Heartbeat::new("Project fetches", Duration::from_secs(120));
     let mut last: HashMap<PathBuf, Instant> = HashMap::new();
     // Each project's last failure, said once until it changes or clears: a
     // remote that needs a login fails every round.
@@ -94,7 +95,7 @@ impl Reconciler {
     pub(super) fn publish_workflows(
         &self,
         trust: &file::Trust,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) {
         let mut projects: HashMap<String, Vec<String>> = HashMap::new();
         let mut add = |project: String, workflows: &[String]| {

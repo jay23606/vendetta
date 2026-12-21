@@ -158,7 +158,7 @@ pub fn decide(
 
 /// A random index below `n`.
 pub fn random(n: usize) -> usize {
-    let bytes = vendetta_protocol::process::uuid().unwrap_or_default();
+    let bytes = vendetta_protocol_rt::process::uuid().unwrap_or_default();
     let seed = bytes.bytes().fold(0u64, |seed, byte| {
         seed.wrapping_mul(31).wrapping_add(u64::from(byte))
     });

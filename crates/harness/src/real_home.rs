@@ -29,7 +29,7 @@ pub fn ensure_writable() -> Result<()> {
         test_home: vendetta_protocol::test_harness_home().is_some(),
         person: var(vendetta_protocol::PERSON_ENV).is_some(),
         default: resolved(&home.join(".local/state/vendetta")),
-        state: resolved(&vendetta_protocol::state_directory()),
+        state: resolved(&vendetta_protocol_rt::state_directory()),
         scratch,
     })
 }

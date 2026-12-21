@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 /// How long a call that may reach another person's worker waits.
 const SLOW: Duration = Duration::from_secs(75);
@@ -101,14 +101,14 @@ impl Share {
 }
 
 fn worker() -> Result<Client> {
-    Client::connect(&vendetta_protocol::socket_path()?, "cli")
+    Client::connect(&vendetta_protocol_rt::socket_path()?, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }
 
 /// A refusal as the CLI says it: exit 1, or 2 when the outcome is uncertain.
 fn refused(error: &anyhow::Error) -> ! {
     eprintln!("{error:#}");
-    std::process::exit(if vendetta_protocol::uncertain(error) {
+    std::process::exit(if vendetta_protocol_rt::uncertain(error) {
         2
     } else {
         1

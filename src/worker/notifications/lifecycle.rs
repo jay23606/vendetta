@@ -29,7 +29,7 @@ struct WorkerHandoverMeta {
 }
 
 fn worker_handover_path() -> PathBuf {
-    vendetta_protocol::state_directory().join("h-wk.sock")
+    vendetta_protocol_rt::state_directory().join("h-wk.sock")
 }
 
 pub(super) fn adopt_handover() {

@@ -788,8 +788,8 @@ pub(crate) fn watch(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-ui".into())
         .spawn(move || {
-            let heartbeat = vendetta_protocol::Heartbeat::new("App plugin UI", WATCH);
-            let mut events: Option<vendetta_protocol::Client> = None;
+            let heartbeat = vendetta_protocol_rt::Heartbeat::new("App plugin UI", WATCH);
+            let mut events: Option<vendetta_protocol_rt::Client> = None;
             let mut fetch: HashSet<String> = HashSet::new();
             let mut all = true;
             let mut relinked = Instant::now();

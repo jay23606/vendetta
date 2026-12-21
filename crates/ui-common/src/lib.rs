@@ -6,7 +6,7 @@ pub mod cards;
 pub mod desktop;
 pub mod hyprland;
 pub mod icons;
-pub use vendetta_protocol::process;
+pub use vendetta_protocol_rt::process;
 pub mod rank;
 pub mod runtime;
 pub mod tasks;

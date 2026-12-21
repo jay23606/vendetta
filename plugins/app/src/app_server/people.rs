@@ -91,7 +91,7 @@ pub(super) fn watch(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-people".into())
         .spawn(move || {
-            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut events: Option<vendetta_protocol_rt::Client> = None;
             let mut checked: Option<Instant> = None;
             // `people` not yet read on this connection: tried every second until it is.
             let mut people_due = true;

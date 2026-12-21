@@ -67,21 +67,21 @@ pub type Projects = BTreeMap<String, Entry>;
 pub fn directory(state: &Path) -> Result<PathBuf> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let directory = state.join("sandboxes");
-    vendetta_protocol::private_state_directory(state)?;
+    vendetta_protocol_rt::private_state_directory(state)?;
     if let Ok(meta) = std::fs::symlink_metadata(&directory)
         && meta.is_dir()
-        && meta.uid() == vendetta_protocol::process::uid()
+        && meta.uid() == vendetta_protocol_rt::process::uid()
         && meta.mode() & 0o077 != 0
     {
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
     }
-    vendetta_protocol::private_state_directory(&directory)?;
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     Ok(directory)
 }
 
 /// Every sandbox project; none when the file does not exist yet.
 pub fn read(state: &Path) -> Result<Projects> {
-    vendetta_protocol::load_state(
+    vendetta_protocol_rt::load_state(
         &state.join("sandboxes"),
         FILE,
         MAX_BYTES,
@@ -93,7 +93,7 @@ pub fn read(state: &Path) -> Result<Projects> {
 /// Changes the list under its lock and saves it when it changed.
 pub fn update<T>(state: &Path, change: impl FnOnce(&mut Projects) -> Result<T>) -> Result<T> {
     let directory = directory(state)?;
-    let lock = vendetta_protocol::open_state_file(&directory, LOCK, true)?;
+    let lock = vendetta_protocol_rt::open_state_file(&directory, LOCK, true)?;
     lock.lock()?;
     let before = read(state)?;
     let mut projects = before.clone();

@@ -45,7 +45,7 @@ pub fn key(namespace: &str, id: &str) -> String {
 }
 
 fn minimized_file(key: &str) -> PathBuf {
-    vendetta_protocol::runtime_directory()
+    vendetta_protocol_rt::runtime_directory()
         .unwrap_or_else(std::env::temp_dir)
         .join("vendetta/panels")
         .join(format!("{key}.minimized"))
@@ -82,7 +82,7 @@ pub fn set_minimized(key: &str, hover: bool, minimized: bool) -> Result<()> {
 
 /// Places last across restarts, so they live with Vendetta's state.
 fn position_file(key: &str) -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
         .join("panels")
         .join(format!("{key}.position.json"))
 }

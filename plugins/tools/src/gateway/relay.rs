@@ -253,7 +253,7 @@ fn pass_naming_within(
     // The naming comes whole within its time, however slowly it trickles.
     let cut = if confirming {
         let end = bridge.try_clone()?;
-        Some(vendetta_protocol::bounded::CutOff::after(
+        Some(vendetta_protocol_rt::bounded::CutOff::after(
             naming,
             move || {
                 let _ = end.shutdown(std::net::Shutdown::Both);
@@ -271,7 +271,7 @@ fn pass_naming_within(
     let read = (&mut reader)
         .take(if confirming { MAX_NAMING } else { MAX_LINE + 1 })
         .read_until(b'\n', &mut first);
-    if cut.is_some_and(vendetta_protocol::bounded::CutOff::done) {
+    if cut.is_some_and(vendetta_protocol_rt::bounded::CutOff::done) {
         return Err(refuse("a session did not name its agent in time; refused"));
     }
     if read? == 0 {

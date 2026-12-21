@@ -279,9 +279,9 @@ pub fn homes() -> Result<(PathBuf, PathBuf)> {
         return Ok((home, config));
     }
     let home = PathBuf::from(
-        vendetta_protocol::dirs::var_os("HOME").ok_or_else(|| anyhow::anyhow!("No HOME"))?,
+        vendetta_protocol_rt::dirs::var_os("HOME").ok_or_else(|| anyhow::anyhow!("No HOME"))?,
     );
-    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+    let config = vendetta_protocol_rt::dirs::var_os("XDG_CONFIG_HOME")
         .filter(|folder| !folder.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
@@ -295,7 +295,7 @@ pub fn harness_skills(home: &Path, config: &Path) -> Vec<PathBuf> {
     if vendetta_protocol::test_harness_home().is_some() {
         return harness_skills_in(home, config, &|_| None);
     }
-    harness_skills_in(home, config, &vendetta_protocol::dirs::var_os)
+    harness_skills_in(home, config, &vendetta_protocol_rt::dirs::var_os)
 }
 
 /// [`harness_skills`], reading each variable through `env`.

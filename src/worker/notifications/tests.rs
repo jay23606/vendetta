@@ -284,7 +284,7 @@ fn an_agent_exits_when_it_leaves_the_listing_and_its_process_is_gone() {
     let start = vendetta_agents::agents::discovery::process_start(pid);
     let zombie = vendetta_protocol::process_key(boot, "fixture", pid, &start);
     transitions.observe(&listing(&[(&zombie, "idle", false, "")]), now);
-    while vendetta_protocol::process::running_start(pid).as_deref() != Some("") {
+    while vendetta_protocol_rt::process::running_start(pid).as_deref() != Some("") {
         std::thread::yield_now();
     }
     transitions.observe(&[], now);
@@ -755,7 +755,7 @@ fn app_links_name_the_conversation_by_hash_alone() {
 #[test]
 fn startup_ids_from_start_pass_the_check_in_run() {
     for _ in 0..64 {
-        let id = vendetta_protocol::process::uuid().unwrap();
+        let id = vendetta_protocol_rt::process::uuid().unwrap();
         assert!(valid_id(&id), "{id}");
     }
     for bad in [

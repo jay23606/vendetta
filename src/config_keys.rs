@@ -30,7 +30,7 @@ fn config_schema() -> Value {
     let mut schema = with_plugins(schema::<vendetta_base::config::Config>());
     // The plugins' marks as their files hold them, not as last compiled.
     let registry =
-        vendetta_protocol::shared_keys::Registry::worker().with_shipped(shipped_declarations());
+        vendetta_protocol_rt::shared_keys::worker_registry().with_shipped(shipped_declarations());
     mark_shared(&mut schema, &mut Vec::new(), &registry);
     schema
 }

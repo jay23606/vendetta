@@ -81,7 +81,7 @@ enum Command {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-dictation", run);
+    vendetta_protocol_rt::run_main("vendetta-dictation", run);
 }
 
 fn run() -> Result<()> {
@@ -166,7 +166,7 @@ fn run() -> Result<()> {
 }
 
 fn standalone(path: &Path) -> Result<()> {
-    vendetta_protocol::exit_on_panic();
+    vendetta_protocol_rt::exit_on_panic();
     let config = config::Standalone::load(path)?;
     let transcriber = Arc::from(vendetta_transcription::create(&config.transcription)?);
     let (messages, inputs) = mpsc::channel();

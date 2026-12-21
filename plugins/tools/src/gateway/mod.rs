@@ -337,7 +337,7 @@ impl Gateway {
     fn keep(&self, name: &str, hash: &str, tools: &[Value]) {
         let path = self.cache.join(format!("{}.json", Self::file_name(name)));
         let body = json!({"name": name, "hash": hash, "tools": tools}).to_string();
-        if let Err(error) = vendetta_protocol::write_private(&path, body.as_bytes()) {
+        if let Err(error) = vendetta_protocol_rt::write_private(&path, body.as_bytes()) {
             eprintln!("vendetta-tools: keep {name}'s tools: {error:#}");
         }
     }
@@ -676,7 +676,7 @@ impl Gateway {
         if names != *before {
             *before = names.clone();
             let body = serde_json::to_vec(&names).unwrap_or_default();
-            if let Err(error) = vendetta_protocol::write_private(&path, &body) {
+            if let Err(error) = vendetta_protocol_rt::write_private(&path, &body) {
                 eprintln!("vendetta-tools: keep {id}'s tool names: {error:#}");
             }
         }

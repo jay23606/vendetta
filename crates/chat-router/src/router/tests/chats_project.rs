@@ -6,7 +6,7 @@ use super::*;
 fn chat_agent() -> Value {
     let mut chat = project_agent(vendetta_protocol::CHATS, "chat");
     chat["title"] = json!("Notes");
-    chat["cwd"] = json!(vendetta_protocol::chats_directory().join("2026-11-25-notes"));
+    chat["cwd"] = json!(vendetta_protocol_rt::chats_directory().join("2026-11-25-notes"));
     chat
 }
 

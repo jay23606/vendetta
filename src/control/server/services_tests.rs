@@ -9,7 +9,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     sync::mpsc,
 };
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 const AUDIO: usize = 16 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(30);

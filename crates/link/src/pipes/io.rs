@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use vendetta_protocol::poller::{Event, Events, PollMode};
+use vendetta_protocol_rt::poller::{Event, Events, PollMode};
 
 impl Pipes {
     /// One line from the peer. A peer that sends past its window, or what is
@@ -345,12 +345,12 @@ impl Pipes {
     /// Whether `join` connected and wrote its header; an error once it
     /// cannot, or its deadline passed.
     fn join_ready(&self, key: usize, join: &mut Join) -> std::io::Result<bool> {
-        vendetta_protocol::bounded::remaining(join.deadline)?;
+        vendetta_protocol_rt::bounded::remaining(join.deadline)?;
         if join.socket.is_none() {
-            match vendetta_protocol::bounded::try_connect(&join.path)? {
+            match vendetta_protocol_rt::bounded::try_connect(&join.path)? {
                 Some(socket) => join.socket = Some(socket),
                 None => {
-                    join.again = Instant::now() + vendetta_protocol::bounded::CONNECT_AGAIN;
+                    join.again = Instant::now() + vendetta_protocol_rt::bounded::CONNECT_AGAIN;
                     return Ok(false);
                 }
             }

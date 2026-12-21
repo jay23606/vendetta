@@ -57,7 +57,7 @@ pub(crate) fn configure_harnesses(config: &Config) {
         .cloned()
         .collect();
     vendetta_agents::agents::harness_plugins::configure(
-        &vendetta_protocol::state_directory().join("harnesses"),
+        &vendetta_protocol_rt::state_directory().join("harnesses"),
         &plugins,
         &on_demand,
     );

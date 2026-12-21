@@ -21,7 +21,7 @@ impl Reconciler {
     pub(super) fn agents(
         &mut self,
         trust: &file::Trust,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> Result<()> {
         let live = self.everyone();
         let store = bindings::current().map_err(anyhow::Error::msg)?;
@@ -220,7 +220,7 @@ impl Reconciler {
         &mut self,
         candidates: Vec<(Declared, Value, u64, bool)>,
         live: &[Value],
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> Result<()> {
         if candidates.is_empty() {
             return Ok(());
@@ -256,7 +256,7 @@ impl Reconciler {
             let young = agent["process_key"]
                 .as_str()
                 .and_then(vendetta_protocol::process_identity)
-                .and_then(|(_, _, _, start)| vendetta_protocol::process::started_ms(start))
+                .and_then(|(_, _, _, start)| vendetta_protocol_rt::process::started_ms(start))
                 .is_some_and(|started| {
                     chrono::Utc::now().timestamp_millis() - started < timeout.as_millis() as i64
                 });
@@ -337,7 +337,7 @@ impl Reconciler {
         &mut self,
         live: &[Value],
         store: &bindings::Store,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) {
         let held = std::mem::take(&mut *bindings::HELD.lock().unwrap());
         let mut keep = Vec::new();
@@ -419,7 +419,7 @@ impl Reconciler {
     /// Members in their declared managers' teams, and names as the file gives them.
     pub(super) fn teams_and_names(
         &mut self,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> Result<()> {
         let store = bindings::store()?;
         let teams = vendetta_agents::agents::teams::current();

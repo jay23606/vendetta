@@ -10,7 +10,8 @@ use std::{
     time::Duration,
 };
 use vendetta_plugin_rt::terminating;
-use vendetta_protocol::{AgentInfo, Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{AgentInfo, Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 const WAIT: Duration = Duration::from_secs(5);
 const LONGEST: usize = 40;

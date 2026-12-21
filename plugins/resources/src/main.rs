@@ -12,7 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic};
+use vendetta_protocol::{Event, ServiceCall, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod format;
 mod host;
@@ -47,7 +48,7 @@ struct Settings {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-resources", run);
+    vendetta_protocol_rt::run_main("vendetta-resources", run);
 }
 
 use vendetta_protocol::now_ms_i64 as now_ms;
@@ -293,7 +294,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "The Vendetta apps' Resources page; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "resources")?;
     config.settings.context("Configure [plugins.resources]")?;
     let client = Client::from_env("resources")?;

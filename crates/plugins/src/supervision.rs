@@ -138,7 +138,7 @@ impl Supervision {
 
     /// A live supervised peer that serves a harness: its name and start time.
     pub fn harness_plugin(&self, pid: u32) -> Option<(String, String)> {
-        let start = vendetta_protocol::process::process_start(pid);
+        let start = vendetta_protocol_rt::process::process_start(pid);
         let (name, manifest) = self.supervised(pid)?;
         manifest.harness.then_some((name, start))
     }
@@ -151,7 +151,7 @@ impl Supervision {
 
     /// The name and manifest of a live supervised peer.
     pub fn supervised(&self, pid: u32) -> Option<Supervised> {
-        let start = vendetta_protocol::process::process_start(pid);
+        let start = vendetta_protocol_rt::process::process_start(pid);
         if start.is_empty() {
             return None;
         }

@@ -111,7 +111,7 @@ pub fn start(
         .name("project-files".into())
         .spawn(move || {
             let heartbeat =
-                vendetta_protocol::Heartbeat::new("Project files", Duration::from_secs(120));
+                vendetta_protocol_rt::Heartbeat::new("Project files", Duration::from_secs(120));
             let mut reconciler = Reconciler::new(tmux_socket, alert, scans);
             // Agent listings keep the worker scanning: only while a trusted
             // file declares an agent.
@@ -353,7 +353,7 @@ impl Reconciler {
             .map(str::to_owned)
     }
 
-    fn pass(&mut self, heartbeat: &vendetta_protocol::Heartbeat) -> Result<()> {
+    fn pass(&mut self, heartbeat: &vendetta_protocol_rt::Heartbeat) -> Result<()> {
         let now = Instant::now();
         if self.first {
             settle_uncertain_starts()?;

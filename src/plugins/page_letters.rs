@@ -28,13 +28,13 @@ vendetta_instance::instance_local! {
 }
 
 fn path() -> PathBuf {
-    vendetta_protocol::state_directory().join("page-letters.json")
+    vendetta_protocol_rt::state_directory().join("page-letters.json")
 }
 
 fn with<T>(change: impl FnOnce(&mut Kept) -> T) -> T {
     let mut kept = KEPT.lock().unwrap();
     let kept = kept.get_or_insert_with(|| {
-        vendetta_protocol::load_json(&path(), 64 * 1024).unwrap_or_else(|error| {
+        vendetta_protocol_rt::load_json(&path(), 64 * 1024).unwrap_or_else(|error| {
             eprintln!("Page letters could not be read; given afresh: {error:#}");
             Kept::default()
         })
@@ -43,7 +43,7 @@ fn with<T>(change: impl FnOnce(&mut Kept) -> T) -> T {
 }
 
 fn save(kept: &Kept) -> Result<()> {
-    vendetta_protocol::write_private(&path(), &serde_json::to_vec(kept)?)
+    vendetta_protocol_rt::write_private(&path(), &serde_json::to_vec(kept)?)
 }
 
 /// A nav contribution that opens a page, the home page aside: its letter's id.

@@ -20,6 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 vendetta-harness = { path = "../../crates/harness" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 
 [dev-dependencies]
 sha2.workspace = true

@@ -210,7 +210,7 @@ impl Rewrite {
             };
             return Ok((argv.clone(), Vec::new(), input));
         };
-        let client = vendetta_protocol::Client::connect(control, "messaging")?;
+        let client = vendetta_protocol_rt::Client::connect(control, "messaging")?;
         let answer = client.call_timeout(
             "harness_call",
             serde_json::json!({"harness": id, "request": {"method": "complete_command",
@@ -381,7 +381,7 @@ const PIECE_TIME: Duration = Duration::from_secs(330);
 
 /// A service call through the worker.
 fn speech(
-    client: &vendetta_protocol::Client,
+    client: &vendetta_protocol_rt::Client,
     method: &str,
     args: serde_json::Value,
     timeout: Duration,
@@ -397,14 +397,14 @@ fn speech(
 /// `narrate_piece` `max_chars`, while it offers a voice; none while no speech
 /// plugin runs.
 pub(crate) fn offered(control: &std::path::Path) -> Option<usize> {
-    let client = vendetta_protocol::Client::connect(control, "messaging").ok()?;
+    let client = vendetta_protocol_rt::Client::connect(control, "messaging").ok()?;
     let offered = offered_by(&client);
     client.close();
     offered
 }
 
 /// [`offered`] on a connection already open.
-pub(crate) fn offered_by(client: &vendetta_protocol::Client) -> Option<usize> {
+pub(crate) fn offered_by(client: &vendetta_protocol_rt::Client) -> Option<usize> {
     let offer = speech(client, "offer", serde_json::json!({}), OFFER_TIME).ok();
     let offer = offer.filter(|offer| offer["narration"] == true)?;
     offer["piece_chars"]
@@ -441,7 +441,7 @@ fn rewriter(control: &std::path::Path, settings: &RewriteSettings) -> Option<Rew
     if !settings.command.is_empty() {
         return Some(Rewriter::Command(settings.command.clone()));
     }
-    let known = vendetta_protocol::Client::connect(control, "messaging").and_then(|client| {
+    let known = vendetta_protocol_rt::Client::connect(control, "messaging").and_then(|client| {
         let default = client.call("launch_options", serde_json::json!({}))?["default_provider"]
             .as_str()
             .unwrap_or_default()
@@ -502,7 +502,7 @@ struct ServiceVoice {
 
 impl Voice for ServiceVoice {
     fn start(&self, _stop: &AtomicBool) -> Result<Box<dyn Reading + '_>> {
-        let client = vendetta_protocol::Client::connect(&self.control, "messaging")?;
+        let client = vendetta_protocol_rt::Client::connect(&self.control, "messaging")?;
         let started = speech(&client, "narrate_start", serde_json::json!({}), PIECE_TIME)?;
         let id = started["reading"]
             .as_str()
@@ -513,7 +513,7 @@ impl Voice for ServiceVoice {
 }
 
 struct ServiceReading {
-    client: vendetta_protocol::Client,
+    client: vendetta_protocol_rt::Client,
     id: String,
 }
 

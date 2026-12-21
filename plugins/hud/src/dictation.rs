@@ -11,7 +11,8 @@ use std::{
     sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{Client, Dictation, Topic};
+use vendetta_protocol::{Dictation, Topic};
+use vendetta_protocol_rt::Client;
 use vendetta_ui_common::icons::Icon;
 
 pub const ID: &str = "dictation";

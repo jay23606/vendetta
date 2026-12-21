@@ -25,12 +25,12 @@ use vendetta_base::peer::while_connected;
 use vendetta_plugins::Supervision;
 use vendetta_protocol::{Frame, Hello, PROTOCOL, Welcome};
 pub(super) fn current_uid() -> u32 {
-    vendetta_protocol::process::uid()
+    vendetta_protocol_rt::process::uid()
 }
 
 /// The connected peer's pid and uid, as recorded by the kernel.
 pub(super) fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
-    vendetta_protocol::process::peer(stream)
+    vendetta_protocol_rt::process::peer(stream)
         .context("Control socket peer credentials are unavailable")
 }
 
@@ -72,7 +72,7 @@ pub(super) fn accept_loop(
         };
         let peer = Peer {
             pid,
-            start: vendetta_protocol::process::process_start(pid),
+            start: vendetta_protocol_rt::process::process_start(pid),
             relayed: None,
             supervision: context.supervision.clone(),
             #[cfg(test)]
@@ -488,7 +488,7 @@ pub(super) fn serve_as(
     });
     let peer = Peer {
         pid: peer_pid,
-        start: vendetta_protocol::process::process_start(peer_pid),
+        start: vendetta_protocol_rt::process::process_start(peer_pid),
         relayed: None,
         supervision: supervision.clone(),
         reporter: false,

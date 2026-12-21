@@ -86,6 +86,7 @@ vendetta-link = { path = "crates/link" }
 vendetta-handover = { path = "crates/handover" }
 vendetta-plugins = { path = "crates/plugins" }
 vendetta-protocol = { path = "crates/protocol" }
+vendetta-protocol-rt = { path = "crates/protocol-rt" }
 vendetta-app-wire = { path = "crates/app-wire" }
 vendetta-list-order = { path = "crates/list-order" }
 vendetta-scheduler = { path = "crates/scheduler" }
@@ -111,7 +112,7 @@ vendetta-people = { path = "crates/people", features = ["test-hooks"] }
 vendetta-coordinator = { path = "crates/coordinator", features = ["test-hooks"] }
 # World's time scale (`docs/dev/instances.md`).
 vendetta-instance = { path = "crates/instance", features = ["test-hooks"] }
-vendetta-protocol = { path = "crates/protocol", features = ["test-hooks"] }
+vendetta-protocol-rt = { path = "crates/protocol-rt", features = ["test-hooks"] }
 tempfile.workspace = true
 
 # Debug builds and tests keep file:line backtraces and no more: full debug info makes every

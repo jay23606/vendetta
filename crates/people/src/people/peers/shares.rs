@@ -90,7 +90,7 @@ impl Shares {
 pub fn new_id() -> Result<String> {
     Ok(format!(
         "s-{}",
-        &vendetta_protocol::process::uuid()?.replace('-', "")[..12]
+        &vendetta_protocol_rt::process::uuid()?.replace('-', "")[..12]
     ))
 }
 

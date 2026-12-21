@@ -24,7 +24,7 @@ const BUSY: Duration = Duration::from_millis(200);
 pub fn gemini_home(home: Option<&Path>) -> Option<PathBuf> {
     let home = match home {
         Some(home) => home.to_owned(),
-        None => PathBuf::from(vendetta_protocol::dirs::var_os("HOME")?),
+        None => PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME")?),
     };
     Some(home.join(".gemini"))
 }

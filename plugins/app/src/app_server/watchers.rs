@@ -7,13 +7,13 @@ use super::*;
 /// unsubscribed went unannounced; `None`, after a wait, when it cannot.
 pub(super) fn resubscribe(
     shared: &Shared,
-    events: &mut Option<vendetta_protocol::Client>,
+    events: &mut Option<vendetta_protocol_rt::Client>,
     topics: &[vendetta_protocol::Topic],
 ) -> Option<bool> {
     if events.as_ref().is_some_and(|client| !client.closed()) {
         return Some(false);
     }
-    *events = vendetta_protocol::Client::connect(&shared.control, "messaging")
+    *events = vendetta_protocol_rt::Client::connect(&shared.control, "messaging")
         .and_then(|client| {
             client.subscribe(topics)?;
             Ok(client)
@@ -82,7 +82,7 @@ fn watch_list(
 ) -> Result<()> {
     thread::Builder::new().name(name.into()).spawn(move || {
         let mut last: Option<String> = None;
-        let mut events: Option<vendetta_protocol::Client> = None;
+        let mut events: Option<vendetta_protocol_rt::Client> = None;
         let mut checked = Instant::now();
         while !shared.stop.load(Ordering::Acquire) {
             if !listens(&shared) {
@@ -149,7 +149,7 @@ pub(super) fn watch_teams(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-teams".into())
         .spawn(move || {
-            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut events: Option<vendetta_protocol_rt::Client> = None;
             let mut teams: Option<vendetta_protocol::rpc::teams::TeamsView> = None;
             let mut stamp: Option<u64> = None;
             let mut checked: Option<Instant> = None;
@@ -217,7 +217,7 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-states".into())
         .spawn(move || {
-            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut events: Option<vendetta_protocol_rt::Client> = None;
             while !shared.stop.load(Ordering::Acquire) {
                 let Some(fresh) = resubscribe(
                     &shared,
@@ -449,7 +449,7 @@ pub(super) fn watch_voice(shared: Arc<Shared>) -> Result<()> {
 
 /// Whether the worker says an install has replaced the binary it runs; a
 /// worker that cannot say is taken as current.
-fn worker_outdated(client: &vendetta_protocol::Client) -> bool {
+fn worker_outdated(client: &vendetta_protocol_rt::Client) -> bool {
     client
         .call_timeout("worker_status", json!({}), CALL_TIMEOUT)
         .is_ok_and(|status| {
@@ -469,13 +469,13 @@ pub(super) fn watch_command_mode(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-command-mode".into())
         .spawn(move || {
-            let mut worker: Option<vendetta_protocol::Client> = None;
+            let mut worker: Option<vendetta_protocol_rt::Client> = None;
             let mut held = std::collections::BTreeSet::<String>::new();
             while !shared.stop.load(Ordering::Acquire) {
                 thread::sleep(COMMAND_CHECK);
                 if worker
                     .as_ref()
-                    .is_some_and(vendetta_protocol::Client::closed)
+                    .is_some_and(vendetta_protocol_rt::Client::closed)
                 {
                     worker = None;
                     held.clear();
@@ -485,7 +485,8 @@ pub(super) fn watch_command_mode(shared: Arc<Shared>) -> Result<()> {
                     continue;
                 }
                 if worker.is_none() {
-                    worker = vendetta_protocol::Client::connect(&shared.control, "messaging").ok();
+                    worker =
+                        vendetta_protocol_rt::Client::connect(&shared.control, "messaging").ok();
                     if worker.is_none() {
                         thread::sleep(Duration::from_secs(2));
                         continue;
@@ -532,7 +533,7 @@ pub(super) fn watch_command_mode(shared: Arc<Shared>) -> Result<()> {
 /// cannot be reached; those events then reach the Master in the feed's prompt.
 pub(super) fn feed_notice(shared: &Shared) -> Option<String> {
     let taken =
-        vendetta_protocol::Client::connect(&shared.control, "messaging").and_then(|client| {
+        vendetta_protocol_rt::Client::connect(&shared.control, "messaging").and_then(|client| {
             client.request_timeout(
                 &vendetta_protocol::rpc::agents::CommandFeedTake {},
                 Duration::from_secs(5),
@@ -558,7 +559,7 @@ pub(super) fn watch_known_projects(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-list-projects".into())
         .spawn(move || {
-            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut events: Option<vendetta_protocol_rt::Client> = None;
             let mut read: Option<Instant> = None;
             while !shared.stop.load(Ordering::Acquire) {
                 let Some(fresh) = resubscribe(
@@ -600,7 +601,10 @@ pub(super) fn watch_known_projects(shared: Arc<Shared>) -> Result<()> {
 
 /// The projects home lists with no chats, as the worker knows them: each
 /// part it answers replaces `known`'s.
-fn known_projects(client: &vendetta_protocol::Client, known: &mut crate::app::list::KnownProjects) {
+fn known_projects(
+    client: &vendetta_protocol_rt::Client,
+    known: &mut crate::app::list::KnownProjects,
+) {
     if let Ok(listed) = client.request_timeout(
         &vendetta_protocol::rpc::people::SandboxProjects::default(),
         CALL_TIMEOUT,
@@ -645,7 +649,7 @@ pub(super) fn watch_git(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-git".into())
         .spawn(move || {
-            let mut client: Option<vendetta_protocol::Client> = None;
+            let mut client: Option<vendetta_protocol_rt::Client> = None;
             let mut next = Instant::now();
             while !shared.stop.load(Ordering::Acquire) {
                 thread::sleep(Duration::from_millis(50).min(GIT_EVERY));
@@ -654,7 +658,8 @@ pub(super) fn watch_git(shared: Arc<Shared>) -> Result<()> {
                 }
                 next = Instant::now() + GIT_EVERY;
                 if client.as_ref().is_none_or(|client| client.closed()) {
-                    client = vendetta_protocol::Client::connect(&shared.control, "messaging").ok();
+                    client =
+                        vendetta_protocol_rt::Client::connect(&shared.control, "messaging").ok();
                 }
                 let Some(connected) = &client else {
                     continue;

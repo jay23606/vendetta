@@ -143,7 +143,7 @@ fn run<T>(
     incoming: &Receiver<Event<T>>,
     giveback: &mpsc::Sender<T>,
 ) {
-    let heartbeat = vendetta_protocol::Heartbeat::new("Manager relay", Duration::from_secs(120));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("Manager relay", Duration::from_secs(120));
     let mut control: Option<Box<dyn crate::agents::handle::Handle>> = None;
     let mut batches: Vec<Batch> = Vec::new();
     let mut pending: HashMap<u64, Pending<T>> = HashMap::new();

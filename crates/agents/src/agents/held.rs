@@ -37,19 +37,19 @@ vendetta_instance::instance_local! {
 }
 
 fn save(holds: &BTreeMap<u64, Hold>) {
-    if let Err(error) = save_in(&vendetta_protocol::state_directory(), holds) {
+    if let Err(error) = save_in(&vendetta_protocol_rt::state_directory(), holds) {
         eprintln!("Held messages not recorded: {error:#}");
     }
 }
 
 fn save_in(dir: &Path, holds: &BTreeMap<u64, Hold>) -> anyhow::Result<()> {
     let listed: Vec<&Hold> = holds.values().take(LIMIT).collect();
-    vendetta_protocol::write_private(&dir.join(FILE), &serde_json::to_vec(&listed)?)
+    vendetta_protocol_rt::write_private(&dir.join(FILE), &serde_json::to_vec(&listed)?)
 }
 
 /// The holds the last worker in `dir` left, which it then forgets.
 fn take_left(dir: &Path) -> Vec<Hold> {
-    let left: Vec<Hold> = vendetta_protocol::load_state(
+    let left: Vec<Hold> = vendetta_protocol_rt::load_state(
         dir,
         FILE,
         MAX_BYTES,
@@ -123,7 +123,7 @@ fn lost(kind: Kind) -> &'static str {
 /// At the worker's start, before anything is held: notes each hold the
 /// last worker left, then forgets them.
 pub fn recover() {
-    for hold in take_left(&vendetta_protocol::state_directory()) {
+    for hold in take_left(&vendetta_protocol_rt::state_directory()) {
         crate::agents::annotations::worker_note(&hold.key, lost(hold.kind));
     }
 }

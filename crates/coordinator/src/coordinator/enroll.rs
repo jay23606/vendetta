@@ -219,9 +219,9 @@ impl Invites {
 }
 
 /// A client of the running coordinator's control socket.
-pub(super) fn client() -> Result<vendetta_protocol::Client> {
+pub(super) fn client() -> Result<vendetta_protocol_rt::Client> {
     let socket = super::socket_path()?;
-    vendetta_protocol::Client::connect(&socket, "coordinator-cli").with_context(|| {
+    vendetta_protocol_rt::Client::connect(&socket, "coordinator-cli").with_context(|| {
         format!(
             "No coordinator runs here ({}): start it with `vendetta coordinator run`",
             socket.display()
@@ -254,7 +254,7 @@ fn join_hint(settings: &super::Settings, code: &str) -> String {
     }
 }
 
-fn workers() -> Result<(vendetta_protocol::Client, ListWorkersReply)> {
+fn workers() -> Result<(vendetta_protocol_rt::Client, ListWorkersReply)> {
     let client = client()?;
     let reply = serde_json::from_value(client.call("list_workers", serde_json::json!({}))?)?;
     Ok((client, reply))

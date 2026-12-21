@@ -160,7 +160,7 @@ impl Links {
     /// Links each configured sandbox, and lets go of the rest: the
     /// configured sandboxes.
     fn table(&self, settings: &Settings) -> Vec<Sandbox> {
-        let configured = configured(settings, &vendetta_protocol::state_directory());
+        let configured = configured(settings, &vendetta_protocol_rt::state_directory());
         let mut links = self.links.lock().unwrap();
         links.retain(|name, link| {
             let keep = configured
@@ -181,7 +181,7 @@ impl Links {
 
     fn supervise(self: Arc<Self>) {
         let heartbeat =
-            vendetta_protocol::Heartbeat::new("Sandbox supervisor", Duration::from_secs(300));
+            vendetta_protocol_rt::Heartbeat::new("Sandbox supervisor", Duration::from_secs(300));
         let mut settings: Option<Settings> = None;
         loop {
             heartbeat.beat();
@@ -227,7 +227,7 @@ impl Links {
         // Relink at once, whatever the backoff says.
         link.retry.lock().unwrap().reset();
         if known.state != Some(SandboxState::Running) {
-            let state = vendetta_protocol::state_directory();
+            let state = vendetta_protocol_rt::state_directory();
             let context = cli::Sandboxes {
                 instance: instance(&state),
                 built: cli::built_file_for(&state, &settings.runtime),
@@ -251,7 +251,7 @@ impl Links {
         if configured.is_empty() {
             return;
         }
-        let instance = instance(&vendetta_protocol::state_directory());
+        let instance = instance(&vendetta_protocol_rt::state_directory());
         // Instructions changed in the config reach each made sandbox's next sessions.
         for sandbox in configured
             .iter()

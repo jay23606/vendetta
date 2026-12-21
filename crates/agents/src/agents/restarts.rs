@@ -125,7 +125,7 @@ pub fn start(
         .name("agent-restarts".into())
         .spawn(move || {
             let heartbeat =
-                vendetta_protocol::Heartbeat::new("Agent restarts", Duration::from_secs(300));
+                vendetta_protocol_rt::Heartbeat::new("Agent restarts", Duration::from_secs(300));
             let every = vendetta_protocol::timer("AGENT_RESTARTS_CHECK", CHECK);
             let mut control: Option<Box<dyn crate::agents::handle::Handle>> = None;
             let mut seen = Seen::default();

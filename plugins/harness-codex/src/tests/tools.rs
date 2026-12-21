@@ -60,7 +60,7 @@ trust_level = \"trusted\"
 fn target(root: &Path) -> PathBuf {
     // Under Vendetta's state directory: its links are the ones that are Vendetta's.
     let _ = root;
-    let dir = vendetta_protocol::state_directory().join("tools/host/vendetta-tools/shared");
+    let dir = vendetta_protocol_rt::state_directory().join("tools/host/vendetta-tools/shared");
     for name in ["alpha", "beta"] {
         fs::create_dir_all(dir.join("skills").join(name)).unwrap();
         fs::write(

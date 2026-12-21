@@ -87,7 +87,7 @@ pub(crate) fn start_with(
     thread::Builder::new()
         .name("voice-accept".into())
         .spawn(move || {
-            let heartbeat = vendetta_protocol::Heartbeat::new("Voice accept", WATCH);
+            let heartbeat = vendetta_protocol_rt::Heartbeat::new("Voice accept", WATCH);
             while !stop.load(Ordering::Acquire) {
                 heartbeat.beat();
                 match listener.accept() {
@@ -252,7 +252,7 @@ fn serve(
     outgoing: &mpsc::Receiver<Out>,
     liveness: Liveness,
 ) -> Result<()> {
-    let heartbeat = vendetta_protocol::Heartbeat::new("Voice upstream", WATCH);
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("Voice upstream", WATCH);
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
     loop {

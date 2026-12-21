@@ -21,7 +21,7 @@ struct Fleet {
 /// its registry's, on a worker's what the coordinator last told it, with no
 /// endpoint to fall back to (docs/app-protocol.md, "Workers"). None when it
 /// cannot be read, as just after a restart.
-fn fleet(connected: &vendetta_protocol::Client, coordinator: bool) -> Option<Fleet> {
+fn fleet(connected: &vendetta_protocol_rt::Client, coordinator: bool) -> Option<Fleet> {
     let listed = connected
         .request_timeout(&ListWorkers {}, CALL_TIMEOUT)
         .ok()?;
@@ -90,8 +90,11 @@ pub(crate) fn fleet_master(
 /// the worker to pass on to the coordinator's app. Whole each time, so one the
 /// coordinator missed goes again with the next.
 #[cfg_attr(test, allow(dead_code))]
-fn tell_reads(state: &crate::app::State, told: &mut Option<vendetta_protocol::app_reads::Reads>) {
-    use vendetta_protocol::app_reads::{OWN, write};
+fn tell_reads(
+    state: &crate::app::State,
+    told: &mut Option<vendetta_protocol_rt::app_reads::Reads>,
+) {
+    use vendetta_protocol_rt::app_reads::{OWN, write};
     let Some(reads) = state.fleet_reads() else {
         return;
     };
@@ -113,7 +116,7 @@ fn take_fleet_reads(
     state: &mut crate::app::State,
     taken: &mut Option<(std::time::SystemTime, u64)>,
 ) {
-    use vendetta_protocol::app_reads::{FLEET, read, stamp};
+    use vendetta_protocol_rt::app_reads::{FLEET, read, stamp};
     let path = state.beside(FLEET);
     let now = stamp(&path);
     if now.is_none() || now == *taken {
@@ -132,17 +135,18 @@ pub(super) fn watch_coordinator(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-coordinator".into())
         .spawn(move || {
-            let mut client: Option<vendetta_protocol::Client> = None;
+            let mut client: Option<vendetta_protocol_rt::Client> = None;
             // The read markers last written for the worker to pass on, and the
             // fleet's file as last taken.
-            let mut reads_told: Option<vendetta_protocol::app_reads::Reads> = None;
+            let mut reads_told: Option<vendetta_protocol_rt::app_reads::Reads> = None;
             let mut fleet_taken = None;
             while !shared.stop.load(Ordering::Acquire) {
                 if client
                     .as_ref()
-                    .is_none_or(vendetta_protocol::Client::closed)
+                    .is_none_or(vendetta_protocol_rt::Client::closed)
                 {
-                    client = vendetta_protocol::Client::connect(&shared.control, "messaging").ok();
+                    client =
+                        vendetta_protocol_rt::Client::connect(&shared.control, "messaging").ok();
                 }
                 if let Some(connected) = &client {
                     let status = (!own)

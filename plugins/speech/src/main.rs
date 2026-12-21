@@ -17,7 +17,8 @@ use std::{
 };
 use vendetta_credentials::TokenSource;
 use vendetta_plugin_rt::{control_socket, plugin_table};
-use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic, services::SPEECH};
+use vendetta_protocol::{Event, ServiceCall, Topic, services::SPEECH};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// Transcription of voice notes and dictation, and the voice that reads replies
 /// aloud, for the other plugins.
@@ -122,7 +123,7 @@ fn serve(client: &Client, speech: &speech::Speech, call: u64, stop: &AtomicBool)
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-speech", run);
+    vendetta_protocol_rt::run_main("vendetta-speech", run);
 }
 
 fn run() -> Result<()> {
@@ -131,7 +132,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Transcription and narration for Vendetta's plugins; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "speech")?;
     let speech = Arc::new(build(config.settings.unwrap_or_default())?);
     let client = Arc::new(Client::connect(&control_socket()?, "speech")?);

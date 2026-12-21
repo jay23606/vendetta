@@ -1,7 +1,5 @@
-use crate::wire::{
-    Event, Frame, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe, Topic, Welcome,
-    read_frame_within,
-};
+//! Blocking control-socket client with typed requests and ordered events.
+
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 use std::{
@@ -17,6 +15,10 @@ use std::{
     },
     thread::JoinHandle,
     time::{Duration, Instant},
+};
+use vendetta_protocol::{
+    Event, Frame, Harnesses, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe, Topic, Welcome,
+    deadline, read_frame_within, rpc,
 };
 
 /// The connection ended or timed out after a request was written, so the core
@@ -68,13 +70,13 @@ pub struct Client {
 /// How long a connection waits for the core's welcome: a worker that
 /// stopped accepting would otherwise hold its every client for good.
 fn hello_wait() -> Duration {
-    crate::deadline("CONTROL_HELLO", Duration::from_secs(60))
+    deadline("CONTROL_HELLO", Duration::from_secs(60))
 }
 
 /// How long a request may take to reach a core that stopped reading, for
 /// a call with no timeout of its own.
 fn write_wait() -> Duration {
-    crate::deadline("CONTROL_WRITE", Duration::from_secs(60))
+    deadline("CONTROL_WRITE", Duration::from_secs(60))
 }
 
 impl Client {
@@ -189,20 +191,18 @@ impl Client {
         self.call_inner(method, params, Some(timeout))
     }
 
-    /// Calls a typed worker method ([`crate::rpc`]).
-    pub fn request<R: crate::rpc::Request>(&self, request: &R) -> Result<R::Reply> {
+    /// Calls a typed worker method ([`vendetta_protocol::rpc`]).
+    pub fn request<R: rpc::Request>(&self, request: &R) -> Result<R::Reply> {
         let reply = self.call_inner(R::METHOD, request.params()?, None)?;
         Ok(serde_json::from_value(reply)?)
     }
 
-    /// The worker's harnesses; read again on [`crate::Event::Harnesses`].
-    pub fn harnesses(&self) -> Result<crate::Harnesses> {
-        Ok(self
-            .request(&crate::rpc::harnesses::ListHarnesses {})?
-            .harnesses)
+    /// The worker's harnesses; read again on [`Event::Harnesses`].
+    pub fn harnesses(&self) -> Result<Harnesses> {
+        Ok(self.request(&rpc::harnesses::ListHarnesses {})?.harnesses)
     }
 
-    pub fn request_timeout<R: crate::rpc::Request>(
+    pub fn request_timeout<R: rpc::Request>(
         &self,
         request: &R,
         timeout: Duration,
@@ -404,9 +404,9 @@ fn read_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::{PROTOCOL, read_frame, write_frame};
     use serde_json::json;
     use std::os::unix::net::UnixListener;
+    use vendetta_protocol::{PROTOCOL, read_frame, write_frame};
 
     fn serve(
         script: impl FnOnce(&mut BufReader<UnixStream>, &mut UnixStream) + Send + 'static,

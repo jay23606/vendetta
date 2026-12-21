@@ -20,13 +20,13 @@ pub(crate) fn running(running: bool, pid: Option<u32>) -> Result<serde_json::Val
 }
 
 pub(crate) fn process_start(pid: u32) -> Result<String> {
-    let start = vendetta_protocol::process::process_start(pid);
+    let start = vendetta_protocol_rt::process::process_start(pid);
     ensure!(!start.is_empty(), "Missing process start");
     ensure!(
-        !vendetta_protocol::process::zombie(pid),
+        !vendetta_protocol_rt::process::zombie(pid),
         "Schedule worker has exited"
     );
-    let boot = vendetta_protocol::process::boot_id();
+    let boot = vendetta_protocol_rt::process::boot_id();
     anyhow::ensure!(!boot.is_empty(), "This boot is unknown");
     Ok(format!("{boot}:{start}"))
 }
@@ -92,7 +92,8 @@ pub(crate) fn run(
     let mut last_second = None;
     let mut last_minute = None;
     // Dispatch launches agents and waits for them, so allow several in one pass.
-    let heartbeat = vendetta_protocol::Heartbeat::new("Schedule worker", Duration::from_secs(600));
+    let heartbeat =
+        vendetta_protocol_rt::Heartbeat::new("Schedule worker", Duration::from_secs(600));
     await_worker(&heartbeat);
     loop {
         heartbeat.beat();
@@ -138,14 +139,14 @@ pub(crate) const WORKER_WAIT: Duration = Duration::from_secs(60);
 /// started beside a starting worker (a boot, a sandbox's start) would
 /// otherwise spend a one-time run already due on a dispatch that cannot
 /// reach its agent.
-pub(crate) fn await_worker(heartbeat: &vendetta_protocol::Heartbeat) {
-    let Ok(socket) = vendetta_protocol::socket_path() else {
+pub(crate) fn await_worker(heartbeat: &vendetta_protocol_rt::Heartbeat) {
+    let Ok(socket) = vendetta_protocol_rt::socket_path() else {
         return;
     };
     let deadline =
         Instant::now() + vendetta_protocol::deadline("SCHEDULE_WORKER_WAIT", WORKER_WAIT);
     while Instant::now() < deadline
-        && vendetta_protocol::Client::connect(&socket, "schedule").is_err()
+        && vendetta_protocol_rt::Client::connect(&socket, "schedule").is_err()
     {
         heartbeat.beat();
         thread::sleep(Duration::from_millis(200));
@@ -156,7 +157,7 @@ pub(crate) fn await_worker(heartbeat: &vendetta_protocol::Heartbeat) {
 /// pane, including detached children. Run the worker as its own transient user
 /// unit when a user manager is available; otherwise detach a process group.
 pub(crate) fn user_manager() -> bool {
-    vendetta_protocol::dirs::var_os("XDG_RUNTIME_DIR")
+    vendetta_protocol_rt::dirs::var_os("XDG_RUNTIME_DIR")
         .is_some_and(|runtime| Path::new(&runtime).join("systemd/private").exists())
         && vendetta_instance::var_os("PATH").is_some_and(|path| {
             std::env::split_paths(&path).any(|directory| directory.join("systemd-run").is_file())

@@ -68,7 +68,7 @@ impl Runtime {
             .spawn(move || {
                 // Voice and speech run on their own threads. The router beats
                 // before each bounded operation, the longest a 60 s download.
-                let heartbeat = Arc::new(vendetta_protocol::Heartbeat::new(
+                let heartbeat = Arc::new(vendetta_protocol_rt::Heartbeat::new(
                     format!("{name} messaging"),
                     ROUTER_WATCH,
                 ));
@@ -76,7 +76,7 @@ impl Runtime {
                     heartbeat.beat();
                     // Whether the saved state is what failed: the owner hears of that.
                     let mut unreadable = false;
-                    let connected = (|| -> Result<(router::Router, Backend, Arc<vendetta_protocol::Client>)> {
+                    let connected = (|| -> Result<(router::Router, Backend, Arc<vendetta_protocol_rt::Client>)> {
                         let transport = (platform.connect)(shutdown.clone())?;
                         let holds_alerts = transport.capabilities().holds_alerts;
                         let path = directory.join(format!(
@@ -84,7 +84,7 @@ impl Runtime {
                             transport.platform(), transport.account(), transport.owner()
                         ));
                         let client = Arc::new(
-                            vendetta_protocol::Client::connect(&control, name)?
+                            vendetta_protocol_rt::Client::connect(&control, name)?
                         );
                         // Subscribe before the first full read so no change is missed.
                         let mut topics = vec![Topic::Agents, Topic::Transcripts,
@@ -145,7 +145,7 @@ impl Runtime {
                                 let seen = inbox.generation();
                                 if voice_checked.elapsed() >= voice_recheck {
                                     voice_checked = Instant::now();
-                                    if let Ok(client) = vendetta_protocol::Client::connect(&control, name) {
+                                    if let Ok(client) = vendetta_protocol_rt::Client::connect(&control, name) {
                                         if let Ok(offered) = vendetta_transcription::Worker::offered(&client, control.clone(), name) {
                                             router.offer_worker_transcription(offered.map(|worker| {
                                                 Box::new(worker) as Box<dyn vendetta_transcription::Transcriber>
@@ -247,7 +247,7 @@ fn tell_owner_unreadable(control: &std::path::Path, name: &str, reason: &str) {
     .chars()
     .take(300)
     .collect();
-    let alerted = vendetta_protocol::Client::connect(control, name).and_then(|client| {
+    let alerted = vendetta_protocol_rt::Client::connect(control, name).and_then(|client| {
         let alerted = client.call_timeout(
             "alert",
             serde_json::json!({"text": text}),
@@ -299,7 +299,7 @@ pub(crate) fn launch_providers(options: &serde_json::Value) -> Vec<vendetta_prot
 }
 
 fn spawn_pump(
-    client: Arc<vendetta_protocol::Client>,
+    client: Arc<vendetta_protocol_rt::Client>,
     inbox: Arc<Inbox>,
     shutdown: Arc<AtomicBool>,
 ) -> std::io::Result<thread::JoinHandle<()>> {

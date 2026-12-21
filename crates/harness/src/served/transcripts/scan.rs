@@ -355,7 +355,7 @@ pub(super) fn scan(
                 path,
                 result.offset,
                 value,
-                &vendetta_protocol::notifications_directory(),
+                &vendetta_protocol_rt::notifications_directory(),
             )
         {
             // The owner sent this image; showing it back to them is only noise.

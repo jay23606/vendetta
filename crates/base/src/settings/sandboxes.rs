@@ -455,7 +455,11 @@ pub fn refuse_clone(cwd: &str) -> Result<()> {
     let own = vendetta_instance::var_os(INSIDE_ENV)
         .and(vendetta_instance::var_os("VENDETTA_PROJECT_DIR"))
         .map(PathBuf::from);
-    refuse_clone_on(cwd, &vendetta_protocol::state_directory(), own.as_deref())
+    refuse_clone_on(
+        cwd,
+        &vendetta_protocol_rt::state_directory(),
+        own.as_deref(),
+    )
 }
 
 /// [`refuse_clone`] with this worker's state folder and, inside a sandbox,
@@ -487,7 +491,7 @@ mod tests {
 
     #[test]
     fn nothing_on_the_host_runs_in_a_sandboxes_folder() {
-        let state = vendetta_protocol::state_directory();
+        let state = vendetta_protocol_rt::state_directory();
         let clone = state.join("sandboxes/g/g");
         assert!(refuse_clone(clone.to_str().unwrap()).is_err());
         assert!(refuse_clone(state.join("sandboxes/g/g/../g/src").to_str().unwrap()).is_err());

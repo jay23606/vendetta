@@ -13,7 +13,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic};
+use vendetta_protocol::{Event, ServiceCall, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 pub(crate) const SERVICE: &str = "voice";
 const TICK: Duration = Duration::from_millis(500);

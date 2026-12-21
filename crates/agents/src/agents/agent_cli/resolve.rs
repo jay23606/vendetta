@@ -5,8 +5,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use vendetta_protocol::Client;
 use vendetta_protocol::rpc::{agents::LaunchOptions, projects::ListProjects};
+use vendetta_protocol_rt::Client;
 
 /// Which agents a reference may name.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,7 +106,7 @@ pub(super) enum Target {
 pub(super) fn live_or_exited(client: &Client, reference: &str) -> Result<Target> {
     match resolve(client, reference, Scope::Live) {
         Ok(id) => return Ok(Target::Live(id)),
-        Err(error) if vendetta_protocol::uncertain(&error) => return Err(error),
+        Err(error) if vendetta_protocol_rt::uncertain(&error) => return Err(error),
         Err(_) => {}
     }
     ensure!(

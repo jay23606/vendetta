@@ -71,4 +71,4 @@ pub fn check() -> Result<Connection> {
     Ok(connection)
 }
 
-pub use vendetta_protocol::process::descendant;
+pub use vendetta_protocol_rt::process::descendant;

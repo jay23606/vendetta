@@ -136,7 +136,7 @@ impl State {
         let before = confirmed.len();
         confirmed.retain(|known| allowed.contains(known));
         if confirmed.len() != before {
-            vendetta_protocol::write_private(
+            vendetta_protocol_rt::write_private(
                 &self.confirmed_file,
                 &serde_json::to_vec(&*confirmed)?,
             )?;
@@ -242,7 +242,7 @@ impl Declared for Host<'_> {
             } else {
                 declared.insert(plugin.to_owned(), references);
             }
-            vendetta_protocol::write_private(
+            vendetta_protocol_rt::write_private(
                 &state.declared_file,
                 &serde_json::to_vec(&*declared)?,
             )?;
@@ -395,7 +395,7 @@ fn confirmed(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> 
         ));
     }
     confirmed.insert(known);
-    vendetta_protocol::write_private(&state.confirmed_file, &serde_json::to_vec(&*confirmed)?)?;
+    vendetta_protocol_rt::write_private(&state.confirmed_file, &serde_json::to_vec(&*confirmed)?)?;
     Ok(())
 }
 
@@ -611,7 +611,7 @@ mod tests {
 
         // What a restart loads is pruned against what is named now.
         state.confirmed.lock().unwrap().insert(first.clone());
-        vendetta_protocol::write_private(
+        vendetta_protocol_rt::write_private(
             &state.confirmed_file,
             &serde_json::to_vec(&*state.confirmed.lock().unwrap()).unwrap(),
         )

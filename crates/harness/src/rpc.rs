@@ -18,7 +18,8 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{FinalReference, Profile, ProviderId, bounded::Within};
+use vendetta_protocol::{FinalReference, Profile, ProviderId};
+use vendetta_protocol_rt::bounded::Within;
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
@@ -233,7 +234,7 @@ pub fn socket_path_in(control: &Path, id: &ProviderId) -> Result<PathBuf> {
 pub fn socket_path(id: &ProviderId) -> Result<PathBuf> {
     let control = match vendetta_instance::var_os(vendetta_protocol::SOCKET_ENV) {
         Some(control) => PathBuf::from(control),
-        None => vendetta_protocol::socket_path()?,
+        None => vendetta_protocol_rt::socket_path()?,
     };
     socket_path_in(&control, id)
 }
@@ -266,9 +267,10 @@ pub fn serve_at(path: &Path, harness: Arc<dyn Harness>, client: u32) -> Result<(
         .name("harness-accept".into())
         .spawn(move || {
             for stream in listener.incoming().flatten() {
-                let trusted = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
-                    pid == client && uid == vendetta_protocol::process::uid()
-                });
+                let trusted =
+                    vendetta_protocol_rt::process::peer(&stream).is_ok_and(|(pid, uid)| {
+                        pid == client && uid == vendetta_protocol_rt::process::uid()
+                    });
                 if !trusted {
                     continue;
                 }
@@ -325,8 +327,10 @@ fn handle(harness: &dyn Harness, line: &[u8]) -> Result<Vec<u8>> {
         limits.request
     );
     request.check_counts()?;
-    let call =
-        vendetta_protocol::Heartbeat::new(format!("harness call {}", request.method()), CALL_LIMIT);
+    let call = vendetta_protocol_rt::Heartbeat::new(
+        format!("harness call {}", request.method()),
+        CALL_LIMIT,
+    );
     let method = request.method();
     let value = answer(harness, request)?;
     drop(call);
@@ -406,7 +410,7 @@ pub struct Remote {
     id: ProviderId,
     pid: u32,
     start: String,
-    idle: vendetta_protocol::idle::Idle,
+    idle: vendetta_protocol_rt::idle::Idle,
 }
 
 impl Remote {
@@ -418,7 +422,7 @@ impl Remote {
             id,
             pid,
             start,
-            idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
+            idle: vendetta_protocol_rt::idle::Idle::new(KEPT_MOST, KEPT),
         };
         let hello: Hello = remote.call(&Request::Hello)?;
         ensure!(
@@ -455,7 +459,7 @@ impl Remote {
     /// alone. A kept one stays its: a process's connection outlives no process.
     fn open(&self, deadline: Instant) -> Result<UnixStream> {
         let stream =
-            vendetta_protocol::bounded::connect(&self.path, deadline).map_err(|error| {
+            vendetta_protocol_rt::bounded::connect(&self.path, deadline).map_err(|error| {
                 // A full backlog: it runs, and took nothing in time.
                 self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
                     "did not take the call in time"
@@ -463,10 +467,10 @@ impl Remote {
                     "is not running"
                 })
             })?;
-        let served = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
+        let served = vendetta_protocol_rt::process::peer(&stream).is_ok_and(|(pid, uid)| {
             pid == self.pid
-                && uid == vendetta_protocol::process::uid()
-                && vendetta_protocol::process::process_start(pid) == self.start
+                && uid == vendetta_protocol_rt::process::uid()
+                && vendetta_protocol_rt::process::process_start(pid) == self.start
         });
         if !served {
             return Err(self.unavailable("is served by another process"));
@@ -502,7 +506,7 @@ impl Remote {
             // Closed by the plugin since its check (it restarted): nothing was
             // read, so the call goes once more on a connection of its own.
             Some(kept) => match send(&kept) {
-                Err(error) if vendetta_protocol::idle::closed_by_peer(&error) => {
+                Err(error) if vendetta_protocol_rt::idle::closed_by_peer(&error) => {
                     let stream = self.open(deadline)?;
                     sent(send(&stream))?;
                     stream

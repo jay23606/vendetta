@@ -26,16 +26,16 @@ fn append(path: &Path, records: &[String]) {
 
 /// The state this process's status record holds now.
 fn recorded() -> Option<String> {
-    let path =
-        vendetta_protocol::state_directory().join(format!("{}-{SESSION}.json", std::process::id()));
+    let path = vendetta_protocol_rt::state_directory()
+        .join(format!("{}-{SESSION}.json", std::process::id()));
     let record: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     record["state"].as_str().map(str::to_owned)
 }
 
 /// The turn id this process's status record holds now.
 fn recorded_turn() -> Option<String> {
-    let path =
-        vendetta_protocol::state_directory().join(format!("{}-{SESSION}.json", std::process::id()));
+    let path = vendetta_protocol_rt::state_directory()
+        .join(format!("{}-{SESSION}.json", std::process::id()));
     let record: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     record["turn"].as_str().map(str::to_owned)
 }
@@ -75,7 +75,7 @@ both! {
     let pid = std::process::id();
     let agent = Watched {
         pid,
-        start: vendetta_protocol::process::process_start(pid),
+        start: vendetta_protocol_rt::process::process_start(pid),
         path: path.clone(),
     };
 
@@ -108,7 +108,7 @@ both! {
     let pid = std::process::id();
     let agent = Watched {
         pid,
-        start: vendetta_protocol::process::process_start(pid),
+        start: vendetta_protocol_rt::process::process_start(pid),
         path: path.clone(),
     };
     harness().watch(std::slice::from_ref(&agent)).unwrap();

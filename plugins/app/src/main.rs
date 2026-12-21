@@ -45,8 +45,8 @@ enum Command {
 }
 
 fn main() {
-    vendetta_protocol::few_arenas(vendetta_protocol::ARENAS);
-    vendetta_protocol::run_main("Error", run);
+    vendetta_protocol_rt::few_arenas(vendetta_protocol_rt::ARENAS);
+    vendetta_protocol_rt::run_main("Error", run);
 }
 
 fn run() -> Result<()> {
@@ -73,15 +73,15 @@ enum AppCommand {
 }
 
 fn app(config: Option<PathBuf>, command: AppCommand) -> Result<()> {
-    let directory = vendetta_protocol::notifications_directory();
-    vendetta_protocol::private_state_directory(&directory)?;
+    let directory = vendetta_protocol_rt::notifications_directory();
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     match command {
         AppCommand::Pair { json } => {
             let loaded = plugin::load::<Settings>(config, PLUGIN)?;
             let mut app = loaded
                 .settings
                 .context("Configure [plugins.app] before pairing a device")?;
-            if let Some(url) = vendetta_protocol::socket_path()
+            if let Some(url) = vendetta_protocol_rt::socket_path()
                 .ok()
                 .and_then(|control| service::address_in_use(&control, PLUGIN))
             {

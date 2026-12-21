@@ -19,7 +19,8 @@ use std::{
 };
 use vendetta_credentials::TokenSource;
 use vendetta_plugin_rt::{plugin_table, terminating};
-use vendetta_protocol::{Client, Heartbeat, Topic};
+use vendetta_protocol::Topic;
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// Alerts waiting for delivery; more are dropped.
 const QUEUE: usize = 32;
@@ -362,7 +363,7 @@ fn read(client: &Client) -> Result<Vec<Notice>> {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-ntfy", run);
+    vendetta_protocol_rt::run_main("vendetta-ntfy", run);
 }
 
 fn run() -> Result<()> {
@@ -371,7 +372,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Vendetta alerts pushed to an ntfy topic; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "ntfy")?;
     let settings = config.settings.context("Configure [plugins.ntfy] url")?;
     validate(

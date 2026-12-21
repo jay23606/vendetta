@@ -6,7 +6,7 @@ pub(super) fn serve(listener: TcpListener, shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-accept".into())
         .spawn(move || {
-            let heartbeat = vendetta_protocol::Heartbeat::new("App accept", ACCEPT_WATCH);
+            let heartbeat = vendetta_protocol_rt::Heartbeat::new("App accept", ACCEPT_WATCH);
             while !shared.stop.load(Ordering::Acquire) {
                 heartbeat.beat();
                 match listener.accept() {

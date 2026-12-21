@@ -27,7 +27,7 @@ use vendetta_library::{
 
 /// Where the plugin keeps its library: `<state>/tools`.
 pub fn dir() -> PathBuf {
-    vendetta_protocol::state_directory().join("tools")
+    vendetta_protocol_rt::state_directory().join("tools")
 }
 
 /// The references the library's servers read, which the owner confirms.

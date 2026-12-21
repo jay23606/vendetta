@@ -59,7 +59,7 @@ impl Kept {
     /// The record of `name`, if one is kept.
     pub fn get(&self, name: &str) -> Result<Option<Sealed>> {
         ensure!(valid_name(name), "Not a credential name: {name:?}");
-        let Some(bytes) = vendetta_protocol::read_state(
+        let Some(bytes) = vendetta_protocol_rt::read_state(
             &self.dir,
             &format!("{name}.json"),
             MAX_RECORD,
@@ -99,7 +99,7 @@ impl Kept {
             "Not a credential name: {:?}",
             sealed.name
         );
-        vendetta_protocol::write_private(
+        vendetta_protocol_rt::write_private(
             &self.file(&sealed.name),
             &serde_json::to_vec_pretty(sealed)?,
         )

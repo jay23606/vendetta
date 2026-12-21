@@ -111,12 +111,12 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::{Frame, PROTOCOL, read_frame, write_frame};
     use serde_json::json;
     use std::{
         io::BufReader,
         os::unix::net::{UnixListener, UnixStream},
     };
+    use vendetta_protocol::{Frame, PROTOCOL, read_frame, write_frame};
 
     /// Answers `hello`, then the next request's params.
     fn accept(listener: &UnixListener) -> (BufReader<UnixStream>, UnixStream, u64, Value) {

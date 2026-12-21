@@ -170,7 +170,7 @@ impl NativeRecord {
     pub fn read(path: &Path) -> Option<Self> {
         let meta = fs::symlink_metadata(path).ok()?;
         if !meta.is_file()
-            || meta.uid() != vendetta_protocol::process::uid()
+            || meta.uid() != vendetta_protocol_rt::process::uid()
             || meta.len() > 64 * 1024
         {
             return None;
@@ -220,10 +220,10 @@ pub fn earlier_records(
                 return None;
             }
             let meta = fs::symlink_metadata(&path).ok()?;
-            if !meta.is_file() || meta.uid() != vendetta_protocol::process::uid() {
+            if !meta.is_file() || meta.uid() != vendetta_protocol_rt::process::uid() {
                 return None;
             }
-            let gone = vendetta_protocol::process::process_start(helper) != helper_start;
+            let gone = vendetta_protocol_rt::process::process_start(helper) != helper_start;
             Some((path, gone))
         })
         .collect()
@@ -233,22 +233,22 @@ pub fn earlier_records(
 /// the harness's agent by `is_root` (its name and arguments).
 pub fn verify_root(pid: u32, start: &str, is_root: impl Fn(&str, &[u8]) -> bool) -> Result<()> {
     ensure!(
-        pid > 1 && !start.is_empty() && vendetta_protocol::process::process_start(pid) == start,
+        pid > 1 && !start.is_empty() && vendetta_protocol_rt::process::process_start(pid) == start,
         "Stale native root"
     );
     ensure!(
-        vendetta_protocol::process::owner(pid) == Some(vendetta_protocol::process::uid()),
+        vendetta_protocol_rt::process::owner(pid) == Some(vendetta_protocol_rt::process::uid()),
         "Native root owner mismatch"
     );
-    let (_, name) = vendetta_protocol::process::info(pid).context("Missing native root")?;
-    let args =
-        vendetta_protocol::process::command_line(pid).context("Missing native root arguments")?;
+    let (_, name) = vendetta_protocol_rt::process::info(pid).context("Missing native root")?;
+    let args = vendetta_protocol_rt::process::command_line(pid)
+        .context("Missing native root arguments")?;
     ensure!(is_root(&name, &args), "Not the harness's root");
     Ok(())
 }
 /// `helper` is a direct child of `root` and this user's.
 pub fn verify_child(helper: u32, root: u32) -> Result<()> {
-    let parent = vendetta_protocol::process::info(helper)
+    let parent = vendetta_protocol_rt::process::info(helper)
         .map(|(parent, _)| parent)
         .context("Missing process parent")?;
     ensure!(
@@ -256,7 +256,7 @@ pub fn verify_child(helper: u32, root: u32) -> Result<()> {
         "Invalid native helper parent"
     );
     ensure!(
-        vendetta_protocol::process::owner(helper) == Some(vendetta_protocol::process::uid()),
+        vendetta_protocol_rt::process::owner(helper) == Some(vendetta_protocol_rt::process::uid()),
         "Helper owner mismatch"
     );
     Ok(())
@@ -316,11 +316,11 @@ pub fn record_failure(state: &Path, id: &str, error: &str) {
 
 /// The directory of the native bridges' private sockets.
 pub fn directory() -> Result<PathBuf> {
-    let state = vendetta_protocol::dirs::var_os("XDG_STATE_HOME")
+    let state = vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
-            vendetta_protocol::dirs::var_os("HOME")
+            vendetta_protocol_rt::dirs::var_os("HOME")
                 .filter(|value| !value.is_empty())
                 .map(|home| PathBuf::from(home).join(".local/state"))
         })
@@ -350,8 +350,8 @@ pub fn sends_back(text: &str) -> bool {
 /// writes a `vendetta.toml`: the worker's `check_project_file` answer on
 /// stdout, `{path, error}`. Without a worker, nothing is said.
 pub fn check_project(path: &str) -> anyhow::Result<()> {
-    let answer = vendetta_protocol::socket_path()
-        .and_then(|socket| vendetta_protocol::Client::connect(&socket, "check-project"))
+    let answer = vendetta_protocol_rt::socket_path()
+        .and_then(|socket| vendetta_protocol_rt::Client::connect(&socket, "check-project"))
         .and_then(|client| {
             client.call_timeout(
                 "check_project_file",
@@ -368,8 +368,8 @@ pub fn check_project(path: &str) -> anyhow::Result<()> {
 /// session's system prompt: the worker's `agent_instructions` for the
 /// calling agent on stdout, else `{"error": ...}`, and its last text stands.
 pub fn workflows() -> anyhow::Result<()> {
-    let answer = vendetta_protocol::socket_path()
-        .and_then(|socket| vendetta_protocol::Client::connect(&socket, "workflows"))
+    let answer = vendetta_protocol_rt::socket_path()
+        .and_then(|socket| vendetta_protocol_rt::Client::connect(&socket, "workflows"))
         .and_then(|client| {
             client.call_timeout(
                 "agent_instructions",
@@ -391,8 +391,8 @@ pub fn check_links() -> anyhow::Result<()> {
     std::io::stdin()
         .take(256 * 1024)
         .read_to_string(&mut text)?;
-    let answer = vendetta_protocol::socket_path()
-        .and_then(|socket| vendetta_protocol::Client::connect(&socket, "check-links"))
+    let answer = vendetta_protocol_rt::socket_path()
+        .and_then(|socket| vendetta_protocol_rt::Client::connect(&socket, "check-links"))
         .and_then(|client| {
             client.call_timeout(
                 "check_links",

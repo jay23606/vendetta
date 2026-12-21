@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use vendetta_plugin_rt::load_config;
-use vendetta_protocol::TerminalTmux;
+use vendetta_protocol_rt::TerminalTmux;
 use vendetta_ui_common::icons::Icons;
 
 /// A small panel in your terminal's top-right corner on Hyprland, listing running

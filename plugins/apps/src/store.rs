@@ -33,7 +33,7 @@ impl Paths {
     /// `person`: this worker is a person's under the admin's account, whose
     /// data folder is the admin's.
     pub fn from_env(person: bool) -> Self {
-        let state = vendetta_protocol::state_directory();
+        let state = vendetta_protocol_rt::state_directory();
         let apps = state.join("plugins/apps");
         // An owned test's own marketplace: its data folder is also where
         // rootless Podman keeps containers, so a test never moves it.
@@ -56,10 +56,12 @@ impl Paths {
 
 /// `$XDG_DATA_HOME/vendetta`, else `~/.local/share/vendetta`.
 pub fn data_directory() -> PathBuf {
-    if let Some(data) = vendetta_protocol::dirs::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+    if let Some(data) =
+        vendetta_protocol_rt::dirs::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty())
+    {
         return PathBuf::from(data).join("vendetta");
     }
-    PathBuf::from(vendetta_protocol::dirs::var_os("HOME").unwrap_or_default())
+    PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").unwrap_or_default())
         .join(".local/share/vendetta")
 }
 

@@ -183,7 +183,7 @@ pub fn attach(config: Option<PathBuf>, on_host: &str, name: &str) -> Result<()> 
             ..Project::default()
         },
     );
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let sandbox = Sandbox::new(&settings, name, &state)?;
     let runtime = Runtime::for_sandbox(&settings, &sandbox)?;
     let mut found: BTreeMap<String, vendetta_provision::Container> = runtime.driver.call(
@@ -235,7 +235,7 @@ pub fn attach(config: Option<PathBuf>, on_host: &str, name: &str) -> Result<()> 
 
 /// `vendetta sandbox detach NAME`: forgets an attached sandbox here.
 pub fn detach(name: &str) -> Result<()> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     projects::update(&state, |projects| {
         match projects.get(name) {
             Some(entry) if entry.origin == Origin::Attached => {}

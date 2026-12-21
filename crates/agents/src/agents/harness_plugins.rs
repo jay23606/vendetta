@@ -248,9 +248,9 @@ fn forget_file(directory: &Path, id: &ProviderId) {
 
 /// Writes `kept` in place of the old file, whole or not at all.
 fn keep(directory: &Path, kept: &Kept) -> Result<()> {
-    vendetta_protocol::private_state_directory(directory)?;
-    let temporary = format!("{}.harness.tmp", vendetta_protocol::process::uuid()?);
-    vendetta_protocol::write_state(
+    vendetta_protocol_rt::private_state_directory(directory)?;
+    let temporary = format!("{}.harness.tmp", vendetta_protocol_rt::process::uuid()?);
+    vendetta_protocol_rt::write_state(
         directory,
         &format!("{}.json", kept.declaration.id),
         &temporary,
@@ -606,7 +606,7 @@ pub fn remote(id: &str) -> Option<Result<Arc<Remote>>> {
 /// kept declarations.
 pub fn identify_kept_harnesses(config: &vendetta_base::config::Config) {
     identify_kept(
-        &vendetta_protocol::state_directory().join("harnesses"),
+        &vendetta_protocol_rt::state_directory().join("harnesses"),
         &vendetta_plugins::harness_plugins(&config.plugins),
     );
 }

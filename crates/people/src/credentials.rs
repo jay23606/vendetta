@@ -6,7 +6,7 @@ use vendetta_secrets::sealed::{Kept, Sealed};
 
 /// The sealed copies kept here.
 pub fn records() -> Kept {
-    Kept::new(vendetta_protocol::state_directory().join("coordinator/credentials"))
+    Kept::new(vendetta_protocol_rt::state_directory().join("coordinator/credentials"))
 }
 
 /// The sealed copy kept here of `name`, if any.

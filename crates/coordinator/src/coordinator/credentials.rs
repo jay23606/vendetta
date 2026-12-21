@@ -54,7 +54,7 @@ struct Named {
 
 impl Credentials {
     pub fn open(dir: PathBuf) -> Result<Self> {
-        vendetta_protocol::private_state_directory(&dir)?;
+        vendetta_protocol_rt::private_state_directory(&dir)?;
         Ok(Self {
             records: Kept::new(dir),
             lock: Mutex::default(),

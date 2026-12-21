@@ -10,10 +10,8 @@ use std::{
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
-use vendetta_protocol::{
-    Client,
-    rpc::desktop::{ShownViewport, WindowViewports},
-};
+use vendetta_protocol::rpc::desktop::{ShownViewport, WindowViewports};
+use vendetta_protocol_rt::Client;
 use vendetta_ui_common::{
     desktop::Connection,
     hyprland::{Monitor, Window, query_at},

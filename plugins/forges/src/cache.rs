@@ -30,7 +30,7 @@ pub fn save_every() -> Duration {
 }
 
 pub fn path() -> PathBuf {
-    vendetta_protocol::state_directory().join(FILE)
+    vendetta_protocol_rt::state_directory().join(FILE)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -135,11 +135,11 @@ pub fn save(
     let _ = fs::remove_file(&temporary);
     // No fsync: it can stall for seconds on a busy disk, and a torn file
     // is ignored on load.
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &temporary,
         path,
         &bytes,
-        vendetta_protocol::Atomic::UNSYNCED,
+        vendetta_protocol_rt::Atomic::UNSYNCED,
     )
 }
 

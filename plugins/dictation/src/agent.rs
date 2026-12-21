@@ -20,7 +20,8 @@ use vendetta_protocol::rpc::{
     agents::{AgentInWindow, ListAgents},
     conversation::{Origin, OriginKind, SendMessage, SendRefusal},
 };
-use vendetta_protocol::{Client, InputBlockReason, State};
+use vendetta_protocol::{InputBlockReason, State};
+use vendetta_protocol_rt::Client;
 
 /// A pick asks the worker for the agent in the focused window.
 const PICK: Duration = Duration::from_secs(5);

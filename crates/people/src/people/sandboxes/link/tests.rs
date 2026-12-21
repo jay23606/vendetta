@@ -366,7 +366,7 @@ fn a_call_written_before_its_channel_ended_is_uncertain() {
     let error = conn
         .wait((3, 1), receiver, Duration::from_secs(1))
         .unwrap_err();
-    assert!(vendetta_protocol::uncertain(&error));
+    assert!(vendetta_protocol_rt::uncertain(&error));
     // The sandbox's own refusal is certain.
     let (sender, receiver) = mpsc::sync_channel(1);
     sender
@@ -375,9 +375,9 @@ fn a_call_written_before_its_channel_ended_is_uncertain() {
     let error = conn
         .wait((3, 2), receiver, Duration::from_secs(1))
         .unwrap_err();
-    assert!(!vendetta_protocol::uncertain(&error));
-    assert!(!vendetta_protocol::uncertain(&certain(
-        vendetta_protocol::Uncertain("x".into()).into()
+    assert!(!vendetta_protocol_rt::uncertain(&error));
+    assert!(!vendetta_protocol_rt::uncertain(&certain(
+        vendetta_protocol_rt::Uncertain("x".into()).into()
     )));
     conn.close();
 }

@@ -80,7 +80,7 @@ pub fn own_id_of_repository(main: &Path) -> Option<String> {
             .map(|link| link.sandbox.clone())
             .collect(),
         None => super::settings(vendetta_base::config::running().map(ToOwned::to_owned))
-            .map(|settings| super::configured(&settings, &vendetta_protocol::state_directory()))
+            .map(|settings| super::configured(&settings, &vendetta_protocol_rt::state_directory()))
             .unwrap_or_default(),
     };
     sandboxes

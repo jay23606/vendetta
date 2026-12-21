@@ -15,6 +15,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde_json.workspace = true
 webpki-roots = "1"
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 
 [dev-dependencies]
 tempfile.workspace = true

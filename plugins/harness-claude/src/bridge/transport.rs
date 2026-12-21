@@ -43,15 +43,15 @@ pub(super) fn lifetime_gone(pid: u32, start: &str) -> Result<bool> {
         pid > 1 && !start.is_empty() && start.bytes().all(|byte| byte.is_ascii_digit()),
         "Invalid helper lifetime"
     );
-    let actual = vendetta_protocol::process::process_start(pid);
+    let actual = vendetta_protocol_rt::process::process_start(pid);
     if actual.is_empty() {
         ensure!(
-            !vendetta_protocol::process::alive(pid),
+            !vendetta_protocol_rt::process::alive(pid),
             "Unknown helper lifetime"
         );
         return Ok(true);
     }
-    Ok(actual != start || vendetta_protocol::process::zombie(pid))
+    Ok(actual != start || vendetta_protocol_rt::process::zombie(pid))
 }
 
 /// How long a helper waits for the one it replaces to exit.
@@ -61,11 +61,11 @@ pub(super) const RETIRE_TIME: Duration = Duration::from_secs(2);
 /// pinned first, so the signal reaches that exact process or none.
 pub(super) fn retire(pid: u32, start: &str, root: u32) -> Result<()> {
     ensure!(pid != std::process::id(), "Socket owned by this helper");
-    let pinned = vendetta_protocol::process::Pinned::pin(pid)?;
+    let pinned = vendetta_protocol_rt::process::Pinned::pin(pid)?;
     ensure!(
-        vendetta_protocol::process::process_start(pid) == start
+        vendetta_protocol_rt::process::process_start(pid) == start
             && parent(pid)? == root
-            && vendetta_protocol::process::owner(pid) == Some(uid()),
+            && vendetta_protocol_rt::process::owner(pid) == Some(uid()),
         "Socket owner is not this root's helper"
     );
     pinned.terminate()?;
@@ -145,7 +145,7 @@ pub(super) fn reclaim_owned_socket(
             same_private_socket(socket, &owner),
             "Socket identity mismatch"
         );
-        match vendetta_protocol::bounded::connect(path, Instant::now() + IO_TIME) {
+        match vendetta_protocol_rt::bounded::connect(path, Instant::now() + IO_TIME) {
             Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => (),
             _ => bail!("Stale socket still accepts connections or has unknown state"),
         }

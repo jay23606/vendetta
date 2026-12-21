@@ -82,8 +82,8 @@ pub(crate) fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
             Ok(())
         }
         Command::Reload => {
-            let reply = vendetta_protocol::Client::connect(
-                &vendetta_protocol::socket_path()?,
+            let reply = vendetta_protocol_rt::Client::connect(
+                &vendetta_protocol_rt::socket_path()?,
                 "config-reload",
             )
             .context("The worker applies the config; start it with `vendetta notify start`")?
@@ -107,7 +107,7 @@ fn check_shared(path: &Path) -> Result<()> {
             .parse()
             .with_context(|| format!("Parse {}", shared.display()))?;
         table.remove("placement");
-        let worker = vendetta_base::settings::shared::Registry::worker();
+        let worker = vendetta_protocol_rt::shared_keys::worker_registry();
         vendetta_base::settings::shared::check_as(&worker, &table)
             .with_context(|| format!("{}", shared.display()))?;
         println!("{} is valid", shared.display());

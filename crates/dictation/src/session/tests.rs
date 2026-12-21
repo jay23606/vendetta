@@ -607,7 +607,7 @@ impl Recipient for FakeRecipient {
     fn submit(&mut self, text: &str) -> Result<Taken> {
         self.submitted.push(text.into());
         if self.unconfirmed {
-            return Err(vendetta_protocol::Uncertain("timed out".into()).into());
+            return Err(vendetta_protocol_rt::Uncertain("timed out".into()).into());
         }
         Ok(if self.busy { Taken::Queued } else { Taken::Now })
     }

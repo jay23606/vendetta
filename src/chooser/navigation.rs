@@ -9,8 +9,8 @@ use vendetta_protocol::rpc::desktop::{
 use vendetta_terminal::keys::{ChooserView, chooser_args};
 
 /// The worker, which finds agents; navigation only shows what it names.
-fn worker(name: &str) -> Result<vendetta_protocol::Client> {
-    vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, name)
+fn worker(name: &str) -> Result<vendetta_protocol_rt::Client> {
+    vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, name)
         .context("Opening an agent needs the worker; start it with `vendetta notify start`")
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn focus_sandbox_agent(
     key: &str,
 ) -> Result<()> {
     let client =
-        vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "agent-focus")
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "agent-focus")
             .context("Opening a sandbox's agent needs the worker")?;
     let focused = client.call(
         "focus_sandbox_agent",
@@ -285,7 +285,7 @@ mod tests {
             updated_ms: 1,
             source: "hook".into(),
             question_pending: false,
-            cwd: vendetta_protocol::master_directory()
+            cwd: vendetta_protocol_rt::master_directory()
                 .to_string_lossy()
                 .into_owned(),
             bridge_stale_ms: None,
@@ -381,7 +381,7 @@ mod tests {
             updated_ms: 1,
             source: "hook".into(),
             question_pending: false,
-            cwd: vendetta_protocol::master_directory()
+            cwd: vendetta_protocol_rt::master_directory()
                 .to_string_lossy()
                 .into_owned(),
             bridge_stale_ms: None,

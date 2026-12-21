@@ -47,11 +47,11 @@ impl Saves {
             .file
             .parent()
             .ok_or_else(|| anyhow::anyhow!("The app's chats file has no folder"))?;
-        vendetta_protocol::write_atomic(
+        vendetta_protocol_rt::write_atomic(
             &folder.join(".app-topics.tmp"),
             &self.shared.file,
             raw,
-            vendetta_protocol::Atomic::UNSYNCED,
+            vendetta_protocol_rt::Atomic::UNSYNCED,
         )?;
         if self.thread.get().is_none() {
             let shared = self.shared.clone();

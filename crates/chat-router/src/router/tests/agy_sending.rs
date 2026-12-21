@@ -10,7 +10,8 @@ use std::{
     sync::{Arc, Condvar, mpsc},
     time::{Duration, Instant},
 };
-use vendetta_protocol::{Client, Frame, PROTOCOL, read_frame, write_frame};
+use vendetta_protocol::{Frame, PROTOCOL, read_frame, write_frame};
+use vendetta_protocol_rt::Client;
 
 fn agy_agent(handle: &str, conversation: &str, process: &str) -> Value {
     json!({

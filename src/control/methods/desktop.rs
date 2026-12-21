@@ -197,7 +197,7 @@ fn window_viewports(control: &mut Control, name: &str, arguments: Value) -> Resu
 fn depth(mut pid: u32, window: u32) -> usize {
     let mut steps = 0;
     while pid != window && pid > 1 && steps < 64 {
-        pid = vendetta_protocol::process::info(pid).map_or(0, |(parent, _)| parent);
+        pid = vendetta_protocol_rt::process::info(pid).map_or(0, |(parent, _)| parent);
         steps += 1;
     }
     steps

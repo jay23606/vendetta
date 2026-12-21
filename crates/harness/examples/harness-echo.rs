@@ -86,7 +86,7 @@ fn write_statuses(id: &ProviderId, agents: &[Watched]) {
             permission_mode: None,
             turn: None,
         }
-        .write(&vendetta_protocol::state_directory());
+        .write(&vendetta_protocol_rt::state_directory());
     }
 }
 
@@ -132,7 +132,7 @@ impl Harness for Echo {
 }
 
 fn main() -> Result<()> {
-    vendetta_protocol::exit_on_panic();
+    vendetta_protocol_rt::exit_on_panic();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let [id, names, report] = arguments.as_slice() else {
         bail!("usage: harness-echo ID NAMES REPORT");
@@ -142,8 +142,8 @@ fn main() -> Result<()> {
         .context("Run me as a plugin of a worker")?;
     let stream = UnixStream::connect(&control)?;
     // The worker is the control socket's server: the one client the harness answers.
-    let (worker, _) = vendetta_protocol::process::peer(&stream)?;
-    let client = vendetta_protocol::Client::over(stream, "harness-echo")?;
+    let (worker, _) = vendetta_protocol_rt::process::peer(&stream)?;
+    let client = vendetta_protocol_rt::Client::over(stream, "harness-echo")?;
     let mut capabilities = vec!["transcript_status"];
     if vendetta_instance::var_os("HARNESS_ECHO_TALK").is_some() {
         capabilities.push("talks");

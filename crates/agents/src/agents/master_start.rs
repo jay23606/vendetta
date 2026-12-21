@@ -98,7 +98,7 @@ pub fn elsewhere() -> Option<String> {
 /// Whether an agent of `project` running in `cwd` is the Master, when
 /// `master` is the project that holds it ([`project`]).
 pub fn is_master(master: Option<&str>, project: &str, cwd: &str) -> bool {
-    master == Some(project) && vendetta_protocol::is_master_directory(cwd)
+    master == Some(project) && vendetta_protocol_rt::is_master_directory(cwd)
 }
 
 pub(super) use vendetta_protocol::MasterStart as Settings;
@@ -120,7 +120,7 @@ pub fn start() -> Result<Settings> {
 /// which is made when missing.
 pub fn settings() -> Result<(String, PathBuf, Settings)> {
     let start = start()?;
-    let cwd = vendetta_protocol::master_directory();
+    let cwd = vendetta_protocol_rt::master_directory();
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -241,7 +241,7 @@ impl Receipt {
         {
             return false;
         }
-        let current = vendetta_protocol::process::boot_id();
+        let current = vendetta_protocol_rt::process::boot_id();
         if current.is_empty() {
             return false;
         }
@@ -310,7 +310,7 @@ impl Guard {
         let meta = lock.metadata()?;
         ensure!(
             meta.is_file()
-                && meta.uid() == vendetta_protocol::process::uid()
+                && meta.uid() == vendetta_protocol_rt::process::uid()
                 && meta.mode() & 0o077 == 0,
             "Master lock must be a private owned regular file"
         );
@@ -386,7 +386,7 @@ impl Guard {
         let meta = file.metadata()?;
         ensure!(
             meta.is_file()
-                && meta.uid() == vendetta_protocol::process::uid()
+                && meta.uid() == vendetta_protocol_rt::process::uid()
                 && meta.mode() & 0o077 == 0
                 && meta.len() <= 64 * 1024,
             "Invalid Master launch receipt"
@@ -421,7 +421,7 @@ impl Guard {
 }
 
 fn private_directory(dir: &Path) -> Result<()> {
-    vendetta_protocol::private_directory(
+    vendetta_protocol_rt::private_directory(
         dir,
         "Master journal directory must be private, owned, and not a symlink",
     )

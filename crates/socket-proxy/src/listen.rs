@@ -16,7 +16,7 @@ use std::{
     thread,
     time::Duration,
 };
-use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
+use vendetta_protocol_rt::poller::{Event, Events, PollMode, Poller};
 
 /// Where a socket is served, and for whom.
 #[derive(Clone, Debug, PartialEq)]
@@ -212,7 +212,7 @@ pub fn peer_uid(stream: &UnixStream) -> Option<(u32, i32)> {
 /// The uid and pid of a connection's peer, as the kernel recorded them.
 #[cfg(not(target_os = "linux"))]
 pub fn peer_uid(stream: &UnixStream) -> Option<(u32, i32)> {
-    let (pid, uid) = vendetta_protocol::process::peer(stream).ok()?;
+    let (pid, uid) = vendetta_protocol_rt::process::peer(stream).ok()?;
     Some((uid, pid as i32))
 }
 

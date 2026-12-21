@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn a_shared_managers_updates_setting_is_its_sharers_and_refused_here() {
     let (dir, instance) = super::worker::folders("admin");
-    let state = instance.run(vendetta_protocol::state_directory);
+    let state = instance.run(vendetta_protocol_rt::state_directory);
     super::people::registry(&state, &[("ana", "Ana")]);
     let path = dir.path().to_path_buf();
     let worker = super::worker::Worker::start_in(

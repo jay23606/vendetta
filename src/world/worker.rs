@@ -46,7 +46,7 @@ pub(crate) struct Worker {
     _temp: Option<tempfile::TempDir>,
     config: PathBuf,
     running: Mutex<Option<JoinHandle<Result<()>>>>,
-    client: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    client: Mutex<Option<Arc<vendetta_protocol_rt::Client>>>,
 }
 
 impl Worker {
@@ -147,16 +147,16 @@ impl Worker {
 
     /// Its state folder, as its code names it.
     pub(crate) fn state(&self) -> PathBuf {
-        self.run(vendetta_protocol::state_directory)
+        self.run(vendetta_protocol_rt::state_directory)
     }
 
-    fn client(&self) -> Result<Arc<vendetta_protocol::Client>> {
+    fn client(&self) -> Result<Arc<vendetta_protocol_rt::Client>> {
         let mut client = self.client.lock().unwrap();
         if let Some(client) = client.as_ref() {
             return Ok(client.clone());
         }
         let connected = Arc::new(self.run(|| {
-            vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "world")
+            vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "world")
         })?);
         *client = Some(connected.clone());
         Ok(connected)
@@ -342,7 +342,7 @@ mod tests {
         assert!(listed["agents"].is_array(), "{listed}");
         worker.configure("[teams]\n").unwrap();
         // Its status file, where its own `vendetta notify status` reads it.
-        let status = worker.run(vendetta_protocol::notifications_directory);
+        let status = worker.run(vendetta_protocol_rt::notifications_directory);
         assert!(status.starts_with(&worker.dir), "{status:?}");
         assert!(status.join("status.json").exists());
         worker.stop().unwrap();

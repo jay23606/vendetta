@@ -16,6 +16,7 @@ serde_json.workspace = true
 sha2.workspace = true
 vendetta-harness = { path = "../harness" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 vendetta-schedule = { path = "../schedule" }
 
 [dev-dependencies]

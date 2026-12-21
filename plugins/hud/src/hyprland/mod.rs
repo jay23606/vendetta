@@ -16,7 +16,7 @@ use vendetta_hyprland_ui::{
     theme::Theme,
 };
 use vendetta_plugin_rt::{terminating, watch_termination};
-use vendetta_protocol::Heartbeat;
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_ui_common::icons::IconSet;
 
 /// How long a failed click stays in its card's header.

@@ -133,10 +133,10 @@ pub(crate) fn merge_into(
         given.len() <= MAX_DEVICES && given.iter().all(|device| digest(device).is_some()),
         "Not a list of paired devices"
     );
-    vendetta_protocol::private_state_directory(directory)?;
+    vendetta_protocol_rt::private_state_directory(directory)?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let _lock = loop {
-        if let Some(lock) = vendetta_protocol::lock_state_file(directory, LOCK)? {
+        if let Some(lock) = vendetta_protocol_rt::lock_state_file(directory, LOCK)? {
             break lock;
         }
         ensure!(Instant::now() < deadline, "App device registry is busy");
@@ -164,7 +164,7 @@ pub(crate) fn merge_into(
         return Ok(false);
     }
     file["devices"] = Value::Array(devices);
-    vendetta_protocol::write_state(
+    vendetta_protocol_rt::write_state(
         directory,
         FILE,
         "app-devices.json.tmp",
@@ -202,7 +202,7 @@ pub fn stamp(directory: &Path) -> Option<(SystemTime, u64)> {
 pub fn take(devices: &Value, revoked: &[String], key: Option<String>) -> Result<()> {
     let given = devices.as_array().map(Vec::as_slice).unwrap_or_default();
     merge_into(
-        &vendetta_protocol::notifications_directory(),
+        &vendetta_protocol_rt::notifications_directory(),
         given,
         || Ok(revoked.to_vec()),
         Merge {
@@ -248,7 +248,7 @@ pub fn keyed(devices: &[Value], key: Option<&str>) -> Vec<Value> {
 /// This worker's own paired devices, and its app's web push key, to tell
 /// the coordinator; none while its app never paired one.
 pub fn own() -> Option<(Vec<Value>, Option<Value>)> {
-    let directory = vendetta_protocol::notifications_directory();
+    let directory = vendetta_protocol_rt::notifications_directory();
     let devices = paired_in(&directory)?;
     let key = std::fs::read(directory.join(WEB_PUSH_KEY))
         .ok()

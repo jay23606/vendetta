@@ -117,7 +117,7 @@ impl Observed {
 /// one is added or withdrawn: a host linked to this worker in a sandbox reads
 /// them again.
 pub(super) fn fates_loop(hub: &Mutex<Hub>, stop: &AtomicBool) {
-    let heartbeat = vendetta_protocol::Heartbeat::new("Prompt fates", Duration::from_secs(120));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("Prompt fates", Duration::from_secs(120));
     let mut added = 0;
     while !stop.load(Ordering::Acquire) {
         heartbeat.beat();
@@ -147,7 +147,7 @@ pub(super) fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBo
     // between ticks looks at transcripts alone.
     let mut swept: Option<Instant> = None;
     let heartbeat =
-        vendetta_protocol::Heartbeat::new("Control socket scan", Duration::from_secs(120));
+        vendetta_protocol_rt::Heartbeat::new("Control socket scan", Duration::from_secs(120));
     while !stop.load(Ordering::Acquire) {
         heartbeat.beat();
         let started = Instant::now();
@@ -219,7 +219,7 @@ fn fingerprint(value: &impl Hash) -> u64 {
 /// The scheduler's state and its record of itself, by inode, size, and
 /// modification time.
 fn schedules_stamp() -> u64 {
-    let directory = vendetta_protocol::state_directory().join("schedules");
+    let directory = vendetta_protocol_rt::state_directory().join("schedules");
     fingerprint(&["state.json", "worker.json"].map(|name| {
         fs::metadata(directory.join(name))
             .ok()
@@ -543,7 +543,7 @@ pub(super) fn status_events(
 pub(super) fn agent_lifecycle(agent: &Value) -> Option<vendetta_protocol::AgentLifecycle> {
     let process_key = agent["process_key"].as_str()?;
     let (_, provider, pid, start) = vendetta_protocol::process_identity(process_key)?;
-    if start.is_empty() || vendetta_protocol::process::process_start(pid) != start {
+    if start.is_empty() || vendetta_protocol_rt::process::process_start(pid) != start {
         return None;
     }
     let text = |key: &str| agent[key].as_str().unwrap_or_default().to_owned();

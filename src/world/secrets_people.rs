@@ -18,7 +18,7 @@ const SAVED: &str = "vt-fixture-saved-Ns3Pq8Wd1Lk6";
 #[test]
 fn the_admin_shares_vaults_and_items_and_each_person_reaches_only_theirs() {
     let (dir, instance) = super::worker::folders("admin");
-    let state = instance.run(vendetta_protocol::state_directory);
+    let state = instance.run(vendetta_protocol_rt::state_directory);
     registry(&state, &[("ana", "Ana"), ("bea", "Bea")]);
     let path = dir.path().to_path_buf();
     let admin = Worker::start_in(
@@ -45,7 +45,7 @@ fn the_admin_shares_vaults_and_items_and_each_person_reaches_only_theirs() {
     std::fs::create_dir_all(&pinebox).unwrap();
     let ana = person(&admin, "ana", |instance, _| {
         let sandboxes = instance
-            .run(vendetta_protocol::state_directory)
+            .run(vendetta_protocol_rt::state_directory)
             .join("sandboxes");
         private(&sandboxes);
         std::fs::write(

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::world::{World, wait};
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 #[test]
 fn a_plugins_prompt_reaches_the_agent_under_its_label_or_name() {

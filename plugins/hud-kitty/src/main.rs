@@ -50,7 +50,7 @@ enum Command {
 }
 
 fn main() {
-    vendetta_protocol::run_main("Error", run);
+    vendetta_protocol_rt::run_main("Error", run);
 }
 
 fn run() -> Result<()> {
@@ -175,7 +175,7 @@ impl Active {
 }
 
 fn serve(explicit: Option<&Path>) -> Result<()> {
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let mut loaded = config::load(explicit)?;
     let socket = loaded.socket.clone();
     let mut feed = Feed::connect_with("hud-kitty", &[vendetta_protocol::Topic::Choosers])?;
@@ -185,7 +185,7 @@ fn serve(explicit: Option<&Path>) -> Result<()> {
     )?;
     let mut active: Option<Active> = None;
     let mut checked = Instant::now() - CONTROL;
-    let heartbeat = vendetta_protocol::Heartbeat::new("HUD", Duration::from_secs(120));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("HUD", Duration::from_secs(120));
     while !terminating() {
         heartbeat.beat();
         if checked.elapsed() >= CONTROL {

@@ -7,11 +7,11 @@ use clap::Subcommand;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
-use vendetta_protocol::Client;
 use vendetta_protocol::rpc::workflows::{
     AgentInstructions, Param, Part, Reviewed, Role, Scope, WorkflowEffective, WorkflowEntry,
     WorkflowInstall, WorkflowRemove, WorkflowReview, WorkflowSet, WorkflowUpdate, Workflows,
 };
+use vendetta_protocol_rt::Client;
 
 /// How long a fetch may take through the worker.
 const FETCH_TIME: Duration = Duration::from_secs(6 * 60);
@@ -129,7 +129,7 @@ pub enum Command {
 }
 
 fn worker() -> Result<Client> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     Client::connect(&socket, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }
@@ -262,7 +262,7 @@ fn set(client: &Client, request: WorkflowSet) -> Result<WorkflowEntry> {
 }
 
 pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
-    let (config_path, _) = vendetta_protocol::config_path(config);
+    let (config_path, _) = vendetta_protocol_rt::config_path(config);
     match command {
         Command::List { json } => {
             let list = worker()?.request(&Workflows {})?.workflows;

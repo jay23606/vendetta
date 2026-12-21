@@ -26,9 +26,9 @@ pub(super) fn list_sandboxes(links: &Links) -> Result<wire::SandboxList> {
         runtime: provisioner::Runtime::new(&settings)
             .unwrap_or_else(|_| provisioner::Runtime::absent(&settings)),
         settings,
-        state: vendetta_protocol::state_directory(),
+        state: vendetta_protocol_rt::state_directory(),
         instance: String::new(),
-        built: cli::built_file(&vendetta_protocol::state_directory()),
+        built: cli::built_file(&vendetta_protocol_rt::state_directory()),
     };
     // An image built by an earlier install is not current, whatever runs
     // it: each runtime's image, read once.

@@ -51,7 +51,7 @@ vendetta_instance::instance_local! {
 /// The folder files are written in.
 pub(crate) fn folder() -> PathBuf {
     vendetta_protocol::media_folder(
-        &vendetta_protocol::notifications_directory().join("worker-files.json"),
+        &vendetta_protocol_rt::notifications_directory().join("worker-files.json"),
     )
 }
 
@@ -190,7 +190,7 @@ fn begin(
     let metadata = fs::symlink_metadata(folder)?;
     ensure!(
         metadata.is_dir()
-            && metadata.uid() == vendetta_protocol::process::uid()
+            && metadata.uid() == vendetta_protocol_rt::process::uid()
             && metadata.mode() & 0o7777 == 0o700,
         "The files folder must be this user's, mode 0700, and not a link"
     );
@@ -219,7 +219,7 @@ fn begin(
         count < MAX_FILES && args.size <= MAX_BYTES.saturating_sub(bytes),
         "This worker keeps too many of the owner's files; they expire after 24 hours"
     );
-    let token = vendetta_protocol::process::uuid()?;
+    let token = vendetta_protocol_rt::process::uuid()?;
     let prefix = if args.video { "video" } else { "document" };
     let path = folder.join(format!("{prefix}-{token}.{extension}"));
     let file = match OpenOptions::new()

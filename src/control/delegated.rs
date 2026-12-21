@@ -74,7 +74,7 @@ pub(crate) fn never_asked(method: &str) -> bool {
 
 /// Where the owner's confirmed list is kept.
 fn confirmed_path() -> PathBuf {
-    vendetta_protocol::state_directory().join("owner-agents.json")
+    vendetta_protocol_rt::state_directory().join("owner-agents.json")
 }
 
 fn confirmed() -> Vec<String> {
@@ -121,7 +121,7 @@ fn confirmed_of(configured: &[String]) -> Vec<String> {
     if kept.len() != confirmed.len()
         && let Err(error) = serde_json::to_vec_pretty(&kept)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| vendetta_protocol::write_private(&confirmed_path(), &bytes))
+            .and_then(|bytes| vendetta_protocol_rt::write_private(&confirmed_path(), &bytes))
     {
         eprintln!("vendetta: owner-agents.json: {error:#}");
     }
@@ -154,7 +154,10 @@ pub(crate) fn confirm(shown: &[String]) -> Result<OwnerAgentsState> {
             configured.join(", ")
         }
     );
-    vendetta_protocol::write_private(&confirmed_path(), &serde_json::to_vec_pretty(&configured)?)?;
+    vendetta_protocol_rt::write_private(
+        &confirmed_path(),
+        &serde_json::to_vec_pretty(&configured)?,
+    )?;
     Ok(state(configured.clone(), configured))
 }
 

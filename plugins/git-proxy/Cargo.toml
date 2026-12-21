@@ -20,6 +20,7 @@ toml.workspace = true
 vendetta-git-proxy = { path = "../../crates/git-proxy" }
 vendetta-socket-proxy = { path = "../../crates/socket-proxy" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 
 [dev-dependencies]

@@ -1344,12 +1344,12 @@ fn private_numeric_ids_do_not_merge_or_expand_deletion_scope() {
     let Mode::Kill { deletion, .. } = &app.mode else {
         panic!("missing exact confirmation")
     };
-    assert!(deletion.validate_members(&app.panes).is_ok());
+    assert!(vendetta_protocol_rt::deletion::validate_members(deletion, &app.panes).is_ok());
     assert!(Deletion::contains(&deletion.targets, &app.panes[1]));
     assert!(!Deletion::contains(&deletion.targets, &app.panes[0]));
     let mut changed = app.panes.clone();
     changed[1].server = "private,3".into();
-    assert!(deletion.validate_members(&changed).is_err());
+    assert!(vendetta_protocol_rt::deletion::validate_members(deletion, &changed).is_err());
 }
 
 #[test]
@@ -1405,7 +1405,7 @@ use crate::terminal::tests::panes;
 /// Makes pane `index` of `app` the Master's: in Chats, in the Master's
 /// folder, its agent listed `master: true`; then rebuilds.
 fn make_master(app: &mut App, index: usize) {
-    let folder = vendetta_protocol::master_directory()
+    let folder = vendetta_protocol_rt::master_directory()
         .to_string_lossy()
         .into_owned();
     let pane = &mut app.panes[index];
@@ -1504,7 +1504,7 @@ fn the_master_then_chats_first_in_every_sort_preserves_navigation() {
 fn a_chat_in_chats_is_not_the_master() {
     let mut app = master_fixture(Sort::Name, false);
     // The chat runs in Chats too, in a chat's folder, listed without `master`.
-    let chat = vendetta_protocol::chats_directory()
+    let chat = vendetta_protocol_rt::chats_directory()
         .join("2026-11-25-plan")
         .to_string_lossy()
         .into_owned();
@@ -2888,19 +2888,19 @@ fn project_confirmation_rejects_added_members_and_linked_memberships() {
     let Mode::Kill { deletion, .. } = &app.mode else {
         panic!("missing confirmation")
     };
-    assert!(deletion.validate_members(&app.panes).is_ok());
+    assert!(vendetta_protocol_rt::deletion::validate_members(deletion, &app.panes).is_ok());
     let mut added = app.panes[0].clone();
     added.id = "%99".into();
     added.window = "@99".into();
     let mut current = app.panes.clone();
     current.push(added);
-    assert!(deletion.validate_members(&current).is_err());
+    assert!(vendetta_protocol_rt::deletion::validate_members(deletion, &current).is_err());
     let mut linked = app.panes[0].clone();
     linked.session = "$2".into();
     linked.session_name = "unselected".into();
     let mut current = app.panes.clone();
     current.push(linked);
-    assert!(deletion.validate_members(&current).is_err());
+    assert!(vendetta_protocol_rt::deletion::validate_members(deletion, &current).is_err());
     app.mode = Mode::Normal;
     app.panes = current;
     app.rebuild();
@@ -2922,7 +2922,7 @@ fn project_confirmation_rejects_added_members_and_linked_memberships() {
     let Mode::Kill { deletion, .. } = &app.mode else {
         panic!("missing linked confirmation")
     };
-    assert!(deletion.validate_members(&app.panes).is_ok());
+    assert!(vendetta_protocol_rt::deletion::validate_members(deletion, &app.panes).is_ok());
 }
 
 #[test]
@@ -4667,7 +4667,7 @@ fn sandbox_agents_join_their_project_apart_from_every_host_pane() {
     assert_eq!(app.session_cwd(), None);
 
     // Deleting it goes only as the worker's plan, which deletes it in the sandbox.
-    let deletion = Deletion::new(
+    let deletion = vendetta_protocol_rt::deletion::new(
         &app.server,
         Vec::new(),
         &app.panes,
@@ -4747,7 +4747,7 @@ fn resumed(receipt: serde_json::Value) -> vendetta_protocol::rpc::launch::Resume
 fn a_new_session_never_starts_in_a_sandboxes_folder() {
     let mut app = App::new(tree());
     let mut panes = tracked_panes();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     panes[0].cwd = state
         .join("sandboxes/project/project")
         .to_string_lossy()

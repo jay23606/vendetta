@@ -59,7 +59,7 @@ pub fn dial(url: &str, timeout: Duration) -> Result<Socket> {
     // A socket timeout restarts on every byte: a peer trickling its
     // handshake is cut off once the whole of it has taken `timeout`.
     let shut = stream.try_clone()?;
-    let cut = vendetta_protocol::bounded::CutOff::after(timeout, move || {
+    let cut = vendetta_protocol_rt::bounded::CutOff::after(timeout, move || {
         let _ = shut.shutdown(std::net::Shutdown::Both);
     })?;
     let shaken = tungstenite::client_tls_with_config(
@@ -113,7 +113,7 @@ pub fn tick(socket: &Socket, every: Duration) -> Result<()> {
 /// past `timeout` the socket is shut: a trickled answer ends too.
 pub fn answer(socket: &mut Socket, timeout: Duration) -> Result<Own> {
     let shut = tcp(socket)?.try_clone()?;
-    let cut = vendetta_protocol::bounded::CutOff::after(timeout, move || {
+    let cut = vendetta_protocol_rt::bounded::CutOff::after(timeout, move || {
         let _ = shut.shutdown(std::net::Shutdown::Both);
     })?;
     let answered = first_answer(socket, Instant::now() + timeout);

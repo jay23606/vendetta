@@ -22,7 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::{load_config, terminating};
-use vendetta_protocol::{Client, Event, Heartbeat, Master, ServiceCall, Topic, tasks};
+use vendetta_protocol::{Event, Master, ServiceCall, Topic, tasks};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// How often the vault's tasks and inbox are looked at for a change.
 const VAULT_TICK: Duration = Duration::from_millis(500);
@@ -442,16 +443,16 @@ fn vault_stamp(vault: &Path) -> u64 {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-personal-hub", run);
+    vendetta_protocol_rt::run_main("vendetta-personal-hub", run);
 }
 
 fn run() -> Result<()> {
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let file: File = load_config(None)?;
     let settings = file.plugins.hub;
     validate(&settings, &file.master)?;
-    let directory = vendetta_protocol::state_directory().join(PLUGIN);
-    vendetta_protocol::private_state_directory(&directory)?;
+    let directory = vendetta_protocol_rt::state_directory().join(PLUGIN);
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     let path = directory.join("state.json");
     let plugin = Arc::new(Plugin {
         adapter: Adapter {

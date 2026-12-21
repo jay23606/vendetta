@@ -23,7 +23,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use vendetta_protocol::poller::{Event, PollMode, Poller};
+use vendetta_protocol_rt::poller::{Event, PollMode, Poller};
 
 /// Bytes either direction of a pipe may have in flight, not yet acked.
 pub const WINDOW: usize = 256 * 1024;

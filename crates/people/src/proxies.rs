@@ -28,7 +28,7 @@ impl Proxy {
 
     /// A person's sandbox's target folder, in the admin's state directory.
     pub(crate) fn person_sandbox_dir(self, person: &str, sandbox: &str) -> PathBuf {
-        let root = crate::people::person::root(&vendetta_protocol::state_directory(), person);
+        let root = crate::people::person::root(&vendetta_protocol_rt::state_directory(), person);
         match self {
             Self::Claude => vendetta_base::settings::person::sandbox_target(&root, sandbox),
             Self::Git => vendetta_base::settings::person::git_target(&root, sandbox),
@@ -462,7 +462,7 @@ fn sandbox_bridge(provider: &str) -> Option<Bridge> {
 
 /// Where the agents this worker starts on its host take their Claude login.
 pub fn host_login() -> vendetta_base::logins::Login {
-    let store = crate::people::sharing::store::read(&vendetta_protocol::state_directory())
+    let store = crate::people::sharing::store::read(&vendetta_protocol_rt::state_directory())
         .unwrap_or_default();
     let items =
         crate::people::sharing::resolve::resolve_in(&store, &crate::people::sharing::To::Host);

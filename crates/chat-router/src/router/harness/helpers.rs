@@ -152,7 +152,7 @@ pub fn batch(cursor: &str, messages: &[(&str, &str)], more: bool) -> Value {
 pub fn make_master(agent: &mut Value) {
     agent["master"] = json!(true);
     agent["project"] = json!(vendetta_protocol::CHATS);
-    agent["cwd"] = json!(vendetta_protocol::master_directory());
+    agent["cwd"] = json!(vendetta_protocol_rt::master_directory());
 }
 
 /// The owner has a Master, and the listed agent `live-a` is it.

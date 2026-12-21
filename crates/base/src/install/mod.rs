@@ -20,7 +20,7 @@ pub const STAGING: &str = ".staging";
 
 /// Installed plugins' folders: `<data>/plugins/NAME/COMMIT/`.
 pub fn root() -> PathBuf {
-    vendetta_protocol::data_directory().join("plugins")
+    vendetta_protocol_rt::data_directory().join("plugins")
 }
 
 /// Runs `argv` in `cwd` for at most `limit`: its output to stderr, or kept

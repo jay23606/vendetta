@@ -578,7 +578,7 @@ fn build_plugin_command(
         .args(&launch.argv)
         .env(SOCKET_ENV, &launch.control);
     if let Some(ack_path) = ack_path {
-        command.env(vendetta_protocol::HANDOVER_ACK_ENV, ack_path);
+        command.env(vendetta_protocol_rt::HANDOVER_ACK_ENV, ack_path);
     }
     if let Some(config) = &launch.config {
         command.env(CONFIG_ENV, config);
@@ -618,7 +618,7 @@ fn spawn_once(
         .spawn()
         .context("Start plugin")?;
     let pid = child.id();
-    let start = vendetta_protocol::process::process_start(pid);
+    let start = vendetta_protocol_rt::process::process_start(pid);
     let mut stdin = child.stdin.take().context("Missing plugin stdin")?;
     let released = if start.is_empty() {
         Err(anyhow::anyhow!("Plugin exited before it was registered"))
@@ -730,8 +730,8 @@ fn wait(
         {
             use std::io::Read;
             let _ = stream.set_nonblocking(false);
-            if !vendetta_protocol::process::peer(&stream)
-                .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
+            if !vendetta_protocol_rt::process::peer(&stream)
+                .is_ok_and(|(_, uid)| uid == vendetta_protocol_rt::process::uid())
             {
                 continue;
             }

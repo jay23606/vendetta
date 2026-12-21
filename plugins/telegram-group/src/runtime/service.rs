@@ -14,9 +14,8 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
 use vendetta_media::Image;
-use vendetta_protocol::{
-    CallerKind, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration,
-};
+use vendetta_protocol::{CallerKind, MethodDeclaration, ServiceCall, ServiceDeclaration};
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_telegram_bot::{api::BotClient, render::render_markdown_default};
 
 pub(super) fn service_declaration() -> Vec<ServiceDeclaration> {

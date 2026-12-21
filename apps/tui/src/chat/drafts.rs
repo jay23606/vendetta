@@ -61,7 +61,7 @@ impl Drafts {
     }
 
     pub(crate) fn of_state() -> Drafts {
-        Drafts::at(vendetta_protocol::state_directory().join(FILE))
+        Drafts::at(vendetta_protocol_rt::state_directory().join(FILE))
     }
 
     pub(crate) fn get(&self, key: &str) -> Option<&Draft> {
@@ -93,9 +93,9 @@ impl Drafts {
         };
         let write = || -> anyhow::Result<()> {
             if let Some(directory) = path.parent() {
-                vendetta_protocol::private_state_directory(directory)?;
+                vendetta_protocol_rt::private_state_directory(directory)?;
             }
-            vendetta_protocol::write_private(path, &serde_json::to_vec(&self.kept)?)
+            vendetta_protocol_rt::write_private(path, &serde_json::to_vec(&self.kept)?)
         };
         // Losing a draft's copy must not stop the chat.
         let _ = write();

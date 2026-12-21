@@ -1,6 +1,6 @@
 //! What a process the worker supervises hears from it: its control socket,
 //! and the signals that end it.
-use crate::{Client, Heartbeat, SOCKET_ENV};
+use crate::{Client, Heartbeat};
 use anyhow::{Context, Result};
 use std::{
     io::{Read, Write},
@@ -10,6 +10,7 @@ use std::{
     thread,
     time::Duration,
 };
+use vendetta_protocol::SOCKET_ENV;
 
 pub const HANDOVER_ACK_ENV: &str = "VENDETTA_HANDOVER_ACK";
 

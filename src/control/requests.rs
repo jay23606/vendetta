@@ -1,5 +1,5 @@
 //! Retried commands (docs/protocol.md, "Retried commands"): the worker's
-//! state-changing methods ([`vendetta_protocol::RETRIED`]) by the
+//! state-changing methods ([`vendetta_protocol_rt::RETRIED`]) by the
 //! `request_id` their caller made, so the same command asked again (after a
 //! lost connection) is answered with its first result and runs nothing.
 //! Each is saved, `Running`, before it runs; a refusal is forgotten, as it
@@ -87,7 +87,7 @@ pub(crate) fn install(ledger: Arc<Ledger>) {
 /// The worker's ledger, opened in the state directory: a restart's
 /// `Running` commands become uncertain. Unreadable, it starts empty and says so.
 pub(crate) fn open_worker() -> Arc<Ledger> {
-    let path = vendetta_protocol::state_directory().join(FILE);
+    let path = vendetta_protocol_rt::state_directory().join(FILE);
     Arc::new(Ledger::open(Some(path)).unwrap_or_else(|error| {
         eprintln!("Retried commands unreadable, starting afresh: {error:#}");
         Ledger::open(None).expect("an unsaved ledger opens")
@@ -98,7 +98,7 @@ pub(crate) fn open_worker() -> Arc<Ledger> {
 /// call does under it. `None` for other methods, a call without one, or
 /// outside the worker, where it just runs.
 pub(crate) fn begin(method: &str, params: &mut Value) -> Result<Option<Begin>> {
-    if !vendetta_protocol::RETRIED.contains(&method) {
+    if !vendetta_protocol_rt::RETRIED.contains(&method) {
         return Ok(None);
     }
     let Some(id) = params
@@ -109,7 +109,7 @@ pub(crate) fn begin(method: &str, params: &mut Value) -> Result<Option<Begin>> {
     };
     let Some(id) = id
         .as_str()
-        .filter(|id| vendetta_protocol::valid_request_id(id))
+        .filter(|id| vendetta_protocol_rt::valid_request_id(id))
     else {
         bail!("request_id is 1 to 64 bytes with no control characters");
     };
@@ -123,7 +123,8 @@ use vendetta_protocol::now_ms_i64 as now_ms;
 
 /// An error that leaves the outcome unknown: a lost link's, or one that says so.
 fn uncertain(error: &anyhow::Error) -> bool {
-    vendetta_protocol::uncertain(error) || format!("{error:#}").to_lowercase().contains("uncertain")
+    vendetta_protocol_rt::uncertain(error)
+        || format!("{error:#}").to_lowercase().contains("uncertain")
 }
 
 fn bounded(mut text: String) -> String {
@@ -140,7 +141,7 @@ fn bounded(mut text: String) -> String {
 impl Ledger {
     pub(crate) fn open(path: Option<PathBuf>) -> Result<Self> {
         let mut requests: Vec<Request> = match &path {
-            Some(path) => vendetta_protocol::load_json(path, MAX_BYTES)?,
+            Some(path) => vendetta_protocol_rt::load_json(path, MAX_BYTES)?,
             None => Vec::new(),
         };
         let now = now_ms();
@@ -180,13 +181,13 @@ impl Ledger {
         };
         let raw = serde_json::to_vec(requests)?;
         if sync {
-            return vendetta_protocol::write_private(path, &raw);
+            return vendetta_protocol_rt::write_private(path, &raw);
         }
-        vendetta_protocol::write_atomic(
+        vendetta_protocol_rt::write_atomic(
             &path.with_extension("tmp"),
             path,
             &raw,
-            vendetta_protocol::Atomic::UNSYNCED,
+            vendetta_protocol_rt::Atomic::UNSYNCED,
         )
         .with_context(|| format!("Write {}", path.display()))
     }
@@ -384,7 +385,7 @@ mod tests {
         let error = answer(&reopened, "a").unwrap_err();
         assert!(uncertain(&error), "{error:#}");
         assert!(
-            !vendetta_protocol::uncertain(&error),
+            !vendetta_protocol_rt::uncertain(&error),
             "answered, not dropped"
         );
     }
@@ -395,7 +396,7 @@ mod tests {
         let ledger = ledger(&directory);
         run(&ledger, "a").finish(&Err(anyhow!("Unknown agent")));
         run(&ledger, "a").finish(&Ok(json!({"submitted":false,"rejected":true})));
-        run(&ledger, "a").finish(&Err(vendetta_protocol::Uncertain(
+        run(&ledger, "a").finish(&Err(vendetta_protocol_rt::Uncertain(
             "The sandbox's link ended".into(),
         )
         .into()));

@@ -82,7 +82,7 @@ fn fleet_copy() -> Option<FleetInstalls> {
     let mut fleet = FLEET.lock().unwrap();
     fleet
         .get_or_insert_with(|| {
-            vendetta_protocol::load_json::<Option<FleetInstalls>>(&fleet_path(), 16 << 20)
+            vendetta_protocol_rt::load_json::<Option<FleetInstalls>>(&fleet_path(), 16 << 20)
                 .ok()
                 .flatten()
         })
@@ -580,7 +580,7 @@ pub fn told(installs: FleetInstalls) {
     if fleet_copy().as_ref() != Some(&installs) {
         let written = serde_json::to_vec(&installs)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| vendetta_protocol::write_private(&fleet_path(), &bytes));
+            .and_then(|bytes| vendetta_protocol_rt::write_private(&fleet_path(), &bytes));
         if let Err(error) = written {
             eprintln!("Plugin installs: keeping the coordinator's copy: {error:#}");
         }

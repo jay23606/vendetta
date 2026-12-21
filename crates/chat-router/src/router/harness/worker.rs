@@ -714,7 +714,7 @@ pub fn open_with(
         harness.answered.insert(request_id, answer.clone());
         if harness.lose_answer == Some(name) {
             harness.lose_answer = None;
-            return Err(vendetta_protocol::Uncertain(format!(
+            return Err(vendetta_protocol_rt::Uncertain(format!(
                 "Control request {name} lost its connection"
             ))
             .into());

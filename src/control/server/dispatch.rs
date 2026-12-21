@@ -88,7 +88,7 @@ pub(super) fn try_handle(
             )?;
             *declared_providers = true;
             vendetta_people::people::connections::plumb(
-                &vendetta_protocol::state_directory(),
+                &vendetta_protocol_rt::state_directory(),
                 &vendetta_people::people::connections::sandboxes(),
             );
             done()
@@ -538,7 +538,7 @@ pub(super) fn try_handle(
             );
             answer(vendetta_people::people::connections::targets(
                 provider,
-                &vendetta_protocol::state_directory(),
+                &vendetta_protocol_rt::state_directory(),
                 &vendetta_people::people::connections::sandboxes(),
             ))
         })(),
@@ -799,7 +799,7 @@ pub(super) fn try_handle(
         "proxy_sync" => (|| -> Result<Value> {
             let _: vendetta_protocol::rpc::ui::ProxySync = serde_json::from_value(params)?;
             vendetta_people::people::connections::plumb(
-                &vendetta_protocol::state_directory(),
+                &vendetta_protocol_rt::state_directory(),
                 &vendetta_people::people::connections::sandboxes(),
             );
             hub.lock().unwrap().publish(&Event::ProxyTargets);

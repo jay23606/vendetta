@@ -340,7 +340,7 @@ pub(crate) fn host_cwd(cwd: &str) -> Result<()> {
     anyhow::ensure!(
         !inside_sandboxes(
             std::path::Path::new(cwd),
-            &vendetta_protocol::state_directory()
+            &vendetta_protocol_rt::state_directory()
         ),
         "That folder is a project sandbox's; open its agents instead, or start in the project's own repository."
     );

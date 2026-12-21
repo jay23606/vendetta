@@ -100,14 +100,14 @@ pub enum VmCommand {
     Prune,
 }
 
-fn worker() -> Result<vendetta_protocol::Client> {
+fn worker() -> Result<vendetta_protocol_rt::Client> {
     crate::people::sandboxes::updates::worker()
         .context("The worker is not running: start it with vendetta worker")
 }
 
 /// Follows job `job` until it ends, printing each step: on worker `at`
 /// when named.
-fn follow(client: &vendetta_protocol::Client, started: &Value, at: Option<&str>) -> Result<()> {
+fn follow(client: &vendetta_protocol_rt::Client, started: &Value, at: Option<&str>) -> Result<()> {
     let id = started["job"]["id"].as_str().context("No job")?.to_owned();
     let mut said: Option<String> = None;
     loop {

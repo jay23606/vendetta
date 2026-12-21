@@ -248,7 +248,7 @@ pub(super) fn project(config: Option<PathBuf>, command: ProjectCommand) -> Resul
             if let Some(tags) = &tags {
                 super::super::validate_tags("--tags", tags)?;
             }
-            let state = vendetta_protocol::state_directory();
+            let state = vendetta_protocol_rt::state_directory();
             let loaded = vendetta_base::config::Config::load(config.clone())?;
             let settings = &loaded.sandboxes;
             super::super::projects::update(&state, |projects| {

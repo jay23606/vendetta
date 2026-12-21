@@ -16,6 +16,7 @@ ureq.workspace = true
 vendetta-credentials = { path = "../credentials" }
 vendetta-http = { path = "../http" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 
 [dev-dependencies]
 tempfile.workspace = true

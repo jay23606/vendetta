@@ -24,7 +24,7 @@ const MAX_LINE: usize = 64 * 1024;
 
 /// The app's socket, private to the user: one worker serves each user.
 pub fn socket() -> Result<PathBuf> {
-    Ok(vendetta_protocol::runtime_directory()
+    Ok(vendetta_protocol_rt::runtime_directory()
         .context("No runtime directory for the shortcuts socket")?
         .join("vendetta/shortcuts/hotkeys.sock"))
 }
@@ -188,9 +188,9 @@ impl Hotkeys {
 
     /// An app of this user, told the keys.
     fn welcome(&self, stream: UnixStream) -> Result<App> {
-        let (_, uid) = vendetta_protocol::process::peer(&stream)?;
+        let (_, uid) = vendetta_protocol_rt::process::peer(&stream)?;
         ensure!(
-            uid == vendetta_protocol::process::uid(),
+            uid == vendetta_protocol_rt::process::uid(),
             "Another user's app"
         );
         // Nonblocking is the stream's own, so its writes are too: an app that
@@ -209,7 +209,7 @@ impl Hotkeys {
     /// it and its ancestors that is one.
     pub fn activate(&mut self, pid: u32) -> Result<()> {
         let mut pids = vec![pid];
-        while let Some((parent, _)) = vendetta_protocol::process::info(pids[pids.len() - 1])
+        while let Some((parent, _)) = vendetta_protocol_rt::process::info(pids[pids.len() - 1])
             && parent > 1
             && pids.len() < 64
         {

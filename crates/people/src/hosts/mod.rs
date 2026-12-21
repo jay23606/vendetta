@@ -83,7 +83,7 @@ impl Context {
     fn load() -> Result<Self> {
         Ok(Self {
             config: vendetta_base::config::load_current()?,
-            state: vendetta_protocol::state_directory(),
+            state: vendetta_protocol_rt::state_directory(),
         })
     }
 
@@ -797,7 +797,7 @@ pub(crate) fn shell_argv(
 ) -> Result<Vec<String>> {
     let context = Context {
         config: vendetta_base::config::Config::load(config)?,
-        state: vendetta_protocol::state_directory(),
+        state: vendetta_protocol_rt::state_directory(),
     };
     let made = made::read(&context.state)?
         .remove(name)

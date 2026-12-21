@@ -63,7 +63,7 @@ pub fn current_targets() -> Result<Vec<Target>> {
     if vendetta_base::settings::person::is_person() {
         return Ok(Vec::new());
     }
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let mut targets = targets(
         &crate::people::connections::sandboxes(),
         &crate::claude_proxy::served_people(&state)?,

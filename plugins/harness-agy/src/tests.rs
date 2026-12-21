@@ -224,7 +224,7 @@ fn a_running_conversation_not_yet_indexed_is_found() {
     let input = json!({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
         "created_at": "2026-12-08T20:03:04Z", "content": "<USER_REQUEST>\nhi\n</USER_REQUEST>"});
     std::fs::write(logs.join(TRANSCRIPT), format!("{input}\n")).unwrap();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join(format!("7-{ID}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
     let found = vendetta_harness::served::find_session(&Agy, &Agy.session_roots(None), ID).unwrap();
@@ -274,7 +274,7 @@ fn transcript_entries_carry_the_time_agy_wrote_them() {
     // stale at once, and a turn's end reached managers with no reply.
     let path = transcript(&index::data_dir(None).unwrap(), ID);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join(format!("7-{ID}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
     let input = json!({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
@@ -385,7 +385,7 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
     const CONV: &str = "4a1d8b7e-2c3f-4a9b-8e12-5f6a7b8c9d01";
     let path = transcript(&index::data_dir(None).unwrap(), CONV);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join(format!("7-{CONV}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
     let records = [
@@ -474,7 +474,7 @@ fn live_progress_reads_agy_thinking_commentary_and_tool_calls() {
     const CONV: &str = "5b2e9c8f-3d4a-4b0c-9f23-6a7b8c9d0e12";
     let path = transcript(&index::data_dir(None).unwrap(), CONV);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join(format!("7-{CONV}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
     let harness = vendetta_harness::testing::harness(&Agy);

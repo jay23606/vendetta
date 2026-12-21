@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[cfg(any(test, feature = "testing"))]
 use std::sync::Mutex;
 use vendetta_media::Image;
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 #[cfg(any(test, feature = "testing"))]
 pub(crate) type ControlScript = dyn FnMut(&str, Value) -> Result<Value> + Send;
@@ -49,13 +49,13 @@ impl Backend {
     }
 
     fn call_untimed(&self, name: &str, args: Value) -> Result<Value> {
-        let retried = vendetta_protocol::RETRIED.contains(&name);
+        let retried = vendetta_protocol_rt::RETRIED.contains(&name);
         match self {
             Self::Client(client) if retried => client.call_once(name, args),
             Self::Client(client) => client.call(name, args),
             #[cfg(any(test, feature = "testing"))]
             Self::Script(script) if retried => {
-                vendetta_protocol::ask_once(args, |args, _| (script.lock().unwrap())(name, args))
+                vendetta_protocol_rt::ask_once(args, |args, _| (script.lock().unwrap())(name, args))
             }
             #[cfg(any(test, feature = "testing"))]
             Self::Script(script) => (script.lock().unwrap())(name, args),
@@ -87,7 +87,7 @@ impl Backend {
         crate::trace::timed("send_message", || match self {
             Self::Client(client) => {
                 let Some(fresh) = client.open_sibling()? else {
-                    let params = vendetta_protocol::with_request_id(
+                    let params = vendetta_protocol_rt::with_request_id(
                         json!({"id": expected_id, "text": text}),
                     )?;
                     return client.call_timeout("send_message", params, timeout);
@@ -112,7 +112,7 @@ impl Backend {
                     }));
                 };
                 let params =
-                    vendetta_protocol::with_request_id(json!({"id": fresh_id, "text": text}))?;
+                    vendetta_protocol_rt::with_request_id(json!({"id": fresh_id, "text": text}))?;
                 let mut receipt = fresh.call_timeout("send_message", params, timeout)?;
                 if receipt["id"] == fresh_id {
                     receipt["id"] = json!(expected_id);

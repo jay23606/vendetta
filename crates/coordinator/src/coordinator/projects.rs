@@ -27,7 +27,7 @@ use vendetta_protocol::rpc::{
     },
     projects::{CHATS_ID, Checkout, HOST, ProjectRecord, refusals},
 };
-use vendetta_protocol::write_private;
+use vendetta_protocol_rt::write_private;
 
 const MAX_RECORDS: usize = 2000;
 const MAX_CHECKOUTS: usize = 64;
@@ -144,7 +144,7 @@ impl View<'_> {
 
 impl Projects {
     pub fn open(path: PathBuf) -> Result<Self> {
-        let file = vendetta_protocol::load_json::<File>(&path, super::MAX_STATE)?;
+        let file = vendetta_protocol_rt::load_json::<File>(&path, super::MAX_STATE)?;
         Ok(Self {
             path,
             file: Mutex::new(file),

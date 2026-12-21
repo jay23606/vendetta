@@ -21,7 +21,7 @@ fn ephemeral_conversations_go_once_idle_and_nothing_else_does() {
     let work = world.project("work");
     let boot = vendetta_ui_common::process::boot_id();
     let now = chrono::Utc::now().timestamp_millis();
-    let master = vendetta_protocol::master_directory();
+    let master = vendetta_protocol_rt::master_directory();
     std::fs::create_dir_all(&master).unwrap();
     let names = ["stale", "toggled", "plain", "master"];
     let mut entries = Vec::new();
@@ -209,7 +209,7 @@ fn ephemeral_conversations_go_once_idle_and_nothing_else_does() {
     assert_eq!(busy_listed["state"], "running");
     assert!(busy_listed.get("deletes_ms").is_none(), "{busy_listed}");
     let heartbeat =
-        vendetta_protocol::Heartbeat::new("Auto-delete", std::time::Duration::from_secs(600));
+        vendetta_protocol_rt::Heartbeat::new("Auto-delete", std::time::Duration::from_secs(600));
     let mut worker = world.worker();
     let mut deleted = Vec::new();
     wait("the ephemeral conversations go", || {

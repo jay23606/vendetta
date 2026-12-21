@@ -714,8 +714,8 @@ impl Hub {
 }
 
 fn read_persisted(directory: &std::path::Path) -> Result<Persisted> {
-    vendetta_protocol::private_state_directory(directory)?;
-    let file = match vendetta_protocol::open_state_file(directory, TOPICS_FILE, false) {
+    vendetta_protocol_rt::private_state_directory(directory)?;
+    let file = match vendetta_protocol_rt::open_state_file(directory, TOPICS_FILE, false) {
         Ok(file) => file,
         Err(error)
             if error

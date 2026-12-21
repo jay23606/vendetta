@@ -271,14 +271,14 @@ impl Boxes {
         let agents = home.join(".local/state/world");
         std::fs::create_dir_all(agents.join("fixture-home/sessions/fixture"))?;
         let launcher = instance.run(|| {
-            super::private(&vendetta_protocol::state_directory());
+            super::private(&vendetta_protocol_rt::state_directory());
             super::private(&vendetta_agents::agents::interactive::directory()?);
             anyhow::Ok(super::fixture_launcher(&agents))
         })?;
         let tmux_dir = self
             .folder(name)
             .join("tmux")
-            .join(format!("tmux-{}", vendetta_protocol::process::uid()));
+            .join(format!("tmux-{}", vendetta_protocol_rt::process::uid()));
         super::private(&tmux_dir);
         let socket = tmux_dir.join(TMUX);
         // Guard first: any failure from here on kills its tmux server.
@@ -602,7 +602,7 @@ impl Boxes {
         Ok(match request {
             Request::Setup { .. } => null,
             Request::ImageUser => json!(ImageUser {
-                uid: vendetta_protocol::process::uid(),
+                uid: vendetta_protocol_rt::process::uid(),
                 // SAFETY: getgid reads no memory.
                 gid: unsafe { libc::getgid() },
             }),
@@ -806,7 +806,7 @@ impl Host {
         instance.set_var("VENDETTA_TEST_RESUME_AGAIN_MS", "50");
         instance.run(|| {
             vendetta_people::people::sandboxes::cli::install_as("world");
-            let state = vendetta_protocol::state_directory().join("sandboxes");
+            let state = vendetta_protocol_rt::state_directory().join("sandboxes");
             std::fs::create_dir_all(&state).unwrap();
             for folder in [
                 state.parent().unwrap().parent().unwrap(),
@@ -1008,7 +1008,7 @@ mod tests {
                 .unwrap();
             assert!(ran.success(), "{}", ran.stderr);
             let pid = _server.pid().unwrap();
-            let start = vendetta_protocol::process::process_start(pid);
+            let start = vendetta_protocol_rt::process::process_start(pid);
             let tmp = PathBuf::from(&record_path).with_extension("tmp");
             std::fs::write(&tmp, format!("{pid}\n{start}\n{}\n", socket.display())).unwrap();
             std::fs::rename(&tmp, &record_path).unwrap();
@@ -1051,7 +1051,7 @@ mod tests {
         let failed_socket = boxes
             .folder(name)
             .join("tmux")
-            .join(format!("tmux-{}", vendetta_protocol::process::uid()))
+            .join(format!("tmux-{}", vendetta_protocol_rt::process::uid()))
             .join(TMUX);
         assert!(
             UnixStream::connect(&failed_socket).is_err(),
@@ -1096,14 +1096,14 @@ mod tests {
         let start = lines.next().unwrap().to_owned();
         let socket = PathBuf::from(lines.next().unwrap());
         assert!(UnixStream::connect(&socket).is_ok());
-        assert_eq!(vendetta_protocol::process::process_start(pid), start);
+        assert_eq!(vendetta_protocol_rt::process::process_start(pid), start);
 
         let _ = child.kill();
         let _ = child.wait();
 
         let gone_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < gone_deadline {
-            let alive = vendetta_protocol::process::process_start(pid) == start
+            let alive = vendetta_protocol_rt::process::process_start(pid) == start
                 && std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
                     stat.rsplit(')').next().unwrap().split_whitespace().next() != Some("Z")
                 });

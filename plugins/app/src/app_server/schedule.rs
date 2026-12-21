@@ -27,12 +27,12 @@ pub(super) fn schedule_call(action: &str, args: &Value) -> Result<(&'static str,
 
 /// Whether a plugin serves the `tasks` service now.
 pub(super) fn tasks_served(control: &std::path::Path) -> bool {
-    vendetta_protocol::Client::connect(control, "messaging")
+    vendetta_protocol_rt::Client::connect(control, "messaging")
         .is_ok_and(|client| tasks_served_by(&client))
 }
 
 /// [`tasks_served`] on a connection already open.
-pub(super) fn tasks_served_by(client: &vendetta_protocol::Client) -> bool {
+pub(super) fn tasks_served_by(client: &vendetta_protocol_rt::Client) -> bool {
     client
         .call_timeout("services", json!({}), CALL_TIMEOUT)
         .is_ok_and(|listed| {
@@ -104,7 +104,7 @@ pub(super) fn tasks(shared: &Shared) -> wire::TaskList {
         Ok(_) => unavailable("Some personal tasks could not be read"),
         Err(error) => {
             if error
-                .downcast_ref::<vendetta_protocol::Uncertain>()
+                .downcast_ref::<vendetta_protocol_rt::Uncertain>()
                 .is_some()
             {
                 *shared.client.lock().unwrap_or_else(|p| p.into_inner()) = None;

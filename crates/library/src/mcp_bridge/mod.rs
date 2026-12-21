@@ -48,7 +48,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol::bounded::Within;
+use vendetta_protocol_rt::bounded::Within;
 
 const MAX_LINE: usize = 4 * 1024 * 1024;
 /// One bounded wait per bridge process for the first request (`VENDETTA_TEST_BRIDGE_FIRST_MS`

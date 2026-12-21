@@ -182,7 +182,7 @@ impl Cause {
             if source.is::<serde_json::Error>() {
                 return Self::Json;
             }
-            if source.is::<vendetta_protocol::Uncertain>() {
+            if source.is::<vendetta_protocol_rt::Uncertain>() {
                 return Self::Connection;
             }
             // Only the worker's error code is read, never its words.
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_lost_control_connection_is_a_connection_cause() {
-        let lost = anyhow::Error::new(vendetta_protocol::Uncertain(
+        let lost = anyhow::Error::new(vendetta_protocol_rt::Uncertain(
             "Control request send_message lost its connection".into(),
         ));
         assert!(matches!(Cause::from_error(&lost), Cause::Connection));

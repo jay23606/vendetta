@@ -1,3 +1,5 @@
+//! Per-user state, runtime, and notification directories, atomic private files, and sockets.
+
 use anyhow::{Context, Result, ensure};
 use serde::de::DeserializeOwned;
 use std::{
@@ -41,9 +43,20 @@ pub fn records_directory() -> PathBuf {
     match runtime_directory() {
         Some(runtime) => runtime
             .join("vendetta/native")
-            .join(crate::wire::state_key(&state)),
+            .join(vendetta_protocol::state_key(&state)),
         None => state,
     }
+}
+
+/// The worker's control socket, private to the current user. One worker
+/// serves each state directory.
+pub fn socket_path() -> Result<PathBuf> {
+    let runtime =
+        runtime_directory().context("XDG_RUNTIME_DIR is required for the control socket")?;
+    Ok(vendetta_protocol::socket_path_in(
+        &runtime,
+        &state_directory(),
+    ))
 }
 
 /// Vendetta's per-user state root: `$XDG_STATE_HOME/vendetta`, else

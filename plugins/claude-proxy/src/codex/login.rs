@@ -269,7 +269,7 @@ pub const REFRESH_REQUESTS: [&str; 3] = [
 /// target's login in its environment, until it answers `getAuthStatus` or
 /// [`DEADLINE`] passes; its output past that answer's id is never read.
 fn run_refresh(codex: &Path, home: Option<&Path>) -> bool {
-    let folder = vendetta_protocol::state_directory().join("codex-proxy-refresh");
+    let folder = vendetta_protocol_rt::state_directory().join("codex-proxy-refresh");
     if std::fs::create_dir_all(&folder).is_err() {
         return false;
     }

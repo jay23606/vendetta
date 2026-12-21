@@ -7,7 +7,7 @@ use std::{
     fs::{self, File, OpenOptions},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
 };
-use vendetta_protocol::process::process_start;
+use vendetta_protocol_rt::process::process_start;
 
 pub const WINDOW_OPTION: &str = "@vendetta_agents";
 const METADATA: &str = "@vendetta_launch";
@@ -56,13 +56,13 @@ impl Drop for Lock {
     }
 }
 pub(crate) fn lock() -> Result<Lock> {
-    let dir = vendetta_protocol::state_directory().join("managed-storage");
+    let dir = vendetta_protocol_rt::state_directory().join("managed-storage");
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&dir)?;
     let metadata = fs::symlink_metadata(&dir)?;
-    let uid = vendetta_protocol::process::uid();
+    let uid = vendetta_protocol_rt::process::uid();
     ensure!(
         metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0,
         "Managed storage lock directory must be private and owned"
@@ -98,7 +98,7 @@ fn id(value: &str, prefix: char) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 pub(crate) fn nonce() -> Result<String> {
-    vendetta_protocol::process::uuid()
+    vendetta_protocol_rt::process::uuid()
 }
 
 fn launch_environment(

@@ -21,5 +21,6 @@ serde_json.workspace = true
 toml.workspace = true
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-ui-common = { path = "../../crates/ui-common" }
 

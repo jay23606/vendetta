@@ -319,20 +319,20 @@ fn a_worker_passes_its_reads_on_and_the_coordinators_app_reads_its_chats_up_to_t
     let marker = |id: &str, ms: i64| (id.parse::<u64>().unwrap() as i64 + ms * 1000) as u64;
 
     // Read well before its copies landed: nothing moves, and no device hears of it.
-    let early = vendetta_protocol::app_reads::Reads::from([("K".into(), marker(&first, -3000))]);
+    let early = vendetta_protocol_rt::app_reads::Reads::from([("K".into(), marker(&first, -3000))]);
     coordinator.lock().take_fleet_reads(&early).unwrap();
     assert_eq!(coordinator.lock().unread(), 3);
     assert!(receiver.try_recv().is_err());
     // Read as its last copy landed there, a moment before here: that chat is read,
     // every device clears it, and the badge counts only the other chat.
-    let seen = vendetta_protocol::app_reads::Reads::from([("K".into(), marker(&second, -1))]);
+    let seen = vendetta_protocol_rt::app_reads::Reads::from([("K".into(), marker(&second, -1))]);
     coordinator.lock().take_fleet_reads(&seen).unwrap();
     assert_eq!(coordinator.lock().unread(), 1);
     let clear = receiver.try_recv().unwrap();
     assert!(clear.is_clear());
     assert_eq!(clear.badge, 1);
     // A marker past what landed here reads only that: what lands later stays unread.
-    let ahead = vendetta_protocol::app_reads::Reads::from([("K".into(), u64::MAX / 2)]);
+    let ahead = vendetta_protocol_rt::app_reads::Reads::from([("K".into(), u64::MAX / 2)]);
     coordinator.lock().take_fleet_reads(&ahead).unwrap();
     app.send(&same, &rendered(json!({"text":"later"}))).unwrap();
     assert_eq!(coordinator.lock().unread(), 2);

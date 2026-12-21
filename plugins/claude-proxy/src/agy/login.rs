@@ -331,7 +331,7 @@ pub const TARGET_ENVIRONMENT: [&str; 3] = [
 /// [`DEADLINE`] passes; its output is never read. agy refreshes an expiring
 /// login before it asks for the usage, and saves it where it keeps it.
 fn run_refresh(agy: &Path, file: bool) -> bool {
-    let folder = vendetta_protocol::state_directory().join("agy-proxy-refresh");
+    let folder = vendetta_protocol_rt::state_directory().join("agy-proxy-refresh");
     if std::fs::create_dir_all(&folder).is_err() {
         return false;
     }

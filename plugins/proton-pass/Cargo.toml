@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 zeroize = "1"
 

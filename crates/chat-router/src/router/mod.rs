@@ -330,7 +330,7 @@ pub struct Router {
     /// What the session wizard offers; the worker's `launch_options` says.
     launch_providers: Vec<ProviderId>,
     /// The router thread's watch, beaten before each bounded operation.
-    heartbeat: Option<Arc<vendetta_protocol::Heartbeat>>,
+    heartbeat: Option<Arc<vendetta_protocol_rt::Heartbeat>>,
     #[cfg(feature = "testing")]
     pub session_wizard: Option<session_wizard::Wizard>,
     #[cfg(not(feature = "testing"))]
@@ -659,7 +659,7 @@ impl Router {
 
     /// The router thread is making progress; it next waits on one bounded
     /// operation.
-    pub(crate) fn configure_heartbeat(&mut self, heartbeat: Arc<vendetta_protocol::Heartbeat>) {
+    pub(crate) fn configure_heartbeat(&mut self, heartbeat: Arc<vendetta_protocol_rt::Heartbeat>) {
         self.heartbeat = Some(heartbeat);
     }
 

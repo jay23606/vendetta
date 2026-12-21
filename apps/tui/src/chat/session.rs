@@ -44,7 +44,7 @@ pub(crate) struct Device {
 }
 
 fn device_path() -> PathBuf {
-    vendetta_protocol::state_directory().join(DEVICE_FILE)
+    vendetta_protocol_rt::state_directory().join(DEVICE_FILE)
 }
 
 pub(crate) fn load_device() -> Option<Device> {
@@ -56,9 +56,9 @@ pub(crate) fn load_device() -> Option<Device> {
 }
 
 pub(crate) fn save_device(device: &Device) -> Result<()> {
-    let directory = vendetta_protocol::state_directory();
-    vendetta_protocol::private_state_directory(&directory)?;
-    vendetta_protocol::write_private(&device_path(), &serde_json::to_vec(device)?)
+    let directory = vendetta_protocol_rt::state_directory();
+    vendetta_protocol_rt::private_state_directory(&directory)?;
+    vendetta_protocol_rt::write_private(&device_path(), &serde_json::to_vec(device)?)
 }
 
 /// How the first frame introduces this device.
@@ -144,14 +144,14 @@ pub(crate) fn plan() -> Plan {
 }
 
 fn plan_with_worker(saved: Option<Device>) -> Result<Plan> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     plan_with(
-        vendetta_protocol::Client::connect(&socket, "chooser"),
+        vendetta_protocol_rt::Client::connect(&socket, "chooser"),
         saved,
     )
 }
 
-fn plan_with(control: Result<vendetta_protocol::Client>, saved: Option<Device>) -> Result<Plan> {
+fn plan_with(control: Result<vendetta_protocol_rt::Client>, saved: Option<Device>) -> Result<Plan> {
     let control = match control {
         Ok(control) => control,
         // Paired already: the app answers without the worker's word.
@@ -810,7 +810,7 @@ mod tests {
         let folder = crate::test_support::tempdir().unwrap();
         let worker = crate::server::fake::Worker::serve(&folder.path().join("tmux"));
         script(&worker);
-        let control = vendetta_protocol::Client::over(worker.connect(), "chooser");
+        let control = vendetta_protocol_rt::Client::over(worker.connect(), "chooser");
         let plan = plan_with(control, saved).unwrap_or_else(|e| Plan::Failed(format!("{e:#}")));
         (plan, worker.calls())
     }

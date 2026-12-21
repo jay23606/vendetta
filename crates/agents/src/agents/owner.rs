@@ -111,17 +111,17 @@ type Processes = HashMap<u32, (u32, String)>;
 /// provider whose environment names another state directory is another
 /// worker's, as an owned test's are; the walk goes on past it.
 pub(crate) fn agent_among(pid: u32, processes: &Processes) -> Option<(u32, String)> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     agent_among_with(pid, processes, |pid, name| {
-        let command_line = vendetta_protocol::process::command_line(pid).unwrap_or_default();
+        let command_line = vendetta_protocol_rt::process::command_line(pid).unwrap_or_default();
         let harness = crate::agents::harness::detect::harness(name, &command_line)?;
-        let environment = vendetta_protocol::process::environment(pid).unwrap_or_default();
+        let environment = vendetta_protocol_rt::process::environment(pid).unwrap_or_default();
         (!elsewhere(&environment, &state)).then(|| harness.id().to_string())
     })
 }
 
 fn elsewhere(environment: &[u8], state: &Path) -> bool {
-    vendetta_protocol::state_directory_of(environment).is_some_and(|theirs| theirs != state)
+    vendetta_protocol_rt::state_directory_of(environment).is_some_and(|theirs| theirs != state)
 }
 
 fn agent_among_with(
@@ -161,7 +161,7 @@ fn unlisted_terminal(
         &crate::agents::terminal::plugin_kinds(),
         || listener(socket),
         |holder| {
-            vendetta_protocol::process::listening_paths(holder)
+            vendetta_protocol_rt::process::listening_paths(holder)
                 .map(|paths| paths.iter().any(|path| same_socket(path, socket)))
         },
         |kind| terminals.reported_hosts(kind),
@@ -253,8 +253,8 @@ fn unlisted_refusal<'a>(
 /// listens there, or the file is gone.
 fn listener(socket: &Path) -> std::io::Result<Option<u32>> {
     let deadline = std::time::Instant::now() + LISTENER_BY;
-    match vendetta_protocol::bounded::connect(socket, deadline) {
-        Ok(stream) => vendetta_protocol::process::peer(&stream)
+    match vendetta_protocol_rt::bounded::connect(socket, deadline) {
+        Ok(stream) => vendetta_protocol_rt::process::peer(&stream)
             .map(|(pid, _)| Some(pid))
             .map_err(std::io::Error::other),
         Err(error)
@@ -347,13 +347,14 @@ impl Gate {
     pub fn new(pid: u32) -> Self {
         Self {
             pid,
-            start: vendetta_protocol::process::process_start(pid),
+            start: vendetta_protocol_rt::process::process_start(pid),
             granted: AtomicBool::new(false),
         }
     }
 
     fn alive(&self) -> bool {
-        !self.start.is_empty() && vendetta_protocol::process::process_start(self.pid) == self.start
+        !self.start.is_empty()
+            && vendetta_protocol_rt::process::process_start(self.pid) == self.start
     }
 
     /// Rule 1 alone: no agent of this worker's runs the caller.
@@ -400,7 +401,8 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
     if let Some((pid, provider)) = agent_among(pid, &processes) {
         return Err(Refusal::Agent { pid, provider });
     }
-    let tty = vendetta_protocol::process::controlling_terminal(pid).ok_or(Refusal::NoTerminal)?;
+    let tty =
+        vendetta_protocol_rt::process::controlling_terminal(pid).ok_or(Refusal::NoTerminal)?;
     let began = std::time::Instant::now();
     let listed = || -> Vec<PaneTerminal> {
         terminals
@@ -408,7 +410,7 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
             .unwrap_or_default()
             .into_iter()
             .map(|pane| PaneTerminal {
-                tty: vendetta_protocol::process::controlling_terminal(pane.pid),
+                tty: vendetta_protocol_rt::process::controlling_terminal(pane.pid),
                 server: processes.get(&pane.pid).map_or(0, |(parent, _)| *parent),
                 id: pane.id,
                 window: pane.window,
@@ -427,12 +429,12 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
         tty,
         &panes,
         &terminals.viewports(),
-        || vendetta_protocol::process::terminal_holders(pid),
+        || vendetta_protocol_rt::process::terminal_holders(pid),
         |pid| pid > 1 && agent_among(pid, &processes).is_none(),
         |holders| unlisted_terminal(terminals, holders, &processes),
     ) {
         Err(Refusal::UnknownTerminal) => over_ssh(
-            vendetta_protocol::process::ssh_client(pid),
+            vendetta_protocol_rt::process::ssh_client(pid),
             hops,
             |client| owner_of(client, terminals, hops + 1),
         ),
@@ -444,11 +446,11 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
 /// made it, if any; `local` judges the `ssh` process of a connection from
 /// this host.
 fn over_ssh(
-    client: Option<vendetta_protocol::process::SshClient>,
+    client: Option<vendetta_protocol_rt::process::SshClient>,
     hops: usize,
     local: impl FnOnce(u32) -> Result<(), Refusal>,
 ) -> Result<(), Refusal> {
-    use vendetta_protocol::process::SshClient;
+    use vendetta_protocol_rt::process::SshClient;
     match client {
         None => Err(Refusal::UnknownTerminal),
         Some(SshClient::Remote) => Ok(()),
@@ -695,7 +697,7 @@ mod tests {
 
     #[test]
     fn an_ssh_terminal_is_judged_by_where_its_connection_comes_from() {
-        use vendetta_protocol::process::SshClient;
+        use vendetta_protocol_rt::process::SshClient;
         let never = |_| -> Result<(), Refusal> { panic!("no local client") };
         assert_eq!(over_ssh(None, 0, never), Err(Refusal::UnknownTerminal));
         assert_eq!(over_ssh(Some(SshClient::Remote), 0, never), Ok(()));

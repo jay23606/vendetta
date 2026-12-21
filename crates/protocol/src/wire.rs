@@ -1,3 +1,5 @@
+//! Control socket framing, events, and handshake wire types.
+
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -432,14 +434,6 @@ pub fn read_frame_within<R: BufRead>(reader: &mut R, limit: usize) -> Result<Opt
     Ok(Some(
         serde_json::from_slice(&line).context("Invalid control frame")?,
     ))
-}
-
-/// The worker's control socket, private to the current user. One worker
-/// serves each state directory.
-pub fn socket_path() -> Result<PathBuf> {
-    let runtime =
-        crate::runtime_directory().context("XDG_RUNTIME_DIR is required for the control socket")?;
-    Ok(socket_path_in(&runtime, &crate::state_directory()))
 }
 
 /// The control socket of the worker of `state` whose runtime folder is

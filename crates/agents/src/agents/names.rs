@@ -26,7 +26,7 @@ const MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub(super) type Names = BTreeMap<String, String>;
 
 fn directory() -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
 }
 
 /// A live agent's conversation key, as `list_agents` reports it.
@@ -113,8 +113,8 @@ pub fn set(key: &str, name: &str) -> Result<String> {
 fn set_in(dir: &Path, key: &str, name: &str) -> Result<String> {
     let name = clean(name)?;
     ensure!(!key.is_empty(), "That agent has no conversation to name");
-    vendetta_protocol::private_state_directory(dir)?;
-    let lock = vendetta_protocol::open_state_file(dir, "names.lock", true)?;
+    vendetta_protocol_rt::private_state_directory(dir)?;
+    let lock = vendetta_protocol_rt::open_state_file(dir, "names.lock", true)?;
     lock.lock()?;
     let mut names = read(dir)?;
     if name.is_empty() {
@@ -166,8 +166,8 @@ fn request_in(dir: &Path, key: &str, name: &str) -> Result<bool> {
     if name.is_empty() {
         return Ok(false);
     }
-    vendetta_protocol::private_state_directory(dir)?;
-    let lock = vendetta_protocol::open_state_file(dir, "names.lock", true)?;
+    vendetta_protocol_rt::private_state_directory(dir)?;
+    let lock = vendetta_protocol_rt::open_state_file(dir, "names.lock", true)?;
     lock.lock()?;
     if read(dir)?.contains_key(key) {
         return Ok(false);
@@ -197,7 +197,7 @@ fn rename_in(dir: &Path, pairs: &[(String, String)]) -> Result<()> {
     if !holds(FILE) && !holds(REQUESTED) {
         return Ok(());
     }
-    let lock = vendetta_protocol::open_state_file(dir, "names.lock", true)?;
+    let lock = vendetta_protocol_rt::open_state_file(dir, "names.lock", true)?;
     lock.lock()?;
     for file in [FILE, REQUESTED] {
         let mut names = read_file(dir, file)?;
@@ -221,11 +221,11 @@ fn read(dir: &Path) -> Result<Names> {
 
 fn read_file(dir: &Path, name: &str) -> Result<Names> {
     vendetta_instance::instance_local! {
-        static REQUESTED_NAMES: vendetta_protocol::StateCache<Names> =
-            vendetta_protocol::StateCache::new();
+        static REQUESTED_NAMES: vendetta_protocol_rt::StateCache<Names> =
+            vendetta_protocol_rt::StateCache::new();
     }
     vendetta_instance::instance_local! {
-        static OWNER_NAMES: vendetta_protocol::StateCache<Names> = vendetta_protocol::StateCache::new();
+        static OWNER_NAMES: vendetta_protocol_rt::StateCache<Names> = vendetta_protocol_rt::StateCache::new();
     }
     // Parsed again only when the file changes: each scan asks.
     let cache = if name == REQUESTED {
@@ -247,8 +247,8 @@ fn write(dir: &Path, names: &Names) -> Result<()> {
 }
 
 fn write_file(dir: &Path, name: &str, names: &Names) -> Result<()> {
-    let temporary = format!("{}.names.tmp", vendetta_protocol::process::uuid()?);
-    vendetta_protocol::write_state(dir, name, &temporary, &serde_json::to_vec(names)?)
+    let temporary = format!("{}.names.tmp", vendetta_protocol_rt::process::uuid()?);
+    vendetta_protocol_rt::write_state(dir, name, &temporary, &serde_json::to_vec(names)?)
 }
 
 #[cfg(test)]

@@ -500,13 +500,13 @@ fn read_current(layout: &layout::Layout) -> Option<String> {
 }
 
 fn write_current(layout: &layout::Layout, revision: &str) -> Result<()> {
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &layout
             .releases
             .join(format!(".{CURRENT}.{}", std::process::id())),
         &layout.releases.join(CURRENT),
         format!("{revision}\n").as_bytes(),
-        vendetta_protocol::Atomic::PRIVATE,
+        vendetta_protocol_rt::Atomic::PRIVATE,
     )
 }
 
@@ -539,13 +539,13 @@ pub(super) fn sandboxes_after(wait: bool) -> Result<super::sandboxes::Sandboxes>
 }
 
 fn save(layout: &layout::Layout, outcome: &Outcome) -> Result<()> {
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &layout
             .releases
             .join(format!(".{LAST}.{}", std::process::id())),
         &layout.releases.join(LAST),
         &serde_json::to_vec(outcome)?,
-        vendetta_protocol::Atomic::PRIVATE,
+        vendetta_protocol_rt::Atomic::PRIVATE,
     )
 }
 

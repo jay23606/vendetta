@@ -62,7 +62,7 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
         return Ok(None);
     };
     let declaration = plugin.declaration();
-    let tree = vendetta_protocol::process::table();
+    let tree = vendetta_protocol_rt::process::table();
     // Its own rules first; the program its worker runs it through only when
     // they find none, so most hooks read no file.
     let Some(pid) =
@@ -73,7 +73,7 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
     else {
         return Ok(None);
     };
-    let start = vendetta_protocol::process::process_start(pid);
+    let start = vendetta_protocol_rt::process::process_start(pid);
     ensure!(!start.is_empty(), "Missing process start time");
     Ok(Some(HookRecord {
         provider: declaration.id.to_string(),
@@ -85,10 +85,10 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
         question_pending: Some(status.activity == Activity::Input),
         detail: status.detail,
         updated_ms: chrono::Utc::now().timestamp_millis(),
-        cwd: vendetta_protocol::process::cwd(pid)
+        cwd: vendetta_protocol_rt::process::cwd(pid)
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        terminal: vendetta_protocol::process::terminal_variables(pid),
+        terminal: vendetta_protocol_rt::process::terminal_variables(pid),
         heartbeat_ms: 0,
         stale: false,
         background: Vec::new(),
@@ -127,7 +127,7 @@ pub fn ancestor(
             || detect::versioned(name)
             || (detect.services.is_some() && detect.names.iter().any(|own| own == name));
         let command_line = if needs_command_line {
-            vendetta_protocol::process::command_line(pid).unwrap_or_default()
+            vendetta_protocol_rt::process::command_line(pid).unwrap_or_default()
         } else {
             Vec::new()
         };

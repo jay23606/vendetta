@@ -168,7 +168,7 @@ pub(crate) fn prompt_allowed(text: &str) -> bool {
 /// Binds `path`, a socket only this worker serves: a stale one from an
 /// earlier run is replaced; a live one means another worker holds it.
 fn bind(path: &std::path::Path) -> Result<UnixListener> {
-    vendetta_protocol::bind_private_socket(path, "Another worker's link")
+    vendetta_protocol_rt::bind_private_socket(path, "Another worker's link")
 }
 
 /// Connects to another worker's socket for this one, within [`IO_TIMEOUT`].
@@ -178,9 +178,9 @@ pub fn connect(path: &std::path::Path) -> Result<UnixStream> {
 
 fn connect_within(path: &std::path::Path, wait: std::time::Duration) -> Result<UnixStream> {
     // A listener that never accepts, its queue full, would hold a connect forever.
-    let stream = vendetta_protocol::bounded::connect(path, std::time::Instant::now() + wait)?;
+    let stream = vendetta_protocol_rt::bounded::connect(path, std::time::Instant::now() + wait)?;
     // Only this account's workers are peers.
-    let (_, uid) = vendetta_protocol::process::peer(&stream)?;
+    let (_, uid) = vendetta_protocol_rt::process::peer(&stream)?;
     ensure!(
         uid == super::identity::current_uid(),
         "{} is not served by this account",
@@ -199,8 +199,8 @@ impl Listeners {
     pub fn sync(&self, peers: &Arc<Peers>, live: &Arc<Mutex<Admitted>>) -> Result<()> {
         let directory = peers.directory();
         let folder = directory.serving_folder();
-        vendetta_protocol::private_state_directory(&directory.links)?;
-        vendetta_protocol::private_state_directory(&folder)?;
+        vendetta_protocol_rt::private_state_directory(&directory.links)?;
+        vendetta_protocol_rt::private_state_directory(&folder)?;
         let mut serving = self.0.lock().unwrap();
         let wanted: HashSet<&str> = directory.people.iter().map(|p| p.name.as_str()).collect();
         serving.retain(|name, (path, stop)| {
@@ -249,7 +249,7 @@ fn accept(
         let Ok(stream) = stream else { continue };
         // This account's workers only, and the caller's slots before
         // anything is read.
-        let Ok((_, uid)) = vendetta_protocol::process::peer(&stream) else {
+        let Ok((_, uid)) = vendetta_protocol_rt::process::peer(&stream) else {
             continue;
         };
         if uid != super::identity::current_uid() || !live.lock().unwrap().admit(name) {
@@ -333,7 +333,7 @@ fn respond(writer: &Writer, id: u64, result: Result<Value>) -> Result<()> {
 fn write_within(writer: &Writer, frame: &Frame) -> Result<()> {
     let stream = writer.lock().unwrap();
     let written = vendetta_protocol::write_frame(
-        &mut vendetta_protocol::bounded::Within::new(
+        &mut vendetta_protocol_rt::bounded::Within::new(
             &*stream,
             std::time::Instant::now() + IO_TIMEOUT,
         ),
@@ -360,7 +360,7 @@ fn first_frame(
     wait: std::time::Duration,
 ) -> Result<(BufReader<UnixStream>, Option<Frame>)> {
     let shut = stream.try_clone()?;
-    let cut = vendetta_protocol::bounded::CutOff::after(wait, move || {
+    let cut = vendetta_protocol_rt::bounded::CutOff::after(wait, move || {
         let _ = shut.shutdown(std::net::Shutdown::Both);
     })?;
     let mut reader = BufReader::new(stream);
@@ -431,7 +431,7 @@ fn connection(peers: &Arc<Peers>, stream: UnixStream, socket: &str) -> Result<()
                 session.call(&method, params)
             };
             if let Err(error) = &result
-                && vendetta_protocol::uncertain(error)
+                && vendetta_protocol_rt::uncertain(error)
             {
                 bail!("{method} is uncertain: {error:#}");
             }

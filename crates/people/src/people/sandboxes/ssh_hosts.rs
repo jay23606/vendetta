@@ -170,7 +170,7 @@ pub(crate) fn ensure_image(
     sandbox: &Sandbox,
     tag: &str,
 ) -> Result<()> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let on_host = sandbox
         .on_host
         .as_ref()

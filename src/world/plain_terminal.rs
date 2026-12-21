@@ -37,13 +37,14 @@ pub(super) fn strict_agent(world: &World, cwd: &Path, script: &str) -> Agent {
     // SAFETY: both were just opened and are owned here alone.
     let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
     // Its environment names the worker's state, as an agent of this worker's does.
-    let state = vendetta_protocol::dirs::var_os("XDG_STATE_HOME").unwrap();
+    let state = vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap();
     let pid = detached(&program, cwd, &[("XDG_STATE_HOME", &state)], slave);
     let mut start = String::new();
     wait("the agent runs", || {
-        start = vendetta_protocol::process::process_start(pid);
+        start = vendetta_protocol_rt::process::process_start(pid);
         !start.is_empty()
-            && vendetta_protocol::process::info(pid).is_some_and(|(_, name)| name == "strict-agent")
+            && vendetta_protocol_rt::process::info(pid)
+                .is_some_and(|(_, name)| name == "strict-agent")
     });
     let session = format!("hostless-{pid}");
     let hooks = vendetta_agents::agents::hooks::directory();
@@ -217,7 +218,7 @@ fn an_agent_outside_every_terminal_is_listed_named_refused_input_and_closed() {
         .unwrap();
     assert_eq!(closed["terminated"], true, "{closed}");
     wait("the agent ended", || {
-        vendetta_protocol::process::process_start(agent.pid) != agent.start
+        vendetta_protocol_rt::process::process_start(agent.pid) != agent.start
             || std::fs::read_to_string(format!("/proc/{}/stat", agent.pid)).is_ok_and(|stat| {
                 stat.rsplit(')').next().unwrap().split_whitespace().next() == Some("Z")
             })

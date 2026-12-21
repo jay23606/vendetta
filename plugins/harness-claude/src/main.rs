@@ -18,7 +18,7 @@ fn main() -> ExitCode {
         // Its errors reach no one else: the Mod reads none of its output.
         Some("bridge") => bridge::run().inspect_err(|error| {
             vendetta_harness::native::record_failure(
-                &vendetta_protocol::state_directory(),
+                &vendetta_protocol_rt::state_directory(),
                 "claude",
                 &format!("{error:#}"),
             )

@@ -19,10 +19,10 @@ use std::{
 };
 pub use vendetta_harness::native::directory;
 use vendetta_media::Image;
-use vendetta_protocol::bounded::{Within, connect};
 use vendetta_protocol::{
     Answer, InputBlockReason, MAX_ID_BYTES, MAX_QUESTION_BYTES, Question, valid_nonce,
 };
+use vendetta_protocol_rt::bounded::{Within, connect};
 
 const MAX_RESPONSE_BYTES: usize = 128 * 1024;
 /// A command list is larger than any other reply.
@@ -943,7 +943,7 @@ impl Client {
 }
 
 fn secure_socket(directory: &Path, socket: &Path) -> Result<Option<fs::Metadata>> {
-    let owner = vendetta_protocol::process::uid();
+    let owner = vendetta_protocol_rt::process::uid();
     let mut ancestor = PathBuf::new();
     for component in directory.components() {
         ancestor.push(component);
@@ -988,7 +988,7 @@ fn same_socket(directory: &Path, path: &Path, before: &fs::Metadata) -> Result<(
 }
 
 fn verify_peer(stream: &UnixStream, identity: &Identity, owner: u32) -> Result<()> {
-    let (pid, uid) = vendetta_protocol::process::peer(stream)?;
+    let (pid, uid) = vendetta_protocol_rt::process::peer(stream)?;
     let mod_helper = crate::agents::harness::capabilities(&identity.provider).has_mod;
     ensure!(
         (pid == identity.pid && !mod_helper

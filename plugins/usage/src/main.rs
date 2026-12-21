@@ -12,7 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod collect;
 mod format;
@@ -39,7 +40,7 @@ struct Settings {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-usage", run);
+    vendetta_protocol_rt::run_main("vendetta-usage", run);
 }
 
 struct Wake {
@@ -248,7 +249,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "The Vendetta apps' Usage page; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), ID)?;
     config.settings.context("Configure [plugins.usage]")?;
     let client = Client::from_env(ID)?;
@@ -281,7 +282,7 @@ fn run() -> Result<()> {
         &mut initial,
         home.as_deref(),
         claude_dir.as_deref(),
-        &vendetta_protocol::state_directory(),
+        &vendetta_protocol_rt::state_directory(),
         model::AccountSource::Own,
         None,
         now_ms,

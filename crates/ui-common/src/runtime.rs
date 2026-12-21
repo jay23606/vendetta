@@ -9,11 +9,11 @@ use std::{
 /// A private file under the runtime directory for the user's terminals at the
 /// tmux `socket`, shared by the chooser, the HUD, and the tab labels.
 pub fn runtime_file(socket: &Path, extension: &str) -> Result<PathBuf> {
-    let base = vendetta_protocol::runtime_directory().unwrap_or_else(|| {
-        vendetta_protocol::dirs::var_os("XDG_STATE_HOME")
+    let base = vendetta_protocol_rt::runtime_directory().unwrap_or_else(|| {
+        vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                PathBuf::from(vendetta_protocol::dirs::var_os("HOME").unwrap_or_default())
+                PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").unwrap_or_default())
                     .join(".local/state")
             })
     });

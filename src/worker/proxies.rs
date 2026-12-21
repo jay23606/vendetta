@@ -44,8 +44,8 @@ use vendetta_base::proxies::{
 };
 use vendetta_base::proxies::{FILE, coordinator_dir};
 use vendetta_coordinator::coordinator::proxies::{is_git, valid_file, valid_socket};
-use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 use vendetta_protocol::rpc::coordinator::Proxies;
+use vendetta_protocol_rt::poller::{Event, Events, PollMode, Poller};
 
 /// The mirrored sockets, kept so they stay across a restart while unlinked.
 const SOCKETS_FILE: &str = "proxy-sockets.json";
@@ -97,7 +97,7 @@ pub fn remember(proxies: &Proxies) {
     let path = coordinator_dir().join(FILE);
     let written = serde_json::to_vec(proxies)
         .map_err(anyhow::Error::from)
-        .and_then(|bytes| vendetta_protocol::write_private(&path, &bytes));
+        .and_then(|bytes| vendetta_protocol_rt::write_private(&path, &bytes));
     if let Err(error) = written {
         eprintln!("Coordinator: keeping its proxies: {error:#}");
     }
@@ -162,7 +162,7 @@ pub fn folders(told: Vec<Folder>) {
     let entries: Vec<_> = wanted.iter().collect();
     let kept = serde_json::to_vec(&entries)
         .map_err(anyhow::Error::from)
-        .and_then(|bytes| vendetta_protocol::write_private(&path, &bytes));
+        .and_then(|bytes| vendetta_protocol_rt::write_private(&path, &bytes));
     if let Err(error) = kept {
         eprintln!("Coordinator proxies: keeping its sockets: {error:#}");
     }
@@ -718,7 +718,7 @@ fn carry(target: &str, socket: &str, stream: UnixStream) {
     // SAFETY: getuid has no failure mode.
     let me = unsafe { libc::getuid() };
     // This account's processes only, as the proxies' own sockets take.
-    if !vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
+    if !vendetta_protocol_rt::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
         return;
     }
     let link = vendetta_base::link::link().filter(|link| !link.closed());

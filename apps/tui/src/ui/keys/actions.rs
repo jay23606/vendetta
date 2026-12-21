@@ -638,7 +638,9 @@ impl App {
         if !targets.is_empty() || !entries.is_empty() {
             match planned(&self.server, targets, &self.panes, entries, scopes) {
                 Ok(deletion) => {
-                    if let Err(error) = deletion.validate_members(&self.panes) {
+                    if let Err(error) =
+                        vendetta_protocol_rt::deletion::validate_members(&deletion, &self.panes)
+                    {
                         self.error = error.to_string();
                         return;
                     }

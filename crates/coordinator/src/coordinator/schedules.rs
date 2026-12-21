@@ -23,7 +23,7 @@ use std::{
     sync::Mutex,
 };
 use vendetta_protocol::rpc::coordinator::LEASE_STALE;
-use vendetta_protocol::write_private;
+use vendetta_protocol_rt::write_private;
 use vendetta_scheduler::{Committed, Record, Target};
 
 /// A change worker asked for was made from a record that has changed since.
@@ -94,7 +94,7 @@ fn bare(record: &Record) -> Record {
 
 impl Schedules {
     pub fn open(path: PathBuf) -> Result<Self> {
-        let file = vendetta_protocol::load_json::<File>(&path, super::MAX_STATE)?;
+        let file = vendetta_protocol_rt::load_json::<File>(&path, super::MAX_STATE)?;
         Ok(Self {
             path,
             file: Mutex::new(file),

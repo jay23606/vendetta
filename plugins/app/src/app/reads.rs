@@ -95,7 +95,7 @@ impl State {
     /// A deleted chat's is its last message, so the coordinator's, which keeps
     /// it, counts none of what this one let go.
     /// None while this worker's id is unknown, since its own chats' keys name it.
-    pub(crate) fn fleet_reads(&self) -> Option<vendetta_protocol::app_reads::Reads> {
+    pub(crate) fn fleet_reads(&self) -> Option<vendetta_protocol_rt::app_reads::Reads> {
         self.worker_id.as_ref()?;
         Some(
             self.persisted
@@ -119,7 +119,7 @@ impl State {
     /// clear for all.
     pub(crate) fn take_fleet_reads(
         &mut self,
-        reads: &vendetta_protocol::app_reads::Reads,
+        reads: &vendetta_protocol_rt::app_reads::Reads,
     ) -> Result<()> {
         // Never past the newest ID minted here: every later message's is higher.
         let newest = self.persisted.last_id;

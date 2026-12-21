@@ -1,5 +1,5 @@
 //! The notification worker's own state files, in
-//! `vendetta_protocol::notifications_directory()`: its lock, `status.json`,
+//! `vendetta_protocol_rt::notifications_directory()`: its lock, `status.json`,
 //! and the stop request, which the worker keeps and `vendetta notify` and
 //! `vendetta update` read.
 
@@ -21,24 +21,24 @@ pub struct Paths {
 
 impl Paths {
     pub fn new() -> Result<Self> {
-        Self::at(vendetta_protocol::notifications_directory())
+        Self::at(vendetta_protocol_rt::notifications_directory())
     }
 
     pub fn at(dir: PathBuf) -> Result<Self> {
-        vendetta_protocol::private_state_directory(&dir)?;
+        vendetta_protocol_rt::private_state_directory(&dir)?;
         Ok(Self { dir })
     }
 
     pub fn open(&self, name: &str, create: bool) -> Result<File> {
-        vendetta_protocol::open_state_file(&self.dir, name, create)
+        vendetta_protocol_rt::open_state_file(&self.dir, name, create)
     }
 
     pub fn lock(&self, name: &str) -> Result<Option<File>> {
-        vendetta_protocol::lock_state_file(&self.dir, name)
+        vendetta_protocol_rt::lock_state_file(&self.dir, name)
     }
 
     pub fn launch_lock(&self) -> Result<File> {
-        vendetta_protocol::launch_lock(&self.dir)
+        vendetta_protocol_rt::launch_lock(&self.dir)
     }
 
     /// The worker lock, or None while a worker holds it. `status` probes it
@@ -63,17 +63,17 @@ impl Paths {
             raw.len() <= MAX_STATE_BYTES as usize,
             "Notification state exceeds size limit"
         );
-        let temporary = format!(".{}.tmp", vendetta_protocol::process::uuid()?);
-        vendetta_protocol::write_atomic(
+        let temporary = format!(".{}.tmp", vendetta_protocol_rt::process::uuid()?);
+        vendetta_protocol_rt::write_atomic(
             &self.dir.join(temporary),
             &self.dir.join(name),
             &raw,
-            vendetta_protocol::Atomic::UNSYNCED,
+            vendetta_protocol_rt::Atomic::UNSYNCED,
         )
     }
 
     pub fn load<T: serde::de::DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
-        let raw = vendetta_protocol::read_state(
+        let raw = vendetta_protocol_rt::read_state(
             &self.dir,
             name,
             MAX_STATE_BYTES,

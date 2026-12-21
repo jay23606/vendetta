@@ -34,7 +34,7 @@ pub struct Installs {
 
 impl Installs {
     pub fn open(path: PathBuf) -> Result<Self> {
-        let saved = vendetta_protocol::load_json::<Saved>(&path, super::MAX_STATE)?;
+        let saved = vendetta_protocol_rt::load_json::<Saved>(&path, super::MAX_STATE)?;
         Ok(Self {
             path,
             saved: Mutex::new(saved),
@@ -58,7 +58,7 @@ impl Installs {
         saved.version += 1;
         let written = serde_json::to_vec_pretty(&*saved)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| vendetta_protocol::write_private(&self.path, &bytes));
+            .and_then(|bytes| vendetta_protocol_rt::write_private(&self.path, &bytes));
         if let Err(error) = written {
             eprintln!("Coordinator: installs.json: {error:#}");
         }

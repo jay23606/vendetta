@@ -8,9 +8,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use vendetta_protocol::{AgentInfo, Client, Event, Topic, config::plugin_view, config_path};
+use vendetta_protocol::{AgentInfo, Event, Topic, config::plugin_view};
+use vendetta_protocol_rt::{Client, config_path};
 
-pub use vendetta_protocol::{control_socket, terminating, watch_termination};
+pub use vendetta_protocol_rt::{control_socket, terminating, watch_termination};
 
 /// The command line of a plugin that takes only `--config`: the config file
 /// it names, if any. `name` and `about` are what its help shows, `version`
@@ -82,7 +83,7 @@ fn load_with<T>(
         return Ok(parse("")?);
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-    let raw = vendetta_protocol::config::layered_text(&path, &raw)?;
+    let raw = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
     parse(&raw).with_context(|| format!("Parse {}", path.display()))
 }
 

@@ -462,10 +462,10 @@ fn main() -> Result<()> {
     // The worker serves control calls on many threads at once: more arenas.
     let worker =
         words.first().is_some_and(|w| w == "notify") && words.get(1).is_some_and(|w| w == "run");
-    vendetta_protocol::few_arenas(if worker {
-        vendetta_protocol::WORKER_ARENAS
+    vendetta_protocol_rt::few_arenas(if worker {
+        vendetta_protocol_rt::WORKER_ARENAS
     } else {
-        vendetta_protocol::ARENAS
+        vendetta_protocol_rt::ARENAS
     });
     control::methods::install_handles();
     vendetta_projects::above::install();
@@ -546,7 +546,7 @@ fn main() -> Result<()> {
         return vendetta_people::people::sandboxes::report::run();
     }
     if let Some(Action::ProcessIdentity { pids }) = &cli.command {
-        println!("{}", vendetta_protocol::process::identity(pids));
+        println!("{}", vendetta_protocol_rt::process::identity(pids));
         return Ok(());
     }
     if let Some(Action::ProxyHandover {

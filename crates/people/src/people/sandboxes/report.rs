@@ -121,7 +121,7 @@ pub fn is_reporter(pid: u32) -> bool {
     if vendetta_instance::var_os(INSIDE_ENV).is_none() || pid <= 1 {
         return false;
     }
-    let info = vendetta_protocol::process::info(pid);
+    let info = vendetta_protocol_rt::process::info(pid);
     info.is_some_and(|(parent, name)| {
         name == "vendetta"
             && runs(pid, super::provisioner::VENDETTA, "sandbox-report")
@@ -133,7 +133,7 @@ pub fn is_reporter(pid: u32) -> bool {
 const GUEST_AGENT: &str = "/usr/local/sbin/vendetta-guest";
 
 fn is_guest_agent(pid: u32) -> bool {
-    use vendetta_protocol::process;
+    use vendetta_protocol_rt::process;
     process::owner(pid) == Some(0)
         && process::info(pid).is_some_and(|(_, name)| name == "vendetta-guest")
         && runs(pid, GUEST_AGENT, "serve")
@@ -141,7 +141,7 @@ fn is_guest_agent(pid: u32) -> bool {
 
 /// Whether `pid` runs `program` with first argument `argument`.
 fn runs(pid: u32, program: &str, argument: &str) -> bool {
-    let command_line = vendetta_protocol::process::command_line(pid).unwrap_or_default();
+    let command_line = vendetta_protocol_rt::process::command_line(pid).unwrap_or_default();
     let mut arguments = command_line.split(|byte| *byte == 0);
     arguments.next() == Some(program.as_bytes()) && arguments.next() == Some(argument.as_bytes())
 }
@@ -184,7 +184,7 @@ fn providers() -> Vec<String> {
 }
 
 pub fn run() -> Result<()> {
-    vendetta_protocol::exit_on_panic();
+    vendetta_protocol_rt::exit_on_panic();
     // Non-dumpable: an agent of the same user cannot open this process's
     // /proc files, its stdin among them, to write lines of its own. Sandboxes
     // are Linux containers; elsewhere there is no /proc to close.
@@ -193,7 +193,7 @@ pub fn run() -> Result<()> {
     unsafe {
         libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0)
     };
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     serve(
         std::io::stdin().lock(),
         Box::new(std::io::stdout()),
@@ -439,7 +439,8 @@ fn operate(op: Op) -> Result<Value> {
                 let Ok(pid) = pid.parse::<u32>() else {
                     continue;
                 };
-                let environment = vendetta_protocol::process::environment(pid).unwrap_or_default();
+                let environment =
+                    vendetta_protocol_rt::process::environment(pid).unwrap_or_default();
                 let marker = format!("{ATTACH_ENV}=");
                 let Some(tag) = environment
                     .split(|byte| *byte == 0)

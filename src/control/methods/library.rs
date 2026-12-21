@@ -41,7 +41,7 @@ pub(super) const METHODS: &[Method] = &[
 const CALL: Duration = Duration::from_secs(60);
 
 fn staging() -> std::path::PathBuf {
-    vendetta_protocol::data_directory().join("skills-staging")
+    vendetta_protocol_rt::data_directory().join("skills-staging")
 }
 
 /// One call to the library, its files with it.
@@ -712,7 +712,7 @@ mod live {
     use super::*;
 
     fn path() -> std::path::PathBuf {
-        vendetta_protocol::state_directory().join("tools/live.json")
+        vendetta_protocol_rt::state_directory().join("tools/live.json")
     }
 
     fn read() -> std::collections::BTreeMap<String, Value> {
@@ -732,13 +732,13 @@ mod live {
             name.to_owned(),
             json!({"path": folder.display().to_string(), "confirmed": confirmed}),
         );
-        vendetta_protocol::write_private(&path(), &serde_json::to_vec(&live)?)
+        vendetta_protocol_rt::write_private(&path(), &serde_json::to_vec(&live)?)
     }
 
     pub(super) fn forget(name: &str) {
         let mut live = read();
         if live.remove(name).is_some() {
-            let _ = vendetta_protocol::write_private(
+            let _ = vendetta_protocol_rt::write_private(
                 &path(),
                 &serde_json::to_vec(&live).unwrap_or_default(),
             );

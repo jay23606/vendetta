@@ -1372,7 +1372,7 @@ pub(super) fn spawn_call(
         action,
         move |worker| {
             let mut value = if alone {
-                vendetta_protocol::Client::connect(&worker.control, "messaging")?
+                vendetta_protocol_rt::Client::connect(&worker.control, "messaging")?
                     .call_timeout(method, arguments, timeout)?
             } else {
                 client(worker)?.call_timeout(method, arguments, timeout)?
@@ -1451,7 +1451,7 @@ pub(super) fn spawn_call(
 
 /// Runs one request's `work` off the connection thread and answers that
 /// connection alone with `{kind}_result`. An error marked
-/// `vendetta_protocol::Uncertain` reached the core with an unknown outcome:
+/// `vendetta_protocol_rt::Uncertain` reached the core with an unknown outcome:
 /// it is reported as uncertain, never retried, and the control connection is
 /// reopened for the next request.
 pub(super) fn spawn_request(
@@ -1508,7 +1508,7 @@ fn request_reply(
         }
         Err(error) => {
             let uncertain = error
-                .downcast_ref::<vendetta_protocol::Uncertain>()
+                .downcast_ref::<vendetta_protocol_rt::Uncertain>()
                 .is_some();
             if uncertain {
                 forget_client(worker);
@@ -1667,7 +1667,7 @@ pub(super) fn cancel_timer(
             .and_then(|client| client.call_timeout("cancel_alert", json!({"id": id}), CALL_TIMEOUT))
         {
             Ok(_) => None,
-            Err(error) if vendetta_protocol::uncertain(&error) => {
+            Err(error) if vendetta_protocol_rt::uncertain(&error) => {
                 forget_client(worker);
                 Some(
                     "The cancel's outcome is unknown; check the timer before trying again."

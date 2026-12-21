@@ -23,7 +23,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol::write_private;
 use vendetta_protocol::{
     Event,
     rpc::coordinator::{
@@ -31,6 +30,7 @@ use vendetta_protocol::{
         LINK_PROTOCOL_MIN, LinkHello, LinkState, ListWorkersReply, WorkerSetIcon, WorkerState,
     },
 };
+use vendetta_protocol_rt::write_private;
 
 /// Keeps what the coordinator said of the Master's worker; a change is the
 /// agents' to reread, their Master marks moving with it.
@@ -389,7 +389,8 @@ pub fn start(config: Option<PathBuf>, publish: Publish, hooks: crate::worker::fl
 
 fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks) {
     let hooks = Arc::new(hooks);
-    let heartbeat = vendetta_protocol::Heartbeat::new("Coordinator link", Duration::from_secs(120));
+    let heartbeat =
+        vendetta_protocol_rt::Heartbeat::new("Coordinator link", Duration::from_secs(120));
     let poll = vendetta_protocol::timer("COORDINATOR_POLL", Duration::from_secs(2));
     let reconnect_poll = Duration::from_millis(100);
     let mut backoff = vendetta_link::Backoff::default();
@@ -531,7 +532,7 @@ fn linked(
     url: &str,
     enrolled: &Enrollment,
     hello_protocol: u32,
-    heartbeat: &vendetta_protocol::Heartbeat,
+    heartbeat: &vendetta_protocol_rt::Heartbeat,
     publish: &Publish,
     hooks: &Arc<crate::worker::fleet::Hooks>,
     downgrade_to_6: &mut bool,
@@ -748,7 +749,7 @@ fn linked(
             // This worker's own devices, whenever they change: the
             // coordinator adopts them.
             let now = vendetta_coordinator::app_devices::stamp(
-                &vendetta_protocol::notifications_directory(),
+                &vendetta_protocol_rt::notifications_directory(),
             );
             // Told once a link even with none: the coordinator's app waits for
             // the Master's worker's devices before it starts.
@@ -760,11 +761,11 @@ fn linked(
             }
             // Its app's read markers, whole, whenever they change: the
             // coordinator's app reads its chats up to them. A new link sends them again.
-            let own_reads = vendetta_protocol::notifications_directory()
-                .join(vendetta_protocol::app_reads::OWN);
-            let now = vendetta_protocol::app_reads::stamp(&own_reads);
+            let own_reads = vendetta_protocol_rt::notifications_directory()
+                .join(vendetta_protocol_rt::app_reads::OWN);
+            let now = vendetta_protocol_rt::app_reads::stamp(&own_reads);
             if now.is_some() && now != reads_told {
-                let reads = vendetta_protocol::app_reads::read(&own_reads);
+                let reads = vendetta_protocol_rt::app_reads::read(&own_reads);
                 link.send(&Line::Other(Own::Reads { reads }))?;
                 reads_told = now;
             }
@@ -1217,7 +1218,7 @@ fn detached(path: &Path, arguments: &[&str]) {
             .join("vendetta");
         let log = {
             use std::os::unix::fs::OpenOptionsExt;
-            vendetta_protocol::private_state_directory(&directory())?;
+            vendetta_protocol_rt::private_state_directory(&directory())?;
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)

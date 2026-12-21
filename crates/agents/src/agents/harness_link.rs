@@ -34,8 +34,8 @@ pub struct Relay(String);
 
 impl Exchange for Relay {
     fn exchange(&self, request: &Request) -> Result<serde_json::Value> {
-        let worker = vendetta_protocol::Client::connect(
-            &vendetta_protocol::socket_path()?,
+        let worker = vendetta_protocol_rt::Client::connect(
+            &vendetta_protocol_rt::socket_path()?,
             "harness-relay",
         )?;
         // The worker answers by the call's own deadline, or says it could not.
@@ -93,7 +93,7 @@ pub fn later(job: impl FnOnce() + Send + 'static) -> bool {
             .name("harness-calls".into())
             .spawn(move || {
                 for job in jobs {
-                    let _watch = vendetta_protocol::Heartbeat::new("harness call", CALL_LIMIT);
+                    let _watch = vendetta_protocol_rt::Heartbeat::new("harness call", CALL_LIMIT);
                     job();
                 }
             });
@@ -143,7 +143,7 @@ pub fn while_starting<T>(id: &str, mut attempt: impl FnMut() -> Result<T>) -> Re
         return attempt();
     };
     hold_until_kept(
-        &vendetta_protocol::state_directory().join("harnesses"),
+        &vendetta_protocol_rt::state_directory().join("harnesses"),
         &vendetta_plugins::harness_plugin_names(&config.plugins),
         id,
         || crate::agents::harness_plugins::identify_kept_harnesses(&config),
@@ -188,7 +188,7 @@ pub(crate) fn first_launchable() -> Result<vendetta_protocol::ProviderId> {
     let Ok(config) = vendetta_base::config::load_current() else {
         return first();
     };
-    let directory = vendetta_protocol::state_directory().join("harnesses");
+    let directory = vendetta_protocol_rt::state_directory().join("harnesses");
     let plugins = vendetta_plugins::harness_plugin_names(&config.plugins);
     hold(
         STARTING,
@@ -287,7 +287,7 @@ mod loopback {
             &path,
             id,
             pid,
-            vendetta_protocol::process::process_start(pid),
+            vendetta_protocol_rt::process::process_start(pid),
         )?);
         served[index] = Some(remote.clone());
         Ok(remote)

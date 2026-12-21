@@ -131,7 +131,7 @@ pub(super) fn filler_process(secrets: &vendetta_secrets::Secrets, pid: u32) -> b
     if cfg!(target_os = "macos") {
         return secrets.fillers().iter().any(|label| {
             launchd_job_pid(label)
-                .is_some_and(|job| vendetta_protocol::process::descendant(pid, job))
+                .is_some_and(|job| vendetta_protocol_rt::process::descendant(pid, job))
         });
     }
     systemd_unit(pid).is_some_and(|unit| secrets.filler(&unit))
@@ -159,7 +159,7 @@ pub(super) fn launchd_job_pid(label: &str) -> Option<u32> {
     if !valid {
         return None;
     }
-    let uid = vendetta_protocol::process::uid();
+    let uid = vendetta_protocol_rt::process::uid();
     for domain in ["gui", "user"] {
         let mut child = vendetta_instance::command("launchctl")
             .arg("print")

@@ -18,7 +18,8 @@ use std::{
 };
 use vendetta_git_proxy::git::{self, write_gitconfig};
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 use vendetta_socket_proxy::listen::{
     Handler, Limits, Listener, REFUSED_FOR, Slots, Spot, listen, quiet_error, raise_open_files,
     remove_stale, stop_listener,
@@ -215,7 +216,7 @@ fn report(targets: &BTreeMap<String, Live>, hosts: &[git::Host]) -> Value {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-git-proxy", run);
+    vendetta_protocol_rt::run_main("vendetta-git-proxy", run);
 }
 
 fn run() -> Result<()> {
@@ -223,13 +224,13 @@ fn run() -> Result<()> {
     if let Some(Command::Status { json }) = cli.command {
         return status::command(json);
     }
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     raise_open_files();
     let config = plugin_table::<Settings>(cli.config.as_deref(), "git-proxy")?;
     let client = Client::from_env("git-proxy")?;
     let heartbeat = Heartbeat::new("Git proxy", Duration::from_secs(120));
     if config.person {
-        return vendetta_protocol::idle(
+        return vendetta_protocol_rt::idle(
             &client,
             &heartbeat,
             "vendetta-git-proxy: people use the admin's proxy; idle",

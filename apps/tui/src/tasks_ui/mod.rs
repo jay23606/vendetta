@@ -273,7 +273,7 @@ pub(crate) struct Screen {
 }
 
 fn mutation_id() -> String {
-    let id = vendetta_protocol::process::uuid().unwrap_or_else(|_| {
+    let id = vendetta_protocol_rt::process::uuid().unwrap_or_else(|_| {
         format!(
             "{}-{}",
             std::process::id(),

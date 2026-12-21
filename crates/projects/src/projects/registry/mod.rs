@@ -141,7 +141,7 @@ pub fn locate(cwd: &str) -> Located {
             return located.clone();
         }
     }
-    let located = match observe_in(&vendetta_protocol::state_directory(), cwd, now_ms()) {
+    let located = match observe_in(&vendetta_protocol_rt::state_directory(), cwd, now_ms()) {
         Ok((located, changed)) => {
             if changed {
                 publish();
@@ -190,7 +190,7 @@ pub fn gone(cwd: &str) -> bool {
 
 /// Reads `cwd`'s repository and files it: whether the records changed.
 fn observe_in(dir: &Path, cwd: &str, now: i64) -> Result<(Located, bool)> {
-    if vendetta_protocol::in_chats(cwd) {
+    if vendetta_protocol_rt::in_chats(cwd) {
         return Ok((Located::chats(), false));
     }
     let path = Path::new(removed(cwd).unwrap_or(cwd));
@@ -344,7 +344,7 @@ pub fn name_of(id: &str) -> Option<String> {
         .as_ref()
         .is_none_or(|(_, at)| at.elapsed() > Duration::from_secs(2))
     {
-        let read = read(&vendetta_protocol::state_directory())
+        let read = read(&vendetta_protocol_rt::state_directory())
             .map(|saved| {
                 saved
                     .projects
@@ -372,13 +372,13 @@ pub fn chats_record() -> ProjectRecord {
 }
 
 fn update_in(dir: &Path, change: impl FnOnce(&mut Saved) -> bool) -> Result<Saved> {
-    vendetta_protocol::private_state_directory(dir)?;
-    let lock = vendetta_protocol::open_state_file(dir, LOCK, true)?;
+    vendetta_protocol_rt::private_state_directory(dir)?;
+    let lock = vendetta_protocol_rt::open_state_file(dir, LOCK, true)?;
     lock.lock()?;
     let mut saved = read(dir)?;
     if change(&mut saved) {
-        let temporary = format!("{}.projects.tmp", vendetta_protocol::process::uuid()?);
-        vendetta_protocol::write_state(dir, FILE, &temporary, &serde_json::to_vec(&saved)?)?;
+        let temporary = format!("{}.projects.tmp", vendetta_protocol_rt::process::uuid()?);
+        vendetta_protocol_rt::write_state(dir, FILE, &temporary, &serde_json::to_vec(&saved)?)?;
     }
     Ok(saved)
 }
@@ -387,7 +387,7 @@ fn update_in(dir: &Path, change: impl FnOnce(&mut Saved) -> bool) -> Result<Save
 /// locate every cwd they show here.
 fn read(dir: &Path) -> Result<Saved> {
     vendetta_instance::instance_local! {
-        static SAVED: vendetta_protocol::StateCache<Saved> = vendetta_protocol::StateCache::new();
+        static SAVED: vendetta_protocol_rt::StateCache<Saved> = vendetta_protocol_rt::StateCache::new();
     }
     SAVED.load(
         dir,

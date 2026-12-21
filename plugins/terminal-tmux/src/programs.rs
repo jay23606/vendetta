@@ -18,7 +18,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::terminating;
-use vendetta_protocol::{Heartbeat, pane::ProgramStatus};
+use vendetta_protocol::pane::ProgramStatus;
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_terminal::program::{Programs, Terminal};
 use vendetta_tmux::Tmux;
 
@@ -423,7 +424,7 @@ struct Piped {
 
 impl Piped {
     fn path() -> PathBuf {
-        vendetta_protocol::state_directory().join("tmux/program-pipes.json")
+        vendetta_protocol_rt::state_directory().join("tmux/program-pipes.json")
     }
 
     fn read() -> Self {

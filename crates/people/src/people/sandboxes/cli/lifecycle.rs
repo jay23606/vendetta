@@ -174,9 +174,9 @@ fn origin_url(sandbox: &Sandbox) -> Option<String> {
     let host = vendetta_base::project_identity::normalize(&url)?
         .split_once('/')
         .map(|(host, _)| host.to_owned())?;
-    let served = vendetta_protocol::socket_path()
+    let served = vendetta_protocol_rt::socket_path()
         .and_then(|socket| {
-            vendetta_protocol::Client::connect(&socket, "sandboxes")?
+            vendetta_protocol_rt::Client::connect(&socket, "sandboxes")?
                 .call("git_login", serde_json::json!({}))
         })
         .ok()?;
@@ -204,8 +204,8 @@ pub(in crate::people::sandboxes) fn linked(context: &Sandboxes, sandbox: &Sandbo
     let name = sandbox.name.as_str();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let state = || -> Option<String> {
-        let socket = vendetta_protocol::socket_path().ok()?;
-        let listed = vendetta_protocol::Client::connect(&socket, "sandboxes")
+        let socket = vendetta_protocol_rt::socket_path().ok()?;
+        let listed = vendetta_protocol_rt::Client::connect(&socket, "sandboxes")
             .ok()?
             .call("list_sandboxes", serde_json::json!({}))
             .ok()?;
@@ -241,8 +241,8 @@ fn providers_ready(sandbox: &Sandbox) -> Result<()> {
     private_directory(&sandbox.directory)?;
     private_directory(&sandbox.directory.join("providers"))?;
     // Best effort: without a worker, git there simply has no providers.
-    let _ = vendetta_protocol::socket_path().and_then(|socket| {
-        vendetta_protocol::Client::connect(&socket, "sandboxes")?
+    let _ = vendetta_protocol_rt::socket_path().and_then(|socket| {
+        vendetta_protocol_rt::Client::connect(&socket, "sandboxes")?
             .call("proxy_sync", serde_json::json!({}))
     });
     Ok(())
@@ -270,8 +270,8 @@ pub(crate) fn proxies_ready(sandbox: &Sandbox) -> Result<bool> {
     let mut claude_coming = true;
     if admin {
         let status = |method: &str| {
-            vendetta_protocol::socket_path().and_then(|socket| {
-                vendetta_protocol::Client::connect(&socket, "sandboxes")?
+            vendetta_protocol_rt::socket_path().and_then(|socket| {
+                vendetta_protocol_rt::Client::connect(&socket, "sandboxes")?
                     .call(method, serde_json::json!({}))
             })
         };
@@ -288,8 +288,8 @@ pub(crate) fn proxies_ready(sandbox: &Sandbox) -> Result<bool> {
         let needed = missing(&sandbox.claude_dir) || missing(&sandbox.git_dir);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let asked = loop {
-            let asked = vendetta_protocol::socket_path().and_then(|socket| {
-                vendetta_protocol::Client::connect(&socket, "sandboxes")?.call(
+            let asked = vendetta_protocol_rt::socket_path().and_then(|socket| {
+                vendetta_protocol_rt::Client::connect(&socket, "sandboxes")?.call(
                     "proxy_target",
                     serde_json::json!({ "sandbox": sandbox.name }),
                 )
@@ -524,7 +524,7 @@ pub fn updating(sandbox: &Sandbox) -> bool {
         return false;
     };
     pid.parse::<u32>().is_ok_and(|pid| {
-        let now = vendetta_protocol::process::process_start(pid);
+        let now = vendetta_protocol_rt::process::process_start(pid);
         !now.is_empty() && now == start
     })
 }
@@ -535,7 +535,7 @@ struct Updating(PathBuf);
 impl Updating {
     fn begin(sandbox: &Sandbox) -> Result<Self> {
         let pid = std::process::id();
-        let start = vendetta_protocol::process::process_start(pid);
+        let start = vendetta_protocol_rt::process::process_start(pid);
         let path = updating_file(sandbox);
         private_directory(path.parent().context("No parent")?)?;
         vendetta_safe_fs::write_private(&path, format!("{pid} {start}\n").as_bytes())?;
@@ -973,8 +973,8 @@ pub(in crate::people::sandboxes) fn status_entries(
 
 /// This worker's own sandboxes as it lists them, by name; `None` without a worker.
 fn worker_sandboxes() -> Option<std::collections::HashMap<String, serde_json::Value>> {
-    let socket = vendetta_protocol::socket_path().ok()?;
-    let listed = vendetta_protocol::Client::connect(&socket, "sandboxes")
+    let socket = vendetta_protocol_rt::socket_path().ok()?;
+    let listed = vendetta_protocol_rt::Client::connect(&socket, "sandboxes")
         .ok()?
         .call("list_sandboxes", json!({}))
         .ok()?;

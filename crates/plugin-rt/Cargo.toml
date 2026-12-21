@@ -12,6 +12,7 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -23,9 +23,10 @@ use std::{
 };
 use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{
-    Client, Event, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
+    Event, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
     secrets::{DESCRIBE, REVEAL, SAVE, SEARCH, STATUS, UPDATE, service_for},
 };
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// The scheme this provider serves: `local://VAULT/ITEM[/FIELD]`.
 const SCHEME: &str = "local";
@@ -155,7 +156,7 @@ fn refuse_busy(client: &Client, call: u64) {
 type Stops = Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>;
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-local-secrets", run);
+    vendetta_protocol_rt::run_main("vendetta-local-secrets", run);
 }
 
 fn run() -> Result<()> {
@@ -164,10 +165,10 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Vendetta's sealed local secrets; started by the worker or the coordinator",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "local-secrets")?;
     let settings = config.settings.unwrap_or_default();
-    let root = vendetta_protocol::state_directory().join("local-secrets");
+    let root = vendetta_protocol_rt::state_directory().join("local-secrets");
     let provider = Arc::new(Mutex::new(provider::Provider::new(root, creds(&settings))));
     let client = Arc::new(Client::connect(&control_socket()?, "local-secrets")?);
     let service = service_for(SCHEME);

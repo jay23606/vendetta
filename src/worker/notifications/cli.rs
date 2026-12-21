@@ -57,9 +57,9 @@ pub(crate) fn command(
         }
         Command::Memory { top, json } => memory(top, json),
         Command::Run { startup_id } => {
-            vendetta_protocol::keep_state_private()?;
+            vendetta_protocol_rt::keep_state_private()?;
             crate::worker::heap::start();
-            vendetta_protocol::exit_on_panic();
+            vendetta_protocol_rt::exit_on_panic();
             let settings = Config::load(config.clone())?;
             ensure_worker_enabled(&settings)?;
             run(&paths, vendetta_base::config::path(config)?, startup_id)
@@ -70,8 +70,8 @@ pub(crate) fn command(
             validate(settings)?;
             let mut failed = Vec::new();
             // The HUD's alerts, and every plugin's that delivers them, come from the worker.
-            let tested = vendetta_protocol::Client::connect(
-                &vendetta_protocol::socket_path()?,
+            let tested = vendetta_protocol_rt::Client::connect(
+                &vendetta_protocol_rt::socket_path()?,
                 "notify-test",
             )
             .context("Alerts come from the worker; start it with `vendetta notify start`")?
@@ -111,10 +111,12 @@ pub(crate) fn command(
 /// Prints `worker_memory`: each place with its frames named by `addr2line`
 /// from the binaries' symbols, the allocator's own frames left out.
 fn memory(top: usize, json: bool) -> Result<()> {
-    let report: vendetta_protocol::rpc::control::Report =
-        vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "notify-memory")
-            .context("No worker runs; start it with `vendetta notify start`")?
-            .request(&vendetta_protocol::rpc::control::WorkerMemory { top: Some(top) })?;
+    let report: vendetta_protocol::rpc::control::Report = vendetta_protocol_rt::Client::connect(
+        &vendetta_protocol_rt::socket_path()?,
+        "notify-memory",
+    )
+    .context("No worker runs; start it with `vendetta notify start`")?
+    .request(&vendetta_protocol::rpc::control::WorkerMemory { top: Some(top) })?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
@@ -220,7 +222,7 @@ fn start(paths: &Paths, config: Option<PathBuf>, socket: Option<PathBuf>) -> Res
         );
         return Ok(());
     }
-    let id = vendetta_protocol::process::uuid()?;
+    let id = vendetta_protocol_rt::process::uuid()?;
     let log = paths.open("worker.log", true)?;
     log.set_len(0)?;
     let mut process = Process::new(std::env::current_exe()?);

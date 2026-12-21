@@ -20,8 +20,9 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use vendetta_protocol::poller::{Event as Interest, Events, PollMode, Poller};
-use vendetta_protocol::{Event, Frame, bounded::Within};
+use vendetta_protocol::{Event, Frame};
+use vendetta_protocol_rt::bounded::Within;
+use vendetta_protocol_rt::poller::{Event as Interest, Events, PollMode, Poller};
 
 /// Events queued for one connection at most; past it, its reader gets one
 /// `resync` in their place.

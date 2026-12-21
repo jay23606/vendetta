@@ -274,7 +274,7 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
                 .as_str()
                 .and_then(sandbox_identity)
                 .is_some_and(|(sandbox, _)| {
-                    super::projects::read(&vendetta_protocol::state_directory())
+                    super::projects::read(&vendetta_protocol_rt::state_directory())
                         .is_ok_and(|projects| projects.contains_key(sandbox))
                 });
             if !recorded {

@@ -42,7 +42,7 @@ fn creates_private_images_and_preserves_them_across_restart() {
     let stored = cache.put(&image).unwrap();
     let metadata = fs::metadata(&stored).unwrap();
     assert_eq!(metadata.mode() & 0o7777, 0o600);
-    assert_eq!(metadata.uid(), vendetta_protocol::process::uid());
+    assert_eq!(metadata.uid(), vendetta_protocol_rt::process::uid());
     assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, 0o700);
     assert!(recognized_name(
         stored.file_name().unwrap().to_str().unwrap()
@@ -200,7 +200,7 @@ fn cleanup_expires_only_images_at_least_24_hours_old() {
     let future = fixture(&path, 3, 10, now + RETENTION);
     let cache = Cache {
         path,
-        owner: vendetta_protocol::process::uid(),
+        owner: vendetta_protocol_rt::process::uid(),
         max_bytes: MAX_BYTES,
         max_files: MAX_FILES,
         max_document_bytes: crate::MAX_DOCUMENT_BYTES,

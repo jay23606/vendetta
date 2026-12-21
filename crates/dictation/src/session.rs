@@ -65,7 +65,7 @@ pub trait Recipient {
     /// instead, and an error means the wanted agent cannot have it.
     fn pick(&mut self) -> Result<Option<String>, String>;
     /// An error the worker may have acted on is
-    /// [`vendetta_protocol::Uncertain`].
+    /// [`vendetta_protocol_rt::Uncertain`].
     fn submit(&mut self, text: &str) -> Result<Taken>;
     /// Where the text is meant to go, kept with a recording that fails.
     fn destination(&mut self) -> Destination;
@@ -503,7 +503,7 @@ impl Run<'_> {
         let sent = match agent {
             Ok(agent) => match self.recipient.submit(&text) {
                 Ok(taken) => Ok((agent, taken)),
-                Err(error) if vendetta_protocol::uncertain(&error) => Err((
+                Err(error) if vendetta_protocol_rt::uncertain(&error) => Err((
                     format!(
                         "The worker did not confirm that {agent} got the transcript, \
                          so it may have arrived"

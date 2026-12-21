@@ -72,7 +72,7 @@ pub(super) fn background_shells(root: u32) -> Vec<(String, u32)> {
     vendetta_harness::serving::children(root)
         .into_iter()
         .filter_map(|pid| {
-            let output = vendetta_protocol::process::descriptor(pid, 1)?;
+            let output = vendetta_protocol_rt::process::descriptor(pid, 1)?;
             Some((task_id(&output)?, pid))
         })
         .collect()
@@ -104,10 +104,10 @@ pub(super) fn verify_self(root: u32, start: &str) -> Result<()> {
 }
 
 pub(super) fn uid() -> u32 {
-    vendetta_protocol::process::uid()
+    vendetta_protocol_rt::process::uid()
 }
 pub(super) fn parent(pid: u32) -> Result<u32> {
-    vendetta_protocol::process::info(pid)
+    vendetta_protocol_rt::process::info(pid)
         .map(|(parent, _)| parent)
         .context("Missing process parent")
 }
@@ -185,7 +185,7 @@ pub(super) fn prune(records: &[(PathBuf, bool)]) {
 }
 
 pub(super) fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
-    vendetta_protocol::process::peer(stream).context("Missing peer identity")
+    vendetta_protocol_rt::process::peer(stream).context("Missing peer identity")
 }
 pub(super) fn valid_session(session: &str) -> bool {
     !session.is_empty() && session.len() <= 4096 && !session.chars().any(char::is_control)
@@ -355,7 +355,7 @@ pub(crate) fn note() -> Result<()> {
         session_id: String,
     }
     let root = parent(std::process::id())?;
-    let start = vendetta_protocol::process::process_start(root);
+    let start = vendetta_protocol_rt::process::process_start(root);
     verify_self(root, &start)?;
     let mut stdin = std::io::stdin().lock();
     let bytes = read_line(
@@ -392,7 +392,7 @@ pub(crate) fn note() -> Result<()> {
 
 pub(crate) fn run() -> Result<()> {
     let root = parent(std::process::id())?;
-    let start = vendetta_protocol::process::process_start(root);
+    let start = vendetta_protocol_rt::process::process_start(root);
     verify_self(root, &start)?;
     // Duplicate the inherited descriptor without closing or buffering the caller's stdin.
     let stdin = unsafe { std::os::fd::BorrowedFd::borrow_raw(0) }.try_clone_to_owned()?;
@@ -414,9 +414,9 @@ pub(crate) fn run() -> Result<()> {
     private_dir(&directory)?;
     // Rewritten each beat, so in memory; one the folder refuses is written
     // as the folder allows ([`store`]), the session unknown meanwhile.
-    let records = vendetta_protocol::records_directory();
+    let records = vendetta_protocol_rt::records_directory();
     let _ = private_dir(&records);
-    let helper_start = vendetta_protocol::process::process_start(std::process::id());
+    let helper_start = vendetta_protocol_rt::process::process_start(std::process::id());
     ensure!(!helper_start.is_empty(), "Missing helper lifetime");
     let control = Socket::bind(
         directory.join(format!(
@@ -476,7 +476,7 @@ pub(crate) fn run() -> Result<()> {
     let prune_every = vendetta_protocol::timer("CLAUDE_PRUNE", PRUNE_EVERY);
     let mut prune_deadline = Instant::now() + prune_every;
     // A session named at launch keeps its name; the mod never retitles it.
-    let named = vendetta_protocol::process::command_line(root).is_some_and(|args| named(&args));
+    let named = vendetta_protocol_rt::process::command_line(root).is_some_and(|args| named(&args));
     println!(
         "{}",
         json!({"v":1,"control_socket":control.path,"identity":host.identity,"named":named})
@@ -562,7 +562,7 @@ impl Executable {
         use std::os::unix::fs::MetadataExt;
         let path = std::env::current_exe()?;
         // Inspect the running inode, not a replacement racing startup at path.
-        let metadata = vendetta_protocol::process::program(std::process::id())
+        let metadata = vendetta_protocol_rt::process::program(std::process::id())
             .ok_or_else(|| std::io::Error::other("The running program is unknown"))?;
         Ok(Self {
             path,
@@ -587,7 +587,7 @@ impl Executable {
 /// it, and a new process would use it. Linux keeps it in a file; elsewhere it
 /// is never known.
 pub(super) fn login_renewed(process_start: &str) -> bool {
-    let Some(started) = vendetta_protocol::process::started_ms(process_start) else {
+    let Some(started) = vendetta_protocol_rt::process::started_ms(process_start) else {
         return false;
     };
     let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR")

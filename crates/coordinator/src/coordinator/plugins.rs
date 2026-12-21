@@ -164,7 +164,10 @@ pub fn revoke(id: &str) -> Result<()> {
             // The oldest go first, once there are more than a fleet's devices can be.
             let excess = list.len().saturating_sub(MAX_REVOKED);
             list.drain(..excess);
-            vendetta_protocol::write_private(&revoked_file(), &serde_json::to_vec_pretty(&list)?)?;
+            vendetta_protocol_rt::write_private(
+                &revoked_file(),
+                &serde_json::to_vec_pretty(&list)?,
+            )?;
             before = Some(old);
             Ok(list)
         },
@@ -175,7 +178,7 @@ pub fn revoke(id: &str) -> Result<()> {
         None,
     );
     if let (Err(_), Some(before)) = (&merged, before) {
-        vendetta_protocol::write_private(&revoked_file(), &serde_json::to_vec_pretty(&before)?)?;
+        vendetta_protocol_rt::write_private(&revoked_file(), &serde_json::to_vec_pretty(&before)?)?;
     }
     merged?;
     println!("Revoked {id}");
@@ -562,8 +565,8 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
 /// Where the coordinator's app keeps its paired devices and web push key.
 /// Takes a linked worker's app's read markers into the fleet's, beside the
 /// app's chats, the newest of each kept: the app reads its chats up to them.
-pub(crate) fn take_reads(given: &vendetta_protocol::app_reads::Reads) -> Result<()> {
-    use vendetta_protocol::app_reads::{FLEET, merge, read, write};
+pub(crate) fn take_reads(given: &vendetta_protocol_rt::app_reads::Reads) -> Result<()> {
+    use vendetta_protocol_rt::app_reads::{FLEET, merge, read, write};
     // One worker's link at a time: each merges into what the last wrote.
     vendetta_instance::instance_local! {
         static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -572,7 +575,7 @@ pub(crate) fn take_reads(given: &vendetta_protocol::app_reads::Reads) -> Result<
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let directory = notifications();
-    vendetta_protocol::private_state_directory(&directory)?;
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     let path = directory.join(FLEET);
     let mut reads = read(&path);
     if merge(&mut reads, given) {
@@ -669,7 +672,7 @@ pub fn adopt(
             })
         });
         if current.as_ref() != Some(theirs) && !bound {
-            vendetta_protocol::write_private(&path, &serde_json::to_vec(file)?)?;
+            vendetta_protocol_rt::write_private(&path, &serde_json::to_vec(file)?)?;
             eprintln!("Coordinator: the app's web push key is the Master's worker's");
         }
     }
@@ -698,8 +701,10 @@ pub(crate) fn copy_devices(coordinator: Arc<Coordinator>) -> Result<()> {
     vendetta_instance::Builder::new()
         .name("coordinator devices".into())
         .spawn(move || {
-            let heartbeat =
-                vendetta_protocol::Heartbeat::new("Coordinator devices", Duration::from_secs(120));
+            let heartbeat = vendetta_protocol_rt::Heartbeat::new(
+                "Coordinator devices",
+                Duration::from_secs(120),
+            );
             let mut stamp = None;
             let mut current: Option<Told> = None;
             // What each link was sent last, by the link it was sent on.

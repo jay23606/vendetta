@@ -42,7 +42,7 @@ pub(crate) fn verify_helper(id: &str, helper: u32, root: u32, start: &str) -> Re
     ensure!(!helper_start.is_empty(), "Missing helper lifetime");
     native::verify_child(helper, root)?;
     let program =
-        vendetta_protocol::process::executable(helper).context("Missing helper executable")?;
+        vendetta_protocol_rt::process::executable(helper).context("Missing helper executable")?;
     ensure!(
         installation(&program) == helper_program(id)?,
         "Helper executable mismatch"
@@ -103,7 +103,7 @@ pub(crate) fn record_fresh(path: &Path, hook: &HookRecord) -> Option<bool> {
         let meta = fs::symlink_metadata(path)?;
         ensure!(
             meta.is_file()
-                && meta.uid() == vendetta_protocol::process::uid()
+                && meta.uid() == vendetta_protocol_rt::process::uid()
                 && meta.permissions().mode() & 0o777 == 0o600,
             "Unsafe native marker"
         );
@@ -133,7 +133,7 @@ pub(crate) fn forward_failures() {
     vendetta_instance::instance_local! {
         static READ: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
     }
-    let path = vendetta_protocol::state_directory().join(native::FAILURES);
+    let path = vendetta_protocol_rt::state_directory().join(native::FAILURES);
     let mut read = READ.lock().unwrap();
     for line in new_failures(&path, &mut read) {
         eprintln!("Native helper failed: {line}");
@@ -180,7 +180,7 @@ pub struct Stale {
 /// when none of its native records is fresh; `None` while one is, or none
 /// knows a state.
 pub fn stale(id: &str, root: u32, start: &str) -> Option<Stale> {
-    stale_in(&vendetta_protocol::records_directory(), id, root, start)
+    stale_in(&vendetta_protocol_rt::records_directory(), id, root, start)
 }
 
 pub(super) fn stale_in(dir: &Path, id: &str, root: u32, start: &str) -> Option<Stale> {

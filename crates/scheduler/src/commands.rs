@@ -190,7 +190,7 @@ pub(crate) fn print_json(value: &impl Serialize) -> Result<()> {
 pub fn command(agents: &dyn Agents, socket: Option<PathBuf>, command: Command) -> Result<()> {
     let socket = absolute(&agents.resolve_socket(socket)?)?;
     if let Command::Run { startup_id } = command {
-        vendetta_protocol::exit_on_panic();
+        vendetta_protocol_rt::exit_on_panic();
         return serve(agents, &socket, startup_id);
     }
     let command = match command {

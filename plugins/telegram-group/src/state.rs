@@ -9,7 +9,7 @@ use crate::PLUGIN;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
-use vendetta_protocol::{
+use vendetta_protocol_rt::{
     Atomic, load_state, private_state_directory, state_directory, write_atomic,
 };
 

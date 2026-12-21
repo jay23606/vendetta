@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use vendetta_protocol::Heartbeat;
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_terminal::keys::Applied;
 
 /// How often the config is checked.
@@ -26,7 +26,7 @@ pub struct Shortcuts {
 
 impl Shortcuts {
     pub fn new(kitty: Arc<Kitty>, explicit: Option<PathBuf>) -> Result<Self> {
-        let (config, named) = vendetta_protocol::config_path(explicit.clone());
+        let (config, named) = vendetta_protocol_rt::config_path(explicit.clone());
         let mut program = vec![
             std::env::current_exe()?
                 .with_file_name("vendetta")
@@ -83,7 +83,7 @@ impl Shortcuts {
 
 /// The file the shortcuts are in, beside the kitten.
 fn path() -> PathBuf {
-    vendetta_protocol::state_directory().join("kitty/vendetta.conf")
+    vendetta_protocol_rt::state_directory().join("kitty/vendetta.conf")
 }
 
 /// The kitty.conf Kitty reads: in `KITTY_CONFIG_DIRECTORY`, else Kitty's folder

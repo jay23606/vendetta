@@ -176,7 +176,7 @@ impl Worker {
         Agent {
             _terminal: Some(master),
             pid,
-            start: vendetta_protocol::process::process_start(pid),
+            start: vendetta_protocol_rt::process::process_start(pid),
             session: String::new(),
             dir: cwd,
         }
@@ -348,9 +348,14 @@ impl Worker {
     pub(crate) fn subscribed(
         &self,
         topics: &[vendetta_protocol::Topic],
-    ) -> vendetta_protocol::Client {
+    ) -> vendetta_protocol_rt::Client {
         let client = self
-            .run(|| vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "world"))
+            .run(|| {
+                vendetta_protocol_rt::Client::connect(
+                    &vendetta_protocol_rt::socket_path()?,
+                    "world",
+                )
+            })
             .unwrap();
         self.run(|| client.subscribe(topics)).unwrap();
         client
@@ -386,7 +391,7 @@ pub(crate) fn launcher(
     });
     private(&native);
     private(&hooks);
-    let control = instance.run(vendetta_protocol::socket_path).unwrap();
+    let control = instance.run(vendetta_protocol_rt::socket_path).unwrap();
     let quote = |path: &Path| format!("'{}'", path.display());
     let folders: String = FOLDERS
         .iter()

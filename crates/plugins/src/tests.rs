@@ -112,7 +112,7 @@ fn plugin_tables_are_opaque_except_command_and_enabled() {
     );
     assert_eq!(
         config["terminal-tmux"]
-            .settings::<vendetta_protocol::TerminalTmux>()
+            .settings::<vendetta_protocol_rt::TerminalTmux>()
             .unwrap()
             .tmux_socket(),
         PathBuf::from("/tmp/vendetta-plugin-test.sock")
@@ -206,18 +206,18 @@ fn a_keys_change_alone_restarts_no_plugin_that_reads_its_keys_itself() {
             .unwrap()
     };
     let (before, after) = (raw("alt+s"), raw("alt+x"));
-    let host = shipped_manifest(vendetta_protocol::TERMINAL_TMUX).unwrap();
+    let host = shipped_manifest(vendetta_protocol_rt::TERMINAL_TMUX).unwrap();
     assert!(host.live_keys && shipped_manifest("shortcuts").unwrap().live_keys);
     assert_eq!(
-        table(&before, vendetta_protocol::TERMINAL_TMUX, host),
-        table(&after, vendetta_protocol::TERMINAL_TMUX, host)
+        table(&before, vendetta_protocol_rt::TERMINAL_TMUX, host),
+        table(&after, vendetta_protocol_rt::TERMINAL_TMUX, host)
     );
     // Anything else in its table still restarts it; another plugin's keys are its settings.
     let moved: toml::Table =
         toml::from_str("[plugins.terminal-tmux]\nsocket = '/tmp/y.sock'\n").unwrap();
     assert_ne!(
-        table(&before, vendetta_protocol::TERMINAL_TMUX, host),
-        table(&moved, vendetta_protocol::TERMINAL_TMUX, host)
+        table(&before, vendetta_protocol_rt::TERMINAL_TMUX, host),
+        table(&moved, vendetta_protocol_rt::TERMINAL_TMUX, host)
     );
     assert_ne!(
         table(&before, "pager", Manifest::default()),
@@ -442,7 +442,7 @@ fn a_plugin_is_trusted_by_pid_and_start_time_and_receives_its_environment() {
     assert_eq!(supervisor.states()["fake"], "running");
     drop(supervisor);
     assert_eq!(supervision.plugin(pid), None);
-    assert!(!vendetta_protocol::process::alive(pid));
+    assert!(!vendetta_protocol_rt::process::alive(pid));
 }
 
 #[test]

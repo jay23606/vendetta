@@ -110,15 +110,15 @@ impl Client {
         params: Value,
         deadline: std::time::Instant,
     ) -> Result<Value> {
-        let stream = vendetta_protocol::bounded::connect(&self.socket, deadline)
+        let stream = vendetta_protocol_rt::bounded::connect(&self.socket, deadline)
             .map_err(|_| anyhow!("secrets_failed: the Vendetta host is unavailable"))?;
-        let left = vendetta_protocol::bounded::remaining(deadline)
+        let left = vendetta_protocol_rt::bounded::remaining(deadline)
             .map_err(|_| anyhow!("secrets_failed: the Vendetta host did not answer in time"))?;
         stream.set_read_timeout(Some(left))?;
         stream.set_write_timeout(Some(left.min(MARGIN)))?;
         let end = stream.try_clone()?;
         // What the connection took counts: the rest waits only what is left.
-        let cut = vendetta_protocol::bounded::CutOff::after(left, move || {
+        let cut = vendetta_protocol_rt::bounded::CutOff::after(left, move || {
             let _ = end.shutdown(std::net::Shutdown::Both);
         })?;
         let mut writer = stream.try_clone()?;

@@ -715,7 +715,7 @@ impl App {
         }
         match self.sandbox(agent.pid) {
             Some(sandbox) => sandbox.project.clone(),
-            None => vendetta_protocol::agent::project(&agent.cwd),
+            None => vendetta_protocol_rt::project(&agent.cwd),
         }
     }
 

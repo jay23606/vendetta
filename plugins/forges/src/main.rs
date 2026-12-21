@@ -19,7 +19,8 @@ use vendetta_forge::{
     parse_remote, poll, web_link,
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod cache;
 mod forgejo;
@@ -553,7 +554,7 @@ fn save(state: &Mutex<State>, path: &std::path::Path) {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-forges", run);
+    vendetta_protocol_rt::run_main("vendetta-forges", run);
 }
 
 fn run() -> Result<()> {
@@ -562,7 +563,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Issues and pull requests from your forges; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "forges")?;
     let settings = config.settings.context("Configure [plugins.forges]")?;
     let client = Arc::new(Client::from_env(ID)?);

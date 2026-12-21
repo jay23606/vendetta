@@ -28,8 +28,8 @@ use vendetta_protocol::{
         launch::ResumeAgent,
         plugins::PluginPrompt,
     },
-    terminating, uncertain,
 };
+use vendetta_protocol_rt::{terminating, uncertain};
 use vendetta_telegram_bot::api::{BotClient, MAX_VOICE_DOWNLOAD};
 
 const MAX_COMBINED_IMAGE_BYTES: usize = 16 * 1024 * 1024;

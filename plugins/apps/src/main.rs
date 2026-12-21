@@ -14,7 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod assemble;
 mod cli;
@@ -58,10 +59,10 @@ fn main() {
     // `vendetta apps …` runs `vendetta-apps cli …`.
     if args.first().map(String::as_str) == Some("cli") {
         args.remove(0);
-        vendetta_protocol::run_main("vendetta apps", || cli::run(args));
+        vendetta_protocol_rt::run_main("vendetta apps", || cli::run(args));
         return;
     }
-    vendetta_protocol::run_main("vendetta-apps", run);
+    vendetta_protocol_rt::run_main("vendetta-apps", run);
 }
 
 /// Who asks, as the worker found them.
@@ -100,7 +101,7 @@ impl Caller {
             "The folder's path has no .."
         );
         if let Some(sandbox) = &self.sandbox {
-            let clone = vendetta_protocol::state_directory()
+            let clone = vendetta_protocol_rt::state_directory()
                 .join("sandboxes")
                 .join(sandbox)
                 .join(sandbox);
@@ -729,7 +730,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Apps and the marketplace in the Vendetta apps; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "apps")?;
     let settings = config.settings.context("Configure [plugins.apps]")?;
     let client = Client::from_env(PLUGIN)?;
@@ -904,7 +905,7 @@ mod tests {
 
     #[test]
     fn a_sandbox_s_agent_adds_only_from_its_clone() {
-        let clone = vendetta_protocol::state_directory().join("sandboxes/box/box");
+        let clone = vendetta_protocol_rt::state_directory().join("sandboxes/box/box");
         let sandbox = Caller {
             sandbox: Some("box".into()),
             ..Caller::default()

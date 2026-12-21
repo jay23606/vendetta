@@ -5,10 +5,10 @@
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use vendetta_protocol::Client;
 use vendetta_protocol::rpc::coordinator::{
     FleetInstall, InstallState, PluginInstallConfirm, PluginInstallRetry, PluginInstalls,
 };
+use vendetta_protocol_rt::Client;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -39,7 +39,7 @@ pub enum Command {
 }
 
 fn worker() -> Result<Client> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     Client::connect(&socket, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }

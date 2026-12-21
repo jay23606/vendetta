@@ -12,7 +12,8 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     time::{Duration, Instant},
 };
-use vendetta_protocol::{AgentInfo, Heartbeat, State, now_ms};
+use vendetta_protocol::{AgentInfo, State, now_ms};
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_telegram_bot::api::BotClient;
 
 pub(super) fn restore_persisted_turns(

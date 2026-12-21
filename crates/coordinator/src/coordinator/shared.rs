@@ -31,7 +31,7 @@ struct One<T> {
 
 impl<T: Shared> One<T> {
     fn open(path: PathBuf) -> Result<Self> {
-        let saved = vendetta_protocol::load_json::<Saved<T>>(&path, super::MAX_STATE)?;
+        let saved = vendetta_protocol_rt::load_json::<Saved<T>>(&path, super::MAX_STATE)?;
         Ok(Self {
             path,
             saved: Mutex::new(saved),
@@ -51,7 +51,7 @@ impl<T: Shared> One<T> {
     }
 
     fn save(&self, saved: &Saved<T>) -> Result<()> {
-        vendetta_protocol::write_private(&self.path, &serde_json::to_vec(saved)?)
+        vendetta_protocol_rt::write_private(&self.path, &serde_json::to_vec(saved)?)
     }
 
     /// `value` from worker `by` (`name` in the log), made from version `base`.

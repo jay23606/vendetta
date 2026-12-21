@@ -213,7 +213,7 @@ fn uncertain_resume_is_never_relaunched_or_replayed_across_restart() {
 #[test]
 fn observed_exact_resume_recovers_after_restart_without_replaying_input() {
     let pid = std::process::id();
-    let boot = vendetta_protocol::process::boot_id();
+    let boot = vendetta_protocol_rt::process::boot_id();
     let server = format!("/tmp/resume-recovery.sock,1,1,{}", boot.trim());
     let current = vendetta_protocol::process_key(&server, "omp", pid, "2");
     for guard in [
@@ -604,7 +604,7 @@ fn router_resume_owned_control_smoke() {
     assert_eq!(state_path.parent().unwrap().canonicalize().unwrap(), owned);
     let metadata = fs::symlink_metadata(&owned).unwrap();
     assert_eq!(metadata.mode() & 0o777, 0o700);
-    assert_eq!(metadata.uid(), vendetta_protocol::process::uid());
+    assert_eq!(metadata.uid(), vendetta_protocol_rt::process::uid());
     let socket_metadata = fs::symlink_metadata(&socket).unwrap();
     assert!(!socket_metadata.file_type().is_symlink());
     assert_eq!(socket_metadata.uid(), metadata.uid());
@@ -614,7 +614,7 @@ fn router_resume_owned_control_smoke() {
         "Smoke needs a fresh owned router checkpoint"
     );
     let backend = Backend::Client(Arc::new(
-        vendetta_protocol::Client::from_env("telegram").unwrap(),
+        vendetta_protocol_rt::Client::from_env("telegram").unwrap(),
     ));
     let harness = Arc::new(Mutex::new(Harness::default()));
     let make_router = || {
@@ -1033,7 +1033,7 @@ fn router_resume_owned_control_smoke() {
             let master = router.master(&agents).unwrap();
             assert_eq!(
                 Path::new(&master.cwd),
-                vendetta_protocol::master_directory()
+                vendetta_protocol_rt::master_directory()
             );
             if let Some(process) = &master_process {
                 assert_eq!(&master.process_key, process);

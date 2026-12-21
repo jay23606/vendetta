@@ -6,13 +6,11 @@ use crate::context::{self, Asked, Message, View};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
-use vendetta_protocol::{
-    Client,
-    rpc::{
-        agents::ListAgents,
-        conversation::{ReadAgentHistory, ReadAgentProgress, ReadAgentQuestion, ReadAgentTodos},
-    },
+use vendetta_protocol::rpc::{
+    agents::ListAgents,
+    conversation::{ReadAgentHistory, ReadAgentProgress, ReadAgentQuestion, ReadAgentTodos},
 };
+use vendetta_protocol_rt::Client;
 
 /// How many prompts and replies a context reads.
 const HISTORY: usize = 20;
@@ -222,7 +220,7 @@ impl Link for Worker {
     }
 
     fn interrupt(&self, id: &str) -> Result<()> {
-        let params = vendetta_protocol::with_request_id(json!({"id": id}))?;
+        let params = vendetta_protocol_rt::with_request_id(json!({"id": id}))?;
         let answer = self.reads.call("interrupt_agent", params)?;
         if answer["rejected"] == true || answer["interrupt_sent"] == false {
             bail!(
@@ -244,7 +242,7 @@ impl Link for Worker {
     }
 
     fn answer(&self, id: &str, question: &str, answers: Value) -> Result<()> {
-        let params = vendetta_protocol::with_request_id(
+        let params = vendetta_protocol_rt::with_request_id(
             json!({"id": id, "question_id": question, "answers": answers}),
         )?;
         refused(&self.reads.call("answer_agent_question", params)?)

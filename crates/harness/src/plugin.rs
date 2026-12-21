@@ -758,7 +758,7 @@ pub fn config_folder(environment: &[String], variable: &str, default: &str) -> O
         .map(PathBuf::from)
         .or_else(|| vendetta_instance::var_os(variable).map(PathBuf::from))
         .filter(|path| !path.as_os_str().is_empty())
-        .or_else(|| Some(PathBuf::from(vendetta_protocol::dirs::var_os("HOME")?).join(default)))
+        .or_else(|| Some(PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME")?).join(default)))
 }
 
 /// Owned strings from literals, as a declaration holds them.

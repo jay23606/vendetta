@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_media::Image;
-use vendetta_protocol::Heartbeat;
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_telegram_bot::{
     api::{self, BotClient, MAX_REPLY_FILE_BYTES},
     render::{Chunk, MAX_UNITS, render_plain},

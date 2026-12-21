@@ -231,7 +231,7 @@ fn hex(digest: &[u8]) -> String {
 
 impl Store {
     pub(crate) fn open(directory: PathBuf) -> Result<Self> {
-        vendetta_protocol::private_state_directory(&directory)?;
+        vendetta_protocol_rt::private_state_directory(&directory)?;
         let index = fs::read(directory.join(INDEX))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Index>(&bytes).ok())
@@ -296,13 +296,13 @@ fn save(directory: &Path, index: &Index) -> Result<()> {
         let temporary = directory.join(format!(".index-{}.tmp", std::process::id()));
         let _ = fs::remove_file(&temporary);
         let raw = serde_json::to_vec(index).context("Cannot save the media index")?;
-        vendetta_protocol::write_atomic(
+        vendetta_protocol_rt::write_atomic(
             &temporary,
             &directory.join(INDEX),
             &raw,
-            vendetta_protocol::Atomic {
+            vendetta_protocol_rt::Atomic {
                 sync_folder: false,
-                ..vendetta_protocol::Atomic::PRIVATE
+                ..vendetta_protocol_rt::Atomic::PRIVATE
             },
         )
         .context("Cannot save the media index")
@@ -393,7 +393,7 @@ impl Store {
             .ok()?;
         let metadata = file.metadata().ok()?;
         (metadata.is_file()
-            && metadata.uid() == vendetta_protocol::process::uid()
+            && metadata.uid() == vendetta_protocol_rt::process::uid()
             && metadata.len() == meta.size)
             .then(|| (file, meta.clone()))
     }
@@ -1180,7 +1180,7 @@ fn reference(sha: &str, meta: &Meta) -> wire::BlobRef {
 fn file_ok(path: &Path, size: u64) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| {
         metadata.is_file()
-            && metadata.uid() == vendetta_protocol::process::uid()
+            && metadata.uid() == vendetta_protocol_rt::process::uid()
             && metadata.len() == size
     })
 }

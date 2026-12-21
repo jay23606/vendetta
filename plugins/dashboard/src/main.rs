@@ -11,7 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Heartbeat, Topic};
+use vendetta_protocol::Topic;
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod page;
 mod resources;
@@ -38,7 +39,7 @@ struct Settings {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-dashboard", run);
+    vendetta_protocol_rt::run_main("vendetta-dashboard", run);
 }
 
 /// Every chat's managers by conversation key, as `teams` lists them.
@@ -128,7 +129,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "The Vendetta apps' Overview; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "dashboard")?;
     config.settings.context("Configure [plugins.dashboard]")?;
     let client = Client::from_env("dashboard")?;
@@ -201,7 +202,7 @@ mod tests {
         }
         let dir = Dir(std::env::temp_dir().join(format!(
             "vendetta-dashboard-test-{}",
-            vendetta_protocol::process::uuid().unwrap()
+            vendetta_protocol_rt::process::uuid().unwrap()
         )));
         std::fs::create_dir_all(&dir.0).unwrap();
         let sock = dir.0.join("control.sock");

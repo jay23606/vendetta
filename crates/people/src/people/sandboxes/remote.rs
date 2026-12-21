@@ -78,9 +78,9 @@ pub fn command(command: &Command) -> Option<Result<()>> {
     Some(call_and_follow(person, method, args))
 }
 
-fn client() -> Result<vendetta_protocol::Client> {
-    let socket = vendetta_protocol::socket_path()?;
-    vendetta_protocol::Client::connect(&socket, "sandbox-cli")
+fn client() -> Result<vendetta_protocol_rt::Client> {
+    let socket = vendetta_protocol_rt::socket_path()?;
+    vendetta_protocol_rt::Client::connect(&socket, "sandbox-cli")
         .context("Your worker runs these for another person: start it with `vendetta notify start`")
 }
 
@@ -102,7 +102,7 @@ fn call_and_follow(person: &str, method: &str, args: Value) -> Result<()> {
 }
 
 /// Prints a job's steps as they come, as the command would there.
-fn follow(client: &vendetta_protocol::Client, job: &Value) -> Result<()> {
+fn follow(client: &vendetta_protocol_rt::Client, job: &Value) -> Result<()> {
     let id = job["id"].as_str().context("A job without an id")?;
     let target = job["target"].as_str().unwrap_or_default().to_owned();
     let deadline = Instant::now() + Duration::from_secs(2 * 60 * 60);

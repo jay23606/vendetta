@@ -26,6 +26,7 @@ vendetta-harness = { path = "../harness" }
 vendetta-media = { path = "../media" }
 vendetta-plugins = { path = "../plugins" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 vendetta-scheduler = { path = "../scheduler" }
 vendetta-terminal = { path = "../terminal" }
 vendetta-ui-common = { path = "../ui-common" }
@@ -33,6 +34,6 @@ vendetta-tmux = { path = "../tmux" }
 
 [dev-dependencies]
 tempfile.workspace = true
-vendetta-protocol = { path = "../protocol", features = ["test-hooks"] }
+vendetta-protocol-rt = { path = "../protocol-rt", features = ["test-hooks"] }
 vendetta-layers-testing = { path = "../layers-testing" }
 vendetta-omp-records = { path = "../omp-records" }

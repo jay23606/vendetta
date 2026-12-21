@@ -305,16 +305,17 @@ impl Reporter {
     /// The process in front of the terminal whose first process is
     /// `pane_pid`, now; that process itself when none is.
     pub fn now(pane_pid: u32) -> Self {
-        let pid = vendetta_protocol::process::foreground_group(pane_pid).unwrap_or(pane_pid);
+        let pid = vendetta_protocol_rt::process::foreground_group(pane_pid).unwrap_or(pane_pid);
         Self {
-            start: vendetta_protocol::process::process_start(pid),
+            start: vendetta_protocol_rt::process::process_start(pid),
             pid,
             updated_ms: now_ms(),
         }
     }
 
     fn alive(&self) -> bool {
-        !self.start.is_empty() && vendetta_protocol::process::process_start(self.pid) == self.start
+        !self.start.is_empty()
+            && vendetta_protocol_rt::process::process_start(self.pid) == self.start
     }
 }
 
@@ -571,7 +572,7 @@ mod tests {
         );
         assert_eq!(
             status.start,
-            vendetta_protocol::process::process_start(status.pid)
+            vendetta_protocol_rt::process::process_start(status.pid)
         );
         terminal.feed(b"\x1b]7501;id=job:state=done:app=demo\x07", pid);
         assert_eq!(terminal.status().unwrap().state, ProgramState::Done);

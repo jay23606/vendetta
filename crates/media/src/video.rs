@@ -312,7 +312,7 @@ pub fn open_raw(path: &Path) -> Result<(File, Metadata), Refusal> {
         .map_err(|_| Refusal::Unreadable)?;
     let metadata = file.metadata().map_err(|_| Refusal::Unreadable)?;
     if !(metadata.is_file()
-        && metadata.uid() == vendetta_protocol::process::uid()
+        && metadata.uid() == vendetta_protocol_rt::process::uid()
         && metadata.nlink() == 1
         && metadata.len() > 0)
     {

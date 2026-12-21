@@ -78,7 +78,7 @@ fn from_here(inside_a_sandbox: bool) -> Result<()> {
 /// an end of the link after the call was written as uncertain.
 fn outcome(target: &str, result: Result<Value>) -> Result<Value> {
     result.map_err(|error| {
-        if vendetta_protocol::uncertain(&error) {
+        if vendetta_protocol_rt::uncertain(&error) {
             anyhow!(
                 "service_uncertain: {target}'s link ended during the call: {error:#}; it may have run, and was not resent"
             )
@@ -232,7 +232,7 @@ mod tests {
     fn a_link_ending_mid_call_is_uncertain_and_a_refusal_is_not() {
         let uncertain = outcome(
             "web",
-            Err(vendetta_protocol::Uncertain("The sandbox's link ended".into()).into()),
+            Err(vendetta_protocol_rt::Uncertain("The sandbox's link ended".into()).into()),
         )
         .unwrap_err()
         .to_string();

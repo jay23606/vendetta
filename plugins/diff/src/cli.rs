@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 #[derive(Parser)]
 #[command(
@@ -104,7 +104,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         Command::Forget { id } => ("forget", json!({"id": id})),
     };
     let args = without_nulls(args);
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     let client = Client::connect(&socket, "vendetta-diff-cli")
         .context("The Vendetta worker is not running")?;
     let answer = client.call_timeout(

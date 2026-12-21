@@ -51,7 +51,7 @@ const STARTING_MS: i64 = 5 * 60 * 1000;
 /// since its process started, at most a few minutes ago.
 pub fn starting(updated_ms: i64, process_start: &str) -> bool {
     updated_ms == 0
-        && vendetta_protocol::process::started_ms(process_start)
+        && vendetta_protocol_rt::process::started_ms(process_start)
             .is_some_and(|started| chrono::Utc::now().timestamp_millis() - started < STARTING_MS)
 }
 
@@ -178,14 +178,14 @@ pub struct Monitor {
 }
 
 /// The whole reads' table, kept between them (see
-/// [`vendetta_protocol::process::Table`]): a process known and settled is
+/// [`vendetta_protocol_rt::process::Table`]): a process known and settled is
 /// not read again each scan. One for the worker, not one per connection:
 /// each connection's monitor read every process again on its first scan
-/// and each [`vendetta_protocol::process::WHOLE_TABLE`] after, the app's,
+/// and each [`vendetta_protocol_rt::process::WHOLE_TABLE`] after, the app's,
 /// the dashboard's, and each plugin's apart.
-fn kept_table() -> &'static std::sync::Mutex<vendetta_protocol::process::Table> {
+fn kept_table() -> &'static std::sync::Mutex<vendetta_protocol_rt::process::Table> {
     vendetta_instance::instance_local! {
-        static TABLE: std::sync::OnceLock<std::sync::Mutex<vendetta_protocol::process::Table>> =
+        static TABLE: std::sync::OnceLock<std::sync::Mutex<vendetta_protocol_rt::process::Table>> =
             std::sync::OnceLock::new();
     }
     TABLE.get_or_init(Default::default)
@@ -243,7 +243,7 @@ fn is_harness_plugin(
     if !comm_matches || !has_env(environment, vendetta_protocol::SOCKET_ENV) {
         return false;
     }
-    vendetta_protocol::process::command_line(ancestor)
+    vendetta_protocol_rt::process::command_line(ancestor)
         .as_deref()
         .and_then(|line| line.split(|byte| *byte == 0).next())
         .and_then(|program| std::str::from_utf8(program).ok())
@@ -256,7 +256,7 @@ fn is_harness_plugin(
 /// it is Vendetta's own when a Vendetta harness plugin started it (whose
 /// own environment says so unseen) or it runs in Vendetta's jobs slice.
 fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u8> {
-    if let Some(environment) = vendetta_protocol::process::environment(pid) {
+    if let Some(environment) = vendetta_protocol_rt::process::environment(pid) {
         return environment;
     }
     let ours = format!("{INTERNAL_ENV}=1").into_bytes();
@@ -271,7 +271,7 @@ fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Ve
     .take_while(|parent| *parent > 1)
     .take(8);
     for ancestor in ancestors {
-        if let Some(environment) = vendetta_protocol::process::environment(ancestor) {
+        if let Some(environment) = vendetta_protocol_rt::process::environment(ancestor) {
             return if is_harness_plugin(ancestor, processes, &environment) {
                 ours
             } else {
@@ -285,11 +285,11 @@ fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Ve
 /// Whether a process's environment names another Vendetta state directory
 /// than this one, as an owned test's does: its hooks report to another worker.
 fn elsewhere(environment: &[u8], state: &Path) -> bool {
-    vendetta_protocol::state_directory_of(environment).is_some_and(|theirs| theirs != state)
+    vendetta_protocol_rt::state_directory_of(environment).is_some_and(|theirs| theirs != state)
 }
 
 pub fn processes() -> HashMap<u32, (u32, String)> {
-    vendetta_protocol::process::table()
+    vendetta_protocol_rt::process::table()
 }
 
 /// An agent process found in `/proc`, before any host places it.
@@ -334,7 +334,7 @@ fn ancestry(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u32> {
     chain
 }
 
-pub use vendetta_protocol::agent::project;
+pub use vendetta_protocol_rt::project;
 
 /// An agent started by another agent's tool, such as a one-shot run of a
 /// harness from a shell call, belongs to that agent's turn: it is never an
@@ -448,7 +448,7 @@ impl Monitor {
                     if current == 0 || table.contains_key(&current) {
                         break;
                     }
-                    let Some(info) = vendetta_protocol::process::info(current) else {
+                    let Some(info) = vendetta_protocol_rt::process::info(current) else {
                         break;
                     };
                     let parent = info.0;
@@ -481,8 +481,8 @@ impl Monitor {
             (processes, crate::agents::hooks::load(), reused)
         };
         self.hooked = hooks.keys().copied().collect();
-        let uid = Some(vendetta_protocol::process::uid());
-        let state = vendetta_protocol::state_directory();
+        let uid = Some(vendetta_protocol_rt::process::uid());
+        let state = vendetta_protocol_rt::state_directory();
         let mut watched: BTreeMap<String, Vec<Watched>> = BTreeMap::new();
         let mut titled = HashSet::new();
         let mut discovered = Vec::new();
@@ -508,7 +508,7 @@ impl Monitor {
             if runtime && self.not_agents.get(&pid).is_some_and(|known| known == name) {
                 continue;
             }
-            if uid.is_none() || vendetta_protocol::process::owner(pid) != uid {
+            if uid.is_none() || vendetta_protocol_rt::process::owner(pid) != uid {
                 if runtime {
                     self.not_agents.insert(pid, name.clone());
                 }
@@ -516,18 +516,20 @@ impl Monitor {
             }
             // A container's processes are the owner's too, with their own
             // PIDs: its worker lists them, never this one.
-            if !vendetta_protocol::process::same_pid_namespace(pid) {
+            if !vendetta_protocol_rt::process::same_pid_namespace(pid) {
                 if runtime {
                     self.not_agents.insert(pid, name.clone());
                 }
                 continue;
             }
-            let (start, has_terminal) = vendetta_protocol::process::start_and_terminal(pid);
+            let (start, has_terminal) = vendetta_protocol_rt::process::start_and_terminal(pid);
             if start.is_empty() {
                 continue;
             }
             // A reused table may name a pid that since ran something else.
-            if reused && vendetta_protocol::process::info(pid).is_none_or(|(_, now)| now != *name) {
+            if reused
+                && vendetta_protocol_rt::process::info(pid).is_none_or(|(_, now)| now != *name)
+            {
                 continue;
             }
             if known_foreign
@@ -537,14 +539,14 @@ impl Monitor {
                 continue;
             }
             let command_line = if needs_command_line(name) {
-                vendetta_protocol::process::command_line(pid).unwrap_or_default()
+                vendetta_protocol_rt::process::command_line(pid).unwrap_or_default()
             } else {
                 Vec::new()
             };
             let detected = detect::harness(name, &command_line);
             if runtime
                 && detected.is_none()
-                && vendetta_protocol::process::started_ms(&start).is_some_and(|started| {
+                && vendetta_protocol_rt::process::started_ms(&start).is_some_and(|started| {
                     chrono::Utc::now().timestamp_millis() - started >= SETTLED.as_millis() as i64
                 })
             {
@@ -590,7 +592,7 @@ impl Monitor {
                 .open_transcript_prefix
                 .as_deref()
                 .map(|prefix| {
-                    vendetta_protocol::process::open_files(pid)
+                    vendetta_protocol_rt::process::open_files(pid)
                         .into_iter()
                         .filter(|path| open_transcript(path, prefix))
                         .collect()
@@ -651,7 +653,7 @@ impl Monitor {
                 })
                 .map(|hook| hook.heartbeat_ms);
             let bridge_stale_ms = stale_since(pid, &start, &session_id, bridge_stale_ms);
-            let cwd = vendetta_protocol::process::cwd(pid)
+            let cwd = vendetta_protocol_rt::process::cwd(pid)
                 .and_then(|path| path.to_str().map(String::from))
                 .unwrap_or_default();
             let terminal = has_terminal;
@@ -680,7 +682,7 @@ impl Monitor {
                     if prefixed {
                         return transcripts;
                     }
-                    vendetta_protocol::process::open_files(pid)
+                    vendetta_protocol_rt::process::open_files(pid)
                         .into_iter()
                         .filter(|path| names_conversation(path, &session_id))
                         .collect()

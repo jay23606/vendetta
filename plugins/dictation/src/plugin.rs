@@ -33,7 +33,8 @@ use vendetta_dictation::{
     recorder::microphone,
 };
 use vendetta_plugin_rt::control_socket;
-use vendetta_protocol::{Action, Client};
+use vendetta_protocol::Action;
+use vendetta_protocol_rt::Client;
 use vendetta_transcription::{Transcriber, Worker};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -143,7 +144,7 @@ enum Start {
 }
 
 pub fn serve(explicit: Option<&Path>) -> Result<()> {
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = Dictation::load(explicit)?;
     let frontend = config.frontend.context(
         "Set [plugins.dictation.frontend] command, such as [\"vendetta-dictation-hyprland\"]",
@@ -183,7 +184,7 @@ pub fn serve(explicit: Option<&Path>) -> Result<()> {
     // Recordings an earlier plugin left behind are kept, and offered.
     shared.rescan();
     let active: Arc<Mutex<Option<Active>>> = Arc::default();
-    let heartbeat = vendetta_protocol::Heartbeat::new("Dictation", Duration::from_secs(120));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("Dictation", Duration::from_secs(120));
     let mut scanned = Instant::now();
     let result = (|| -> Result<()> {
         while heartbeat.running(&client)? {

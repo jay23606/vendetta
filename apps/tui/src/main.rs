@@ -164,8 +164,8 @@ fn main() -> Result<()> {
 
 /// The tmux server the worker serves, when one runs.
 fn worker_tmux_socket() -> Option<PathBuf> {
-    let socket = vendetta_protocol::socket_path().ok()?;
-    let worker = vendetta_protocol::Client::connect(&socket, "chooser").ok()?;
+    let socket = vendetta_protocol_rt::socket_path().ok()?;
+    let worker = vendetta_protocol_rt::Client::connect(&socket, "chooser").ok()?;
     Some(worker.welcome().tmux_socket.clone())
 }
 

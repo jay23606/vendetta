@@ -13,7 +13,7 @@ use super::*;
 fn the_admin_calls_a_persons_services_and_she_calls_no_others() {
     let (dir, instance) = super::worker::folders("admin");
     registry(
-        &instance.run(vendetta_protocol::state_directory),
+        &instance.run(vendetta_protocol_rt::state_directory),
         &[("ana", "Ana")],
     );
     let path = dir.path().to_path_buf();

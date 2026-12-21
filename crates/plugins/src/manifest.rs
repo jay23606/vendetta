@@ -166,7 +166,7 @@ pub(crate) const SHIPPED: [(&str, Manifest); 38] = [
     ("dictation", HOST_ONLY),
     ("hud", HOST_ONLY),
     ("terminal-kitty", KEYS),
-    (vendetta_protocol::TERMINAL_TMUX, KEYS),
+    (vendetta_protocol_rt::TERMINAL_TMUX, KEYS),
     ("shortcuts", KEYS),
     ("webhooks", HOST_ONLY),
     (

@@ -69,7 +69,7 @@ fn home() -> Result<PathBuf> {
         return Ok(person.root.join("home"));
     }
     Ok(PathBuf::from(
-        vendetta_protocol::dirs::var_os("HOME").context("HOME is not set")?,
+        vendetta_protocol_rt::dirs::var_os("HOME").context("HOME is not set")?,
     ))
 }
 
@@ -265,7 +265,7 @@ pub fn resolve(
     );
     if let Some(most) = config_loaded.sandboxes.max_projects {
         // Their Chats is Vendetta's own, not a slot of theirs.
-        let have = super::projects::read(&vendetta_protocol::state_directory())?
+        let have = super::projects::read(&vendetta_protocol_rt::state_directory())?
             .keys()
             .filter(|project| !super::is_chats(project))
             .count();
@@ -316,7 +316,7 @@ pub fn resolve(
     if let Some(runtime) = runtime.as_deref().filter(|_| vm) {
         runs_here(&settings, runtime)?;
     }
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let taken = || {
         if typed == name {
             format!("{name} is already a sandbox project")
@@ -487,7 +487,7 @@ fn prepare(plan: &Plan) -> Result<()> {
 /// Makes the project a sandbox project, step by step.
 pub fn create(config: Option<PathBuf>, plan: &Plan) -> Result<()> {
     let name = &plan.name;
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     step(name, "config");
     let url = match &plan.source {
         Source::Clone { url, .. } => Some(url.clone()),
@@ -537,7 +537,7 @@ pub fn create(config: Option<PathBuf>, plan: &Plan) -> Result<()> {
 
 /// What a recorded project's create would be made again from, to finish it.
 pub(crate) fn recorded_source(name: &str) -> Result<(Source, Placement)> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let entry = projects::read(&state)?
         .get(name)
         .cloned()
@@ -571,7 +571,7 @@ pub(crate) fn recorded_source(name: &str) -> Result<(Source, Placement)> {
 
 /// Recorded projects whose create was cut off, with no sandbox yet.
 pub(crate) fn cut_off(config: Option<PathBuf>) -> Vec<String> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let Ok(projects) = projects::read(&state) else {
         return Vec::new();
     };
@@ -657,7 +657,7 @@ pub struct Removal {
 /// its volumes, and its clone always go; the folder too for a project
 /// Vendetta made, and for one the person brought only when they ask.
 pub fn removal(config: Option<PathBuf>, name: &str, delete_folder: bool) -> Result<Removal> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let entry = projects::read(&state)?
         .get(name)
         .cloned()
@@ -948,7 +948,7 @@ pub fn remove(config: Option<PathBuf>, expected: &str) -> Result<()> {
         delete_folder_at(&current.folder)?;
     }
     step(&name, "forget");
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     projects::update(&state, |list| {
         list.remove(&name);
         Ok(())
@@ -989,7 +989,7 @@ pub fn listing(
     sandboxes: &vendetta_protocol::rpc::people::SandboxList,
 ) -> Result<vendetta_protocol::rpc::people::SandboxProjectList> {
     use vendetta_protocol::rpc::people as wire;
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let shares = crate::people::peers::shares::current();
     let settings = super::settings(vendetta_base::config::running().map(ToOwned::to_owned))
         .unwrap_or_default();

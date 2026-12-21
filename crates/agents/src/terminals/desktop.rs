@@ -15,8 +15,9 @@ pub fn focus_window(pid: u32) -> Result<()> {
         ask(FOCUS_WINDOW, json!({ "pid": pid }))?;
         return Ok(());
     }
-    let worker = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "desktop")
-        .context("Bringing a window forward needs the worker")?;
+    let worker =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "desktop")
+            .context("Bringing a window forward needs the worker")?;
     worker.call_timeout(
         FOCUS_WINDOW,
         json!({ "pid": pid }),

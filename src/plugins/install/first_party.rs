@@ -326,8 +326,8 @@ pub fn programs_unusable(groups: &[Group]) -> Vec<String> {
             if seen.contains(&program) {
                 continue;
             }
-            if let Some(problem) = vendetta_protocol::programs::problem(&program) {
-                said.push(vendetta_protocol::programs::advice(&program, &problem));
+            if let Some(problem) = vendetta_protocol_rt::programs::problem(&program) {
+                said.push(vendetta_protocol_rt::programs::advice(&program, &problem));
             }
             seen.push(program);
         }
@@ -354,7 +354,7 @@ pub fn warn_unusable_programs(who: &'static str) {
             for line in installed_programs_unusable() {
                 eprintln!(
                     "warning: {who} on {}: {line}",
-                    vendetta_protocol::programs::host_name()
+                    vendetta_protocol_rt::programs::host_name()
                 );
             }
         });
@@ -367,7 +367,7 @@ pub fn require_usable(unusable: Vec<String>) -> Result<()> {
     }
     bail!(
         "Install these on {} first, then try again:\n{}",
-        vendetta_protocol::programs::host_name(),
+        vendetta_protocol_rt::programs::host_name(),
         unusable
             .iter()
             .map(|line| format!("  - {line}"))

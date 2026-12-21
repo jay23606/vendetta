@@ -46,7 +46,7 @@ pub fn interactive_helper(dir: &Path) -> ExtensionFile {
 /// `$XDG_STATE_HOME/vendetta/launchers/NAME`, mode 0755: written, through a
 /// rename so a running copy is never changed under it, when it differs.
 pub fn launcher(name: &str, contents: &str) -> Result<PathBuf> {
-    launcher_in(&vendetta_protocol::state_directory(), name, contents)
+    launcher_in(&vendetta_protocol_rt::state_directory(), name, contents)
 }
 
 /// The Master's command for `request`: launcher `name`, written from
@@ -59,7 +59,7 @@ pub fn master_command(
     request: &crate::wire::MasterRequest,
 ) -> Result<crate::wire::MasterCommand> {
     master_command_in(
-        &vendetta_protocol::state_directory(),
+        &vendetta_protocol_rt::state_directory(),
         name,
         contents,
         request,
@@ -137,16 +137,17 @@ fn written_in(state: &Path, name: &str, contents: &str, wanted: u32) -> Result<P
 /// and an install from a release does not): `default`, kept in Vendetta's
 /// state directory. `None` while the owner's is there.
 pub fn default_master_prompt(default: &str) -> Result<Option<PathBuf>> {
-    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+    let config = vendetta_protocol_rt::dirs::var_os("XDG_CONFIG_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
-            vendetta_protocol::dirs::var_os("HOME").map(|home| PathBuf::from(home).join(".config"))
+            vendetta_protocol_rt::dirs::var_os("HOME")
+                .map(|home| PathBuf::from(home).join(".config"))
         })
         .context("Neither XDG_CONFIG_HOME nor HOME is set")?;
     default_master_prompt_in(
         &config.join("vendetta/master-prompt.md"),
-        &vendetta_protocol::state_directory(),
+        &vendetta_protocol_rt::state_directory(),
         default,
     )
 }
@@ -322,8 +323,10 @@ fn replace_settings(path: &Path, previous: Option<&[u8]>, value: &Value) -> Resu
 fn settings_path(settings: &HookSettings) -> Result<(PathBuf, PathBuf)> {
     let dir = match settings.variable.and_then(std::env::var_os) {
         Some(path) => PathBuf::from(path),
-        None => PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("HOME is not set")?)
-            .join(settings.folder),
+        None => {
+            PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").context("HOME is not set")?)
+                .join(settings.folder)
+        }
     };
     let path = dir.join(settings.file);
     Ok((dir, path))

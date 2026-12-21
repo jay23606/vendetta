@@ -12,14 +12,14 @@ use std::{
     sync::{LazyLock, Mutex, PoisonError, mpsc},
     time::{Duration, Instant},
 };
-use vendetta_protocol::process::process_start;
+use vendetta_protocol_rt::process::process_start;
 
 mod backend;
 pub mod input;
 mod managed;
 
 pub use managed::queue;
-pub use vendetta_protocol::process::server_identity;
+pub use vendetta_protocol_rt::process::server_identity;
 pub use vendetta_terminal::canonical_socket;
 
 pub use vendetta_terminal::{
@@ -137,7 +137,7 @@ impl Tmux {
                 let socket = tmux.rsplitn(3, ',').nth(2)?;
                 (!socket.is_empty()).then(|| PathBuf::from(socket))
             })
-            .unwrap_or_else(vendetta_protocol::default_tmux_socket);
+            .unwrap_or_else(vendetta_protocol_rt::default_tmux_socket);
         let socket = canonical_socket(&socket)?;
         Ok(Self { socket })
     }
@@ -151,7 +151,7 @@ impl Tmux {
         };
         // The process listening on the socket is the server. While that same
         // process, by PID and start, serves it, the identity it printed stands.
-        let serving = vendetta_protocol::process::peer(&stream)
+        let serving = vendetta_protocol_rt::process::peer(&stream)
             .ok()
             .map(|(pid, _)| (pid, process_start(pid)))
             .filter(|(_, start)| !start.is_empty());
@@ -218,7 +218,7 @@ impl Tmux {
             .with_context(|| format!("Cannot inspect {}", folder.display()))?;
         ensure!(
             metadata.file_type().is_dir()
-                && metadata.uid() == vendetta_protocol::process::uid()
+                && metadata.uid() == vendetta_protocol_rt::process::uid()
                 && metadata.mode() & 0o077 == 0,
             "{} is not this user's private folder",
             folder.display()
@@ -982,7 +982,7 @@ fn viewers_in_clients(clients: &str, window: &str, pane: &str) -> Result<String>
 
 /// `TMUX` and `TMUX_PANE` in the environment of process `pid`.
 pub(crate) fn pane_environment(pid: u32) -> Option<(String, Option<String>)> {
-    let environment = vendetta_protocol::process::environment(pid)?;
+    let environment = vendetta_protocol_rt::process::environment(pid)?;
     let variable = |name: &[u8]| {
         environment.split(|byte| *byte == 0).find_map(|entry| {
             let value = entry.strip_prefix(name)?.strip_prefix(b"=")?;
@@ -1006,7 +1006,7 @@ pub fn exact_id(value: &str, prefix: char) -> bool {
 /// The tmux pane process `pid` runs in: server, session, and pane; by its
 /// `terminal` variables as its hook ran, when given.
 pub fn hook_placement(pid: u32, terminal: &[String]) -> Option<(String, String, String)> {
-    use vendetta_protocol::process::variable;
+    use vendetta_protocol_rt::process::variable;
     let (tmux, pane) = if terminal.is_empty() {
         pane_environment(pid)?
     } else {

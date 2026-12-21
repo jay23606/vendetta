@@ -31,6 +31,7 @@ vendetta-app-wire = { path = "../app-wire" }
 vendetta-kit = { path = "../kit" }
 vendetta-media = { path = "../media" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 vendetta-transcription = { path = "../transcription" }
 parking_lot = { workspace = true, optional = true }
 

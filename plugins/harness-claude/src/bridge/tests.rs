@@ -1235,7 +1235,7 @@ fn recovery_requires_dead_lifetime_and_refused_socket() {
 fn recovery_rejects_live_helpers_and_replaced_inodes() {
     let mut fixture = SocketFixture::new();
     fixture.owner.helper = std::process::id();
-    fixture.owner.helper_start = vendetta_protocol::process::process_start(std::process::id());
+    fixture.owner.helper_start = vendetta_protocol_rt::process::process_start(std::process::id());
     fixture.provenance();
     fixture.listener.take();
     assert!(reclaim_socket(&fixture.path, 42, "77").is_err());
@@ -1252,7 +1252,7 @@ fn a_new_helper_retires_the_live_one_a_reloaded_mod_left() {
     // This test process stands for the Claude root; its child for the helper
     // the Mod before the reload started, still running.
     let root = std::process::id();
-    let root_start = vendetta_protocol::process::process_start(root);
+    let root_start = vendetta_protocol_rt::process::process_start(root);
     let mut earlier = std::process::Command::new("sleep")
         .arg("30")
         .spawn()
@@ -1261,7 +1261,7 @@ fn a_new_helper_retires_the_live_one_a_reloaded_mod_left() {
     fixture.owner.root = root;
     fixture.owner.root_start = root_start.clone();
     fixture.owner.helper = earlier.id();
-    fixture.owner.helper_start = vendetta_protocol::process::process_start(earlier.id());
+    fixture.owner.helper_start = vendetta_protocol_rt::process::process_start(earlier.id());
     fixture.provenance();
     fixture.listener.take();
     let reclaimed = reclaim_socket(&fixture.path, root, &root_start);
@@ -1283,7 +1283,7 @@ fn a_live_owner_that_is_not_the_roots_child_is_left_running() {
     let mut fixture = SocketFixture::new();
     // Root 42 is not this test's child's parent.
     fixture.owner.helper = other.id();
-    fixture.owner.helper_start = vendetta_protocol::process::process_start(other.id());
+    fixture.owner.helper_start = vendetta_protocol_rt::process::process_start(other.id());
     fixture.provenance();
     fixture.listener.take();
     let reclaimed = reclaim_socket(&fixture.path, 42, "77");
@@ -1310,7 +1310,7 @@ fn recovery_rejects_wrong_root_unknown_owner_and_symlinks() {
 #[test]
 fn helper_lifetime_distinguishes_pid_reuse_without_assuming_death() {
     let pid = std::process::id();
-    let start = vendetta_protocol::process::process_start(pid);
+    let start = vendetta_protocol_rt::process::process_start(pid);
     assert!(!lifetime_gone(pid, &start).unwrap());
     assert!(lifetime_gone(pid, "0").unwrap());
     assert!(lifetime_gone(pid, "").is_err());
@@ -1413,7 +1413,7 @@ fn recovery_removes_proven_stale_orphan_and_allows_rebind() {
         fixture.path.clone(),
         42,
         "77",
-        &vendetta_protocol::process::process_start(std::process::id()),
+        &vendetta_protocol_rt::process::process_start(std::process::id()),
     )
     .unwrap();
     assert!(socket.path.exists());
@@ -1426,7 +1426,7 @@ fn recovery_removes_proven_stale_orphan_and_allows_rebind() {
 fn orphan_recovery_preserves_live_unknown_and_wrong_root_provenance() {
     let mut live = SocketFixture::new();
     live.owner.helper = std::process::id();
-    live.owner.helper_start = vendetta_protocol::process::process_start(std::process::id());
+    live.owner.helper_start = vendetta_protocol_rt::process::process_start(std::process::id());
     live.provenance();
     live.listener.take();
     fs::remove_file(&live.path).unwrap();
@@ -1639,7 +1639,7 @@ fn host_snapshot() -> Option<Snapshot> {
 fn a_new_helper_carries_its_roots_last_known_time_and_prunes_gone_helpers() {
     let dir = tempfile::tempdir().unwrap();
     let own = std::process::id();
-    let own_start = vendetta_protocol::process::process_start(own);
+    let own_start = vendetta_protocol_rt::process::process_start(own);
     // An earlier helper of root 1 (started "1"), gone, last wrote unknown over idle.
     let gone = dir.path().join("claude-native-1-1-999999999-5.json");
     let mut earlier = host();

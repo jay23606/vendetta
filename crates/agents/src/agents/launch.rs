@@ -112,7 +112,7 @@ fn resume_store() -> Result<PathBuf> {
     let meta = fs::symlink_metadata(&dir)?;
     ensure!(
         meta.is_dir()
-            && meta.uid() == vendetta_protocol::process::uid()
+            && meta.uid() == vendetta_protocol_rt::process::uid()
             && meta.mode() & 0o077 == 0,
         "Launch journal must be private and owned"
     );
@@ -158,7 +158,7 @@ fn read_private_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Opti
     let meta = file.metadata()?;
     ensure!(
         meta.is_file()
-            && meta.uid() == vendetta_protocol::process::uid()
+            && meta.uid() == vendetta_protocol_rt::process::uid()
             && meta.mode() & 0o077 == 0
             && meta.len() <= 1024 * 1024,
         "Invalid private launch snapshot"
@@ -463,7 +463,7 @@ impl ResumeGuard {
         let meta = lock.metadata()?;
         ensure!(
             meta.is_file()
-                && meta.uid() == vendetta_protocol::process::uid()
+                && meta.uid() == vendetta_protocol_rt::process::uid()
                 && meta.mode() & 0o077 == 0,
             "Invalid private resume lock"
         );
@@ -1038,7 +1038,7 @@ pub fn observe_master_start<H: Terminal + ?Sized>(host: &H, _server: &str, panes
         .iter()
         .filter(|pane| !pane.dead && pane.project() == project)
         .flat_map(|pane| pane.agents.iter().map(move |agent| (pane, agent)))
-        .filter(|(_, agent)| vendetta_protocol::is_master_directory(&agent.cwd));
+        .filter(|(_, agent)| vendetta_protocol_rt::is_master_directory(&agent.cwd));
     let Some((pane, agent)) = agents.next() else {
         return;
     };
@@ -1088,11 +1088,11 @@ fn validate_launch(cwd: &str, command: &[&str]) -> Result<()> {
 pub fn master_pane(project: &str, pane: &Pane) -> bool {
     pane.project() == project
         && if pane.agents.is_empty() {
-            vendetta_protocol::is_master_directory(&pane.cwd)
+            vendetta_protocol_rt::is_master_directory(&pane.cwd)
         } else {
             pane.agents
                 .iter()
-                .any(|agent| vendetta_protocol::is_master_directory(&agent.cwd))
+                .any(|agent| vendetta_protocol_rt::is_master_directory(&agent.cwd))
         }
 }
 

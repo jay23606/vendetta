@@ -88,7 +88,7 @@ const MAX_PHOTOS: usize = 256;
 pub fn photo_prompt(images: &[vendetta_media::Image], text: &str) -> Result<String> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let directory = vendetta_protocol::media_folder(
-        &vendetta_protocol::notifications_directory().join("worker-photos.json"),
+        &vendetta_protocol_rt::notifications_directory().join("worker-photos.json"),
     );
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -117,7 +117,7 @@ pub fn photo_prompt(images: &[vendetta_media::Image], text: &str) -> Result<Stri
     for image in images {
         let path = directory.join(format!(
             "image-{}.{}",
-            vendetta_protocol::process::uuid()?,
+            vendetta_protocol_rt::process::uuid()?,
             image.extension()
         ));
         let mut file = std::fs::OpenOptions::new()
@@ -143,7 +143,7 @@ fn valid_page(page: &str) -> bool {
 /// A page from this sandbox's pages folder, base64.
 pub fn page(page: &str) -> Result<String> {
     ensure!(valid_page(page), "Not a page name: {page}");
-    let directory = vendetta_protocol::state_directory().join("pages");
+    let directory = vendetta_protocol_rt::state_directory().join("pages");
     let root = std::fs::canonicalize(&directory).context("This sandbox has no pages")?;
     let path = std::fs::canonicalize(directory.join(format!("{page}.html")))
         .with_context(|| format!("No page {page}"))?;
@@ -256,7 +256,7 @@ mod tests {
         let folder = std::path::Path::new(&path).parent().unwrap();
         assert_eq!(
             folder.parent().unwrap(),
-            vendetta_protocol::notifications_directory()
+            vendetta_protocol_rt::notifications_directory()
         );
         assert!(vendetta_protocol::is_media_folder(
             folder.file_name().unwrap().to_str().unwrap()

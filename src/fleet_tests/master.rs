@@ -96,7 +96,7 @@ fn the_master_runs_on_one_worker_and_moves_where_the_coordinator_names() {
     );
     assert_eq!(
         on_a["cwd"],
-        a.0.run(vendetta_protocol::data_directory)
+        a.0.run(vendetta_protocol_rt::data_directory)
             .join("master")
             .to_str()
             .unwrap(),

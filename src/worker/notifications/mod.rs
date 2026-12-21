@@ -58,7 +58,7 @@ pub(super) const SHOWN_POLL: Duration = Duration::from_millis(100);
 /// One alert per conversation within this window, whichever source saw it first.
 pub(super) const REPEAT: Duration = Duration::from_secs(20);
 
-/// Whether `id` has the shape [`vendetta_protocol::process::uuid`] gives:
+/// Whether `id` has the shape [`vendetta_protocol_rt::process::uuid`] gives:
 /// lowercase hex in groups of 8-4-4-4-12.
 fn valid_id(id: &str) -> bool {
     let groups: Vec<&str> = id.split('-').collect();
@@ -140,7 +140,7 @@ pub(crate) fn run(
     let lock = paths
         .worker_lock()?
         .context("Notification worker is already running")?;
-    let id = startup_id.map_or_else(vendetta_protocol::process::uuid, Ok)?;
+    let id = startup_id.map_or_else(vendetta_protocol_rt::process::uuid, Ok)?;
     ensure!(valid_id(&id), "Invalid notification startup identifier");
     let guard = WorkerGuard {
         paths,
@@ -280,7 +280,7 @@ pub(crate) fn run(
     let state_dir = std::collections::HashSet::from([paths.dir.clone()]);
     stopping.watch(&state_dir);
     let heartbeat =
-        vendetta_protocol::Heartbeat::new("Notification worker", Duration::from_secs(120));
+        vendetta_protocol_rt::Heartbeat::new("Notification worker", Duration::from_secs(120));
     loop {
         heartbeat.beat();
         if paths

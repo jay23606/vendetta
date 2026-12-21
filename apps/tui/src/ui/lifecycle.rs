@@ -224,8 +224,9 @@ pub(crate) fn live_key(provider: &str, pid: u32, session_id: &str) -> String {
 /// Brings forward the desktop window that holds process `pid`, through the
 /// worker, which asks whichever plugin serves the desktop.
 pub(crate) fn focus_window(pid: u32) -> Result<()> {
-    let worker = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "desktop")
-        .context("Bringing a window forward needs the worker")?;
+    let worker =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "desktop")
+            .context("Bringing a window forward needs the worker")?;
     worker.call_timeout(
         vendetta_protocol::rpc::desktop::FOCUS_WINDOW,
         serde_json::json!({ "pid": pid }),
@@ -246,7 +247,7 @@ pub(in crate::ui) fn planned(
 ) -> Result<Deletion> {
     if cfg!(test) {
         // Unit tests never reach a worker: the plan as it would come, with no chats.
-        let mut plan = Deletion::new(
+        let mut plan = vendetta_protocol_rt::deletion::new(
             server,
             targets,
             panes,
@@ -255,12 +256,13 @@ pub(in crate::ui) fn planned(
                 .map(|entry| (entry, Vec::new()))
                 .collect(),
         );
-        plan.scoped_members = Deletion::scope_members(&scopes, panes);
+        plan.scoped_members = vendetta_protocol_rt::deletion::scope_members(&scopes, panes);
         plan.scopes = scopes;
         return Ok(plan);
     }
-    let worker = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "chooser")
-        .context("Deleting needs the worker; start it with `vendetta notify start`")?;
+    let worker =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "chooser")
+            .context("Deleting needs the worker; start it with `vendetta notify start`")?;
     let planned = worker.request(&vendetta_protocol::rpc::deletions::PlanSelection {
         targets,
         entries,
@@ -435,7 +437,7 @@ pub(in crate::ui) fn chooser_ancestor(pid: u32) -> bool {
         if current == pid {
             return true;
         }
-        let Some((parent, _)) = vendetta_protocol::process::info(current) else {
+        let Some((parent, _)) = vendetta_protocol_rt::process::info(current) else {
             return false;
         };
         if parent == 0 || parent == current {

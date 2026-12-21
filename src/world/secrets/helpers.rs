@@ -122,8 +122,8 @@ impl World {
         let mut found = Vec::new();
         let roots = [
             self.dir.path().to_owned(),
-            PathBuf::from(vendetta_protocol::dirs::var_os("XDG_STATE_HOME").unwrap()),
-            PathBuf::from(vendetta_protocol::dirs::var_os("XDG_RUNTIME_DIR").unwrap()),
+            PathBuf::from(vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap()),
+            PathBuf::from(vendetta_protocol_rt::dirs::var_os("XDG_RUNTIME_DIR").unwrap()),
         ];
         let mut stack: Vec<PathBuf> = roots.to_vec();
         while let Some(path) = stack.pop() {

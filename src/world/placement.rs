@@ -32,7 +32,7 @@ fn a_denied_harness_is_refused_and_options_say_why() {
         "a refused create started an agent"
     );
     // A refused chat leaves no folder in Chats.
-    let chats = vendetta_protocol::chats_directory();
+    let chats = vendetta_protocol_rt::chats_directory();
     let refused = world
         .call("create_agent", json!({"provider": "fixture"}))
         .unwrap_err();

@@ -13,7 +13,7 @@ pub(super) fn page_link(worker: &Worker, page: &str) -> Result<(String, bool), S
     if let Some(link) = url.and_then(|url| vendetta_protocol::page_link(url, page)) {
         return Ok((link, true));
     }
-    let file = vendetta_protocol::state_directory()
+    let file = vendetta_protocol_rt::state_directory()
         .join("pages")
         .join(format!("{page}.html"));
     if !file.is_file() {

@@ -71,7 +71,7 @@ pub fn release(config: Option<PathBuf>, command: Release) -> Result<()> {
             Ok(())
         }
         Release::Publish { to: None, revision } => {
-            let staging = vendetta_protocol::state_directory()
+            let staging = vendetta_protocol_rt::state_directory()
                 .join("coordinator")
                 .join(format!(".publish.{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&staging);

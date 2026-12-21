@@ -95,11 +95,11 @@ pub fn write_programs(state: &Path, commands: &BTreeMap<String, Vec<String>>) ->
     let folder = path.parent().expect("a folder");
     std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
         .create(folder)?;
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &folder.join(".programs.tmp"),
         &path,
         &serde_json::to_vec(commands)?,
-        vendetta_protocol::Atomic::UNSYNCED,
+        vendetta_protocol_rt::Atomic::UNSYNCED,
     )
 }
 
@@ -113,7 +113,7 @@ pub fn configured_command(state: &Path, id: &str) -> Option<Vec<String>> {
 /// `plugin`'s rules with the program its worker runs it through, when that
 /// worker, the one of this process's state folder, configured one.
 pub fn own(plugin: &dyn Plugin) -> Option<Detect> {
-    let command = configured_command(&vendetta_protocol::state_directory(), plugin.id())?;
+    let command = configured_command(&vendetta_protocol_rt::state_directory(), plugin.id())?;
     Some(accepting(&plugin.declaration().detect, &command))
 }
 

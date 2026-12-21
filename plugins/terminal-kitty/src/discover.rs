@@ -10,7 +10,7 @@ pub fn descendant(mut pid: u32, ancestor: u32) -> bool {
         if pid == ancestor {
             return true;
         }
-        match vendetta_protocol::process::info(pid).map(|(parent, _)| parent) {
+        match vendetta_protocol_rt::process::info(pid).map(|(parent, _)| parent) {
             Some(parent) if parent > 0 && parent != pid => pid = parent,
             _ => return false,
         }
@@ -22,7 +22,7 @@ pub fn descendant(mut pid: u32, ancestor: u32) -> bool {
 pub fn at(socket: &str) -> Option<Instance> {
     let socket = socket.strip_prefix("unix:").unwrap_or(socket);
     let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
-    let (pid, _) = vendetta_protocol::process::peer(&stream).ok()?;
+    let (pid, _) = vendetta_protocol_rt::process::peer(&stream).ok()?;
     Some(Instance {
         socket: socket.to_owned(),
         pid,
@@ -36,7 +36,7 @@ pub fn at(socket: &str) -> Option<Instance> {
 pub fn instances() -> Vec<Instance> {
     let listening = listening_sockets();
     let uid = fs::metadata("/proc/self").map(|own| own.uid()).ok();
-    let own_state = vendetta_protocol::state_directory();
+    let own_state = vendetta_protocol_rt::state_directory();
     let mut found = Vec::new();
     for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Some(pid) = entry
@@ -66,7 +66,7 @@ pub fn instances() -> Vec<Instance> {
         // an owned test's, terminals that directory's worker, never this one.
         if fs::read(entry.path().join("environ"))
             .ok()
-            .and_then(|environment| vendetta_protocol::state_directory_of(&environment))
+            .and_then(|environment| vendetta_protocol_rt::state_directory_of(&environment))
             .is_some_and(|theirs| theirs != own_state)
         {
             continue;
@@ -149,7 +149,7 @@ mod tests {
     fn a_process_descends_from_itself_and_its_parents() {
         let own = std::process::id();
         assert!(descendant(own, own));
-        let parent = vendetta_protocol::process::info(own).unwrap().0;
+        let parent = vendetta_protocol_rt::process::info(own).unwrap().0;
         assert!(descendant(own, parent));
         assert!(!descendant(parent, own));
     }

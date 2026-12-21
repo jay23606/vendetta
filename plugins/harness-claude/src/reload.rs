@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_harness::wire::{ReloadSession, Reloaded};
-use vendetta_protocol::{Client, Heartbeat};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// How long a note or a mark may wait for the worker: below the plugin's heartbeat.
 const CALL_WAIT: Duration = Duration::from_secs(5);
@@ -68,7 +68,8 @@ pub fn start() {
 }
 
 fn run() -> Result<()> {
-    let kept_path = vendetta_protocol::state_directory().join("harness-claude/shared-reload.json");
+    let kept_path =
+        vendetta_protocol_rt::state_directory().join("harness-claude/shared-reload.json");
     let mut state = State::default();
     state.reloader.kept = reloader::load(&kept_path);
     let shared = Arc::new(Shared {
@@ -132,7 +133,7 @@ fn live(shared: &Shared, wait: Duration) -> Result<Vec<Session>> {
 
 fn helper(_shared: &Shared, session_or: (&str, u32, &str)) -> Option<String> {
     reloader::helper(
-        &vendetta_protocol::records_directory(),
+        &vendetta_protocol_rt::records_directory(),
         session_or.0,
         session_or.1,
         session_or.2,

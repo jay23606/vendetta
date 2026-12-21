@@ -94,14 +94,14 @@ pub(super) fn store_avatar(directory: &Path, bytes: &[u8]) -> Result<String> {
     use sha2::Digest;
     let hash = hex(&sha2::Sha256::digest(bytes));
     let folder = directory.join(AVATARS);
-    vendetta_protocol::private_state_directory(&folder)?;
+    vendetta_protocol_rt::private_state_directory(&folder)?;
     let temporary = folder.join(format!(".{hash}-{}.tmp", std::process::id()));
     let _ = fs::remove_file(&temporary);
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &temporary,
         &folder.join(&hash),
         bytes,
-        vendetta_protocol::Atomic::PRIVATE,
+        vendetta_protocol_rt::Atomic::PRIVATE,
     )
     .map(|()| format!("{AVATAR_PREFIX}{hash}"))
 }
@@ -235,7 +235,8 @@ impl State {
             return None;
         }
         let file =
-            vendetta_protocol::open_state_file(&self.directory.join(AVATARS), name, false).ok()?;
+            vendetta_protocol_rt::open_state_file(&self.directory.join(AVATARS), name, false)
+                .ok()?;
         let mut bytes = Vec::new();
         file.take(MAX_AVATAR_BYTES as u64 + 1)
             .read_to_end(&mut bytes)

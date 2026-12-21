@@ -139,12 +139,12 @@ pub fn command(command: Command) -> Result<()> {
 
 /// The coordinator's state: `$XDG_STATE_HOME/vendetta-coordinator`.
 pub fn state_directory() -> PathBuf {
-    vendetta_protocol::state_directory().with_file_name("vendetta-coordinator")
+    vendetta_protocol_rt::state_directory().with_file_name("vendetta-coordinator")
 }
 
 /// Its control socket, named for its state as a worker's is.
 pub fn socket_path() -> Result<PathBuf> {
-    let runtime = vendetta_protocol::runtime_directory()
+    let runtime = vendetta_protocol_rt::runtime_directory()
         .context("XDG_RUNTIME_DIR is required for the control socket")?;
     Ok(vendetta_protocol::socket_path_in(
         &runtime,

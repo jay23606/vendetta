@@ -220,8 +220,7 @@ fn plan_selection(control: &mut Control, name: &str, arguments: Value) -> Result
         &panes,
         args.entries,
     )?;
-    plan.scoped_members =
-        vendetta_agents::agents::deletion::Deletion::scope_members(&args.scopes, &panes);
+    plan.scoped_members = vendetta_protocol_rt::deletion::scope_members(&args.scopes, &panes);
     plan.scopes = args.scopes;
     control.require_kept_deletion(name, &plan)?;
     let places = plan.places.clone();

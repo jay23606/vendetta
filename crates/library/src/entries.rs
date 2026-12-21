@@ -108,7 +108,7 @@ impl Library {
 
     /// Written whole through a file beside it, private.
     pub fn save(&self, path: &Path) -> Result<()> {
-        vendetta_protocol::write_private(path, &serde_json::to_vec_pretty(self)?)
+        vendetta_protocol_rt::write_private(path, &serde_json::to_vec_pretty(self)?)
     }
 
     pub fn skill(&self, name: &str) -> Option<&SkillEntry> {

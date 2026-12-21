@@ -15,7 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 use vendetta_tools::{
     gateway::{
         Gateway,
@@ -202,7 +203,7 @@ fn admin_name(client: &Client) -> Option<String> {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-tools", run);
+    vendetta_protocol_rt::run_main("vendetta-tools", run);
 }
 
 /// How long the worker has to check a session's caller token.
@@ -210,7 +211,7 @@ const CALLER_CHECK: Duration = Duration::from_secs(10);
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     raise_open_files();
     let config = plugin_table::<Settings>(cli.config.as_deref(), "tools")?;
     let person = config.person;
@@ -220,13 +221,13 @@ fn run() -> Result<()> {
     let on_coordinator = vendetta_tools::on_coordinator();
     let joined = vendetta_base::enrollment::enrolled();
     if person {
-        return vendetta_protocol::idle(
+        return vendetta_protocol_rt::idle(
             &client,
             &heartbeat,
             "vendetta-tools: people use the admin's tools; idle",
         );
     }
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let dir = library::dir();
     let tokens_root = settings.tokens.unwrap_or_else(|| "local://MCP".into());
     Tokens::check_root(&tokens_root)?;

@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 #[derive(Parser)]
 #[command(
@@ -166,7 +166,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             dir,
             from_page: Some(page),
         } => {
-            let pages = vendetta_protocol::state_directory().join("pages");
+            let pages = vendetta_protocol_rt::state_directory().join("pages");
             let file = if page.contains('/') || page.ends_with(".html") {
                 PathBuf::from(&page)
             } else {
@@ -219,7 +219,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 }
 
 fn connect() -> Result<Client> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     Client::connect(&socket, "vendetta-apps-cli").context("The Vendetta worker is not running")
 }
 

@@ -509,7 +509,7 @@ pub(crate) fn private_dir(dir: &Path) -> Result<()> {
 
 /// Where this chooser keeps clipboard images and opened attachments.
 pub(crate) fn folder(what: &str) -> PathBuf {
-    vendetta_protocol::runtime_directory()
+    vendetta_protocol_rt::runtime_directory()
         .unwrap_or_else(std::env::temp_dir)
         .join("vendetta-tui")
         .join(format!("{what}-{}", std::process::id()))

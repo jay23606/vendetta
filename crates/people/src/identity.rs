@@ -16,7 +16,7 @@ const SEAL: &str = "seal.key";
 const MAX_BYTES: u64 = 4096;
 
 fn folder() -> PathBuf {
-    vendetta_protocol::state_directory().join(FOLDER)
+    vendetta_protocol_rt::state_directory().join(FOLDER)
 }
 
 /// The identity key, made now when there is none yet.
@@ -58,18 +58,18 @@ fn key_in(folder: &Path) -> Result<Ed25519KeyPair> {
 /// beside it, then linked in, so a key another process made meanwhile wins
 /// and both read that one.
 fn keep(folder: &Path, name: &str, make: impl FnOnce() -> Result<Vec<u8>>) -> Result<Vec<u8>> {
-    vendetta_protocol::private_state_directory(folder)?;
+    vendetta_protocol_rt::private_state_directory(folder)?;
     let path = folder.join(name);
     if !path.exists() {
         let bytes = make()?;
         let made = folder.join(format!(".{name}.{}", std::process::id()));
         let temporary = folder.join(format!(".{name}.{}.tmp", std::process::id()));
         let _ = std::fs::remove_file(&made);
-        vendetta_protocol::write_atomic(
+        vendetta_protocol_rt::write_atomic(
             &temporary,
             &made,
             &bytes,
-            vendetta_protocol::Atomic::PRIVATE,
+            vendetta_protocol_rt::Atomic::PRIVATE,
         )?;
         let linked = std::fs::hard_link(&made, &path);
         let _ = std::fs::remove_file(&made);
@@ -79,7 +79,7 @@ fn keep(folder: &Path, name: &str, make: impl FnOnce() -> Result<Vec<u8>>) -> Re
             return Err(error).with_context(|| format!("Keep {}", path.display()));
         }
     }
-    let raw = vendetta_protocol::read_state(folder, name, MAX_BYTES, "A key file is too large")?
+    let raw = vendetta_protocol_rt::read_state(folder, name, MAX_BYTES, "A key file is too large")?
         .with_context(|| format!("{} is gone", path.display()))?;
     ensure!(!raw.is_empty(), "{} is empty", path.display());
     Ok(raw)

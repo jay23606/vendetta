@@ -36,7 +36,9 @@ pub fn planned(
             Ok((entry, bound))
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(Deletion::new(server, targets, panes, entries))
+    Ok(vendetta_protocol_rt::deletion::new(
+        server, targets, panes, entries,
+    ))
 }
 
 /// Deleting one exited conversation from the history, with its topics
@@ -86,9 +88,9 @@ impl Carry for Deletion {
                 .all(|(_, target)| panes.iter().any(|pane| pane.server == target.server)),
             "Terminal changed; review a fresh confirmation"
         );
-        self.validate_members(&panes)?;
+        vendetta_protocol_rt::deletion::validate_members(self, &panes)?;
         anyhow::ensure!(
-            Self::pane_keys(&self.targets, &panes) == self.panes,
+            vendetta_protocol_rt::deletion::pane_keys(&self.targets, &panes) == self.panes,
             "Selected panes changed; review a fresh confirmation"
         );
         let processes = crate::agents::discovery::processes();
@@ -295,13 +297,13 @@ pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> R
             .map(|(entry, _)| entry.clone())
             .collect(),
     )?;
-    fresh.scoped_members = Deletion::scope_members(&confirmed.scopes, &panes);
+    fresh.scoped_members = vendetta_protocol_rt::deletion::scope_members(&confirmed.scopes, &panes);
     fresh.scopes = confirmed.scopes.clone();
     anyhow::ensure!(
         serde_json::to_value(&fresh)? == serde_json::to_value(confirmed)?,
         "Selected panes changed; review a fresh confirmation"
     );
-    fresh.validate_members(&panes)?;
+    vendetta_protocol_rt::deletion::validate_members(&fresh, &panes)?;
     fresh.execute(terminals, chooser)?;
     let gone: Vec<String> = fresh
         .entries

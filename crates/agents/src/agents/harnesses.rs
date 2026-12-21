@@ -177,9 +177,10 @@ static DEFAULTS: LazyLock<Settings> = LazyLock::new(Settings::default);
 pub fn configure(settings: &Settings) {
     CONFIGURATION.set(settings.clone());
     let commands = settings.commands();
-    if let Err(error) =
-        vendetta_harness::detect::write_programs(&vendetta_protocol::state_directory(), &commands)
-    {
+    if let Err(error) = vendetta_harness::detect::write_programs(
+        &vendetta_protocol_rt::state_directory(),
+        &commands,
+    ) {
         eprintln!("Could not keep the harnesses' commands for their hooks: {error:#}");
     }
     registry::commands(commands);

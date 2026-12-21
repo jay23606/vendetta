@@ -2,7 +2,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use vendetta_base::conduit;
 use vendetta_plugins::Manifest;
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 fn server() -> (tempfile::TempDir, Server) {
     let directory = vendetta_layers_testing::tempdir().unwrap();
@@ -84,9 +84,9 @@ fn a_status_stamp_from_the_records_written_matches_a_full_read() {
 #[test]
 fn a_heartbeat_between_agent_scans_reads_only_the_record_written() {
     use vendetta_base::file_wake::Written;
-    vendetta_protocol::keep_state_private().unwrap();
-    let records = vendetta_protocol::records_directory();
-    assert_ne!(records, vendetta_protocol::state_directory());
+    vendetta_protocol_rt::keep_state_private().unwrap();
+    let records = vendetta_protocol_rt::records_directory();
+    assert_ne!(records, vendetta_protocol_rt::state_directory());
     assert!(vendetta_agents::agents::hooks::directories().contains(&records));
     let mut observed = Observed::default();
     let write = |name: &str, state: &str, heartbeat: i64| {
@@ -127,8 +127,8 @@ fn a_heartbeat_between_agent_scans_reads_only_the_record_written() {
 fn a_heartbeat_event_does_not_trigger_a_full_rescan() {
     use vendetta_base::file_wake::Written;
     vendetta_layers_testing::serve();
-    vendetta_protocol::keep_state_private().unwrap();
-    let records = vendetta_protocol::records_directory();
+    vendetta_protocol_rt::keep_state_private().unwrap();
+    let records = vendetta_protocol_rt::records_directory();
     let path = records.join("claude-native-1-1-2-2.json");
     let write = |state: &str, heartbeat: i64| {
         fs::write(
@@ -257,7 +257,7 @@ fn calls_reach_a_per_connection_control_and_errors_stay_certain() {
     let error = client
         .call("read_agent", json!({"id":"missing"}))
         .unwrap_err();
-    assert!(!vendetta_protocol::uncertain(&error));
+    assert!(!vendetta_protocol_rt::uncertain(&error));
     assert!(client.call("hello", json!({})).is_err());
     assert!(client.call("no_such_tool", json!({})).is_err());
     // Agent lifecycle events are for supervised plugins.
@@ -417,19 +417,19 @@ fn lifecycle_events_tell_of_this_sandboxes_agents_starting_and_exiting() {
             },
         },
     );
-    let boot = vendetta_protocol::process::boot_id();
+    let boot = vendetta_protocol_rt::process::boot_id();
     let entry = |pid: u32, start: &str, pane: &str| {
         json!({"process_key": vendetta_protocol::process_key(boot, "codex", pid, start),
             "conversation_key": format!("c{pid}"), "cwd": "/work", "project": "work",
             "pane": pane, "server_key": "tmux-1"})
     };
     let own = std::process::id();
-    let start = vendetta_protocol::process::process_start(own);
+    let start = vendetta_protocol_rt::process::process_start(own);
     let mut child = vendetta_instance::command("sleep")
         .arg("30")
         .spawn()
         .unwrap();
-    let child_start = vendetta_protocol::process::process_start(child.id());
+    let child_start = vendetta_protocol_rt::process::process_start(child.id());
     // Another host's process, or a recycled pid, is never told of.
     hub.deliver(&Arc::new(vec![
         entry(own, &start, "%1"),
@@ -831,7 +831,7 @@ fn alerts_are_listed_as_they_are_set_fire_and_are_cancelled() {
         json!({"text": "x", "in": "5m"}),
     ] {
         let error = agent.call("alert", bad.clone()).unwrap_err();
-        assert!(!vendetta_protocol::uncertain(&error), "{bad}");
+        assert!(!vendetta_protocol_rt::uncertain(&error), "{bad}");
     }
     let event = || display.next_event(Duration::from_secs(5)).unwrap();
     let listed = || -> Vec<(String, String)> {
@@ -965,7 +965,7 @@ fn live_activities_belong_to_their_caller_and_publish_live() {
         json!({"content": {"title": "x", "html": "<b>"}}),
     ] {
         let error = agent.call("live_set", bad.clone()).unwrap_err();
-        assert!(!vendetta_protocol::uncertain(&error), "{bad}");
+        assert!(!vendetta_protocol_rt::uncertain(&error), "{bad}");
     }
     let shown = agent
         .call(
@@ -1154,7 +1154,7 @@ fn image_batches_are_validated_before_dispatch() {
                 json!({"id":"missing","text":"","images":images}),
             )
             .unwrap_err();
-        assert!(!vendetta_protocol::uncertain(&error));
+        assert!(!vendetta_protocol_rt::uncertain(&error));
     }
 }
 
@@ -1219,7 +1219,7 @@ fn a_refused_secret_audit_is_answered_and_the_connection_serves_on() {
         let client = Client::connect(Path::new(&path), "test").unwrap();
         let error = client.call("secret_audit", json!({})).unwrap_err();
         assert!(
-            !vendetta_protocol::uncertain(&error),
+            !vendetta_protocol_rt::uncertain(&error),
             "answered, not dropped: {error:#}"
         );
         // The same connection keeps serving.
@@ -1611,10 +1611,10 @@ fn an_agents_subscriber_lets_that_processs_unsubscribed_connections_share_recent
             .subscribed_agents(std::process::id())
     );
     lister.call("list_agents", json!({})).unwrap();
-    let before = vendetta_protocol::process::opens();
+    let before = vendetta_protocol_rt::process::opens();
     let agents = lister.call("list_agents", json!({})).unwrap();
     assert!(agents["agents"].is_array());
-    assert_eq!(vendetta_protocol::process::opens(), before);
+    assert_eq!(vendetta_protocol_rt::process::opens(), before);
 }
 
 #[test]

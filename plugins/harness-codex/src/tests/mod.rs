@@ -151,7 +151,7 @@ fn a_hook_run_under_the_configured_program_or_plain_codex_is_codexs_agent() {
             (30, (20, "vendetta-harness-codex".to_owned())),
         ])
     };
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     detect::write_programs(
         &state,
         &BTreeMap::from([(

@@ -13,13 +13,13 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use vendetta_protocol::write_private;
 use vendetta_protocol::{
     BuildInfo, Event,
     rpc::coordinator::{
         LINK_PROTOCOL, LINK_PROTOCOL_MIN, LinkHello, Worker, WorkerState, valid_worker_id,
     },
 };
+use vendetta_protocol_rt::write_private;
 
 /// The most workers one coordinator enrolls.
 pub(crate) const MAX_WORKERS: usize = 64;
@@ -123,7 +123,7 @@ pub struct Registry {
 
 impl Registry {
     pub fn open(path: PathBuf, build: BuildInfo, publish: Publish) -> Result<Self> {
-        let file = vendetta_protocol::load_json::<File>(&path, super::MAX_STATE)?;
+        let file = vendetta_protocol_rt::load_json::<File>(&path, super::MAX_STATE)?;
         Ok(Self {
             path,
             records: Mutex::new(file.workers),

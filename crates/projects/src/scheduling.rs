@@ -95,10 +95,10 @@ impl vendetta_scheduler::Agents for Worker {
     /// The agent running this command, as the worker finds it among the
     /// command's ancestors; none outside every agent or with no worker.
     fn caller(&self) -> Result<Option<vendetta_scheduler::Caller>> {
-        let Ok(socket) = vendetta_protocol::socket_path() else {
+        let Ok(socket) = vendetta_protocol_rt::socket_path() else {
             return Ok(None);
         };
-        let Ok(client) = vendetta_protocol::Client::connect(&socket, "cli") else {
+        let Ok(client) = vendetta_protocol_rt::Client::connect(&socket, "cli") else {
             return Ok(None);
         };
         let Ok(reply) = client.request(&vendetta_protocol::rpc::alerts::AgentKey {}) else {
@@ -180,9 +180,10 @@ fn coordinated(method: &str, params: Value) -> Result<Value> {
     if vendetta_base::in_worker() {
         return vendetta_base::link::schedules(method, params);
     }
-    let client = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "schedule")
-        .map_err(|error| {
-            anyhow::anyhow!("{COORDINATOR_UNREACHABLE}: the worker is not running: {error:#}")
-        })?;
+    let client =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "schedule")
+            .map_err(|error| {
+                anyhow::anyhow!("{COORDINATOR_UNREACHABLE}: the worker is not running: {error:#}")
+            })?;
     client.call("schedule_sync", json!({"method": method, "params": params}))
 }

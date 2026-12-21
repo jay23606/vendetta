@@ -4,12 +4,12 @@
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use std::time::Duration;
-use vendetta_protocol::Client;
 use vendetta_protocol::rpc::library::{
     Confirmed, ImportedSkill, McpAdd, McpImport, McpList, McpLoginBegin, McpLoginFinish, McpRemove,
     McpRow, ReviewedSkill, SkillImport, SkillInstall, SkillList, SkillRemove, SkillReview,
     SkillReviewed, SkillRow, SkillUpdate,
 };
+use vendetta_protocol_rt::Client;
 
 /// How long a fetch may take through the worker.
 const FETCH_TIME: Duration = Duration::from_secs(6 * 60);
@@ -91,7 +91,7 @@ pub enum Command {
 }
 
 fn worker() -> Result<Client> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     Client::connect(&socket, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }

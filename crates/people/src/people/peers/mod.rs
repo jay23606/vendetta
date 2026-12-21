@@ -109,7 +109,7 @@ pub fn start(context: Context) -> Option<Arc<Peers>> {
     if vendetta_instance::var_os(vendetta_base::settings::sandboxes::INSIDE_ENV).is_some() {
         return None;
     }
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let display = display_name_setting();
     let directory = match identity::directory(&state, display.as_deref()) {
         Ok(directory) => directory,

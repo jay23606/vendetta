@@ -570,7 +570,7 @@ fn verifies_kernel_peer_pid_and_owner() {
     vendetta_layers_testing::serve();
     let fixture = Fixture::new();
     let (stream, _other) = UnixStream::pair().unwrap();
-    let owner = vendetta_protocol::process::uid();
+    let owner = vendetta_protocol_rt::process::uid();
     assert!(verify_peer(&stream, &fixture.client.identity, owner).is_ok());
     assert!(verify_peer(&stream, &fixture.client.identity, owner.wrapping_add(1)).is_err());
     let mut identity = fixture.client.identity;

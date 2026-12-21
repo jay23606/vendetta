@@ -11,9 +11,10 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{
-    Client, Heartbeat, Topic,
+    Topic,
     rpc::ui::{PictureDrawn, PictureReport, PictureTargets},
 };
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod style;
 
@@ -39,7 +40,7 @@ struct Settings {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-pictures", run);
+    vendetta_protocol_rt::run_main("vendetta-pictures", run);
 }
 
 /// What the plugin knows between passes: the worker's generation of the
@@ -118,7 +119,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Draws Vendetta conversations' pictures; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "pictures")?;
     config.settings.context("Configure [plugins.pictures]")?;
     let client = Client::from_env("pictures")?;

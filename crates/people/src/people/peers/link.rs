@@ -12,7 +12,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{Client, Event, peer_key};
+use vendetta_protocol::{Event, peer_key};
+use vendetta_protocol_rt::Client;
 
 /// Each listing refresh's calls take at most this long.
 const REFRESH_CALL: Duration = Duration::from_secs(10);
@@ -295,7 +296,7 @@ impl OkOrRefused for Result<&Value, &anyhow::Error> {
     fn is_ok_or_refused(&self) -> bool {
         match self {
             Ok(_) => true,
-            Err(error) => !vendetta_protocol::uncertain(error),
+            Err(error) => !vendetta_protocol_rt::uncertain(error),
         }
     }
 }
@@ -306,7 +307,7 @@ pub fn supervise(peers: Arc<Peers>) {
     let spawned = vendetta_instance::Builder::new()
         .name("peer-links".into())
         .spawn(move || {
-            let heartbeat = vendetta_protocol::Heartbeat::new("Peer links", WATCH);
+            let heartbeat = vendetta_protocol_rt::Heartbeat::new("Peer links", WATCH);
             let mut running: HashMap<String, thread::JoinHandle<()>> = HashMap::new();
             let mut reloaded = Instant::now();
             loop {
@@ -340,7 +341,8 @@ pub fn supervise(peers: Arc<Peers>) {
 
 /// One link's life, until its person leaves the directory.
 fn run(peers: &Arc<Peers>, link: &Arc<Link>) {
-    let heartbeat = vendetta_protocol::Heartbeat::new(format!("Peer link {}", link.name()), WATCH);
+    let heartbeat =
+        vendetta_protocol_rt::Heartbeat::new(format!("Peer link {}", link.name()), WATCH);
     let mut backoff = Duration::from_secs(1);
     loop {
         heartbeat.beat();
@@ -393,7 +395,7 @@ fn linked(
     peers: &Arc<Peers>,
     link: &Arc<Link>,
     client: &Client,
-    heartbeat: &vendetta_protocol::Heartbeat,
+    heartbeat: &vendetta_protocol_rt::Heartbeat,
 ) -> Result<()> {
     client.call_timeout(
         "subscribe",

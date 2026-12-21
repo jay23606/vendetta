@@ -216,10 +216,10 @@ pub fn shared_path() -> PathBuf {
 }
 
 pub fn default_path() -> PathBuf {
-    vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+    vendetta_protocol_rt::dirs::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(vendetta_protocol::dirs::var_os("HOME").unwrap_or_default())
+            PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").unwrap_or_default())
                 .join(".config")
         })
         .join("vendetta/config.toml")
@@ -235,7 +235,7 @@ pub fn path(explicit: Option<PathBuf>) -> Result<Option<PathBuf>> {
 }
 
 /// `raw`, the config file at `path`, with the shared layer beside it, as
-/// text ([`vendetta_protocol::config::layered_text`]), and that text parsed.
+/// text ([`vendetta_protocol_rt::config::layered_text`]), and that text parsed.
 /// The layer was checked against the config as it was when written: a shared
 /// setting the config as it is now doesn't load with is left out and logged,
 /// so a later edit of the config never stops it loading. A config that
@@ -252,7 +252,7 @@ pub fn layered_with_unknown(
     path: &std::path::Path,
     raw: &str,
 ) -> Result<(String, Config, Vec<String>)> {
-    let text = vendetta_protocol::config::layered_text(path, raw)?;
+    let text = vendetta_protocol_rt::config::layered_text(path, raw)?;
     let error = match Config::parse_with_unknown(&text, path) {
         Ok((config, unknown)) => return Ok((text, config, unknown)),
         Err(error) => error,
@@ -282,14 +282,14 @@ pub fn layered_with_unknown(
             return Err(error).with_context(|| format!("Read {}", shared_path.display()));
         }
     };
-    let (kept, ignored) = fitting(&own, vendetta_protocol::config::shareable(shared));
+    let (kept, ignored) = fitting(&own, vendetta_protocol_rt::config::shareable(shared));
     for reason in ignored {
         eprintln!(
             "{}: a shared setting ignored: {reason}",
             shared_path.display()
         );
     }
-    let text = toml::to_string(&vendetta_protocol::config::layered(own, Some(kept)))?;
+    let text = toml::to_string(&vendetta_protocol_rt::config::layered(own, Some(kept)))?;
     let (config, unknown) = Config::parse_with_unknown(&text, path)?;
     Ok((text, config, unknown))
 }
@@ -323,7 +323,7 @@ pub fn fitting(own: &toml::Table, layer: toml::Table) -> (toml::Table, Vec<Strin
 
 /// Whether the config `own` loads under the shared `layer`.
 pub fn loads(own: &toml::Table, layer: &toml::Table) -> Result<()> {
-    let merged = vendetta_protocol::config::layered(own.clone(), Some(layer.clone()));
+    let merged = vendetta_protocol_rt::config::layered(own.clone(), Some(layer.clone()));
     Config::parse(
         &toml::to_string(&merged)?,
         std::path::Path::new(vendetta_protocol::config::SHARED_FILE),
@@ -347,9 +347,9 @@ fn insert(table: &mut toml::Table, path: &[String], value: toml::Value) {
 
 impl Config {
     /// What the core reads of `[plugins.terminal-tmux]`, which `load` validated.
-    pub fn terminal_tmux(&self) -> vendetta_protocol::TerminalTmux {
+    pub fn terminal_tmux(&self) -> vendetta_protocol_rt::TerminalTmux {
         self.plugins
-            .get(vendetta_protocol::TERMINAL_TMUX)
+            .get(vendetta_protocol_rt::TERMINAL_TMUX)
             .and_then(|plugin| plugin.settings().ok())
             .unwrap_or_default()
     }

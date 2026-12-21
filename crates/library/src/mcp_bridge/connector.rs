@@ -13,7 +13,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
-use vendetta_protocol::bounded::{self, Within};
+use vendetta_protocol_rt::bounded::{self, Within};
 
 /// Replays `initialize` on a new gateway connection under `deadline`, reading
 /// lines until its `REPLAY` result arrives. Error replies fail the replay.

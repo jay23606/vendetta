@@ -357,7 +357,7 @@ pub(super) fn expand_home(path: &Path) -> PathBuf {
     match path.strip_prefix("~") {
         Ok(rest) => match vendetta_base::settings::person::current() {
             Some(person) => person.root.join("home").join(rest),
-            None => PathBuf::from(vendetta_protocol::dirs::var_os("HOME").unwrap_or_default())
+            None => PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").unwrap_or_default())
                 .join(rest),
         },
         Err(_) => path.to_path_buf(),
@@ -388,7 +388,7 @@ pub(super) fn instance(state: &Path) -> String {
 /// without a restart.
 pub fn settings(config: Option<PathBuf>) -> Result<Settings> {
     let mut settings = vendetta_base::config::Config::load(config)?.sandboxes;
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     settings.projects = projects::as_settings(&projects::read(&state)?);
     Ok(settings)
 }

@@ -376,7 +376,7 @@ mod tests {
             &path,
             plugin.declaration().id,
             pid,
-            vendetta_protocol::process::process_start(pid),
+            vendetta_protocol_rt::process::process_start(pid),
         )
         .unwrap();
         check(&remote);

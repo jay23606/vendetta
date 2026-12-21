@@ -61,7 +61,7 @@ vendetta_instance::instance_local! {
 }
 
 fn directory() -> PathBuf {
-    vendetta_protocol::state_directory().join(DIRECTORY)
+    vendetta_protocol_rt::state_directory().join(DIRECTORY)
 }
 
 fn file(dir: &Path, conversation_key: &str) -> PathBuf {

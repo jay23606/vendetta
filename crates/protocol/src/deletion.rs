@@ -6,7 +6,6 @@ use crate::{
     agent::Agent,
     history::Entry,
     pane::{Pane, Scope, TerminalRef},
-    process::process_start,
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -96,9 +95,10 @@ pub struct Deletion {
 }
 
 impl Deletion {
-    pub fn scope_members(
+    pub fn scope_members_with(
         scopes: &[SelectionScope],
         panes: &[Pane<Agent>],
+        mut process_start: impl FnMut(u32) -> String,
     ) -> Vec<(String, String, String, String, u32, String)> {
         let mut members: Vec<_> = panes
             .iter()
@@ -119,10 +119,15 @@ impl Deletion {
         members
     }
 
-    pub fn validate_members(&self, panes: &[Pane<Agent>]) -> Result<()> {
+    pub fn validate_members_with(
+        &self,
+        panes: &[Pane<Agent>],
+        process_start: impl FnMut(u32) -> String,
+    ) -> Result<()> {
         anyhow::ensure!(
             self.scopes.is_empty()
-                || Self::scope_members(&self.scopes, panes) == self.scoped_members,
+                || Self::scope_members_with(&self.scopes, panes, process_start)
+                    == self.scoped_members,
             "Selected panes changed; review a fresh confirmation"
         );
         // A pane in a linked window is one process across all memberships.
@@ -154,9 +159,10 @@ impl Deletion {
         })
     }
 
-    pub fn pane_keys(
+    pub fn pane_keys_with(
         targets: &[(Kind, TerminalRef)],
         panes: &[Pane<Agent>],
+        mut process_start: impl FnMut(u32) -> String,
     ) -> Vec<(String, String, u32, String)> {
         let mut keys: Vec<_> = panes
             .iter()
@@ -177,11 +183,12 @@ impl Deletion {
 
     /// A plan for `targets` and `entries`, each with the topics and chats
     /// bound to it and where they live.
-    pub fn new(
+    pub fn new_with(
         server: &str,
         targets: Vec<(Kind, TerminalRef)>,
         panes: &[Pane<Agent>],
         entries: Vec<(Entry, Vec<(TopicRef, Place)>)>,
+        process_start: impl FnMut(u32) -> String,
     ) -> Self {
         let mut places = Vec::new();
         let entries = entries
@@ -193,7 +200,7 @@ impl Deletion {
             })
             .collect();
         Self {
-            panes: Self::pane_keys(&targets, panes),
+            panes: Self::pane_keys_with(&targets, panes, process_start),
             targets,
             entries,
             server: server.into(),

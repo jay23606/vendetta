@@ -6,10 +6,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The built-in project's name, the same string as its tmux session's and as
-/// every client shows it.
-pub use vendetta_app_wire::CHATS;
-
 /// Vendetta's per-user data root: `$XDG_DATA_HOME/vendetta`, else
 /// `$HOME/.local/share/vendetta`.
 pub fn data_directory() -> PathBuf {
@@ -55,9 +51,48 @@ fn same(path: &Path, other: &Path) -> bool {
     path == other || path.components().eq(other.components())
 }
 
+/// The logical project of a directory: Chats for the Master's folder and a
+/// chat's, else its git root's name, else its own.
+pub fn project(cwd: &str) -> String {
+    if in_chats(cwd) {
+        return vendetta_protocol::CHATS.to_owned();
+    }
+    let path = Path::new(cwd);
+    if !path.exists() {
+        // A removed folder is named for itself: walking up would reach
+        // whatever repository holds its parents. Linux names a process's
+        // removed working folder with " (deleted)" after.
+        let path = Path::new(cwd.strip_suffix(" (deleted)").unwrap_or(cwd));
+        return path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_owned();
+    }
+    path.ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removed_folder_is_named_for_itself_not_a_repository_above() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join("holder/.git")).unwrap();
+        std::fs::create_dir_all(temp.path().join("holder/tree/src")).unwrap();
+        let src = temp.path().join("holder/tree/src");
+        assert_eq!(project(src.to_str().unwrap()), "holder");
+        let removed = temp.path().join("holder/trees/gone");
+        assert_eq!(project(&format!("{} (deleted)", removed.display())), "gone");
+        assert_eq!(project(removed.to_str().unwrap()), "gone");
+    }
 
     #[test]
     fn the_data_root_follows_xdg_and_falls_back_to_home() {

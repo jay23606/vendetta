@@ -22,7 +22,7 @@ pub struct HookRecord {
     /// When the observed state last changed.
     pub updated_ms: i64,
     /// The agent's working directory and terminal variables
-    /// ([`vendetta_protocol::process::terminal_variables`]) as its hook ran: where the
+    /// ([`vendetta_protocol_rt::process::terminal_variables`]) as its hook ran: where the
     /// history places it once it has exited.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub cwd: String,
@@ -150,11 +150,11 @@ impl HookRecord {
             self
         };
         let temporary = directory.join(format!(".{}-{}.tmp", self.pid, std::process::id()));
-        vendetta_protocol::write_atomic(
+        vendetta_protocol_rt::write_atomic(
             &temporary,
             &destination,
             &serde_json::to_vec(record)?,
-            vendetta_protocol::Atomic::UNSYNCED,
+            vendetta_protocol_rt::Atomic::UNSYNCED,
         )
     }
 

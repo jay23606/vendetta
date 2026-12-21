@@ -32,6 +32,7 @@ vendetta-socket-proxy = { path = "../../crates/socket-proxy" }
 vendetta-library = { path = "../../crates/library" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-secrets = { path = "../../crates/secrets" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 oauth2 = { version = "5", default-features = false }

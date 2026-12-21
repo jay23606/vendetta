@@ -112,7 +112,7 @@ impl Config {
     /// The config at `explicit`, else the default file, else the defaults,
     /// with `profile`, else `[tui] profile`, over `[tui]`.
     pub fn load(explicit: Option<PathBuf>, profile: Option<&str>) -> Result<Self> {
-        let (path, named) = vendetta_protocol::config_path(explicit);
+        let (path, named) = vendetta_protocol_rt::config_path(explicit);
         if !named && !path.exists() {
             anyhow::ensure!(
                 profile.is_none(),

@@ -39,7 +39,7 @@ const MAX_HEAD: usize = 64 * 1024;
 const HEAD_TIME: Duration = Duration::from_secs(10);
 
 fn file() -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
         .join("coordinator")
         .join(FILE)
 }
@@ -193,7 +193,7 @@ fn start(
         },
     };
     if self::kept().as_ref() != Some(&bridge) {
-        vendetta_protocol::write_private(&file(), &serde_json::to_vec(&bridge)?)
+        vendetta_protocol_rt::write_private(&file(), &serde_json::to_vec(&bridge)?)
             .context("Keep the login bridge")?;
     }
     let keys = [
@@ -595,7 +595,7 @@ pub fn sockets() -> PathBuf {
 /// agy's token file, where it keeps a login without a keyring and where
 /// it reads one with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`.
 pub(crate) fn agy_slot() -> PathBuf {
-    PathBuf::from(vendetta_protocol::dirs::var_os("HOME").unwrap_or_default())
+    PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").unwrap_or_default())
         .join(".gemini/antigravity-cli/antigravity-oauth-token")
 }
 
@@ -642,7 +642,7 @@ fn write_slot(path: &std::path::Path, key: &str) -> bool {
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
         .map_err(anyhow::Error::from)
-        .and_then(|()| vendetta_protocol::write_private(path, &placeholder(key)));
+        .and_then(|()| vendetta_protocol_rt::write_private(path, &placeholder(key)));
     if let Err(error) = &written {
         eprintln!("Login bridge: agy's placeholder: {error:#}");
     }

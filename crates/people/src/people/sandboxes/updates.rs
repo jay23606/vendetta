@@ -68,13 +68,13 @@ pub fn command(config: Option<std::path::PathBuf>, wait: bool) -> Result<()> {
     }
 }
 
-pub fn worker() -> Result<vendetta_protocol::Client> {
-    let socket = vendetta_protocol::socket_path()?;
-    vendetta_protocol::Client::connect(&socket, "cli")
+pub fn worker() -> Result<vendetta_protocol_rt::Client> {
+    let socket = vendetta_protocol_rt::socket_path()?;
+    vendetta_protocol_rt::Client::connect(&socket, "cli")
 }
 
 /// A sandbox's live agents, as the worker lists them.
-fn agents(client: &vendetta_protocol::Client, sandbox: &str) -> Result<Vec<Value>> {
+fn agents(client: &vendetta_protocol_rt::Client, sandbox: &str) -> Result<Vec<Value>> {
     let listing = client.call("list_agents", json!({}))?;
     Ok(listing["agents"]
         .as_array()
@@ -118,7 +118,7 @@ fn resumable(agent: &Value) -> Option<String> {
 /// agent quiet for longer has left. A sandbox that does not answer is read
 /// from the host's copy of its history instead, so recreating it still
 /// restores what that copy names.
-fn transcribed(client: &vendetta_protocol::Client, live: &[Value]) -> Result<HashSet<String>> {
+fn transcribed(client: &vendetta_protocol_rt::Client, live: &[Value]) -> Result<HashSet<String>> {
     let keys: Vec<String> = live.iter().filter_map(resumable).collect();
     let mut transcribed = HashSet::new();
     for keys in keys.chunks(256) {
@@ -283,7 +283,7 @@ fn already_running(stderr: &str) -> bool {
 /// with no worker.
 pub fn run(
     config: Option<std::path::PathBuf>,
-    client: Option<&vendetta_protocol::Client>,
+    client: Option<&vendetta_protocol_rt::Client>,
 ) -> Result<()> {
     println!("== all: image");
     // No sandboxes need no runtime: a host without one updates as well.

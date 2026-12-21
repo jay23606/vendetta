@@ -236,13 +236,17 @@ pub(crate) struct Server {
 
 impl Server {
     pub(crate) fn start(tmux_socket: PathBuf, supervision: Supervision) -> Result<Self> {
-        let server = Self::bind(vendetta_protocol::socket_path()?, tmux_socket, supervision)?;
+        let server = Self::bind(
+            vendetta_protocol_rt::socket_path()?,
+            tmux_socket,
+            supervision,
+        )?;
         // The relay and schedules run here record their prompts with the rest.
         let prompts = server.hub.lock().unwrap().prompts.clone();
         prompts
             .lock()
             .unwrap()
-            .remember_in(vendetta_protocol::state_directory());
+            .remember_in(vendetta_protocol_rt::state_directory());
         vendetta_agents::agents::prompts::install(prompts);
         // Commands asked again under their request ID run once.
         crate::control::requests::install(crate::control::requests::open_worker());
@@ -289,7 +293,7 @@ impl Server {
             let (near, far) = UnixStream::pair()?;
             let peer = Peer {
                 pid: std::process::id(),
-                start: vendetta_protocol::process::process_start(std::process::id()),
+                start: vendetta_protocol_rt::process::process_start(std::process::id()),
                 relayed: None,
                 supervision: context.supervision.clone(),
                 #[cfg(test)]
@@ -322,7 +326,7 @@ impl Server {
             let (near, far) = UnixStream::pair()?;
             let peer = Peer {
                 pid: std::process::id(),
-                start: vendetta_protocol::process::process_start(std::process::id()),
+                start: vendetta_protocol_rt::process::process_start(std::process::id()),
                 relayed: None,
                 supervision: context.supervision.clone(),
                 reporter: true,
@@ -493,7 +497,7 @@ impl Server {
 
     fn bind(path: PathBuf, tmux_socket: PathBuf, supervision: Supervision) -> Result<Self> {
         let directory = path.parent().context("Control socket has no directory")?;
-        vendetta_protocol::private_directory(
+        vendetta_protocol_rt::private_directory(
             directory,
             "Control socket directory must be a private directory owned by you",
         )?;

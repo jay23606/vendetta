@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 use vendetta_plugin_rt::{load_config, terminating};
-use vendetta_protocol::Heartbeat;
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_terminal::keys::{Applied, GlobalKeys, tmux_key};
 use vendetta_tmux::Tmux;
 use vendetta_ui_common::icons::{IconSet, Icons};
@@ -103,7 +103,7 @@ fn main() {
         }
         return;
     }
-    vendetta_protocol::run_main("Error", run);
+    vendetta_protocol_rt::run_main("Error", run);
 }
 
 fn run() -> Result<()> {
@@ -114,8 +114,8 @@ fn run() -> Result<()> {
         (8..=200).contains(&settings.tab_label_width),
         "plugins.terminal-tmux.tab_label_width must be 8..200"
     );
-    vendetta_protocol::supervise()?;
-    let client = vendetta_protocol::Client::from_env("terminal-tmux")?;
+    vendetta_protocol_rt::supervise()?;
+    let client = vendetta_protocol_rt::Client::from_env("terminal-tmux")?;
     // The worker's server, so every Vendetta process agrees on it.
     let socket = client.welcome().tmux_socket.clone();
     let tmux = Tmux::new(Some(socket.clone()))?;
@@ -174,7 +174,7 @@ struct Shortcuts {
 
 impl Shortcuts {
     fn new(tmux: Tmux, explicit: Option<PathBuf>) -> Result<Self> {
-        let (config, named) = vendetta_protocol::config_path(explicit.clone());
+        let (config, named) = vendetta_protocol_rt::config_path(explicit.clone());
         let mut program = vec![
             std::env::current_exe()?
                 .with_file_name("vendetta")
@@ -184,7 +184,7 @@ impl Shortcuts {
         if named {
             program.extend(["--config".to_owned(), config.to_string_lossy().into_owned()]);
         }
-        let path = vendetta_protocol::state_directory().join("tmux/vendetta.conf");
+        let path = vendetta_protocol_rt::state_directory().join("tmux/vendetta.conf");
         Ok(Self {
             tmux,
             explicit,

@@ -20,7 +20,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::{plugin_table, terminating};
-use vendetta_protocol::{Client, Heartbeat, Topic, now_ms_i64 as now_ms};
+use vendetta_protocol::{Topic, now_ms_i64 as now_ms};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// Alerts waiting to be shown; more are dropped.
 const QUEUE: usize = 32;
@@ -214,7 +215,7 @@ fn read(client: &Client) -> Result<Vec<Notice>> {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-desktop-alerts", run);
+    vendetta_protocol_rt::run_main("vendetta-desktop-alerts", run);
 }
 
 fn run() -> Result<()> {
@@ -223,7 +224,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Vendetta alerts shown as desktop notifications; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     plugin_table::<Settings>(explicit.as_deref(), "desktop-alerts")?;
     let notifier = executable(NOTIFIER)?;
     let client = Arc::new(Client::from_env("desktop-alerts")?);

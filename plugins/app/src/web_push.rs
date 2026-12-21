@@ -177,7 +177,7 @@ impl Vapid {
                 let file = KeyFile {
                     vapid_pkcs8: URL_SAFE_NO_PAD.encode(pkcs8.as_ref()),
                 };
-                vendetta_protocol::write_private(&path, &serde_json::to_vec(&file)?)
+                vendetta_protocol_rt::write_private(&path, &serde_json::to_vec(&file)?)
                     .context("Cannot keep the web push key")?;
                 pkcs8.as_ref().to_vec()
             }

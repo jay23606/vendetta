@@ -110,7 +110,7 @@ impl Ssh {
 /// state root), made private: never `~/.ssh`.
 fn control_folder() -> Option<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
-    let folder = vendetta_protocol::runtime_directory()?.join("vendetta/ssh");
+    let folder = vendetta_protocol_rt::runtime_directory()?.join("vendetta/ssh");
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

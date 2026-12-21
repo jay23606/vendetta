@@ -1297,7 +1297,7 @@ fn a_process_that_ended_unreaped_has_exited() {
     let pid = child.id();
     let start = crate::agents::discovery::process_start(pid);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !vendetta_protocol::process::zombie(pid) {
+    while !vendetta_protocol_rt::process::zombie(pid) {
         assert!(
             std::time::Instant::now() < deadline,
             "the child never ended"

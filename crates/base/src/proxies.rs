@@ -26,7 +26,7 @@ pub const PLUGINS: &[&str] = &[CLAUDE_PLUGIN, GIT_PLUGIN];
 pub const LINK: &str = "/run/vendetta-link/claude";
 
 pub fn coordinator_dir() -> PathBuf {
-    vendetta_protocol::state_directory().join("coordinator")
+    vendetta_protocol_rt::state_directory().join("coordinator")
 }
 
 /// Where this worker serves the coordinator's proxies to its host's agents.

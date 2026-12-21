@@ -34,7 +34,7 @@ pub fn worker() -> &'static Secrets {
     }
     SECRETS.get_or_init(|| {
         Secrets::new(
-            vendetta_protocol::state_directory().join("secrets"),
+            vendetta_protocol_rt::state_directory().join("secrets"),
             Box::new(Served),
             Box::new(|| policy::read_config(&config_path())),
         )

@@ -29,7 +29,7 @@ impl Reconciler {
         spec: &file::Agent,
         project: &str,
         store: &bindings::Store,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> Result<()> {
         let key = (declared.folder.clone(), declared.id.clone());
         let (folder, id) = key.clone();
@@ -199,7 +199,7 @@ impl Reconciler {
         project: &str,
         choice: &vendetta_agents::agents::harnesses::Choice,
         manager: Option<&str>,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
         claim: &(String, String, i64),
     ) -> std::result::Result<Started, Failed> {
         // What would fail before the host is asked to launch, checked first:
@@ -271,7 +271,7 @@ impl Reconciler {
         project: &str,
         choice: &vendetta_agents::agents::harnesses::Choice,
         session: &str,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> std::result::Result<Started, Failed> {
         let (control, host) = self.control().map_err(Failed::Certain)?;
         let receipt = vendetta_agents::agents::launch::declared(
@@ -314,7 +314,7 @@ impl Reconciler {
         spec: &file::Agent,
         sandbox: &str,
         choice: &vendetta_agents::agents::harnesses::Choice,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
         claim: &(String, String, i64),
     ) -> std::result::Result<Started, Failed> {
         let control = self.routed().map_err(Failed::Certain)?;
@@ -398,7 +398,7 @@ impl Reconciler {
         project: &str,
         place: &str,
         choice: &vendetta_agents::agents::harnesses::Choice,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
         claim: &(String, String, i64),
     ) -> std::result::Result<Started, Failed> {
         let control = self.routed().map_err(Failed::Certain)?;
@@ -482,7 +482,7 @@ impl Reconciler {
         declared: &Declared,
         spec: &file::Agent,
         place: &str,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> std::result::Result<Started, Failed> {
         let conversation = declared
             .conversation_key
@@ -543,7 +543,7 @@ impl Reconciler {
         declared: &Declared,
         spec: &file::Agent,
         sandbox: &str,
-        heartbeat: &vendetta_protocol::Heartbeat,
+        heartbeat: &vendetta_protocol_rt::Heartbeat,
     ) -> std::result::Result<Started, Failed> {
         let conversation = declared
             .conversation_key
@@ -633,7 +633,7 @@ pub(super) enum Failed {
 /// A sandbox's answer as a start's outcome: refused is certain; an ended
 /// link may have started it.
 pub(super) fn sandbox_failure(error: anyhow::Error) -> Failed {
-    if vendetta_protocol::uncertain(&error) {
+    if vendetta_protocol_rt::uncertain(&error) {
         Failed::Uncertain(error)
     } else {
         Failed::Certain(error)
@@ -742,7 +742,7 @@ pub(super) fn await_agent(
     provider: &str,
     ready: bool,
     claim: &(String, String, i64),
-    heartbeat: &vendetta_protocol::Heartbeat,
+    heartbeat: &vendetta_protocol_rt::Heartbeat,
 ) -> Result<Found> {
     let pane = receipt["pane"].as_str().unwrap_or_default().to_owned();
     let server = receipt["server_key"]
@@ -775,7 +775,7 @@ pub(super) fn await_listed(
     here: bool,
     within: Duration,
     claim: &(String, String, i64),
-    heartbeat: &vendetta_protocol::Heartbeat,
+    heartbeat: &vendetta_protocol_rt::Heartbeat,
 ) -> Result<Found> {
     let mut seen: Option<String> = None;
     let deadline = Instant::now() + within;

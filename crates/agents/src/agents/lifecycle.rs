@@ -37,7 +37,7 @@ pub(super) fn process(entry: &Entry) -> String {
 }
 
 fn private_directory(path: &Path) -> Result<File> {
-    vendetta_protocol::private_directory(
+    vendetta_protocol_rt::private_directory(
         path,
         "Lifecycle directory must be private and owned by you",
     )?;
@@ -57,7 +57,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let metadata = file.metadata()?;
     ensure!(
         metadata.is_file()
-            && metadata.uid() == vendetta_protocol::process::uid()
+            && metadata.uid() == vendetta_protocol_rt::process::uid()
             && metadata.mode() & 0o077 == 0
             && metadata.len() <= 8 * 1024 * 1024,
         "Unsafe lifecycle state file"
@@ -488,7 +488,7 @@ fn ask_services_for(conversation: &str, process: Option<&str>) -> Result<Vec<Bou
 /// one still enabled that does not serve it now (restarting, say) stops the
 /// plan, so no deletion leaves its chats behind unseen.
 fn binders_running(serving: &[(String, String)]) -> Result<()> {
-    let path = vendetta_protocol::state_directory().join("bound-topics.json");
+    let path = vendetta_protocol_rt::state_directory().join("bound-topics.json");
     let mut known: std::collections::BTreeSet<String> = std::fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -510,7 +510,7 @@ fn binders_running(serving: &[(String, String)]) -> Result<()> {
     let before = known.len();
     known.extend(serving.iter().map(|(_, plugin)| plugin.clone()));
     if known.len() != before || !path.exists() {
-        vendetta_protocol::private_state_directory(path.parent().context("state folder")?)?;
+        vendetta_protocol_rt::private_state_directory(path.parent().context("state folder")?)?;
         vendetta_base::files::write_replacing(&path, &serde_json::to_string(&known)?, 0o600)?;
     }
     Ok(())
@@ -641,14 +641,14 @@ mod tests {
         };
         let mut running = entry();
         running.pid = std::process::id();
-        running.process_start = vendetta_protocol::process::process_start(running.pid);
+        running.process_start = vendetta_protocol_rt::process::process_start(running.pid);
         // Its every earlier conversation deleted while it still runs, and one
         // of a process long gone.
         let mut requests: Vec<_> = (0..200).map(|n| request(running.clone(), n)).collect();
         requests.push(request(entry(), 200));
-        let before = vendetta_protocol::process::opens();
+        let before = vendetta_protocol_rt::process::opens();
         let exited = processes_exited(&requests);
-        let opens = vendetta_protocol::process::opens() - before;
+        let opens = vendetta_protocol_rt::process::opens() - before;
         assert!(exited[..200].iter().all(|exited| !exited));
         assert!(exited[200]);
         // Before, each request read its process's `stat` twice: 400 opens.
@@ -661,7 +661,7 @@ mod tests {
         let gone = entry();
         let mut running = entry();
         running.pid = std::process::id();
-        running.process_start = vendetta_protocol::process::process_start(running.pid);
+        running.process_start = vendetta_protocol_rt::process::process_start(running.pid);
         let conversation = conversation(&gone);
         let bound = |process: String, thread: &str| BoundTopic {
             process_key: process,
@@ -695,7 +695,7 @@ mod tests {
     fn chats_of_a_sandboxs_gone_conversation_become_its_exited_entries() {
         let mut gone = entry();
         gone.pid = std::process::id();
-        gone.process_start = vendetta_protocol::process::process_start(gone.pid);
+        gone.process_start = vendetta_protocol_rt::process::process_start(gone.pid);
         let wrap = |key: String| vendetta_protocol::sandbox_key("chats", &key).unwrap();
         let conversation = wrap(conversation(&gone));
         let bound = |process: String, thread: &str| BoundTopic {
@@ -726,7 +726,7 @@ mod tests {
         // Its process runs there, even one whose pid runs here.
         let mut theirs = entry();
         theirs.pid = std::process::id();
-        theirs.process_start = vendetta_protocol::process::process_start(theirs.pid);
+        theirs.process_start = vendetta_protocol_rt::process::process_start(theirs.pid);
         let wrap = |key: String| vendetta_protocol::worker_key("00112233aabbccdd", &key).unwrap();
         let conversation = wrap(conversation(&theirs));
         let bound = |process: String, thread: &str| BoundTopic {

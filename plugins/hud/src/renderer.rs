@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::{terminating, watch_termination};
-use vendetta_protocol::Heartbeat;
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_ui_common::{
     cards::{self, Position},
     icons::IconSet,
@@ -41,7 +41,7 @@ const MAX_LINE: usize = 64 * 1024;
 
 /// The renderer's socket, private to the user: one worker serves each user.
 pub fn socket() -> Result<PathBuf> {
-    Ok(vendetta_protocol::runtime_directory()
+    Ok(vendetta_protocol_rt::runtime_directory()
         .context("No runtime directory for the HUD's socket")?
         .join("vendetta/hud/renderer.sock"))
 }
@@ -138,8 +138,8 @@ impl Server {
         loop {
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    let (_, uid) = vendetta_protocol::process::peer(&stream)?;
-                    if uid != vendetta_protocol::process::uid() {
+                    let (_, uid) = vendetta_protocol_rt::process::peer(&stream)?;
+                    if uid != vendetta_protocol_rt::process::uid() {
                         continue;
                     }
                     // Nonblocking is the stream's own, so its writes are too.

@@ -143,7 +143,7 @@ pub fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
         _ => {}
     }
     let system = System::from_environment()?;
-    let directory = vendetta_protocol::state_directory();
+    let directory = vendetta_protocol_rt::state_directory();
     let admin = Admin::load(config)?;
     if let Command::Add { name, .. }
     | Command::Remove { name, .. }
@@ -357,10 +357,10 @@ ExecStart=/usr/bin/env -u INVOCATION_ID podman $LOGGING start --all --filter sho
 
 /// The admin's user units folder.
 fn units_folder() -> PathBuf {
-    vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+    vendetta_protocol_rt::dirs::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(vendetta_protocol::dirs::var_os("HOME").unwrap_or_default())
+            PathBuf::from(vendetta_protocol_rt::dirs::var_os("HOME").unwrap_or_default())
                 .join(".config")
         })
         .join("systemd/user")
@@ -382,7 +382,7 @@ fn write_units() -> Result<()> {
 }
 
 fn root_of(name: &str) -> PathBuf {
-    crate::people::person::root(&vendetta_protocol::state_directory(), name)
+    crate::people::person::root(&vendetta_protocol_rt::state_directory(), name)
 }
 
 /// What their config says, as the admin decides it now.
@@ -435,8 +435,8 @@ vendetta_instance::instance_local! {
 /// them (`provider_inherits`); none without a worker, and then their config
 /// keeps what it has.
 fn inherited_settings() -> toml::Table {
-    let answer = vendetta_protocol::socket_path()
-        .and_then(|socket| vendetta_protocol::Client::connect(&socket, "instances"))
+    let answer = vendetta_protocol_rt::socket_path()
+        .and_then(|socket| vendetta_protocol_rt::Client::connect(&socket, "instances"))
         .and_then(|client| {
             client.call_timeout(
                 "provider_inherits",
@@ -840,7 +840,7 @@ fn master_in(name: &str, history: bool) -> bool {
         &crate::people::person::runtime(&runtime, name),
         &crate::people::person::state_directory(&root_of(name)),
     );
-    let Ok(client) = vendetta_protocol::Client::connect(&socket, "instance") else {
+    let Ok(client) = vendetta_protocol_rt::Client::connect(&socket, "instance") else {
         return false;
     };
     let in_master = |listing: &serde_json::Value, field: &str| {
@@ -1137,7 +1137,10 @@ fn add(
                 store.save(&registry)?;
                 // What a new person gets before their worker or Master starts:
                 // Claude, Git, and Voice; skills, servers, and passwords off.
-                crate::people::sharing::store::defaults(&vendetta_protocol::state_directory(), name)
+                crate::people::sharing::store::defaults(
+                    &vendetta_protocol_rt::state_directory(),
+                    name,
+                )
             }
             Internal::Units => write_units(),
             Internal::Folder => write_folder(admin, store, name),
@@ -1361,7 +1364,7 @@ fn remove(
 ) -> Result<()> {
     let entry = registered(store, name)?;
     let archive = keep_state.then(|| {
-        crate::people::person::people_root(&vendetta_protocol::state_directory())
+        crate::people::person::people_root(&vendetta_protocol_rt::state_directory())
             .join(".removed")
             .join(format!("{name}-{}", chrono::Local::now().format("%Y%m%d")))
     });
@@ -1452,7 +1455,7 @@ fn remove(
             }
             Internal::Forget => {
                 crate::people::sharing::store::change(
-                    &vendetta_protocol::state_directory(),
+                    &vendetta_protocol_rt::state_directory(),
                     |sharing| Ok(sharing.forget_person(name)),
                 )?;
                 store.update(name, |_| false)
@@ -1504,7 +1507,7 @@ pub(crate) fn follow_address(
     name: &str,
     switch: impl FnOnce(&str) -> Option<String>,
 ) -> Result<()> {
-    let directory = vendetta_protocol::state_directory();
+    let directory = vendetta_protocol_rt::state_directory();
     let Some(entry) = Store::peek(&directory)?.get(name).cloned() else {
         return Ok(());
     };
@@ -1536,7 +1539,7 @@ pub(crate) fn follow_address(
 /// `people_rename` in the admin's worker: the registry's display name.
 pub(crate) fn rename_here(name: &str, display_name: &str) -> Result<()> {
     rename(
-        &Store::open(&vendetta_protocol::state_directory())?,
+        &Store::open(&vendetta_protocol_rt::state_directory())?,
         name,
         display_name,
     )

@@ -60,7 +60,7 @@ pub fn forget(kept: &mut Kept, gone: impl Fn(&str) -> bool) -> bool {
 }
 
 fn directory() -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
 }
 
 type Stamp = Option<(SystemTime, u64)>;
@@ -170,8 +170,8 @@ where
     }
 
     pub fn update_in<R>(&self, dir: &Path, change: impl FnOnce(&mut T) -> Result<R>) -> Result<R> {
-        vendetta_protocol::private_state_directory(dir)?;
-        let lock = vendetta_protocol::open_state_file(dir, self.lock, true)?;
+        vendetta_protocol_rt::private_state_directory(dir)?;
+        let lock = vendetta_protocol_rt::open_state_file(dir, self.lock, true)?;
         lock.lock()?;
         let before = self.read(dir)?;
         let mut value = before.clone();
@@ -192,7 +192,7 @@ where
     }
 
     pub fn read(&self, dir: &Path) -> Result<T> {
-        vendetta_protocol::load_state(
+        vendetta_protocol_rt::load_state(
             dir,
             self.file,
             self.max_bytes,
@@ -209,10 +209,10 @@ where
         };
         let temporary = format!(
             "{}.{}.tmp",
-            vendetta_protocol::process::uuid()?,
+            vendetta_protocol_rt::process::uuid()?,
             self.lock.trim_end_matches(".lock")
         );
-        vendetta_protocol::write_state(dir, self.file, &temporary, &raw)
+        vendetta_protocol_rt::write_state(dir, self.file, &temporary, &raw)
     }
 }
 

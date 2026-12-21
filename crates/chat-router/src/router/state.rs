@@ -254,7 +254,7 @@ pub(super) fn private_file(path: &Path) -> Result<Option<File>> {
     ensure!(
         meta.is_file()
             && meta.nlink() == 1
-            && meta.uid() == vendetta_protocol::process::uid()
+            && meta.uid() == vendetta_protocol_rt::process::uid()
             && meta.mode() & 0o077 == 0
             && meta.len() <= MAX_STATE_BYTES,
         "Messaging state must be a private, owned, bounded regular file"
@@ -267,7 +267,7 @@ pub(super) fn private_directory(path: &Path) -> Result<()> {
     ensure!(
         meta.is_dir()
             && !meta.file_type().is_symlink()
-            && meta.uid() == vendetta_protocol::process::uid()
+            && meta.uid() == vendetta_protocol_rt::process::uid()
             && meta.mode() & 0o077 == 0,
         "Messaging state directory must be private and owned by you, not a symlink"
     );

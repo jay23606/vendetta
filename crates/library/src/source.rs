@@ -151,7 +151,7 @@ pub fn read_live(text: &str) -> Result<Fetched> {
 fn expand(text: &str) -> Result<PathBuf> {
     match text.strip_prefix("~/") {
         Some(rest) => Ok(PathBuf::from(
-            vendetta_protocol::dirs::var_os("HOME").context("No HOME")?,
+            vendetta_protocol_rt::dirs::var_os("HOME").context("No HOME")?,
         )
         .join(rest)),
         None => Ok(PathBuf::from(text)),

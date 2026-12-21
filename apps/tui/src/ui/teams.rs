@@ -434,7 +434,7 @@ pub(in crate::ui) type TeamOutcome = Result<(String, Option<String>), String>;
 // parent-selection deletion scope. Topic lookup still uses exact identities.
 /// The chooser's remembered choices, beside its other state.
 pub(super) fn chooser_state() -> std::path::PathBuf {
-    vendetta_protocol::state_directory().join("chooser.json")
+    vendetta_protocol_rt::state_directory().join("chooser.json")
 }
 
 /// The chooser's remembered choices.
@@ -468,12 +468,13 @@ pub(crate) fn remember_value(name: &str, value: serde_json::Value) {
     let temporary = path.with_extension(format!("json.{}", std::process::id()));
     let mut choices = chooser_choices();
     choices[name] = value;
-    let saved = vendetta_protocol::private_state_directory(&vendetta_protocol::state_directory())
-        .and_then(|()| {
-            std::fs::write(&temporary, choices.to_string())?;
-            std::fs::rename(&temporary, &path)?;
-            Ok(())
-        });
+    let saved =
+        vendetta_protocol_rt::private_state_directory(&vendetta_protocol_rt::state_directory())
+            .and_then(|()| {
+                std::fs::write(&temporary, choices.to_string())?;
+                std::fs::rename(&temporary, &path)?;
+                Ok(())
+            });
     if saved.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }

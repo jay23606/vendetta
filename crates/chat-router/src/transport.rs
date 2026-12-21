@@ -1413,7 +1413,7 @@ pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
 
 /// Where agents save pages for the app, as Vendetta's page skill tells them.
 pub fn pages_directory() -> std::path::PathBuf {
-    vendetta_protocol::state_directory().join("pages")
+    vendetta_protocol_rt::state_directory().join("pages")
 }
 
 #[cfg(test)]

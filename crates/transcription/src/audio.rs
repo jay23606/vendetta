@@ -603,7 +603,7 @@ fn decode(
     child::exit_with_parent(&mut command);
     let mut child = OwnedChild(command.spawn().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => {
-            FfmpegUnusable(vendetta_protocol::programs::Problem::Missing).into()
+            FfmpegUnusable(vendetta_protocol_rt::programs::Problem::Missing).into()
         }
         _ => anyhow!("Could not start bounded ffmpeg audio decoder"),
     })?);
@@ -647,7 +647,7 @@ fn decode(
     )
     .map_err(|error| {
         // One without the fd protocol refuses every input: say that, not that the audio is bad.
-        match vendetta_protocol::programs::problem("ffmpeg") {
+        match vendetta_protocol_rt::programs::problem("ffmpeg") {
             Some(problem) => FfmpegUnusable(problem).into(),
             None => error,
         }
@@ -658,7 +658,7 @@ fn decode(
 /// ffmpeg is missing here, or too old to read audio from memory: what every format
 /// but 16-bit mono WAV needs. Says which host, as `on` does with another name for it.
 #[derive(Debug)]
-pub struct FfmpegUnusable(pub vendetta_protocol::programs::Problem);
+pub struct FfmpegUnusable(pub vendetta_protocol_rt::programs::Problem);
 
 impl FfmpegUnusable {
     /// What a person reads, naming the host as HOST.
@@ -666,14 +666,14 @@ impl FfmpegUnusable {
         format!(
             "ffmpeg {} on {host}, so voice recordings cannot be read there. Install it there: {}",
             self.0.says(),
-            vendetta_protocol::programs::install_hint("ffmpeg")
+            vendetta_protocol_rt::programs::install_hint("ffmpeg")
         )
     }
 }
 
 impl std::fmt::Display for FfmpegUnusable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.on(&vendetta_protocol::programs::host_name()))
+        f.write_str(&self.on(&vendetta_protocol_rt::programs::host_name()))
     }
 }
 

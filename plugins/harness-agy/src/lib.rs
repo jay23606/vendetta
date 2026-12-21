@@ -299,7 +299,7 @@ impl Plugin for Agy {
         // records name the folder of one still running.
         let cwd = index::data_dir(None)
             .and_then(|data| index::entry(&data, id)?.cwd)
-            .or_else(|| hooked_cwd(&vendetta_protocol::state_directory(), id))?;
+            .or_else(|| hooked_cwd(&vendetta_protocol_rt::state_directory(), id))?;
         vendetta_harness::header_identity(id, &cwd, id, valid_id)
     }
 

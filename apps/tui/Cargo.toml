@@ -35,6 +35,7 @@ vendetta-terminal = { path = "../../crates/terminal" }
 vendetta-kit = { path = "../../crates/kit" }
 vendetta-list-order = { path = "../../crates/list-order" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-safe-fs = { path = "../../crates/safe-fs" }
 vendetta-schedule = { path = "../../crates/schedule" }
 vendetta-ui-common = { path = "../../crates/ui-common" }

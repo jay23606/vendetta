@@ -216,7 +216,7 @@ pub struct Sandboxes {
 impl Sandboxes {
     pub fn load(config: Option<PathBuf>) -> Result<Self> {
         let settings = super::settings(config)?;
-        let state = vendetta_protocol::state_directory();
+        let state = vendetta_protocol_rt::state_directory();
         Ok(Self {
             runtime: Runtime::new(&settings)?,
             instance: super::instance(&state),
@@ -277,7 +277,7 @@ impl Sandboxes {
             settings.runtime_path = None;
         }
         settings.projects.clear();
-        let state = vendetta_protocol::state_directory();
+        let state = vendetta_protocol_rt::state_directory();
         Ok(Self {
             runtime: Runtime::new(&settings)?,
             instance: super::instance(&state),

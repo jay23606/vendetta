@@ -184,7 +184,7 @@ impl Router {
             // Never a second agent in the Master's folder: it would be
             // taken for the Master.
             if entry["master"] != true
-                && !vendetta_protocol::is_master_directory(cwd)
+                && !vendetta_protocol_rt::is_master_directory(cwd)
                 && !projects
                     .iter()
                     .any(|project: &Project| project.name == name)
@@ -206,7 +206,7 @@ impl Router {
             }
             let cwd = entry["cwd"].as_str().context("Missing session directory")?;
             ensure!(bounded(name, 256), "Invalid session identity");
-            if vendetta_protocol::is_master_directory(cwd) {
+            if vendetta_protocol_rt::is_master_directory(cwd) {
                 continue;
             }
             projects.push(Project {
@@ -708,7 +708,7 @@ impl Router {
                     .ok()
                     .filter(|cwd| {
                         !cwd.to_str()
-                            .is_some_and(vendetta_protocol::is_master_directory)
+                            .is_some_and(vendetta_protocol_rt::is_master_directory)
                     })
                     .map(|cwd| Project {
                         name: label(&cwd),

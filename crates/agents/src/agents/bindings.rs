@@ -23,11 +23,11 @@ const AGENTS: &str = "project-agents.json";
 const AGENTS_LOCK: &str = "project-agents.lock";
 
 pub fn directory() -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
 }
 
 pub fn load<T: serde::de::DeserializeOwned + Default>(dir: &Path, name: &str) -> Result<T> {
-    vendetta_protocol::load_state(
+    vendetta_protocol_rt::load_state(
         dir,
         name,
         MAX_STATE,
@@ -42,8 +42,8 @@ pub fn save(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
         raw.len() as u64 <= MAX_STATE,
         "{name} exceeds its size limit"
     );
-    let temporary = format!(".{}.{name}.tmp", vendetta_protocol::process::uuid()?);
-    vendetta_protocol::write_state(dir, name, &temporary, &raw)
+    let temporary = format!(".{}.{name}.tmp", vendetta_protocol_rt::process::uuid()?);
+    vendetta_protocol_rt::write_state(dir, name, &temporary, &raw)
 }
 
 pub fn update_in<S, T>(
@@ -55,8 +55,8 @@ pub fn update_in<S, T>(
 where
     S: serde::de::DeserializeOwned + Serialize + Default + PartialEq + Clone,
 {
-    vendetta_protocol::private_state_directory(dir)?;
-    let lock = vendetta_protocol::open_state_file(dir, lock, true)?;
+    vendetta_protocol_rt::private_state_directory(dir)?;
+    let lock = vendetta_protocol_rt::open_state_file(dir, lock, true)?;
     lock.lock()?;
     let before: S = load(dir, name)?;
     let mut store = before.clone();

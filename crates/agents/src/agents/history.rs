@@ -279,8 +279,8 @@ pub fn process_exited(pid: u32, start: &str) -> bool {
     }
     // A zombie has exited too: discovery no longer lists it, so until its
     // parent reaps it, its conversation would be in neither listing.
-    let gone = match vendetta_protocol::process::running_start(pid) {
-        None => !vendetta_protocol::process::alive(pid),
+    let gone = match vendetta_protocol_rt::process::running_start(pid) {
+        None => !vendetta_protocol_rt::process::alive(pid),
         Some(current) => current.is_empty() || (!start.is_empty() && current != start),
     };
     if gone && !start.is_empty() {
@@ -305,7 +305,7 @@ pub use vendetta_terminal::{server_namespace, server_parts};
 /// its terminal variables: as its hook recorded them, or its own environment
 /// while it runs. The worker that journals its record runs elsewhere.
 fn terminal_of(terminal: &[String]) -> (bool, Option<PathBuf>) {
-    use vendetta_protocol::process::variable;
+    use vendetta_protocol_rt::process::variable;
     let tmux = variable(terminal, "TMUX");
     let inside = tmux.is_some() || variable(terminal, "KITTY_WINDOW_ID").is_some();
     let socket = tmux
@@ -393,7 +393,7 @@ fn record_hook_in(dir: &Path, signal: &HookRecord) -> Result<()> {
     // Inside a host, the record also says where the agent is shown. Ask only
     // when its environment says it runs in one: hooks run on every agent event.
     let terminal = if signal.terminal.is_empty() {
-        vendetta_protocol::process::terminal_variables(signal.pid)
+        vendetta_protocol_rt::process::terminal_variables(signal.pid)
     } else {
         signal.terminal.clone()
     };
@@ -408,7 +408,7 @@ fn record_hook_in(dir: &Path, signal: &HookRecord) -> Result<()> {
         shown.pane.clone(),
     );
     // An agent that has exited is where its hook ran.
-    let cwd = vendetta_protocol::process::cwd(signal.pid)
+    let cwd = vendetta_protocol_rt::process::cwd(signal.pid)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| signal.cwd.clone());
     let mut entry = Entry {
@@ -772,7 +772,7 @@ fn reclaim(path: &Path) {
     };
     let current = crate::agents::discovery::process_start(pid);
     let dead = if current.is_empty() {
-        !vendetta_protocol::process::alive(pid)
+        !vendetta_protocol_rt::process::alive(pid)
     } else {
         current != start
     };
@@ -1382,7 +1382,7 @@ pub fn live_entry(
         process_start: process_start.to_owned(),
         session_id: agent.session_id.clone(),
         session_profile_id,
-        cwd: vendetta_protocol::process::cwd(agent.pid)
+        cwd: vendetta_protocol_rt::process::cwd(agent.pid)
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|| agent.cwd.clone()),
         session_file: String::new(),

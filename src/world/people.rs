@@ -42,7 +42,7 @@ pub(super) fn person(
     name: &str,
     prepare: impl FnOnce(&Arc<vendetta_instance::Instance>, &Path) -> String,
 ) -> Worker {
-    let state = admin.run(vendetta_protocol::state_directory);
+    let state = admin.run(vendetta_protocol_rt::state_directory);
     let runtime = PathBuf::from(admin.instance.var_os("XDG_RUNTIME_DIR").unwrap());
     let (dir, instance) = super::worker::folders(name);
     let root = state.join("people").join(name);

@@ -159,7 +159,9 @@ fn compile(context: &Sandboxes, source: &Path) -> Result<PathBuf> {
     }
     script.push_str(" /out/");
     if name == "docker" {
-        let (uid, gid) = (vendetta_protocol::process::uid(), unsafe { libc::getgid() });
+        let (uid, gid) = (vendetta_protocol_rt::process::uid(), unsafe {
+            libc::getgid()
+        });
         script.push_str(&format!(" && chown -R {uid}:{gid} /out"));
     }
     let mut command = vendetta_instance::command(program);
@@ -395,7 +397,7 @@ pub(super) fn private_directory(path: &Path) -> Result<()> {
         .create(path)?;
     let meta = std::fs::symlink_metadata(path)?;
     ensure!(
-        meta.is_dir() && meta.uid() == vendetta_protocol::process::uid(),
+        meta.is_dir() && meta.uid() == vendetta_protocol_rt::process::uid(),
         "{} is not this user's own folder",
         path.display()
     );

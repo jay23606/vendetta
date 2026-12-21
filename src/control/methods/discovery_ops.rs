@@ -356,7 +356,7 @@ impl Control {
         open: &[(String, String)],
         mut found: Vec<(String, String)>,
     ) -> Vec<vendetta_protocol::rpc::agents::KnownProject> {
-        let state = vendetta_protocol::state_directory();
+        let state = vendetta_protocol_rt::state_directory();
         found.extend(vendetta_projects::projects::file::folders());
         found.retain(|(name, folder)| !name.is_empty() && !Path::new(folder).starts_with(&state));
         let seen: Vec<(String, String)> = open.iter().chain(&found).cloned().collect();
@@ -423,9 +423,9 @@ impl Control {
                 }
                 // Agents constantly start short-lived children. One that exited
                 // since the process listing cannot be an untracked live agent.
-                let command = match vendetta_protocol::process::command_line(pid) {
+                let command = match vendetta_protocol_rt::process::command_line(pid) {
                     Some(command) => command,
-                    None if !vendetta_protocol::process::alive(pid) => continue,
+                    None if !vendetta_protocol_rt::process::alive(pid) => continue,
                     None => bail!("A pane process is unreadable during scheduling discovery"),
                 };
                 if let Some(harness) =
@@ -552,7 +552,7 @@ impl Control {
             .iter()
             .filter(|pane| !pane.dead && pane.project() == project)
             .flat_map(|pane| pane.agents.iter().map(move |agent| (pane, agent)))
-            .filter(|(_, agent)| vendetta_protocol::is_master_directory(&agent.cwd));
+            .filter(|(_, agent)| vendetta_protocol_rt::is_master_directory(&agent.cwd));
         let Some((pane, agent)) = candidates.next() else {
             return Ok(None);
         };

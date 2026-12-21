@@ -119,7 +119,7 @@ fn run(arguments: &[&str]) -> Option<String> {
         .args(arguments)
         .envs(bridge_environment(
             &home,
-            &vendetta_protocol::state_directory(),
+            &vendetta_protocol_rt::state_directory(),
         ))
         // Each probe otherwise may start agy's self-updater, about 190 MB, in
         // the worker's group.

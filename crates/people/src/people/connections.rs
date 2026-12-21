@@ -250,7 +250,7 @@ pub fn git_hosts() -> Vec<(String, Vec<String>)> {
 
 /// This user's sandboxes, by name, with their folders.
 pub fn sandboxes() -> Vec<(String, PathBuf)> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let settings = match crate::people::sandboxes::link::links() {
         Some(links) => links.settings(),
         None => crate::people::sandboxes::settings(None),
@@ -650,8 +650,8 @@ pub enum Command {
     },
 }
 
-fn worker() -> Result<vendetta_protocol::Client> {
-    vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "providers")
+fn worker() -> Result<vendetta_protocol_rt::Client> {
+    vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "providers")
         .context("The worker is not running: vendetta notify start")
 }
 
@@ -664,7 +664,7 @@ struct Found {
     provider: Value,
 }
 
-fn contributions(client: &vendetta_protocol::Client, slot: &str) -> Result<Vec<Value>> {
+fn contributions(client: &vendetta_protocol_rt::Client, slot: &str) -> Result<Vec<Value>> {
     Ok(client.call("ui_contributions", json!({}))?["contributions"]
         .as_array()
         .into_iter()
@@ -675,7 +675,7 @@ fn contributions(client: &vendetta_protocol::Client, slot: &str) -> Result<Vec<V
 }
 
 /// Every provider node of the `connections` slot, by contribution.
-fn providers(client: &vendetta_protocol::Client) -> Result<Vec<Found>> {
+fn providers(client: &vendetta_protocol_rt::Client) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     for contribution in contributions(client, "connections")? {
         let (Some(id), Some(plugin), Some(page)) = (
@@ -714,7 +714,7 @@ fn providers(client: &vendetta_protocol::Client) -> Result<Vec<Found>> {
     Ok(found)
 }
 
-fn find(client: &vendetta_protocol::Client, id: &str) -> Result<Found> {
+fn find(client: &vendetta_protocol_rt::Client, id: &str) -> Result<Found> {
     providers(client)?
         .into_iter()
         .find(|found| found.id == id)
@@ -723,7 +723,7 @@ fn find(client: &vendetta_protocol::Client, id: &str) -> Result<Found> {
 
 /// Runs one of a provider node's actions by its id.
 fn call(
-    client: &vendetta_protocol::Client,
+    client: &vendetta_protocol_rt::Client,
     id: &str,
     action: &str,
     context: Value,
@@ -854,7 +854,7 @@ pub fn command(command: Command) -> Result<()> {
     }
 }
 
-fn connect(client: &vendetta_protocol::Client, id: &str, no_wait: bool) -> Result<()> {
+fn connect(client: &vendetta_protocol_rt::Client, id: &str, no_wait: bool) -> Result<()> {
     call(client, id, "connect", json!({}))?;
     let started = std::time::Instant::now();
     let mut shown = false;

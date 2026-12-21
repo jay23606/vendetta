@@ -243,7 +243,9 @@ mod tests {
         drop(runner);
         let deadline = Instant::now() + Duration::from_secs(5);
         let pid = pid as u32;
-        while vendetta_protocol::process::alive(pid) && !vendetta_protocol::process::zombie(pid) {
+        while vendetta_protocol_rt::process::alive(pid)
+            && !vendetta_protocol_rt::process::zombie(pid)
+        {
             assert!(Instant::now() < deadline, "the program outlived its runner");
             thread::sleep(Duration::from_millis(20));
         }

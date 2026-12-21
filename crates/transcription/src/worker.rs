@@ -16,10 +16,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{
-    Client,
-    services::{MAX_DEADLINE, SPEECH},
-};
+use vendetta_protocol::services::{MAX_DEADLINE, SPEECH};
+use vendetta_protocol_rt::Client;
 
 /// Longer than any method's deadline, so the worker's answer arrives.
 const REPLY_TIME: Duration = MAX_DEADLINE.saturating_add(Duration::from_secs(30));

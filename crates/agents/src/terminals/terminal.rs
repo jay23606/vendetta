@@ -371,7 +371,7 @@ pub mod tests {
             dead: false,
             program: None,
             title: "Master".into(),
-            cwd: vendetta_protocol::master_directory()
+            cwd: vendetta_protocol_rt::master_directory()
                 .to_string_lossy()
                 .into_owned(),
             agents: vec![],

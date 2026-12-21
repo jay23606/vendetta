@@ -127,7 +127,7 @@ fn line(record: &Record, on: bool) -> String {
 }
 
 pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
-    let (config_path, _) = vendetta_protocol::config_path(config);
+    let (config_path, _) = vendetta_protocol_rt::config_path(config);
     super::sweep_staging();
     match command {
         Command::Install {

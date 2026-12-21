@@ -22,7 +22,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Heartbeat, Topic};
+use vendetta_protocol::Topic;
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// A pass runs on the worker's events and this often besides.
 const PASS: Duration = Duration::from_secs(30);
@@ -72,7 +73,7 @@ impl Default for Settings {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-tailscale", run);
+    vendetta_protocol_rt::run_main("vendetta-tailscale", run);
 }
 
 fn run() -> Result<()> {
@@ -81,7 +82,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "App endpoints on the tailnet, by port and at their own names; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "tailscale")?;
     let settings = config.settings.unwrap_or_default();
     anyhow::ensure!(
@@ -92,13 +93,13 @@ fn run() -> Result<()> {
     let heartbeat = Heartbeat::new("Tailscale", Duration::from_secs(120));
     if config.person {
         // The admin's plugin serves every person.
-        return vendetta_protocol::idle(
+        return vendetta_protocol_rt::idle(
             &client,
             &heartbeat,
             "vendetta-tailscale: the admin's plugin serves people; idle",
         );
     }
-    let owned_path = vendetta_protocol::state_directory().join("tailscale/owned.json");
+    let owned_path = vendetta_protocol_rt::state_directory().join("tailscale/owned.json");
     let mut server = serve::Server::new(&settings, owned_path);
     client.subscribe(&[Topic::Expose, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;

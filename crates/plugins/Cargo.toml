@@ -16,6 +16,7 @@ toml.workspace = true
 vendetta-handover = { path = "../handover" }
 vendetta-plugin-ui = { path = "../plugin-ui" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 
 [dev-dependencies]
 tempfile.workspace = true

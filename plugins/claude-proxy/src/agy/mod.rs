@@ -103,7 +103,7 @@ impl Service for Agy {
     }
 
     fn unavailable(&self) -> String {
-        login_unavailable(&vendetta_protocol::programs::host_name())
+        login_unavailable(&vendetta_protocol_rt::programs::host_name())
     }
 
     fn local(&self, _: &login::Token) -> String {

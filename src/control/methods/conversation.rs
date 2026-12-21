@@ -106,7 +106,7 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         .since_start
         .then(|| control.agents.get(&args.id))
         .flatten()
-        .and_then(|identity| vendetta_protocol::process::started_ms(&identity.start));
+        .and_then(|identity| vendetta_protocol_rt::process::started_ms(&identity.start));
     let result = transcripts::read(
         &provider,
         &session_id,
@@ -1644,7 +1644,7 @@ fn agent_place(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         .get(&id)
         .map(|identity| identity.pid)
         .context("Unknown agent handle; call list_agents first")?;
-    let cwd = vendetta_protocol::process::cwd(pid).context("Its working directory is gone")?;
+    let cwd = vendetta_protocol_rt::process::cwd(pid).context("Its working directory is gone")?;
     let place = vendetta_people::people::sandboxes::inside::with_place(
         json!({"cwd": cwd.to_string_lossy()}),
     );
@@ -1664,7 +1664,7 @@ fn caller_identity(control: &mut Control, _name: &str, arguments: Value) -> Resu
     let agent = if owner { None } else { control.launcher() };
     let cwd = control
         .peer
-        .and_then(vendetta_protocol::process::cwd)
+        .and_then(vendetta_protocol_rt::process::cwd)
         .map(|path| path.display().to_string());
     Ok(serde_json::to_value(Caller {
         owner: owner || agent.is_none(),

@@ -56,8 +56,8 @@ pub struct Store {
 impl Store {
     /// The registry in `directory`, held for this command's whole run.
     pub fn open(directory: &Path) -> Result<Store> {
-        vendetta_protocol::private_state_directory(directory)?;
-        let lock = vendetta_protocol::lock_state_file(directory, "instances.lock")?
+        vendetta_protocol_rt::private_state_directory(directory)?;
+        let lock = vendetta_protocol_rt::lock_state_file(directory, "instances.lock")?
             .context("Another `vendetta people` command is running")?;
         Ok(Store {
             directory: directory.to_owned(),

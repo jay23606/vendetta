@@ -33,12 +33,12 @@ const MAX_HEADER: usize = 512;
 
 /// Where this worker's tools plugin reaches other gateways.
 pub fn socket() -> PathBuf {
-    vendetta_protocol::state_directory().join("coordinator/tools.sock")
+    vendetta_protocol_rt::state_directory().join("coordinator/tools.sock")
 }
 
 /// Where this worker's tools plugin takes the owner's library calls.
 pub fn library_socket() -> PathBuf {
-    vendetta_protocol::state_directory().join("tools/library.sock")
+    vendetta_protocol_rt::state_directory().join("tools/library.sock")
 }
 
 /// A stream to the coordinator's library, for a call the owner decided on
@@ -191,7 +191,7 @@ fn bind() -> Result<Listening> {
 /// One line of at most [`MAX_HEADER`] bytes, read a byte at a time.
 fn header(stream: &mut UnixStream) -> Result<serde_json::Value> {
     // The whole line by one deadline, however slowly it trickles.
-    let mut within = vendetta_protocol::bounded::Within::new(
+    let mut within = vendetta_protocol_rt::bounded::Within::new(
         &*stream,
         std::time::Instant::now() + Duration::from_secs(10),
     );
@@ -244,7 +244,7 @@ fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Optio
         // This worker's tools plugin only: no other plugin, and no other
         // process of the account, an agent included, reaches the coordinator's.
         let supervision = SUPERVISION.lock().unwrap().clone();
-        let ours = vendetta_protocol::process::peer(&stream)
+        let ours = vendetta_protocol_rt::process::peer(&stream)
             .is_ok_and(|(pid, uid)| admitted(supervision.as_ref(), pid, uid));
         if !ours {
             continue;
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn only_the_tools_plugin_reaches_the_coordinators_tools() {
         let pid = std::process::id();
-        let start = vendetta_protocol::process::process_start(pid);
+        let start = vendetta_protocol_rt::process::process_start(pid);
         // SAFETY: getuid has no failure mode.
         let uid = unsafe { libc::getuid() };
         assert!(!admitted(None, pid, uid));

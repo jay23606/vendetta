@@ -331,7 +331,7 @@ fn failed(reason: impl Into<String>) -> Failure {
 }
 
 fn worker_call(shared: &Shared, method: &str, args: Value, timeout: Duration) -> Result<Value> {
-    vendetta_protocol::Client::connect(&shared.control, "messaging")?
+    vendetta_protocol_rt::Client::connect(&shared.control, "messaging")?
         .call_timeout(method, args, timeout)
 }
 
@@ -526,7 +526,7 @@ fn launch(
         Ok(receipt) => receipt,
         Err(error) => {
             let _ = shared.hub.lock().set_launch(topic, Some(launch));
-            if vendetta_protocol::uncertain(&error) {
+            if vendetta_protocol_rt::uncertain(&error) {
                 return Err(failed(
                     "Vendetta could not tell whether the agent started. Check its terminal before you retry.",
                 ));
@@ -629,7 +629,7 @@ fn deliver(
         let delivered: Delivered = match reply.and_then(|value| Ok(serde_json::from_value(value)?))
         {
             Ok(delivered) => delivered,
-            Err(error) if vendetta_protocol::uncertain(&error) => {
+            Err(error) if vendetta_protocol_rt::uncertain(&error) => {
                 // It may have gone: never sent again; the owner may Resend.
                 let mut state = shared.hub.lock();
                 state.first_outcome(
@@ -866,7 +866,7 @@ fn snapshot(shared: &Shared, launch: &LaunchRecord) -> Result<Option<String>> {
     if keys.is_empty() && launch.pane.is_none() {
         return Ok(None);
     }
-    let client = vendetta_protocol::Client::connect(&shared.control, "messaging")?;
+    let client = vendetta_protocol_rt::Client::connect(&shared.control, "messaging")?;
     let listing = client.call_timeout("list_agents", json!({}), CALL_TIMEOUT)?;
     let agent = listing["agents"]
         .as_array()

@@ -190,7 +190,7 @@ impl Coordinator {
 /// `vendetta coordinator run`: [`serve`] as its own process, which any panic
 /// and SIGTERM, SIGINT, or SIGHUP end.
 pub fn run() -> Result<()> {
-    vendetta_protocol::exit_on_panic();
+    vendetta_protocol_rt::exit_on_panic();
     stop_on_signals();
     serve()
 }
@@ -302,7 +302,7 @@ pub fn serve() -> Result<()> {
         vendetta_instance::Builder::new()
             .name("coordinator rollout".into())
             .spawn(move || {
-                let heartbeat = vendetta_protocol::Heartbeat::new(
+                let heartbeat = vendetta_protocol_rt::Heartbeat::new(
                     "Coordinator rollout",
                     Duration::from_secs(900),
                 );
@@ -380,7 +380,7 @@ pub fn serve() -> Result<()> {
         std::process::id(),
         socket_path.display()
     );
-    let heartbeat = vendetta_protocol::Heartbeat::new("Coordinator", Duration::from_secs(60));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("Coordinator", Duration::from_secs(60));
     loop {
         heartbeat.beat();
         if let Some(signal) = stopping() {
@@ -465,7 +465,7 @@ fn bind_control(path: &std::path::Path) -> Result<UnixListener> {
         .recursive(true)
         .mode(0o700)
         .create(parent)?;
-    vendetta_protocol::bind_private_socket(path, "A coordinator")
+    vendetta_protocol_rt::bind_private_socket(path, "A coordinator")
 }
 
 /// Accepts this account's clients: the coordinator's relayed plugins each
@@ -479,7 +479,7 @@ fn accept_control(listener: UnixListener, coordinator: Arc<Coordinator>, clients
         if clients.open.load(Ordering::Acquire) >= MAX_CONTROL {
             continue;
         }
-        let pid = match vendetta_protocol::process::peer(&stream) {
+        let pid = match vendetta_protocol_rt::process::peer(&stream) {
             Ok((pid, uid)) if uid == unsafe { libc::getuid() } => pid,
             Ok(_) => {
                 eprintln!("Coordinator: a client: A client of another user");

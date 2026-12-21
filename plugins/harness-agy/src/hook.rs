@@ -93,7 +93,7 @@ fn record(value: &mut Value) -> anyhow::Result<()> {
                 });
             }
         }
-        record.write(&vendetta_protocol::state_directory())?;
+        record.write(&vendetta_protocol_rt::state_directory())?;
     }
     Ok(())
 }
@@ -295,8 +295,8 @@ fn system_message(text: &str) -> Value {
 
 /// A call to the worker this hook's agent runs under.
 fn worker(method: &str, arguments: Value) -> Option<Value> {
-    let socket = vendetta_protocol::socket_path().ok()?;
-    let client = vendetta_protocol::Client::connect(&socket, "agy-hook").ok()?;
+    let socket = vendetta_protocol_rt::socket_path().ok()?;
+    let client = vendetta_protocol_rt::Client::connect(&socket, "agy-hook").ok()?;
     client.call_timeout(method, arguments, WORKER_LIMIT).ok()
 }
 

@@ -21,8 +21,9 @@ use std::{
 };
 use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{
-    CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
+    CallerKind, Event, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
 };
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// The service the hub's config names.
 const SERVICE: &str = "voice-brain";
@@ -137,7 +138,7 @@ fn short(error: &anyhow::Error) -> Value {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-voice-brain", run);
+    vendetta_protocol_rt::run_main("vendetta-voice-brain", run);
 }
 
 fn run() -> Result<()> {
@@ -146,12 +147,12 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "The brain of a Vendetta voice call; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let table = plugin_table::<Table>(explicit.as_deref(), "voice-brain")?;
     let settings = settings(table.settings.unwrap_or_default())?;
     let socket = control_socket()?;
     let worker = Arc::new(link::Worker::connect(&socket)?);
-    let folder = vendetta_protocol::state_directory().join("voice-brain");
+    let folder = vendetta_protocol_rt::state_directory().join("voice-brain");
     let brain = brain::Brain::new(
         worker.clone(),
         settings,

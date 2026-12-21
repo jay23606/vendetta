@@ -13,7 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod build;
 mod cache;
@@ -65,10 +66,10 @@ fn main() {
     // `vendetta diff …` runs `vendetta-diff cli …`.
     if args.first().map(String::as_str) == Some("cli") {
         args.remove(0);
-        vendetta_protocol::run_main("vendetta diff", || cli::run(args));
+        vendetta_protocol_rt::run_main("vendetta diff", || cli::run(args));
         return;
     }
-    vendetta_protocol::run_main("vendetta-diff", run);
+    vendetta_protocol_rt::run_main("vendetta-diff", run);
 }
 
 use vendetta_protocol::now_ms_i64 as now_ms;
@@ -189,7 +190,7 @@ impl Plugin {
     fn new(client: Client, root: PathBuf, store: Store) -> Self {
         Plugin {
             client,
-            stopping: vendetta_protocol::terminating,
+            stopping: vendetta_protocol_rt::terminating,
             pass: PASS,
             unfinished: BTreeMap::new(),
             root,
@@ -551,7 +552,7 @@ impl Plugin {
                 .call_timeout("agent_place", json!({"id": live.id}), CALL_TIME)
                 .ok()?;
             let top = PathBuf::from(said["top"].as_str()?);
-            let clone = vendetta_protocol::state_directory()
+            let clone = vendetta_protocol_rt::state_directory()
                 .join("sandboxes")
                 .join(sandbox)
                 .join(sandbox);
@@ -564,7 +565,7 @@ impl Plugin {
             }
             return git::place_from_files(&top, said["branch"].as_str().map(str::to_owned)).ok();
         }
-        let cwd = vendetta_protocol::process::cwd(live.pid)?;
+        let cwd = vendetta_protocol_rt::process::cwd(live.pid)?;
         git::place(&cwd).ok()
     }
 
@@ -1495,7 +1496,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Agents' committed changes in the Vendetta apps; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "diff")?;
     config.settings.context("Configure [plugins.diff]")?;
     let client = Client::from_env(PLUGIN)?;
@@ -1514,7 +1515,7 @@ fn run() -> Result<()> {
         json!({"services": [{"name": SERVICE, "methods": [{"name": "chats_git",
             "callers": ["plugin"], "deadline_ms": 5_000, "max_calls": 2}]}]}),
     )?;
-    let root = vendetta_protocol::state_directory().join("diff");
+    let root = vendetta_protocol_rt::state_directory().join("diff");
     let store = Store::load(&root.join("changes.json"))?;
     let mut plugin = Plugin::new(client, root, store);
     turn::clear(&plugin.root);

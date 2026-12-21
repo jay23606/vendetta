@@ -21,6 +21,7 @@ vendetta-harness = { path = "../harness" }
 vendetta-people = { path = "../people" }
 vendetta-plugins = { path = "../plugins" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 vendetta-provision = { path = "../provision" }
 vendetta-scheduler = { path = "../scheduler" }
 vendetta-ui-common = { path = "../ui-common" }

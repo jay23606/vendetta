@@ -66,7 +66,7 @@ pub fn store() -> &'static dyn Projects {
 
 impl Projects for Local {
     fn set(&self, id: &str, change: &Change) -> Result<ProjectRecord> {
-        let record = set_in(&vendetta_protocol::state_directory(), id, change)?;
+        let record = set_in(&vendetta_protocol_rt::state_directory(), id, change)?;
         forget_cached();
         publish();
         Ok(record)
@@ -95,7 +95,7 @@ impl Projects for Coordinated {
         let answer =
             vendetta_base::link::coordinator_call("projects_set", serde_json::to_value(request)?)?;
         let record: ProjectRecord = serde_json::from_value(answer)?;
-        update_in(&vendetta_protocol::state_directory(), |saved| {
+        update_in(&vendetta_protocol_rt::state_directory(), |saved| {
             match saved
                 .projects
                 .iter_mut()
@@ -120,7 +120,7 @@ impl Projects for Coordinated {
         }
         // Another worker's, `WORKER` or `WORKER/SANDBOX`: the coordinator checks it.
         let worker = place.split('/').next().unwrap_or_default();
-        let known = read(&vendetta_protocol::state_directory())
+        let known = read(&vendetta_protocol_rt::state_directory())
             .map(|saved| {
                 saved
                     .places
@@ -146,7 +146,7 @@ impl Projects for Coordinated {
     }
 
     fn runs_declared(&self, id: &str) -> bool {
-        let Ok(saved) = read(&vendetta_protocol::state_directory()) else {
+        let Ok(saved) = read(&vendetta_protocol_rt::state_directory()) else {
             return false;
         };
         let master = match vendetta_base::enrollment::master_place() {
@@ -199,7 +199,7 @@ pub fn fleet_places() -> Vec<WorkerPlace> {
     if !coordinated() {
         return Vec::new();
     }
-    read(&vendetta_protocol::state_directory())
+    read(&vendetta_protocol_rt::state_directory())
         .map(|saved| saved.places)
         .unwrap_or_default()
 }
@@ -209,7 +209,7 @@ pub fn bindings() -> serde_json::Map<String, serde_json::Value> {
     if !coordinated() {
         return serde_json::Map::new();
     }
-    read(&vendetta_protocol::state_directory())
+    read(&vendetta_protocol_rt::state_directory())
         .map(|saved| saved.bindings)
         .unwrap_or_default()
 }
@@ -220,7 +220,7 @@ pub(crate) fn shared_workflows() -> BTreeMap<String, Vec<String>> {
     if !coordinated() {
         return BTreeMap::new();
     }
-    read(&vendetta_protocol::state_directory())
+    read(&vendetta_protocol_rt::state_directory())
         .map(|saved| saved.workflows)
         .unwrap_or_default()
 }
@@ -233,7 +233,7 @@ pub(crate) fn share_workflows(id: &str, workflows: Vec<String>) -> Result<()> {
         workflows: workflows.clone(),
     };
     vendetta_base::link::coordinator_call("projects_workflows", serde_json::to_value(request)?)?;
-    update_in(&vendetta_protocol::state_directory(), |saved| {
+    update_in(&vendetta_protocol_rt::state_directory(), |saved| {
         if workflows.is_empty() {
             saved.workflows.remove(id);
         } else {
@@ -246,7 +246,7 @@ pub(crate) fn share_workflows(id: &str, workflows: Vec<String>) -> Result<()> {
 
 /// This worker's name, as the coordinator last said: empty before then.
 pub fn me() -> String {
-    read(&vendetta_protocol::state_directory())
+    read(&vendetta_protocol_rt::state_directory())
         .map(|saved| saved.me)
         .unwrap_or_default()
 }
@@ -258,7 +258,7 @@ pub(crate) fn share_bindings(id: &str, agents: Vec<serde_json::Value>) -> Result
         agents: agents.clone(),
     };
     vendetta_base::link::coordinator_call("projects_bindings", serde_json::to_value(request)?)?;
-    update_in(&vendetta_protocol::state_directory(), |saved| {
+    update_in(&vendetta_protocol_rt::state_directory(), |saved| {
         if agents.is_empty() {
             saved.bindings.remove(id);
         } else {
@@ -313,7 +313,7 @@ fn own_places() -> Vec<WorkerPlace> {
 /// keeps what it answers: every record, the other workers' places, and the
 /// project-file trust.
 pub fn sync(call: &dyn Fn(&str, serde_json::Value) -> Result<serde_json::Value>) -> Result<()> {
-    let dir = vendetta_protocol::state_directory();
+    let dir = vendetta_protocol_rt::state_directory();
     let saved = read(&dir)?;
     let records = saved
         .projects

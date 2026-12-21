@@ -27,7 +27,7 @@ use std::{
 use vendetta_credentials::TokenSource;
 use vendetta_plugin_rt::{plugin_table, terminating};
 use vendetta_protocol::rpc::schedules::TriggerSchedule;
-use vendetta_protocol::{Client, Heartbeat};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// The largest request body; larger ones are refused unread.
 const MAX_BODY: usize = 64 * 1024;
@@ -393,7 +393,7 @@ fn answer(
         response.retry_after = Some(seconds);
         return response;
     }
-    let run = match vendetta_protocol::process::uuid() {
+    let run = match vendetta_protocol_rt::process::uuid() {
         Ok(run) => run,
         Err(_) => return Response::error(500, "Internal Server Error"),
     };
@@ -480,7 +480,7 @@ fn runs(queue: Receiver<Job>) -> Result<()> {
                     .map_or("unknown", |outcome| outcome.status.as_str());
                 eprintln!("{prefix}: {status}");
             }
-            Err(error) if vendetta_protocol::uncertain(&error) => {
+            Err(error) if vendetta_protocol_rt::uncertain(&error) => {
                 eprintln!("{prefix}: outcome unknown, so it is not retried: {error:#}");
             }
             Err(error) => eprintln!("{prefix}: refused: {error:#}"),
@@ -491,12 +491,12 @@ fn runs(queue: Receiver<Job>) -> Result<()> {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-webhooks", run);
+    vendetta_protocol_rt::run_main("vendetta-webhooks", run);
 }
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(cli.config.as_deref(), "webhooks")?;
     let settings = config.settings.unwrap_or_default();
     validate(&settings)?;

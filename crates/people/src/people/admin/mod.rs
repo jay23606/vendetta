@@ -78,10 +78,11 @@ fn publish(event: Event) {
 pub(crate) fn is_admin() -> bool {
     match crate::people::peers::peers() {
         Some(peers) => peers.directory().me.admin,
-        None => {
-            crate::people::peers::identity::directory(&vendetta_protocol::state_directory(), None)
-                .is_ok_and(|directory| directory.me.admin)
-        }
+        None => crate::people::peers::identity::directory(
+            &vendetta_protocol_rt::state_directory(),
+            None,
+        )
+        .is_ok_and(|directory| directory.me.admin),
     }
 }
 
@@ -376,7 +377,7 @@ fn people_add(args: wire::PeopleAdd) -> Result<Value> {
         );
     }
     let ready =
-        crate::people::members::registry::Store::peek(&vendetta_protocol::state_directory())?
+        crate::people::members::registry::Store::peek(&vendetta_protocol_rt::state_directory())?
             .get(&name)
             .is_some_and(|person| person.state == crate::people::members::registry::State::Ready);
     ensure!(!ready, "exists: {name} is already a person here");
@@ -444,7 +445,7 @@ fn people_update(args: wire::PeopleUpdate) -> Result<Value> {
 fn master_job(name: &str, on: bool) -> Result<jobs::Job> {
     let name = name.to_owned();
     let display =
-        crate::people::members::registry::Store::peek(&vendetta_protocol::state_directory())?
+        crate::people::members::registry::Store::peek(&vendetta_protocol_rt::state_directory())?
             .get(&name)
             .map(|person| person.display_name.clone().unwrap_or_else(|| name.clone()))
             .with_context(|| format!("sharing_unknown: {name} is not a person Vendetta added"))?;
@@ -531,8 +532,9 @@ fn project_create(args: wire::SandboxProjectCreate) -> Result<Value> {
 /// are refused, in the apps' words, before anything runs.
 fn unfinished(name: &str) -> Result<()> {
     let config = vendetta_base::config::running().map(ToOwned::to_owned);
-    let recorded = crate::people::sandboxes::projects::read(&vendetta_protocol::state_directory())?
-        .contains_key(name);
+    let recorded =
+        crate::people::sandboxes::projects::read(&vendetta_protocol_rt::state_directory())?
+            .contains_key(name);
     ensure!(
         !recorded || crate::people::sandboxes::container::made(config, name)?,
         "{name} was never finished: finish creating it, or remove it"
@@ -559,16 +561,18 @@ fn resume_cut_off() {
 
 /// Whether a `vendetta sandbox project add` for `name` runs now.
 fn create_running(name: &str) -> bool {
-    vendetta_protocol::process::table().into_keys().any(|pid| {
-        let Some(argv) = vendetta_protocol::process::command_line(pid) else {
-            return false;
-        };
-        let words: Vec<&[u8]> = argv.split(|byte| *byte == 0).collect();
-        words
-            .windows(2)
-            .any(|pair| pair == [b"project".as_slice(), b"add".as_slice()])
-            && words.contains(&name.as_bytes())
-    })
+    vendetta_protocol_rt::process::table()
+        .into_keys()
+        .any(|pid| {
+            let Some(argv) = vendetta_protocol_rt::process::command_line(pid) else {
+                return false;
+            };
+            let words: Vec<&[u8]> = argv.split(|byte| *byte == 0).collect();
+            words
+                .windows(2)
+                .any(|pair| pair == [b"project".as_slice(), b"add".as_slice()])
+                && words.contains(&name.as_bytes())
+        })
 }
 
 /// A project's own container, cloned from `url` and named `name`, as a job:

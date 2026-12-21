@@ -60,7 +60,7 @@ fn idler(dir: &std::path::Path, name: Option<&str>) -> std::process::Command {
     // This test process's own state folder, as a process of this worker has.
     command.env(
         "XDG_STATE_HOME",
-        vendetta_protocol::dirs::var_os("XDG_STATE_HOME").unwrap(),
+        vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap(),
     );
     if cfg!(target_os = "macos") {
         command
@@ -83,7 +83,7 @@ fn idler(dir: &std::path::Path, name: Option<&str>) -> std::process::Command {
 fn environment(child: &std::process::Child) -> Vec<u8> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
-        match vendetta_protocol::process::environment(child.id()) {
+        match vendetta_protocol_rt::process::environment(child.id()) {
             Some(environment) if !environment.is_empty() => return environment,
             _ => {
                 assert!(std::time::Instant::now() < deadline, "the child never ran");
@@ -134,7 +134,10 @@ fn a_process_hiding_its_environment_goes_by_its_parents() {
     .unwrap();
     let table = HashMap::from([(hidden.id(), (parent.id(), "agy".to_owned()))]);
     let _ = environment(&parent);
-    assert_eq!(vendetta_protocol::process::environment(hidden.id()), None);
+    assert_eq!(
+        vendetta_protocol_rt::process::environment(hidden.id()),
+        None
+    );
     assert!(internal(&reported_environment(hidden.id(), &table)));
     // A supervised harness plugin's own environment names nothing internal,
     // but carries its socket and harness binary name: what it starts is ours.
@@ -185,7 +188,7 @@ fn processes_reporting_to_another_state_directory_are_recognized_by_their_enviro
         .spawn()
         .unwrap();
     let mut plain = idler(dir.path(), None).spawn().unwrap();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     assert!(elsewhere(&environment(&other), &state));
     assert!(!elsewhere(&environment(&plain), &state));
     // An environment that names no state directory is this worker's.
@@ -263,7 +266,8 @@ fn agents_are_discovered_before_any_pane_places_them() {
         .env("XDG_STATE_HOME", elsewhere.path())
         .spawn()
         .unwrap();
-    while vendetta_protocol::process::info(other.id()).is_none_or(|(_, name)| name != "fixture") {
+    while vendetta_protocol_rt::process::info(other.id()).is_none_or(|(_, name)| name != "fixture")
+    {
         assert!(
             std::time::Instant::now() < deadline,
             "the other agent never ran"
@@ -337,7 +341,7 @@ fn agents_in_another_pid_namespace_are_not_listed() {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let found = Monitor::default().all_agents().into_iter().any(|found| {
-                vendetta_protocol::process::cwd(found.agent.pid)
+                vendetta_protocol_rt::process::cwd(found.agent.pid)
                     .is_some_and(|cwd| cwd == dir.path().canonicalize().unwrap())
                     && found.agent.provider == "fixture"
             });
@@ -361,7 +365,7 @@ fn agents_in_another_pid_namespace_are_not_listed() {
     let mut isolated = spawn(true).unwrap();
     // The namespace's process exists before discovery looks.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !vendetta_protocol::process::table()
+    while !vendetta_protocol_rt::process::table()
         .iter()
         .any(|(_, (parent, name))| *parent == isolated.id() && name == "fixture")
     {

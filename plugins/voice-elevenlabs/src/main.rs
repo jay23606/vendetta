@@ -22,7 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::{control_socket, plugin_table};
-use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic};
+use vendetta_protocol::{Event, ServiceCall, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// This plugin's name, and its service's.
 pub(crate) const PLUGIN: &str = "voice-elevenlabs";
@@ -98,7 +99,7 @@ impl call::Worker for ClientWorker {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-voice-elevenlabs", run);
+    vendetta_protocol_rt::run_main("vendetta-voice-elevenlabs", run);
 }
 
 fn run() -> Result<()> {
@@ -107,7 +108,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Voice calls' provider for Vendetta; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let settings = plugin_table::<settings::Settings>(explicit.as_deref(), PLUGIN)?
         .settings
         .ok_or_else(|| anyhow::anyhow!("[plugins.{PLUGIN}] needs token and voice"))?;

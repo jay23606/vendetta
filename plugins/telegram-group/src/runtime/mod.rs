@@ -29,13 +29,13 @@ use std::{
 use vendetta_media::photo_cache::Cache as PhotoCache;
 use vendetta_plugin_rt::{config_flag, plugin_table};
 use vendetta_protocol::{
-    AgentInfo, Client, Event, Heartbeat, Topic,
+    AgentInfo, Event, Topic,
     rpc::{
         Request as RpcRequest,
         agents::{HistoryListing, ListAgents, ListHistory},
     },
-    terminating,
 };
+use vendetta_protocol_rt::{Client, Heartbeat, terminating};
 use vendetta_telegram_bot::api::{BotClient, BotIdentity};
 
 const HEARTBEAT_LIMIT: Duration = Duration::from_secs(120);
@@ -240,7 +240,7 @@ pub fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Telegram group bridge plugin; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let table = plugin_table::<Settings>(explicit.as_deref(), PLUGIN)?;
     let settings = table
         .settings

@@ -434,7 +434,7 @@ const OMP_MODEL: &str = "anthropic/claude-haiku-4-5";
 /// A short private folder for the check's socket: Unix socket paths are
 /// short, and the state folder may be deep.
 pub fn scratch() -> std::path::PathBuf {
-    let base = vendetta_protocol::runtime_directory().unwrap_or_else(std::env::temp_dir);
+    let base = vendetta_protocol_rt::runtime_directory().unwrap_or_else(std::env::temp_dir);
     base.join(format!("mxcheck-{}", std::process::id()))
 }
 

@@ -83,7 +83,7 @@ impl Source {
             let url = if local {
                 let path = match url.strip_prefix("~/") {
                     Some(rest) => std::path::PathBuf::from(
-                        vendetta_protocol::dirs::var_os("HOME").context("No HOME")?,
+                        vendetta_protocol_rt::dirs::var_os("HOME").context("No HOME")?,
                     )
                     .join(rest),
                     None => std::path::absolute(url)?,

@@ -923,7 +923,7 @@ fn a_voice_note_without_ffmpeg_names_the_host_that_lacks_it() {
     let refused = crate::app::measure_voice(&wav, &AtomicBool::new(false))
         .unwrap_err()
         .to_string();
-    let host = vendetta_protocol::programs::host_name();
+    let host = vendetta_protocol_rt::programs::host_name();
     assert_eq!(
         refused,
         format!(

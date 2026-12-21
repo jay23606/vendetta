@@ -6,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::{Feed, terminating};
-use vendetta_protocol::{AgentInfo, Harnesses, Heartbeat, State};
+use vendetta_protocol::{AgentInfo, Harnesses, State};
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_tmux::Tmux;
 use vendetta_ui_common::icons::IconSet;
 use vendetta_ui_common::team::width as cells;

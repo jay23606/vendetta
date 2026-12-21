@@ -65,7 +65,7 @@ fn hook(plugin: &dyn Plugin) -> Result<()> {
         .take(crate::hooks::MAX_HOOK_INPUT as u64 + 1)
         .read_to_end(&mut raw)?;
     if let Some(record) = crate::hooks::observe(plugin, &raw)? {
-        record.write(&vendetta_protocol::state_directory())?;
+        record.write(&vendetta_protocol_rt::state_directory())?;
     }
     Ok(())
 }
@@ -73,14 +73,15 @@ fn hook(plugin: &dyn Plugin) -> Result<()> {
 /// Serves `plugin` to the worker whose control socket started it, declares
 /// it, and waits for the worker to close standard input.
 fn serve(plugin: &'static dyn Plugin) -> Result<()> {
-    vendetta_protocol::exit_on_panic();
+    vendetta_protocol_rt::exit_on_panic();
     let declaration = plugin.declaration();
     let control = vendetta_instance::var_os(vendetta_protocol::SOCKET_ENV)
         .context("A harness plugin runs under a worker, which sets its control socket")?;
     let stream = UnixStream::connect(&control).context("Connect to the worker")?;
     // The worker serves the control socket: the one client the harness answers.
-    let (worker, _) = vendetta_protocol::process::peer(&stream)?;
-    let client = vendetta_protocol::Client::over(stream, &format!("harness-{}", declaration.id))?;
+    let (worker, _) = vendetta_protocol_rt::process::peer(&stream)?;
+    let client =
+        vendetta_protocol_rt::Client::over(stream, &format!("harness-{}", declaration.id))?;
     crate::rpc::serve(Arc::new(Served::new(plugin)), worker)?;
     client
         .call(
@@ -95,7 +96,7 @@ fn serve(plugin: &'static dyn Plugin) -> Result<()> {
             let _ = std::io::stdin().read_to_end(&mut Vec::new());
             let _ = closed.send(());
         })?;
-    let heartbeat = vendetta_protocol::Heartbeat::new("harness main", HUNG);
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("harness main", HUNG);
     loop {
         heartbeat.beat();
         match wait.recv_timeout(BEAT) {

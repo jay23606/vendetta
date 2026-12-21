@@ -29,8 +29,8 @@ const CHECK: Duration = Duration::from_secs(2);
 
 /// The sandbox's state as the worker lists it; `None` once it is gone.
 fn state(name: &str) -> Option<String> {
-    let socket = vendetta_protocol::socket_path().ok()?;
-    let client = vendetta_protocol::Client::connect(&socket, "attach-pane").ok()?;
+    let socket = vendetta_protocol_rt::socket_path().ok()?;
+    let client = vendetta_protocol_rt::Client::connect(&socket, "attach-pane").ok()?;
     let listing = client.call("list_sandboxes", json!({})).ok()?;
     let sandbox = listing["sandboxes"]
         .as_array()?
@@ -242,18 +242,18 @@ pub fn run(name: &str, argv: &[String]) -> Result<()> {
 /// before the rename), that still run a binary an install has replaced: a
 /// build from before panes exec the installed one. Each pid with its path.
 pub fn stale_panes() -> Vec<(u32, PathBuf)> {
-    let state = vendetta_protocol::state_directory();
-    let mut found: Vec<(u32, PathBuf)> = vendetta_protocol::process::table()
+    let state = vendetta_protocol_rt::state_directory();
+    let mut found: Vec<(u32, PathBuf)> = vendetta_protocol_rt::process::table()
         .into_keys()
         .filter(|pid| {
-            vendetta_protocol::process::command_line(*pid).is_some_and(|line| {
+            vendetta_protocol_rt::process::command_line(*pid).is_some_and(|line| {
                 let words: Vec<&[u8]> = line.split(|byte| *byte == 0).collect();
                 is_attach_pane(&words)
             })
         })
         .filter(|pid| {
-            vendetta_protocol::process::environment(*pid)
-                .and_then(|environment| vendetta_protocol::state_directory_of(&environment))
+            vendetta_protocol_rt::process::environment(*pid)
+                .and_then(|environment| vendetta_protocol_rt::state_directory_of(&environment))
                 .is_some_and(|dir| dir == state)
         })
         .filter_map(|pid| vendetta_base::files::replaced_binary(pid).map(|path| (pid, path)))

@@ -55,7 +55,7 @@ impl Control {
                 let (pane, agent, panes) = self.resolve_scan(id)?;
                 // Of the table, only the agent and the caller's ancestry are read.
                 let mut processes = ancestors(self.caller());
-                if let Some(info) = vendetta_protocol::process::info(agent.pid) {
+                if let Some(info) = vendetta_protocol_rt::process::info(agent.pid) {
                     processes.insert(agent.pid, info);
                 }
                 (pane, agent, panes, std::sync::Arc::new(processes))
@@ -92,7 +92,7 @@ impl Control {
             "Cannot establish control process ancestry"
         );
         ensure!(
-            vendetta_protocol::process::foreground(agent.pid)
+            vendetta_protocol_rt::process::foreground(agent.pid)
                 .context("The agent's process is gone")?,
             InputBlockReason::NotForeground
         );
@@ -876,11 +876,11 @@ pub(super) fn activity_len(provider: &str, path: &Path, len: u64) -> Result<u64>
     Ok(start + end as u64)
 }
 
-pub(super) struct AgentProcess(vendetta_protocol::process::Pinned);
+pub(super) struct AgentProcess(vendetta_protocol_rt::process::Pinned);
 
 impl AgentProcess {
     pub(super) fn pin(pid: u32) -> io::Result<Self> {
-        vendetta_protocol::process::Pinned::pin(pid).map(Self)
+        vendetta_protocol_rt::process::Pinned::pin(pid).map(Self)
     }
 
     pub(super) fn terminate(&self) -> Result<()> {

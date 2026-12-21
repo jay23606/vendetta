@@ -165,10 +165,10 @@ impl Store {
     }
 
     fn lock(&self) -> Result<File> {
-        vendetta_protocol::private_state_directory(&self.directory)?;
+        vendetta_protocol_rt::private_state_directory(&self.directory)?;
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if let Some(lock) = vendetta_protocol::lock_state_file(&self.directory, LOCK)? {
+            if let Some(lock) = vendetta_protocol_rt::lock_state_file(&self.directory, LOCK)? {
                 return Ok(lock);
             }
             ensure!(Instant::now() < deadline, "App device registry is busy");
@@ -177,7 +177,7 @@ impl Store {
     }
 
     pub(crate) fn read(&self) -> Result<Devices> {
-        let devices: Devices = vendetta_protocol::load_state(
+        let devices: Devices = vendetta_protocol_rt::load_state(
             &self.directory,
             FILE,
             MAX_BYTES,
@@ -198,11 +198,11 @@ impl Store {
             std::process::id(),
             now_ms()
         ));
-        vendetta_protocol::write_atomic(
+        vendetta_protocol_rt::write_atomic(
             &temporary,
             &self.path(),
             &raw,
-            vendetta_protocol::Atomic::PRIVATE,
+            vendetta_protocol_rt::Atomic::PRIVATE,
         )
     }
 

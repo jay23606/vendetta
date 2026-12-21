@@ -1,0 +1,27 @@
+[package]
+name = "vendetta-protocol-rt"
+version = "0.1.0"
+edition = "2024"
+description = "Runtime, process, and socket utilities for Vendetta's control protocol"
+license = "AGPL-3.0-only"
+
+[features]
+# A per-thread count of `/proc` opens, for tests and benches.
+test-hooks = []
+
+[dependencies]
+anyhow.workspace = true
+libc.workspace = true
+polling.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+vendetta-instance = { path = "../instance" }
+vendetta-protocol = { path = "../protocol" }
+vendetta-safe-fs = { path = "../safe-fs" }
+
+[dev-dependencies]
+tempfile.workspace = true
+vendetta-instance = { path = "../instance", features = ["test-hooks"] }
+vendetta-protocol-rt = { path = ".", features = ["test-hooks"] }

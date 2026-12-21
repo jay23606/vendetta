@@ -506,10 +506,10 @@ fn read_file(file: &Path) -> Result<Store> {
 /// change, else `sharing_busy`. `edit` sees the store as it is now; what it
 /// returns is returned, and the store written only when it changed.
 pub fn change<T>(state: &Path, edit: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
-    vendetta_protocol::private_state_directory(state)?;
+    vendetta_protocol_rt::private_state_directory(state)?;
     let deadline = Instant::now() + wait();
     let _lock = loop {
-        if let Some(lock) = vendetta_protocol::lock_state_file(state, LOCK)? {
+        if let Some(lock) = vendetta_protocol_rt::lock_state_file(state, LOCK)? {
             break lock;
         }
         ensure!(
@@ -681,7 +681,7 @@ mod tests {
             before
         );
         // Another holder of the lock: busy after the wait, nothing changed.
-        let held = vendetta_protocol::lock_state_file(&state, LOCK)
+        let held = vendetta_protocol_rt::lock_state_file(&state, LOCK)
             .unwrap()
             .unwrap();
         let started = Instant::now();

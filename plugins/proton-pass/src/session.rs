@@ -191,7 +191,7 @@ impl Session {
             return Ok(dir);
         }
         self.verified = None;
-        vendetta_protocol::private_state_directory(&self.root)
+        vendetta_protocol_rt::private_state_directory(&self.root)
             .map_err(|_| Fault::failed("the plugin's state folder is not private"))?;
         self.check_keyring(deadline, stop)?;
         if let Some(dir) = self.current()? {

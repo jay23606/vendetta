@@ -62,7 +62,7 @@ impl Cache {
         };
         let mut cache = Self {
             path,
-            owner: vendetta_protocol::process::uid(),
+            owner: vendetta_protocol_rt::process::uid(),
             max_bytes,
             max_files,
             max_document_bytes,
@@ -230,7 +230,7 @@ impl Cache {
             Err(error) => return Err(error).context("Cannot safely open photo cache directory"),
         };
         let directory = Directory {
-            anchored: vendetta_protocol::process::anchored(&file)
+            anchored: vendetta_protocol_rt::process::anchored(&file)
                 .context("Cannot anchor photo cache directory")?,
             file,
         };

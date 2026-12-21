@@ -357,7 +357,7 @@ impl Host {
             (_, Err(error)) => {
                 if !std::mem::replace(&mut self.unwritten, true) {
                     native::record_failure(
-                        &vendetta_protocol::state_directory(),
+                        &vendetta_protocol_rt::state_directory(),
                         ID,
                         &format!("Native record not written: {error:#}"),
                     );
@@ -394,7 +394,7 @@ impl Host {
             Err(error) => {
                 if !std::mem::replace(&mut self.unwritten, true) {
                     native::record_failure(
-                        &vendetta_protocol::state_directory(),
+                        &vendetta_protocol_rt::state_directory(),
                         ID,
                         &format!("Native record not written: {error:#}"),
                     );

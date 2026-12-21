@@ -20,7 +20,7 @@ fn the_sharing_store_takes_changes_and_the_resolver_gives_each_target_its_own() 
         std::env::set_var("VENDETTA_TEST_SHARING_WATCH_MS", "100");
     }
     let (dir, instance) = super::worker::folders("admin");
-    let state = instance.run(vendetta_protocol::state_directory);
+    let state = instance.run(vendetta_protocol_rt::state_directory);
     private(&state);
     let store = state.join("sharing.json");
     std::fs::write(

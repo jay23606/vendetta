@@ -4,13 +4,11 @@
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, IsTerminal, Write};
-use vendetta_protocol::{
-    Client,
-    secrets::{
-        self as wire, Actor, AuditAnswer, ConfirmSubject, GrantedBy, GrantsAnswer, PolicyView,
-        Scope, SecretRequest, SecretSearchAnswer, StatusAnswer, Subject,
-    },
+use vendetta_protocol::secrets::{
+    self as wire, Actor, AuditAnswer, ConfirmSubject, GrantedBy, GrantsAnswer, PolicyView, Scope,
+    SecretRequest, SecretSearchAnswer, StatusAnswer, Subject,
 };
+use vendetta_protocol_rt::Client;
 
 #[derive(clap::Subcommand)]
 pub enum Command {
@@ -188,7 +186,7 @@ fn sync(client: &Client, command: SyncCommand) -> Result<()> {
 }
 
 fn worker() -> Result<Client> {
-    Client::connect(&vendetta_protocol::socket_path()?, "cli")
+    Client::connect(&vendetta_protocol_rt::socket_path()?, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }
 

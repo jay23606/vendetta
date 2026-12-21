@@ -20,7 +20,7 @@ fn ancestry(mut pid: u32) -> std::collections::HashSet<u32> {
     let mut chain = std::collections::HashSet::new();
     for _ in 0..64 {
         chain.insert(pid);
-        let Some(parent) = vendetta_protocol::process::info(pid)
+        let Some(parent) = vendetta_protocol_rt::process::info(pid)
             .map(|(parent, _)| parent)
             .filter(|parent| *parent > 0 && *parent != pid)
         else {
@@ -33,7 +33,7 @@ fn ancestry(mut pid: u32) -> std::collections::HashSet<u32> {
 
 /// Whether a terminal process serves a connection from another host.
 fn remote_terminal(pid: u32) -> bool {
-    vendetta_protocol::process::environment(pid).is_some_and(|environment| {
+    vendetta_protocol_rt::process::environment(pid).is_some_and(|environment| {
         environment
             .split(|byte| *byte == 0)
             .any(|entry| entry.starts_with(b"SSH_CONNECTION=") || entry.starts_with(b"SSH_TTY="))
@@ -42,7 +42,7 @@ fn remote_terminal(pid: u32) -> bool {
 
 /// Pin `pane` to the process it runs now.
 pub fn pinned<A>(pane: &Pane<A>) -> Result<Pin> {
-    let start = vendetta_protocol::process::process_start(pane.pid);
+    let start = vendetta_protocol_rt::process::process_start(pane.pid);
     ensure!(
         !pane.dead && !start.is_empty(),
         "The preview pane has closed."
@@ -63,7 +63,7 @@ pub fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf> {
             let socket = tmux.rsplitn(3, ',').nth(2)?;
             (!socket.is_empty()).then(|| PathBuf::from(socket))
         })
-        .unwrap_or_else(vendetta_protocol::default_tmux_socket);
+        .unwrap_or_else(vendetta_protocol_rt::default_tmux_socket);
     crate::canonical_socket(&socket)
 }
 
@@ -177,7 +177,7 @@ fn note_hosts<'a>(inventory: &mut Inventory, kind: &str, servers: impl Iterator<
         }
     }
     if hosts.len() > before {
-        hosts.retain(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start);
+        hosts.retain(|(pid, start)| vendetta_protocol_rt::process::process_start(*pid) == *start);
     }
 }
 
@@ -404,7 +404,7 @@ impl Terminals {
 
     pub fn screen_at(&self, location: &TerminalRef) -> Result<Screen> {
         // A chooser previewing its own pane would mirror itself.
-        let own = vendetta_protocol::process::descriptor(std::process::id(), 0)
+        let own = vendetta_protocol_rt::process::descriptor(std::process::id(), 0)
             .map(|path| path.to_string_lossy().into_owned());
         self.terminal_of(&location.server)?
             .screen(location, own.as_deref())
@@ -477,14 +477,14 @@ impl Terminals {
         // The pane's terminal shows through this very window.
         if let Some(inner) = behind
             .iter()
-            .find(|inner| vendetta_protocol::process::descendant(inner.pid, outer.pid))
+            .find(|inner| vendetta_protocol_rt::process::descendant(inner.pid, outer.pid))
         {
             return backend.open(Some(&inner.id), location);
         }
         // This window shows through the pane's terminal, as tmux inside Kitty does.
         if behind
             .iter()
-            .any(|around| vendetta_protocol::process::descendant(outer.pid, around.pid))
+            .any(|around| vendetta_protocol_rt::process::descendant(outer.pid, around.pid))
         {
             backend.open(None, location)?;
             self.raise(&*backend, location);
@@ -507,7 +507,7 @@ impl Terminals {
         for inner in &behind {
             if let Some(window) = windows
                 .iter()
-                .find(|window| vendetta_protocol::process::descendant(inner.pid, window.pid))
+                .find(|window| vendetta_protocol_rt::process::descendant(inner.pid, window.pid))
             {
                 backend.open(Some(&inner.id), location)?;
                 let server = front
@@ -546,7 +546,7 @@ impl Terminals {
             .find(|candidate| candidate.id == viewport)?;
         let inner = viewports.iter().find(|candidate| {
             crate::server_kind(&candidate.id) != crate::server_kind(&outer.id)
-                && vendetta_protocol::process::descendant(candidate.pid, outer.pid)
+                && vendetta_protocol_rt::process::descendant(candidate.pid, outer.pid)
         });
         Some(inner.unwrap_or(outer).clone())
     }
@@ -614,14 +614,14 @@ impl Terminals {
         let depth = |mut pid: u32| {
             let mut steps = 0;
             while pid != window && pid > 1 && steps < 64 {
-                pid = vendetta_protocol::process::info(pid).map_or(0, |(parent, _)| parent);
+                pid = vendetta_protocol_rt::process::info(pid).map_or(0, |(parent, _)| parent);
                 steps += 1;
             }
             steps
         };
         self.viewports()
             .into_iter()
-            .filter(|viewport| vendetta_protocol::process::descendant(viewport.pid, window))
+            .filter(|viewport| vendetta_protocol_rt::process::descendant(viewport.pid, window))
             .min_by_key(|viewport| depth(viewport.pid))
             .map(|viewport| viewport.id)
     }
@@ -886,7 +886,7 @@ impl Terminals {
         Some(
             hosts
                 .iter()
-                .filter(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start)
+                .filter(|(pid, start)| vendetta_protocol_rt::process::process_start(*pid) == *start)
                 .map(|(pid, _)| *pid)
                 .collect(),
         )
@@ -1067,10 +1067,10 @@ mod tests {
         let chain = ancestry(child.id());
         for pid in [child.id(), me, std::os::unix::process::parent_id()] {
             assert!(chain.contains(&pid), "{pid} missing from {chain:?}");
-            assert!(vendetta_protocol::process::descendant(child.id(), pid));
+            assert!(vendetta_protocol_rt::process::descendant(child.id(), pid));
         }
         assert!(!ancestry(me).contains(&child.id()));
-        assert!(!vendetta_protocol::process::descendant(me, child.id()));
+        assert!(!vendetta_protocol_rt::process::descendant(me, child.id()));
         child.kill().unwrap();
         child.wait().unwrap();
     }
@@ -1088,7 +1088,7 @@ mod tests {
             },
         );
         let me = std::process::id();
-        let start = vendetta_protocol::process::process_start(me);
+        let start = vendetta_protocol_rt::process::process_start(me);
         let pane = |server: String| crate::Pane {
             server,
             session: "$1".into(),
@@ -1134,7 +1134,7 @@ mod tests {
             .spawn()
             .unwrap();
         let other = child.id();
-        let other_start = vendetta_protocol::process::process_start(other);
+        let other_start = vendetta_protocol_rt::process::process_start(other);
         child.kill().unwrap();
         child.wait().unwrap();
         let mut inventory = terminals
@@ -1147,7 +1147,7 @@ mod tests {
             .unwrap()
             .push((other, other_start));
         let parent = std::os::unix::process::parent_id();
-        let parent_start = vendetta_protocol::process::process_start(parent);
+        let parent_start = vendetta_protocol_rt::process::process_start(parent);
         note_hosts(
             &mut inventory,
             "kitty",

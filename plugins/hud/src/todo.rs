@@ -13,7 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::control_socket;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
 pub const TITLE: &str = "To-do";

@@ -884,7 +884,7 @@ pub(crate) fn measure_voice(bytes: &[u8], stop: &AtomicBool) -> Result<u32> {
 
 /// This host as the owner knows it: the coordinator, or the worker, by name.
 fn this_host() -> String {
-    let name = vendetta_protocol::programs::host_name();
+    let name = vendetta_protocol_rt::programs::host_name();
     if crate::app_server::coordinator::own_app() {
         format!("the coordinator ({name})")
     } else {

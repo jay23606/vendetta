@@ -66,8 +66,8 @@ pub(super) fn activity() -> HashMap<String, (i64, bool)> {
 /// (the scheduler's runs), by its text's hash. Shown only: never retried.
 pub fn record_elsewhere(conversation_key: &str, text: &str, origin: &Origin) {
     let result = (|| -> Result<()> {
-        let client = vendetta_protocol::Client::connect(
-            &vendetta_protocol::socket_path()?,
+        let client = vendetta_protocol_rt::Client::connect(
+            &vendetta_protocol_rt::socket_path()?,
             "vendetta-prompts",
         )?;
         client.request_timeout(
@@ -740,7 +740,7 @@ pub fn save(prompts: &std::sync::Mutex<Prompts>) {
 }
 
 fn read_remembered(directory: &std::path::Path) -> Result<Vec<Remembered>> {
-    let raw = vendetta_protocol::read_state(
+    let raw = vendetta_protocol_rt::read_state(
         directory,
         REMEMBERED_FILE,
         MAX_REMEMBERED_BYTES,
@@ -753,10 +753,13 @@ fn read_remembered(directory: &std::path::Path) -> Result<Vec<Remembered>> {
 }
 
 fn write_remembered(directory: &std::path::Path, remembered: &VecDeque<Remembered>) -> Result<()> {
-    vendetta_protocol::private_state_directory(directory)?;
+    vendetta_protocol_rt::private_state_directory(directory)?;
     let raw = serde_json::to_vec(remembered)?;
-    let temporary = format!("{}.prompt-origins.tmp", vendetta_protocol::process::uuid()?);
-    vendetta_protocol::write_state(directory, REMEMBERED_FILE, &temporary, &raw)
+    let temporary = format!(
+        "{}.prompt-origins.tmp",
+        vendetta_protocol_rt::process::uuid()?
+    );
+    vendetta_protocol_rt::write_state(directory, REMEMBERED_FILE, &temporary, &raw)
 }
 
 /// Whether a prompt would end its agent's session, which only its owner may.

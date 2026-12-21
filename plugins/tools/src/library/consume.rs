@@ -192,7 +192,7 @@ fn follow(
         // The copies a manifest no longer lists go, once it is the one held.
         let keep: BTreeSet<String> = manifest.skills.iter().map(|s| s.hash.clone()).collect();
         store.keep_only(&keep);
-        vendetta_protocol::write_private(kept, &serde_json::to_vec(&manifest)?)?;
+        vendetta_protocol_rt::write_private(kept, &serde_json::to_vec(&manifest)?)?;
         *held.lock().unwrap() = Held {
             manifest: Some(manifest),
             connected: true,

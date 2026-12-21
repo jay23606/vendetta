@@ -36,7 +36,9 @@ fn the_master_hears_the_owners_agents_only_while_a_device_is_in_command_mode() {
         // The Master in its folder in Chats, where the worker finds it.
         |worker, name| match name {
             "master" => (
-                worker.run(vendetta_protocol::data_directory).join("master"),
+                worker
+                    .run(vendetta_protocol_rt::data_directory)
+                    .join("master"),
                 Some("Chats"),
             ),
             _ => (worker.dir.join("work"), Some("work")),

@@ -143,7 +143,7 @@ fn open(
 )> {
     // The first two frames whole within FIRST, however slowly they trickle.
     let end = stream.try_clone()?;
-    let cut = vendetta_protocol::bounded::CutOff::after(FIRST, move || {
+    let cut = vendetta_protocol_rt::bounded::CutOff::after(FIRST, move || {
         let _ = end.shutdown(std::net::Shutdown::Both);
     })?;
     let mut reader = BufReader::new(stream.try_clone()?);

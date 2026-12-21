@@ -50,7 +50,7 @@ fn read(path: &Path) -> Result<Option<String>> {
 /// `None` for anything else, which is the owner's.
 fn ours(path: &Path) -> Option<PathBuf> {
     let target = fs::read_link(path).ok()?;
-    (target.starts_with(vendetta_protocol::state_directory().join("tools"))
+    (target.starts_with(vendetta_protocol_rt::state_directory().join("tools"))
         || target.starts_with("/run/vendetta-tools"))
     .then_some(target)
 }

@@ -1,17 +1,11 @@
 //! Shared vocabulary between the Vendetta core and its plugins.
 
 pub mod agent;
-pub mod app_reads;
-pub mod bounded;
-mod chats;
-mod client;
 pub mod config;
 pub mod deletion;
 mod dictation;
-pub mod dirs;
 mod harness;
 pub mod history;
-pub mod idle;
 mod keys;
 mod master;
 mod messages;
@@ -23,14 +17,10 @@ mod photo;
 pub mod plan;
 pub mod plugin_settings;
 pub mod plugin_shared_keys;
-pub mod poller;
-pub mod process;
-pub mod programs;
 pub mod project_file;
 mod questions;
 pub mod reference;
 pub mod relayed;
-mod retried;
 pub mod rpc;
 pub mod schedule_run;
 pub mod schema;
@@ -40,11 +30,7 @@ mod session;
 pub mod shared_keys;
 pub mod sharing;
 mod shortcuts;
-mod state;
-mod supervised;
 pub mod tasks;
-mod terminal_tmux;
-mod watchdog;
 mod wire;
 
 pub use agent::{
@@ -60,13 +46,7 @@ pub const INTERNAL_ENV: &str = "VENDETTA_INTERNAL";
 /// What a gateway upstream's HTTP side tells its session when a server would
 /// not start: `params: {server}`, never the cause.
 pub const MCP_START_FAILED: &str = "notifications/vendetta/start_failed";
-pub use chats::{
-    CHATS, chats_directory, data_directory, in_chats, is_master_directory, master_directory,
-};
-pub use client::{Client, Uncertain, uncertain};
-pub use config::{
-    CONFIG_ENV, Icons, PERSON_ENV, TEST_HARNESS_HOME_ENV, config_path, test_harness_home,
-};
+pub use config::{CONFIG_ENV, Icons, PERSON_ENV, TEST_HARNESS_HOME_ENV, test_harness_home};
 pub use dictation::Dictation;
 pub use harness::{
     Blocker, Capability, DIALOG_CANCEL, DIALOG_ESCAPE, DIALOG_LEAVE, Declaration, Detect, Dialog,
@@ -92,51 +72,18 @@ pub use questions::{
     Answer, MAX_ANSWER_TEXT, MAX_ID_BYTES, MAX_QUESTION_BYTES, Question, QuestionItem,
     QuestionOption, SizeLimit, valid_nonce,
 };
-pub use retried::{RETRIED, ask_once, valid_request_id, with_request_id};
 pub use services::{
     At, Caller, CallerKind, MethodDeclaration, PeopleDeclaration, Remote, ServiceCall,
     ServiceDeclaration, valid_service_name,
 };
 pub use session::{Profile, SessionSettings};
 pub use shortcuts::{Action, KEY, MAX_ACTIONS, valid_key, valid_name};
-pub use state::{
-    Atomic, StateCache, bind_private_socket, keep_state_private, launch_lock, load_json,
-    load_state, lock_state_file, notifications_directory, open_state_file, private_directory,
-    private_state_directory, read_state, records_directory, runtime_directory, state_directory,
-    state_directory_of, write_atomic, write_private, write_state,
-};
-pub use supervised::{
-    HANDOVER_ACK_ENV, control_socket, handover_ack, idle, reset_termination, run_main, supervise,
-    terminating, terminating_flag, terminating_standby, watch_termination,
-};
-pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
-pub use watchdog::{ARENAS, Heartbeat, WORKER_ARENAS, few_arenas};
+pub use vendetta_app_wire::CHATS;
 pub use wire::{
     AgentLifecycle, BuildInfo, Event, Frame, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe,
-    Topic, Welcome, read_frame, read_frame_within, socket_path, socket_path_in, state_key,
-    write_frame, write_raw_response, write_response,
+    Topic, Welcome, read_frame, read_frame_within, socket_path_in, state_key, write_frame,
+    write_raw_response, write_response,
 };
-
-/// A monotonic clock of a few milliseconds' resolution that costs no system
-/// call: on Linux `CLOCK_MONOTONIC_COARSE`, read from memory the kernel
-/// shares, where `Instant::now()` is a system call whenever the sandbox's
-/// clock source is not the TSC (an HPET, about a microsecond each). For
-/// checks run on every item of a pass, such as a cache entry's age.
-pub fn coarse_now() -> std::time::Duration {
-    #[cfg(target_os = "linux")]
-    {
-        let mut time = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: writes one timespec it is given.
-        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_COARSE, &mut time) } == 0 {
-            return std::time::Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
-        }
-    }
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed()
-}
 
 /// A product timer: a pace or delay, `real` but in a test, which sets
 /// `VENDETTA_TEST_<NAME>_MS` or scales its instance's time ([`scaled`]).
@@ -190,16 +137,6 @@ pub fn plain(text: &str) -> bool {
 
 /// Set in a sandbox's container: the Vendetta there runs as a sandbox's.
 pub const SANDBOX_ENV: &str = "VENDETTA_SANDBOX";
-
-/// Exits on any panic, including one in a background thread, so the supervisor
-/// restarts the process instead of leaving it half-dead and reporting healthy.
-pub fn exit_on_panic() {
-    let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        report(info);
-        std::process::exit(101);
-    }));
-}
 
 /// Milliseconds since the Unix epoch; 0 before it.
 pub fn now_ms() -> u64 {

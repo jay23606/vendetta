@@ -35,15 +35,15 @@ pub type Records = BTreeMap<String, Made>;
 
 /// The private folder its files live in.
 pub fn directory(state: &Path) -> Result<PathBuf> {
-    vendetta_protocol::private_state_directory(state)?;
+    vendetta_protocol_rt::private_state_directory(state)?;
     let directory = state.join("hosts");
-    vendetta_protocol::private_state_directory(&directory)?;
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     Ok(directory)
 }
 
 /// Every host made here; none when the file does not exist yet.
 pub fn read(state: &Path) -> Result<Records> {
-    vendetta_protocol::load_state(
+    vendetta_protocol_rt::load_state(
         &state.join("hosts"),
         FILE,
         MAX_BYTES,
@@ -55,7 +55,7 @@ pub fn read(state: &Path) -> Result<Records> {
 /// Changes the records under their lock and saves them when they changed.
 pub fn update<T>(state: &Path, change: impl FnOnce(&mut Records) -> Result<T>) -> Result<T> {
     let directory = directory(state)?;
-    let lock = vendetta_protocol::open_state_file(&directory, LOCK, true)?;
+    let lock = vendetta_protocol_rt::open_state_file(&directory, LOCK, true)?;
     lock.lock()?;
     let before = read(state)?;
     let mut records = before.clone();

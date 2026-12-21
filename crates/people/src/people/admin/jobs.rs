@@ -71,7 +71,7 @@ pub fn begin(kind: Kind, person: Option<&str>, target: &str, steps: &[&str]) -> 
     let job = Job {
         id: format!(
             "j-{}",
-            &vendetta_protocol::process::uuid()?.replace('-', "")[..12]
+            &vendetta_protocol_rt::process::uuid()?.replace('-', "")[..12]
         ),
         kind,
         person: person.map(str::to_owned),

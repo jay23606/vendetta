@@ -20,12 +20,12 @@ pub(super) fn caller_line(token: &str) -> Vec<u8> {
 
 /// This process's agent's caller token, from its worker.
 pub(super) fn ask_worker() -> Result<String> {
-    ask_at(&vendetta_protocol::socket_path()?)
+    ask_at(&vendetta_protocol_rt::socket_path()?)
 }
 
 /// Asks the worker at `socket` for this process's agent's caller token.
 pub(super) fn ask_at(socket: &Path) -> Result<String> {
-    let client = vendetta_protocol::Client::connect(socket, "mcp-bridge")?;
+    let client = vendetta_protocol_rt::Client::connect(socket, "mcp-bridge")?;
     let answer = client.call_timeout(
         vendetta_protocol::secrets::SECRET_CALLER,
         json!({}),

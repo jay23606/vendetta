@@ -121,7 +121,7 @@ fn manager(pid: u32, name: &str) -> Option<Manager> {
 
 /// The `--config` and `--socket` a process was started with.
 fn arguments(pid: u32) -> (Option<PathBuf>, Option<PathBuf>) {
-    let Some(raw) = vendetta_protocol::process::command_line(pid) else {
+    let Some(raw) = vendetta_protocol_rt::process::command_line(pid) else {
         return (None, None);
     };
     let words: Vec<String> = raw
@@ -217,7 +217,7 @@ fn stop_workers() {
 /// running a file this update or its rollback put away.
 fn end_strays() {
     for (pid, start) in workers_here() {
-        let replaced = vendetta_protocol::process::executable(pid)
+        let replaced = vendetta_protocol_rt::process::executable(pid)
             .is_some_and(|path| path.to_string_lossy().ends_with(" (deleted)"));
         if replaced {
             eprintln!("Ending worker {pid}, which runs a replaced executable");
@@ -229,7 +229,7 @@ fn end_strays() {
 /// SIGTERM, then SIGKILL after a while, to `pid` while it is the process
 /// that started at `start`.
 fn end(pid: u32, start: &str) {
-    let same = || vendetta_protocol::process::process_start(pid) == start;
+    let same = || vendetta_protocol_rt::process::process_start(pid) == start;
     if !same() {
         return;
     }
@@ -249,12 +249,12 @@ fn end(pid: u32, start: &str) {
 /// Every `vendetta notify run` process of this user whose state directory is
 /// this one's, with its start: a worker, whatever its lock or state says.
 fn workers_here() -> Vec<(u32, String)> {
-    let state = vendetta_protocol::state_directory();
-    let mut found: Vec<(u32, String)> = vendetta_protocol::process::table()
+    let state = vendetta_protocol_rt::state_directory();
+    let mut found: Vec<(u32, String)> = vendetta_protocol_rt::process::table()
         .into_keys()
         .filter(|pid| *pid != std::process::id())
         .filter(|pid| {
-            vendetta_protocol::process::command_line(*pid).is_some_and(|line| {
+            vendetta_protocol_rt::process::command_line(*pid).is_some_and(|line| {
                 let words: Vec<&[u8]> = line.split(|byte| *byte == 0).collect();
                 words
                     .windows(2)
@@ -262,18 +262,18 @@ fn workers_here() -> Vec<(u32, String)> {
             })
         })
         .filter(|pid| {
-            vendetta_protocol::process::environment(*pid)
-                .and_then(|environment| vendetta_protocol::state_directory_of(&environment))
+            vendetta_protocol_rt::process::environment(*pid)
+                .and_then(|environment| vendetta_protocol_rt::state_directory_of(&environment))
                 .is_some_and(|dir| dir == state)
         })
-        .map(|pid| (pid, vendetta_protocol::process::process_start(pid)))
+        .map(|pid| (pid, vendetta_protocol_rt::process::process_start(pid)))
         .filter(|(_, start)| !start.is_empty())
         .collect();
     // Also the process that answers, should the table miss it.
     if let Some((pid, _)) = answering()
         && !found.iter().any(|(known, _)| *known == pid)
     {
-        found.push((pid, vendetta_protocol::process::process_start(pid)));
+        found.push((pid, vendetta_protocol_rt::process::process_start(pid)));
     }
     found
 }
@@ -281,11 +281,11 @@ fn workers_here() -> Vec<(u32, String)> {
 /// The process that answers this state directory's control socket, and its
 /// build as `hello` says.
 fn answering() -> Option<(u32, String)> {
-    let path = vendetta_protocol::socket_path().ok()?;
+    let path = vendetta_protocol_rt::socket_path().ok()?;
     let stream = std::os::unix::net::UnixStream::connect(&path).ok()?;
-    let (pid, _) = vendetta_protocol::process::peer(&stream).ok()?;
+    let (pid, _) = vendetta_protocol_rt::process::peer(&stream).ok()?;
     drop(stream);
-    let client = vendetta_protocol::Client::connect(&path, "update").ok()?;
+    let client = vendetta_protocol_rt::Client::connect(&path, "update").ok()?;
     Some((pid, client.welcome().build.build.clone()))
 }
 
@@ -383,7 +383,8 @@ fn unhealthy(before: &Before, expected: &str) -> Result<Option<String>> {
     if running.pid != pid || !running.ready {
         return Ok(Some("the worker is not ready".into()));
     }
-    let client = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "update")?;
+    let client =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "update")?;
     client.call_timeout(
         "list_agents",
         serde_json::json!({}),

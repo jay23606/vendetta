@@ -553,7 +553,7 @@ pub fn plan(
 /// the conversation keys it deleted.
 pub(super) fn pass(
     control: &mut dyn crate::agents::handle::Handle,
-    heartbeat: &vendetta_protocol::Heartbeat,
+    heartbeat: &vendetta_protocol_rt::Heartbeat,
     limit: usize,
     ephemeral_only: bool,
 ) -> Result<Vec<String>> {
@@ -665,7 +665,7 @@ pub(super) fn pass(
 /// conversation keys it deleted.
 pub fn tick(
     control: &mut dyn crate::agents::handle::Handle,
-    heartbeat: &vendetta_protocol::Heartbeat,
+    heartbeat: &vendetta_protocol_rt::Heartbeat,
     full: bool,
 ) -> Result<Vec<String>> {
     let enabled = full && matches!(configured(), Ok((true, _)));
@@ -689,7 +689,7 @@ pub fn start(tmux_socket: PathBuf) -> std::io::Result<()> {
         .name("auto-delete".into())
         .spawn(move || {
             let heartbeat =
-                vendetta_protocol::Heartbeat::new("Auto-delete", Duration::from_secs(120));
+                vendetta_protocol_rt::Heartbeat::new("Auto-delete", Duration::from_secs(120));
             let mut control: Option<Box<dyn crate::agents::handle::Handle>> = None;
             let first = vendetta_protocol::timer("AUTO_DELETE_FIRST", FIRST_PASS);
             let every = vendetta_protocol::timer("AUTO_DELETE_CHECK", CHECK);
@@ -914,7 +914,7 @@ mod tests {
     /// The Master's folder, as a candidate's cwd.
     fn master_cwd() -> &'static str {
         Box::leak(
-            vendetta_protocol::master_directory()
+            vendetta_protocol_rt::master_directory()
                 .to_string_lossy()
                 .into_owned()
                 .into_boxed_str(),

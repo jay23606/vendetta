@@ -40,7 +40,7 @@ fn serves(person: &crate::people::peers::identity::Person) -> Result<()> {
         "service_refused: the admin uses their own services"
     );
     let registry =
-        crate::people::members::registry::Store::peek(&vendetta_protocol::state_directory())?;
+        crate::people::members::registry::Store::peek(&vendetta_protocol_rt::state_directory())?;
     let ready = registry.instances.iter().any(|instance| {
         instance.name == person.name
             && instance.state == crate::people::members::registry::State::Ready

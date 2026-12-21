@@ -91,7 +91,7 @@ pub(super) fn session(
     let mut last_check = Instant::now();
     // Each pass waits on bounded reads, writes, and synchronous handling; a
     // longer call runs on its own thread.
-    let heartbeat = vendetta_protocol::Heartbeat::new("App connection", CONNECTION_WATCH);
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("App connection", CONNECTION_WATCH);
     // The handshake may have left frames read and not yet taken.
     let mut readable = true;
     while !shared.stop.load(Ordering::Acquire) {

@@ -19,7 +19,7 @@ pub(crate) struct Coordinator {
     pub(crate) dir: tempfile::TempDir,
     listen: SocketAddr,
     running: Option<JoinHandle<Result<()>>>,
-    client: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    client: Mutex<Option<Arc<vendetta_protocol_rt::Client>>>,
 }
 
 impl Coordinator {
@@ -76,13 +76,13 @@ impl Coordinator {
         format!("http://{}", self.listen)
     }
 
-    fn client(&self) -> Result<Arc<vendetta_protocol::Client>> {
+    fn client(&self) -> Result<Arc<vendetta_protocol_rt::Client>> {
         let mut client = self.client.lock().unwrap();
         if let Some(client) = client.as_ref() {
             return Ok(client.clone());
         }
         let connected = Arc::new(self.run(|| {
-            vendetta_protocol::Client::connect(
+            vendetta_protocol_rt::Client::connect(
                 &vendetta_coordinator::coordinator::socket_path()?,
                 "world",
             )

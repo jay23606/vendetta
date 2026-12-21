@@ -740,7 +740,8 @@ fn agents_read_secrets_as_their_grants_say() {
         "a project grant outlived its minutes"
     );
     let stored: Value = serde_json::from_slice(
-        &std::fs::read(vendetta_protocol::state_directory().join("secrets/grants.json")).unwrap(),
+        &std::fs::read(vendetta_protocol_rt::state_directory().join("secrets/grants.json"))
+            .unwrap(),
     )
     .unwrap();
     assert!(
@@ -808,7 +809,7 @@ fn agents_read_secrets_as_their_grants_say() {
             .iter()
             .any(|entry| entry["reason"] == "publish v1.2")
     );
-    let path = vendetta_protocol::state_directory().join("secrets/audit.jsonl");
+    let path = vendetta_protocol_rt::state_directory().join("secrets/audit.jsonl");
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,

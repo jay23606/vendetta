@@ -13,7 +13,8 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 use std::{sync::mpsc::Receiver, time::Duration};
-use vendetta_protocol::{Client, Topic};
+use vendetta_protocol::Topic;
+use vendetta_protocol_rt::Client;
 use vendetta_ui_common::icons::{Icon, IconSet};
 
 pub const ID: &str = "notifications";

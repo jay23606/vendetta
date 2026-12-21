@@ -105,7 +105,7 @@ pub fn set_drawing(drawing: bool) {
 }
 
 fn root() -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
 }
 
 /// Runs `with` on the index, read first when this state folder's is not.
@@ -116,7 +116,7 @@ fn with_index<T>(with: impl FnOnce(&PathBuf, &mut Index) -> Result<T>) -> Result
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if loaded.as_ref().is_none_or(|(at, _)| *at != root) {
         let index: Index =
-            vendetta_protocol::load_json(&root.join(INDEX), 4 * 1024 * 1024).unwrap_or_default();
+            vendetta_protocol_rt::load_json(&root.join(INDEX), 4 * 1024 * 1024).unwrap_or_default();
         *loaded = Some((root.clone(), index));
     }
     let (_, index) = loaded.as_mut().expect("loaded");
@@ -124,7 +124,7 @@ fn with_index<T>(with: impl FnOnce(&PathBuf, &mut Index) -> Result<T>) -> Result
 }
 
 fn save(root: &std::path::Path, index: &Index) -> Result<()> {
-    vendetta_protocol::write_private(&root.join(INDEX), &serde_json::to_vec(index)?)
+    vendetta_protocol_rt::write_private(&root.join(INDEX), &serde_json::to_vec(index)?)
 }
 
 /// Whether `id` names a drawn picture: `gen-` and 64 lowercase hex digits.
@@ -285,7 +285,7 @@ pub fn report(key: &str, style: &str, png: &[u8]) -> Result<(String, bool)> {
         let folder = root.join(FOLDER);
         let file = folder.join(format!("{id}.png"));
         if !file.exists() {
-            vendetta_protocol::write_private(&file, png)?;
+            vendetta_protocol_rt::write_private(&file, png)?;
         }
         let previous = index.insert(key.to_owned(), drawn);
         if let Err(error) = save(root, index) {

@@ -7,7 +7,7 @@ use std::{
     process::Stdio,
     sync::atomic::{AtomicU64, Ordering},
 };
-use vendetta_protocol::process::process_start;
+use vendetta_protocol_rt::process::process_start;
 use vendetta_terminal::KeyPress;
 
 pub struct Target {

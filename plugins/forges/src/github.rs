@@ -12,7 +12,7 @@ use vendetta_forge::{
     Checks, Comment, DETAIL_COMMENTS, Detail, Forge, ForgeError, ForgeKind, Item, ItemKind,
     ItemState, ListQuery, Listing, PullStatus, RepoId, Review, poll,
 };
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 const PER_PAGE: usize = 100;
 const SERVICE_TIME: Duration = Duration::from_secs(15);

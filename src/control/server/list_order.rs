@@ -166,7 +166,7 @@ impl Listings {
 /// while anyone listens: the listings that changed read again, the rest as
 /// last read. Another worker's Agents events never read the fleet's history.
 pub(super) fn list_loop(tmux_socket: &std::path::Path, hub: &Mutex<Hub>, stop: &AtomicBool) {
-    let heartbeat = vendetta_protocol::Heartbeat::new("List order", Duration::from_secs(120));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("List order", Duration::from_secs(120));
     let mut control = None;
     let mut listings = Listings::default();
     // After a failed read, when to read again.

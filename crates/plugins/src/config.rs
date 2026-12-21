@@ -393,7 +393,7 @@ static SHIPPED_HARNESSES: std::sync::LazyLock<Vec<(String, Plugin)>> =
 
 /// Whether this worker joined a coordinator (`coordinator/enrollment.json`).
 fn joined() -> bool {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
         .join("coordinator/enrollment.json")
         .is_file()
 }
@@ -654,9 +654,9 @@ pub fn validate(plugins: &Plugins, person: bool) -> Result<()> {
             holders[1]
         );
     }
-    if let Some(plugin) = plugins.get(vendetta_protocol::TERMINAL_TMUX) {
+    if let Some(plugin) = plugins.get(vendetta_protocol_rt::TERMINAL_TMUX) {
         plugin
-            .settings::<vendetta_protocol::TerminalTmux>()
+            .settings::<vendetta_protocol_rt::TerminalTmux>()
             .context("plugins.terminal-tmux.socket must be a path")?
             .validate()?;
     }

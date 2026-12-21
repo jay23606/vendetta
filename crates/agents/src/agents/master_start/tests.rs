@@ -1,7 +1,7 @@
 use super::*;
 
 fn directory() -> PathBuf {
-    let nonce = vendetta_protocol::process::uuid().unwrap();
+    let nonce = vendetta_protocol_rt::process::uuid().unwrap();
     let path = std::env::temp_dir().join(format!("vendetta-master-start-{nonce}"));
     private_directory(&path).unwrap();
     path
@@ -11,7 +11,7 @@ fn live_receipt() -> Receipt {
     let pid = std::process::id();
     let start = crate::agents::discovery::process_start(pid);
     assert!(!start.is_empty());
-    let boot = vendetta_protocol::process::boot_id();
+    let boot = vendetta_protocol_rt::process::boot_id();
     Receipt {
         target: "$1:@2.%3".into(),
         server: format!("/tmp/master-test.sock,{pid},{start},{}", boot.trim()),
@@ -29,7 +29,7 @@ fn previous_boot_receipt_retries_even_with_reused_live_pid() {
             guard.claim("Master").unwrap();
         }
         let mut receipt = live_receipt();
-        let previous = vendetta_protocol::process::uuid().unwrap();
+        let previous = vendetta_protocol_rt::process::uuid().unwrap();
         let (server, current) = receipt.server.rsplit_once(',').unwrap();
         assert_ne!(previous.trim(), current);
         receipt.server = format!("{server},{}", previous.trim());
@@ -145,7 +145,7 @@ fn the_master_is_scoped_to_its_exact_socket_and_needs_a_start() {
     config.start = None;
     assert!(!config.on_server(&socket).unwrap());
     // The Master is the agent of Chats in the Master's folder, and only it.
-    let folder = vendetta_protocol::master_directory();
+    let folder = vendetta_protocol_rt::master_directory();
     let folder = folder.to_str().unwrap();
     assert!(is_master(
         Some(vendetta_protocol::CHATS),
@@ -154,7 +154,7 @@ fn the_master_is_scoped_to_its_exact_socket_and_needs_a_start() {
     ));
     assert!(!is_master(None, vendetta_protocol::CHATS, folder));
     assert!(!is_master(Some(vendetta_protocol::CHATS), "web", folder));
-    let chat = vendetta_protocol::chats_directory().join("2026-11-25-k3f9");
+    let chat = vendetta_protocol_rt::chats_directory().join("2026-11-25-k3f9");
     assert!(!is_master(
         Some(vendetta_protocol::CHATS),
         vendetta_protocol::CHATS,

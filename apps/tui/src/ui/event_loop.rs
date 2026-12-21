@@ -1214,7 +1214,7 @@ struct Snapshot {
 
 impl Snapshot {
     fn path() -> std::path::PathBuf {
-        vendetta_protocol::state_directory().join("chooser-snapshot.json")
+        vendetta_protocol_rt::state_directory().join("chooser-snapshot.json")
     }
 
     fn load() -> Option<Self> {
@@ -1225,7 +1225,7 @@ impl Snapshot {
         let path = Self::path();
         let temporary = path.with_extension(format!("json.{}", std::process::id()));
         let saved =
-            vendetta_protocol::private_state_directory(&vendetta_protocol::state_directory())
+            vendetta_protocol_rt::private_state_directory(&vendetta_protocol_rt::state_directory())
                 .and_then(|()| {
                     use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
                     std::fs::OpenOptions::new()

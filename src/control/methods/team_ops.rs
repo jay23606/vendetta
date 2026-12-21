@@ -156,7 +156,7 @@ impl Control {
             .filter(|pane| pane.project() == project)
             .flat_map(|pane| &pane.agents)
             .any(|agent| {
-                vendetta_protocol::is_master_directory(&agent.cwd)
+                vendetta_protocol_rt::is_master_directory(&agent.cwd)
                     && vendetta_agents::agents::names::key(
                         &agent.provider,
                         agent.pid,

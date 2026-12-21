@@ -1,0 +1,69 @@
+//! Runtime, process, and socket utilities for Vendetta's control protocol.
+
+pub mod app_reads;
+pub mod bounded;
+mod chats;
+mod client;
+pub mod config;
+pub mod deletion;
+pub mod dirs;
+pub mod idle;
+pub mod poller;
+pub mod process;
+pub mod programs;
+mod retried;
+pub mod shared_keys;
+mod state;
+mod supervised;
+mod terminal_tmux;
+mod watchdog;
+
+pub use chats::{
+    chats_directory, data_directory, in_chats, is_master_directory, master_directory, project,
+};
+pub use client::{Client, Uncertain, uncertain};
+pub use dirs::config_path;
+pub use retried::{RETRIED, ask_once, valid_request_id, with_request_id};
+pub use state::{
+    Atomic, StateCache, bind_private_socket, keep_state_private, launch_lock, load_json,
+    load_state, lock_state_file, notifications_directory, open_state_file, private_directory,
+    private_state_directory, read_state, records_directory, runtime_directory, socket_path,
+    state_directory, state_directory_of, write_atomic, write_private, write_state,
+};
+pub use supervised::{
+    HANDOVER_ACK_ENV, control_socket, handover_ack, idle, reset_termination, run_main, supervise,
+    terminating, terminating_flag, terminating_standby, watch_termination,
+};
+pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
+pub use watchdog::{ARENAS, Heartbeat, WORKER_ARENAS, few_arenas};
+
+/// A monotonic clock of a few milliseconds' resolution that costs no system
+/// call: on Linux `CLOCK_MONOTONIC_COARSE`, read from memory the kernel
+/// shares, where `Instant::now()` is a system call whenever the sandbox's
+/// clock source is not the TSC (an HPET, about a microsecond each). For
+/// checks run on every item of a pass, such as a cache entry's age.
+pub fn coarse_now() -> std::time::Duration {
+    #[cfg(target_os = "linux")]
+    {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: writes one timespec it is given.
+        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_COARSE, &mut time) } == 0 {
+            return std::time::Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
+        }
+    }
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
+/// Exits on any panic, including one in a background thread, so the supervisor
+/// restarts the process instead of leaving it half-dead and reporting healthy.
+pub fn exit_on_panic() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        std::process::exit(101);
+    }));
+}

@@ -18,7 +18,7 @@ pub(super) fn watch_harnesses(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-harnesses".into())
         .spawn(move || {
-            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut events: Option<vendetta_protocol_rt::Client> = None;
             let mut checked: Option<Instant> = None;
             while !shared.stop.load(Ordering::Acquire) {
                 let Some(fresh) =
@@ -173,7 +173,7 @@ fn logo_blobs(harnesses: &[wire::Harness]) -> impl Iterator<Item = &String> {
 /// shows the generic icon.
 #[cfg_attr(test, allow(dead_code))]
 fn read_logos(
-    client: &vendetta_protocol::Client,
+    client: &vendetta_protocol_rt::Client,
     held: &HashMap<String, Arc<Vec<u8>>>,
     harnesses: &[wire::Harness],
 ) -> HashMap<String, Arc<Vec<u8>>> {

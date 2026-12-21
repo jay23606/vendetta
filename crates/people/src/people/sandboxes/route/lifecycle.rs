@@ -322,7 +322,7 @@ pub(super) fn start_master(
         start.command.is_empty() && start.arguments.is_empty(),
         "sandbox_unsupported: a person's Master starts with a harness, not a command or arguments"
     );
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let folder = master_folder(&clone_of(&state, CHATS_SANDBOX));
     let args = json!({
         "project": CHATS_SANDBOX,

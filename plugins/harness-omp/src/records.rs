@@ -297,7 +297,7 @@ fn open_blob_directory(root: &Path, owner: u32) -> Result<File> {
         };
         // Each traversal is anchored to the already-open parent. The sole
         // intentional symlink is our own procfs fd, never a filesystem component.
-        let path = vendetta_protocol::process::anchored(&directory)?.join(name);
+        let path = vendetta_protocol_rt::process::anchored(&directory)?.join(name);
         directory = OpenOptions::new()
             .read(true)
             .custom_flags(NOFOLLOW | NONBLOCK | DIRECTORY)
@@ -320,9 +320,9 @@ fn open_blob_directory(root: &Path, owner: u32) -> Result<File> {
 }
 
 pub fn read_blob(root: &Path, hash: &str, extension: &str) -> Result<Vec<u8>> {
-    let owner = vendetta_protocol::process::uid();
+    let owner = vendetta_protocol_rt::process::uid();
     let directory = open_blob_directory(root, owner)?;
-    let prefix = vendetta_protocol::process::anchored(&directory)?;
+    let prefix = vendetta_protocol_rt::process::anchored(&directory)?;
     let open = |name: &str| {
         OpenOptions::new()
             .read(true)

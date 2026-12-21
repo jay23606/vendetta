@@ -34,7 +34,7 @@ use vendetta_protocol::{Deletion, DeletionState};
 /// The owned worker passes its control socket to the plugin it supervises.
 pub(super) fn owned_backend() -> Backend {
     Backend::Client(Arc::new(
-        vendetta_protocol::Client::from_env(crate::PLUGIN).unwrap(),
+        vendetta_protocol_rt::Client::from_env(crate::PLUGIN).unwrap(),
     ))
 }
 
@@ -53,7 +53,7 @@ fn owned_router(has_master: bool) -> (PathBuf, Router) {
     );
     let metadata = fs::symlink_metadata(&owned).unwrap();
     assert_eq!(metadata.mode() & 0o777, 0o700);
-    assert_eq!(metadata.uid(), vendetta_protocol::process::uid());
+    assert_eq!(metadata.uid(), vendetta_protocol_rt::process::uid());
     let socket_metadata = fs::symlink_metadata(&socket).unwrap();
     assert!(!socket_metadata.file_type().is_symlink());
     assert_eq!(socket_metadata.uid(), metadata.uid());
@@ -84,7 +84,7 @@ fn owned_router(has_master: bool) -> (PathBuf, Router) {
     // Voice notes go to the owned worker's loopback transcription service,
     // when the smoke configures one.
     let control = PathBuf::from(get(vendetta_protocol::SOCKET_ENV));
-    let worker = vendetta_protocol::Client::connect(&control, crate::PLUGIN).unwrap();
+    let worker = vendetta_protocol_rt::Client::connect(&control, crate::PLUGIN).unwrap();
     let transcription =
         vendetta_transcription::Worker::offered(&worker, control.clone(), crate::PLUGIN).unwrap();
     // As the plugin's main does: the worker asks which chats are bound.
@@ -175,7 +175,7 @@ fn recheck_transcription(router: &mut Router) {
     }
     *checked = Some(Instant::now());
     let control = PathBuf::from(std::env::var(vendetta_protocol::SOCKET_ENV).unwrap());
-    if let Ok(client) = vendetta_protocol::Client::connect(&control, crate::PLUGIN) {
+    if let Ok(client) = vendetta_protocol_rt::Client::connect(&control, crate::PLUGIN) {
         if let Ok(offered) =
             vendetta_transcription::Worker::offered(&client, control.clone(), crate::PLUGIN)
         {

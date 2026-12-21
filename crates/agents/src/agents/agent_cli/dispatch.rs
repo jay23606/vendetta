@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::io::Read;
+use vendetta_protocol::reference;
 use vendetta_protocol::rpc::{
     Request,
     agents::{
@@ -31,10 +32,10 @@ use vendetta_protocol::rpc::{
         SetManagers, SetTeamChoice, SetTeamUpdates, Team, Teams,
     },
 };
-use vendetta_protocol::{Client, reference};
+use vendetta_protocol_rt::Client;
 
 fn worker() -> Result<Client> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     Client::connect(&socket, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }
@@ -79,7 +80,7 @@ fn finish(result: Result<Value>) -> Result<()> {
             }
             Ok(())
         }
-        Err(error) if vendetta_protocol::uncertain(&error) => {
+        Err(error) if vendetta_protocol_rt::uncertain(&error) => {
             eprintln!(
                 "vendetta: {error:#}\nThe outcome is uncertain: the worker may have acted. Inspect before trying again."
             );
@@ -598,7 +599,7 @@ fn run(client: &Client, command: Command) -> Result<Value> {
     // A command that changes state is asked once more under its request ID
     // when the connection is lost: the worker runs it at most once.
     let ask = |method: &str, arguments: Value| {
-        if vendetta_protocol::RETRIED.contains(&method) {
+        if vendetta_protocol_rt::RETRIED.contains(&method) {
             client.call_once(method, arguments)
         } else {
             client.call(method, arguments)

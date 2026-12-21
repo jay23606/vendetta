@@ -66,7 +66,7 @@ fn check(file: &Path, folder: &Path) -> Result<Vec<String>> {
 
 /// Where agents write pages.
 pub(super) fn folder() -> PathBuf {
-    vendetta_protocol::state_directory().join("pages")
+    vendetta_protocol_rt::state_directory().join("pages")
 }
 
 /// The app endpoint's address in use, as the worker knows it.

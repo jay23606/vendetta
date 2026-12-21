@@ -257,11 +257,11 @@ fn the_coordinators_reads_list_on_a_scan_up_to_a_second_old_unless_a_launch_came
     // What the coordinator asks of an agent of this worker's: the listing
     // that names its handle, then the read.
     let read = |control: &mut Control| {
-        let before = vendetta_protocol::process::opens();
+        let before = vendetta_protocol_rt::process::opens();
         control
             .read(|control| control.call("list_agents", json!({})))
             .unwrap();
-        vendetta_protocol::process::opens() - before
+        vendetta_protocol_rt::process::opens() - before
     };
     let first = read(&mut watcher);
     // A status record changed since the watcher's scan.
@@ -270,9 +270,9 @@ fn the_coordinators_reads_list_on_a_scan_up_to_a_second_old_unless_a_launch_came
     let reused = read(&mut relayed);
     // What a read of an agent's progress, todos, or question added when it
     // found no current scan: the whole process table, for its pane's ancestry.
-    let before = vendetta_protocol::process::opens();
+    let before = vendetta_protocol_rt::process::opens();
     discovery::processes();
-    let ancestry = vendetta_protocol::process::opens() - before;
+    let ancestry = vendetta_protocol_rt::process::opens() - before;
     eprintln!(
         "/proc opens: first scan {first}, another connection's after a status change {again}, \
          an agent read's process table {ancestry}; relayed {reused}"
@@ -312,11 +312,11 @@ fn concurrent_readers_trigger_one_snapshot() {
                 let host = vendetta_agents::terminals::terminal::open(Some(path)).unwrap();
                 let mut control = Control::new(host).sharing_scans(shared);
                 barrier.wait();
-                let before = vendetta_protocol::process::opens();
+                let before = vendetta_protocol_rt::process::opens();
                 control
                     .read(|control| control.call("list_agents", json!({})))
                     .unwrap();
-                vendetta_protocol::process::opens() - before
+                vendetta_protocol_rt::process::opens() - before
             })
         })
         .collect();
@@ -354,9 +354,9 @@ fn snapshot_rescans_on_server_change_keeping_single_flight() {
                 let host = vendetta_agents::terminals::terminal::open(Some(path)).unwrap();
                 let mut control = Control::new(host).sharing_scans(shared);
                 barrier.wait();
-                let before = vendetta_protocol::process::opens();
+                let before = vendetta_protocol_rt::process::opens();
                 let (server, _) = control.read(|control| control.snapshot()).unwrap();
-                (server, vendetta_protocol::process::opens() - before)
+                (server, vendetta_protocol_rt::process::opens() - before)
             })
         })
         .collect();
@@ -2063,9 +2063,9 @@ fn a_write_scans_afresh_where_a_read_reuses_the_shared_scan() {
         .unwrap();
     let opens = |scan: &dyn Fn(&mut Control)| {
         let mut control = open();
-        let before = vendetta_protocol::process::opens();
+        let before = vendetta_protocol_rt::process::opens();
         scan(&mut control);
-        vendetta_protocol::process::opens() - before
+        vendetta_protocol_rt::process::opens() - before
     };
     assert_eq!(
         opens(&|control| {
@@ -2096,12 +2096,12 @@ fn previous_agent_moves_a_client_so_it_scans_afresh() {
         .read(|control| control.call("list_agents", json!({})))
         .unwrap();
     let mut control = open();
-    let before = vendetta_protocol::process::opens();
+    let before = vendetta_protocol_rt::process::opens();
     control
         .call("previous_agent", json!({"viewport": null}))
         .unwrap();
     assert!(
-        vendetta_protocol::process::opens() - before > 0,
+        vendetta_protocol_rt::process::opens() - before > 0,
         "previous_agent chose from a scan from before it, which may name a pane since closed"
     );
 }

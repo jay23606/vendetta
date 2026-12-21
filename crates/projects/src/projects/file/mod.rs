@@ -92,7 +92,7 @@ pub(in crate::projects) fn project_key(folder: &str) -> Option<String> {
     let keys = keys.get_or_insert_with(HashMap::new);
     // Called for every root and declaration of every pass: a coarse clock,
     // as a precise one may be a system call each time.
-    let now = vendetta_protocol::coarse_now();
+    let now = vendetta_protocol_rt::coarse_now();
     if let Some((key, at)) = keys.get(folder)
         && now.saturating_sub(*at) < KEY_FRESH
     {

@@ -349,11 +349,11 @@ pub fn unlinked() {
 /// form: sent once, on its first link, to be merged.
 pub fn first_upload() -> Option<Vec<(&'static str, Value)>> {
     let id = vendetta_base::enrollment::worker_id()?;
-    let marker = vendetta_protocol::state_directory().join("coordinator/shared-merged");
+    let marker = vendetta_protocol_rt::state_directory().join("coordinator/shared-merged");
     if marker.exists() {
         return None;
     }
-    let dir = vendetta_protocol::state_directory();
+    let dir = vendetta_protocol_rt::state_directory();
     let teams = crate::agents::teams::store().read(&dir).unwrap_or_default();
     let mutes = crate::agents::mutes::store().read(&dir).unwrap_or_default();
     let order = crate::agents::order::store().read(&dir).unwrap_or_default();
@@ -390,8 +390,8 @@ pub fn merge(upload: Vec<(&'static str, Value)>) {
             return;
         }
     }
-    let marker = vendetta_protocol::state_directory().join("coordinator/shared-merged");
-    match vendetta_protocol::write_private(&marker, b"") {
+    let marker = vendetta_protocol_rt::state_directory().join("coordinator/shared-merged");
+    match vendetta_protocol_rt::write_private(&marker, b"") {
         Ok(()) => eprintln!("Coordinator link: merged the teams and mutes this worker held alone"),
         Err(error) => eprintln!("Coordinator link: {error:#}"),
     }

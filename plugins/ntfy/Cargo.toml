@@ -18,5 +18,6 @@ ureq.workspace = true
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 

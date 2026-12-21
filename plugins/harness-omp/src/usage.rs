@@ -87,7 +87,7 @@ impl UsageRecords for Usage {
             .as_deref()
             .map(|provider| {
                 plan_limits(
-                    &vendetta_protocol::state_directory().join("omp-limits.json"),
+                    &vendetta_protocol_rt::state_directory().join("omp-limits.json"),
                     provider,
                     chrono::Utc::now().timestamp_millis(),
                 )

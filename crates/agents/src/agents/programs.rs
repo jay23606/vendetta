@@ -27,7 +27,7 @@ pub fn place(panes: &mut [Pane]) {
 /// shell, the program that reported having exited.
 fn agent(program: &ProgramStatus) -> Option<Agent> {
     agent_unless(program, |name, pid| {
-        let command_line = vendetta_protocol::process::command_line(pid).unwrap_or_default();
+        let command_line = vendetta_protocol_rt::process::command_line(pid).unwrap_or_default();
         crate::agents::harness::detect::harness(name, &command_line).is_some()
     })
 }
@@ -36,7 +36,7 @@ fn agent(program: &ProgramStatus) -> Option<Agent> {
 /// harness's status is the one shown, and while that is not in yet (as it
 /// starts, as it ends) it is not a program, which would get a chat of its own.
 fn agent_unless(program: &ProgramStatus, harnessed: impl Fn(&str, u32) -> bool) -> Option<Agent> {
-    use vendetta_protocol::process;
+    use vendetta_protocol_rt::process;
     if program.pid == 0
         || program.start.is_empty()
         || process::process_start(program.pid) != program.start
@@ -125,7 +125,7 @@ mod tests {
             title: String::new(),
             msg: String::new(),
             pid,
-            start: vendetta_protocol::process::process_start(pid),
+            start: vendetta_protocol_rt::process::process_start(pid),
             updated_ms: 42,
         }
     }
@@ -190,7 +190,7 @@ mod tests {
             })
             .is_some()
         );
-        let (_, name) = vendetta_protocol::process::info(std::process::id()).unwrap();
+        let (_, name) = vendetta_protocol_rt::process::info(std::process::id()).unwrap();
         assert_eq!(asked.take(), Some((name, std::process::id())));
     }
 }

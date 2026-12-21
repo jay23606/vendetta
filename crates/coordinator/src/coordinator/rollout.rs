@@ -24,7 +24,7 @@ use tungstenite::{Message, WebSocket};
 use vendetta_protocol::rpc::coordinator::{
     Release, ReleaseManifest, Rollout, RolloutPhase, RolloutWorker, UpdateState,
 };
-use vendetta_protocol::write_private;
+use vendetta_protocol_rt::write_private;
 
 /// Releases kept per platform.
 const KEEP: usize = 2;
@@ -56,7 +56,7 @@ fn done(phase: RolloutPhase) -> bool {
 impl Rollouts {
     pub fn open(state: &Path, updates: String) -> Result<Self> {
         let file = state.join("rollout.json");
-        let rollout = vendetta_protocol::load_json(&file, super::MAX_STATE)?;
+        let rollout = vendetta_protocol_rt::load_json(&file, super::MAX_STATE)?;
         Ok(Self {
             releases: state.join("releases"),
             file,

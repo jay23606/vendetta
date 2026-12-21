@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 /// container went with it). Also whether that is why. Never a peer's.
 pub(super) fn process_gone(key: &str) -> Result<(bool, bool)> {
     if let Some((sandbox, _)) = vendetta_protocol::sandbox_identity(key) {
-        let state = vendetta_protocol::state_directory();
+        let state = vendetta_protocol_rt::state_directory();
         let recorded =
             vendetta_people::people::sandboxes::projects::read(&state)?.contains_key(sandbox);
         return Ok((!recorded, !recorded));

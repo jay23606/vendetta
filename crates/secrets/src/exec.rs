@@ -10,14 +10,12 @@ use std::{
     io::{self, IsTerminal},
     time::Duration,
 };
-use vendetta_protocol::{
-    Client,
-    secrets::{
-        self as wire, DEFAULT_FIELD, DEFAULT_WAIT_MS, GrantedBy, MAX_REFERENCES, MAX_WAIT_MS,
-        RequestState, SecretRef, SecretRequestAnswer, SecretRequestArgs, SecretRevealAnswer,
-        SecretRevealArgs, SecretSaveAnswer, SecretSaveArgs, SecretValue, StatusAnswer,
-    },
+use vendetta_protocol::secrets::{
+    self as wire, DEFAULT_FIELD, DEFAULT_WAIT_MS, GrantedBy, MAX_REFERENCES, MAX_WAIT_MS,
+    RequestState, SecretRef, SecretRequestAnswer, SecretRequestArgs, SecretRevealAnswer,
+    SecretRevealArgs, SecretSaveAnswer, SecretSaveArgs, SecretValue, StatusAnswer,
 };
+use vendetta_protocol_rt::Client;
 use vendetta_secret_exec::{
     Capture, Error as RunError, Exec, Secret, exit_with, read_secret, valid_name,
 };
@@ -125,7 +123,7 @@ pub struct SaveArgs {
 }
 
 pub(crate) fn worker() -> Result<Client> {
-    Client::connect(&vendetta_protocol::socket_path()?, "cli")
+    Client::connect(&vendetta_protocol_rt::socket_path()?, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }
 

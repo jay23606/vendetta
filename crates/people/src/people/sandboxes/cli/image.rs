@@ -94,7 +94,7 @@ pub(crate) fn host_image(config: &vendetta_base::config::Config, kind: &str) -> 
         !vendetta_base::settings::person::is_person(),
         "image_unavailable: only the admin makes hosts"
     );
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let mut settings = config.sandboxes.clone();
     settings.image = format!("{}{HOST_SUFFIX}", settings.image);
     if !settings.registry.is_empty() {

@@ -17,7 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{AgentLifecycle, Client, Event, Heartbeat, Topic, process};
+use vendetta_protocol::{AgentLifecycle, Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat, process};
 
 /// The longest one call to systemd may take.
 const CALL_LIMIT: Duration = Duration::from_secs(5);
@@ -158,7 +159,7 @@ fn total_memory() -> u64 {
 /// The start of every scope name of this state directory's worker.
 fn prefix() -> String {
     // FNV-1a: stable across builds, unlike `DefaultHasher`.
-    let path = vendetta_protocol::state_directory();
+    let path = vendetta_protocol_rt::state_directory();
     let hash = path
         .as_os_str()
         .as_encoded_bytes()
@@ -462,7 +463,7 @@ impl Scopes {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-scopes", run);
+    vendetta_protocol_rt::run_main("vendetta-scopes", run);
 }
 
 fn run() -> Result<()> {
@@ -471,7 +472,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Each agent in its own systemd user scope with limits; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let settings = plugin_table::<Settings>(explicit.as_deref(), "scopes")?
         .settings
         .unwrap_or_default();

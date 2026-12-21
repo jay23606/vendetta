@@ -27,7 +27,7 @@ struct Pair {
     /// A second member: a turn's news is told once per member and reply.
     other_agent: super::Agent,
     /// Kept subscribed: a worker keeps notifications only while one is.
-    _listener: vendetta_protocol::Client,
+    _listener: vendetta_protocol_rt::Client,
 }
 
 /// A sandbox with a manager and its muted member, both idle.

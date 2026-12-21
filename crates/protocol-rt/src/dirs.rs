@@ -11,7 +11,22 @@
 //! that set its own folders for a test executable, as the chat smokes do,
 //! says so with `VENDETTA_TEST_DIRS=inherit`.
 
-use std::ffi::OsString;
+use std::{ffi::OsString, path::PathBuf};
+
+/// The config file a plugin reads and whether it was named explicitly. An
+/// explicit path wins; otherwise `VENDETTA_CONFIG`, then the core's default
+/// location, which may be absent.
+pub fn config_path(explicit: Option<PathBuf>) -> (PathBuf, bool) {
+    if let Some(path) =
+        explicit.or_else(|| var_os(vendetta_protocol::CONFIG_ENV).map(PathBuf::from))
+    {
+        return (path, true);
+    }
+    let base = var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(var_os("HOME").unwrap_or_default()).join(".config"));
+    (base.join("vendetta/config.toml"), false)
+}
 
 /// What a check sets, with `inherit`, to give a test executable its own folders.
 pub const TEST_DIRS_ENV: &str = "VENDETTA_TEST_DIRS";

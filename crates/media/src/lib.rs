@@ -219,7 +219,7 @@ impl Image {
                     directory = OpenOptions::new()
                         .read(true)
                         .custom_flags(NOFOLLOW | NONBLOCK | libc::O_DIRECTORY)
-                        .open(vendetta_protocol::process::anchored(&directory)?.join(name))
+                        .open(vendetta_protocol_rt::process::anchored(&directory)?.join(name))
                         .context("Cannot safely open image artifact directory")?;
                 }
                 _ => anyhow::bail!("Image artifact root contains traversal"),
@@ -230,7 +230,7 @@ impl Image {
             let Component::Normal(name) = component else {
                 anyhow::bail!("Scoped image path contains traversal");
             };
-            let path = vendetta_protocol::process::anchored(&directory)?.join(name);
+            let path = vendetta_protocol_rt::process::anchored(&directory)?.join(name);
             if components.peek().is_none() {
                 let file = OpenOptions::new()
                     .read(true)
@@ -252,7 +252,7 @@ impl Image {
 
     fn read_file(mut file: File) -> Result<Self> {
         let before = file.metadata().context("Cannot inspect image file")?;
-        let owner = vendetta_protocol::process::uid();
+        let owner = vendetta_protocol_rt::process::uid();
         ensure!(
             before.is_file() && before.uid() == owner && before.nlink() == 1,
             "Image must be an owned regular file with one hard link"

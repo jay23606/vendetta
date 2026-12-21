@@ -35,9 +35,10 @@ use std::{
 };
 use vendetta_handover as handover;
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{
-    Client, Event, Heartbeat, Topic, handover_ack, reset_termination, terminating,
-    terminating_flag, terminating_standby,
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{
+    Client, Heartbeat, handover_ack, reset_termination, terminating, terminating_flag,
+    terminating_standby,
 };
 
 const CLAUDE_LIMITS: Limits = Limits {
@@ -597,8 +598,8 @@ fn drain_and_handover(
             }
             match handover_listener.accept() {
                 Ok((stream, _)) => {
-                    if vendetta_protocol::process::peer(&stream)
-                        .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
+                    if vendetta_protocol_rt::process::peer(&stream)
+                        .is_ok_and(|(_, uid)| uid == vendetta_protocol_rt::process::uid())
                     {
                         break Some(stream);
                     }
@@ -713,7 +714,7 @@ fn report(
 
 /// `last_used_ms` per target id, kept across restarts.
 fn last_used_file() -> PathBuf {
-    vendetta_protocol::state_directory().join("claude-proxy.json")
+    vendetta_protocol_rt::state_directory().join("claude-proxy.json")
 }
 
 fn read_last_used() -> BTreeMap<String, u64> {
@@ -780,7 +781,7 @@ fn follow_sync(client: &Client, login: &token::Login) {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-claude-proxy", run);
+    vendetta_protocol_rt::run_main("vendetta-claude-proxy", run);
 }
 
 fn run() -> Result<()> {
@@ -788,7 +789,7 @@ fn run() -> Result<()> {
     if let Some(Command::Status { json }) = cli.command {
         return status::command(json);
     }
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     raise_open_files();
     let config = plugin_table::<Settings>(cli.config.as_deref(), "claude-proxy")?;
     let person = config.person;
@@ -797,7 +798,7 @@ fn run() -> Result<()> {
     let client = Arc::new(Client::from_env("claude-proxy")?);
     let heartbeat = Heartbeat::new("Claude proxy", Duration::from_secs(120));
     if person {
-        return vendetta_protocol::idle(
+        return vendetta_protocol_rt::idle(
             &client,
             &heartbeat,
             "vendetta-claude-proxy: people use the admin's proxy; idle",
@@ -884,7 +885,7 @@ fn run() -> Result<()> {
         upstream,
         login: login.clone(),
         policy: Arc::new(vendetta_claude_proxy::policy::Policy::saved_in(
-            vendetta_protocol::state_directory().join("claude-proxy-policy.json"),
+            vendetta_protocol_rt::state_directory().join("claude-proxy-policy.json"),
         )),
         codex_upstream,
         codex: codex_login.clone(),

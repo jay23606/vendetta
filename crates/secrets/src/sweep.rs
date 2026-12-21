@@ -12,7 +12,7 @@ pub fn start() -> std::io::Result<()> {
         .name("secrets-sweep".into())
         .spawn(move || {
             let heartbeat =
-                vendetta_protocol::Heartbeat::new("Secrets sweep", Duration::from_secs(120));
+                vendetta_protocol_rt::Heartbeat::new("Secrets sweep", Duration::from_secs(120));
             let mut next = Instant::now();
             loop {
                 heartbeat.beat();

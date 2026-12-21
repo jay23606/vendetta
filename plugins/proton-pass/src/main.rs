@@ -23,10 +23,10 @@ use std::{
 };
 use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{
-    CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration,
-    Topic,
+    CallerKind, Event, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
     secrets::{DESCRIBE, ErrorCode, REVEAL, SAVE, SEARCH, STATUS, URLS, service_for},
 };
+use vendetta_protocol_rt::{Client, Heartbeat};
 
 /// How long the worker waits for each method, and the longest a call is worked on.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -126,7 +126,7 @@ fn build(settings: Settings) -> Result<pass::Provider> {
         home.as_deref(),
         std::env::var_os("PATH").as_deref(),
     )?;
-    let root = vendetta_protocol::state_directory().join("proton-pass");
+    let root = vendetta_protocol_rt::state_directory().join("proton-pass");
     let session = session::Session::new(root, session::Tools::new(program), keyring);
     Ok(pass::Provider::new(session))
 }
@@ -236,7 +236,7 @@ fn refuse_busy(client: &Client, call: u64) {
 type Stops = Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>;
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-proton-pass", run);
+    vendetta_protocol_rt::run_main("vendetta-proton-pass", run);
 }
 
 fn run() -> Result<()> {
@@ -245,7 +245,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Proton Pass for Vendetta's secrets; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "proton-pass")?;
     let provider = Arc::new(Mutex::new(build(config.settings.unwrap_or_default())?));
     let client = Arc::new(Client::connect(&control_socket()?, "proton-pass")?);

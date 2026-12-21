@@ -11,7 +11,7 @@ impl Dialog {
             .map_or("Existing environment", |profile| profile.name.as_str());
         let terminal_project = format!(
             "{} · new terminal window",
-            vendetta_protocol::agent::project(&self.cwd)
+            vendetta_protocol_rt::project(&self.cwd)
         );
         let shared_project = self.shared.as_ref().map_or_else(String::new, |shared| {
             format!("{} · {}'s sandbox", shared.project, shared.by)

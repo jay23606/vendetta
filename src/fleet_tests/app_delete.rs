@@ -47,19 +47,19 @@ type Chats = Arc<Mutex<Vec<(String, String, String)>>>;
 
 /// A connection of the coordinator's app, through the coordinator to the
 /// worker it is relayed to.
-fn connect(socket: &std::path::Path) -> vendetta_protocol::Client {
+fn connect(socket: &std::path::Path) -> vendetta_protocol_rt::Client {
     wait(
         || "the coordinator relays its app".into(),
         || {
             UnixStream::connect(socket).ok()?;
-            vendetta_protocol::Client::connect(socket, "app").ok()
+            vendetta_protocol_rt::Client::connect(socket, "app").ok()
         },
     )
 }
 
 /// A connection declaring `coordinator-app`'s `bound_topics`, as the app's
 /// router service does.
-fn serve_bound_topics(socket: &std::path::Path) -> vendetta_protocol::Client {
+fn serve_bound_topics(socket: &std::path::Path) -> vendetta_protocol_rt::Client {
     let client = connect(socket);
     client
         .subscribe(&[vendetta_protocol::Topic::ServiceCalls])
@@ -75,7 +75,7 @@ fn serve_bound_topics(socket: &std::path::Path) -> vendetta_protocol::Client {
     client
 }
 
-fn answer_calls(client: &vendetta_protocol::Client, chats: &Chats) {
+fn answer_calls(client: &vendetta_protocol_rt::Client, chats: &Chats) {
     let Ok(Some(vendetta_protocol::Event::ServiceCall { call, service })) =
         client.next_event(Duration::from_millis(100))
     else {

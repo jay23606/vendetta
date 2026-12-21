@@ -19,6 +19,7 @@ similar.workspace = true
 sha2.workspace = true
 vendetta-media = { path = "../media" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-protocol-rt = { path = "../protocol-rt" }
 
 [dev-dependencies]
 rustix.workspace = true

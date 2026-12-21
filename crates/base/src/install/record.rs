@@ -15,7 +15,7 @@ pub struct InstallRecord {
 }
 
 pub fn record_path() -> PathBuf {
-    let (config, _) = vendetta_protocol::config_path(None);
+    let (config, _) = vendetta_protocol_rt::config_path(None);
     config.with_file_name("install.toml")
 }
 

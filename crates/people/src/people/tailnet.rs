@@ -260,7 +260,7 @@ pub(crate) fn write_moved(state: &Path, moved: &Moved) -> Result<()> {
         moved.url.starts_with("wss://") && !moved.url.contains(char::is_whitespace),
         "An app address is a wss:// URL"
     );
-    vendetta_protocol::private_state_directory(state)?;
+    vendetta_protocol_rt::private_state_directory(state)?;
     vendetta_base::files::write_replacing(&state.join(MOVED), &serde_json::to_string(moved)?, 0o600)
 }
 
@@ -275,7 +275,7 @@ struct Served {
 /// while that plugin is down but still enabled, as it last said. Only in
 /// the worker; elsewhere [`app_address`] through it.
 pub(super) fn endpoint() -> Option<Endpoint> {
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let path = state.join(SERVED);
     let kept: Option<Served> = std::fs::read(&path)
         .ok()
@@ -308,7 +308,7 @@ pub(super) fn endpoint() -> Option<Endpoint> {
                 let served = endpoint.clone().map(|endpoint| Served { plugin, endpoint });
                 if served != kept {
                     let saved = match &served {
-                        Some(served) => vendetta_protocol::private_state_directory(&state)
+                        Some(served) => vendetta_protocol_rt::private_state_directory(&state)
                             .and_then(|()| {
                                 vendetta_base::files::write_replacing(
                                     &path,
@@ -346,7 +346,7 @@ pub fn app_address() -> ui::Address {
     let Some(endpoint) = endpoint() else {
         return ui::Address::default();
     };
-    let moved = read_moved(&vendetta_protocol::state_directory());
+    let moved = read_moved(&vendetta_protocol_rt::state_directory());
     ui::Address {
         url: Some(in_use(moved.as_ref(), &endpoint.public_url)),
         port: endpoint.port(),
@@ -356,8 +356,8 @@ pub fn app_address() -> ui::Address {
 /// The app endpoint's address in use and its port, asked of this user's
 /// worker from any process; nulls without one.
 pub fn ask_app_address() -> (Option<String>, Option<u16>) {
-    let answer = vendetta_protocol::socket_path()
-        .and_then(|socket| vendetta_protocol::Client::connect(&socket, "app-address"))
+    let answer = vendetta_protocol_rt::socket_path()
+        .and_then(|socket| vendetta_protocol_rt::Client::connect(&socket, "app-address"))
         .and_then(|client| client.call_timeout("app_address", json!({}), Duration::from_secs(5)));
     match answer {
         Ok(answer) => (
@@ -382,7 +382,7 @@ pub(super) fn current_targets() -> Result<Vec<Target>> {
             public: false,
         });
     }
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     for instance in crate::people::members::registry::Store::peek(&state)?.instances {
         if instance.state == crate::people::members::registry::State::Removing {
             continue;
@@ -682,9 +682,11 @@ pub fn status() -> Value {
 /// The status as a client reads it: from this worker, or `None` without
 /// one or without the plugin.
 pub fn read() -> Option<Value> {
-    let client =
-        vendetta_protocol::Client::connect(&vendetta_protocol::socket_path().ok()?, "tailnet")
-            .ok()?;
+    let client = vendetta_protocol_rt::Client::connect(
+        &vendetta_protocol_rt::socket_path().ok()?,
+        "tailnet",
+    )
+    .ok()?;
     let status = client.call("tailnet", json!({})).ok()?;
     (status["plugin"] == "running").then_some(status)
 }
@@ -850,7 +852,7 @@ fn follow_admin(address: &Address) -> Result<()> {
     let Some(endpoint) = endpoint() else {
         return Ok(());
     };
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let current = in_use(read_moved(&state).as_ref(), &endpoint.public_url);
     let Some(url) = switch_to(&current, address) else {
         return Ok(());

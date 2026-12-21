@@ -104,7 +104,7 @@ pub fn sessions(listed: &Value, provider: &str) -> Vec<Session> {
                 return None;
             }
             let pid = u32::try_from(agent["pid"].as_u64()?).ok()?;
-            let start = vendetta_protocol::process::process_start(pid);
+            let start = vendetta_protocol_rt::process::process_start(pid);
             Some(Session {
                 id: agent["id"].as_str()?.to_owned(),
                 provider: provider.to_owned(),

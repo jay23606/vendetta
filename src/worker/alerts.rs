@@ -329,9 +329,9 @@ impl From<Timer> for Request {
 
 pub(crate) use vendetta_protocol::rpc::alerts::CancelAlert as Cancel;
 
-fn worker() -> Result<vendetta_protocol::Client> {
-    let socket = vendetta_protocol::socket_path()?;
-    vendetta_protocol::Client::connect(&socket, "alert")
+fn worker() -> Result<vendetta_protocol_rt::Client> {
+    let socket = vendetta_protocol_rt::socket_path()?;
+    vendetta_protocol_rt::Client::connect(&socket, "alert")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }
 

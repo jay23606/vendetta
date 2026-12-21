@@ -71,7 +71,7 @@ pub(crate) fn fixture_launcher(dir: &Path) -> PathBuf {
     let _ = std::fs::remove_file(&program);
     std::os::unix::fs::symlink(own_program(), &program).unwrap();
     let launcher = dir.join("launch-fixture");
-    let state = PathBuf::from(vendetta_protocol::dirs::var_os("XDG_STATE_HOME").unwrap());
+    let state = PathBuf::from(vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap());
     let quote = |path: &Path| format!("'{}'", path.display());
     std::fs::write(
         &launcher,
@@ -91,7 +91,7 @@ pub(crate) fn fixture_launcher(dir: &Path) -> PathBuf {
             NATIVE = AGENT_NATIVE,
             HOOKS = AGENT_HOOKS,
             // Its calls reach this worker, whatever runtime folder its pane has.
-            control = vendetta_protocol::socket_path()
+            control = vendetta_protocol_rt::socket_path()
                 .map(|socket| format!(" {AGENT_CONTROL}={}", quote(&socket)))
                 .unwrap_or_default(),
         ),
@@ -118,7 +118,7 @@ pub(crate) struct Agent {
 impl Agent {
     /// Ends it, if it still runs the process it started as.
     pub(crate) fn kill(&self) {
-        if vendetta_protocol::process::process_start(self.pid) == self.start {
+        if vendetta_protocol_rt::process::process_start(self.pid) == self.start {
             // SAFETY: a signal to the exact process this agent started.
             unsafe { libc::kill(self.pid as i32, libc::SIGKILL) };
         }
@@ -146,7 +146,7 @@ impl Agent {
 
     /// It still runs the process it started as, whatever its name.
     pub(crate) fn alive_as_started(&self) -> bool {
-        vendetta_protocol::process::process_start(self.pid) == self.start
+        vendetta_protocol_rt::process::process_start(self.pid) == self.start
             && std::fs::read_to_string(format!("/proc/{}/stat", self.pid)).is_ok_and(|stat| {
                 stat.rsplit(')').next().unwrap().split_whitespace().next() != Some("Z")
             })
@@ -178,8 +178,8 @@ impl Agent {
     }
 
     pub(crate) fn alive(&self) -> bool {
-        vendetta_protocol::process::process_start(self.pid) == self.start
-            && vendetta_protocol::process::info(self.pid)
+        vendetta_protocol_rt::process::process_start(self.pid) == self.start
+            && vendetta_protocol_rt::process::info(self.pid)
                 .is_some_and(|(_, name)| name == vendetta_layers_testing::fixture::ID)
     }
 }
@@ -234,7 +234,7 @@ impl World {
         vendetta_layers_testing::serve();
         crate::control::methods::install_handles();
         vendetta_projects::above::install();
-        private(&vendetta_protocol::state_directory());
+        private(&vendetta_protocol_rt::state_directory());
         private(&vendetta_agents::agents::interactive::directory().unwrap());
         let dir = vendetta_layers_testing::tempdir().unwrap();
         let socket = dir.path().join(if tmux { "tmux.sock" } else { "no-tmux" });
@@ -274,12 +274,15 @@ impl World {
 
     /// A connection to the worker's control socket subscribed to `topics`;
     /// the socket's server starts with the first.
-    pub(crate) fn events(&self, topics: &[vendetta_protocol::Topic]) -> vendetta_protocol::Client {
+    pub(crate) fn events(
+        &self,
+        topics: &[vendetta_protocol::Topic],
+    ) -> vendetta_protocol_rt::Client {
         let server = self.server.get_or_init(|| {
             crate::control::server::Server::start(self.socket.clone(), self.supervision.clone())
                 .unwrap()
         });
-        let client = vendetta_protocol::Client::connect(server.path(), "world-events").unwrap();
+        let client = vendetta_protocol_rt::Client::connect(server.path(), "world-events").unwrap();
         client.subscribe(topics).unwrap();
         client
     }
@@ -355,7 +358,7 @@ impl World {
 
     /// The worker's state folder.
     pub(crate) fn state(&self) -> PathBuf {
-        vendetta_protocol::state_directory()
+        vendetta_protocol_rt::state_directory()
     }
 
     /// Writes `value` to `name` in the state folder, private, as the worker does.
@@ -840,7 +843,7 @@ pub(crate) fn git(folder: &Path, args: &[&str]) -> String {
     String::from_utf8(done.stdout).unwrap()
 }
 
-pub(crate) fn expect_event(client: &vendetta_protocol::Client, kind: &str) {
+pub(crate) fn expect_event(client: &vendetta_protocol_rt::Client, kind: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -854,7 +857,7 @@ pub(crate) fn expect_event(client: &vendetta_protocol::Client, kind: &str) {
 }
 
 /// Reads events on `client` until none came for a moment.
-pub(crate) fn drain_events(client: &vendetta_protocol::Client) {
+pub(crate) fn drain_events(client: &vendetta_protocol_rt::Client) {
     while client
         .next_event(std::time::Duration::from_millis(300))
         .unwrap()
@@ -915,7 +918,7 @@ pub(crate) fn agent_main() {
         std::thread::sleep(std::time::Duration::from_secs(600));
         std::process::exit(0);
     }
-    let start = vendetta_protocol::process::process_start(pid);
+    let start = vendetta_protocol_rt::process::process_start(pid);
     let log = dir.join(format!("input-{pid}.log"));
     let args = std::fs::read_to_string(dir.join(format!("args-{pid}"))).unwrap_or_default();
     let args: Vec<&str> = args.lines().collect();
@@ -1076,8 +1079,8 @@ fn answer_calls(dir: &Path, pid: u32) {
                 let asked: Value = serde_json::from_str(&text).unwrap();
                 let called = vendetta_instance::var_os(AGENT_CONTROL)
                     .map(PathBuf::from)
-                    .map_or_else(vendetta_protocol::socket_path, Ok)
-                    .and_then(|socket| vendetta_protocol::Client::connect(&socket, "fixture"))
+                    .map_or_else(vendetta_protocol_rt::socket_path, Ok)
+                    .and_then(|socket| vendetta_protocol_rt::Client::connect(&socket, "fixture"))
                     .and_then(|client| {
                         // A connection knows the ids it listed: an `id` given as a
                         // conversation key is resolved by its listing, as the CLI does.
@@ -1149,7 +1152,7 @@ fn plugin_main(dir: &Path, name: &str) -> ! {
     });
     let socket = PathBuf::from(vendetta_instance::var_os("VENDETTA_CONTROL_SOCKET").unwrap());
     let connect = || {
-        let client = vendetta_protocol::Client::connect(&socket, name).unwrap();
+        let client = vendetta_protocol_rt::Client::connect(&socket, name).unwrap();
         client
             .call("report_health", json!({"state": "running"}))
             .unwrap();

@@ -75,7 +75,7 @@ enum Command {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-hud", run);
+    vendetta_protocol_rt::run_main("vendetta-hud", run);
 }
 
 fn run() -> Result<()> {
@@ -125,7 +125,7 @@ fn card_command(explicit: Option<&Path>, command: Command) -> Result<()> {
 }
 
 fn serve(explicit: Option<&Path>) -> Result<()> {
-    vendetta_protocol::exit_on_panic();
+    vendetta_protocol_rt::exit_on_panic();
     let loaded = config::load(explicit)?;
     match resolve(loaded.hud.platform)? {
         #[cfg(target_os = "linux")]

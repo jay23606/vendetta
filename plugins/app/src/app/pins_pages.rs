@@ -515,7 +515,7 @@ pub(crate) fn load_state_of(directory: &Path, page: &str) -> Result<Value> {
     };
     let metadata = file.metadata()?;
     ensure!(
-        metadata.is_file() && metadata.uid() == vendetta_protocol::process::uid(),
+        metadata.is_file() && metadata.uid() == vendetta_protocol_rt::process::uid(),
         "The page's saved state cannot be read"
     );
     let mut raw = Vec::new();
@@ -543,11 +543,11 @@ pub(crate) fn save_page_state(directory: &Path, blob: &str, data: &Value) -> Res
         std::process::id(),
         PAGE_SAVES.fetch_add(1, Ordering::Relaxed)
     ));
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &temporary,
         &root.join(format!("{page}.state.json")),
         &raw,
-        vendetta_protocol::Atomic::PRIVATE,
+        vendetta_protocol_rt::Atomic::PRIVATE,
     )
     .context("The page's state could not be saved")
 }

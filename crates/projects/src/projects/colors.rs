@@ -203,12 +203,12 @@ fn known(saved: &Saved) -> Vec<(String, String)> {
 /// Reads the saved colours under their lock, lets `change` edit them, and
 /// saves them when `change` says they changed.
 fn update(change: impl FnOnce(&mut Saved) -> bool) -> Result<Saved> {
-    update_in(&vendetta_protocol::state_directory(), change)
+    update_in(&vendetta_protocol_rt::state_directory(), change)
 }
 
 fn update_in(dir: &Path, change: impl FnOnce(&mut Saved) -> bool) -> Result<Saved> {
-    vendetta_protocol::private_state_directory(dir)?;
-    let lock = vendetta_protocol::open_state_file(dir, "canvas.lock", true)?;
+    vendetta_protocol_rt::private_state_directory(dir)?;
+    let lock = vendetta_protocol_rt::open_state_file(dir, "canvas.lock", true)?;
     lock.lock()?;
     let mut saved = read(dir)?;
     if change(&mut saved) {
@@ -218,7 +218,7 @@ fn update_in(dir: &Path, change: impl FnOnce(&mut Saved) -> bool) -> Result<Save
 }
 
 fn read(dir: &Path) -> Result<Saved> {
-    vendetta_protocol::load_state(
+    vendetta_protocol_rt::load_state(
         dir,
         FILE,
         MAX_BYTES,
@@ -228,8 +228,8 @@ fn read(dir: &Path) -> Result<Saved> {
 }
 
 fn write(dir: &Path, saved: &Saved) -> Result<()> {
-    let temporary = format!("{}.canvas.tmp", vendetta_protocol::process::uuid()?);
-    vendetta_protocol::write_state(dir, FILE, &temporary, &serde_json::to_vec(saved)?)
+    let temporary = format!("{}.canvas.tmp", vendetta_protocol_rt::process::uuid()?);
+    vendetta_protocol_rt::write_state(dir, FILE, &temporary, &serde_json::to_vec(saved)?)
 }
 
 #[cfg(test)]

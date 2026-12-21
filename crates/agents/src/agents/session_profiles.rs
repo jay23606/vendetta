@@ -86,7 +86,7 @@ pub fn process_marker(pid: u32, start: &str) -> Option<String> {
     {
         return marker.clone();
     }
-    let raw = vendetta_protocol::process::environment(pid)?;
+    let raw = vendetta_protocol_rt::process::environment(pid)?;
     if crate::agents::discovery::process_start(pid) != start {
         return None;
     }
@@ -120,7 +120,7 @@ impl Store {
             .mode(0o700)
             .create(dir)?;
         let metadata = fs::symlink_metadata(dir)?;
-        let uid = vendetta_protocol::process::uid();
+        let uid = vendetta_protocol_rt::process::uid();
         ensure!(
             metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0,
             "Session profile metadata directory is not private"
@@ -194,8 +194,8 @@ impl Store {
             raw.len() as u64 <= MAX_BYTES,
             "Session profile metadata capacity reached"
         );
-        let temporary = format!("{}.tmp", vendetta_protocol::process::uuid()?);
-        vendetta_protocol::write_state(&self.dir, "snapshots.json", &temporary, &raw)
+        let temporary = format!("{}.tmp", vendetta_protocol_rt::process::uuid()?);
+        vendetta_protocol_rt::write_state(&self.dir, "snapshots.json", &temporary, &raw)
     }
 
     fn prepare(&mut self, profile: &Profile) -> Result<String> {
@@ -204,7 +204,7 @@ impl Store {
             self.snapshots.len() < LIMIT,
             "Session profile snapshot capacity reached; refusing an untracked launch"
         );
-        let token = vendetta_protocol::process::uuid()?;
+        let token = vendetta_protocol_rt::process::uuid()?;
         ensure!(token_valid(&token), "Invalid snapshot token");
         self.snapshots.push(Snapshot {
             token: token.clone(),

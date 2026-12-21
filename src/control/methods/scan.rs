@@ -53,7 +53,7 @@ pub(super) fn collect_pid_info(
             pids.entry(pid).or_insert_with(|| {
                 (
                     discovery::process_start(pid),
-                    vendetta_protocol::process::executable(pid).unwrap_or_default(),
+                    vendetta_protocol_rt::process::executable(pid).unwrap_or_default(),
                 )
             });
         }
@@ -437,7 +437,9 @@ impl Control {
         let exe_of = |pid: u32| {
             pid_info
                 .and_then(|map| map.get(&pid).map(|(_, exe)| exe.clone()))
-                .unwrap_or_else(|| vendetta_protocol::process::executable(pid).unwrap_or_default())
+                .unwrap_or_else(|| {
+                    vendetta_protocol_rt::process::executable(pid).unwrap_or_default()
+                })
         };
         Identity {
             boot: vendetta_ui_common::process::boot_id().to_owned(),
@@ -728,7 +730,7 @@ impl Control {
             && (identity.pane.is_empty()
                 || (!identity.pane_start.is_empty()
                     && discovery::process_start(identity.pane_pid) == identity.pane_start))
-            && vendetta_protocol::process::executable(identity.pid).unwrap_or_default()
+            && vendetta_protocol_rt::process::executable(identity.pid).unwrap_or_default()
                 == identity.executable;
         if !same {
             return Err(Stale.into());

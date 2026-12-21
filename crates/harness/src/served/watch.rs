@@ -107,10 +107,10 @@ impl Reader {
             question_pending: Some(status.question_pending),
             detail: status.detail.clone(),
             updated_ms: status.updated_ms,
-            cwd: vendetta_protocol::process::cwd(self.agent.pid)
+            cwd: vendetta_protocol_rt::process::cwd(self.agent.pid)
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            terminal: vendetta_protocol::process::terminal_variables(self.agent.pid),
+            terminal: vendetta_protocol_rt::process::terminal_variables(self.agent.pid),
             heartbeat_ms: 0,
             stale: false,
             background: Vec::new(),
@@ -139,7 +139,7 @@ pub(super) struct Watching {
 /// transcript's tail and written before this returns; one no longer listed
 /// is let go.
 pub(super) fn watch(kit: &Kit, watching: &Arc<Mutex<Watching>>, agents: &[Watched]) -> Result<()> {
-    let directory = vendetta_protocol::state_directory();
+    let directory = vendetta_protocol_rt::state_directory();
     let mut state = watching
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -198,8 +198,8 @@ pub(super) fn watch(kit: &Kit, watching: &Arc<Mutex<Watching>>, agents: &[Watche
 
 /// Reads on every watched transcript each tick and writes what changed.
 fn follow(kit: &Kit, watching: &Mutex<Watching>) {
-    let directory = vendetta_protocol::state_directory();
-    let heartbeat = vendetta_protocol::Heartbeat::new("harness watch", Duration::from_secs(120));
+    let directory = vendetta_protocol_rt::state_directory();
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("harness watch", Duration::from_secs(120));
     loop {
         heartbeat.beat();
         {

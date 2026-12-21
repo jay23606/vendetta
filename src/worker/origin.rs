@@ -92,7 +92,7 @@ pub(crate) fn source(peer: u32, plugin: Option<String>) -> Origin {
 /// When the peer is the `vendetta` CLI, the process that ran it is meant.
 pub(crate) fn process(peer: u32) -> String {
     let caller = if is_cli(peer) {
-        vendetta_protocol::process::info(peer)
+        vendetta_protocol_rt::process::info(peer)
             .map(|(parent, _)| parent)
             .filter(|parent| *parent > 1)
             .unwrap_or(peer)
@@ -108,8 +108,8 @@ pub(crate) fn process(peer: u32) -> String {
     {
         return unit;
     }
-    let executable = vendetta_protocol::process::executable(caller);
-    let argv: Vec<String> = vendetta_protocol::process::command_line(caller)
+    let executable = vendetta_protocol_rt::process::executable(caller);
+    let argv: Vec<String> = vendetta_protocol_rt::process::command_line(caller)
         .unwrap_or_default()
         .split(|byte| *byte == 0)
         .filter(|arg| !arg.is_empty())
@@ -126,7 +126,7 @@ fn is_cli(pid: u32) -> bool {
                 .to_owned()
         })
     };
-    let Some(peer) = vendetta_protocol::process::executable(pid)
+    let Some(peer) = vendetta_protocol_rt::process::executable(pid)
         .as_deref()
         .and_then(name)
     else {

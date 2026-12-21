@@ -68,8 +68,8 @@ pub fn forget(key: &str) {
 }
 
 fn alive(entry: &Pending) -> bool {
-    vendetta_protocol::process::process_start(entry.pid) == entry.start
-        && !vendetta_protocol::process::zombie(entry.pid)
+    vendetta_protocol_rt::process::process_start(entry.pid) == entry.start
+        && !vendetta_protocol_rt::process::zombie(entry.pid)
 }
 
 fn prune(pending: &mut HashMap<String, Pending>) {
@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn a_stop_holds_for_its_process_alone_while_it_runs() {
         let pid = std::process::id();
-        let start = vendetta_protocol::process::process_start(pid);
+        let start = vendetta_protocol_rt::process::process_start(pid);
         record("own-process", pid, &start);
         let first = since("own-process").expect("recorded");
         // Stopped again: the first Stop's time stands.

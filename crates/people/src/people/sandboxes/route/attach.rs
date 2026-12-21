@@ -49,7 +49,7 @@ fn attach_panes(
                 (Some(name), Some((known, line))) if known == name => line.clone(),
                 _ => {
                     let line =
-                        vendetta_protocol::process::command_line(pane.pid).unwrap_or_default();
+                        vendetta_protocol_rt::process::command_line(pane.pid).unwrap_or_default();
                     if let Some(name) = name {
                         lines.insert(pane.pid, (name, line.clone()));
                     }
@@ -136,7 +136,7 @@ pub(super) fn ensure_attach(
     command.extend([name.clone(), "--".into()]);
     command.extend(attach);
     let arguments: Vec<&str> = command.iter().map(String::as_str).collect();
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     control.place_attach(&state.display().to_string(), &name, &arguments)?;
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {

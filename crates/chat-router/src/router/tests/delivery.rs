@@ -125,7 +125,7 @@ fn a_prompt_whose_answer_a_lost_link_took_is_asked_once_more_under_its_request_i
 
 #[test]
 fn unconfirmed_input_never_replays_and_the_replacement_takes_the_next_prompt() {
-    let boot = vendetta_protocol::process::boot_id();
+    let boot = vendetta_protocol_rt::process::boot_id();
     let server = format!("/tmp/recovery.sock,1,1,{}", boot.trim());
     let old_key = vendetta_protocol::process_key(&server, "omp", 41, "1");
     let new_key = vendetta_protocol::process_key(&server, "omp", 42, "2");
@@ -176,7 +176,7 @@ fn unconfirmed_input_never_replays_and_the_replacement_takes_the_next_prompt() {
 #[test]
 fn process_replacement_never_retires_shutdown_delivery_or_interrupt_uncertainty() {
     let pid = std::process::id();
-    let boot = vendetta_protocol::process::boot_id();
+    let boot = vendetta_protocol_rt::process::boot_id();
     let server = format!("/tmp/recovery.sock,1,1,{}", boot.trim());
     let previous = vendetta_protocol::process_key(&server, "omp", pid, "1");
     let current = vendetta_protocol::process_key(&server, "omp", pid, "2");

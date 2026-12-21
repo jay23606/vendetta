@@ -197,7 +197,7 @@ fn a_linked_sandbox_runs_once_its_agents_are_read_and_its_refusals_reach_the_cal
         format!("{error:#}").contains("sandbox says no"),
         "{error:#}"
     );
-    assert!(!vendetta_protocol::uncertain(&error));
+    assert!(!vendetta_protocol_rt::uncertain(&error));
     assert_eq!(
         linked
             .link
@@ -382,7 +382,7 @@ fn a_call_whose_link_ends_is_uncertain_never_resent_and_the_sandbox_unreachable(
         .unwrap()
         .shutdown(std::net::Shutdown::Both);
     let error = held.join().unwrap().unwrap_err();
-    assert!(vendetta_protocol::uncertain(&error), "{error:#}");
+    assert!(vendetta_protocol_rt::uncertain(&error), "{error:#}");
     linked.reading.join().unwrap();
     assert_eq!(linked.sandbox.asked("hold").len(), 1);
     assert_eq!(linked.link.known().state, Some(SandboxState::Unreachable));

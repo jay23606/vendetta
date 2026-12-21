@@ -11,7 +11,7 @@ use std::{
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
-use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
+use vendetta_protocol_rt::poller::{Event, Events, PollMode, Poller};
 
 /// A parked connection's side of the bargain.
 pub trait Connection: Send + 'static {
@@ -746,7 +746,7 @@ pub struct Frames {
 impl std::io::Read for Frames {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         std::io::Read::read(
-            &mut vendetta_protocol::bounded::Within::new(&self.stream, self.deadline),
+            &mut vendetta_protocol_rt::bounded::Within::new(&self.stream, self.deadline),
             buf,
         )
     }

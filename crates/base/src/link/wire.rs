@@ -94,7 +94,7 @@ pub enum Own {
     /// A linked worker's app's read markers by `fleet_key`, whole, at link and
     /// whenever they change: the coordinator's app reads its chats up to them.
     Reads {
-        reads: vendetta_protocol::app_reads::Reads,
+        reads: vendetta_protocol_rt::app_reads::Reads,
     },
     /// On a worker's link: every synced credential's version, when any changed.
     Credentials {

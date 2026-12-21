@@ -15,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use vendetta_protocol::process::{process_start, server_identity};
+use vendetta_protocol_rt::process::{process_start, server_identity};
 use vendetta_terminal::{
     Backend, Input, KeyPress, LaunchDestination, LaunchReceipt, Pane, Pin, Placement, Root, Scope,
     Screen, Session, TerminalRef, Viewport, split_target, validate_session,
@@ -596,7 +596,7 @@ impl Backend for Kitty {
                             terminal: "xterm-kitty".into(),
                             // The window's terminal, on its process's
                             // standard input.
-                            pane_tty: vendetta_protocol::process::descriptor(window.pid, 0)
+                            pane_tty: vendetta_protocol_rt::process::descriptor(window.pid, 0)
                                 .filter(|tty| tty.starts_with("/dev/"))
                                 .map(|tty| tty.to_string_lossy().into_owned())
                                 .unwrap_or_default(),
@@ -902,7 +902,7 @@ impl Backend for Kitty {
     }
 
     fn placement(&self, pid: u32, start: &str, terminal: &[String]) -> Result<Option<Placement>> {
-        use vendetta_protocol::process::variable;
+        use vendetta_protocol_rt::process::variable;
         // As its hook ran: its Kitty and window, which outlive it.
         let window = variable(terminal, "KITTY_PID")
             .and_then(|kitty| kitty.parse::<u32>().ok())

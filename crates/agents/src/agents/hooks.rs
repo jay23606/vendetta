@@ -13,15 +13,15 @@ use vendetta_base::harnesses as registry;
 use vendetta_harness::status::HookRecord;
 
 pub fn directory() -> PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
 }
 
 /// Every folder of status records: hooks' in the state root, native
-/// bridges' in memory ([`vendetta_protocol::records_directory`]); one where
+/// bridges' in memory ([`vendetta_protocol_rt::records_directory`]); one where
 /// they are the same.
 pub fn directories() -> Vec<PathBuf> {
     let mut directories = vec![directory()];
-    let records = vendetta_protocol::records_directory();
+    let records = vendetta_protocol_rt::records_directory();
     if !directories.contains(&records) {
         directories.push(records);
     }
@@ -36,7 +36,7 @@ pub(super) fn load() -> HashMap<u32, Vec<HookRecord>> {
     let worker = vendetta_base::in_worker();
     let (agents, observed) = load_from(
         &directory(),
-        &vendetta_protocol::records_directory(),
+        &vendetta_protocol_rt::records_directory(),
         worker,
     );
     if worker {
@@ -86,7 +86,7 @@ fn load_paths(
         let bridged = native_folder
             .then(|| crate::agents::native::record_fresh(&path, &hook))
             .flatten();
-        if !vendetta_protocol::process::alive(hook.pid) {
+        if !vendetta_protocol_rt::process::alive(hook.pid) {
             if clear {
                 if bridged.is_none() && !registry::capabilities(&hook.provider).has_mod {
                     observed.push(hook);

@@ -155,11 +155,11 @@ pub(crate) struct Paths {
 
 impl Paths {
     pub(crate) fn new() -> Result<Self> {
-        Self::at(vendetta_protocol::state_directory().join("schedules"))
+        Self::at(vendetta_protocol_rt::state_directory().join("schedules"))
     }
 
     pub(crate) fn at(dir: PathBuf) -> Result<Self> {
-        vendetta_protocol::private_directory(
+        vendetta_protocol_rt::private_directory(
             &dir,
             "Schedule directory must be private, owned, and not a symlink",
         )?;
@@ -235,7 +235,7 @@ impl Paths {
             "Schedule state exceeds size limit"
         );
         let temp = format!(".{}.tmp", nonce()?);
-        vendetta_protocol::write_state(&self.dir, name, &temp, &raw)
+        vendetta_protocol_rt::write_state(&self.dir, name, &temp, &raw)
     }
 
     pub(crate) fn state(&self) -> Result<State> {
@@ -263,7 +263,7 @@ impl Paths {
 }
 
 pub(crate) fn nonce() -> Result<String> {
-    vendetta_protocol::process::uuid()
+    vendetta_protocol_rt::process::uuid()
 }
 
 // Canonicalize existing ancestors as well as sockets; a not-yet-created server

@@ -19,9 +19,10 @@ use std::{
 };
 use vendetta_plugin_rt::{plugin_table, terminating};
 use vendetta_protocol::{
-    Action, Client, Event, Heartbeat, KEY, ServiceCall, Topic,
+    Action, Event, KEY, ServiceCall, Topic,
     rpc::desktop::{FOCUS_WINDOW, FOCUSED_WINDOW},
 };
+use vendetta_protocol_rt::{Client, Heartbeat};
 use vendetta_terminal::keys::Applied;
 
 /// How often Hyprland hears that the binds are still wanted, and the config is
@@ -204,7 +205,7 @@ fn serve_call(client: &Client, desktop: &mut Desktop, call: u64) {
 }
 
 fn main() {
-    vendetta_protocol::run_main("Error", run);
+    vendetta_protocol_rt::run_main("Error", run);
 }
 
 fn run() -> Result<()> {
@@ -213,7 +214,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Desktop-wide keys for Vendetta; started by the notification worker",
     );
-    let (path, _) = vendetta_protocol::config_path(explicit.clone());
+    let (path, _) = vendetta_protocol_rt::config_path(explicit.clone());
     let config = plugin_table::<Settings>(explicit.as_deref(), "shortcuts")?;
     let platform = config
         .settings
@@ -221,12 +222,12 @@ fn run() -> Result<()> {
         .platform
         .unwrap_or(Platform::Auto)
         .resolve();
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let mut desktop = Desktop::start(platform)?;
     let client = Client::from_env("shortcuts")?;
     client.subscribe(&[Topic::Actions, Topic::ServiceCalls, Topic::Resync])?;
     client.call("set_services", json!({ "services": declaration() }))?;
-    let saved = vendetta_protocol::state_directory().join(match platform {
+    let saved = vendetta_protocol_rt::state_directory().join(match platform {
         Platform::Macos => "shortcuts/macos.json",
         _ => "shortcuts/hyprland.lua",
     });

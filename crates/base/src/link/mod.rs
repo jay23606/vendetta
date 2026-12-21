@@ -26,7 +26,8 @@ use std::{
 };
 use tungstenite::{Message, WebSocket};
 use vendetta_link::{Channels, EVENTS, Pipe, Pipes, Side, pipes::SuspendedPipe};
-use vendetta_protocol::{Event, Frame, Uncertain};
+use vendetta_protocol::{Event, Frame};
+use vendetta_protocol_rt::Uncertain;
 use wire::{Line, Own};
 
 /// Lines queued for the peer at most; past it, the link closes.
@@ -279,7 +280,7 @@ impl Link {
         stream: UnixStream,
     ) -> std::result::Result<(), (UnixStream, anyhow::Error)> {
         let opened = if self.resumable_pipes() {
-            vendetta_protocol::process::uuid().and_then(|id| {
+            vendetta_protocol_rt::process::uuid().and_then(|id| {
                 let s =
                     self.pipes
                         .open_resumable(id.clone(), target.to_owned(), socket.to_owned())?;

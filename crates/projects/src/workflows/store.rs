@@ -23,7 +23,7 @@ const STAGING: &str = ".staging";
 
 /// Installed workflows' folders.
 pub fn root() -> PathBuf {
-    vendetta_protocol::data_directory().join("workflows")
+    vendetta_protocol_rt::data_directory().join("workflows")
 }
 
 /// What an install keeps of a workflow.

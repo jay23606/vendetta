@@ -278,23 +278,26 @@ pub struct Registry {
     reader: Reader,
     /// Shipped plugins' declared leaves; none, [`crate::plugin_shared_keys::SHIPPED`].
     shipped: Option<Declarations>,
+    /// Data directory holding `<data>/plugins/NAME/install.json` for a worker.
+    data_dir: Option<std::path::PathBuf>,
 }
 
 impl Registry {
-    /// A worker's: an installed plugin's own declaration counts.
-    pub fn worker() -> Self {
-        Self::new(Reader::Worker)
+    /// A worker's: an installed plugin's own declaration in `data_dir` counts.
+    pub fn worker_in(data_dir: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            reader: Reader::Worker,
+            shipped: None,
+            data_dir: Some(data_dir.into()),
+        }
     }
 
     /// The coordinator's: a plugin it does not ship may share any key but the never-list's.
     pub fn coordinator() -> Self {
-        Self::new(Reader::Coordinator)
-    }
-
-    fn new(reader: Reader) -> Self {
         Self {
-            reader,
+            reader: Reader::Coordinator,
             shipped: None,
+            data_dir: None,
         }
     }
 
@@ -385,7 +388,11 @@ impl Registry {
                 }
                 let declared = match self.reader {
                     Reader::Coordinator => return Sharing::Shared,
-                    Reader::Worker => installed_shared(name),
+                    Reader::Worker => self
+                        .data_dir
+                        .as_deref()
+                        .map(|dir| installed_shared(dir, name))
+                        .unwrap_or_default(),
                 };
                 if declared
                     .iter()
@@ -493,7 +500,7 @@ impl Registry {
 
 /// The keys installed plugin `name` declares shared, from its
 /// `<data>/plugins/NAME/install.json`; none when it has none.
-fn installed_shared(name: &str) -> Vec<String> {
+fn installed_shared(data_dir: &std::path::Path, name: &str) -> Vec<String> {
     if name.is_empty()
         || !name
             .bytes()
@@ -506,10 +513,7 @@ fn installed_shared(name: &str) -> Vec<String> {
         #[serde(default)]
         shared: Vec<String>,
     }
-    let path = crate::data_directory()
-        .join("plugins")
-        .join(name)
-        .join("install.json");
+    let path = data_dir.join("plugins").join(name).join("install.json");
     let modified = std::fs::metadata(&path)
         .and_then(|metadata| metadata.modified())
         .ok();
@@ -552,11 +556,6 @@ fn matches(pattern: &str, path: &[&str]) -> bool {
             .iter()
             .zip(path)
             .all(|(want, have)| *want == "*" || want == have)
-}
-
-/// How the key at `path` (its dotted parts) may come from a worker's shared layer.
-pub fn sharing(path: &[&str]) -> Sharing {
-    Registry::worker().sharing(path)
 }
 
 /// Whether some key at or below the table at `path` is shared: a table
@@ -611,17 +610,6 @@ pub fn leaves<'a>(
     }
 }
 
-/// Why a worker's shared layer may not set `value` at `path`; none when it may.
-pub fn refusal(path: &[String], value: &toml::Value) -> Option<String> {
-    Registry::worker().refusal(path, value)
-}
-
-/// `settings` with only what a worker's shared layer may set, and the keys
-/// left out, which a worker logs and ignores.
-pub fn keep_shareable(settings: &toml::Table) -> (toml::Table, Vec<String>) {
-    Registry::worker().keep_shareable(settings)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,109 +636,105 @@ mod tests {
     #[test]
     fn a_plugins_keys_are_shared_by_its_declaration() {
         let temp = tempfile::tempdir().unwrap();
-        let instance = vendetta_instance::Instance::new("registry");
-        instance.set_var("XDG_DATA_HOME", temp.path());
-        instance.run(|| {
-            let folder = crate::data_directory().join("plugins/extra");
-            std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(
-                folder.join("install.json"),
-                r#"{"name": "extra", "shared": ["mode", "sound_file", "host_only"]}"#,
-            )
-            .unwrap();
-            let worker = Registry::worker().with_shipped(shipped());
-            let coordinator = Registry::coordinator().with_shipped(shipped());
-            for registry in [&worker, &coordinator] {
-                for key in [
-                    "plugins.notes.theme",
-                    "plugins.notes.sync.every",
-                    "plugins.notes.keys.chooser",
-                    "plugins.notes.enabled",
-                    "plugins.notes.secret_approvals",
-                    "plugins.notes.source",
-                    "plugins.notes.commit",
-                    "plugins.extra.mode",
-                    "plugins.other.enabled",
-                ] {
-                    assert_eq!(registry.sharing(&parts(key)), Sharing::Shared, "{key}");
-                }
-                for key in [
-                    // Undeclared, or declared but on the never-list.
-                    "plugins.notes.width",
-                    // Declared leaves only, never a table's other keys.
-                    "plugins.notes.sync.other",
-                    "plugins.notes.sync",
-                    "plugins.notes.keys.chooser.more",
-                    "plugins.notes.cache_dir",
-                    "plugins.notes.command",
-                    "plugins.extra.sound_file",
-                    "plugins.extra.host_only",
-                    "plugins.extra.path",
-                    "plugins.other.command",
-                    "plugins.other.vault",
-                    "plugins.other.input_device",
-                    "plugins.other.sockets",
-                    "plugins.other.exposes",
-                    "plugins.notes",
-                ] {
-                    assert_eq!(registry.sharing(&parts(key)), Sharing::HostOnly, "{key}");
-                }
+        let folder = temp.path().join("plugins/extra");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("install.json"),
+            r#"{"name": "extra", "shared": ["mode", "sound_file", "host_only"]}"#,
+        )
+        .unwrap();
+        let worker = Registry::worker_in(temp.path()).with_shipped(shipped());
+        let coordinator = Registry::coordinator().with_shipped(shipped());
+        for registry in [&worker, &coordinator] {
+            for key in [
+                "plugins.notes.theme",
+                "plugins.notes.sync.every",
+                "plugins.notes.keys.chooser",
+                "plugins.notes.enabled",
+                "plugins.notes.secret_approvals",
+                "plugins.notes.source",
+                "plugins.notes.commit",
+                "plugins.extra.mode",
+                "plugins.other.enabled",
+            ] {
+                assert_eq!(registry.sharing(&parts(key)), Sharing::Shared, "{key}");
             }
-            // A plugin not installed here: host-only on a worker; the
-            // coordinator, which installs none, takes it for workers to filter.
-            assert_eq!(
-                worker.sharing(&parts("plugins.other.mode")),
-                Sharing::HostOnly
-            );
-            assert_eq!(
-                coordinator.sharing(&parts("plugins.other.mode")),
-                Sharing::Shared
-            );
-            // A shipped plugin is its table's alone, on the coordinator too.
-            assert_eq!(
-                coordinator.sharing(&parts("plugins.notes.width")),
-                Sharing::HostOnly
-            );
-            // A credential only by reference, a token's command never.
-            assert!(
-                coordinator
-                    .refusal(
-                        &["plugins".into(), "other".into(), "token".into()],
-                        &"abc".into()
-                    )
-                    .is_some()
-            );
-            assert!(
-                coordinator
-                    .refusal(
-                        &["plugins".into(), "other".into(), "token".into()],
-                        &"pass://v/i".into()
-                    )
-                    .is_none()
-            );
-            let token_command: Vec<String> = parts("plugins.other.token.command")
-                .into_iter()
-                .map(String::from)
-                .collect();
-            assert!(
-                coordinator
-                    .refusal(&token_command, &toml::Value::Array(vec![]))
-                    .is_some()
-            );
-            // Filtered on load: a worker keeps what is declared here.
-            let layer: toml::Table = "[plugins.extra]\nmode = 'x'\nother = 1\n\
+            for key in [
+                // Undeclared, or declared but on the never-list.
+                "plugins.notes.width",
+                // Declared leaves only, never a table's other keys.
+                "plugins.notes.sync.other",
+                "plugins.notes.sync",
+                "plugins.notes.keys.chooser.more",
+                "plugins.notes.cache_dir",
+                "plugins.notes.command",
+                "plugins.extra.sound_file",
+                "plugins.extra.host_only",
+                "plugins.extra.path",
+                "plugins.other.command",
+                "plugins.other.vault",
+                "plugins.other.input_device",
+                "plugins.other.sockets",
+                "plugins.other.exposes",
+                "plugins.notes",
+            ] {
+                assert_eq!(registry.sharing(&parts(key)), Sharing::HostOnly, "{key}");
+            }
+        }
+        // A plugin not installed here: host-only on a worker; the
+        // coordinator, which installs none, takes it for workers to filter.
+        assert_eq!(
+            worker.sharing(&parts("plugins.other.mode")),
+            Sharing::HostOnly
+        );
+        assert_eq!(
+            coordinator.sharing(&parts("plugins.other.mode")),
+            Sharing::Shared
+        );
+        // A shipped plugin is its table's alone, on the coordinator too.
+        assert_eq!(
+            coordinator.sharing(&parts("plugins.notes.width")),
+            Sharing::HostOnly
+        );
+        // A credential only by reference, a token's command never.
+        assert!(
+            coordinator
+                .refusal(
+                    &["plugins".into(), "other".into(), "token".into()],
+                    &"abc".into()
+                )
+                .is_some()
+        );
+        assert!(
+            coordinator
+                .refusal(
+                    &["plugins".into(), "other".into(), "token".into()],
+                    &"pass://v/i".into()
+                )
+                .is_none()
+        );
+        let token_command: Vec<String> = parts("plugins.other.token.command")
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert!(
+            coordinator
+                .refusal(&token_command, &toml::Value::Array(vec![]))
+                .is_some()
+        );
+        // Filtered on load: a worker keeps what is declared here.
+        let layer: toml::Table = "[plugins.extra]\nmode = 'x'\nother = 1\n\
                  [plugins.other]\nmode = 'y'\nenabled = true\n"
-                .parse()
-                .unwrap();
-            let (kept, ignored) = worker.keep_shareable(&layer);
-            assert_eq!(
-                kept,
-                "[plugins.extra]\nmode = 'x'\n[plugins.other]\nenabled = true\n"
-                    .parse::<toml::Table>()
-                    .unwrap()
-            );
-            assert_eq!(ignored.len(), 2, "{ignored:?}");
-        });
+            .parse()
+            .unwrap();
+        let (kept, ignored) = worker.keep_shareable(&layer);
+        assert_eq!(
+            kept,
+            "[plugins.extra]\nmode = 'x'\n[plugins.other]\nenabled = true\n"
+                .parse::<toml::Table>()
+                .unwrap()
+        );
+        assert_eq!(ignored.len(), 2, "{ignored:?}");
     }
 
     fn path(key: &str) -> Vec<String> {
@@ -762,7 +746,7 @@ mod tests {
     #[test]
     fn a_shipped_leaf_takes_only_its_kind() {
         for registry in [
-            Registry::worker().with_shipped(shipped()),
+            Registry::worker_in(std::path::PathBuf::new()).with_shipped(shipped()),
             Registry::coordinator().with_shipped(shipped()),
         ] {
             for (key, value) in [
@@ -814,7 +798,7 @@ mod tests {
     fn the_cores_shared_plugin_keys_take_their_kind() {
         let commit = "0123456789abcdef0123456789abcdef01234567";
         for registry in [
-            Registry::worker().with_shipped(shipped()),
+            Registry::worker_in(std::path::PathBuf::new()).with_shipped(shipped()),
             Registry::coordinator().with_shipped(shipped()),
         ] {
             for plugin in ["telegram", "notes", "not-shipped"] {

@@ -17,7 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_link::{Channels, Pipe, Pipes, SILENCE, Side, WRITE_DEADLINE, Writer};
-use vendetta_protocol::{Frame, Uncertain};
+use vendetta_protocol::Frame;
+use vendetta_protocol_rt::Uncertain;
 
 /// A call's answer: a result, the sandbox's error (certain), or an end of
 /// the link or channel after the call was written (uncertain).
@@ -341,7 +342,7 @@ pub struct Lease {
 impl Lease {
     pub fn call(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
         let result = self.conn.request(self.c, method, params, timeout);
-        if result.as_ref().is_err_and(vendetta_protocol::uncertain) {
+        if result.as_ref().is_err_and(vendetta_protocol_rt::uncertain) {
             self.healthy = false;
         }
         result
@@ -361,7 +362,7 @@ impl Drop for Lease {
 
 /// A failure before anything was written: certain, whatever it says.
 pub fn certain(error: anyhow::Error) -> anyhow::Error {
-    if vendetta_protocol::uncertain(&error) {
+    if vendetta_protocol_rt::uncertain(&error) {
         anyhow!("{error:#}")
     } else {
         error

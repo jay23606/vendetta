@@ -16,7 +16,7 @@ pub struct Enrollment {
 
 /// Where this worker keeps its keys and enrollment.
 pub fn directory() -> PathBuf {
-    vendetta_protocol::state_directory().join("coordinator")
+    vendetta_protocol_rt::state_directory().join("coordinator")
 }
 
 /// This worker's id at its coordinator, while it has joined one.

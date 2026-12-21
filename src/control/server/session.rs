@@ -439,7 +439,7 @@ impl Session {
         // ending after the call was written, is not answered: the client
         // sees the connection end, which it treats as uncertain.
         if let Err(error) = &result
-            && vendetta_protocol::uncertain(error)
+            && vendetta_protocol_rt::uncertain(error)
         {
             bail!("{method} is uncertain: {error:#}");
         }
@@ -508,7 +508,7 @@ impl Session {
         hub.deliverers.remove(&connection);
         if self.declared_providers && vendetta_people::people::connections::forget(connection) {
             vendetta_people::people::connections::plumb(
-                &vendetta_protocol::state_directory(),
+                &vendetta_protocol_rt::state_directory(),
                 &vendetta_people::people::connections::sandboxes(),
             );
         }

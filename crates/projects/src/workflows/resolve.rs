@@ -190,7 +190,7 @@ impl Loaded {
 
 fn expand(path: &str) -> std::path::PathBuf {
     match path.strip_prefix("~/") {
-        Some(rest) => vendetta_protocol::dirs::var_os("HOME")
+        Some(rest) => vendetta_protocol_rt::dirs::var_os("HOME")
             .map(std::path::PathBuf::from)
             .unwrap_or_default()
             .join(rest),

@@ -700,7 +700,7 @@ fn a_join_to_a_full_backlog_tries_again_until_its_deadline() {
     bind(&listener, &SocketAddrUnix::new(&path).unwrap()).unwrap();
     listen(&listener, 0).unwrap();
     let mut waiting = Vec::new();
-    while let Some(stream) = vendetta_protocol::bounded::try_connect(&path).unwrap() {
+    while let Some(stream) = vendetta_protocol_rt::bounded::try_connect(&path).unwrap() {
         waiting.push(stream);
     }
     let pair = pair();

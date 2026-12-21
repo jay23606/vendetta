@@ -7,14 +7,14 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
-use vendetta_protocol::process::{process_start, uid};
+use vendetta_protocol_rt::process::{process_start, uid};
 
 const PREFIX: &str = "exec-";
 
 /// Where the private directories live: `$XDG_RUNTIME_DIR/vendetta/secrets` (on macOS, the
 /// runtime directory `vendetta_protocol` names). `None` without one.
 pub fn secrets_root() -> Option<PathBuf> {
-    vendetta_protocol::runtime_directory().map(|runtime| runtime.join("vendetta/secrets"))
+    vendetta_protocol_rt::runtime_directory().map(|runtime| runtime.join("vendetta/secrets"))
 }
 
 /// This process's directory, `ROOT/exec-PID-START`, mode 0700, with 0600 files. Removed

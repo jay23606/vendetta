@@ -44,7 +44,7 @@ fn world() -> (World, PathBuf) {
 #[test]
 fn a_manager_starts_with_its_team_is_briefed_once_and_members_move() {
     let (world, work) = world();
-    let master = vendetta_protocol::master_directory();
+    let master = vendetta_protocol_rt::master_directory();
     std::fs::create_dir_all(&master).unwrap();
     let a = world.start("work", "a", &work, "team-a");
     let b = world.start("work", "b", &work, "team-b");
@@ -804,7 +804,7 @@ fn nested_teams_start_brief_refuse_cycles_and_delete_bottom_up() {
 
     // Cycles refuse at any depth, from agents and the owner alike.
     let boss = {
-        let master = vendetta_protocol::master_directory();
+        let master = vendetta_protocol_rt::master_directory();
         std::fs::create_dir_all(&master).unwrap();
         world.start(vendetta_protocol::CHATS, "boss", &master, "team-boss")
     };

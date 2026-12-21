@@ -59,7 +59,7 @@ impl Reconciler {
     /// coordinator's, under this worker's root; those of one another worker
     /// runs now, which the coordinator holds, are dropped here (their agents
     /// run on, that worker's to keep); and each changed one is sent up.
-    pub(super) fn hand_over(&mut self, heartbeat: &vendetta_protocol::Heartbeat) {
+    pub(super) fn hand_over(&mut self, heartbeat: &vendetta_protocol_rt::Heartbeat) {
         let Some(me_id) = vendetta_base::enrollment::worker_id() else {
             return;
         };

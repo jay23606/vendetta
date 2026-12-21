@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const INFO_CALL_TIMEOUT: Duration = Duration::from_secs(4);
@@ -250,7 +250,7 @@ pub fn collect(
     let claude_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
-    let state_dir = vendetta_protocol::state_directory();
+    let state_dir = vendetta_protocol_rt::state_directory();
     merge_local_caches(
         &mut snapshot,
         home.as_deref(),

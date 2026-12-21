@@ -18,7 +18,7 @@ fn auto_delete_keeps_what_it_must_and_deletes_what_is_due() {
     let work = world.project("work");
     let boot = vendetta_ui_common::process::boot_id();
     let now = chrono::Utc::now().timestamp_millis();
-    let master = vendetta_protocol::master_directory();
+    let master = vendetta_protocol_rt::master_directory();
     std::fs::create_dir_all(&master).unwrap();
     let sentinel = world.dir.path().join("gone-topic.jsonl");
     std::fs::write(&sentinel, "owned conversation sentinel\n").unwrap();
@@ -239,7 +239,7 @@ fn auto_delete_keeps_what_it_must_and_deletes_what_is_due() {
 
     // The worker's pass, while off: nothing goes.
     let heartbeat =
-        vendetta_protocol::Heartbeat::new("Auto-delete", std::time::Duration::from_secs(600));
+        vendetta_protocol_rt::Heartbeat::new("Auto-delete", std::time::Duration::from_secs(600));
     let mut worker = world.worker();
     let pass = |worker: &mut Box<dyn vendetta_agents::agents::handle::Handle>| {
         vendetta_agents::agents::auto_delete::tick(worker.as_mut(), &heartbeat, true).unwrap()

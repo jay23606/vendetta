@@ -107,7 +107,7 @@ fn people_overview_shows_each_person_their_address_and_how_to_connect() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../fixtures/kit/people_overview.json")).unwrap();
     let (dir, instance) = super::worker::folders("admin");
-    let state = instance.run(vendetta_protocol::state_directory);
+    let state = instance.run(vendetta_protocol_rt::state_directory);
     private(&state);
     let ports: std::collections::HashMap<&str, u16> = ["ana", "boris", "cleo", "dana"]
         .map(|name| (name, free_port()))
@@ -146,7 +146,7 @@ fn people_overview_shows_each_person_their_address_and_how_to_connect() {
         std::os::unix::fs::PermissionsExt::from_mode(0o600),
     )
     .unwrap();
-    let links = instance.run(|| vendetta_protocol::dirs::var_os("XDG_RUNTIME_DIR"));
+    let links = instance.run(|| vendetta_protocol_rt::dirs::var_os("XDG_RUNTIME_DIR"));
     let links = PathBuf::from(links.unwrap()).join("vendetta/links");
     let acme = json!([
         {"id": "acme", "name": "Acme Code", "icon": {"symbol": "code"}, "origin": "own",
@@ -353,7 +353,7 @@ fn people_overview_shows_each_person_their_address_and_how_to_connect() {
 #[test]
 fn people_overview_never_waits_long_on_endpoints_that_do_not_answer() {
     let (dir, instance) = super::worker::folders("admin");
-    let state = instance.run(vendetta_protocol::state_directory);
+    let state = instance.run(vendetta_protocol_rt::state_directory);
     private(&state);
     let names = ["ana", "boris", "cleo", "dana", "eve"];
     // Bound, listening, never accepting: a connect succeeds and a read waits.

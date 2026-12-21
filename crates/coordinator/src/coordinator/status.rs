@@ -6,9 +6,9 @@ use std::time::Duration;
 use vendetta_protocol::rpc::coordinator::{CoordinatorStatusReply, LinkState};
 
 pub fn command(json: bool) -> Result<()> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     let status: CoordinatorStatusReply = serde_json::from_value(
-        vendetta_protocol::Client::connect(&socket, "coordinator-status")
+        vendetta_protocol_rt::Client::connect(&socket, "coordinator-status")
             .with_context(|| {
                 // On the coordinator's own host, its view is the fleet's.
                 if super::socket_path().is_ok_and(|coordinator| coordinator.exists()) {

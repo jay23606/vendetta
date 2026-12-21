@@ -4,9 +4,9 @@
 use anyhow::{Result, bail, ensure};
 
 pub use vendetta_protocol::shared_keys::{
-    HOST_ONLY, Registry, SHARED, Sharing, keep_shareable, leaves, partly_shared, refusal, secret,
-    sharing,
+    HOST_ONLY, Registry, SHARED, Sharing, leaves, partly_shared, secret,
 };
+pub use vendetta_protocol_rt::shared_keys::{keep_shareable, refusal, sharing};
 
 /// `settings`, a shared entry's table, checked whole as the coordinator
 /// takes it: every key shareable (a plugin it does not ship, any key but the
@@ -303,7 +303,7 @@ impl Layers {
         // Joined: the layer as every reader applies it, an empty one before
         // the first arrives: the worker's own rules never apply while joined.
         let shared = if vendetta_protocol::config::joined(&own) {
-            Some(vendetta_protocol::config::shareable(
+            Some(vendetta_protocol_rt::config::shareable(
                 table(&vendetta_protocol::config::shared_path(config))?.unwrap_or_default(),
             ))
         } else {
@@ -314,7 +314,7 @@ impl Layers {
 
     /// The effective table: own over shared, enforced keys the shared layer's.
     pub fn effective(&self) -> toml::Table {
-        vendetta_protocol::config::layered(self.own.clone(), self.shared.clone())
+        vendetta_protocol_rt::config::layered(self.own.clone(), self.shared.clone())
     }
 
     /// Where the value at `path` comes from.

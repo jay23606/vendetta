@@ -19,7 +19,7 @@ use std::{
     time::Duration,
 };
 use vendetta_plugin_rt::terminating;
-use vendetta_protocol::Heartbeat;
+use vendetta_protocol_rt::Heartbeat;
 
 const KITTEN: &str = include_str!("kitten.py");
 
@@ -79,7 +79,7 @@ fn load(path: Option<&Path>) -> Result<Settings> {
 /// The actions this plugin offers for desktop-wide keys: Vendetta's, always
 /// in Kitty, whatever window has focus.
 fn actions(explicit: Option<PathBuf>) -> Result<Vec<vendetta_protocol::Action>> {
-    let (config, named) = vendetta_protocol::config_path(explicit);
+    let (config, named) = vendetta_protocol_rt::config_path(explicit);
     let mut program = vec![
         std::env::current_exe()?
             .with_file_name("vendetta")
@@ -126,7 +126,7 @@ fn actions(explicit: Option<PathBuf>) -> Result<Vec<vendetta_protocol::Action>> 
 
 /// Where the kitten lives: Kitty loads it from a file.
 fn write_kitten() -> Result<PathBuf> {
-    let directory = vendetta_protocol::state_directory().join("kitty");
+    let directory = vendetta_protocol_rt::state_directory().join("kitty");
     fs::create_dir_all(&directory)?;
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
     let path = directory.join("vendetta_kitten.py");
@@ -137,17 +137,17 @@ fn write_kitten() -> Result<PathBuf> {
 }
 
 fn main() {
-    vendetta_protocol::run_main("Error", run);
+    vendetta_protocol_rt::run_main("Error", run);
 }
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let settings = load(cli.config.as_deref())?;
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let kitten = write_kitten()?;
     let backend = Arc::new(kitty::Kitty::new(settings.sockets, settings.popup, kitten));
     let socket = vendetta_terminal::rpc::serve(backend.clone())?;
-    let client = Arc::new(vendetta_protocol::Client::from_env("terminal-kitty")?);
+    let client = Arc::new(vendetta_protocol_rt::Client::from_env("terminal-kitty")?);
     client.call("report_health", serde_json::json!({"state": "running"}))?;
     client.call(
         "set_actions",

@@ -249,7 +249,7 @@ pub fn current_targets() -> Result<Vec<Target>> {
     if vendetta_base::settings::person::is_person() {
         return Ok(Vec::new());
     }
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     let settings = match crate::people::sandboxes::link::links() {
         Some(links) => links.settings()?,
         None => crate::people::sandboxes::settings(None)?,
@@ -389,7 +389,7 @@ pub const HOST_TOOLS: &str = "agents";
 
 /// Its folder: `<state>/tools/host`, whose `vendetta-tools/shared` their Claude loads.
 pub(crate) fn host_tools_dir() -> PathBuf {
-    vendetta_protocol::state_directory().join("tools/host")
+    vendetta_protocol_rt::state_directory().join("tools/host")
 }
 
 vendetta_instance::instance_local! {

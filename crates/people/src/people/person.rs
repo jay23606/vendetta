@@ -35,7 +35,7 @@ pub(super) fn state_home(root: &Path) -> PathBuf {
     root.join("state")
 }
 
-/// Their state directory, as `vendetta_protocol::state_directory` gives it
+/// Their state directory, as `vendetta_protocol_rt::state_directory` gives it
 /// in their worker.
 pub(super) fn state_directory(root: &Path) -> PathBuf {
     state_home(root).join("vendetta")
@@ -70,7 +70,7 @@ pub(super) const ADMIN_CONFIG_HOME: &str = "VENDETTA_ADMIN_CONFIG_HOME";
 
 /// The admin's runtime directory, which the layout needs.
 pub(super) fn admin_runtime() -> Result<PathBuf> {
-    vendetta_protocol::runtime_directory().context("XDG_RUNTIME_DIR is not set")
+    vendetta_protocol_rt::runtime_directory().context("XDG_RUNTIME_DIR is not set")
 }
 
 /// `vendetta person NAME CMD…`: runs `vendetta CMD…` as NAME's worker, in
@@ -84,7 +84,7 @@ pub fn run(name: &str, command: &[String]) -> Result<()> {
         !is_person(),
         "A person's Vendetta cannot start another person's"
     );
-    let admin_state = vendetta_protocol::state_directory();
+    let admin_state = vendetta_protocol_rt::state_directory();
     let registry = crate::people::members::registry::Store::peek(&admin_state)?;
     let entry = registry
         .get(name)
@@ -110,7 +110,7 @@ pub fn run(name: &str, command: &[String]) -> Result<()> {
         config.display()
     );
     let runtime = runtime(&admin_runtime()?, name);
-    vendetta_protocol::private_state_directory(&runtime)?;
+    vendetta_protocol_rt::private_state_directory(&runtime)?;
     // Their own `vendetta`, so their config's plugins register its commands.
     let mut child = vendetta_instance::command(std::env::current_exe()?);
     child

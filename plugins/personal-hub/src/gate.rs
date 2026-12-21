@@ -55,11 +55,11 @@ fn walk(root: &Path, folder: &Path, entries: &mut Vec<(PathBuf, u64, i64, i64)>)
 /// The hub's own state folder, `$XDG_STATE_HOME/personal-hub`, as its
 /// contents: the hub rewrites its ledger on every call, unchanged or not.
 pub fn hub_state() -> u64 {
-    let base = vendetta_protocol::dirs::var_os("XDG_STATE_HOME")
+    let base = vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
-            vendetta_protocol::dirs::var_os("HOME")
+            vendetta_protocol_rt::dirs::var_os("HOME")
                 .map(|home| Path::new(&home).join(".local/state"))
         });
     let Some(base) = base else {

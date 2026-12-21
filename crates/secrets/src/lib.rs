@@ -400,8 +400,10 @@ impl Secrets {
         vendetta_instance::Builder::new()
             .name("vendetta-secrets".into())
             .spawn(move || {
-                let heartbeat =
-                    vendetta_protocol::Heartbeat::new("Secrets upkeep", Duration::from_secs(120));
+                let heartbeat = vendetta_protocol_rt::Heartbeat::new(
+                    "Secrets upkeep",
+                    Duration::from_secs(120),
+                );
                 let mut last_prune = Instant::now() - Duration::from_secs(120);
                 loop {
                     heartbeat.beat();

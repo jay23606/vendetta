@@ -64,7 +64,7 @@ fn read(path: &Path) -> Result<Option<String>> {
 pub(crate) fn reload(
     request: &vendetta_harness::wire::ReloadRequest,
 ) -> Result<vendetta_harness::wire::Reloaded> {
-    let kept = vendetta_protocol::state_directory().join("harness-opencode/applied.json");
+    let kept = vendetta_protocol_rt::state_directory().join("harness-opencode/applied.json");
     let Some(seen) = changed(&kept, request) else {
         return Ok(vendetta_harness::wire::Reloaded::default());
     };
@@ -72,10 +72,16 @@ pub(crate) fn reload(
     let wait = std::time::Duration::from_secs(3);
     let socket = std::env::var_os(vendetta_protocol::SOCKET_ENV)
         .context("the worker's control socket is not set")?;
-    let stream =
-        vendetta_protocol::bounded::connect(Path::new(&socket), std::time::Instant::now() + wait)?;
-    let client =
-        vendetta_protocol::Client::over_bounded(stream, "harness-opencode-reload", wait, 4 << 20)?;
+    let stream = vendetta_protocol_rt::bounded::connect(
+        Path::new(&socket),
+        std::time::Instant::now() + wait,
+    )?;
+    let client = vendetta_protocol_rt::Client::over_bounded(
+        stream,
+        "harness-opencode-reload",
+        wait,
+        4 << 20,
+    )?;
     let listed = client.call_timeout("list_agents", json!({}), wait)?;
     // Remembered once the sessions are named: a failed listing asks again.
     let _ = remember(&kept, &seen);

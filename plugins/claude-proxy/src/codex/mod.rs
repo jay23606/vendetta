@@ -124,7 +124,7 @@ impl Service for Codex {
     }
 
     fn unavailable(&self) -> String {
-        login_unavailable(&vendetta_protocol::programs::host_name())
+        login_unavailable(&vendetta_protocol_rt::programs::host_name())
     }
 
     fn local(&self, token: &login::Token) -> String {

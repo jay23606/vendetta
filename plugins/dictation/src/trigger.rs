@@ -65,7 +65,7 @@ pub fn environment() -> BTreeMap<String, String> {
 
 /// Send one request to the running plugin.
 pub fn call(request: &Request) -> Result<Reply> {
-    let path = socket(vendetta_protocol::socket_path()?);
+    let path = socket(vendetta_protocol_rt::socket_path()?);
     let mut stream = UnixStream::connect(&path).map_err(|_| {
         anyhow!(
             "The dictation plugin is not running; enable [plugins.dictation] and start the worker with `vendetta notify start`"

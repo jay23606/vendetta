@@ -29,7 +29,7 @@ pub(super) struct Team {
     /// The owner at a terminal, as owner-only calls need.
     pub(super) owner: Agent,
     /// Kept subscribed: a worker keeps notifications only while one is.
-    _listener: vendetta_protocol::Client,
+    _listener: vendetta_protocol_rt::Client,
 }
 
 impl Team {

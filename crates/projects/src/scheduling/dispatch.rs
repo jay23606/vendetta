@@ -169,7 +169,7 @@ fn guard(schedule: &Schedule) -> Result<bool> {
         let config = vendetta_base::config::load_current()?;
         if !config.master.on()
             || schedule.tmux_session != vendetta_protocol::CHATS
-            || !vendetta_protocol::is_master_directory(&schedule.cwd)
+            || !vendetta_protocol_rt::is_master_directory(&schedule.cwd)
         {
             return Ok(false);
         }
@@ -181,8 +181,11 @@ fn guard(schedule: &Schedule) -> Result<bool> {
         .plugin
         .as_deref()
         .context("Only a plugin's schedule has a guard")?;
-    let client = vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "schedule")
-        .context("A guarded schedule asks its plugin through the worker, which is not running")?;
+    let client =
+        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "schedule")
+            .context(
+                "A guarded schedule asks its plugin through the worker, which is not running",
+            )?;
     let served = client.call("services", json!({}))?;
     ensure!(
         served["services"]
@@ -217,7 +220,7 @@ fn launch_master(
         "Managed master resume requires a harness that resumes exactly from its transcript file"
     );
     ensure!(
-        vendetta_protocol::is_master_directory(&schedule.cwd),
+        vendetta_protocol_rt::is_master_directory(&schedule.cwd),
         "A Master schedule resumes only in the Master's folder"
     );
     let (_, sessions) = host.sessions()?;
@@ -559,7 +562,7 @@ fn dispatch_placed(
 }
 
 /// The running job making this project's checkout, if one is.
-fn cloning(client: &vendetta_protocol::Client, id: &str) -> Result<Option<String>> {
+fn cloning(client: &vendetta_protocol_rt::Client, id: &str) -> Result<Option<String>> {
     let projects = client.call("list_projects", json!({}))?;
     let Some(name) = projects["projects"]
         .as_array()
@@ -754,7 +757,7 @@ fn sandbox_project(schedule: &Schedule) -> Option<String> {
         vendetta_base::config::running().map(ToOwned::to_owned),
     )
     .ok()?;
-    let state = vendetta_protocol::state_directory();
+    let state = vendetta_protocol_rt::state_directory();
     vendetta_people::people::sandboxes::configured(&settings, &state)
         .into_iter()
         .find(|sandbox| {
@@ -766,7 +769,7 @@ fn sandbox_project(schedule: &Schedule) -> Option<String> {
 }
 
 /// A sandbox's agents as the worker lists them.
-fn sandbox_agents(client: &vendetta_protocol::Client, sandbox: &str) -> Result<Vec<Value>> {
+fn sandbox_agents(client: &vendetta_protocol_rt::Client, sandbox: &str) -> Result<Vec<Value>> {
     Ok(client.call("list_agents", json!({}))?["agents"]
         .as_array()
         .cloned()
@@ -776,14 +779,14 @@ fn sandbox_agents(client: &vendetta_protocol::Client, sandbox: &str) -> Result<V
         .collect())
 }
 
-fn worker_client() -> Result<vendetta_protocol::Client> {
-    vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "schedule")
+fn worker_client() -> Result<vendetta_protocol_rt::Client> {
+    vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "schedule")
         .context("A sandbox project's schedule runs through the worker, which is not running")
 }
 
 /// Sends the schedule's prompt to a sandbox's agent the worker listed.
 fn send_in_sandbox(
-    client: &vendetta_protocol::Client,
+    client: &vendetta_protocol_rt::Client,
     schedule: &Schedule,
     agent: &Value,
     mut receipt: Value,
@@ -836,7 +839,7 @@ fn dispatch_sandbox(sandbox: &str, schedule: &Schedule) -> Result<Value> {
 /// A reusing run in a sandbox: `None` when its conversation is no longer
 /// there, live or in its history.
 fn reuse_in_sandbox(
-    client: &vendetta_protocol::Client,
+    client: &vendetta_protocol_rt::Client,
     sandbox: &str,
     schedule: &Schedule,
     session: &str,
@@ -873,7 +876,7 @@ fn reuse_in_sandbox(
             Duration::from_secs(240),
         )
         .map_err(|error| {
-            if vendetta_protocol::uncertain(&error) {
+            if vendetta_protocol_rt::uncertain(&error) {
                 uncertain(error, receipt.clone())
             } else {
                 error
@@ -903,7 +906,7 @@ fn reuse_in_sandbox(
 /// A new agent in the sandbox, then the prompt once it takes input. A
 /// reusing schedule remembers its conversation from the receipt.
 fn new_in_sandbox(
-    client: &vendetta_protocol::Client,
+    client: &vendetta_protocol_rt::Client,
     sandbox: &str,
     schedule: &Schedule,
     replaced: Option<Value>,
@@ -926,7 +929,7 @@ fn new_in_sandbox(
             Duration::from_secs(240),
         )
         .map_err(|error| {
-            if vendetta_protocol::uncertain(&error) {
+            if vendetta_protocol_rt::uncertain(&error) {
                 uncertain(error, receipt.clone())
             } else {
                 error

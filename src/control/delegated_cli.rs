@@ -4,9 +4,9 @@
 use super::delegated::{NEVER, does};
 use anyhow::{Context, Result, bail};
 use std::io::{BufRead, IsTerminal, Write};
-use vendetta_protocol::Client;
 use vendetta_protocol::rpc::owner::{OwnerAgents, OwnerAgentsConfirm, OwnerAgentsState};
 use vendetta_protocol::secrets::{self as wire, ConfirmSubject, SecretConfirmArgs};
+use vendetta_protocol_rt::Client;
 
 #[derive(clap::Subcommand, Debug)]
 pub enum Command {
@@ -49,7 +49,7 @@ pub enum Command {
 }
 
 fn worker() -> Result<Client> {
-    let socket = vendetta_protocol::socket_path()?;
+    let socket = vendetta_protocol_rt::socket_path()?;
     Client::connect(&socket, "cli")
         .context("The Vendetta worker is not running; start it with `vendetta notify start`")
 }

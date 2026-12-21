@@ -35,7 +35,7 @@ pub fn serves(method: &str) -> bool {
 /// The admin's state directory, where the store is: this worker's own on
 /// the admin's side.
 pub fn admin_state() -> std::path::PathBuf {
-    vendetta_protocol::state_directory()
+    vendetta_protocol_rt::state_directory()
 }
 
 /// What this worker runs, as `hello` answers it.

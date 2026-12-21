@@ -270,7 +270,7 @@ pub fn records() -> Result<Vec<ProjectRecord>> {
     .ok()
     .map(|settings| settings.projects.keys().cloned().collect::<Vec<_>>());
     records_in(
-        &vendetta_protocol::state_directory(),
+        &vendetta_protocol_rt::state_directory(),
         now_ms(),
         places.as_deref(),
         coordinated(),
@@ -432,7 +432,7 @@ pub fn change_in(
 /// what it has.
 pub fn merge_place(place: &str, reported: &[ProjectRecord], repo: Option<&str>) -> Result<()> {
     if merge_from(
-        &vendetta_protocol::state_directory(),
+        &vendetta_protocol_rt::state_directory(),
         place,
         reported,
         repo,

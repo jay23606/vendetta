@@ -38,7 +38,7 @@ pub(crate) fn ancestors(pid: u32) -> HashMap<u32, (u32, String)> {
     let mut chain = HashMap::new();
     let mut current = pid;
     for _ in 0..128 {
-        let Some((parent, name)) = vendetta_protocol::process::info(current) else {
+        let Some((parent, name)) = vendetta_protocol_rt::process::info(current) else {
             break;
         };
         chain.insert(current, (parent, name));

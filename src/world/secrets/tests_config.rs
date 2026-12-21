@@ -477,7 +477,8 @@ fn config_references_read_once_the_owner_confirms_them() {
         Vec::<(PathBuf, String)>::new()
     );
     use std::os::unix::fs::PermissionsExt;
-    for entry in std::fs::read_dir(vendetta_protocol::state_directory().join("secrets")).unwrap() {
+    for entry in std::fs::read_dir(vendetta_protocol_rt::state_directory().join("secrets")).unwrap()
+    {
         let path = entry.unwrap().path();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0, "{path:?} is not private");

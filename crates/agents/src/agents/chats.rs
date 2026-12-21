@@ -6,7 +6,8 @@ use std::{
     os::unix::fs::DirBuilderExt,
     path::Path,
 };
-use vendetta_protocol::{CHATS, chats_directory};
+use vendetta_protocol::CHATS;
+use vendetta_protocol_rt::chats_directory;
 
 /// The project and cwd of a new agent given `project` and `cwd`, either of
 /// which may be empty: neither starts a chat in a new folder of its own,
@@ -25,10 +26,11 @@ pub fn place(project: &str, cwd: &str, name: Option<&str>) -> Result<(String, St
 /// folder or one in no repository, else its git root's name.
 fn of_cwd(cwd: &str) -> String {
     let path = Path::new(cwd);
-    if vendetta_protocol::in_chats(cwd) || !path.ancestors().any(|dir| dir.join(".git").exists()) {
+    if vendetta_protocol_rt::in_chats(cwd) || !path.ancestors().any(|dir| dir.join(".git").exists())
+    {
         return CHATS.to_owned();
     }
-    vendetta_protocol::agent::project(cwd)
+    vendetta_protocol_rt::project(cwd)
 }
 
 /// Makes `chats/YYYY-MM-DD-SLUG`, the slug from `name`, else a short random

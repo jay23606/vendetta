@@ -338,7 +338,7 @@ impl Login {
 /// [`REFRESH_ARGS`] in an empty private folder, with nothing of
 /// a target's environment, its output discarded, killed at [`DEADLINE`].
 fn run_refresh(claude: &Path, config_dir: Option<&Path>) -> bool {
-    let folder = vendetta_protocol::state_directory().join("claude-proxy-refresh");
+    let folder = vendetta_protocol_rt::state_directory().join("claude-proxy-refresh");
     if std::fs::create_dir_all(&folder).is_err() {
         return false;
     }

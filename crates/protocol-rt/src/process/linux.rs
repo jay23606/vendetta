@@ -572,7 +572,7 @@ pub fn read_table(table: &mut super::Table, fresh: &[u32]) -> HashMap<u32, (u32,
                 && !fresh.contains(&pid)
                 // What execs another program in place: a launch into a pane
                 // replaces its shell with the agent, so a shell is read each time.
-                && !crate::pane::is_shell(name)
+                && !vendetta_protocol::pane::is_shell(name)
                 && !matches!(name.as_str(), "env" | "sudo" | "doas" | "nohup" | "script")
                 && now.is_some_and(|now| now.saturating_sub(*start) >= settled)
                 && (*parent == 0 || pids.binary_search(parent).is_ok())

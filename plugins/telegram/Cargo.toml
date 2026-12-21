@@ -26,6 +26,7 @@ vendetta-chat-router = { path = "../../crates/chat-router" }
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-media = { path = "../../crates/media" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-telegram-bot = { path = "../../crates/telegram" }
 vendetta-transcription = { path = "../../crates/transcription" }
 

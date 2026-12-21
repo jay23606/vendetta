@@ -23,7 +23,8 @@ use std::{
 };
 use vendetta_git_proxy::git::{self, Credential, Host, write_gitconfig};
 use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{Event, Topic};
+use vendetta_protocol_rt::{Client, Heartbeat};
 use vendetta_socket_proxy::{
     http::Upstream,
     listen::{
@@ -83,7 +84,7 @@ struct Stored {
 use vendetta_protocol::now_ms;
 
 fn store_path() -> PathBuf {
-    vendetta_protocol::state_directory().join(STORE)
+    vendetta_protocol_rt::state_directory().join(STORE)
 }
 
 /// The GitHub this plugin serves: its host, web, API, and git addresses.
@@ -132,11 +133,11 @@ fn write_store(stored: &Stored) -> Result<()> {
     }
     let temporary = path.with_extension("json.tmp");
     let _ = std::fs::remove_file(&temporary);
-    vendetta_protocol::write_atomic(
+    vendetta_protocol_rt::write_atomic(
         &temporary,
         &path,
         &serde_json::to_vec(stored)?,
-        vendetta_protocol::Atomic::UNSYNCED,
+        vendetta_protocol_rt::Atomic::UNSYNCED,
     )
 }
 
@@ -610,7 +611,7 @@ impl Git {
 }
 
 fn main() {
-    vendetta_protocol::run_main("vendetta-github", run);
+    vendetta_protocol_rt::run_main("vendetta-github", run);
 }
 
 fn run() -> Result<()> {
@@ -619,7 +620,7 @@ fn run() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         "Your own GitHub as a provider; started by the notification worker",
     );
-    vendetta_protocol::supervise()?;
+    vendetta_protocol_rt::supervise()?;
     let config = plugin_table::<Settings>(explicit.as_deref(), "github")?;
     let settings = config.settings.unwrap_or_default();
     let site = Site::new(&settings)?;

@@ -344,7 +344,7 @@ fn await_listed_polls_freshly_while_listed_reuses_scans() {
     assert_eq!(listed(&mut spy).len(), 1);
     assert_eq!((spy.calls_in_read, spy.calls_direct), (1, 0));
 
-    let heartbeat = vendetta_protocol::Heartbeat::new("test", Duration::from_secs(60));
+    let heartbeat = vendetta_protocol_rt::Heartbeat::new("test", Duration::from_secs(60));
     let found = await_listed(
         &mut spy,
         &|agent| agent["id"] == "a1",

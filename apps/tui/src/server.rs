@@ -7,7 +7,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
-use vendetta_protocol::Client;
+use vendetta_protocol_rt::Client;
 
 pub(crate) struct Server(Client);
 
@@ -17,7 +17,7 @@ impl Server {
         if let Some(worker) = fake::serving(tmux_socket) {
             return Ok(Self(Client::over(worker.connect(), "chooser")?));
         }
-        let path = vendetta_protocol::socket_path()?;
+        let path = vendetta_protocol_rt::socket_path()?;
         let client = Client::connect(&path, "chooser")
             .context("The Vendetta worker is not running; start it with `vendetta notify start`")?;
         let canonical =
@@ -187,7 +187,7 @@ pub(crate) mod fake {
             if let Some(server) = shared.as_ref().filter(|server| !server.closed()) {
                 return Ok(server.clone());
             }
-            let server = Arc::new(Server(vendetta_protocol::Client::over(
+            let server = Arc::new(Server(vendetta_protocol_rt::Client::over(
                 self.connect(),
                 "chooser",
             )?));

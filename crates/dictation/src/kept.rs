@@ -65,16 +65,16 @@ impl Owner {
     fn current() -> Self {
         let pid = std::process::id();
         Self {
-            boot: vendetta_protocol::process::boot_id().into(),
+            boot: vendetta_protocol_rt::process::boot_id().into(),
             pid,
-            start: vendetta_protocol::process::process_start(pid),
+            start: vendetta_protocol_rt::process::process_start(pid),
         }
     }
 
     fn alive(&self) -> bool {
         !self.start.is_empty()
-            && self.boot == vendetta_protocol::process::boot_id()
-            && vendetta_protocol::process::process_start(self.pid) == self.start
+            && self.boot == vendetta_protocol_rt::process::boot_id()
+            && vendetta_protocol_rt::process::process_start(self.pid) == self.start
     }
 }
 
@@ -120,11 +120,11 @@ pub struct Store {
 impl Store {
     /// The store under Vendetta's state directory.
     pub fn open_default() -> Result<Self> {
-        Self::open(vendetta_protocol::state_directory().join("dictation"))
+        Self::open(vendetta_protocol_rt::state_directory().join("dictation"))
     }
 
     pub fn open(dir: PathBuf) -> Result<Self> {
-        vendetta_protocol::private_directory(
+        vendetta_protocol_rt::private_directory(
             &dir,
             &format!(
                 "The dictation store {} must be a private directory of yours (mode 0700)",
@@ -293,7 +293,7 @@ impl Store {
     fn lock(&self) -> Result<File> {
         let deadline = Instant::now() + LOCK_WAIT;
         loop {
-            if let Some(lock) = vendetta_protocol::lock_state_file(&self.dir, LOCK)? {
+            if let Some(lock) = vendetta_protocol_rt::lock_state_file(&self.dir, LOCK)? {
                 return Ok(lock);
             }
             ensure!(
@@ -472,7 +472,7 @@ fn read_private(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
     let meta = file.metadata()?;
     ensure!(
         meta.is_file()
-            && meta.uid() == vendetta_protocol::process::uid()
+            && meta.uid() == vendetta_protocol_rt::process::uid()
             && meta.mode() & 0o077 == 0
             && meta.len() <= limit,
         "{name} is not a private kept file"

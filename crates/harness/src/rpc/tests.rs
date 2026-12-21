@@ -303,7 +303,7 @@ impl Harness for Echo {
 }
 
 fn own_start() -> String {
-    vendetta_protocol::process::process_start(std::process::id())
+    vendetta_protocol_rt::process::process_start(std::process::id())
 }
 
 /// The echo harness served on a fresh socket, and a `Remote` to it.
@@ -668,7 +668,7 @@ fn stand_in(serve: impl Fn(UnixStream) + Send + 'static) -> (tempfile::TempDir, 
         id: id(),
         pid: std::process::id(),
         start: own_start(),
-        idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
+        idle: vendetta_protocol_rt::idle::Idle::new(KEPT_MOST, KEPT),
     };
     (directory, remote)
 }
@@ -726,7 +726,7 @@ fn a_harness_that_stops_reading_is_cut_off_at_the_deadline() {
     assert!(started.elapsed() < Duration::from_millis(4500));
 }
 
-/// Linux alone bounds a connect to a full backlog ([`vendetta_protocol::bounded::connect`]).
+/// Linux alone bounds a connect to a full backlog ([`vendetta_protocol_rt::bounded::connect`]).
 #[cfg(target_os = "linux")]
 #[test]
 fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
@@ -737,7 +737,7 @@ fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
     rustix::net::listen(&listener, 0).unwrap();
     let mut queued = Vec::new();
     while let Ok(stream) =
-        vendetta_protocol::bounded::connect(&path, Instant::now() + Duration::from_millis(100))
+        vendetta_protocol_rt::bounded::connect(&path, Instant::now() + Duration::from_millis(100))
     {
         queued.push(stream);
         assert!(queued.len() < 16, "the backlog never filled");
@@ -747,7 +747,7 @@ fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
         id: id(),
         pid: std::process::id(),
         start: own_start(),
-        idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
+        idle: vendetta_protocol_rt::idle::Idle::new(KEPT_MOST, KEPT),
     };
     let error = remote.user_input_since(&watch()).unwrap_err();
     assert_eq!(

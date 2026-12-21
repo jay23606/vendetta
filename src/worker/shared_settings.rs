@@ -364,7 +364,7 @@ mod tests {
         let instance = vendetta_instance::Instance::new("plugin-keys");
         instance.set_var("XDG_DATA_HOME", temp.path().join("data"));
         instance.run(|| {
-            let folder = vendetta_protocol::data_directory().join("plugins/notes");
+            let folder = vendetta_protocol_rt::data_directory().join("plugins/notes");
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(
                 folder.join("install.json"),

@@ -11,7 +11,8 @@ use std::{
     thread,
     time::Duration,
 };
-use vendetta_protocol::{Client, Master};
+use vendetta_protocol::Master;
+use vendetta_protocol_rt::Client;
 
 pub use vendetta_protocol::CONFIG_ENV;
 
@@ -24,12 +25,12 @@ pub struct Loaded<T> {
 /// Reads `[plugins.NAME]` and `[master]` from the config file Vendetta uses,
 /// or `explicit`; a missing default file reads as empty.
 pub fn load<T: DeserializeOwned>(explicit: Option<PathBuf>, plugin: &str) -> Result<Loaded<T>> {
-    let (path, explicit) = vendetta_protocol::config_path(explicit);
+    let (path, explicit) = vendetta_protocol_rt::config_path(explicit);
     if !explicit && !path.exists() {
         return parse("", plugin);
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-    let raw = vendetta_protocol::config::layered_text(&path, &raw)?;
+    let raw = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
     parse(&raw, plugin).with_context(|| format!("Parse {}", path.display()))
 }
 
@@ -89,7 +90,7 @@ pub fn main<T: DeserializeOwned>(
     validate: fn(&T, &Master) -> Result<()>,
     start: fn(T, Master, &Serving) -> Result<Runtime>,
 ) {
-    vendetta_protocol::few_arenas(vendetta_protocol::ARENAS);
+    vendetta_protocol_rt::few_arenas(vendetta_protocol_rt::ARENAS);
     let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
     let command = Cli::command()
         .name(leak(format!("vendetta-{plugin}")))
@@ -103,7 +104,7 @@ pub fn main<T: DeserializeOwned>(
                 "Inspect or retire exact {title} fences offline, without replay"
             )))
         });
-    vendetta_protocol::run_main("Error", || {
+    vendetta_protocol_rt::run_main("Error", || {
         let cli =
             Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|error| error.exit());
         match cli.command {
@@ -165,17 +166,17 @@ pub fn serve(
     apps: Option<service::Apps>,
     start: impl FnOnce(&Serving) -> Result<Option<Runtime>>,
 ) -> Result<()> {
-    let control = vendetta_protocol::control_socket()?;
-    vendetta_protocol::exit_on_panic();
-    vendetta_protocol::watch_termination()?;
+    let control = vendetta_protocol_rt::control_socket()?;
+    vendetta_protocol_rt::exit_on_panic();
+    vendetta_protocol_rt::watch_termination()?;
     let health = Client::connect(&control, plugin)?;
     health.call("report_health", serde_json::json!({"state":"starting"}))?;
-    let directory = vendetta_protocol::notifications_directory();
-    vendetta_protocol::private_state_directory(&directory)?;
+    let directory = vendetta_protocol_rt::notifications_directory();
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     service::start(&control, plugin, apps, directory.clone())?;
     let runtime = start(&Serving { control, directory })?;
     let mut reported = "starting";
-    while !vendetta_protocol::terminating() {
+    while !vendetta_protocol_rt::terminating() {
         let state = runtime.as_ref().map_or("running", Runtime::status);
         if state != reported {
             health.call("report_health", serde_json::json!({"state":state}))?;
@@ -211,8 +212,8 @@ pub enum RecoveryCommand {
 
 /// Inspects or retires this platform's checkpoints offline, without replay.
 pub fn recover(platform: &str, command: RecoveryCommand) -> Result<()> {
-    let directory = vendetta_protocol::notifications_directory();
-    vendetta_protocol::private_state_directory(&directory)?;
+    let directory = vendetta_protocol_rt::notifications_directory();
+    vendetta_protocol_rt::private_state_directory(&directory)?;
     let prefix = format!("messaging-{platform}-");
     match command {
         RecoveryCommand::List => {
@@ -240,8 +241,8 @@ pub fn recover(platform: &str, command: RecoveryCommand) -> Result<()> {
 }
 
 fn retire(directory: &Path, checkpoint: &str, revision: &str, operation: &str) -> Result<()> {
-    let _launch = vendetta_protocol::launch_lock(directory)?;
-    let _worker = vendetta_protocol::lock_state_file(directory, "worker.lock")?
+    let _launch = vendetta_protocol_rt::launch_lock(directory)?;
+    let _worker = vendetta_protocol_rt::lock_state_file(directory, "worker.lock")?
         .context("Notification worker is active; stop it before retiring a messaging operation")?;
     let inspection = recovery::retire(directory, checkpoint, revision, operation)?;
     println!("{}", serde_json::to_string(&inspection)?);

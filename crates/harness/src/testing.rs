@@ -56,7 +56,7 @@ pub fn harness(plugin: &'static dyn Plugin) -> &'static dyn Harness {
                 &path,
                 id.clone(),
                 pid,
-                vendetta_protocol::process::process_start(pid),
+                vendetta_protocol_rt::process::process_start(pid),
             )
             .unwrap();
             (served, Box::leak(Box::new(remote)))

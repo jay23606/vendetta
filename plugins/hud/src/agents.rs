@@ -8,7 +8,8 @@ use std::{
     time::Duration,
 };
 use vendetta_plugin_rt::Feed;
-use vendetta_protocol::{AgentInfo, Harnesses, Heartbeat, State};
+use vendetta_protocol::{AgentInfo, Harnesses, State};
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_ui_common::{
     icons::{Icon, IconSet, Rgb},
     rank::ranked,

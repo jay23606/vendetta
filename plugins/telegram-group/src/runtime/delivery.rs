@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::{
-    AgentInfo, Heartbeat,
+    AgentInfo,
     rpc::{
         conversation::{
             AgentMessage, HistoryMessage, ReadAgentHistory, ReadAgentMessages, ReadFinal,
@@ -26,6 +26,7 @@ use vendetta_protocol::{
         plugins::{Delivery as PromptDelivery, ListPrompts, PromptState},
     },
 };
+use vendetta_protocol_rt::Heartbeat;
 use vendetta_telegram_bot::render::render_markdown_default;
 
 const MAX_TRANSCRIPT_PAGES: usize = 64;
