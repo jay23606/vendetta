@@ -6,7 +6,7 @@
 // turns on every shipped plugin registering a command, so the page lists the same
 // plugin commands on every host and needs no worker.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,12 +16,29 @@ const BIN = process.env.VENDETTA_BIN ? resolve(process.env.VENDETTA_BIN) : "vend
 const OUT = join(HERE, "../src/content/docs/running/commands.md");
 
 // Shipped plugins whose manifest registers a command: each `(NAME, Manifest { … })` of
-// SHIPPED in crates/plugins/src/lib.rs with a non-empty `commands`, NAME a string or a
+// SHIPPED under crates/plugins/src/ with a non-empty `commands`, NAME a string or a
 // `const NAME: &str` there.
-const manifests = readFileSync(join(HERE, "../../../crates/plugins/src/lib.rs"), "utf8");
+const PLUGINS_SRC = join(HERE, "../../../crates/plugins/src");
+const pluginSources = readdirSync(PLUGINS_SRC, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith(".rs") && !entry.name.endsWith("tests.rs"))
+  .map((entry) => {
+    const file = join(entry.parentPath, entry.name);
+    return { file, text: readFileSync(file, "utf8") };
+  });
 const constants = new Map(
-  [...manifests.matchAll(/^(?:pub(?:\([a-z]+\))? )?const ([A-Z_]+): &str = "([a-z0-9-]+)";/gm)].map((match) => [match[1], match[2]]),
+  pluginSources.flatMap(({ text }) =>
+    [...text.matchAll(/^(?:pub(?:\([a-z]+\))? )?const ([A-Z_]+): &str = "([a-z0-9-]+)";/gm)].map(
+      (match) => [match[1], match[2]] as const,
+    ),
+  ),
 );
+const shippedFiles = pluginSources.filter(({ text }) => /\bconst SHIPPED\b/.test(text));
+if (shippedFiles.length !== 1) {
+  throw new Error(
+    `commands.ts expected 1 file defining SHIPPED under crates/plugins/src, found ${shippedFiles.length}`,
+  );
+}
+const manifests = shippedFiles[0].text;
 const commanding = [...manifests.matchAll(/^ {4}\(\n {8}("[a-z0-9-]+"|[A-Z_]+),\n([\s\S]*?)^ {4}\),$/gm)]
   .filter((match) => /\bcommands: &\[\(/.test(match[2]))
   .map((match) => (match[1].startsWith('"') ? match[1].slice(1, -1) : constants.get(match[1])))
@@ -30,7 +47,7 @@ const commanding = [...manifests.matchAll(/^ {4}\(\n {8}("[a-z0-9-]+"|[A-Z_]+),\
     return name;
   });
 if (commanding.length === 0 || commanding.length !== manifests.match(/\bcommands: &\[\(/g)?.length) {
-  throw new Error("commands.ts no longer reads which shipped plugins register commands in crates/plugins/src/lib.rs");
+  throw new Error(`commands.ts no longer reads which shipped plugins register commands in ${shippedFiles[0].file}`);
 }
 const WORLD = mkdtempSync(join(tmpdir(), "vendetta-commands-"));
 process.on("exit", () => rmSync(WORLD, { recursive: true, force: true }));
