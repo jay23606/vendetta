@@ -1,24 +1,49 @@
 // @mention picker and mention matching helpers for the composer.
 import { CircleUser, ListChecks, User } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Mention, mentionMatches, personMention, photoMention, photoNumbers } from "../../kit/mentions";
 import type { NotePerson } from "../../kit/wire";
 import { type Outgoing, store, useApp } from "../../model/store";
 import { Spinner, cx } from "../common";
 import { usePhotoUrls } from "./attachments";
 
+const mentionKey = (m: Mention) => `${m.kind}:${m.id}`;
+
+/** What the @ word being typed lists, kept current while it shows; none without one. */
+export function useMentionMatches(topic: string | undefined, term: string | undefined, attachments: Outgoing[], people: NotePerson[]): Mention[] {
+  const open = term !== undefined;
+  useApp((s) => open && s.state);
+  useApp((s) => open && s.history);
+  useApp((s) => open && s.tasks);
+  return open ? mentionMatchesFor(topic, term, attachments, people) : [];
+}
+
+/**
+ * The highlighted row, and what moves it. It is the first until the owner moves it; then it stays on
+ * the mention they moved it to, wherever its row goes, or on the nearest row once that one is gone.
+ */
+export function useHighlight(matches: Mention[], term: string | undefined): [number, (row: number) => void] {
+  const [marked, setMarked] = useState<{ term?: string; key: string; row: number }>();
+  const held = marked?.term === term ? marked : undefined;
+  const found = held ? matches.findIndex((m) => mentionKey(m) === held.key) : 0;
+  const active = found >= 0 ? found : Math.max(0, Math.min(held!.row, matches.length - 1));
+  const mark = (row: number) => setMarked({ term, key: mentionKey(matches[row]), row });
+  useEffect(() => {
+    // Another word starts from its first row; the same one from where the mention stands now.
+    if (marked && !held) setMarked(undefined);
+    else if (held && matches.length && (found < 0 || held.row !== active)) mark(active);
+  });
+  return [active, mark];
+}
+
 /** A shared chat's other people, then the message's own photos, then agents, the chat's project's first, and tasks, matching the @ word being typed. */
-export function MentionPicker({ topic, term, attachments, people, active, setActive, pick }: { topic?: string; term: string; attachments: Outgoing[]; people: NotePerson[]; active: number; setActive: (i: number) => void; pick: (m: Mention) => void }) {
-  useApp((s) => s.state);
-  useApp((s) => s.history);
-  useApp((s) => s.tasks);
+export function MentionPicker({ term, matches, attachments, active, setActive, pick }: { term: string; matches: Mention[]; attachments: Outgoing[]; active: number; setActive: (i: number) => void; pick: (m: Mention) => void }) {
   const personalHub = useApp((s) => s.state.personalHub);
   useEffect(() => {
     // Chats' conversation keys come from history; tasks from the hub.
     if (!store.history) store.refreshHistory();
     if (!store.tasks && !store.tasksLoading && personalHub) store.refreshTasks();
   }, [personalHub]);
-  const matches = mentionMatchesFor(topic, term, attachments, people);
   const urls = usePhotoUrls(attachments);
   const list = useRef<HTMLUListElement>(null);
   // Another word lists from its first match, wherever the last list was scrolled.
@@ -42,13 +67,14 @@ export function MentionPicker({ topic, term, attachments, people, active, setAct
     <ul className="mentions" role="listbox" aria-label="Mention" id="mention-list" ref={list}>
       {matches.map((m, i) => (
         <li
-          key={`${m.kind}:${m.id}`}
+          key={mentionKey(m)}
           id={`mention-${i}`}
           role="option"
           aria-selected={i === active}
           className={cx("mention", i === active && "is-active")}
           onPointerDown={(e) => e.preventDefault()}
-          onPointerEnter={() => setActive(i)}
+          // Only the pointer moving moves it, not a row arriving beneath a still one.
+          onPointerMove={() => i !== active && setActive(i)}
           onClick={() => pick(m)}
         >
           {m.kind === "person" ? (
@@ -80,7 +106,7 @@ export function currentMentions(mentioned: Mention[]): Mention[] {
 }
 
 /** What @ lists in `topic`: a shared chat's people first, then the message's photos, by their place among its attachments, then agents, the chat's project's first, and tasks. */
-export function mentionMatchesFor(topic: string | undefined, term: string, attachments: Outgoing[], people: NotePerson[]): Mention[] {
+function mentionMatchesFor(topic: string | undefined, term: string, attachments: Outgoing[], people: NotePerson[]): Mention[] {
   const first = [...people.map(personMention), ...photoNumbers(attachments).map(photoMention)];
   const found: Mention[] = [];
   for (const mention of [...first, ...store.mentions(topic)]) {
