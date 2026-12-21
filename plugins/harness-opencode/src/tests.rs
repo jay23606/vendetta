@@ -284,3 +284,83 @@ fn a_tests_own_home_holds_opencodes_tools_folder_whatever_else_names_it() {
         std::path::PathBuf::from("/elsewhere/plugins")
     );
 }
+
+/// A database as OpenCode `table`'s version lays its sessions out (1.17.7's
+/// `session`, 2.6.6's `session_v2`, less the columns no title needs), its log
+/// kept open by the writer as OpenCode keeps it.
+fn sessions(table: &str) -> rusqlite::Connection {
+    let database = titles::database().unwrap();
+    fs::create_dir_all(database.parent().unwrap()).unwrap();
+    let writer = rusqlite::Connection::open(database).unwrap();
+    let required = if table == "session" { "NOT NULL" } else { "" };
+    writer
+        .execute_batch(&format!(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE `{table}` (`id` text PRIMARY KEY, `project_id` text NOT NULL,
+               `parent_id` text, `slug` text NOT NULL, `directory` text NOT NULL,
+               `title` text {required}, `version` text NOT NULL,
+               `time_created` integer NOT NULL, `time_updated` integer NOT NULL);"
+        ))
+        .unwrap();
+    writer
+}
+
+fn titled(writer: &rusqlite::Connection, table: &str, id: &str, title: Option<&str>) {
+    writer
+        .execute(
+            &format!(
+                "INSERT INTO {table} VALUES (?1, 'global', NULL, 'swift-star', '/w', ?2, '1', 1, 1)
+                 ON CONFLICT (id) DO UPDATE SET title = ?2"
+            ),
+            rusqlite::params![id, title],
+        )
+        .unwrap();
+}
+
+/// What the worker's title query about `id` answers.
+fn asked(id: &str) -> vendetta_harness::wire::Titles {
+    use vendetta_harness::{Harness, served::Served, wire::TitleQuery};
+    Served::new(&OpenCode)
+        .titles(&[TitleQuery {
+            session_id: id.into(),
+            path: None,
+        }])
+        .unwrap()
+}
+
+#[test]
+fn a_title_is_read_from_opencodes_database_once_it_has_one() {
+    let id = "ses_d65777cefffeXXcrtCS3Il2bG3";
+    assert!(asked(id).titles.is_empty(), "no database yet");
+    let writer = sessions("session");
+    titled(
+        &writer,
+        "session",
+        id,
+        Some("New session - 2026-12-21T21:36:07.451Z"),
+    );
+    let untitled = asked(id);
+    assert!(untitled.titles.is_empty(), "{untitled:?}");
+    let database = titles::database().unwrap();
+    assert_eq!(
+        untitled.watch,
+        [database.clone(), database.with_extension("db-wal")]
+    );
+    titled(&writer, "session", id, Some("Fix the invoice totals"));
+    assert_eq!(asked(id).titles[id], "Fix the invoice totals");
+    assert!(asked("ses_other").titles.is_empty());
+}
+
+/// OpenCode 2 keeps sessions in `session_v2`, untitled ones without a title,
+/// beside the `session` table of a database it took over.
+#[test]
+fn a_title_is_read_from_opencode_2s_database() {
+    let id = "ses_d6577883cffegEc9ftUejZz9dc";
+    let old = sessions("session");
+    titled(&old, "session", id, Some("Before the upgrade"));
+    let writer = sessions("session_v2");
+    titled(&writer, "session_v2", id, None);
+    assert!(asked(id).titles.is_empty());
+    titled(&writer, "session_v2", id, Some("After the upgrade"));
+    assert_eq!(asked(id).titles[id], "After the upgrade");
+}

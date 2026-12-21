@@ -2,7 +2,8 @@
 
 Rules for `plugins/harness-opencode`. `integrations/opencode.ts` is the plugin; it imports
 `./.vendetta/interactive.ts`, which `install` writes beside it (shared with omp,
-`plugins/harness-omp/AGENTS.md`).
+`plugins/harness-omp/AGENTS.md`). `src/titles.rs` reads titles from OpenCode's database,
+read-only: `session`, or OpenCode 2's `session_v2`.
 
 ## Behavior to preserve
 
