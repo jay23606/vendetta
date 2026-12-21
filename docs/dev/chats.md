@@ -1,6 +1,6 @@
 # Chats
 
-Rules for Chats, the project Vendetta makes and keeps itself, and how every surface finds the Master. Names and folders: `crates/protocol/src/chats.rs`; identity: `agents::master_start` `is_master`.
+Rules for Chats, the project Vendetta makes and keeps itself, and how every surface finds the Master. Names: `vendetta_protocol::CHATS`; folders: `crates/protocol-rt/src/chats.rs`; identity: `agents::master_start` `is_master`.
 
 ## Behavior to preserve
 

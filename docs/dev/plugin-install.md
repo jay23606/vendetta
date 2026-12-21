@@ -10,7 +10,7 @@ docs/plugins.md, "Installing one" and "Publishing a plugin".
 - `auto.rs`: installs where enabled. The coordinator's `installs` copy is kept in `installs.json` in the coordinator folder, so confirmed installs go on while it is down; leaving deletes it.
 - `first_party.rs`: Vendetta's own plugin groups, `integrations/plugins.txt` (install.sh reads the same file), and `install.toml` beside the config, written by install.sh.
 - Each plugin folder's `PLUGIN.md` describes it for vendetta.sh/plugins; `website/AGENTS.md` lists its keys.
-- Programs a group runs: its `runs` lines in `integrations/plugins.txt`, checked by `vendetta_protocol::programs`. `vendetta plugin install` and `coordinator setup` refuse without them.
+- Programs a group runs: its `runs` lines in `integrations/plugins.txt`, checked by `vendetta_protocol_rt::programs`. `vendetta plugin install` and `coordinator setup` refuse without them.
 
 ## Behavior to preserve
 

@@ -1,7 +1,7 @@
 ---
 title: "Control protocol"
 description: "The reference for the notification worker's control socket, the only way plugins reach Vendetta."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-21
 lead: false
 ---
 
@@ -11,8 +11,9 @@ The reference for the notification worker's control socket, the only way plugins
 reach Vendetta. [Plugins](/running/plugins/) explains what they are and how to write one. The
 core performs every check; a plugin can ask, never decide.
 
-Rust plugins use `vendetta-protocol` (`crates/protocol`): `Client`, the wire
-types, `ProviderId`, and shared data such as questions and session profiles.
+Rust plugins use `vendetta-protocol` (`crates/protocol`) for the wire
+types, `ProviderId`, and shared data such as questions and session profiles, and
+`vendetta-protocol-rt` (`crates/protocol-rt`) for `Client`.
 
 ## Schema
 
@@ -114,7 +115,7 @@ mutation, except under its request ID (below).
 `send_message`, `send_image`, `create_agent`, `interrupt_agent`, `close_agent`,
 `kill_agent`, `answer_agent_question`, `answer_agent_approval`, and
 `answer_agent_dialog` take an optional `request_id`: 1 to 64 bytes, no control
-characters, new for each command (`vendetta_protocol::RETRIED` lists them). The
+characters, new for each command (`vendetta_protocol_rt::RETRIED` lists them). The
 worker saves it, keyed by method and ID, before the command runs, and runs it at
 most once: the same method and ID again answers the first result, or waits up to
 30 s for one still running and then says so. A command running when the worker

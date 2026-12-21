@@ -55,7 +55,7 @@ worker (the Master's first) and is served there, in the worker's process, as plu
 - Failover: when the relay worker's link ends, the plugin reconnects to the next linked worker.
 - Badge: one read state. A linked worker's app writes read markers by `fleet_key` (a deleted
   chat's at its last message) and sends them whole on its link (`reads`); the coordinator merges
-  them and its app reads its chats up to them. Format: `vendetta_protocol::app_reads`.
+  them and its app reads its chats up to them. Format: `vendetta_protocol_rt::app_reads`.
 - Deletes: the relay worker registers a relayed plugin's service only as `coordinator-app` with
   `bound_topics`, and refuses any other. Only that router acts on deletions tagged with it. A
   worker that deletes its own conversations (any path through `deletion::carry_out`) tells the

@@ -90,7 +90,7 @@ walk. One scan serves every reader: `Control::read` and the recent scan (`src/co
   live with a scan a second old says so explicitly.
 - `deletions_list` read each request's process, twice; many requests name one process. Each
   process is read once per call: 201 requests of 2 processes, 400 → 2 opens.
-- `vendetta_protocol::process::opens()` (feature `test-hooks`) counts this thread's `/proc`
+- `vendetta_protocol_rt::process::opens()` (feature `test-hooks`) counts this thread's `/proc`
   opens: tests hold a read to its cost with it.
 
 ## Memoize per pass, or for a few seconds
@@ -138,12 +138,12 @@ change) or `model.feed(topic)` (one chat's latest message, queue, and progress).
 ## Bound every watched loop
 
 The worker, scheduler, and plugins exit when a loop's `Heartbeat` stays quiet past its limit
-(`crates/protocol/src/watchdog.rs`), and their supervisor restarts them. Every blocking call in
+(`crates/protocol-rt/src/watchdog.rs`), and their supervisor restarts them. Every blocking call in
 such a loop has a timeout below that limit, and a pass does a bounded amount of work: page large
 reads, cap batch sizes, and move slow calls to their own connection or thread.
 
 A socket timeout restarts on every byte, so a peer trickling one a second holds a call for good:
-a socket exchange ends by one deadline (`vendetta_protocol::bounded::Within`, which waits in
+a socket exchange ends by one deadline (`vendetta_protocol_rt::bounded::Within`, which waits in
 `poll` and moves bytes without blocking). It costs one `poll` per read or write; on the bench
 (`--history 1100 --processes 1500 --claude-records 12 --counts`) per-call counts stayed equal
 and the worker 2.20 → 2.10% of a core idle, 7.55 → 6.80% with 5 running, within noise.
@@ -358,7 +358,7 @@ arenas) / with twelve / after:
 - Harness plugins start only when their program is on `PATH`.
 - Each harness or terminal call connected to its plugin anew: a connect, a peer check, a
   `/proc` read and a thread in the plugin. Calls now take a kept connection
-  (`vendetta_protocol::idle`, at most 4 kept 20 s), and every control connection's terminals of
+  (`vendetta_protocol_rt::idle`, at most 4 kept 20 s), and every control connection's terminals of
   one tmux server share one inventory (`crates/terminal/src/client.rs`, `shared_inventory`),
   rediscovered once a second without a new hello while a kept connection stands. Bench
   (`--readers 30`, owner's flags): connects 204 → 0 a minute idle; `idle_agent_status` 4 → 0

@@ -57,7 +57,7 @@ SAMPLE_SECONDS = float(os.environ.get('VENDETTA_TEST_OWN_FOLDERS_MS', '300')) / 
 
 def default_runtime(env):
     """The runtime folder of a process with no XDG_RUNTIME_DIR, as the core picks it
-    (crates/protocol/src/state.rs): on macOS the state root."""
+    (crates/protocol-rt/src/state.rs): on macOS the state root."""
     if sys.platform == 'darwin':
         return env.get('XDG_STATE_HOME') or os.path.join(env.get('HOME', ''), '.local/state')
     return f'/run/user/{os.getuid()}'

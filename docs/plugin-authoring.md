@@ -323,21 +323,23 @@ the measured rules behind these.
 
 ## Writing one in Rust
 
-`vendetta-protocol` has the client and the wire types, and `vendetta-plugin-rt` adds
-the rest of what a plugin's main loop needs. They are not on crates.io, so depend on a
-checkout:
+`vendetta-protocol` has the wire types, `vendetta-protocol-rt` has the client and
+runtime helpers, and `vendetta-plugin-rt` adds the rest of what a plugin's main loop
+needs. They are not on crates.io, so depend on a checkout:
 
 ```toml
 # Cargo.toml
 [dependencies]
 anyhow = "1"
 vendetta-protocol = { path = "../vendetta/crates/protocol" }
+vendetta-protocol-rt = { path = "../vendetta/crates/protocol-rt" }
 vendetta-plugin-rt = { path = "../vendetta/crates/plugin-rt" }
 ```
 
 ```rust
 use anyhow::{Result, ensure};
-use vendetta_protocol::{Heartbeat, State, exit_on_panic};
+use vendetta_protocol::State;
+use vendetta_protocol_rt::{Heartbeat, exit_on_panic};
 use vendetta_plugin_rt::{Feed, terminating, watch_termination};
 use std::time::Duration;
 
@@ -362,7 +364,7 @@ fn main() -> Result<()> {
 }
 ```
 
-For other methods, `vendetta_protocol::Client` has `call`, `call_timeout`, `subscribe`,
+For other methods, `vendetta_protocol_rt::Client` has `call`, `call_timeout`, `subscribe`,
 and `next_event`, and `uncertain(&error)` tells you when a request must not be repeated.
 `vendetta_plugin_rt::plugin_table` reads your `[plugins.NAME]` from the config file the
 worker named, with the shared settings applied, and without the keys only the core reads
