@@ -1,0 +1,293 @@
+// Chat scroll anchoring, bottom-following, pagination, reference jumps, and search navigation.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import * as chat from "../../kit/chatState";
+import type { ChatRows } from "../../kit/chatState";
+import type { Message } from "../../kit/models";
+import { type ChatMode, store, useApp } from "../../model/store";
+import { GROWING_TEXT, filling } from "../opening";
+
+export const PAGE = 60;
+
+export function useChatScroll({
+  topic,
+  known,
+  list,
+  drawn,
+  shown,
+  setShown,
+  counting,
+  lastId,
+  lastText,
+  routineOpen,
+  setRoutineOpen,
+  routineOpenRef,
+  found,
+  foundRuns,
+  setMatch,
+  clearSearch,
+}: {
+  topic?: string;
+  known: boolean;
+  list: Message[];
+  drawn: ChatRows;
+  shown: number;
+  setShown: React.Dispatch<React.SetStateAction<number>>;
+  counting: React.RefObject<{ showThinking: boolean; showToolCalls: boolean; showLiveDiffs: boolean; mode: ChatMode }>;
+  lastId?: string;
+  lastText?: string;
+  routineOpen: ReadonlySet<string>;
+  setRoutineOpen: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>;
+  routineOpenRef: React.RefObject<ReadonlySet<string>>;
+  found: string[];
+  foundRuns: Map<string, string>;
+  setMatch: (i: number) => void;
+  clearSearch: () => void;
+}) {
+  const { start, rows } = drawn;
+  const [atBottom, setAtBottom] = useState(true);
+  const column = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const bottom = useRef(true);
+  // Until then, a size change is a row the reader opened or closed.
+  const held = useRef(0);
+  /** What a reference asked this chat to show, and the reply it showed, highlighted a moment. */
+  const focus = useApp((s) => (topic && s.focus?.topic === topic ? s.focus : undefined));
+  const focused = useRef(0);
+  const [target, setTarget] = useState<string>();
+  const [flash, setFlash] = useState<string>();
+
+  useEffect(() => {
+    bottom.current = true;
+  }, [topic]);
+
+  // The rest of the first page, a few screens at a time once the chat has shown.
+  useEffect(() => {
+    if (shown >= PAGE || !list.length) return;
+    // All of it shows: a page, so what arrives next adds to it.
+    if (start === 0) return setShown(PAGE);
+    let timer = 0;
+    // After the frame that shows what is laid out.
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setShown((n) => (n >= PAGE ? n : Math.min(PAGE, n + filling(list, n, GROWING_TEXT)))));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [shown, start, list, setShown]);
+
+  // Where following the end last put the scroller: its scroll event can
+  // arrive after the content grew again, as when pages load, and must not
+  // read as the reader leaving the end.
+  const followed = useRef(-1);
+  const scrollToBottom = useCallback((smooth = false) => {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    followed.current = smooth ? -1 : el.scrollTop;
+  }, []);
+
+  // Scrolled up, the message at the top of what shows and where it is on
+  // screen: as content changes it is put back there. The browser's own
+  // anchoring is off, as it would fight following the end.
+  const anchor = useRef<{ id: string; top: number } | undefined>(undefined);
+  const mark = useCallback(() => {
+    const el = scroller.current;
+    anchor.current = undefined;
+    if (!el || bottom.current) return;
+    const top = el.getBoundingClientRect().top;
+    for (const row of el.querySelectorAll<HTMLElement>("[data-message]")) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > top && rect.height > 0) {
+        anchor.current = { id: row.dataset.message!, top: rect.top };
+        return;
+      }
+    }
+  }, []);
+  // Where holding last put the scroller: its scroll event is not the reader's,
+  // and arrives after rows laid out meanwhile, such as earlier ones sized only
+  // once on screen, may have moved the message again; the place stays as held.
+  const heldTo = useRef(-1);
+  const hold = useCallback(() => {
+    const el = scroller.current;
+    const heldAnchor = anchor.current;
+    if (!el || !heldAnchor) return mark();
+    const row = el.querySelector<HTMLElement>(`[data-message="${CSS.escape(heldAnchor.id)}"]`);
+    if (!row) return mark();
+    const moved = row.getBoundingClientRect().top - heldAnchor.top;
+    if (Math.abs(moved) >= 0.5) {
+      el.scrollTop += moved;
+      heldTo.current = el.scrollTop;
+    }
+  }, [mark]);
+
+  // Vendetta holds older messages than this browser: once every row held shows,
+  // they load as the reader reaches the top, and laid out above, leave what shows in place.
+  const older = store.hasOlder(topic);
+  const loadingOlder = store.loadingOlder(topic);
+  const loadOlder = useCallback(() => {
+    if (!store.hasOlder(topic) || store.loadingOlder(topic)) return;
+    const total = chat.rowCount(store.state, topic, 0, counting.current);
+    if (total > shown) return;
+    setShown(total + PAGE);
+    store.loadOlder(topic);
+  }, [topic, shown, counting, setShown]);
+  const nearTop = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return false;
+    // A chat that fits needs no scrolling to show more.
+    return el.scrollHeight <= el.clientHeight + 1 || (!bottom.current && el.scrollTop < el.clientHeight / 2);
+  }, []);
+  // A short page that leaves the reader at the top, or a chat that still fits, asks for the next.
+  useEffect(() => {
+    if (older && !loadingOlder && start === 0 && nearTop()) loadOlder();
+  }, [older, loadingOlder, start, nearTop, loadOlder]);
+
+  // Only this browser's own send takes a scrolled-up reader to the end: owner messages
+  // from elsewhere (another device, a relay, an agent's send to the Master) leave them there.
+  const lastSentHere = !!lastId?.startsWith("local-");
+  useLayoutEffect(() => {
+    if (bottom.current || lastSentHere) scrollToBottom();
+  }, [lastId, lastText, lastSentHere, scrollToBottom, topic]);
+  useEffect(() => {
+    if (store.isViewing(topic)) store.markRead(topic);
+  }, [lastId, topic]);
+
+  // The bars beneath and late content (images, code, fonts) change heights; keep the bottom in view.
+  // A row the reader opens or closes grows in place, below what shows. A chat
+  // opened before its agent is known shows its messages only once it is.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (Date.now() < held.current) {
+        // No scroll reports where that left the reader.
+        const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        bottom.current = near;
+        setAtBottom(near);
+      } else if (bottom.current) scrollToBottom();
+      else hold();
+    });
+    observer.observe(el);
+    if (column.current) observer.observe(column.current);
+    return () => observer.disconnect();
+  }, [scrollToBottom, hold, known]);
+  // Scrolled up, what arrives, grows, or leaves the window above, and the
+  // pinned strip coming and going, leave what shows where it was on screen.
+  useLayoutEffect(() => {
+    if (!bottom.current) hold();
+  });
+  // Opening settles over a moment; follow it while still at the bottom.
+  useEffect(() => {
+    const timers = [100, 350, 800].map((ms) => setTimeout(() => bottom.current && scrollToBottom(), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [topic, scrollToBottom]);
+
+  // A reference opens its reply where it is, rendering older messages as needed, or else the chat's end.
+  useEffect(() => {
+    if (!focus || !topic || !known || focused.current === focus.token) return;
+    focused.current = focus.token;
+    store.consumeFocus(focus.token);
+    void (async () => {
+      const id = focus.anchor ? await store.findReply(topic, focus.anchor) : undefined;
+      if (!id) {
+        if (focus.anchor) store.showToast("That reply isn’t in this chat; showing its end", true);
+        bottom.current = true;
+        scrollToBottom();
+        return;
+      }
+      const heldMessages = store.state.messages[topic] ?? [];
+      const index = heldMessages.findIndex((m) => m.id === id);
+      bottom.current = false;
+      clearSearch();
+      setShown((n) => Math.max(n, chat.rowCount(store.state, topic, index, counting.current) + 1));
+      setTarget(id);
+    })();
+  }, [focus, topic, known, scrollToBottom, clearSearch, setShown, counting]);
+  useEffect(() => {
+    if (!target) return;
+    const el = scroller.current?.querySelector(`[data-message="${CSS.escape(target)}"]`);
+    if (!el) {
+      // Folded inside a routine run: open it, and this runs again once the message draws.
+      const run = [...drawn.routine.values()].find((r) => r.messages.some((m) => m.id === target));
+      if (run && !routineOpen.has(run.id)) setRoutineOpen((open) => new Set(open).add(run.id));
+      return;
+    }
+    bottom.current = false;
+    // A reply taller than the chat shows from its start.
+    const tall = el.getBoundingClientRect().height > (scroller.current?.clientHeight ?? 0) * 0.8;
+    el.scrollIntoView({ block: tall ? "start" : "center" });
+    // Held from here: the scroll's own event comes a frame later, and a render
+    // before it would put back the row that showed at the end.
+    mark();
+    setTarget(undefined);
+    setFlash(target);
+  }, [target, rows, mark, drawn, routineOpen, setRoutineOpen]);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(undefined), 2400);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const scrollTo = useCallback((id: string) => {
+    const el = scroller.current?.querySelector(`[data-message="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, []);
+  // A hit inside a folded run opens the run first, then scrolls once it draws.
+  const afterOpen = useRef<string | undefined>(undefined);
+  const jumpTo = useCallback((id: string, run?: string) => {
+    if (run && !routineOpenRef.current.has(run)) {
+      afterOpen.current = id;
+      setRoutineOpen((open) => new Set(open).add(run));
+      return;
+    }
+    scrollTo(id);
+  }, [scrollTo, routineOpenRef, setRoutineOpen]);
+  useEffect(() => {
+    if (!afterOpen.current) return;
+    const id = afterOpen.current;
+    afterOpen.current = undefined;
+    scrollTo(id);
+  }, [routineOpen, scrollTo]);
+
+  useEffect(() => {
+    // A new search starts at the newest match.
+    setMatch(Math.max(0, found.length - 1));
+    if (found.length) jumpTo(found[found.length - 1], foundRuns.get(found[found.length - 1]));
+  }, [found, foundRuns, jumpTo, setMatch]);
+
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (bottom.current && Math.abs(el.scrollTop - followed.current) < 1) {
+      if (el.scrollHeight - el.scrollTop - el.clientHeight >= 1) scrollToBottom();
+      return;
+    }
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    bottom.current = near;
+    if (near !== atBottom) setAtBottom(near);
+    if (Math.abs(el.scrollTop - heldTo.current) < 1) {
+      // Holding moved it: the anchor is where it was held, not where this finds it.
+      heldTo.current = -1;
+      hold();
+    } else mark();
+    if (start === 0 && nearTop()) loadOlder();
+  };
+
+  return {
+    scroller,
+    column,
+    atBottom,
+    older,
+    loadingOlder,
+    flash,
+    jumpTo,
+    holdOnToggle: () => {
+      held.current = Date.now() + 1000;
+    },
+    jumpToLatest: () => {
+      bottom.current = true;
+      scrollToBottom(true);
+    },
+    onScroll,
+  };
+}
