@@ -16,7 +16,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use vendetta_git_proxy::http::{
+use vendetta_socket_proxy::http::{
     BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head_until,
     read_response_head, relay, request_framing,
 };
@@ -374,8 +374,8 @@ mod tests {
         let (mut client, server) = std::os::unix::net::UnixStream::pair().unwrap();
         let context = Connection {
             id: "sandbox:test".into(),
-            head_idle: vendetta_git_proxy::http::HEAD_IDLE,
-            head_deadline: vendetta_git_proxy::http::HEAD_DEADLINE,
+            head_idle: vendetta_socket_proxy::http::HEAD_IDLE,
+            head_deadline: vendetta_socket_proxy::http::HEAD_DEADLINE,
             stats: Arc::default(),
             draining: Arc::new(AtomicBool::new(true)),
         };

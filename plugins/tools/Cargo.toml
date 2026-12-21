@@ -28,7 +28,7 @@ sha2.workspace = true
 ureq.workspace = true
 vendetta-base = { path = "../../crates/base" }
 vendetta-credentials = { path = "../../crates/credentials" }
-vendetta-git-proxy = { path = "../../crates/git-proxy" }
+vendetta-socket-proxy = { path = "../../crates/socket-proxy" }
 vendetta-library = { path = "../../crates/library" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }

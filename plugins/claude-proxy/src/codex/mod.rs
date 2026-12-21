@@ -12,7 +12,7 @@ use crate::login_proxy::{Plan, Service};
 use login::Login;
 use serde_json::json;
 use std::sync::Arc;
-use vendetta_git_proxy::http::{Framing, Upstream};
+use vendetta_socket_proxy::http::{Framing, Upstream};
 
 /// Where Codex's base URLs point on the target's side, under its origin:
 /// `CODEX_AUTHAPI_BASE_URL`, `openai_base_url`, `chatgpt_base_url`.

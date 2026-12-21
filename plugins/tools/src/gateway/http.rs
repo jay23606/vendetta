@@ -16,8 +16,8 @@ use std::{
     sync::{Arc, Mutex},
     thread,
 };
-use vendetta_git_proxy::http::{Upstream, read_response_head};
 use vendetta_library::mcp::{ServerUrl, header_safe, server_url};
+use vendetta_socket_proxy::http::{Upstream, read_response_head};
 
 /// The largest message either way.
 pub const MAX_LINE: usize = 4 * 1024 * 1024;

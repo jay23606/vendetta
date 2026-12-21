@@ -281,26 +281,6 @@ pub fn remove_stale(dir: &Path, name: &str) {
     }
 }
 
-/// The target's `gitconfig`, replaced whole, private.
-pub fn write_gitconfig(spot: &Spot, hosts: &[String]) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let text = crate::git::gitconfig(hosts, &spot.inside.join(crate::git::SOCKET));
-    let mode = 0o600;
-    let temporary = spot.dir.join(".gitconfig.tmp");
-    let _ = std::fs::remove_file(&temporary);
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(&temporary)
-        .with_context(|| format!("Write {}", temporary.display()))?;
-    file.write_all(text.as_bytes())?;
-    drop(file);
-    std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(mode))?;
-    std::fs::rename(&temporary, spot.dir.join(crate::git::CONFIG))?;
-    Ok(())
-}
-
 pub type Handler = Arc<dyn Fn(UnixStream) + Send + Sync>;
 
 /// Serves `socket` in the target's folder: each connection of this

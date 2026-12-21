@@ -21,7 +21,7 @@ libc.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-vendetta-git-proxy = { path = "../../crates/git-proxy" }
+vendetta-socket-proxy = { path = "../../crates/socket-proxy" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 

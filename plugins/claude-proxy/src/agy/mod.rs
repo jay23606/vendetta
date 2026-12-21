@@ -11,7 +11,7 @@ pub mod login;
 use crate::login_proxy::{Plan, Service};
 use login::Login;
 use std::sync::Arc;
-use vendetta_git_proxy::http::Upstream;
+use vendetta_socket_proxy::http::Upstream;
 
 /// Where `USER_INFO_OVERRIDE_URL` points under the target's origin, and
 /// where that path goes on the user info upstream.
@@ -121,7 +121,7 @@ impl Service for Agy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vendetta_git_proxy::http::Framing;
+    use vendetta_socket_proxy::http::Framing;
 
     #[test]
     fn only_agys_sign_in_models_and_quota_go_out() {

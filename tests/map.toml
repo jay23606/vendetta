@@ -1495,7 +1495,7 @@ before = ["itest"]
 [[test]]
 run = "python3 tests/github.py"
 tier = "nightly"
-paths = ["plugins/github/**", "crates/git-proxy/**"]
+paths = ["plugins/github/**", "crates/git-proxy/**", "crates/socket-proxy/**"]
 before = ["itest"]
 
 [[test]]
@@ -1515,21 +1515,21 @@ before = ["itest"]
 [[test]]
 run = "python3 tests/claude_proxy.py"
 tier = "nightly"
-paths = ["plugins/claude-proxy/**", "crates/people/src/claude_proxy.rs", "crates/git-proxy/src/http.rs", "crates/git-proxy/src/listen.rs", "crates/people/src/people/sharing/**", "tests/claude_proxy.py", "crates/base/src/settings/claude.rs"]
+paths = ["plugins/claude-proxy/**", "crates/people/src/claude_proxy.rs", "crates/socket-proxy/src/http.rs", "crates/socket-proxy/src/listen.rs", "crates/people/src/people/sharing/**", "tests/claude_proxy.py", "crates/base/src/settings/claude.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/proxy_handover.py"
 tier = "nightly"
-paths = ["plugins/claude-proxy/**", "crates/protocol/src/handover.rs", "crates/protocol/src/supervised.rs", "crates/link/src/pipes.rs", "crates/base/src/link/**", "crates/git-proxy/src/http.rs", "crates/git-proxy/src/listen.rs", "crates/plugins/src/lib.rs", "crates/people/src/login_bridge.rs", "src/worker/proxies.rs", "src/worker/coordinator.rs", "src/worker/notifications.rs", "src/main.rs", "crates/coordinator/src/coordinator/**", "integrations/vendetta-coordinator.service", "tests/proxy_handover.py"]
+paths = ["plugins/claude-proxy/**", "crates/protocol/src/handover.rs", "crates/protocol/src/supervised.rs", "crates/link/src/pipes.rs", "crates/base/src/link/**", "crates/socket-proxy/src/http.rs", "crates/socket-proxy/src/listen.rs", "crates/plugins/src/lib.rs", "crates/people/src/login_bridge.rs", "src/worker/proxies.rs", "src/worker/coordinator.rs", "src/worker/notifications.rs", "src/main.rs", "crates/coordinator/src/coordinator/**", "integrations/vendetta-coordinator.service", "tests/proxy_handover.py"]
 before = ["itest"]
 note = "Streaming Claude proxy and worker/coordinator relay pipe handover across proxy, worker, and coordinator restarts on isolated instances and a stand-in streaming upstream; steady requests stay answered through a worker whose stop outlasts the handover grace."
 
 [[test]]
 run = "python3 tests/git_proxy.py"
 tier = "nightly"
-paths = ["plugins/git-proxy/**", "crates/people/src/git_proxy.rs", "crates/git-proxy/**"]
+paths = ["plugins/git-proxy/**", "crates/people/src/git_proxy.rs", "crates/git-proxy/**", "crates/socket-proxy/**"]
 before = ["itest"]
 
 [[test]]

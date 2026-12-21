@@ -1,7 +1,7 @@
 //! What the Claude proxy's binary is made of: the HTTP relay to the API
 //! (`forward`) and the admin's Claude login (`token`); beside it, Codex's
 //! (`codex`) and Antigravity's (`agy`) logins, relayed by `login_proxy`. Its sockets and HTTP
-//! relay are `vendetta-git-proxy`'s; skills and MCP servers are the tools
+//! relay are `vendetta-socket-proxy`'s; skills and MCP servers are the tools
 //! plugin's.
 pub mod agy;
 pub mod codex;
@@ -10,7 +10,7 @@ pub mod login_proxy;
 pub mod policy;
 pub mod token;
 
-pub use vendetta_git_proxy::{listen, on_coordinator};
+pub use vendetta_socket_proxy::{listen, on_coordinator};
 
 /// A product timer, shortened for a test's own proxy by
 /// `VENDETTA_TEST_<NAME>_MS`, which only tests set; `real` otherwise.

@@ -246,11 +246,11 @@ impl Live {
 }
 
 struct Shared {
-    upstream: vendetta_git_proxy::http::Upstream,
+    upstream: vendetta_socket_proxy::http::Upstream,
     login: Arc<token::Login>,
     policy: Arc<vendetta_claude_proxy::policy::Policy>,
     slots: Arc<Slots>,
-    codex_upstream: vendetta_git_proxy::http::Upstream,
+    codex_upstream: vendetta_socket_proxy::http::Upstream,
     codex: Arc<codex::login::Login>,
     agy: Arc<agy::Agy>,
     draining: Arc<AtomicBool>,
@@ -802,7 +802,7 @@ fn run() -> Result<()> {
             "vendetta-claude-proxy: people use the admin's proxy; idle",
         );
     }
-    let upstream = vendetta_git_proxy::http::Upstream::parse(
+    let upstream = vendetta_socket_proxy::http::Upstream::parse(
         settings
             .upstream
             .as_deref()
@@ -821,7 +821,7 @@ fn run() -> Result<()> {
         None => default_claude(std::env::var_os("PATH").as_deref(), &home),
     };
     let login = Arc::new(token::Login::new(credentials.clone(), claude, Some(&home)));
-    let codex_upstream = vendetta_git_proxy::http::Upstream::parse(
+    let codex_upstream = vendetta_socket_proxy::http::Upstream::parse(
         settings
             .codex_upstream
             .as_deref()
@@ -863,7 +863,7 @@ fn run() -> Result<()> {
         },
     ));
     let agy_upstream = |setting: Option<&str>, default: &str, name: &str| {
-        vendetta_git_proxy::http::Upstream::parse(setting.unwrap_or(default))
+        vendetta_socket_proxy::http::Upstream::parse(setting.unwrap_or(default))
             .with_context(|| format!("plugins.claude-proxy.{name}"))
     };
     let agy_service = Arc::new(agy::Agy {
@@ -1134,7 +1134,7 @@ mod tests {
     fn a_target_gets_its_socket_only_with_the_claude_login() {
         let directory = tempfile::tempdir().unwrap();
         let shared = Arc::new(Shared {
-            upstream: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
+            upstream: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
             login: Arc::new(token::Login::new(
                 "/nonexistent".into(),
                 "/bin/false".into(),
@@ -1142,7 +1142,7 @@ mod tests {
             )),
             policy: Arc::default(),
             slots: Slots::new(CLAUDE_LIMITS),
-            codex_upstream: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1")
+            codex_upstream: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1")
                 .unwrap(),
             codex: Arc::new(codex::login::Login::new(
                 "/nonexistent".into(),
@@ -1150,9 +1150,10 @@ mod tests {
                 None,
             )),
             agy: Arc::new(agy::Agy {
-                cloud_code: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1")
+                cloud_code: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1")
                     .unwrap(),
-                userinfo: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
+                userinfo: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1")
+                    .unwrap(),
                 login: Arc::new(agy::login::Login::new(
                     agy::login::Source::File("/nonexistent".into()),
                     "/bin/false".into(),
@@ -1231,7 +1232,7 @@ mod tests {
 
     fn test_shared() -> Arc<Shared> {
         Arc::new(Shared {
-            upstream: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
+            upstream: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
             login: Arc::new(token::Login::new(
                 "/nonexistent".into(),
                 "/bin/false".into(),
@@ -1239,7 +1240,7 @@ mod tests {
             )),
             policy: Arc::default(),
             slots: Slots::new(CLAUDE_LIMITS),
-            codex_upstream: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1")
+            codex_upstream: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1")
                 .unwrap(),
             codex: Arc::new(codex::login::Login::new(
                 "/nonexistent".into(),
@@ -1247,9 +1248,10 @@ mod tests {
                 None,
             )),
             agy: Arc::new(agy::Agy {
-                cloud_code: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1")
+                cloud_code: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1")
                     .unwrap(),
-                userinfo: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
+                userinfo: vendetta_socket_proxy::http::Upstream::parse("http://127.0.0.1:1")
+                    .unwrap(),
                 login: Arc::new(agy::login::Login::new(
                     agy::login::Source::File("/nonexistent".into()),
                     "/bin/false".into(),

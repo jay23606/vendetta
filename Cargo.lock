@@ -4717,9 +4717,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "vendetta-git-proxy",
  "vendetta-plugin-rt",
  "vendetta-protocol",
+ "vendetta-socket-proxy",
 ]
 
 [[package]]
@@ -4915,10 +4915,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "httparse",
  "libc",
- "rustix",
- "rustls",
  "schemars",
  "serde",
  "serde_json",
@@ -4926,8 +4923,7 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "vendetta-credentials",
  "vendetta-instance",
- "vendetta-protocol",
- "webpki-roots",
+ "vendetta-socket-proxy",
 ]
 
 [[package]]
@@ -4945,6 +4941,7 @@ dependencies = [
  "vendetta-git-proxy",
  "vendetta-plugin-rt",
  "vendetta-protocol",
+ "vendetta-socket-proxy",
 ]
 
 [[package]]
@@ -4960,6 +4957,7 @@ dependencies = [
  "vendetta-git-proxy",
  "vendetta-plugin-rt",
  "vendetta-protocol",
+ "vendetta-socket-proxy",
 ]
 
 [[package]]
@@ -5593,6 +5591,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vendetta-socket-proxy"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "httparse",
+ "libc",
+ "rustix",
+ "rustls",
+ "serde_json",
+ "tempfile",
+ "vendetta-instance",
+ "vendetta-protocol",
+ "webpki-roots",
+]
+
+[[package]]
 name = "vendetta-speech"
 version = "0.1.0"
 dependencies = [
@@ -5756,12 +5770,12 @@ dependencies = [
  "ureq",
  "vendetta-base",
  "vendetta-credentials",
- "vendetta-git-proxy",
  "vendetta-http",
  "vendetta-library",
  "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-secrets",
+ "vendetta-socket-proxy",
 ]
 
 [[package]]

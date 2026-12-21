@@ -5,14 +5,13 @@
 //! smart-HTTP requests to a configured host go on, with the admin's token, to
 //! `https://HOST`; the token never reaches the target.
 
-use crate::http::{self as forward, Framing, Upstream};
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
     io::{BufReader, Read, Write},
-    os::unix::net::UnixStream,
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::Path,
     sync::{
         Arc, Mutex,
@@ -21,6 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_credentials::TokenSource;
+use vendetta_socket_proxy::{
+    http::{self as forward, Framing, Upstream},
+    listen::Spot,
+    now_ms, program,
+};
 
 pub const SOCKET: &str = "git.sock";
 pub const CONFIG: &str = "gitconfig";
@@ -187,7 +191,7 @@ impl Login {
                 // The error names no output: `crates/credentials` keeps it private.
                 eprintln!(
                     "{}: git login unavailable for {}: {error:#}",
-                    crate::program(),
+                    program(),
                     self.host
                 );
                 state.failed_at = Some(Instant::now());
@@ -328,6 +332,26 @@ pub fn gitconfig(hosts: &[String], socket: &Path) -> String {
         socket.display()
     ));
     out
+}
+
+/// The target's `gitconfig`, replaced whole, private.
+pub fn write_gitconfig(spot: &Spot, hosts: &[String]) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let text = gitconfig(hosts, &spot.inside.join(SOCKET));
+    let mode = 0o600;
+    let temporary = spot.dir.join(".gitconfig.tmp");
+    let _ = std::fs::remove_file(&temporary);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&temporary)
+        .with_context(|| format!("Write {}", temporary.display()))?;
+    file.write_all(text.as_bytes())?;
+    drop(file);
+    std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(mode))?;
+    std::fs::rename(&temporary, spot.dir.join(CONFIG))?;
+    Ok(())
 }
 
 /// What the client sent the SOCKS proxy, refused unless it is a no-auth
@@ -535,7 +559,7 @@ pub fn serve(mut client: UnixStream, context: &Connection) -> Result<()> {
         let class: String = class.split('/').take(2).collect::<Vec<_>>().join("/");
         eprintln!(
             "{}: {} git refused {} {class}/... {status}",
-            crate::program(),
+            program(),
             context.id,
             request.method
         );
@@ -574,7 +598,7 @@ pub fn serve(mut client: UnixStream, context: &Connection) -> Result<()> {
     let log = |status: u16, bytes: u64| {
         eprintln!(
             "{}: {} git {} {}/{} {} {status} {bytes}B {}ms",
-            crate::program(),
+            program(),
             context.id,
             request.method,
             host.name,
@@ -599,7 +623,7 @@ pub fn serve(mut client: UnixStream, context: &Connection) -> Result<()> {
         Err(error) => {
             eprintln!(
                 "{}: {} git upstream {}: {error:#}",
-                crate::program(),
+                program(),
                 context.id,
                 host.name
             );
@@ -618,7 +642,7 @@ pub fn serve(mut client: UnixStream, context: &Connection) -> Result<()> {
     context
         .stats
         .last_used_ms
-        .store(crate::now_ms(), Ordering::Relaxed);
+        .store(now_ms(), Ordering::Relaxed);
     let mut upstream = BufReader::with_capacity(64 * 1024, upstream);
     let headers = rewrite(
         &request.headers,
@@ -686,7 +710,7 @@ pub fn serve(mut client: UnixStream, context: &Connection) -> Result<()> {
     context
         .stats
         .last_used_ms
-        .store(crate::now_ms(), Ordering::Relaxed);
+        .store(now_ms(), Ordering::Relaxed);
     log(status, bytes);
     Ok(())
 }

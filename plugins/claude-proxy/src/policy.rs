@@ -17,7 +17,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use vendetta_git_proxy::http::{Framing, Upstream, framing, read_response_head, relay};
+use vendetta_socket_proxy::http::{Framing, Upstream, framing, read_response_head, relay};
 
 pub const PATH: &str = "/api/claude_code/policy_limits";
 /// How long a kept answer is served without asking upstream.
@@ -227,7 +227,7 @@ pub fn fetch(
     )?;
     ensure!(!over, "The policy answer is too large");
     let content_type =
-        vendetta_git_proxy::http::header(&response_headers, "content-type").map(<[u8]>::to_vec);
+        vendetta_socket_proxy::http::header(&response_headers, "content-type").map(<[u8]>::to_vec);
     Ok(Answer {
         status,
         reason,

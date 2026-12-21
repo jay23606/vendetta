@@ -1,10 +1,10 @@
 //! `vendetta claude-proxy status [--json]`: the worker's `claude_login`, the
 //! login's expiry and refresh and each target's state and use; never a token.
 use serde_json::Value;
-use vendetta_git_proxy::status::ago;
+use vendetta_socket_proxy::status::ago;
 
 pub fn command(json_output: bool) -> anyhow::Result<()> {
-    vendetta_git_proxy::status::command(
+    vendetta_socket_proxy::status::command(
         "claude-proxy-status",
         "claude_login",
         json_output,

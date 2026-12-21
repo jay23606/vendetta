@@ -1,10 +1,10 @@
 //! `vendetta git-proxy status [--json]`: the worker's `git_login`, the hosts
 //! it serves and each target's state and use; never a token.
 use serde_json::Value;
-use vendetta_git_proxy::status::ago;
+use vendetta_socket_proxy::status::ago;
 
 pub fn command(json_output: bool) -> anyhow::Result<()> {
-    vendetta_git_proxy::status::command("git-proxy-status", "git_login", json_output, describe)
+    vendetta_socket_proxy::status::command("git-proxy-status", "git_login", json_output, describe)
 }
 
 /// The status as text: the hosts, then one line per target.

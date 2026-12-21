@@ -1,7 +1,8 @@
 # Git proxy
 
-Rules for `plugins/git-proxy` (the admin's git login), `git_proxy`, and `crates/git-proxy`,
-whose sockets and HTTP relay the Claude proxy and the GitHub plugin also serve on.
+Rules for `plugins/git-proxy` (the admin's git login), `git_proxy`, and `crates/git-proxy`;
+their sockets and HTTP relay live in `crates/socket-proxy` (shared with the Claude proxy,
+GitHub, and tools plugins).
 
 A target's folder is `sandboxes/NAME/git` (admin's sandboxes) or
 `people/NAME/targets/git/M` (a person's), mounted at `/run/vendetta-git`; its `git.sock` is

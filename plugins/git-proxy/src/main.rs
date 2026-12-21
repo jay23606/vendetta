@@ -16,15 +16,13 @@ use std::{
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
-use vendetta_git_proxy::{
-    git,
-    listen::{
-        Handler, Limits, Listener, REFUSED_FOR, Slots, Spot, listen, quiet_error, raise_open_files,
-        remove_stale, stop_listener, write_gitconfig,
-    },
-};
+use vendetta_git_proxy::git::{self, write_gitconfig};
 use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_socket_proxy::listen::{
+    Handler, Limits, Listener, REFUSED_FOR, Slots, Spot, listen, quiet_error, raise_open_files,
+    remove_stale, stop_listener,
+};
 
 const LIMITS: Limits = Limits {
     per_target: 8,
@@ -195,7 +193,7 @@ fn state_of(live: &Live, now: u64) -> &'static str {
 }
 
 fn report(targets: &BTreeMap<String, Live>, hosts: &[git::Host]) -> Value {
-    let now = vendetta_git_proxy::now_ms();
+    let now = vendetta_socket_proxy::now_ms();
     json!({
         // The hosts it serves: what people may take.
         "source": {"hosts": hosts.iter().map(|host| host.name.clone()).collect::<Vec<_>>()},
@@ -243,7 +241,7 @@ fn run() -> Result<()> {
     if hosts.is_empty() {
         eprintln!("vendetta-git-proxy: no [plugins.git-proxy.hosts]; serving none");
     }
-    let slots = Slots::new(if vendetta_git_proxy::on_coordinator() {
+    let slots = Slots::new(if vendetta_socket_proxy::on_coordinator() {
         COORDINATOR_LIMITS
     } else {
         LIMITS
@@ -291,7 +289,7 @@ fn run() -> Result<()> {
                 report_at = Instant::now() - Duration::from_secs(2);
             }
             for (id, target) in wanted {
-                if lost.contains(&id) && !vendetta_git_proxy::listen::serve_again(&target.dir) {
+                if lost.contains(&id) && !vendetta_socket_proxy::listen::serve_again(&target.dir) {
                     continue;
                 }
                 lost.remove(&id);
@@ -386,7 +384,7 @@ mod tests {
             ),
             (0o700, 0o600, 0o600)
         );
-        assert_eq!(state_of(&live, vendetta_git_proxy::now_ms()), "ready");
+        assert_eq!(state_of(&live, vendetta_socket_proxy::now_ms()), "ready");
         // A restart keeps the gitconfig; a target that is gone loses it.
         stop(live, false);
         assert!(target.dir.join(git::CONFIG).exists());

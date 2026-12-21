@@ -5,7 +5,7 @@ Rules for `plugins/claude-proxy` (the admin's Claude, Codex, and Antigravity log
 
 ## Where things live
 
-- Sockets and the HTTP relay are `crates/git-proxy`'s (`listen.rs`, `http.rs`), shared with
+- Sockets and the HTTP relay are `crates/socket-proxy`'s (`listen.rs`, `http.rs`), shared with
   the git proxy (`plugins/git-proxy/AGENTS.md`). `codex/` and `agy/` serve `codex.sock` and
   `agy.sock`; `login_proxy.rs` is both's connection loop.
 - `claude_proxy`: every target and its login source; `claude_login`: the Settings Logins page.

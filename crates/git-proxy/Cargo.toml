@@ -2,23 +2,19 @@
 name = "vendetta-git-proxy"
 version = "0.1.0"
 edition = "2024"
-description = "A git login served to other users' git over a SOCKS socket each, and the HTTP relay under it"
+description = "A git login served to other users' git over a SOCKS socket each"
 license = "AGPL-3.0-only"
 
 [dependencies]
 vendetta-instance = { path = "../instance" }
 anyhow.workspace = true
 base64.workspace = true
-httparse = "1"
 libc.workspace = true
-rustix.workspace = true
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-webpki-roots = "1"
 vendetta-credentials = { path = "../credentials" }
-vendetta-protocol = { path = "../protocol" }
+vendetta-socket-proxy = { path = "../socket-proxy" }
 
 [dev-dependencies]
 toml.workspace = true

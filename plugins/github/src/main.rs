@@ -21,16 +21,15 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_git_proxy::{
-    git::{self, Credential, Host},
+use vendetta_git_proxy::git::{self, Credential, Host, write_gitconfig};
+use vendetta_plugin_rt::plugin_table;
+use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_socket_proxy::{
     http::Upstream,
     listen::{
         Handler, Limits, Listener, Slots, Spot, listen, quiet_error, remove_stale, stop_listener,
-        write_gitconfig,
     },
 };
-use vendetta_plugin_rt::plugin_table;
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
 
 const ID: &str = "github";
 /// The service the forges plugin takes the token from.

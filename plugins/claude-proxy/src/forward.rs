@@ -17,11 +17,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use vendetta_git_proxy::http::{
+use vendetta_socket_proxy::http::{
     BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head_until,
     read_response_head, relay, request_framing,
 };
-pub use vendetta_git_proxy::http::{HEAD_DEADLINE, HEAD_IDLE};
+pub use vendetta_socket_proxy::http::{HEAD_DEADLINE, HEAD_IDLE};
 
 pub const OAUTH_BETA: &str = "oauth-2025-04-20";
 /// Usage is read from SSE lines and JSON bodies up to this size.

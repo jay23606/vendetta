@@ -39,7 +39,7 @@ pub const REFRESH_ARGS: [&str; 10] = [
     "1",
 ];
 
-pub use vendetta_git_proxy::now_ms;
+pub use vendetta_socket_proxy::now_ms;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Token {

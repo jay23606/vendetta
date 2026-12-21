@@ -1,13 +1,13 @@
 //! What the tools plugin's binary is made of: the admin's skills and MCP
 //! servers (`share`), the MCP gateway each target reaches them through
 //! (`gateway`), and its config (`settings`). Its sockets
-//! are `vendetta-git-proxy`'s.
+//! are `vendetta-socket-proxy`'s.
 pub mod gateway;
 pub mod library;
 pub mod settings;
 pub mod share;
 
-pub use vendetta_git_proxy::{listen, on_coordinator};
+pub use vendetta_socket_proxy::{listen, on_coordinator};
 
 /// A product timer, shortened for a test's own plugin and bridges by
 /// `VENDETTA_TEST_<NAME>_MS`, which only tests set; `real` otherwise.

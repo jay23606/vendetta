@@ -1,0 +1,20 @@
+[package]
+name = "vendetta-socket-proxy"
+version = "0.1.0"
+edition = "2024"
+description = "Per-target Unix socket listeners (SO_PEERCRED) and HTTP/1.1 relay for proxy plugins"
+license = "AGPL-3.0-only"
+
+[dependencies]
+vendetta-instance = { path = "../instance" }
+anyhow.workspace = true
+httparse = "1"
+libc.workspace = true
+rustix.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde_json.workspace = true
+webpki-roots = "1"
+vendetta-protocol = { path = "../protocol" }
+
+[dev-dependencies]
+tempfile.workspace = true
