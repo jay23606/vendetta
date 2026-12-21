@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import VendettaKit
 
@@ -272,14 +273,10 @@ struct SearchHitRow: View {
     }
 
     var highlighted: AttributedString {
-        let text = hit.snippet
-        var value = AttributedString(text)
-        if let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]),
-            let start = AttributedString.Index(range.lowerBound, within: value),
-            let end = AttributedString.Index(range.upperBound, within: value)
-        {
-            value[start..<end].backgroundColor = .yellow.opacity(0.4)
-            value[start..<end].font = .subheadline.bold()
+        var value = AttributedString(hit.snippet)
+        if let range = value.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
+            value[range].backgroundColor = .yellow.opacity(0.4)
+            value[range].font = .subheadline.bold()
         }
         return value
     }
