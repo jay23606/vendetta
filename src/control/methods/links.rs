@@ -84,29 +84,39 @@ fn broken(
         }
         // Unread, nothing is sure.
         let entries = listed.as_ref()?;
-        let Some(entry) = entries.iter().find(|entry| {
-            entry["conversation_key"]
-                .as_str()
-                .is_some_and(|key| reference::conversation_hash(key) == parsed.hash)
-        }) else {
-            return Some("no conversation Vendetta knows has it".into());
-        };
-        let anchor = parsed.anchor?;
-        if Instant::now() >= deadline {
-            return None;
+        // Two places may hold it, after a move: the reply is in either.
+        let named: Vec<&Value> = entries
+            .iter()
+            .filter(|entry| {
+                entry["conversation_key"]
+                    .as_str()
+                    .is_some_and(|key| reference::names(key, &parsed.hash))
+            })
+            .collect();
+        if named.is_empty() {
+            // A sandbox lists its own agents only: the link may open on its host.
+            return vendetta_instance::var_os(vendetta_protocol::SANDBOX_ENV)
+                .is_none()
+                .then(|| "no conversation Vendetta knows has it".into());
         }
-        let id = entry["id"].as_str()?;
-        let history = control
-            .call("read_agent_history", json!({"id": id, "limit": HISTORY}))
-            .ok()?;
-        let messages = history["messages"].as_array()?;
-        if history["supported"] != true
-            || messages
-                .iter()
-                .any(|message| message["anchor"] == anchor.as_str())
-            || messages.len() >= HISTORY
-        {
-            return None;
+        let anchor = parsed.anchor?;
+        for entry in named {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let id = entry["id"].as_str()?;
+            let history = control
+                .call_as_caller("read_agent_history", json!({"id": id, "limit": HISTORY}))
+                .ok()?;
+            let messages = history["messages"].as_array()?;
+            if history["supported"] != true
+                || messages
+                    .iter()
+                    .any(|message| message["anchor"] == anchor.as_str())
+                || messages.len() >= HISTORY
+            {
+                return None;
+            }
         }
         return Some("that conversation has no such reply".into());
     }
@@ -134,10 +144,12 @@ fn broken(
     Some("not a kind of link agents send: chat, reply, and page links are".into())
 }
 
-/// Every live and recorded conversation, with its handle.
+/// Every live and recorded conversation the caller may see, with its handle.
 fn conversations(control: &mut Control) -> Option<Vec<Value>> {
-    let live = control.call("list_agents", json!({})).ok()?;
-    let history = control.call("list_history", json!({"limit": 2000})).ok()?;
+    let live = control.call_as_caller("list_agents", json!({})).ok()?;
+    let history = control
+        .call_as_caller("list_history", json!({"limit": 2000}))
+        .ok()?;
     Some(
         live["agents"]
             .as_array()

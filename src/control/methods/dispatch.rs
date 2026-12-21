@@ -115,6 +115,15 @@ impl Control {
         self.call_inner_reply(name, arguments)
     }
 
+    /// `name` from within another call, answered as the caller's own call is:
+    /// with the sandboxes, people and other workers the caller may see.
+    pub(super) fn call_as_caller(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        let depth = std::mem::take(&mut self.depth);
+        let result = self.call(name, arguments);
+        self.depth = depth;
+        result
+    }
+
     /// [`Self::call`] without other workers: this worker's own answer with
     /// its people's and sandboxes', what the fleet route builds on.
     pub(crate) fn call_inner(&mut self, name: &str, arguments: Value) -> Result<Value> {

@@ -15,6 +15,7 @@ mod fleet_places;
 mod fleet_projects;
 mod hosts;
 mod leases;
+mod links;
 mod master;
 mod proxies;
 mod schedules;
