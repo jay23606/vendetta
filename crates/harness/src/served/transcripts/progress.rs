@@ -428,7 +428,7 @@ fn append_progress(provider: &Kit, value: &Value, text: &mut String, selected: P
 }
 
 /// Agent text without the thinking and edit markers, so only Vendetta places them.
-fn agent_text(text: &str) -> std::borrow::Cow<'_, str> {
+pub(super) fn agent_text(text: &str) -> std::borrow::Cow<'_, str> {
     if text.contains([THINKING, vendetta_protocol::relayed::EDIT_MARK]) {
         text.replace([THINKING, vendetta_protocol::relayed::EDIT_MARK], "")
             .into()
