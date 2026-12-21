@@ -2599,7 +2599,8 @@ test('a dialog of its own that Claude waits on mid-request is told as one, once,
     const told = await harness.stateWhere(state => state.dialog);
     assert.equal(told.state, 'input');
     assert.equal(told.can_submit, false);
-    assert.equal(told.dialog.header, 'dialog open');
+    assert.equal(told.dialog.question, 'dialog open');
+    assert.equal(told.dialog.header, undefined);
     assert.deepEqual(told.dialog.options, []);
     await beat(30);
     assert.equal(harness.states.at(-1).dialog.id, told.dialog.id);
@@ -2615,7 +2616,7 @@ test('a dialog of its own that Claude waits on mid-request is told as one, once,
     await beat(4);
     const next = await harness.stateWhere(state => state.dialog);
     assert.notEqual(next.dialog.id, told.dialog.id);
-    assert.equal(next.dialog.header, 'sandbox request');
+    assert.equal(next.dialog.question, 'sandbox request');
     answer.resolve({ turnId: 'turn', index: 0, answer: '', toolUses: [], stopReason: null, usage: null });
     await stepped;
     // Its turn over with no word from Claude: closed too.

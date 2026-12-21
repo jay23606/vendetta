@@ -136,7 +136,7 @@ def main():
             asking = wait(lambda: agent('refused', 'input'),
                           lambda: f"Claude's refusal dialog was not told:\n{screen('refused')}")
             shown = control.call('read_agent_dialog', {'id': asking['id']})['dialog']
-            assert 'flagged this message' in shown['question'], shown
+            assert 'flagged this message' in shown['question'] and not shown.get('header'), shown
             labels = [option['label'] for option in shown['options']]
             assert labels[0].startswith('Switch to Opus') and labels[1].startswith('Edit prompt'), shown
             held = control.call('send_message', {'id': asking['id'], 'text': 'NEVER UNDER A DIALOG'})

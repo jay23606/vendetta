@@ -1437,7 +1437,7 @@ export class NativeBridge {
       const untold = this.waitingOn !== null && this.state === 'running' && this.currentTurn !== null &&
         this.turnOver !== this.currentTurn && !this.pending && !this.question() && !this.asking() && !this.suspended;
       this.waitingBeats = untold ? this.waitingBeats + 1 : 0;
-      if (this.waitingBeats >= WAITING_BEATS) this.openDialog(api, `waiting:${this.waits}`, { header: this.waitingOn, options: [] });
+      if (this.waitingBeats >= WAITING_BEATS) this.openDialog(api, `waiting:${this.waits}`, { question: this.waitingOn, options: [] });
       return;
     }
     // Closed by Claude's word, or with its turn.
