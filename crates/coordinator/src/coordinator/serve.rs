@@ -563,6 +563,27 @@ pub(super) fn linked_sandboxes(
         .collect()
 }
 
+/// One open connection's place among those allowed, given back when dropped,
+/// so however the connection ends it counts once.
+pub(super) struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// A place among `max`, none while all are taken.
+    fn take(open: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
+        open.try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+            (held < max).then_some(held + 1)
+        })
+        .ok()?;
+        Some(Self(open.clone()))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Accepts workers' connections: each says its first line on the link
 /// pool, and once welcome is parked in `links`.
 fn accept_links(
@@ -577,18 +598,14 @@ fn accept_links(
             thread::sleep(Duration::from_millis(100));
             continue;
         };
-        if open.load(Ordering::Acquire) >= MAX_LINKS {
+        let Some(slot) = Slot::take(&open, MAX_LINKS) else {
             continue;
-        }
-        open.fetch_add(1, Ordering::AcqRel);
-        let (coordinator, open, links) = (coordinator.clone(), open.clone(), links.clone());
-        pool.run(Box::new(move || match link(stream, &coordinator, &open) {
+        };
+        let (coordinator, links) = (coordinator.clone(), links.clone());
+        pool.run(Box::new(move || match link(stream, &coordinator, slot) {
             Ok(Some(session)) => links.add(session),
             Ok(None) => {}
-            Err(error) => {
-                eprintln!("Coordinator: a worker's link: {error:#}");
-                open.fetch_sub(1, Ordering::AcqRel);
-            }
+            Err(error) => eprintln!("Coordinator: a worker's link: {error:#}"),
         }));
     }
 }
@@ -671,15 +688,7 @@ pub fn prepare(stream: &TcpStream) -> Result<()> {
 /// it once parked.
 // tungstenite gives the handshake callback its error type.
 #[allow(clippy::result_large_err)]
-fn link(
-    stream: TcpStream,
-    coordinator: &Arc<Coordinator>,
-    open: &Arc<AtomicUsize>,
-) -> Result<Option<Session>> {
-    let done = |result: Result<()>| {
-        open.fetch_sub(1, Ordering::AcqRel);
-        result.map(|()| None)
-    };
+fn link(stream: TcpStream, coordinator: &Arc<Coordinator>, slot: Slot) -> Result<Option<Session>> {
     // Until the link runs: a first line and one-off exchanges, whole.
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(vendetta_link::WRITE_DEADLINE))?;
@@ -695,19 +704,13 @@ fn link(
             Err(refused)
         }
     };
-    let mut socket = match handshake(stream, callback) {
-        Ok(socket) => socket,
-        Err(error) => return done(Err(error)),
-    };
+    let mut socket = handshake(stream, callback)?;
     let answer = |socket: &mut WebSocket<TcpStream>, own: Own| {
         let _ = send(socket, &Line::Other(own));
         let _ = socket.close(None);
         let _ = socket.flush();
     };
-    let first = match first(&mut socket) {
-        Ok(first) => first,
-        Err(error) => return done(Err(error)),
-    };
+    let first = first(&mut socket)?;
     let hello = match first {
         Line::Other(Own::Hello(hello)) => hello,
         Line::Other(Own::Join(join)) => {
@@ -721,7 +724,7 @@ fn link(
                 },
             };
             answer(&mut socket, own);
-            return done(Ok(()));
+            return Ok(None);
         }
         Line::Other(Own::Upload {
             worker_id,
@@ -745,7 +748,7 @@ fn link(
                 },
             };
             answer(&mut socket, own);
-            return done(Ok(()));
+            return Ok(None);
         }
         Line::Other(Own::Fetch {
             worker_id,
@@ -768,7 +771,7 @@ fn link(
                     },
                 ),
             }
-            return done(Ok(()));
+            return Ok(None);
         }
         Line::Other(Own::UpdateReport {
             worker_id,
@@ -792,7 +795,7 @@ fn link(
                 }
             };
             answer(&mut socket, own);
-            return done(Ok(()));
+            return Ok(None);
         }
         Line::Other(Own::Leave { worker_id, token }) => {
             let own = match coordinator
@@ -808,7 +811,7 @@ fn link(
                 },
             };
             answer(&mut socket, own);
-            return done(Ok(()));
+            return Ok(None);
         }
         _ => {
             answer(
@@ -818,7 +821,7 @@ fn link(
                         .into(),
                 },
             );
-            return done(Ok(()));
+            return Ok(None);
         }
     };
     let id = hello.worker_id.clone();
@@ -831,7 +834,7 @@ fn link(
                     error: format!("{error:#}"),
                 },
             );
-            return done(Ok(()));
+            return Ok(None);
         }
     };
     if let Some(plugins) = &hello.plugins_state {
@@ -849,7 +852,7 @@ fn link(
         &hello_name(coordinator, &id),
         session,
         peer_protocol,
-        open.clone(),
+        slot,
     ))
 }
 
