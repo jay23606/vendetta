@@ -16,7 +16,7 @@ mod tests;
 mod transport;
 
 pub use conn::{Lease, certain};
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use host_calls::host_caller;
 pub use host_calls::take_activity;
 pub use supervisor::{Links, heard_tools, links, start};

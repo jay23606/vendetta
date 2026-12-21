@@ -33,7 +33,6 @@ pub(crate) type Typed = (&'static str, fn(&mut SchemaGenerator) -> (Value, Value
 /// Arguments of a method that takes none.
 #[derive(schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)]
 struct NoArguments {}
 
 pub(crate) fn typed<T: Request + JsonSchema>() -> Typed

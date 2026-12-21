@@ -201,8 +201,9 @@ impl BotClient {
 
     /// An independent client for one background request with the same identity.
     pub fn clone_client(&self) -> Result<Self> {
-        #[allow(unused_mut)]
-        let mut poller = Self::new(self.token.clone(), self.stop.clone())?;
+        let poller = Self::new(self.token.clone(), self.stop.clone())?;
+        #[cfg(any(test, feature = "testing"))]
+        let mut poller = poller;
         #[cfg(any(test, feature = "testing"))]
         {
             poller.use_endpoint(self.endpoint.clone());

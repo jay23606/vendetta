@@ -11,9 +11,7 @@ pub mod resolve;
 pub mod store;
 
 pub use methods::admin_projects;
-#[allow(unused_imports)]
 pub use resolve::{Resolved, Source, gets, resolve};
-#[allow(unused_imports)]
 pub use store::{Entry, Store, To, What};
 
 use crate::people::handle::Handle;

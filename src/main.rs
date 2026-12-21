@@ -68,14 +68,13 @@ enum ApiCommand {
 }
 
 #[derive(Subcommand)]
-#[allow(clippy::large_enum_variant)]
 enum Action {
     /// Print a live snapshot as JSON.
     Snapshot,
     #[command(about = vendetta_agents::agents::agent_cli::ABOUT, long_about = vendetta_agents::agents::agent_cli::LONG_ABOUT)]
     Agent {
         #[command(subcommand)]
-        command: vendetta_agents::agents::agent_cli::Command,
+        command: Box<vendetta_agents::agents::agent_cli::Command>,
     },
     /// Services plugins serve: list them, or call one's method through the worker.
     Service {
@@ -674,7 +673,7 @@ fn main() -> Result<()> {
         return vendetta_projects::projects::file::command(command);
     }
     if let Some(Action::Agent { command }) = cli.command {
-        return vendetta_agents::agents::agent_cli::command(command);
+        return vendetta_agents::agents::agent_cli::command(*command);
     }
     if let Some(Action::Service { command }) = cli.command {
         return vendetta_agents::agents::agent_cli::service(command);

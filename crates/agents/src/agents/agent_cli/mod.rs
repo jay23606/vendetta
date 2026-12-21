@@ -156,7 +156,6 @@ pub fn with_outputs(agent: clap::Command) -> clap::Command {
 }
 
 #[derive(clap::Subcommand)]
-#[allow(clippy::large_enum_variant)]
 pub enum Command {
     /// Live agents: their keys, provider, state, title, whether a question is
     /// open, and where they are shown.
@@ -302,100 +301,7 @@ pub enum Command {
     /// Start an agent in its project's Agents window, or with --placement
     /// terminal in a new terminal window ([launch] window). Without --project or
     /// --cwd, a chat: in Chats, in a folder Vendetta makes, named from --name.
-    Create {
-        /// Its working directory (default with --project: the project's main
-        /// checkout here, else its worktree seen last, else the current one;
-        /// without, a new chat folder).
-        #[arg(long)]
-        cwd: Option<PathBuf>,
-        /// A launchable harness's id, as `vendetta agent options` lists them
-        /// (default: [harnesses] default).
-        #[arg(long)]
-        provider: Option<String>,
-        /// The real project session whose Agents window shows it (default:
-        /// --cwd's git root's, or Chats outside any repository).
-        #[arg(long)]
-        project: Option<String>,
-        #[arg(long, value_parser = ["tmux", "terminal"])]
-        placement: Option<String>,
-        /// Where it runs: `host` (this worker), a project sandbox, or, with a
-        /// coordinator, another worker or one of its sandboxes (WORKER,
-        /// WORKER/SANDBOX); `vendetta agent options` lists them (default: the
-        /// project's default place). On another worker, --cwd is that worker's
-        /// folder, and a manager's agent joins its team, muted, as here.
-        #[arg(long)]
-        place: Option<String>,
-        /// The terminal, such as tmux or kitty (default: [launch] terminal).
-        #[arg(long)]
-        terminal: Option<String>,
-        /// The session's name from the start, for a harness that takes one
-        /// at launch.
-        #[arg(long)]
-        name: Option<String>,
-        /// The provider's model, such as opus or gpt-5.5 (default: the
-        /// provider's, or for a manager's agent, its workflows' team setting).
-        #[arg(long)]
-        model: Option<String>,
-        /// The provider's effort, such as high; `vendetta agent options` lists
-        /// each provider's (default: as --model).
-        #[arg(long)]
-        effort: Option<String>,
-        /// The login it starts on: a PROVIDER `vendetta agent options` lists for
-        /// the harness, and =own or =coordinator for its source (default: the
-        /// configured source). Without --login: `[harnesses.ID] login`, else
-        /// the harness's first, or the place's default where its rules deny that.
-        #[arg(long = "login", value_name = "PROVIDER[=SOURCE]", value_parser = login_argument, conflicts_with = "person")]
-        login: Option<Value>,
-        /// An immutable session profile, as JSON, for a harness that takes
-        /// one.
-        #[arg(long)]
-        profile: Option<String>,
-        /// Start a manager: it is briefed with its team and --task once it
-        /// takes input, which create waits for (up to 30 s). Run by a
-        /// manager, it starts a sub-manager in the caller's team, muted.
-        #[arg(long)]
-        manager: bool,
-        /// The manager whose team the new agent joins, muted, from its
-        /// start (default: the calling agent's). With --manager, a
-        /// sub-manager in that team.
-        #[arg(long = "in-team", value_name = "MANAGER", conflicts_with = "person")]
-        in_team: Option<String>,
-        /// An agent for the new manager's team; repeat for more.
-        #[arg(long = "member", requires = "manager")]
-        members: Vec<String>,
-        /// The owner's request for the new manager; "-" reads stdin.
-        #[arg(long, requires = "manager")]
-        task: Option<String>,
-        /// The model the new manager's agents of its --provider run with
-        /// (default: its workflows' team setting); `team-defaults` changes it.
-        #[arg(long, requires = "manager")]
-        team_model: Option<String>,
-        /// The effort the new manager's agents run with, as --team-model.
-        #[arg(long, requires = "manager")]
-        team_effort: Option<String>,
-        /// In a sandbox project another person shares with you as a
-        /// collaborator: their name, as `vendetta share people` lists it.
-        #[arg(long, requires = "project", conflicts_with_all = ["manager", "placement", "profile"])]
-        person: Option<String>,
-        /// A first message for the new agent, sent once it takes input, which
-        /// create waits for (up to 30 s; still starting, it is held and sent
-        /// later); "-" reads stdin. A manager's is --task.
-        #[arg(long, conflicts_with_all = ["manager", "person"])]
-        prompt: Option<String>,
-        /// The first message, or with --manager the task, read from this
-        /// file: a brief written ahead, kept out of the shell's argv.
-        #[arg(long, conflicts_with_all = ["prompt", "task", "person"])]
-        prompt_file: Option<PathBuf>,
-        /// Delete the conversation once it has been idle for
-        /// [auto_delete] ephemeral_after (default 30m), stopping it first.
-        #[arg(long, conflicts_with = "person")]
-        ephemeral: bool,
-        /// A named role a workflow applying in the project declares, such as
-        /// reviewer: the agent reads its text and starts on its harness,
-        /// model, and effort unless given here.
-        #[arg(long, conflicts_with = "person")]
-        role: Option<String>,
-    },
+    Create(Box<CreateArgs>),
     /// The model and effort a manager's agents of one provider run with when
     /// its create names none. Without --manager, the calling agent's team; an
     /// agent changes only its own, when the owner asks. Without --model or
@@ -564,6 +470,102 @@ pub enum Command {
         #[arg(long)]
         server_key: String,
     },
+}
+
+#[derive(clap::Args)]
+pub struct CreateArgs {
+    /// Its working directory (default with --project: the project's main
+    /// checkout here, else its worktree seen last, else the current one;
+    /// without, a new chat folder).
+    #[arg(long)]
+    pub cwd: Option<PathBuf>,
+    /// A launchable harness's id, as `vendetta agent options` lists them
+    /// (default: [harnesses] default).
+    #[arg(long)]
+    pub provider: Option<String>,
+    /// The real project session whose Agents window shows it (default:
+    /// --cwd's git root's, or Chats outside any repository).
+    #[arg(long)]
+    pub project: Option<String>,
+    #[arg(long, value_parser = ["tmux", "terminal"])]
+    pub placement: Option<String>,
+    /// Where it runs: `host` (this worker), a project sandbox, or, with a
+    /// coordinator, another worker or one of its sandboxes (WORKER,
+    /// WORKER/SANDBOX); `vendetta agent options` lists them (default: the
+    /// project's default place). On another worker, --cwd is that worker's
+    /// folder, and a manager's agent joins its team, muted, as here.
+    #[arg(long)]
+    pub place: Option<String>,
+    /// The terminal, such as tmux or kitty (default: [launch] terminal).
+    #[arg(long)]
+    pub terminal: Option<String>,
+    /// The session's name from the start, for a harness that takes one
+    /// at launch.
+    #[arg(long)]
+    pub name: Option<String>,
+    /// The provider's model, such as opus or gpt-5.5 (default: the
+    /// provider's, or for a manager's agent, its workflows' team setting).
+    #[arg(long)]
+    pub model: Option<String>,
+    /// The provider's effort, such as high; `vendetta agent options` lists
+    /// each provider's (default: as --model).
+    #[arg(long)]
+    pub effort: Option<String>,
+    /// The login it starts on: a PROVIDER `vendetta agent options` lists for
+    /// the harness, and =own or =coordinator for its source (default: the
+    /// configured source). Without --login: `[harnesses.ID] login`, else
+    /// the harness's first, or the place's default where its rules deny that.
+    #[arg(long = "login", value_name = "PROVIDER[=SOURCE]", value_parser = login_argument, conflicts_with = "person")]
+    pub login: Option<Value>,
+    /// An immutable session profile, as JSON, for a harness that takes
+    /// one.
+    #[arg(long)]
+    pub profile: Option<String>,
+    /// Start a manager: it is briefed with its team and --task once it
+    /// takes input, which create waits for (up to 30 s). Run by a
+    /// manager, it starts a sub-manager in the caller's team, muted.
+    #[arg(long)]
+    pub manager: bool,
+    /// The manager whose team the new agent joins, muted, from its
+    /// start (default: the calling agent's). With --manager, a
+    /// sub-manager in that team.
+    #[arg(long = "in-team", value_name = "MANAGER", conflicts_with = "person")]
+    pub in_team: Option<String>,
+    /// An agent for the new manager's team; repeat for more.
+    #[arg(long = "member", requires = "manager")]
+    pub members: Vec<String>,
+    /// The owner's request for the new manager; "-" reads stdin.
+    #[arg(long, requires = "manager")]
+    pub task: Option<String>,
+    /// The model the new manager's agents of its --provider run with
+    /// (default: its workflows' team setting); `team-defaults` changes it.
+    #[arg(long, requires = "manager")]
+    pub team_model: Option<String>,
+    /// The effort the new manager's agents run with, as --team-model.
+    #[arg(long, requires = "manager")]
+    pub team_effort: Option<String>,
+    /// In a sandbox project another person shares with you as a
+    /// collaborator: their name, as `vendetta share people` lists it.
+    #[arg(long, requires = "project", conflicts_with_all = ["manager", "placement", "profile"])]
+    pub person: Option<String>,
+    /// A first message for the new agent, sent once it takes input, which
+    /// create waits for (up to 30 s; still starting, it is held and sent
+    /// later); "-" reads stdin. A manager's is --task.
+    #[arg(long, conflicts_with_all = ["manager", "person"])]
+    pub prompt: Option<String>,
+    /// The first message, or with --manager the task, read from this
+    /// file: a brief written ahead, kept out of the shell's argv.
+    #[arg(long, conflicts_with_all = ["prompt", "task", "person"])]
+    pub prompt_file: Option<PathBuf>,
+    /// Delete the conversation once it has been idle for
+    /// [auto_delete] ephemeral_after (default 30m), stopping it first.
+    #[arg(long, conflicts_with = "person")]
+    pub ephemeral: bool,
+    /// A named role a workflow applying in the project declares, such as
+    /// reviewer: the agent reads its text and starts on its harness,
+    /// model, and effort unless given here.
+    #[arg(long, conflicts_with = "person")]
+    pub role: Option<String>,
 }
 
 /// `vendetta agent plan`.

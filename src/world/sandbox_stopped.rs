@@ -128,7 +128,7 @@ fn a_stopped_sandboxs_conversations_read_exited_and_resume_inside() {
     host.worker
         .run(|| match cli.command {
             Some(crate::Action::Agent { command }) => {
-                vendetta_agents::agents::agent_cli::command(command)
+                vendetta_agents::agents::agent_cli::command(*command)
             }
             _ => unreachable!(),
         })

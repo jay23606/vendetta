@@ -147,8 +147,6 @@ fn resolve(platform: Platform) -> Result<Platform> {
     if hyprland::running() {
         return Ok(Platform::Hyprland);
     }
-    #[allow(unreachable_code)]
-    {
-        bail!("No HUD runs on this desktop; set plugins.hud.platform")
-    }
+    #[cfg(not(target_os = "macos"))]
+    bail!("No HUD runs on this desktop; set plugins.hud.platform")
 }

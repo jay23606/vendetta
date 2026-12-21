@@ -460,7 +460,7 @@ impl Boxes {
             crate::configure(None)?;
             match cli.command {
                 Some(crate::Action::Agent { command }) => {
-                    vendetta_agents::agents::agent_cli::command(command)
+                    vendetta_agents::agents::agent_cli::command(*command)
                 }
                 Some(crate::Action::Schedule { command }) => vendetta_scheduler::command(
                     &vendetta_projects::scheduling::Worker,

@@ -46,8 +46,6 @@ pub(in crate::control::methods) use deletion_ops::{
 #[cfg(test)]
 pub(in crate::control::methods) use discovery_ops::conversation_target;
 pub(in crate::control::methods) use discovery_ops::{SessionIdentity, TmuxSession};
-#[allow(unused_imports)]
-pub(crate) use dispatch::Reply;
 #[cfg(test)]
 pub(in crate::control::methods) use handoff::MAX_AGENT_NAME;
 pub(in crate::control::methods) use handoff::{Handoff, name_arguments};

@@ -201,17 +201,17 @@ pub(crate) struct Worker(
 
 /// A tmux server a test owns, its socket in a folder of its own (its
 /// worker's goes first), ended when dropped or when its test ends.
-pub(crate) struct Tmux(
-    PathBuf,
-    #[allow(dead_code)] vendetta_layers_testing::reaper::OnExit,
-    #[allow(dead_code)] tempfile::TempDir,
-);
+pub(crate) struct Tmux {
+    socket: PathBuf,
+    _reaper: vendetta_layers_testing::reaper::OnExit,
+    _dir: tempfile::TempDir,
+}
 
 impl Tmux {
     fn command(&self, args: &[&str]) -> std::process::Output {
         std::process::Command::new("tmux")
             .arg("-S")
-            .arg(&self.0)
+            .arg(&self.socket)
             .args(args)
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
@@ -246,10 +246,14 @@ impl Worker {
         let folder = vendetta_layers_testing::tempdir().unwrap();
         let socket = folder.path().join("tmux.sock");
         let reaper = vendetta_layers_testing::reaper::OnExit::tmux(&socket).unwrap();
-        let tmux = Tmux(socket, reaper, folder);
+        let tmux = Tmux {
+            socket,
+            _reaper: reaper,
+            _dir: folder,
+        };
         let started = std::process::Command::new("tmux")
             .arg("-S")
-            .arg(&tmux.0)
+            .arg(&tmux.socket)
             .args([
                 "-f",
                 "/dev/null",
@@ -275,7 +279,7 @@ impl Worker {
             &path,
             Some(dir),
             &config,
-            Some(&tmux.0),
+            Some(&tmux.socket),
         )
         .unwrap();
         Self(worker, std::sync::OnceLock::new(), Some(tmux))
@@ -293,7 +297,7 @@ impl Worker {
 
     /// Its tmux server's socket.
     pub(crate) fn tmux_socket(&self) -> &std::path::Path {
-        &self.2.as_ref().expect("a tmux server").0
+        &self.2.as_ref().expect("a tmux server").socket
     }
 
     /// Runs tmux on its server: what it prints.

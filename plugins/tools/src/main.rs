@@ -233,22 +233,33 @@ fn run() -> Result<()> {
     Tokens::check_root(&tokens_root)?;
     let vault: Arc<dyn Vault> = Arc::new(Hosted::from_env()?);
     let tokens = Arc::new(Tokens::new(vault.clone(), &tokens_root));
+    struct LibrarySetup {
+        consumer: Consumer,
+        served: Option<serve::Served>,
+        gateway: Option<Arc<Gateway>>,
+        service: Option<Arc<Service>>,
+    }
+
     // The library and the gateway are this plugin's on the coordinator and on
     // a worker with none; a joined worker takes the coordinator's.
-    #[allow(clippy::type_complexity)]
-    let (consumer, served, gateway, service) = if joined && !on_coordinator {
+    let LibrarySetup {
+        consumer,
+        served,
+        gateway,
+        service,
+    } = if joined && !on_coordinator {
         let store = Arc::new(vendetta_library::store::Store::new(dir.join("store")));
         std::fs::create_dir_all(&dir)?;
-        (
-            Consumer::remote(
+        LibrarySetup {
+            consumer: Consumer::remote(
                 library::consume::socket(&state),
                 store,
                 dir.join("manifest.json"),
             ),
-            None,
-            None,
-            None,
-        )
+            served: None,
+            gateway: None,
+            service: None,
+        }
     } else {
         let service = Service::open(&dir)?;
         let gateway = Gateway::new(vault.clone(), tokens, &state);
@@ -256,12 +267,12 @@ fn run() -> Result<()> {
             *gateway.admin.write().unwrap() = name;
         }
         let served = serve::start(&service, &gateway, &dir, true, serve::supervisor())?;
-        (
-            Consumer::local(service.clone()),
-            Some(served),
-            Some(gateway),
-            Some(service),
-        )
+        LibrarySetup {
+            consumer: Consumer::local(service.clone()),
+            served: Some(served),
+            gateway: Some(gateway),
+            service: Some(service),
+        }
     };
     let connect: share::Connect = if joined {
         let socket = library::consume::socket(&state);

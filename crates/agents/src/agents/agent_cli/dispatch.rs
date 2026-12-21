@@ -8,7 +8,7 @@ use super::resolve::{
     RESUME_READY, Scope, Target, checkout_here, conversation, conversations, default_provider,
     handle, live_or_exited, resolve, resolve_entry, resolve_id, resume_for_input,
 };
-use super::{Command, PlanAction, ServiceCommand};
+use super::{Command, CreateArgs, PlanAction, ServiceCommand};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -297,49 +297,59 @@ fn run(client: &Client, command: Command) -> Result<Value> {
                 ("timeout_seconds", json!(timeout)),
             ]),
         ),
-        Command::Create {
-            provider,
-            project,
-            name,
-            model,
-            effort,
-            person: Some(person),
-            ..
-        } => (
-            "create_agent",
-            object([
-                ("person", json!(person)),
-                ("project", json!(project)),
-                ("provider", json!(provider)),
-                ("name", json!(name)),
-                ("model", json!(model)),
-                ("effort", json!(effort)),
-            ]),
-        ),
-        Command::Create {
-            cwd,
-            provider,
-            project,
-            placement,
-            place,
-            terminal,
-            name,
-            model,
-            effort,
-            login,
-            profile,
-            manager,
-            in_team,
-            members,
-            task,
-            team_model,
-            team_effort,
-            person: None,
-            prompt,
-            prompt_file,
-            ephemeral,
-            role,
-        } => {
+        Command::Create(args) if args.person.is_some() => {
+            let CreateArgs {
+                provider,
+                project,
+                name,
+                model,
+                effort,
+                person: Some(person),
+                ..
+            } = *args
+            else {
+                unreachable!()
+            };
+            (
+                "create_agent",
+                object([
+                    ("person", json!(person)),
+                    ("project", json!(project)),
+                    ("provider", json!(provider)),
+                    ("name", json!(name)),
+                    ("model", json!(model)),
+                    ("effort", json!(effort)),
+                ]),
+            )
+        }
+        Command::Create(args) => {
+            let CreateArgs {
+                cwd,
+                provider,
+                project,
+                placement,
+                place,
+                terminal,
+                name,
+                model,
+                effort,
+                login,
+                profile,
+                manager,
+                in_team,
+                members,
+                task,
+                team_model,
+                team_effort,
+                person: None,
+                prompt,
+                prompt_file,
+                ephemeral,
+                role,
+            } = *args
+            else {
+                unreachable!()
+            };
             let in_team = in_team
                 .map(|manager| conversation(client, &manager))
                 .transpose()?;

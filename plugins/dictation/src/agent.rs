@@ -35,12 +35,11 @@ type Agent = vendetta_protocol::AgentInfo;
 type Pick = Result<Option<(Agent, String)>, String>;
 
 // One per recording: its size does not matter.
-#[allow(clippy::large_enum_variant)]
 enum Choice {
     /// No focus was reported yet.
     Unfocused,
     Picking(Receiver<Pick>),
-    Picked(Pick),
+    Picked(Box<Pick>),
 }
 
 /// How long a submission took, for the session's line in the log.
@@ -200,7 +199,9 @@ impl Target {
             });
         match spawned {
             Ok(_) => Choice::Picking(picked),
-            Err(error) => Choice::Picked(Err(format!("Could not look for the agent: {error}"))),
+            Err(error) => Choice::Picked(Box::new(Err(format!(
+                "Could not look for the agent: {error}"
+            )))),
         }
     }
 
@@ -214,10 +215,11 @@ impl Target {
                 }),
             };
             match result {
-                Ok(pick) => self.choice = Choice::Picked(pick),
+                Ok(pick) => self.choice = Choice::Picked(Box::new(pick)),
                 Err(RecvTimeoutError::Timeout) if wait.is_none() => {}
                 Err(_) => {
-                    self.choice = Choice::Picked(Err("The agent could not be found in time".into()))
+                    self.choice =
+                        Choice::Picked(Box::new(Err("The agent could not be found in time".into())))
                 }
             }
         }
@@ -234,8 +236,11 @@ impl Recipient for Target {
     fn picked(&mut self) -> Option<Result<String, String>> {
         self.settle(None);
         match &self.choice {
-            Choice::Picked(Ok(Some((_, name)))) => Some(Ok(name.clone())),
-            Choice::Picked(Err(error)) => Some(Err(error.clone())),
+            Choice::Picked(picked) => match picked.as_ref() {
+                Ok(Some((_, name))) => Some(Ok(name.clone())),
+                Err(error) => Some(Err(error.clone())),
+                Ok(None) => None,
+            },
             _ => None,
         }
     }
@@ -243,14 +248,20 @@ impl Recipient for Target {
     fn pick(&mut self) -> Result<Option<String>, String> {
         self.settle(Some(PICK));
         match &self.choice {
-            Choice::Picked(Ok(Some((_, name)))) => Ok(Some(name.clone())),
-            Choice::Picked(Err(error)) => Err(error.clone()),
+            Choice::Picked(picked) => match picked.as_ref() {
+                Ok(Some((_, name))) => Ok(Some(name.clone())),
+                Err(error) => Err(error.clone()),
+                Ok(None) => Ok(None),
+            },
             _ => Ok(None),
         }
     }
 
     fn submit(&mut self, text: &str) -> Result<Taken> {
-        let Choice::Picked(Ok(Some((agent, _)))) = &self.choice else {
+        let Choice::Picked(picked) = &self.choice else {
+            bail!("No agent was picked");
+        };
+        let Ok(Some((agent, _))) = picked.as_ref() else {
             bail!("No agent was picked");
         };
         // A working agent reads the prompt once its current step ends; only
@@ -305,10 +316,13 @@ impl Recipient for Target {
         }
         self.settle(Some(PICK));
         match &self.choice {
-            Choice::Picked(Ok(Some((agent, name)))) => Destination::Agent {
-                name: name.clone(),
-                conversation_key: agent.conversation_key.clone(),
-                process_key: agent.process_key.clone(),
+            Choice::Picked(picked) => match picked.as_ref() {
+                Ok(Some((agent, name))) => Destination::Agent {
+                    name: name.clone(),
+                    conversation_key: agent.conversation_key.clone(),
+                    process_key: agent.process_key.clone(),
+                },
+                _ => Destination::Paste,
             },
             _ => Destination::Paste,
         }

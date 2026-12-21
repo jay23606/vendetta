@@ -1,35 +1,16 @@
 //! Driven only by tests/tmux_telegram_lifecycle.py on its private owned socket. The
 //! test process is the supervised plugin of an owned worker serving that socket.
-#[allow(unused_imports)]
-use anyhow::{Context, Result, bail, ensure};
-#[allow(unused_imports)]
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-#[allow(unused_imports)]
-use serde_json::{Value, json};
-#[allow(unused_imports)]
+use serde_json::json;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    fs,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    sync::{Arc, atomic::AtomicBool},
     time::{Duration, Instant},
 };
+use vendetta_chat_router::backend::Backend;
 use vendetta_chat_router::router::*;
 use vendetta_chat_router::testing::*;
-#[allow(unused_imports)]
-use vendetta_chat_router::{
-    Destination, Format, HistoryCursor, Incoming, InputOutcome, RenameOutcome, Transport,
-    backend::Backend,
-};
-#[allow(unused_imports)]
-use vendetta_media::Image;
-#[allow(unused_imports)]
-use vendetta_protocol::{Deletion, DeletionState};
 
 /// The owned worker passes its control socket to the plugin it supervises.
 pub(super) fn owned_backend() -> Backend {

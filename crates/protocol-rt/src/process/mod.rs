@@ -50,7 +50,7 @@ std::thread_local! {
 }
 
 /// Counts one open of a process's kernel data on this thread.
-#[allow(dead_code)]
+#[cfg(target_os = "linux")]
 fn opened() {
     #[cfg(feature = "test-hooks")]
     OPENS.with(|opens| opens.set(opens.get() + 1));
