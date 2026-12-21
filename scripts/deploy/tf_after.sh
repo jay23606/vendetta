@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # TestFlight pipeline when ios/ changed:
-# 1. Build unsigned IPA on build_place via ephemeral agent, copy IPA + sha256 to stage_dir.
+# 1. Build unsigned IPA on build_ssh over SSH, or else on build_place via an ephemeral agent;
+#    copy IPA + sha256 to stage_dir.
 # 2. Verify sha256, sign with ios/scripts/sign-ipa.sh and signing_dir (a folder on this host).
 # 3. Upload with ios/scripts/testflight-upload.py and the App Store Connect key, wait for VALID.
 # The key comes from the asc_*_secret references through `vendetta secret exec` when set, or else from
@@ -31,6 +32,7 @@ build_place=$(tf_get build_place)
 # build_cwd is a path on build_place: never expanded here.
 build_cwd=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_cwd",""))' "$tf_json")
 build_provider=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_provider","omp"))' "$tf_json")
+build_ssh=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_ssh",""))' "$tf_json")
 build_login=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_login","claude"))' "$tf_json")
 build_worktree="$(dirname "$build_cwd")/$(basename "$build_cwd")-wt/testflight"
 stage_dir="$state_dir/testflight"
@@ -134,6 +136,19 @@ echo "built and copied vendetta-\$N.ipa (\$(cat "\$O.sha256"))"
 EOF
 )
     printf '%s\n' "$script" > "$log_dir/tf-$tag.script"
+    if [ -n "$build_ssh" ]; then
+        echo "over ssh $build_ssh"
+        run_ssh="ssh -o BatchMode=yes $(printf '%q' "$build_ssh") bash -s < $(printf '%q' "$log_dir/tf-$tag.script") > $(printf '%q' "$log_dir/tf-$tag.ssh.log") 2>&1; echo \"ssh exit \$?\" >> $(printf '%q' "$log_dir/tf-$tag.ssh.log")"
+        if command -v systemd-run >/dev/null 2>&1; then
+            systemd-run --user --quiet --collect --unit="deploy-tf-ssh-$tag" --slice=vendetta_tests.slice -p Nice=19 bash -c "$run_ssh"
+            systemd-run --user --quiet --collect --unit="deploy-tf-$tag" --slice=vendetta_tests.slice -p Nice=19 \
+                bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num"
+        else
+            bash -c "$run_ssh" &
+            bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" &
+        fi
+        exit 0
+    fi
     prompt="You are the TestFlight build for a deploy. Save the script below to a temporary file via mktemp, run it in the background, and poll its output every 60 s until it exits. Change nothing else, and do not edit the script. Reply with the script's exit status and last 20 lines.
 
 \`\`\`bash
@@ -166,8 +181,12 @@ fi
 exec >> "$log_dir/tf-$tag.log" 2>&1
 ipa="$stage_dir/vendetta-$build_num.ipa"
 finish() {
-    vendetta agent messages "$key" 2>/dev/null | tail -25 || true
-    vendetta agent delete "$key" >/dev/null 2>&1 && echo "agent deleted" || echo "agent left to auto-delete"
+    if [ -n "$key" ]; then
+        vendetta agent messages "$key" 2>/dev/null | tail -25 || true
+        vendetta agent delete "$key" >/dev/null 2>&1 && echo "agent deleted" || echo "agent left to auto-delete"
+    else
+        tail -25 "$log_dir/tf-$tag.ssh.log" 2>/dev/null || true
+    fi
     echo "end $(date +%T)"
     echo "tf-done $1"
     exit "$1"
@@ -175,6 +194,8 @@ finish() {
 
 for _ in $(seq 1 540); do
     [ -s "$ipa.sha256" ] && break
+    # Over SSH, a build that ended without copying the IPA has failed.
+    [ -z "$key" ] && grep -q '^ssh exit' "$log_dir/tf-$tag.ssh.log" 2>/dev/null && { sleep 5; break; }
     sleep 10
 done
 [ -s "$ipa.sha256" ] || { echo "FAIL [testflight]: no IPA after 90 min"; finish 1; }
