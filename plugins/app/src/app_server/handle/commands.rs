@@ -1,0 +1,535 @@
+//! Action, schedule, task, and page request dispatch and worker RPC calls.
+use super::super::*;
+use super::spawn_request_as;
+
+/// Identifies an action, schedule, or task request across dispatch and background execution.
+pub(super) struct ActionCall<'a> {
+    pub(super) connection: u64,
+    pub(super) recorded: Option<(String, String)>,
+    pub(super) kind: &'a str,
+    pub(super) request: String,
+    pub(super) action: String,
+}
+
+/// Whether a `schedule`, `task`, or `agents` request changes something, so
+/// the same one again after a dropped link must answer its first result
+/// rather than run twice. Reads run again.
+pub(super) fn changes(kind: &str, action: &str) -> bool {
+    match kind {
+        "schedule" => !matches!(action, "list" | "history" | "preview"),
+        "agents" => !matches!(
+            action,
+            "projects"
+                | "options"
+                | "history"
+                | "project_colors"
+                | "project_files"
+                | "info"
+                | "commands"
+                | "team_choices"
+                | "team_updates"
+        ),
+        _ => true,
+    }
+}
+
+/// One `schedule`, `task`, or `agents` request; `recorded`, its device and
+/// ID when it changes something, gets the result of one that runs on.
+pub(super) fn command_request(
+    shared: &Arc<Shared>,
+    device: &str,
+    call: ActionCall<'_>,
+    args: &Value,
+) -> Result<Option<Value>> {
+    let ActionCall {
+        connection,
+        recorded,
+        kind,
+        request,
+        action,
+    } = call;
+    if kind == "agents" && action == "restart" {
+        let conversation = stop_args(shared, args, "restart")?;
+        let force = args["force"] == true;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| restart_agent(worker, &conversation, force),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && matches!(action.as_str(), "stop" | "force_stop" | "interrupt") {
+        let conversation = stop_args(shared, args, &action.replace('_', " "))?;
+        let topic = args["topic"].as_str().map(str::to_owned);
+        let action_name = action.clone();
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| {
+                if action_name == "stop" {
+                    stop_agent(worker, &conversation)
+                } else if action_name == "force_stop" {
+                    force_stop_agent(worker, &conversation)
+                } else {
+                    let done = interrupt_turn(worker, &conversation)?;
+                    // The chat keeps where its turn was cut short, for every device and reload.
+                    let mut state = worker.hub.lock();
+                    if state.mark_interrupted(&topic) {
+                        drop(state);
+                        worker.hub.changed.notify_all();
+                    }
+                    Ok(done)
+                }
+            },
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "mute" {
+        let arguments = mute_args(shared, args)?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| mute(worker, arguments),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "pin" {
+        let arguments = pin_args(shared, args)?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| pin(worker, arguments),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "reorder" {
+        let arguments = reorder_args(shared, args)?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| reorder(worker, arguments),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "ephemeral" {
+        let arguments = ephemeral_args(shared, args)?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| ephemeral(worker, arguments),
+        )?;
+        return Ok(None);
+    }
+    // A new agent's chat opens at once; a terminal window's agent
+    // has none and is the worker's reply alone.
+    if kind == "agents" && action == "create" && args["placement"] != "terminal" {
+        let owner = shared.clone();
+        let device = device.to_owned();
+        let args = args.clone();
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |_| starting::create(&owner, &device, &args),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "retry" {
+        let retried = starting::retry(shared, args)?;
+        return Ok(Some(agents_answer(request, &action, json!(retried))));
+    }
+    if kind == "agents"
+        && action == "delete"
+        && let Some(topic) = args["topic"].as_str()
+        && starting::starting_chat(shared, topic)
+    {
+        let deleted = starting::delete_starting(shared, topic)?;
+        return Ok(Some(agents_answer(request, &action, json!(deleted))));
+    }
+    if kind == "agents" && action == "delete" {
+        let conversation = chat_or_key(shared, args, "delete")?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| delete_agent(worker, &conversation),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "keep" {
+        let arguments = keep_args(shared, args)?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| keep(worker, arguments),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents"
+        && matches!(
+            action.as_str(),
+            "snooze" | "unsnooze" | "settle" | "unsettle"
+        )
+    {
+        let topic = args["topic"].as_str().context("Missing chat")?;
+        let now = crate::app_devices::now_ms();
+        {
+            let mut state = shared.hub.lock();
+            match action.as_str() {
+                "snooze" => state.snooze(
+                    topic,
+                    args["until_ms"].as_i64().context("Missing until_ms")?,
+                    now,
+                )?,
+                "unsnooze" => state.unsnooze(topic, now)?,
+                "settle" => state.settle(topic, wire::SettledWhy::Manual, now)?,
+                _ => state.unsettle(topic, now)?,
+            }
+        }
+        shared.hub.changed.notify_all();
+        return Ok(Some(agents_answer(request, &action, json!({}))));
+    }
+    if kind == "agents" && action == "avatar" {
+        set_avatar(shared, args)?;
+        return Ok(Some(agents_answer(request, &action, json!({}))));
+    }
+    let (method, arguments) = if kind == "schedule" {
+        schedule_call(&action, args)?
+    } else if kind == "agents" && action == "rename" {
+        ("rename_agent", rename_args(shared, args)?)
+    } else if kind == "agents" && action == "assign" {
+        ("assign_agents", assign_args(shared, args)?)
+    } else if kind == "agents" && action == "release" {
+        ("release_agents", release_args(shared, args)?)
+    } else if kind == "agents" && action == "managers" {
+        ("set_managers", managers_args(shared, args)?)
+    } else if kind == "agents" && action == "create" {
+        ("create_agent", create_args(shared, args)?)
+    } else if kind == "agents" && action == "info" {
+        ("agent_info", info_args(shared, args)?)
+    } else if kind == "agents" && action == "commands" {
+        ("agent_commands", info_args(shared, args)?)
+    } else if kind == "agents" && action == "set_choice" {
+        ("set_agent_choice", set_choice_args(shared, args)?)
+    } else if kind == "agents" && action == "team_choices" {
+        ("team", team_args(shared, args)?)
+    } else if kind == "agents" && action == "set_team_choice" {
+        ("set_team_choice", set_team_choice_args(shared, args)?)
+    } else if kind == "agents" && action == "team_updates" {
+        ("teams", json!({}))
+    } else if kind == "agents" && action == "set_team_updates" {
+        ("set_team_updates", set_team_updates_args(shared, args)?)
+    } else if kind == "agents" {
+        agents_call(&action, args)?
+    } else {
+        ensure!(
+            shared.tasks.load(Ordering::Relaxed),
+            "No plugin serves tasks"
+        );
+        ensure!(action == "mutate", "Unsupported task action");
+        (
+            "service_call",
+            tasks_call(vendetta_protocol::tasks::TASK_MUTATE, args.clone()),
+        )
+    };
+    // A read whose last answer the client holds names that answer's etag.
+    let etag = args["etag"]
+        .as_str()
+        .filter(|_| !changes(kind, &action))
+        .map(str::to_owned);
+    let mut arguments = arguments;
+    if let Some(fields) = arguments.as_object_mut() {
+        fields.remove("etag");
+    }
+    spawn_call(
+        shared,
+        ActionCall {
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+        },
+        method,
+        arguments,
+        etag,
+    )?;
+    Ok(None)
+}
+
+/// A read's answer for a client that keeps the last one and named its `held`
+/// etag (empty for none): `{etag, value}`, or `{etag, unchanged: true}` when
+/// it is that answer again. A history read after each chat's state change
+/// then costs ~60 B, not ~30 KB.
+pub(in super::super) fn tagged_answer(held: &str, value: Value) -> Value {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(value.to_string().as_bytes());
+    let etag: String = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if etag == held {
+        json!({"etag": etag, "unchanged": true})
+    } else {
+        json!({"etag": etag, "value": value})
+    }
+}
+
+/// An `agents` request answered at once.
+fn agents_answer(request: String, action: &str, value: Value) -> Value {
+    wire::tagged(
+        "agents_result",
+        &wire::ActionResult {
+            request,
+            action: action.to_owned(),
+            ok: true,
+            value: Some(value),
+            ..Default::default()
+        },
+    )
+}
+
+/// One page action: `pin {topic, blob}` and `unpin {topic, page}` change a
+/// chat's pins, and every device gets its `topic` event; `open {page}`
+/// answers with the page's current blob, title, and chat; `load {blob}` and
+/// `save {blob, data}` read and replace the page's saved JSON, `load`
+/// answering with the saved value or `null`; `watch {blob}` and `unwatch
+/// {page}` follow its changes (`page_state`).
+pub(in super::super) fn page_request(
+    shared: &Shared,
+    connection: u64,
+    action: Option<&str>,
+    args: &wire::PageArgs,
+) -> Result<Option<Value>> {
+    let text = |key: &str| {
+        match key {
+            "topic" => args.topic.as_deref(),
+            "blob" => args.blob.as_deref(),
+            _ => args.page.as_deref(),
+        }
+        .with_context(|| format!("Missing {key}"))
+    };
+    match action {
+        Some("pin") => {
+            shared.hub.lock().pin_page(text("topic")?, text("blob")?)?;
+            shared.hub.changed.notify_all();
+            Ok(None)
+        }
+        Some("unpin") => {
+            shared
+                .hub
+                .lock()
+                .unpin_page(text("topic")?, text("page")?)?;
+            shared.hub.changed.notify_all();
+            Ok(None)
+        }
+        Some("open") => shared.hub.lock().open_page(text("page")?).map(Some),
+        Some("load") => {
+            let pages = shared.hub.lock().pages.clone();
+            crate::app::load_page_state(&pages, text("blob")?).map(Some)
+        }
+        Some("save") => {
+            let pages = shared.hub.lock().pages.clone();
+            let data = args.data.as_ref().context("Missing data")?;
+            let blob = text("blob")?;
+            super::super::page_state::save(shared, connection, blob, data, || {
+                crate::app::save_page_state(&pages, blob, data)
+            })?;
+            Ok(None)
+        }
+        Some("watch") => {
+            super::super::page_state::watch(shared, connection, text("blob")?).map(Some)
+        }
+        Some("unwatch") => {
+            super::super::page_state::unwatch(shared, connection, text("page")?);
+            Ok(None)
+        }
+        _ => bail!("Unsupported page action"),
+    }
+}
+
+/// A send's page marks, checked against the pages as the worker has them.
+pub(in super::super) fn page_marks(
+    shared: &Shared,
+    marks: Option<Vec<wire::PageMark>>,
+) -> Result<Option<crate::page_marks::Resolved>> {
+    let marks = crate::page_marks::from_send(marks)?;
+    if marks.is_empty() {
+        return Ok(None);
+    }
+    let client = agents::page_marks_client(shared)?;
+    crate::page_marks::resolve(&marks, |plugin, page| {
+        let value = client.call_timeout(
+            "ui_page",
+            json!({"plugin": plugin, "page": page}),
+            CALL_TIMEOUT,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    })
+    .map(Some)
+}
+
+/// A chat's slash commands: the agent's, less those this router handles
+/// itself, and the router's own that work from the app.
+pub(in super::super) fn chat_commands(value: &Value, harnesses: &[wire::Harness]) -> Value {
+    let agent = value["commands"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let provider = value["provider"].as_str().unwrap_or_default();
+    let capabilities = harnesses
+        .iter()
+        .find(|harness| harness.id == provider)
+        .map_or(&[][..], |harness| harness.capabilities.as_slice());
+    json!({
+        "live": value["live"].as_bool().unwrap_or(false),
+        "commands": crate::router::commands::app_commands(capabilities, agent),
+    })
+}
+
+/// Runs one scheduler or hub call off the connection thread and answers that
+/// connection alone. A call is sent once: a reply lost after the request went
+/// out is reported as uncertain, and the owner decides what happens next.
+pub(in super::super) fn spawn_call(
+    shared: &Arc<Shared>,
+    call: ActionCall<'_>,
+    method: &'static str,
+    arguments: Value,
+    etag: Option<String>,
+) -> Result<()> {
+    let ActionCall {
+        connection,
+        recorded,
+        kind,
+        request,
+        action,
+    } = call;
+    let timeout =
+        if method == "run_schedule" || (method == "create_agent" && arguments["manager"] == true) {
+            RUN_TIMEOUT
+        } else {
+            CALL_TIMEOUT
+        };
+    // Calls that wait on an agent's terminal or first prompt run on their
+    // own connection, so the app's other calls do not wait behind them.
+    let alone = (method == "create_agent" && arguments["manager"] == true)
+        || matches!(method, "set_agent_choice" | "send_message");
+    spawn_request_as(
+        shared,
+        connection,
+        recorded,
+        kind,
+        request,
+        action,
+        move |worker| {
+            let mut value = if alone {
+                vendetta_protocol_rt::Client::connect(&worker.control, "messaging")?
+                    .call_timeout(method, arguments, timeout)?
+            } else {
+                client(worker)?.call_timeout(method, arguments, timeout)?
+            };
+            if method == "schedule_history" {
+                link_chats(
+                    worker,
+                    &mut value["history"],
+                    |run| &run["receipt"]["conversation_key"],
+                );
+            } else if method == "list_history" {
+                value = json!({"entries": history_entries_for(worker, &value["entries"])});
+            } else if method == "list_projects" {
+                let mut projects = projects(&value);
+                {
+                    let state = worker.hub.lock();
+                    if let Some(own) = state.own_worker() {
+                        super::super::projections::name_places(
+                            &mut projects,
+                            &own.name,
+                            &state.worker_names,
+                        );
+                    }
+                }
+                worker.hub.lock().set_projects(&projects)?;
+                worker.hub.changed.notify_all();
+                value = json!(projects);
+            } else if method == "launch_options" {
+                value = json!(
+                    serde_json::from_value::<wire::LaunchOptions>(value)
+                        .context("Invalid launch options")?
+                );
+            } else if method == "agent_commands" {
+                let harnesses = worker.hub.lock().harnesses.clone();
+                value = chat_commands(&value, &harnesses);
+            } else if method == "set_agent_choice" {
+                // A refusal says why in the owner's words; nothing changed.
+                if value["changed"] != true {
+                    bail!(
+                        "{}",
+                        value["message"]
+                            .as_str()
+                            .unwrap_or("The agent's model and effort could not be changed.")
+                    );
+                }
+                value = json!(
+                    serde_json::from_value::<wire::AgentChoiceChange>(value)
+                        .context("Invalid model change")?
+                );
+            } else if method == "team" || method == "set_team_choice" {
+                value = json!(
+                    serde_json::from_value::<wire::TeamChoices>(
+                        json!({"choices": value["choices"]})
+                    )
+                    .context("Invalid team choices")?
+                );
+            } else if method == "teams" {
+                // `agents team_updates`: the global setting; nothing else reads `teams` here.
+                value = json!(wire::TeamUpdates {
+                    on: value["team_updates"] == true
+                });
+            } else if method == "set_team_updates" {
+                value = json!(wire::TeamUpdates {
+                    on: value["on"] == true
+                });
+            } else if method == "project_colors" {
+                value = json!(project_colors(&value));
+            }
+            Ok(match etag {
+                Some(held) => tagged_answer(&held, value),
+                None => value,
+            })
+        },
+    )
+}
