@@ -132,7 +132,8 @@ pub trait Harness: Send + Sync {
         unsupported("live_commands")
     }
     /// What its own model picker offers an agent started as `_request` says:
-    /// what it holds now, renewed behind the answer when stale.
+    /// what it holds now, a stale list renewed behind the answer, or before it
+    /// when `_request` waits for that.
     fn models(
         &self,
         _request: &crate::wire::ModelsRequest,

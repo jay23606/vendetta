@@ -57,24 +57,35 @@ const CATALOG_ARGS: [&str; 10] = [
     "stream-json",
     "--verbose",
 ];
+/// What gives Claude a login with no catalog, a key's or a gateway's, or
+/// keeps it from fetching one.
+const NO_CATALOG: [&str; 4] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+];
 const INITIALIZE: &str = "{\"type\":\"control_request\",\"request_id\":\"catalog\",\"request\":{\"subtype\":\"initialize\"}}\n";
 /// What a worker an agent started may hold of that agent's login.
 const UNSET: [&str; 3] = ["ANTHROPIC_", "CLAUDECODE", "CLAUDE_CODE_"];
 
 static KEEPER: Keeper<List> = Keeper::new(listing::RETRY);
 
-/// What an agent started as `request` says may pick, at once; a stale list is
-/// renewed behind the answer.
+/// What an agent started as `request` says may pick; a stale list is renewed
+/// behind the answer, or before it when `request` waits for that.
 pub fn offered(request: &ModelsRequest) -> Vec<Model> {
     let Some(list) = List::of(request, &vendetta_protocol_rt::state_directory()) else {
         return Vec::new();
     };
-    let models = list.models();
     // Only the owner's own worker runs their Claude unasked.
     if matches!(list, List::Shared { .. }) || vendetta_harness::real_home::owners_own() {
-        KEEPER.asked(list);
+        if request.renewed {
+            KEEPER.settled(&list);
+        } else {
+            KEEPER.asked(&list);
+        }
     }
-    models
+    list.models()
 }
 
 /// Where the models of the login an agent starts on are listed.
@@ -111,7 +122,10 @@ impl List {
                 "CLAUDE_CONFIG_DIR",
                 ".claude",
             )?,
-            request: request.clone(),
+            request: ModelsRequest {
+                renewed: false,
+                ..request.clone()
+            },
         })
     }
 
@@ -147,20 +161,18 @@ impl Listing for List {
                 (fetched, fetched.saturating_add(millis(listing::fresh())))
             }
             Self::Own { config, request } => {
-                // Claude has a catalog for an account, not for a key or a gateway.
-                if request
-                    .environment
-                    .iter()
-                    .any(|assignment| assignment.starts_with("ANTHROPIC_"))
-                {
+                let settings = read_json(&config.join("settings.json"), LIST_BYTES);
+                let set = |name: &&str| {
+                    request.variable(name).is_some()
+                        || settings
+                            .as_ref()
+                            .is_some_and(|s| s["env"][name].is_string())
+                };
+                if NO_CATALOG.iter().any(set) {
                     return None;
                 }
-                let catalog = newest_catalog(config, &organization(&account_json(config)?)?);
-                let time = |name: &str| catalog.as_ref().and_then(|c| c[name].as_i64());
-                let fetched = time("fetchedAt").unwrap_or(0);
-                let stale = time("staleAt")
-                    .unwrap_or_else(|| fetched.saturating_add(millis(listing::fresh())));
-                (fetched, stale)
+                newest_catalog(config, &organization(&account_json(config)?)?)
+                    .map_or((0, 0), |catalog| catalog_times(&catalog))
             }
         };
         // One from the future was written under a wrong clock.
@@ -183,9 +195,16 @@ impl Listing for List {
                 };
                 vendetta_protocol_rt::write_private(kept, &serde_json::to_vec(&kept_now)?)
             }
-            Self::Own { request, .. } => {
+            Self::Own { config, request } => {
                 let command = request.command("claude", &CATALOG_ARGS, &UNSET);
-                let renewed = || self.stale_ms().is_none_or(|stale| stale > now_ms());
+                // Its account file is large, and names one account throughout.
+                let organization = account_json(config)
+                    .and_then(|account| organization(&account))
+                    .context("Claude is signed out")?;
+                let renewed = || {
+                    newest_catalog(config, &organization)
+                        .is_some_and(|catalog| catalog_times(&catalog).1 > now_ms())
+                };
                 ensure!(
                     probe::until(command, "claude-models", RUN, INITIALIZE, renewed)?,
                     "Claude did not renew its model catalog"
@@ -348,6 +367,15 @@ fn newest_catalog(config: &Path, organization: &str) -> Option<Value> {
         })
         .filter_map(|entry| read_json(&entry.path(), CATALOG_BYTES))
         .max_by_key(|value| value["fetchedAt"].as_i64().unwrap_or(0))
+}
+
+/// When that catalog was fetched and when it is stale (ms).
+fn catalog_times(catalog: &Value) -> (i64, i64) {
+    let fetched = catalog["fetchedAt"].as_i64().unwrap_or(0);
+    let stale = catalog["staleAt"]
+        .as_i64()
+        .unwrap_or_else(|| fetched.saturating_add(millis(listing::fresh())));
+    (fetched, stale)
 }
 
 /// The main models of that catalog, by id and name.
@@ -572,8 +600,8 @@ mod tests {
         Proxy { heads, answers }
     }
 
-    fn keeper(retry: Duration) -> &'static Keeper<List> {
-        Box::leak(Box::new(Keeper::new(retry)))
+    fn keeper() -> &'static Keeper<List> {
+        Box::leak(Box::new(Keeper::new(listing::RETRY)))
     }
 
     fn shared(directory: &Path) -> List {
@@ -607,10 +635,10 @@ mod tests {
         let directory = directory.path();
         let proxy = proxy(&directory.join("claude.sock"));
         let list = shared(directory);
-        let keeper = keeper(Duration::from_millis(1));
+        let keeper = keeper();
         // Nothing read yet: what every account takes, though the proxy is slow.
         assert_eq!(shown(list.models()), CLAUDE_ALIASES);
-        keeper.asked(list.clone());
+        keeper.asked(&list);
         let head = proxy.heads.recv_timeout(LONG).unwrap();
         assert!(
             head.starts_with("GET /v1/models?limit=1000 HTTP/1.1\r\n"),
@@ -620,17 +648,17 @@ mod tests {
         assert!(!head.to_lowercase().contains("authorization"), "{head}");
         assert_eq!(shown(list.models()), CLAUDE_ALIASES);
         proxy.answers.send((200, answer(&[]).to_string())).unwrap();
-        assert!(keeper.wait_renewals(1, LONG));
+        keeper.settled(&list);
         assert_eq!(shown(list.models()), FIRST);
         assert!(list.stale_ms().unwrap() > now_ms());
 
         // A new model, once the list is stale: the old one until it is read.
         age(directory, now_ms() - millis(listing::fresh()) - 1);
-        keeper.asked(list.clone());
+        keeper.asked(&list);
         proxy.heads.recv_timeout(LONG).unwrap();
         assert_eq!(shown(list.models()), FIRST);
         proxy.answers.send((200, answer(&NEW).to_string())).unwrap();
-        assert!(keeper.wait_renewals(2, LONG));
+        keeper.settled(&list);
         let renewed = [
             ("claude-opus-5-6", "Opus 5.6"),
             ("claude-fable-5-2", "Fable 5.2"),
@@ -641,19 +669,17 @@ mod tests {
 
         // A refusal, an answer that is no list, and an empty one keep it.
         age(directory, 1);
-        keeper.asked(list.clone());
         for (status, body) in [
             (503, "{}"),
             (401, "{}"),
             (200, "<html>"),
             (200, "{\"data\":[]}"),
         ] {
+            proxy.answers.send((status, body.to_owned())).unwrap();
+            assert!(list.renew().is_err(), "{status} {body}");
             proxy.heads.recv_timeout(LONG).unwrap();
             assert_eq!(shown(list.models()), renewed);
-            proxy.answers.send((status, body.to_owned())).unwrap();
         }
-        assert!(keeper.wait_renewals(6, LONG));
-        assert_eq!(shown(list.models()), renewed);
     }
 
     #[test]
@@ -797,11 +823,25 @@ mod tests {
         assert!(list.stale_ms().unwrap() < now_ms());
         assert!(list.renew().is_err());
         assert_eq!(shown(list.models()), [("claude-opus-5-5", "Opus 5.5")]);
-        // A key or a gateway has no catalog to renew.
-        assert_eq!(
-            own("claude".into(), &["ANTHROPIC_API_KEY=k"]).stale_ms(),
-            None
-        );
+        // A key or a gateway has no catalog to renew, nor does a Claude told
+        // to fetch none, here or in its settings.
+        for set in [
+            "ANTHROPIC_API_KEY=k",
+            "ANTHROPIC_AUTH_TOKEN=t",
+            "ANTHROPIC_BASE_URL=http://gateway",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+        ] {
+            assert_eq!(own("claude".into(), &[set]).stale_ms(), None, "{set}");
+            let (name, value) = set.split_once('=').unwrap();
+            let settings = json!({"env": {name: value}});
+            write(&config.join("settings.json"), &settings);
+            assert_eq!(own("claude".into(), &[]).stale_ms(), None, "{settings}");
+            fs::remove_file(config.join("settings.json")).unwrap();
+        }
+        // Nothing else of Anthropic's changes the login.
+        for set in ["ANTHROPIC_MODEL=opus", "ANTHROPIC_LOG=debug"] {
+            assert!(own("claude".into(), &[set]).stale_ms().is_some(), "{set}");
+        }
 
         write(
             &directory.join("next.json"),
@@ -809,9 +849,7 @@ mod tests {
                 "models": [main("claude-opus-5-6", "Opus 5.6")]}}}),
         );
         let list = own(stand_in(directory, true), &["TERM=vt"]);
-        let keeper = keeper(listing::RETRY);
-        keeper.asked(list.clone());
-        assert!(keeper.wait_renewals(1, LONG));
+        keeper().settled(&list);
         assert_eq!(shown(list.models()), [("claude-opus-5-6", "Opus 5.6")]);
         assert!(list.stale_ms().unwrap() > now_ms());
         let told = |name: &str| fs::read_to_string(directory.join(name)).unwrap();

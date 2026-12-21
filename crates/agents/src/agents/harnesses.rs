@@ -5,9 +5,9 @@
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use vendetta_harness::wire::{LaunchRequest, ModelsRequest};
+use vendetta_harness::wire::{LaunchRequest, ModelsRequest, OfferedModel};
 
 use crate::agents::harness_link;
 use vendetta_base::harnesses as registry;
@@ -20,46 +20,123 @@ pub use vendetta_protocol::rpc::launch::Choice;
 /// How long the models a harness's picker offers are kept.
 const MODELS_KEPT: Duration = Duration::from_secs(60);
 
+/// What a harness offered last, asked as `request` says.
+#[derive(Default)]
+struct Offered {
+    request: ModelsRequest,
+    models: Vec<OfferedModel>,
+    read: Option<Instant>,
+    /// The renewed list is being taken for the next ask.
+    taking: bool,
+}
+
+/// Each provider's [`Offered`].
+#[derive(Default)]
+struct Lists(Mutex<BTreeMap<String, Offered>>);
+
+/// Asks a harness for its models: one that must run now, or for the renewed
+/// list, once it does.
+type Ask = fn(&str, &ModelsRequest) -> Result<Vec<OfferedModel>>;
+
 /// The models offered when creating an agent: the configured ones, shown
 /// by their ids, else what the provider's own picker offers an agent on the
-/// login it starts on, by name, asked at most once a minute; its plugin
-/// renews a stale list behind the answer. A harness that cannot answer now offers none.
-fn offered(harness: &Harness, provider: &str) -> Vec<vendetta_harness::wire::OfferedModel> {
-    type Kept =
-        BTreeMap<(String, ModelsRequest), (Instant, Vec<vendetta_harness::wire::OfferedModel>)>;
+/// login it starts on, by name, asked at most once a minute.
+fn offered(harness: &Harness, provider: &str) -> Vec<OfferedModel> {
     vendetta_instance::instance_local! {
-        static OFFERED: Mutex<Kept> = Mutex::new(BTreeMap::new());
+        static LISTS: Arc<Lists> = Arc::default();
     }
     if let Some(models) = &harness.models {
-        return models
-            .iter()
-            .cloned()
-            .map(vendetta_harness::wire::OfferedModel::named_by_id)
-            .collect();
+        return models.iter().map(OfferedModel::named_by_id).collect();
     }
     let request = models_request(harness, provider);
-    let key = (provider.to_owned(), request.clone());
-    // A plugin that runs only while asked for is asked for, not waited on:
-    // what it offered last, if anything, until it runs.
+    // A plugin that runs only while asked for is asked for, not waited on.
     let waiting = !crate::agents::harness_plugins::running(provider)
         && crate::agents::harness_plugins::wake(provider);
-    if let Some((asked, models)) = OFFERED.lock().unwrap().get(&key)
-        && (waiting || asked.elapsed() < vendetta_protocol::timer("MODELS_KEPT", MODELS_KEPT))
-    {
-        return models.clone();
+    LISTS.offered(provider, request, waiting, |provider, request| {
+        let link = if request.renewed {
+            harness_link::held(provider)
+        } else {
+            harness_link::link(provider)
+        };
+        link?.get().models(request)
+    })
+}
+
+impl Lists {
+    /// What `provider` offers as far as it is known, at once: what `ask`
+    /// answers now, or while its plugin is `waiting` to run what it offered
+    /// last. Behind the answer the list is taken again once the plugin runs
+    /// and has renewed it, so the next ask gets that one.
+    fn offered(
+        self: &Arc<Self>,
+        provider: &str,
+        request: ModelsRequest,
+        waiting: bool,
+        ask: Ask,
+    ) -> Vec<OfferedModel> {
+        let known = {
+            let mut lists = self.0.lock().unwrap();
+            let list = lists.entry(provider.to_owned()).or_default();
+            // Another login's, or another configuration's, are not shown.
+            if list.request != request {
+                *list = Offered {
+                    request: request.clone(),
+                    ..Offered::default()
+                };
+            }
+            let kept = vendetta_protocol::timer("MODELS_KEPT", MODELS_KEPT);
+            let known = list.models.clone();
+            if list.read.is_some_and(|read| read.elapsed() < kept) {
+                return known;
+            }
+            known
+        };
+        let models = if waiting {
+            known
+        } else {
+            match ask(provider, &request) {
+                Ok(models) => models,
+                Err(_) => return known,
+            }
+        };
+        let mut lists = self.0.lock().unwrap();
+        if let Some(list) = lists.get_mut(provider)
+            && list.request == request
+        {
+            if !waiting {
+                list.models = models.clone();
+                list.read = Some(Instant::now());
+            }
+            if !list.taking {
+                list.taking = self.clone().take_renewed(provider.to_owned(), request, ask);
+            }
+        }
+        models
     }
-    if waiting {
-        return Vec::new();
+
+    /// Whether a thread now takes `provider`'s list once it is renewed.
+    fn take_renewed(self: Arc<Self>, provider: String, request: ModelsRequest, ask: Ask) -> bool {
+        vendetta_instance::Builder::new()
+            .name("models-renewed".into())
+            .spawn(move || {
+                let renewed = ModelsRequest {
+                    renewed: true,
+                    ..request.clone()
+                };
+                let models = ask(&provider, &renewed);
+                let mut lists = self.0.lock().unwrap();
+                if let Some(list) = lists.get_mut(&provider)
+                    && list.request == request
+                {
+                    list.taking = false;
+                    if let Ok(models) = models {
+                        list.models = models;
+                        list.read = Some(Instant::now());
+                    }
+                }
+            })
+            .is_ok()
     }
-    let Ok(models) = harness_link::link(provider).and_then(|link| link.get().models(&request))
-    else {
-        return Vec::new();
-    };
-    let mut offered = OFFERED.lock().unwrap();
-    // Another login's, or another configuration's, are not asked for again.
-    offered.retain(|(kept, _), _| kept != provider);
-    offered.insert(key, (Instant::now(), models.clone()));
-    models
 }
 
 /// How an agent of `provider` that names no login starts now, which says whose
@@ -76,6 +153,7 @@ fn models_request(harness: &Harness, provider: &str) -> ModelsRequest {
         program: settings()
             .program(provider, Path::new("/"))
             .unwrap_or_default(),
+        renewed: false,
     }
 }
 
@@ -616,6 +694,73 @@ mod tests {
     }
     use super::*;
     use vendetta_base::config::Config;
+
+    /// A sleeping plugin's old list is answered at once, a running one's as it
+    /// is, and the next ask gets the renewed one, whichever it was.
+    #[test]
+    fn the_ask_after_a_renewal_gets_the_renewed_list() {
+        static RENEWS: Mutex<Option<std::sync::mpsc::Receiver<&'static str>>> = Mutex::new(None);
+        fn ask(provider: &str, request: &ModelsRequest) -> Result<Vec<OfferedModel>> {
+            assert_eq!(provider, "codex");
+            let id = if request.renewed {
+                RENEWS.lock().unwrap().as_ref().unwrap().recv()?
+            } else {
+                "old"
+            };
+            anyhow::ensure!(id != "offline");
+            Ok(vec![OfferedModel::named_by_id(id)])
+        }
+        let (renew, renews) = std::sync::mpsc::channel();
+        *RENEWS.lock().unwrap() = Some(renews);
+        let lists = Arc::new(Lists::default());
+        let request = |login: &str| ModelsRequest {
+            environment: vec![login.to_owned()],
+            ..ModelsRequest::default()
+        };
+        let offered = |login: &str, waiting| -> Vec<String> {
+            let models = lists.offered("codex", request(login), waiting, ask);
+            models.into_iter().map(|model| model.id).collect()
+        };
+        let taken = || {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while lists.0.lock().unwrap()["codex"].taking {
+                assert!(Instant::now() < deadline, "never taken");
+                std::thread::yield_now();
+            }
+        };
+        let quiet = || {
+            let long_ago = Instant::now().checked_sub(MODELS_KEPT * 2).unwrap();
+            lists.0.lock().unwrap().get_mut("codex").unwrap().read = Some(long_ago);
+        };
+        // Its plugin runs: the list it has, then the renewed one.
+        assert_eq!(offered("a", false), ["old"]);
+        renew.send("new").unwrap();
+        taken();
+        assert_eq!(offered("a", false), ["new"]);
+        // Hours later its plugin sleeps: what is known, then the renewed one.
+        quiet();
+        assert_eq!(offered("a", true), ["new"]);
+        assert_eq!(offered("a", true), ["new"], "it waits for no renewal");
+        renew.send("newer").unwrap();
+        taken();
+        assert_eq!(offered("a", true), ["newer"]);
+        // One that failed keeps it.
+        quiet();
+        assert_eq!(offered("a", true), ["newer"]);
+        renew.send("offline").unwrap();
+        taken();
+        assert_eq!(offered("a", true), ["newer"]);
+        renew.send("newest").unwrap();
+        taken();
+        // Another login never sees it, nor a list still being taken for it.
+        quiet();
+        assert_eq!(offered("a", true), ["newest"]);
+        assert_eq!(offered("b", true), [""; 0]);
+        renew.send("one's").unwrap();
+        renew.send("one's").unwrap();
+        taken();
+        assert_eq!(offered("b", true), ["one's"]);
+    }
 
     #[test]
     fn a_pick_runs_its_logins_first_model_from_its_source() {

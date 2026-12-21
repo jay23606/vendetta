@@ -25,22 +25,29 @@ const UNSET: [&str; 2] = ["CODEX_ACCESS_TOKEN", "CODEX_AUTHAPI_BASE_URL"];
 
 static KEEPER: Keeper<Cache> = Keeper::new(listing::RETRY);
 
-/// What a Codex started as `request` says lists, at once; a stale cache is
-/// renewed behind the answer.
+/// What a Codex started as `request` says lists; a stale cache is renewed
+/// behind the answer, or before it when `request` waits for that.
 pub(crate) fn offered(request: &ModelsRequest) -> Vec<String> {
     let Some(home) = vendetta_harness::config_folder(&request.environment, "CODEX_HOME", ".codex")
     else {
         return Vec::new();
     };
-    let models = listed(&home);
+    let cache = Cache {
+        home,
+        request: ModelsRequest {
+            renewed: false,
+            ..request.clone()
+        },
+    };
     // Only the owner's own worker runs their Codex unasked.
     if vendetta_harness::real_home::owners_own() {
-        KEEPER.asked(Cache {
-            home,
-            request: request.clone(),
-        });
+        if request.renewed {
+            KEEPER.settled(&cache);
+        } else {
+            KEEPER.asked(&cache);
+        }
     }
-    models
+    listed(&cache.home)
 }
 
 /// The models cache of Codex's home `home`, as a Codex started as `request`
@@ -51,12 +58,28 @@ struct Cache {
     request: ModelsRequest,
 }
 
+impl Cache {
+    /// Whether Codex asks for this login's models: a ChatGPT login's, or an
+    /// access token's of its own kind (the coordinator's login). On an API
+    /// key, and signed out, it lists what it shipped with and keeps nothing.
+    fn asks(&self) -> bool {
+        if self.request.variable("CODEX_API_KEY").is_some() {
+            return false;
+        }
+        if let Some(token) = self.request.variable("CODEX_ACCESS_TOKEN") {
+            return token.starts_with("at-");
+        }
+        read_json(&self.home.join("auth.json"), CACHE_BYTES).is_some_and(|auth| {
+            auth["tokens"].is_object()
+                && auth["OPENAI_API_KEY"].is_null()
+                && auth["auth_mode"] != "apikey"
+        })
+    }
+}
+
 impl Listing for Cache {
     fn stale_ms(&self) -> Option<i64> {
-        // Codex signed out lists what it shipped with and keeps nothing.
-        if self.request.variable("CODEX_ACCESS_TOKEN").is_none()
-            && !self.home.join("auth.json").is_file()
-        {
+        if !self.asks() {
             return None;
         }
         let fetched = read_json(&self.home.join("models_cache.json"), CACHE_BYTES)
@@ -181,14 +204,28 @@ mod tests {
                 environment: vec![format!("CODEX_HOME={}", home.display())],
                 arguments: vec!["-c".into(), "openai_base_url=\"x\"".into()],
                 program: vec![program.to_str().unwrap().into()],
+                renewed: false,
             },
         };
-        // Signed out, Codex has nothing to ask.
+        // Signed out, or on an API key, Codex asks for no models.
         assert_eq!(cached.stale_ms(), None);
+        let signed_in = |auth: Value| {
+            write(&home.join("auth.json"), &auth);
+            cached.stale_ms().is_some()
+        };
+        assert!(!signed_in(json!({"OPENAI_API_KEY": "k"})));
+        assert!(!signed_in(json!({"OPENAI_API_KEY": "k", "tokens": {}})));
+        assert!(!signed_in(
+            json!({"auth_mode": "apikey", "OPENAI_API_KEY": null, "tokens": {}})
+        ));
+        assert!(signed_in(json!({"OPENAI_API_KEY": null, "tokens": {}})));
+        assert!(signed_in(json!({"auth_mode": "chatgpt", "tokens": {}})));
+        fs::remove_file(home.join("auth.json")).unwrap();
+        // The coordinator's login is a token of Codex's own kind.
         cached
             .request
             .environment
-            .push("CODEX_ACCESS_TOKEN=placeholder".into());
+            .push("CODEX_ACCESS_TOKEN=at-vendetta-x".into());
         assert!(cached.stale_ms().unwrap() < now_ms());
         // Offline it prints what it shipped with, and leaves the cache.
         run("exit 1");
@@ -200,8 +237,7 @@ mod tests {
             directory.display()
         ));
         let keeper: &'static Keeper<Cache> = Box::leak(Box::new(Keeper::new(listing::RETRY)));
-        keeper.asked(cached.clone());
-        assert!(keeper.wait_renewals(1, Duration::from_secs(20)));
+        keeper.settled(&cached);
         assert_eq!(listed(&home), ["gpt-new"]);
         assert!(cached.stale_ms().unwrap() > now_ms());
         assert_eq!(

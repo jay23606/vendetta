@@ -4,7 +4,7 @@
 
 use std::{
     process::Command,
-    sync::Mutex,
+    sync::{Condvar, Mutex},
     time::{Duration, Instant},
 };
 
@@ -15,6 +15,7 @@ pub struct Cached {
     arguments: &'static [&'static str],
     every: Duration,
     state: Mutex<State>,
+    ended: Condvar,
 }
 
 #[derive(Default)]
@@ -34,7 +35,24 @@ impl Cached {
                 started: None,
                 running: false,
             }),
+            ended: Condvar::new(),
         }
+    }
+
+    /// [`Self::get`] once the read it starts, or one under way, has ended.
+    pub fn settled(&'static self) -> Option<(String, i64)> {
+        self.get();
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        drop(
+            self.ended
+                .wait_timeout_while(state, vendetta_harness::listing::SETTLED, |state| {
+                    state.running
+                }),
+        );
+        self.get()
     }
 
     /// The last output and when it was read (ms), starting a new read in the
@@ -62,6 +80,7 @@ impl Cached {
                     if let Some(output) = output {
                         state.output = Some((output, chrono::Utc::now().timestamp_millis()));
                     }
+                    self.ended.notify_all();
                 });
             if spawned.is_err() {
                 state.running = false;

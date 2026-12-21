@@ -14,7 +14,7 @@ const MAX_OUTPUT: u64 = 1024 * 1024;
 /// How long it may take to end once its input closed.
 const CLOSING: Duration = Duration::from_secs(5);
 /// How often it is looked at while it runs.
-const LOOK: Duration = Duration::from_millis(25);
+const LOOK: Duration = Duration::from_millis(100);
 
 struct ProbeGroup {
     child: std::process::Child,

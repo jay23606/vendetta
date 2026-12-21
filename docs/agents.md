@@ -82,8 +82,11 @@ env = { OPENCODE_PERMISSION = '"allow"' }
   Claude offers the newest model of each family on the login its agents start on (this
   host's own, as its `/model` picker lists them, or the coordinator's), Codex what its
   `/model` lists, omp the models its last session started could run, and OpenCode none.
-  Claude's and Codex's lists are renewed hourly without using a model; offline, the last
-  ones stay. Any model may be typed.
+  Claude's and Codex's lists are renewed when something asks for them and they are an hour
+  old, without using a model: that ask gets the list as it was, and the next one the
+  renewed list. An open chooser keeps asking; the app and the web client ask when they
+  connect, so after a quiet spell a new model shows there the next time they do. Offline,
+  the last lists stay. Any model may be typed.
 - `command` is the program this host runs for the harness, then any arguments that lead
   every launch. A name is found on `PATH`. Launches, schedules, project agents, team
   members, and the Master use it. A harness whose program is missing is not offered.

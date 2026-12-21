@@ -284,6 +284,10 @@ pub struct ModelsRequest {
     /// harness's own name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub program: Vec<String>,
+    /// Answered once a renewal of the list, if it takes one, has ended,
+    /// rather than at once with the list as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub renewed: bool,
 }
 
 impl ModelsRequest {

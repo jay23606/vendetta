@@ -159,9 +159,14 @@ impl Request {
             | Self::VerifyResume { .. }
             | Self::Resume { .. }
             | Self::LiveCommands { .. }
-            | Self::Models(_)
+            | Self::Models(ModelsRequest { renewed: false, .. })
             | Self::CheckProfile { .. }
             | Self::Prepare { .. } => limits(64 * KIB, 256 * KIB, 5),
+            // Past the renewal it waits for.
+            Self::Models(_) => Limits {
+                deadline: crate::listing::SETTLED + Duration::from_secs(5),
+                ..limits(64 * KIB, 256 * KIB, 0)
+            },
             Self::Commands(_) => limits(256 * KIB, 512 * KIB, 2),
             // A prompt of a reply at most narration reads, sent back as stdin.
             Self::CompleteCommand(_) => limits(256 * KIB, 512 * KIB, 2),

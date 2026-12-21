@@ -399,7 +399,7 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
         assert proxy.seen[-1]['authorization'] == f'Bearer {CLAUDE_TOKEN}', proxy.seen[-1:]
         print('PASS a request through the worker reaches the API with the coordinator\'s token')
 
-        # What a new Claude agent is offered: the models of the login it takes, renewed by themselves.
+        # What a new Claude agent is offered: the models of the login it takes, renewed behind an ask for the next.
         def offered():
             started = time.monotonic()
             providers = control.call('launch_options')['providers']
