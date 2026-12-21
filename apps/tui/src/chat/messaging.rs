@@ -1,5 +1,5 @@
 //! Composer input handling, `@` mentions, sending, replies, card choices, and transcript scrolling.
-use super::{ChatView, ComposerAction, Dialog, Focus, Outcome, composer, list, model, transcript};
+use super::{ChatView, ComposerAction, Dialog, Focus, Outcome, composer, model, transcript};
 use crossterm::event::KeyEvent;
 use std::collections::HashSet;
 use vendetta_kit::mentions;
@@ -49,8 +49,8 @@ impl ChatView {
     }
 
     /// What a message can name with @, as the apps offer it: a shared
-    /// chat's other people, the message's photos, the Master, each chat by
-    /// its project, then the tasks.
+    /// chat's other people, the message's photos, the agents, those of the
+    /// open chat's project first in its page's order, then the tasks.
     pub(super) fn mentionable(&self) -> Vec<composer::Mention> {
         let mut found: Vec<composer::Mention> = self
             .model
@@ -67,33 +67,32 @@ impl ChatView {
             })
             .collect();
         found.extend(self.composer.photo_mentions());
-        let mut project = String::new();
-        for row in list::rows(&self.model, &list::Filter::default()) {
-            match row {
-                list::Row::Section { title, .. } => project = title,
-                list::Row::Chat { topic, .. } => {
-                    let Some(chat) = self.model.topic(&topic) else {
-                        continue;
-                    };
-                    let (name, details) = if chat.master {
-                        ("Master".to_owned(), Vec::new())
-                    } else {
-                        let project = chat
-                            .group
-                            .as_ref()
-                            .and_then(|g| self.model.chat.state.groups.get(g))
-                            .map_or_else(|| project.clone(), |g| g.name.clone());
-                        (chat.title.clone(), vec![project])
-                    };
-                    if !name.trim().is_empty() {
-                        found.push(composer::Mention {
-                            kind: "agent",
-                            id: chat.id.clone(),
-                            name,
-                            details,
-                        });
-                    }
-                }
+        let state = &self.model.chat.state;
+        let open = self.model.open.as_deref();
+        let group = open
+            .and_then(|id| self.model.topic(id))
+            .and_then(|chat| chat.group.as_deref());
+        for id in mentions::agents(&state.list, open, group) {
+            let Some(chat) = self.model.topic(id) else {
+                continue;
+            };
+            let (name, details) = if chat.master {
+                ("Master".to_owned(), Vec::new())
+            } else {
+                let project = chat
+                    .group
+                    .as_ref()
+                    .and_then(|g| state.groups.get(g))
+                    .map_or("Other", |g| g.name.as_str());
+                (chat.title.clone(), vec![project.to_owned()])
+            };
+            if !name.trim().is_empty() {
+                found.push(composer::Mention {
+                    kind: "agent",
+                    id: chat.id.clone(),
+                    name,
+                    details,
+                });
             }
         }
         for (id, title, project) in &self.model.tasks {

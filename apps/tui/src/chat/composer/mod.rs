@@ -244,6 +244,12 @@ impl Composer {
         out
     }
 
+    /// What the @ menu last showed, top to bottom.
+    #[cfg(test)]
+    pub(crate) fn shown_mentions(&self) -> Vec<Mention> {
+        self.shown_mentions.borrow().clone()
+    }
+
     /// The message's photos as the @ menu offers them, by their place among
     /// its attachments.
     pub(crate) fn photo_mentions(&self) -> Vec<Mention> {
