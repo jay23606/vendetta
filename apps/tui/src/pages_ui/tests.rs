@@ -1,4 +1,10 @@
 use super::*;
+use crate::keys::Keys;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde_json::json;
+use std::time::Duration;
+use vendetta_kit::ui::Page;
+use vendetta_protocol::secrets::Scope;
 
 type Log = Arc<Mutex<Vec<(String, Value)>>>;
 
