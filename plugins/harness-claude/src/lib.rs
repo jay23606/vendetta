@@ -7,6 +7,7 @@ mod commands;
 mod composer;
 mod models;
 pub mod reload;
+mod titles;
 mod tools;
 mod usage;
 
@@ -156,6 +157,7 @@ impl Plugin for Claude {
                 DefersBaseline,
                 ReadsSinceStart,
                 TitlesPane,
+                ConversationTitles,
                 TranscriptCwd,
                 RepeatsFinals,
                 IdleBookkeeping,
@@ -225,6 +227,10 @@ impl Plugin for Claude {
 
     fn session_header(&self, mut reader: &mut dyn BufRead, id: &str) -> Option<(String, String)> {
         session_header(&mut reader, id)
+    }
+
+    fn conversation_title(&self, file: &mut std::fs::File, id: &str) -> Option<String> {
+        titles::conversation_title(file, id)
     }
 
     fn resume_arguments<'a>(&self, target: &ResumeTarget<'a>) -> Result<Vec<&'a str>> {

@@ -7,6 +7,8 @@ Rules for the Claude Mod (`integrations/`), its helper (`src/bridge.rs`) and ins
 `native-failures.log` and the helper stays up. The worker re-reads only woken records.
 `integrations/master` is the Master's launcher (no MCP servers);
 `src/reload.rs` answers `tools_reload` (`docs/protocol.md`, "Harness tools").
+`src/titles.rs` reads a conversation's title outside tmux: Claude holds no transcript open, so
+it is found by session id.
 
 The owner's rules: change them only when asked; add new ones here.
 
