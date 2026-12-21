@@ -1,0 +1,313 @@
+//! Background worker RPC helpers for stopping, restarting, marking, and team updates.
+
+use super::super::*;
+use vendetta_protocol::rpc::teams::{AssignAgents, KeepAgents, MuteAgents, ReleaseAgents};
+
+/// Stops each agent through the core's guarded shutdown, the same one the app
+/// and Telegram use: exact identity, no open question or approval, one SIGTERM,
+/// and confirmed exit. Nothing is retried.
+pub(super) fn stop_agents(
+    terminals: &Terminals,
+    targets: Vec<StopTarget>,
+) -> mpsc::Receiver<(bool, String)> {
+    let (sender, receiver) = mpsc::channel();
+    let socket = terminals.socket().to_path_buf();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<(bool, String)> {
+            let control = crate::server::shared(&socket)?;
+            let listed = control.call("list_agents", serde_json::json!({}))?;
+            // Record restorable metadata before any process exits.
+            control.call("list_history", serde_json::json!({}))?;
+            let (mut stopped, mut skipped, mut uncertain) = (0, Vec::new(), Vec::new());
+            let (mut forced, mut still) = (0, Vec::new());
+            for target in &targets {
+                let name = if target.title.is_empty() {
+                    target.provider.clone()
+                } else {
+                    clean(&target.title)
+                };
+                let Some(id) = listed_id(&listed, target) else {
+                    skipped.push(name);
+                    continue;
+                };
+                // One a Stop did not end: SIGKILL to that same process.
+                if target.stopping_ms.is_some() {
+                    match control.call("kill_agent", serde_json::json!({"id": id})) {
+                        Ok(receipt) if receipt["killed"] == true => forced += 1,
+                        Ok(_) => skipped.push(name),
+                        Err(_) => uncertain.push(name),
+                    }
+                    continue;
+                }
+                match control.call(
+                    "close_agent",
+                    serde_json::json!({"id": id, "guard_state": true}),
+                ) {
+                    Ok(receipt) if receipt["terminated"] == true => stopped += 1,
+                    Ok(receipt) if receipt["stopping"] == true => still.push(name),
+                    Ok(_) => skipped.push(name),
+                    Err(_) => uncertain.push(name),
+                }
+            }
+            let mut message = if forced > 0 && stopped == 0 {
+                format!(
+                    "Force stopped {forced} agent{}; conversations stay in history.",
+                    if forced == 1 { "" } else { "s" }
+                )
+            } else {
+                format!(
+                    "Stopped {} agent{}; conversations stay in history.",
+                    stopped + forced,
+                    if stopped + forced == 1 { "" } else { "s" }
+                )
+            };
+            if !still.is_empty() {
+                message.push_str(&format!(
+                    " Still stopping: {}; force stop is offered {} s after the Stop.",
+                    still.join(", "),
+                    vendetta_kit::stop::FORCE_STOP_AFTER_MS / 1000
+                ));
+            }
+            if !skipped.is_empty() {
+                message.push_str(&format!(
+                    " Left running (question, approval, or changed): {}.",
+                    skipped.join(", ")
+                ));
+            }
+            if !uncertain.is_empty() {
+                message.push_str(&format!(
+                    " Outcome unknown, check before retrying: {}.",
+                    uncertain.join(", ")
+                ));
+            }
+            Ok((
+                skipped.is_empty() && uncertain.is_empty() && still.is_empty(),
+                message,
+            ))
+        })();
+        let _ =
+            sender.send(result.unwrap_or_else(|error| (false, format!("Stop failed: {error:#}"))));
+    });
+    receiver
+}
+
+/// The worker's id for `target` in `list_agents`, while it is still the same
+/// process.
+fn listed_id(listed: &serde_json::Value, target: &StopTarget) -> Option<String> {
+    let id = listed["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|agent| match &target.process_key {
+            // A sandbox agent, by its key; its sandbox's worker pins it.
+            Some(key) => agent["process_key"] == key.as_str(),
+            None => agent["pid"] == target.pid && agent["provider"] == target.provider.as_str(),
+        })
+        .and_then(|agent| agent["id"].as_str().map(str::to_owned));
+    id.filter(|_| {
+        target.process_key.is_some()
+            || vendetta_ui_common::process::process_start(target.pid) == target.start
+    })
+}
+
+/// Restarts one agent through the worker's `restart_agent`: its exact process
+/// stops and its conversation resumes on the installed build. Never retried.
+pub(super) fn restart_agent(
+    terminals: &Terminals,
+    target: StopTarget,
+    force: bool,
+) -> mpsc::Receiver<Restarted> {
+    let (sender, receiver) = mpsc::channel();
+    let socket = terminals.socket().to_path_buf();
+    std::thread::spawn(move || {
+        let name = target_name(&target);
+        let result = (|| -> Result<Restarted> {
+            let control = crate::server::shared(&socket)?;
+            let listed = control.call("list_agents", serde_json::json!({}))?;
+            let Some(id) = listed_id(&listed, &target) else {
+                return Ok(Restarted::Failed(format!("{name} is no longer running.")));
+            };
+            let reply =
+                control.request(&vendetta_protocol::rpc::agents::RestartAgent { id, force })?;
+            Ok(restart_outcome(&reply, target, force))
+        })();
+        let _ = sender.send(result.unwrap_or_else(|error| {
+            Restarted::Failed(format!(
+                "Restart of {name}: outcome unknown, check before retrying: {error:#}"
+            ))
+        }));
+    });
+    receiver
+}
+
+/// What `restart_agent`'s reply means for `target`: a busy refusal asks to
+/// force it; another says why, without its code.
+pub(in crate::ui) fn restart_outcome(
+    reply: &vendetta_protocol::rpc::agents::Restarted,
+    target: StopTarget,
+    force: bool,
+) -> Restarted {
+    let name = target_name(&target);
+    if reply.restarted {
+        let resending = reply.resending.unwrap_or(0);
+        return Restarted::Done(match resending {
+            0 => format!("Restarted {name} on the installed build."),
+            1 => format!(
+                "Restarted {name} on the installed build; it gets its pending message again."
+            ),
+            n => format!(
+                "Restarted {name} on the installed build; it gets its {n} pending messages again."
+            ),
+        });
+    }
+    let reason = reply.reason.as_deref().unwrap_or_default();
+    if !force && vendetta_kit::restart::offers_force(reason) {
+        return Restarted::Busy(target);
+    }
+    let said = reason
+        .split_once(": ")
+        .map_or(reason, |(_, said)| said)
+        .trim();
+    Restarted::Failed(if said.is_empty() {
+        format!("{name} was not restarted.")
+    } else {
+        format!("{name} was not restarted: {said}")
+    })
+}
+
+/// Puts `members` in `manager`'s team through the worker, which tells the
+/// manager. Never retried: a lost connection leaves the outcome unknown.
+pub(super) fn assign_team(
+    socket: &std::path::Path,
+    manager: TeamAgent,
+    members: Vec<TeamAgent>,
+) -> mpsc::Receiver<TeamOutcome> {
+    let socket = socket.to_path_buf();
+    crate::background(move || {
+        let keys: Vec<String> = members.iter().map(|member| member.key.clone()).collect();
+        crate::server::shared(&socket)
+            .and_then(|server| {
+                server.request(&AssignAgents {
+                    manager: Some(manager.key.clone()),
+                    members: keys,
+                })
+            })
+            .map(|value| {
+                let joined = value.members.len();
+                let notice = match joined {
+                    0 => format!("The tagged agents were already {}'s team.", manager.name),
+                    1 => format!("{} now manages 1 more agent.", manager.name),
+                    n => format!("{} now manages {n} more agents.", manager.name),
+                };
+                let warning = value
+                    .notice_error
+                    .filter(|_| !value.notified)
+                    .map(|reason| format!("It was not told: {reason}."));
+                (notice, warning)
+            })
+            .map_err(|error| {
+                format!("Team change failed: {error:#}. Check the tree before trying again.")
+            })
+    })
+}
+
+pub(super) fn mark_agents(
+    socket: &std::path::Path,
+    mark: Mark,
+    keys: Vec<String>,
+    on: bool,
+) -> mpsc::Receiver<MarkOutcome> {
+    let socket = socket.to_path_buf();
+    crate::background(move || {
+        crate::server::shared(&socket)
+            .and_then(|server| match mark {
+                Mark::Mute => server
+                    .request(&MuteAgents {
+                        agents: keys,
+                        muted: on,
+                    })
+                    .map(|value| (value.agents, value.muted)),
+                Mark::Keep => server
+                    .request(&KeepAgents {
+                        agents: keys,
+                        kept: on,
+                    })
+                    .map(|value| (value.agents, value.kept)),
+            })
+            .map_err(|error| format!("{}: {error:#}", mark.words().failed))
+    })
+}
+
+/// Another worker's agents deleted there (`delete_agent`), one call each;
+/// the first refusal ends it and says why.
+pub(super) fn delete_elsewhere(
+    socket: &std::path::Path,
+    agents: Vec<TeamAgent>,
+) -> mpsc::Receiver<TeamOutcome> {
+    let socket = socket.to_path_buf();
+    crate::background(move || {
+        let server = crate::server::shared(&socket).map_err(|error| format!("{error:#}"))?;
+        for agent in &agents {
+            let reply = server
+                .call("delete_agent", serde_json::json!({"agent": agent.key}))
+                .map_err(|error| {
+                    format!(
+                        "Deleting {} failed: {error:#}. Check the tree before trying again.",
+                        agent.name
+                    )
+                })?;
+            if reply["deleted"] != true {
+                let reason = reply["reason"].as_str().unwrap_or("it was refused");
+                return Err(format!("{} was not deleted: {reason}.", agent.name));
+            }
+        }
+        let n = agents.len();
+        Ok((
+            format!(
+                "Deleted {n} agent{} on its worker.",
+                if n == 1 { "" } else { "s" }
+            ),
+            None,
+        ))
+    })
+}
+
+pub(super) fn release_team(
+    socket: &std::path::Path,
+    agents: Vec<TeamAgent>,
+) -> mpsc::Receiver<TeamOutcome> {
+    let socket = socket.to_path_buf();
+    crate::background(move || {
+        let keys: Vec<String> = agents.iter().map(|agent| agent.key.clone()).collect();
+        crate::server::shared(&socket)
+            .and_then(|server| {
+                server.request(&ReleaseAgents {
+                    agents: keys,
+                    manager: None,
+                })
+            })
+            .map(|value| {
+                let plural = |n: usize| if n == 1 { "" } else { "s" };
+                let (released, dismissed) = (value.released.len(), value.dismissed.len());
+                let mut parts = Vec::new();
+                if dismissed > 0 {
+                    parts.push(format!("Dissolved {dismissed} team{}", plural(dismissed)));
+                }
+                if released > 0 || dismissed == 0 {
+                    parts.push(format!(
+                        "{released} agent{} left every team",
+                        plural(released)
+                    ));
+                }
+                let notice = format!("{}.", parts.join("; "));
+                let warning = value
+                    .notice_error
+                    .filter(|_| !value.notified)
+                    .map(|reason| format!("A manager was not told: {reason}."));
+                (notice, warning)
+            })
+            .map_err(|error| {
+                format!("Team change failed: {error:#}. Check the tree before trying again.")
+            })
+    })
+}
