@@ -91,6 +91,7 @@ def security(root, args):
     record(root, 'security', args, None)
     if (root / 'refuse').exists():
         if (root / 'refuse').read_text() == 'ask':
+            # sleep-ok: a dialog nobody answers, which the caller stops waiting for.
             time.sleep(10)
         sys.exit(36)
     keyring = load(root / 'keyring.json', None)
