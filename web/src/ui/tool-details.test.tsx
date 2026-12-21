@@ -243,3 +243,18 @@ test("a chat this browser saved with marks in its text opens without them, its l
   await user.click(within(runCall()!).getByRole("button"));
   await waitFor(() => expect(runCall()!).toHaveTextContent("cargo test --workspace --no-fail-fast"));
 });
+
+test("tool lines still open after the page loads again, and again", async () => {
+  let { user } = await openApp("#/topic/t1");
+  await mock("/tool-parts?topic=t1&extra=1");
+  const store = createStore("vendetta-state", "kv");
+  const saved = async () => (await entries<string, unknown>(store)).some(([, chat]) => typeof chat === "string" && chat.includes("Bash(cargo test --workspace)"));
+  await waitFor(async () => expect(await saved()).toBe(true), { timeout: 8000 });
+  const runCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="krun1"]');
+  for (let opening = 0; opening < 2; opening++) {
+    ({ user } = await reloadApp());
+    await openRuns(user, runCall);
+    await user.click(within(runCall()!).getByRole("button"));
+    await waitFor(() => expect(runCall()!).toHaveTextContent("cargo test --workspace --no-fail-fast"));
+  }
+});

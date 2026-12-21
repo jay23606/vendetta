@@ -68,7 +68,14 @@ final class StatePersistenceTests: XCTestCase {
         XCTAssertTrue(saved.contains("kone") && saved.contains("ktwo"))
         try Data(saved.utf8).write(to: file)
 
-        let restored = try XCTUnwrap(StatePersistence(url: url).load())
+        let opened = StatePersistence(url: url)
+        var restored = try XCTUnwrap(opened.load())
+        // Saved again by this build and opened once more, as after the next launch.
+        restored.upsert(Message(id: "2", topic: "t1", from: .agent, ts: 2, text: "Done."))
+        opened.saveNow(restored)
+        XCTAssertFalse(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains(mark))
+        restored = try XCTUnwrap(StatePersistence(url: url).load())
+        XCTAssertEqual(restored.messages["t1"]?.count, 2)
         for running in [true, false] {
             for mode in [ViewMode.all, .normal] {
                 let shown = restored.rows(
