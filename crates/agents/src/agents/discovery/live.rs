@@ -90,6 +90,9 @@ struct Known {
     /// When it was last asked; a transcript that changes on every streamed
     /// record asks again at most each [`RECHECK`].
     asked: Option<Instant>,
+    /// Its last ask had no answer: asked again after [`RECHECK`], whatever
+    /// its files say.
+    failed: bool,
 }
 
 /// The shortest time between two asks for one conversation's title.
@@ -110,6 +113,9 @@ impl Known {
         if self.asking || since < RECHECK {
             return false;
         }
+        if self.failed {
+            return true;
+        }
         if self.watch.is_empty() {
             return since >= self.wait || active_ms != self.active_ms;
         }
@@ -124,6 +130,14 @@ impl Known {
         self.active_ms = active_ms;
         self.asked = Some(now);
         self.asking = true;
+        self.failed = false;
+    }
+
+    /// The ask got no answer, as while the harness's plugin is down: what is
+    /// known stands.
+    fn unanswered(&mut self) {
+        self.asking = false;
+        self.failed = true;
     }
 
     /// The harness's `answer` about `session_id`, `before` being files as
@@ -204,16 +218,11 @@ pub(super) fn title(
             };
             match answer {
                 Ok(answer) => known.answered(answer, &key.1, &before),
-                // Asked again on a later pass.
-                Err(_) => {
-                    known.asking = false;
-                    known.asked = None;
-                }
+                Err(_) => known.unanswered(),
             }
         });
         if !queued {
-            known.asking = false;
-            known.asked = None;
+            known.unanswered();
         }
     }
     known.title.clone()
@@ -334,5 +343,51 @@ mod tests {
         known.ask(now + RECHECK, 2);
         known.answered(Titles::default(), "first", &[]);
         assert_eq!(known.wait, RECHECK);
+    }
+    /// While a harness's plugin is down, its agents' titles are asked for once
+    /// each [`RECHECK`], not on every scan, and the one known stays.
+    #[test]
+    fn an_ask_without_an_answer_is_repeated_only_after_recheck() {
+        let directory = vendetta_layers_testing::tempdir().unwrap();
+        let transcript = directory.path().join("session.jsonl");
+        std::fs::write(&transcript, "a").unwrap();
+        let mut known = Known::default();
+        let mut now = Instant::now();
+        let titled = Titles {
+            titles: [("first".to_owned(), "Fix titles".to_owned())].into(),
+            watch: vec![transcript.clone()],
+        };
+        known.ask(now, 1);
+        known.answered(titled.clone(), "first", &[]);
+        for _ in 0..2 {
+            now += RECHECK;
+            known.ask(now, 1);
+            known.unanswered();
+            assert!(!known.due(now + RECHECK - Duration::from_millis(1), 2));
+            assert!(known.due(now + RECHECK, 1), "its files did not change");
+            assert_eq!(known.title.as_deref(), Some("Fix titles"));
+        }
+        now += RECHECK;
+        known.ask(now, 1);
+        known.answered(titled, "first", &stamped(&transcript));
+        assert!(!known.due(now + RECHECK, 1), "answered");
+    }
+
+    /// The scan's own calls: a pass right after a failed ask queues no other.
+    #[test]
+    fn a_scan_after_a_failed_ask_asks_nothing() {
+        vendetta_layers_testing::serve();
+        vendetta_base::serving();
+        let asks = std::cell::Cell::new(0);
+        for _ in 0..3 {
+            let paths = || {
+                asks.set(asks.get() + 1);
+                Vec::new()
+            };
+            assert_eq!(title("no-such-harness", "first", 1, paths), None);
+            // Calls run in turn: this one after the ask.
+            harness_link::within(Duration::from_secs(10), || ()).unwrap();
+        }
+        assert_eq!(asks.get(), 1);
     }
 }
