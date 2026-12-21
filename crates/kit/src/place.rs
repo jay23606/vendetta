@@ -1,7 +1,10 @@
 //! Where an agent runs, as the apps name it (#381): the worker it runs on, as
 //! every endpoint of a coordinator's fleet names its chats, and the project
 //! sandbox it runs in. Off a coordinator a chat names no worker: a single host
-//! goes unnamed, and only a sandbox shows.
+//! goes unnamed, and only a sandbox shows. `line` is the whole line a row, a
+//! chat's title and a card carry: host, sandbox, project, branch, manager.
+
+use serde::{Deserialize, Serialize};
 
 /// The place a chat row shows before its folder: `arch`, `arch/home` for a
 /// sandbox on a worker, `home` for one off a coordinator; none for a host's
@@ -28,6 +31,83 @@ pub fn full(worker: Option<String>, sandbox: Option<String>) -> Option<String> {
     }
 }
 
+/// What a chat's line is made of.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Facts {
+    pub host: Option<String>,
+    /// The host can't be reached.
+    pub away: bool,
+    pub sandbox: Option<String>,
+    /// Why the sandbox is down: "stopped", "missing".
+    pub sandbox_down: Option<String>,
+    /// Left out where a heading already names it.
+    pub project: Option<String>,
+    pub branch: Option<String>,
+    /// Its manager's name, where the line has room to say it.
+    pub manager: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PartOf {
+    Host,
+    Sandbox,
+    Project,
+    Branch,
+    Manager,
+}
+
+/// One piece of the line, in the order it reads; a line short of width gives
+/// up the last first, the host never.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Part {
+    pub kind: PartOf,
+    pub text: String,
+    /// It says something is wrong: an unreachable host, a stopped sandbox.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub down: bool,
+}
+
+/// Branches that say nothing: the one everything starts from.
+const DEFAULT_BRANCHES: [&str; 4] = ["main", "master", "trunk", "HEAD"];
+
+/// Where an agent runs and on what, as one line: "arch · vendetta · fix-login",
+/// "arch offline · vendetta", "mini · home stopped · shop · under Docs lead".
+pub fn line(facts: &Facts) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut add = |kind, text: Option<String>, down| {
+        if let Some(text) = text {
+            parts.push(Part { kind, text, down });
+        }
+    };
+    let host = named(facts.host.clone());
+    add(
+        PartOf::Host,
+        host.map(|name| {
+            if facts.away {
+                format!("{name} offline")
+            } else {
+                name
+            }
+        }),
+        facts.away,
+    );
+    let down = named(facts.sandbox_down.clone());
+    let sandbox = named(facts.sandbox.clone()).map(|name| match &down {
+        Some(why) => format!("{name} {why}"),
+        None => name,
+    });
+    add(PartOf::Sandbox, sandbox, down.is_some());
+    add(PartOf::Project, named(facts.project.clone()), false);
+    let branch =
+        named(facts.branch.clone()).filter(|name| !DEFAULT_BRANCHES.contains(&name.as_str()));
+    add(PartOf::Branch, branch, false);
+    let manager = named(facts.manager.clone()).map(|name| format!("under {name}"));
+    add(PartOf::Manager, manager, false);
+    parts
+}
+
 fn named(name: Option<String>) -> Option<String> {
     name.map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
@@ -52,5 +132,44 @@ mod tests {
         assert_eq!(full(None, s("home")), s("sandbox home"));
         assert_eq!(short(None, None), None);
         assert_eq!(full(s(" "), s("")), None);
+    }
+
+    fn read(facts: Facts) -> String {
+        let parts: Vec<String> = line(&facts)
+            .into_iter()
+            .map(|p| {
+                if p.down {
+                    format!("!{}", p.text)
+                } else {
+                    p.text
+                }
+            })
+            .collect();
+        parts.join(" · ")
+    }
+
+    #[test]
+    fn a_line_reads_from_the_host_to_the_manager() {
+        let all = Facts {
+            host: s("arch"),
+            sandbox: s("home"),
+            project: s("vendetta"),
+            branch: s("fix-login"),
+            manager: s("Docs lead"),
+            ..Facts::default()
+        };
+        assert_eq!(
+            read(all.clone()),
+            "arch · home · vendetta · fix-login · under Docs lead"
+        );
+        let off = Facts {
+            away: true,
+            sandbox_down: s("stopped"),
+            branch: s("main"),
+            manager: None,
+            ..all
+        };
+        assert_eq!(read(off), "!arch offline · !home stopped · vendetta");
+        assert_eq!(read(Facts::default()), "");
     }
 }

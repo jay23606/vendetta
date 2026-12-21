@@ -2082,12 +2082,44 @@ public enum WirePartKind: String, Codable, Equatable, Sendable {
 	case edit
 	/// Consecutive tool calls folded into one line: `run`.
 	case run
+	/// What the agent thought, in a run's `parts`: its markdown.
+	case thinking
 }
 
-/// Tool calls between two pieces of agent text, folded into one line.
+/// What a run's work was, as its line counts it.
+public enum WireWorkKind: String, Codable, Equatable, Sendable {
+	/// Files read and searches.
+	case read
+	case edit
+	/// Commands.
+	case run
+	case web
+	/// Other agents it started.
+	case agent
+	case other
+	/// Thoughts.
+	case think
+}
+
+/// How much of one kind of work a run holds.
+public struct WireWorkCount: Codable, Equatable, Sendable {
+	public let kind: WireWorkKind
+	public let count: UInt32
+
+	public init(kind: WireWorkKind, count: UInt32) {
+		self.kind = kind
+		self.count = count
+	}
+}
+
+/// Tool calls and thoughts between two pieces of agent text, folded into one line.
 public struct WireToolRun: Codable, Equatable, Sendable {
-	/// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+	/// How the line starts: `Worked 9m`, `Working` while its calls go on, `Thought` without any.
 	public let label: String
+	/// The whole line read aloud: `Worked 9m, 6 reads, 3 edits, 5 commands, 14 lines added, 2 removed`.
+	public let spoken: String
+	/// What it did, in the order a line shows it: only the kinds it has.
+	public let work: [WireWorkCount]
 	/// Calls in the run, edits included.
 	public let tools: UInt32
 	/// How long it took, in seconds, when the chat's times tell.
@@ -2097,11 +2129,13 @@ public struct WireToolRun: Codable, Equatable, Sendable {
 	public let removed: UInt32
 	/// The run is the running turn's newest and its calls go on.
 	public let working: Bool?
-	/// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+	/// The `Tool` and `Thinking` parts it folds, in order; its edit cards follow it as parts of their own.
 	public let parts: [WirePart]
 
-	public init(label: String, tools: UInt32, seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
+	public init(label: String, spoken: String, work: [WireWorkCount], tools: UInt32, seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
 		self.label = label
+		self.spoken = spoken
+		self.work = work
 		self.tools = tools
 		self.seconds = seconds
 		self.added = added

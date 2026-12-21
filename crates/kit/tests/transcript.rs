@@ -36,7 +36,7 @@ fn engine(messages: &Value) -> Chat {
 fn options_of(case: &Value, rows: usize) -> RowsOptions {
     RowsOptions {
         rows,
-        show_thinking: false,
+        show_thinking: case["thinking"].as_bool().unwrap_or(false),
         show_tool_calls: true,
         show_live_diffs: true,
         running: case["running"].as_bool().unwrap_or(false),
@@ -67,7 +67,7 @@ fn windows_keep_runs_whole_in_every_mode() {
         let list = chat.list(&chat::key(None));
         for expected in case["expected"].as_array().unwrap() {
             let options = options_of(
-                &json!({"mode": expected["mode"]}),
+                &json!({"mode": expected["mode"], "thinking": expected["thinking"]}),
                 expected["rows"].as_u64().unwrap() as usize,
             );
             let start = rows::window_start(list, &options);

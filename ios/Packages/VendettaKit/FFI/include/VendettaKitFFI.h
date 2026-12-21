@@ -2116,6 +2116,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_place_declared(RustBuffer rows, RustBuffe
 RustBuffer uniffi_vendetta_kit_fn_func_place_full(RustBuffer worker, RustBuffer sandbox, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACE_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACE_LINE
+RustBuffer uniffi_vendetta_kit_fn_func_place_line(RustBuffer json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACE_SHORT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACE_SHORT
 RustBuffer uniffi_vendetta_kit_fn_func_place_short(RustBuffer worker, RustBuffer sandbox, RustCallStatus *_Nonnull out_status
@@ -2220,6 +2225,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_row_looks(RustBuffer rows, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ROW_RIGHT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ROW_RIGHT
 RustBuffer uniffi_vendetta_kit_fn_func_row_right(RustBuffer json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ROW_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ROW_WORDS
+RustBuffer uniffi_vendetta_kit_fn_func_row_words(RustBuffer json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SAVE_AS_APP_DRAFT
@@ -2350,6 +2360,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_start_views(RustBuffer start, RustCallSta
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_STOP_CONTROL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_STOP_CONTROL
 RustBuffer uniffi_vendetta_kit_fn_func_stop_control(RustBuffer stopping_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_STRIP_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_STRIP_LINE
+RustBuffer uniffi_vendetta_kit_fn_func_strip_line(RustBuffer json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SUBAGENT_TOOL
@@ -3956,6 +3971,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_place_full(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACE_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACE_LINE
+uint16_t uniffi_vendetta_kit_checksum_func_place_line(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACE_SHORT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACE_SHORT
 uint16_t uniffi_vendetta_kit_checksum_func_place_short(void
@@ -4079,6 +4100,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_row_looks(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_RIGHT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_RIGHT
 uint16_t uniffi_vendetta_kit_checksum_func_row_right(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_WORDS
+uint16_t uniffi_vendetta_kit_checksum_func_row_words(void
     
 );
 #endif
@@ -4235,6 +4262,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_start_views(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_STOP_CONTROL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_STOP_CONTROL
 uint16_t uniffi_vendetta_kit_checksum_func_stop_control(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_STRIP_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_STRIP_LINE
+uint16_t uniffi_vendetta_kit_checksum_func_strip_line(void
     
 );
 #endif

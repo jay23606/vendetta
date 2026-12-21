@@ -22023,7 +22023,7 @@ public enum ViewMode {
      */
     case reply
     /**
-     * Agent text, tool calls folded into runs, live edits as cards.
+     * Agent text, tool calls and thoughts folded into runs, live edits as cards.
      */
     case normal
     /**
@@ -27817,6 +27817,17 @@ public func placeFull(worker: String?, sandbox: String?) -> String?  {
 })
 }
 /**
+ * Where an agent runs and on what, for a row, a chat's title or a card, from
+ * `place::Facts` as JSON: `place::Part`s as JSON.
+ */
+public func placeLine(json: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_place_line(
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+/**
  * The place a chat row shows before its folder: `arch`, `arch/home` for a
  * sandbox on a worker, `home` for one off a coordinator; none for a host's
  * own agent off a coordinator.
@@ -28031,6 +28042,18 @@ public func rowLooks(rows: [KitRowFacts]) -> [KitRowLook]  {
 public func rowRight(json: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_row_right(
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+/**
+ * What a chat's row says in words beneath its title (`chat_row::words`):
+ * `{state, preview?, call?, resetsMs?, nowMs, team, subagents}` in,
+ * `{ask?, team?: {text, tone}, subagents?}` out.
+ */
+public func rowWords(json: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_row_words(
         FfiConverterString.lower(json),$0
     )
 })
@@ -28298,6 +28321,17 @@ public func stopControl(stoppingMs: Int64?, nowMs: Int64) -> KitStopControl  {
     uniffi_vendetta_kit_fn_func_stop_control(
         FfiConverterOptionInt64.lower(stoppingMs),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+/**
+ * The line on a message box's top edge, from `chat_row::StripFacts` as JSON:
+ * a `chat_row::Strip` as JSON; none for an agent that is simply ready.
+ */
+public func stripLine(json: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_strip_line(
+        FfiConverterString.lower(json),$0
     )
 })
 }
@@ -29629,6 +29663,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_place_full() != 14217) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_place_line() != 2089) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_place_short() != 19396) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29690,6 +29727,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_row_right() != 38242) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_row_words() != 31053) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {
@@ -29768,6 +29808,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_stop_control() != 33396) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_strip_line() != 49926) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_subagent_tool() != 37670) {

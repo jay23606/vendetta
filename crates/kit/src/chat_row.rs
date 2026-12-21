@@ -249,10 +249,18 @@ pub struct Call {
     pub detail: Option<String>,
 }
 
+impl Call {
+    /// What it acts on, in one line: a command written over several reads on.
+    fn detail(&self) -> String {
+        let text = self.detail.as_deref().unwrap_or("");
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+}
+
 /// "Wants to run git push origin main": a held call as a request.
 fn wants(call: &Call) -> String {
     use crate::markdown::ToolKind;
-    let detail = call.detail.as_deref().map(str::trim).unwrap_or("");
+    let detail = call.detail();
     let verb = match crate::markdown::tool_kind(&call.name) {
         ToolKind::Terminal => "run",
         ToolKind::Read => "read",
@@ -260,9 +268,10 @@ fn wants(call: &Call) -> String {
         ToolKind::Web => "open",
         _ => return format!("Wants to use {}", call.name),
     };
-    match detail {
-        "" => format!("Wants to use {}", call.name),
-        detail => format!("Wants to {verb} {detail}"),
+    if detail.is_empty() {
+        format!("Wants to use {}", call.name)
+    } else {
+        format!("Wants to {verb} {detail}")
     }
 }
 
@@ -313,6 +322,124 @@ pub fn words(facts: &WordFacts) -> Words {
         ask,
         team,
         subagents,
+    }
+}
+
+/// The line on a message box's top edge: what the agent is at, whenever it
+/// isn't simply ready.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Strip {
+    pub state: AgentState,
+    pub text: String,
+    /// The app counts up from here beside the text; none where the text says the time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StripFacts {
+    pub state: Option<AgentState>,
+    /// Its host's name, when it can't be reached.
+    pub away: Option<String>,
+    /// Its sandbox's name and why it is down.
+    pub sandbox: Option<String>,
+    pub sandbox_down: Option<String>,
+    /// The plan's step in hand.
+    pub step: Option<String>,
+    /// The newest tool call of a running turn.
+    pub call: Option<Call>,
+    /// A manager's team, at any depth.
+    pub team: Vec<AgentState>,
+    /// Background jobs that keep an ended turn going, and since when.
+    pub jobs: u32,
+    pub jobs_since_ms: Option<i64>,
+    pub resets_ms: Option<i64>,
+    /// When the turn started, or when it began to wait.
+    pub since_ms: Option<i64>,
+    pub now_ms: i64,
+}
+
+/// "Editing session.ts", "Running cargo test": a call that is going on.
+pub fn doing(call: &Call) -> String {
+    use crate::markdown::ToolKind;
+    let detail = call.detail();
+    let file = detail.rsplit('/').next().unwrap_or(&detail);
+    match (crate::markdown::tool_kind(&call.name), detail.as_str()) {
+        (ToolKind::Todo, _) => "Planning".into(),
+        (ToolKind::Agent, _) => "Starting an agent".into(),
+        (ToolKind::Terminal, "") => "Running a command".into(),
+        (ToolKind::Read, "") => "Reading".into(),
+        (ToolKind::Edit, "") => "Editing".into(),
+        (ToolKind::Search, "") => "Searching".into(),
+        (ToolKind::Web, "") => "Reading the web".into(),
+        (ToolKind::Terminal, detail) => format!("Running {detail}"),
+        (ToolKind::Read, _) => format!("Reading {file}"),
+        (ToolKind::Edit, _) => format!("Editing {file}"),
+        (ToolKind::Search, detail) => format!("Searching {detail}"),
+        (ToolKind::Web, detail) => format!("Reading {detail}"),
+        (ToolKind::Other, _) => format!("Using {}", call.name),
+    }
+}
+
+/// None for an agent that is ready or gone: there is nothing to say.
+pub fn strip(facts: &StripFacts) -> Option<Strip> {
+    let state = facts.state.unwrap_or(AgentState::Unknown);
+    let say = |state, text: String, since_ms| {
+        Some(Strip {
+            state,
+            text,
+            since_ms,
+        })
+    };
+    if let Some(host) = &facts.away {
+        return say(AgentState::Unknown, format!("{host} is unreachable"), None);
+    }
+    if let (Some(sandbox), Some(why)) = (&facts.sandbox, &facts.sandbox_down) {
+        return say(AgentState::Unknown, format!("{sandbox} is {why}"), None);
+    }
+    let step = || {
+        facts
+            .step
+            .clone()
+            .filter(|step| !step.trim().is_empty())
+            .or_else(|| facts.call.as_ref().map(doing))
+    };
+    match state {
+        AgentState::Question => say(state, "Waiting for your answer".into(), facts.since_ms),
+        AgentState::Approval => say(state, "Waiting for your approval".into(), facts.since_ms),
+        AgentState::Limited => say(
+            state,
+            match crate::words::limit_resets(facts.resets_ms, facts.now_ms) {
+                resets if resets.is_empty() => state.label().to_owned(),
+                resets => format!("{} \u{b7} {}", state.label(), resets.to_lowercase()),
+            },
+            None,
+        ),
+        AgentState::Running if facts.jobs > 0 => say(
+            state,
+            crate::words::background_head(facts.jobs),
+            facts.jobs_since_ms,
+        ),
+        AgentState::Running => say(
+            state,
+            step().unwrap_or_else(|| "Working".into()),
+            facts.since_ms,
+        ),
+        AgentState::Starting => say(state, "Starting".into(), facts.since_ms),
+        AgentState::TeamWorking => {
+            let working = facts.team.iter().filter(|s| s.working()).count();
+            say(
+                state,
+                match facts.team.len() {
+                    0 => "Its team is working".into(),
+                    size => format!("Its team is working, {working} of {size}"),
+                },
+                None,
+            )
+        }
+        AgentState::Idle | AgentState::Exited | AgentState::Unknown => None,
     }
 }
 
@@ -497,6 +624,19 @@ mod tests {
             let facts: RowFacts = serde_json::from_value(case["facts"].clone()).unwrap();
             let got = serde_json::to_value(look(&facts)).unwrap();
             assert_eq!(got, case["look"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn a_strip_says_what_the_agent_is_at() {
+        for case in fixture()["strips"].as_array().unwrap() {
+            let facts: StripFacts = serde_json::from_value(case["facts"].clone()).unwrap();
+            assert_eq!(
+                serde_json::to_value(strip(&facts)).unwrap(),
+                case["strip"],
+                "{}",
+                case["name"]
+            );
         }
     }
 

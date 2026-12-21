@@ -155,6 +155,7 @@
     {"name": "a question is its own text", "facts": {"state": "question", "preview": "Where should the HUD anchor?"}, "words": {"ask": "Where should the HUD anchor?", "team": null, "subagents": null}},
     {"name": "a question whose text is not here yet", "facts": {"state": "question"}, "words": {"ask": "Question waiting", "team": null, "subagents": null}},
     {"name": "an approval names the command it holds", "facts": {"state": "approval", "preview": "Approval needed", "call": {"name": "Bash", "detail": "git push origin main"}}, "words": {"ask": "Wants to run git push origin main", "team": null, "subagents": null}},
+    {"name": "a command over several lines reads as one", "facts": {"state": "approval", "call": {"name": "Bash", "detail": "cd site &&\n  npm run build"}}, "words": {"ask": "Wants to run cd site && npm run build", "team": null, "subagents": null}},
     {"name": "an approval of an edit", "facts": {"state": "approval", "call": {"name": "Edit", "detail": "src/app.ts"}}, "words": {"ask": "Wants to edit src/app.ts", "team": null, "subagents": null}},
     {"name": "an approval of another tool", "facts": {"state": "approval", "call": {"name": "mcp__brave__click", "detail": "Save"}}, "words": {"ask": "Wants to use mcp__brave__click", "team": null, "subagents": null}},
     {"name": "an approval with no call known", "facts": {"state": "approval", "preview": "Approval needed"}, "words": {"ask": "Approval needed", "team": null, "subagents": null}},
@@ -163,5 +164,20 @@
     {"name": "a team counts who works", "facts": {"state": "team_working", "team": ["running", "idle", "team_working", "exited"]}, "words": {"ask": null, "team": {"text": "2 of 4 working", "tone": "live"}, "subagents": null}},
     {"name": "a member that waits on the owner comes first", "facts": {"state": "running", "team": ["running", "question", "approval"], "subagents": 3}, "words": {"ask": null, "team": {"text": "2 need you", "tone": "ask"}, "subagents": "3 subagents"}},
     {"name": "a team at rest is its size", "facts": {"state": "idle", "team": ["idle"], "subagents": 1}, "words": {"ask": null, "team": {"text": "1 agent", "tone": "quiet"}, "subagents": "1 subagent"}}
+  ],
+  "strips": [
+    {"name": "a ready agent says nothing", "facts": {"state": "idle"}, "strip": null},
+    {"name": "an ended one neither", "facts": {"state": "exited", "step": "Tests"}, "strip": null},
+    {"name": "the plan's step first", "facts": {"state": "running", "step": "Wire the limiter", "call": {"name": "Edit", "detail": "src/session.ts"}, "sinceMs": 5}, "strip": {"state": "running", "text": "Wire the limiter", "sinceMs": 5}},
+    {"name": "else the call it is on, a file by its name", "facts": {"state": "running", "call": {"name": "Edit", "detail": "src/model/session.ts"}, "sinceMs": 5}, "strip": {"state": "running", "text": "Editing session.ts", "sinceMs": 5}},
+    {"name": "a command as it runs", "facts": {"state": "running", "call": {"name": "Bash", "detail": "cargo test"}}, "strip": {"state": "running", "text": "Running cargo test"}},
+    {"name": "else Working", "facts": {"state": "running", "step": " ", "sinceMs": 5}, "strip": {"state": "running", "text": "Working", "sinceMs": 5}},
+    {"name": "background jobs, from when the turn ended", "facts": {"state": "running", "step": "Tests", "jobs": 2, "jobsSinceMs": 7, "sinceMs": 5}, "strip": {"state": "running", "text": "Background · 2 jobs", "sinceMs": 7}},
+    {"name": "a question", "facts": {"state": "question", "step": "Tests", "sinceMs": 5}, "strip": {"state": "question", "text": "Waiting for your answer", "sinceMs": 5}},
+    {"name": "an approval", "facts": {"state": "approval", "sinceMs": 5}, "strip": {"state": "approval", "text": "Waiting for your approval", "sinceMs": 5}},
+    {"name": "a limit says when it resets", "facts": {"state": "limited", "resetsMs": 1700007800000, "nowMs": 1700000000000, "sinceMs": 5}, "strip": {"state": "limited", "text": "Usage limit · resets in 2h 10m"}},
+    {"name": "a manager whose team works", "facts": {"state": "team_working", "team": ["running", "idle", "running"]}, "strip": {"state": "team_working", "text": "Its team is working, 2 of 3"}},
+    {"name": "a host out of reach comes before its last state", "facts": {"state": "running", "away": "arch", "sinceMs": 5}, "strip": {"state": "unknown", "text": "arch is unreachable"}},
+    {"name": "a sandbox that is down", "facts": {"state": "idle", "sandbox": "home", "sandboxDown": "stopped"}, "strip": {"state": "unknown", "text": "home is stopped"}}
   ]
 }

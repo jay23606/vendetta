@@ -1333,12 +1333,25 @@ export interface ToolDetailResult {
 }
 
 /** What a [`Part`] is. */
-export type PartKind = "text" | "tool" | "edit" | "run";
+export type PartKind = "text" | "tool" | "edit" | "run" | "thinking";
 
-/** Tool calls between two pieces of agent text, folded into one line. */
+/** What a run's work was, as its line counts it. */
+export type WorkKind = "read" | "edit" | "run" | "web" | "agent" | "other" | "think";
+
+/** How much of one kind of work a run holds. */
+export interface WorkCount {
+	kind: WorkKind;
+	count: number;
+}
+
+/** Tool calls and thoughts between two pieces of agent text, folded into one line. */
 export interface ToolRun {
-	/** The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on. */
+	/** How the line starts: `Worked 9m`, `Working` while its calls go on, `Thought` without any. */
 	label: string;
+	/** The whole line read aloud: `Worked 9m, 6 reads, 3 edits, 5 commands, 14 lines added, 2 removed`. */
+	spoken: string;
+	/** What it did, in the order a line shows it: only the kinds it has. */
+	work: WorkCount[];
 	/** Calls in the run, edits included. */
 	tools: number;
 	/** How long it took, in seconds, when the chat's times tell. */
@@ -1348,7 +1361,7 @@ export interface ToolRun {
 	removed: number;
 	/** The run is the running turn's newest and its calls go on. */
 	working?: boolean;
-	/** The `Tool` parts it folds, in order; its edit cards follow it as parts of their own. */
+	/** The `Tool` and `Thinking` parts it folds, in order; its edit cards follow it as parts of their own. */
 	parts: Part[];
 }
 

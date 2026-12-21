@@ -29,9 +29,9 @@ impl RowsOptions {
         self.show_thinking && self.mode != ViewMode::Reply
     }
 
-    /// Tool-only responses fold into the run before them.
+    /// Tool-only responses and thoughts fold into the run before them.
     fn joins_runs(&self) -> bool {
-        self.mode == ViewMode::Normal && self.tools()
+        self.mode == ViewMode::Normal && (self.tools() || self.thinking())
     }
 
     fn tools(&self) -> bool {
@@ -370,8 +370,13 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
 }
 
 /// Of each message `shown_of` gives, whether it draws (not a status) and
-/// whether it is in between, without making them.
-fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool, Shape)) {
+/// whether it is in between, without making them. `newest`: nothing follows it.
+fn drawn(
+    message: &Message,
+    newest: bool,
+    options: &RowsOptions,
+    mut each: impl FnMut(bool, Shape),
+) {
     let Some(responses) = message.responses.as_ref().filter(|list| !list.is_empty()) else {
         if !message.is_status() && (options.mode != ViewMode::Reply || !message.is_in_between()) {
             each(message.is_in_between(), Shape::PLAIN);
@@ -396,7 +401,14 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool, Sh
             options.tools() || cards || !without_tool_calls(text).is_empty()
         };
         if shows {
-            each(true, shape(text, thought, cards, options));
+            // The thought a running turn is at stays in view.
+            let now = newest && options.running && index + 1 == responses.len();
+            let shape = match thought {
+                true if now || !options.joins_runs() => Shape::PLAIN,
+                true => Shape::FOLDED,
+                false => shape(text, cards, options),
+            };
+            each(true, shape);
         }
     }
     // The status left of a turn: drawn unless it is progress.
@@ -405,14 +417,14 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool, Sh
     }
 }
 
-/// What a response's tool lines do to the rows around it in Normal mode.
+/// What a response's tool lines, or a thought, do to the rows around it in Normal mode.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Shape {
     /// It begins with a tool call or a live edit card: it goes on the run before it.
     starts: bool,
     /// It ends with one: a run goes on after it.
     ends: bool,
-    /// Nothing but tool lines: it joins the run before it, else starts one.
+    /// Nothing but tool lines, or a thought: it joins the run before it, else starts one.
     only: bool,
 }
 
@@ -422,10 +434,16 @@ impl Shape {
         ends: false,
         only: false,
     };
+    /// Nothing of its own: it goes into a run whole, as a thought does.
+    const FOLDED: Shape = Shape {
+        starts: true,
+        ends: true,
+        only: true,
+    };
 }
 
-fn shape(text: &str, thought: bool, cards: bool, options: &RowsOptions) -> Shape {
-    if thought || !options.joins_runs() {
+fn shape(text: &str, cards: bool, options: &RowsOptions) -> Shape {
+    if !options.joins_runs() || !options.tools() {
         return Shape::PLAIN;
     }
     let (clean, _) = crate::live_edits::split(text);
@@ -476,7 +494,8 @@ pub fn window_start(messages: &[Message], options: &RowsOptions) -> usize {
     };
     for index in (0..messages.len()).rev() {
         let mut parts = Vec::new();
-        drawn(&messages[index], options, |between, shape| {
+        let newest = index + 1 == messages.len();
+        drawn(&messages[index], newest, options, |between, shape| {
             parts.push((between, shape))
         });
         for (between, shape) in parts.into_iter().rev() {
@@ -502,7 +521,8 @@ fn window_start_joining(messages: &[Message], options: &RowsOptions) -> usize {
     let mut safe = messages.len();
     for index in (0..messages.len()).rev() {
         let mut parts = Vec::new();
-        drawn(&messages[index], options, |between, shape| {
+        let newest = index + 1 == messages.len();
+        drawn(&messages[index], newest, options, |between, shape| {
             parts.push((between, shape))
         });
         for (between, shape) in parts.into_iter().rev() {
@@ -562,8 +582,9 @@ pub fn row_count(messages: &[Message], from: usize, options: &RowsOptions) -> us
         rows: 0,
         open: false,
     };
-    for message in &messages[from.min(messages.len())..] {
-        drawn(message, options, |between, shape| {
+    for (index, message) in messages.iter().enumerate().skip(from) {
+        let newest = index + 1 == messages.len();
+        drawn(message, newest, options, |between, shape| {
             counter.add(between, shape)
         });
     }

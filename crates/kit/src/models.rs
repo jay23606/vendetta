@@ -1185,8 +1185,28 @@ fn is_space(c: char) -> bool {
         || (c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
 }
 
-/// A line as a preview shows it: links as their labels, without bold or code marks.
+/// A line as a preview shows it: links as their labels, without the marks of a
+/// heading, a quote, a bullet, bold or code.
 fn plain_line(line: &str) -> String {
+    const MARKS: [&str; 12] = [
+        "# ",
+        "## ",
+        "### ",
+        "#### ",
+        "##### ",
+        "###### ",
+        "> ",
+        "- [ ] ",
+        "- [x] ",
+        "- ",
+        "* ",
+        "\u{2022} ",
+    ];
+    let line = line.trim_matches(is_space);
+    let line = MARKS
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .unwrap_or(line);
     link_labels(line)
         .replace("**", "")
         .replace('`', "")

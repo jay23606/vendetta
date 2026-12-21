@@ -140,3 +140,21 @@ pub fn row_words(json: String) -> String {
     let facts: crate::chat_row::WordFacts = serde_json::from_str(&json).unwrap_or_default();
     serde_json::to_string(&crate::chat_row::words(&facts)).unwrap_or_default()
 }
+
+/// Where an agent runs and on what, for a row, a chat's title or a card, from
+/// `place::Facts` as JSON: `place::Part`s as JSON.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = placeLine))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn place_line(json: String) -> String {
+    let facts: crate::place::Facts = serde_json::from_str(&json).unwrap_or_default();
+    serde_json::to_string(&crate::place::line(&facts)).unwrap_or_default()
+}
+
+/// The line on a message box's top edge, from `chat_row::StripFacts` as JSON:
+/// a `chat_row::Strip` as JSON; none for an agent that is simply ready.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = stripLine))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn strip_line(json: String) -> Option<String> {
+    let facts: crate::chat_row::StripFacts = serde_json::from_str(&json).unwrap_or_default();
+    serde_json::to_string(&crate::chat_row::strip(&facts)?).ok()
+}

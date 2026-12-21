@@ -63,13 +63,20 @@
               "kind": "run",
               "run": {
                 "added": 0,
-                "label": "Worked · 2 tools",
+                "label": "Worked",
                 "parts": [
                   "⏺ Read(src/a.rs)",
                   "⏺ Grep(old)"
                 ],
                 "removed": 0,
-                "tools": 2
+                "spoken": "Worked, 2 reads",
+                "tools": 2,
+                "work": [
+                  {
+                    "count": 2,
+                    "kind": "read"
+                  }
+                ]
               },
               "text": ""
             },
@@ -81,13 +88,28 @@
               "kind": "run",
               "run": {
                 "added": 14,
-                "label": "Worked · 3 tools · +14 −2",
+                "label": "Worked",
                 "parts": [
                   "⏺ Bash(cargo test)",
                   "⏺ Read(b.rs)"
                 ],
                 "removed": 2,
-                "tools": 3
+                "spoken": "Worked, 1 read, 1 edit, 1 command, 14 lines added, 2 removed",
+                "tools": 3,
+                "work": [
+                  {
+                    "count": 1,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "edit"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  }
+                ]
               },
               "text": ""
             },
@@ -358,7 +380,7 @@
               "kind": "run",
               "run": {
                 "added": 0,
-                "label": "Worked 4m · 3 tools",
+                "label": "Worked 4m",
                 "parts": [
                   "⏺ Read(a.rs)",
                   "⏺ Grep(foo)",
@@ -366,7 +388,18 @@
                 ],
                 "removed": 0,
                 "seconds": 240,
-                "tools": 3
+                "spoken": "Worked 4m, 2 reads, 1 command",
+                "tools": 3,
+                "work": [
+                  {
+                    "count": 2,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  }
+                ]
               },
               "text": ""
             }
@@ -541,13 +574,28 @@
               "kind": "run",
               "run": {
                 "added": 14,
-                "label": "Working · 3 tools · +14 −2",
+                "label": "Working",
                 "parts": [
                   "⏺ Read(a.rs)",
                   "⏺ Bash(ls)"
                 ],
                 "removed": 2,
+                "spoken": "Working, 1 read, 1 edit, 1 command, 14 lines added, 2 removed",
                 "tools": 3,
+                "work": [
+                  {
+                    "count": 1,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "edit"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  }
+                ],
                 "working": true
               },
               "text": ""
@@ -625,13 +673,28 @@
               "kind": "run",
               "run": {
                 "added": 14,
-                "label": "Worked · 3 tools · +14 −2",
+                "label": "Worked",
                 "parts": [
                   "⏺ Read(a.rs)",
                   "⏺ Bash(ls)"
                 ],
                 "removed": 2,
-                "tools": 3
+                "spoken": "Worked, 1 read, 1 edit, 1 command, 14 lines added, 2 removed",
+                "tools": 3,
+                "work": [
+                  {
+                    "count": 1,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "edit"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  }
+                ]
               },
               "text": ""
             },
@@ -709,12 +772,23 @@
               "kind": "run",
               "run": {
                 "added": 3,
-                "label": "Worked · 2 tools · +3 −1",
+                "label": "Worked",
                 "parts": [
                   "⏺ Bash(ls)"
                 ],
                 "removed": 1,
-                "tools": 2
+                "spoken": "Worked, 1 edit, 1 command, 3 lines added, 1 removed",
+                "tools": 2,
+                "work": [
+                  {
+                    "count": 1,
+                    "kind": "edit"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  }
+                ]
               },
               "text": ""
             },
@@ -736,6 +810,507 @@
             }
           ],
           "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "thoughts and calls between two texts are one line",
+      "mode": "normal",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000020000,
+          "responses": [
+            "Which file first?"
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000060000,
+          "responses": [
+            "⏺ Read(src/a.rs)\n\n⏺ Grep(old)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000080000,
+          "responses": [
+            "It races the timer."
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000140000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "id": "9",
+          "from": "agent",
+          "ts": 1700000400000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "2~0",
+          "parts": [
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Worked 2m",
+                "parts": [
+                  "Which file first?",
+                  "⏺ Read(src/a.rs)",
+                  "⏺ Grep(old)",
+                  "It races the timer.",
+                  "⏺ Bash(cargo test)"
+                ],
+                "removed": 0,
+                "seconds": 140,
+                "spoken": "Worked 2m, 2 reads, 1 command, 2 thoughts",
+                "tools": 3,
+                "work": [
+                  {
+                    "count": 2,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  },
+                  {
+                    "count": 2,
+                    "kind": "think"
+                  }
+                ]
+              },
+              "text": ""
+            }
+          ],
+          "text": ""
+        },
+        {
+          "id": "9",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "All shows each thought on its own",
+      "mode": "all",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000020000,
+          "responses": [
+            "Which file first?"
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000060000,
+          "responses": [
+            "⏺ Read(src/a.rs)\n\n⏺ Grep(old)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000080000,
+          "responses": [
+            "It races the timer."
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000140000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "id": "9",
+          "from": "agent",
+          "ts": 1700000400000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "2~0",
+          "parts": [],
+          "text": "Which file first?"
+        },
+        {
+          "id": "3~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "⏺ Read(src/a.rs)\n\n⏺ Grep(old)"
+            }
+          ],
+          "text": "⏺ Read(src/a.rs)\n\n⏺ Grep(old)"
+        },
+        {
+          "id": "4~0",
+          "parts": [],
+          "text": "It races the timer."
+        },
+        {
+          "id": "5~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "⏺ Bash(cargo test)"
+            }
+          ],
+          "text": "⏺ Bash(cargo test)"
+        },
+        {
+          "id": "9",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "a thought alone is a line",
+      "mode": "normal",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000012000,
+          "responses": [
+            "Which file first?"
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "id": "9",
+          "from": "agent",
+          "ts": 1700000400000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "2~0",
+          "parts": [
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Thought 12s",
+                "parts": [
+                  "Which file first?"
+                ],
+                "removed": 0,
+                "seconds": 12,
+                "spoken": "Thought 12s",
+                "tools": 0,
+                "work": [
+                  {
+                    "count": 1,
+                    "kind": "think"
+                  }
+                ]
+              },
+              "text": ""
+            }
+          ],
+          "text": ""
+        },
+        {
+          "id": "9",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "the thought a running turn is at stays in view",
+      "mode": "normal",
+      "running": true,
+      "thinking": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000020000,
+          "responses": [
+            "Which file first?",
+            "⏺ Read(src/a.rs)\n\n⏺ Read(src/b.rs)",
+            "It races the timer."
+          ],
+          "thinking": [
+            0,
+            2
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "t1~0",
+          "parts": [
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Working",
+                "parts": [
+                  "Which file first?",
+                  "⏺ Read(src/a.rs)",
+                  "⏺ Read(src/b.rs)"
+                ],
+                "removed": 0,
+                "spoken": "Working, 2 reads, 1 thought",
+                "tools": 2,
+                "work": [
+                  {
+                    "count": 2,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "think"
+                  }
+                ],
+                "working": true
+              },
+              "text": ""
+            }
+          ],
+          "text": ""
+        },
+        {
+          "id": "t1~2",
+          "parts": [],
+          "text": "It races the timer."
+        }
+      ]
+    },
+    {
+      "name": "and folds once it does the next thing",
+      "mode": "normal",
+      "running": true,
+      "thinking": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000020000,
+          "responses": [
+            "Which file first?",
+            "⏺ Read(src/a.rs)\n\n⏺ Read(src/b.rs)",
+            "It races the timer.",
+            "⏺ Bash(cargo test)"
+          ],
+          "thinking": [
+            0,
+            2
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "t1~0",
+          "parts": [
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Working",
+                "parts": [
+                  "Which file first?",
+                  "⏺ Read(src/a.rs)",
+                  "⏺ Read(src/b.rs)",
+                  "It races the timer.",
+                  "⏺ Bash(cargo test)"
+                ],
+                "removed": 0,
+                "spoken": "Working, 2 reads, 1 command, 2 thoughts",
+                "tools": 3,
+                "work": [
+                  {
+                    "count": 2,
+                    "kind": "read"
+                  },
+                  {
+                    "count": 1,
+                    "kind": "run"
+                  },
+                  {
+                    "count": 2,
+                    "kind": "think"
+                  }
+                ],
+                "working": true
+              },
+              "text": ""
+            }
+          ],
+          "text": ""
         }
       ]
     }
@@ -2147,6 +2722,113 @@
           "mode": "normal",
           "rows": 3,
           "start": 1
+        }
+      ]
+    },
+    {
+      "name": "thoughts join the run they are in",
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000020000,
+          "responses": [
+            "Which file first?"
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000060000,
+          "responses": [
+            "⏺ Read(src/a.rs)\n\n⏺ Grep(old)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000080000,
+          "responses": [
+            "It races the timer."
+          ],
+          "thinking": [
+            0
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000140000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "id": "9",
+          "from": "agent",
+          "ts": 1700000400000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "count": 3,
+          "drawn": 1,
+          "mode": "normal",
+          "rows": 1,
+          "start": 5,
+          "thinking": true
+        },
+        {
+          "count": 3,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 2,
+          "start": 1,
+          "thinking": true
+        },
+        {
+          "count": 3,
+          "drawn": 3,
+          "mode": "normal",
+          "rows": 3,
+          "start": 0,
+          "thinking": true
         }
       ]
     }

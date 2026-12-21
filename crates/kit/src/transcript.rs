@@ -1,9 +1,11 @@
 //! What a chat shows of an agent's work, decided once for iOS and web: the view
-//! modes (Reply, Normal, All) and the folded runs of tool calls between two
-//! pieces of agent text, with the line each says ("Worked 9m · 17 tools · +14 −2").
+//! modes (Reply, Normal, All) and the folded runs of tool calls and thoughts
+//! between two pieces of agent text, with the line each says ("Worked 9m",
+//! then how much it read, edited, ran and thought).
+use crate::markdown::{ToolKind, tool_call, tool_kind};
 use crate::models::Message;
 use serde::{Deserialize, Serialize};
-use vendetta_app_wire::{Part, PartKind, ToolRun};
+use vendetta_app_wire::{Part, PartKind, ToolRun, WorkCount, WorkKind};
 
 /// How much of the agent's work a chat shows. Each device keeps its own choice
 /// and hands it to the kit.
@@ -13,7 +15,7 @@ use vendetta_app_wire::{Part, PartKind, ToolRun};
 pub enum ViewMode {
     /// The owner's prompts, final replies, questions and approvals only.
     Reply,
-    /// Agent text, tool calls folded into runs, live edits as cards.
+    /// Agent text, tool calls and thoughts folded into runs, live edits as cards.
     #[default]
     Normal,
     /// Everything, every tool call expanded (`opens_tools`).
@@ -66,21 +68,88 @@ pub fn duration(seconds: u32) -> String {
     }
 }
 
-/// A run's line.
-pub fn label(tools: u32, seconds: Option<u32>, added: u32, removed: u32, working: bool) -> String {
-    let mut line = String::from(if working { "Working" } else { "Worked" });
-    if let Some(seconds) = seconds.filter(|s| *s > 0) {
-        line.push(' ');
-        line.push_str(&duration(seconds));
+/// How a run's line starts.
+pub fn label(calls: u32, seconds: Option<u32>, working: bool) -> String {
+    let word = match (calls, working) {
+        (0, true) => "Thinking",
+        (0, false) => "Thought",
+        (_, true) => "Working",
+        (_, false) => "Worked",
+    };
+    match seconds.filter(|s| *s > 0) {
+        Some(seconds) => format!("{word} {}", duration(seconds)),
+        None => word.to_owned(),
     }
-    line.push_str(&format!(
-        " · {tools} tool{}",
-        if tools == 1 { "" } else { "s" }
-    ));
+}
+
+/// What a tool call counts as on a run's line.
+fn work_kind(line: &str) -> WorkKind {
+    let Some((name, _)) = tool_call(line) else {
+        return WorkKind::Other;
+    };
+    match tool_kind(&name) {
+        ToolKind::Read | ToolKind::Search => WorkKind::Read,
+        ToolKind::Edit => WorkKind::Edit,
+        ToolKind::Terminal => WorkKind::Run,
+        ToolKind::Web => WorkKind::Web,
+        ToolKind::Agent => WorkKind::Agent,
+        ToolKind::Todo | ToolKind::Other => WorkKind::Other,
+    }
+}
+
+/// The order a line shows its work in, each with its words: one, and more.
+const WORK: [(WorkKind, &str, &str); 7] = [
+    (WorkKind::Read, "read", "reads"),
+    (WorkKind::Edit, "edit", "edits"),
+    (WorkKind::Run, "command", "commands"),
+    (WorkKind::Web, "web page", "web pages"),
+    (WorkKind::Agent, "agent", "agents"),
+    (WorkKind::Other, "other step", "other steps"),
+    (WorkKind::Think, "thought", "thoughts"),
+];
+
+fn work(parts: &[Part], edits: u32) -> Vec<WorkCount> {
+    let mut by = [0u32; WORK.len()];
+    let mut add = |kind: WorkKind, n: u32| {
+        if let Some(at) = WORK.iter().position(|(k, ..)| *k == kind) {
+            by[at] += n;
+        }
+    };
+    add(WorkKind::Edit, edits);
+    for part in parts {
+        add(
+            match part.kind {
+                PartKind::Thinking => WorkKind::Think,
+                _ => work_kind(&part.text),
+            },
+            1,
+        );
+    }
+    WORK.iter()
+        .zip(by)
+        .filter(|(_, count)| *count > 0)
+        .map(|((kind, ..), count)| WorkCount { kind: *kind, count })
+        .collect()
+}
+
+/// A run's whole line, read aloud.
+fn spoken(label: &str, work: &[WorkCount], added: u32, removed: u32) -> String {
+    let mut said = vec![label.to_owned()];
+    // "Thought" alone already says its one thought.
+    let bare = matches!(work, [only] if only.kind == WorkKind::Think && only.count == 1);
+    for item in work.iter().filter(|_| !bare) {
+        if let Some((_, one, more)) = WORK.iter().find(|(kind, ..)| *kind == item.kind) {
+            said.push(format!(
+                "{} {}",
+                item.count,
+                if item.count == 1 { one } else { more }
+            ));
+        }
+    }
     if added + removed > 0 {
-        line.push_str(&format!(" · +{added} \u{2212}{removed}"));
+        said.push(format!("{added} lines added, {removed} removed"));
     }
-    line
+    said.join(", ")
 }
 
 fn text_part(text: String) -> Part {
@@ -140,24 +209,41 @@ fn settle(parts: Vec<Part>) -> Vec<Part> {
 struct Open {
     /// The message and place of its placeholder.
     at: (usize, usize),
-    tools: Vec<Part>,
+    /// Its calls and thoughts, in order.
+    folded: Vec<Part>,
+    calls: u32,
     /// Edit cards met while it was open stay where they are; they count.
     edits: u32,
     added: u32,
     removed: u32,
-    /// The message holding its newest call.
+    /// The message holding its newest call or thought.
     last: usize,
+}
+
+impl Open {
+    fn new(at: (usize, usize)) -> Open {
+        Open {
+            at,
+            folded: Vec::new(),
+            calls: 0,
+            edits: 0,
+            added: 0,
+            removed: 0,
+            last: at.0,
+        }
+    }
 }
 
 fn eligible(message: &Message) -> bool {
     message.step && !message.is_thinking
 }
 
-/// Folds each run of tool calls (two or more, live edits counted) between two
-/// pieces of agent text into one `Run` part, over all of a turn's responses
-/// and the in-between messages of history; a message left with nothing drops.
-/// Live edit cards stay visible, after their run's line. `running`: the newest
-/// run, when nothing follows it, is still going.
+/// Folds each run of tool calls and thoughts between two pieces of agent text
+/// into one `Run` part, over all of a turn's responses and the in-between
+/// messages of history; a message left with nothing drops. A single call
+/// without a thought stays as it is. Live edit cards stay visible, after their
+/// run's line. `running`: the newest run, when nothing follows it, is still
+/// going, and the thought a turn is at stays in view.
 pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
     let mut parts: Vec<Vec<Part>> = shown.iter().map(|m| expand(&m.parts)).collect();
     let mut touched = vec![0u32; shown.len()];
@@ -165,17 +251,21 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
     // Where a run's time starts: the message before its first.
     let mut before: Option<i64> = None;
     let mut start_ts: Option<i64> = None;
+    let thinks_now = running
+        .then(|| shown.iter().rposition(|m| !m.is_status()))
+        .flatten()
+        .filter(|at| shown[*at].is_thinking);
     let close = |open: &mut Option<Open>,
                  parts: &mut Vec<Vec<Part>>,
                  touched: &mut Vec<u32>,
                  start_ts: Option<i64>,
                  working: bool| {
         let Some(run) = open.take() else { return };
-        let calls = run.tools.len() as u32 + run.edits;
+        let calls = run.calls + run.edits;
         let (msg, at) = run.at;
-        if calls < 2 || run.tools.is_empty() {
-            touched[msg] -= run.tools.len() as u32;
-            parts[msg].splice(at..=at, run.tools);
+        if run.folded.len() as u32 == run.calls && (calls < 2 || run.calls == 0) {
+            touched[msg] -= run.calls;
+            parts[msg].splice(at..=at, run.folded);
             return;
         }
         // Only a transcript's times tell: a running turn's responses share one.
@@ -184,19 +274,23 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
             .map(|start| (shown[run.last].ts - start) / 1000)
             .filter(|s| *s > 0)
             .map(|s| s.min(i64::from(u32::MAX)) as u32);
+        let label = label(calls, seconds, working);
+        let work = work(&run.folded, run.edits);
         parts[msg][at] = Part {
             kind: PartKind::Run,
             text: String::new(),
             key: None,
             edit: None,
             run: Some(ToolRun {
-                label: label(calls, seconds, run.added, run.removed, working),
+                spoken: spoken(&label, &work, run.added, run.removed),
+                label,
+                work,
                 tools: calls,
                 seconds,
                 added: run.added,
                 removed: run.removed,
                 working,
-                parts: run.tools,
+                parts: run.folded,
             }),
         };
         // Its line stands in this message, whatever message its calls were in.
@@ -206,8 +300,25 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
         if message.is_status() {
             continue;
         }
+        if message.is_thinking && Some(index) != thinks_now {
+            let gathering = open.get_or_insert_with(|| {
+                start_ts = Some(before.unwrap_or(message.ts));
+                parts[index] = vec![text_part(String::new())];
+                Open::new((index, 0))
+            });
+            gathering.last = index;
+            gathering.folded.push(Part {
+                kind: PartKind::Thinking,
+                ..text_part(message.text.clone())
+            });
+            touched[index] += 1;
+            before = Some(message.ts);
+            continue;
+        }
         if !eligible(message) {
-            close(&mut open, &mut parts, &mut touched, start_ts, false);
+            // A run right before the thought the turn is at goes on after it.
+            let working = Some(index) == thinks_now;
+            close(&mut open, &mut parts, &mut touched, start_ts, working);
             before = Some(message.ts);
             continue;
         }
@@ -225,18 +336,12 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
                             before.unwrap_or(message.ts)
                         });
                         kept.push(text_part(String::new()));
-                        Open {
-                            at: (index, kept.len() - 1),
-                            tools: Vec::new(),
-                            edits: 0,
-                            added: 0,
-                            removed: 0,
-                            last: index,
-                        }
+                        Open::new((index, kept.len() - 1))
                     });
                     gathering.last = index;
                     if part.kind == PartKind::Tool {
-                        gathering.tools.push(part);
+                        gathering.folded.push(part);
+                        gathering.calls += 1;
                         touched[index] += 1;
                     } else {
                         // A live edit's card stays where it is, after the run's line.
@@ -276,6 +381,8 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
         if settled.is_empty() {
             continue;
         }
+        // A thought's message that holds a run's line is that line now.
+        message.is_thinking = false;
         message.text = settled
             .iter()
             .filter(|p| p.kind == PartKind::Text)

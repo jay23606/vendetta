@@ -140,6 +140,8 @@ pub enum PartKind {
     Edit,
     /// Consecutive tool calls folded into one line: `run`.
     Run,
+    /// What the agent thought, in a run's `parts`: its markdown.
+    Thinking,
 }
 
 /// One piece of a shown response, in the order the agent made them. The kit
@@ -162,13 +164,44 @@ pub struct Part {
     pub run: Option<ToolRun>,
 }
 
-/// Tool calls between two pieces of agent text, folded into one line.
+/// What a run's work was, as its line counts it.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkKind {
+    /// Files read and searches.
+    Read,
+    Edit,
+    /// Commands.
+    Run,
+    Web,
+    /// Other agents it started.
+    Agent,
+    Other,
+    /// Thoughts.
+    Think,
+}
+
+/// How much of one kind of work a run holds.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkCount {
+    pub kind: WorkKind,
+    pub count: u32,
+}
+
+/// Tool calls and thoughts between two pieces of agent text, folded into one line.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ToolRun {
-    /// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+    /// How the line starts: `Worked 9m`, `Working` while its calls go on, `Thought` without any.
     pub label: String,
+    /// The whole line read aloud: `Worked 9m, 6 reads, 3 edits, 5 commands, 14 lines added, 2 removed`.
+    pub spoken: String,
+    /// What it did, in the order a line shows it: only the kinds it has.
+    pub work: Vec<WorkCount>,
     /// Calls in the run, edits included.
     pub tools: u32,
     /// How long it took, in seconds, when the chat's times tell.
@@ -180,7 +213,7 @@ pub struct ToolRun {
     /// The run is the running turn's newest and its calls go on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub working: bool,
-    /// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+    /// The `Tool` and `Thinking` parts it folds, in order; its edit cards follow it as parts of their own.
     pub parts: Vec<Part>,
 }
 
