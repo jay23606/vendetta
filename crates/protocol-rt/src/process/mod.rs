@@ -38,8 +38,8 @@ pub fn started_ms(start: &str) -> Option<i64> {
     imp::started_ms(start)
 }
 
-/// Its [`process_start`] while it runs, empty once it has ended and waits for
-/// its parent to reap it; `None` when the kernel's data on it cannot be read.
+/// Its [`process_start`] while it runs, empty once it is a [`zombie`]; `None`
+/// when the kernel's data on it cannot be read.
 pub fn running_start(pid: u32) -> Option<String> {
     imp::running_start(pid)
 }
@@ -63,7 +63,8 @@ pub fn opens() -> u64 {
     OPENS.with(std::cell::Cell::get)
 }
 
-/// Whether a process has ended and waits for its parent to reap it.
+/// Whether a process has ended and waits for its parent to reap it; on
+/// macOS also one still exiting, its memory and files not all released.
 pub fn zombie(pid: u32) -> bool {
     imp::zombie(pid)
 }
