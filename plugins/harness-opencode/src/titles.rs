@@ -13,7 +13,10 @@ const BUSY: Duration = Duration::from_millis(200);
 /// What OpenCode 1 calls a conversation until it titles it, before its time.
 const UNTITLED: &str = "New session - ";
 
-/// `$XDG_DATA_HOME/opencode/opencode.db`, by default under `~/.local/share`.
+/// `$XDG_DATA_HOME/opencode/opencode.db`, by default under `~/.local/share`:
+/// this process's, as a title query carries no agent's environment. An agent
+/// started with `OPENCODE_DB`, or of a release channel that keeps
+/// `opencode-CHANNEL.db`, has no title here.
 pub(crate) fn database() -> Option<PathBuf> {
     use vendetta_protocol_rt::dirs::var_os;
     let data = var_os("XDG_DATA_HOME")
