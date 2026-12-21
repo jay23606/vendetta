@@ -36,9 +36,13 @@ use std::{
 use vendetta_protocol::bounded::{self, Within};
 
 const MAX_LINE: usize = 4 * 1024 * 1024;
-/// How long the bridge waits for the server before answering for it, and its
-/// socket may be missing before it is gone (`VENDETTA_TEST_BRIDGE_GONE_MS` in a test).
-const FIRST: Duration = Duration::from_secs(10);
+/// One bounded wait per bridge process for the first request (`VENDETTA_TEST_BRIDGE_FIRST_MS`
+/// in a test): covers the first `secret_caller` answer and, if a token comes back, the
+/// gateway connect and handshake together. No later request waits.
+const FIRST_WAIT: Duration = Duration::from_secs(2);
+/// How long the gateway socket may be missing or refusing before a previously live
+/// session is marked gone and emits `list_changed` (`VENDETTA_TEST_BRIDGE_GONE_MS` in a test).
+const GONE: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(250);
 const REPLAY: &str = "vendetta-bridge-initialize";
 /// How long the worker has to give the caller token: in a sandbox, its host signs it.
@@ -634,7 +638,8 @@ enum PublishAction {
 
 /// Relays Claude's stdio to the shared server at `socket`.
 pub fn run(socket: &Path) -> Result<()> {
-    let first = crate::timer("BRIDGE_GONE", FIRST);
+    let first_wait = crate::timer("BRIDGE_FIRST", FIRST_WAIT);
+    let gone_after = crate::timer("BRIDGE_GONE", GONE);
     let (base, max) = caller_retry_bounds(crate::timer("BRIDGE_CALLER", CALLER_RETRY));
     let io_wait = crate::timer("BRIDGE_IO", IO_WAIT).max(Duration::from_millis(1));
     serve(
@@ -642,7 +647,8 @@ pub fn run(socket: &Path) -> Result<()> {
         BufReader::new(std::io::stdin()),
         Box::new(std::io::stdout()),
         ask_worker,
-        first,
+        first_wait,
+        gone_after,
         base,
         max,
         io_wait,
@@ -656,7 +662,8 @@ fn serve(
     mut input: impl BufRead,
     out: Box<dyn Write + Send>,
     ask: impl FnMut() -> Result<String> + Send + 'static,
-    first: Duration,
+    first_wait: Duration,
+    gone_after: Duration,
     caller_retry: Duration,
     caller_retry_max: Duration,
     io_wait: Duration,
@@ -670,7 +677,7 @@ fn serve(
         let (shared, socket) = (shared.clone(), socket.to_path_buf());
         thread::Builder::new()
             .name("mcp-bridge".into())
-            .spawn(move || connector(shared, socket, first, io_wait))?
+            .spawn(move || connector(shared, socket, gone_after, io_wait))?
     };
     {
         let shared = shared.clone();
@@ -679,7 +686,7 @@ fn serve(
             .spawn(move || name_caller(&shared, ask, caller_retry, caller_retry_max))?;
     }
     let mut line = Vec::new();
-    let mut wait_deadline: Option<Instant> = None;
+    let mut first_request = true;
     while read_line(&mut input, &mut line)? {
         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             continue;
@@ -694,11 +701,18 @@ fn serve(
             } else if method == "notifications/initialized" {
                 state.initialized = Some(message.clone());
             }
-            // Wait briefly for the server while a first token ask or reconnect
-            // may still succeed; never park on a notification, once a token
-            // attempt failed, once the server is gone, or past the wait budget.
-            if !is_notification && state.server.is_none() && !state.gone && !state.no_token() {
-                let deadline = *wait_deadline.get_or_insert_with(|| Instant::now() + first);
+            // One bounded wait per bridge process: only the first request waits
+            // (capped at `first_wait`) for the initial `secret_caller` answer
+            // and gateway connect. Never wait on notifications, retries, a
+            // late-confirmed token while connecting, or reconnects.
+            let may_wait = !is_notification && std::mem::take(&mut first_request);
+            if may_wait
+                && !first_wait.is_zero()
+                && state.server.is_none()
+                && !state.gone
+                && !state.no_token()
+            {
+                let deadline = Instant::now() + first_wait;
                 while state.server.is_none()
                     && !state.gone
                     && !state.no_token()
@@ -713,7 +727,6 @@ fn serve(
                 }
             }
             if let Some(server) = state.server.clone() {
-                wait_deadline = None;
                 if method == "notifications/initialized"
                     && server.sent_initialized.swap(true, Ordering::AcqRel)
                 {
@@ -838,7 +851,7 @@ mod tests {
         let started = Instant::now();
         let conn_handle = {
             let shared = shared.clone();
-            thread::spawn(move || connector(shared, path, FIRST, IO_WAIT))
+            thread::spawn(move || connector(shared, path, GONE, IO_WAIT))
         };
         let caller_handle = {
             let shared = shared.clone();
@@ -1036,7 +1049,8 @@ mod tests {
             std::io::Cursor::new(probe.into_bytes()),
             Box::new(written.clone()),
             || anyhow::bail!("secrets_denied: inside a sandbox, only its agents ask for secrets"),
-            FIRST,
+            FIRST_WAIT,
+            GONE,
             Duration::from_secs(1),
             Duration::from_secs(30),
             IO_WAIT,
@@ -1088,7 +1102,8 @@ mod tests {
                             anyhow::bail!("secrets_denied: not one of the sandbox's running agents")
                         }
                     },
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(160),
                     IO_WAIT,
@@ -1194,6 +1209,7 @@ mod tests {
                         Ok("vc1.delayed".into())
                     },
                     first,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(160),
                     IO_WAIT,
@@ -1343,7 +1359,8 @@ mod tests {
                             Ok("vc1.fresh".into())
                         }
                     },
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(160),
                     IO_WAIT,
@@ -1485,6 +1502,7 @@ mod tests {
                             Ok("vc1.old".into())
                         }
                     },
+                    FIRST_WAIT,
                     Duration::from_millis(120),
                     Duration::from_millis(30),
                     Duration::from_millis(120),
@@ -1617,7 +1635,8 @@ mod tests {
                             anyhow::bail!("not yet")
                         }
                     },
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(80),
                     Duration::from_millis(120),
@@ -1743,7 +1762,8 @@ mod tests {
                             anyhow::bail!("not yet")
                         }
                     },
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(80),
                     IO_WAIT,
@@ -1888,7 +1908,8 @@ mod tests {
                     BufReader::new(stdin_read),
                     Box::new(written),
                     || Ok("vc1.ok".into()),
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(80),
                     IO_WAIT,
@@ -2000,7 +2021,8 @@ mod tests {
                             anyhow::bail!("not yet")
                         }
                     },
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(80),
                     IO_WAIT,
@@ -2138,7 +2160,8 @@ mod tests {
                     BufReader::new(stdin_read),
                     Box::new(out),
                     move || ask_at(&worker),
-                    FIRST,
+                    FIRST_WAIT,
+                    GONE,
                     Duration::from_millis(20),
                     Duration::from_millis(160),
                     IO_WAIT,
@@ -2194,6 +2217,256 @@ mod tests {
         for (stdin_write, _, handle) in bridges {
             drop(stdin_write);
             handle.join().unwrap().unwrap();
+        }
+    }
+
+    /// Rule 91: only the first request ever waits. A late-confirmed token while
+    /// the gateway is down/slow, and a request arriving during a reconnect,
+    /// both answer at once with zero wait.
+    #[test]
+    fn no_wait_on_late_confirmed_token_or_reconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing_gateway = dir.path().join("missing.sock");
+
+        // Case A: first token fails fast, retry succeeds while gateway socket
+        // does not exist; a call must refuse immediately, not wait `first_wait`
+        // or `gone_after`.
+        {
+            let (stdin_read, mut stdin_write) = UnixStream::pair().unwrap();
+            let written = Written::default();
+            let allow_token = Arc::new(AtomicBool::new(false));
+            let token_given = Arc::new((Mutex::new(false), Condvar::new()));
+            let bridge = {
+                let gateway = missing_gateway.clone();
+                let written = written.clone();
+                let allow_token = allow_token.clone();
+                let token_given = token_given.clone();
+                thread::spawn(move || {
+                    serve(
+                        &gateway,
+                        BufReader::new(stdin_read),
+                        Box::new(written),
+                        move || {
+                            if allow_token.load(Ordering::Acquire) {
+                                *token_given.0.lock().unwrap() = true;
+                                token_given.1.notify_all();
+                                Ok("vc1.late".into())
+                            } else {
+                                anyhow::bail!("not yet")
+                            }
+                        },
+                        Duration::from_secs(2),
+                        Duration::from_secs(10),
+                        Duration::from_millis(20),
+                        Duration::from_millis(80),
+                        IO_WAIT,
+                    )
+                })
+            };
+
+            send_json(
+                &mut stdin_write,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}),
+            );
+            assert_eq!(
+                written.wait_for(1)[0]["result"]["serverInfo"]["name"],
+                "vendetta-bridge"
+            );
+
+            // Confirm token while gateway socket is missing.
+            allow_token.store(true, Ordering::Release);
+            {
+                let mut given = token_given.0.lock().unwrap();
+                while !*given {
+                    given = token_given
+                        .1
+                        .wait_timeout(given, Duration::from_secs(5))
+                        .unwrap()
+                        .0;
+                }
+            }
+
+            let call_started = Instant::now();
+            send_json(
+                &mut stdin_write,
+                &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "x", "arguments": {}}}),
+            );
+            let lines = written.wait_for(2);
+            assert!(
+                call_started.elapsed() < Duration::from_millis(500),
+                "late-confirmed token stalled tools/call for {:?}",
+                call_started.elapsed()
+            );
+            assert!(lines[1].get("error").is_some(), "{}", lines[1]);
+
+            drop(stdin_write);
+            bridge.join().unwrap().unwrap();
+        }
+
+        // Case B: after a working connection drops, a request arriving during
+        // reconnect answers at once (no `first_wait` or `gone_after` stall).
+        {
+            let gateway = dir.path().join("reconnect.sock");
+            let listener = std::os::unix::net::UnixListener::bind(&gateway).unwrap();
+            let drop_first = Arc::new((Mutex::new(false), Condvar::new()));
+            let dropped = Arc::new((Mutex::new(false), Condvar::new()));
+            let pause_second = Arc::new((Mutex::new(true), Condvar::new()));
+            let conn_n = Arc::new((Mutex::new(0usize), Condvar::new()));
+            {
+                let drop_first = drop_first.clone();
+                let dropped = dropped.clone();
+                let pause_second = pause_second.clone();
+                let conn_n = conn_n.clone();
+                thread::spawn(move || {
+                    for stream in listener.incoming().flatten() {
+                        let n = {
+                            let mut guard = conn_n.0.lock().unwrap();
+                            let n = *guard;
+                            *guard += 1;
+                            conn_n.1.notify_all();
+                            n
+                        };
+                        let drop_first = drop_first.clone();
+                        let dropped = dropped.clone();
+                        let pause_second = pause_second.clone();
+                        thread::spawn(move || {
+                            let mut writer = stream.try_clone().unwrap();
+                            let mut reader = BufReader::new(stream);
+                            let mut line = Vec::new();
+                            let Ok(true) = read_line(&mut reader, &mut line) else {
+                                return;
+                            };
+                            if n == 0 {
+                                let killer = reader.get_ref().try_clone().unwrap();
+                                thread::spawn(move || {
+                                    let mut go = drop_first.0.lock().unwrap();
+                                    while !*go {
+                                        go = drop_first.1.wait(go).unwrap();
+                                    }
+                                    let _ = killer.shutdown(Shutdown::Both);
+                                    *dropped.0.lock().unwrap() = true;
+                                    dropped.1.notify_all();
+                                });
+                            }
+                            while let Ok(true) = read_line(&mut reader, &mut line) {
+                                let msg: Value = serde_json::from_slice(&line).unwrap();
+                                let method = msg["method"].as_str().unwrap_or("");
+                                let Some(id) = msg.get("id").filter(|id| !id.is_null()) else {
+                                    continue;
+                                };
+                                if n > 0 && method == "initialize" {
+                                    // Hold reconnect replay until Case B checks immediate refusal.
+                                    let mut hold = pause_second.0.lock().unwrap();
+                                    while *hold {
+                                        hold = pause_second.1.wait(hold).unwrap();
+                                    }
+                                }
+                                let result = match method {
+                                    "initialize" => json!({
+                                        "protocolVersion": "2025-06-18",
+                                        "capabilities": {"tools": {"listChanged": true}},
+                                        "serverInfo": {"name": "vendetta", "version": "1"},
+                                    }),
+                                    "tools/list" => json!({
+                                        "tools": [{"name": "reconnected", "description": "t", "inputSchema": {"type": "object"}}]
+                                    }),
+                                    _ => json!({}),
+                                };
+                                send_json(
+                                    &mut writer,
+                                    &json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                                );
+                            }
+                        });
+                    }
+                });
+            }
+
+            let (stdin_read, mut stdin_write) = UnixStream::pair().unwrap();
+            let written = Written::default();
+            let bridge = {
+                let gateway = gateway.clone();
+                let written = written.clone();
+                thread::spawn(move || {
+                    serve(
+                        &gateway,
+                        BufReader::new(stdin_read),
+                        Box::new(written),
+                        || Ok("vc1.ok".into()),
+                        Duration::from_secs(2),
+                        Duration::from_secs(10),
+                        Duration::from_millis(20),
+                        Duration::from_millis(80),
+                        IO_WAIT,
+                    )
+                })
+            };
+
+            send_json(
+                &mut stdin_write,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}),
+            );
+            assert_eq!(
+                written.wait_for(1)[0]["result"]["serverInfo"]["name"],
+                "vendetta"
+            );
+
+            // Drop the first connection; reconnect #2 pauses in replay_initialize.
+            *drop_first.0.lock().unwrap() = true;
+            drop_first.1.notify_all();
+            {
+                let mut is_dropped = dropped.0.lock().unwrap();
+                while !*is_dropped {
+                    is_dropped = dropped
+                        .1
+                        .wait_timeout(is_dropped, Duration::from_secs(5))
+                        .unwrap()
+                        .0;
+                }
+            }
+            // Wait until connector has started reconnect #2 so state.server is None.
+            {
+                let mut count = conn_n.0.lock().unwrap();
+                while *count < 2 {
+                    count = conn_n
+                        .1
+                        .wait_timeout(count, Duration::from_secs(5))
+                        .unwrap()
+                        .0;
+                }
+            }
+
+            let started = Instant::now();
+            send_json(
+                &mut stdin_write,
+                &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            );
+            let lines = written.wait_for(2);
+            assert!(
+                started.elapsed() < Duration::from_millis(500),
+                "reconnect stalled tools/list for {:?}",
+                started.elapsed()
+            );
+            assert_eq!(lines[1]["result"]["tools"], json!([]));
+
+            // Unpause reconnect #2; list_changed arrives and tools return.
+            *pause_second.0.lock().unwrap() = false;
+            pause_second.1.notify_all();
+            let notified = written.wait_for(3);
+            assert_eq!(notified[2]["method"], "notifications/tools/list_changed");
+
+            send_json(
+                &mut stdin_write,
+                &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+            );
+            let after = written.wait_for(4);
+            assert_eq!(after[3]["result"]["tools"][0]["name"], "reconnected");
+
+            drop(stdin_write);
+            bridge.join().unwrap().unwrap();
         }
     }
 }

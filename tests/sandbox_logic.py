@@ -145,6 +145,38 @@ for number, name in enumerate(names, 3):
 json.dump(names, open('OUT', 'w'))
 bridge.kill()
 '''
+LATE_TOKEN_SCRIPT = '''
+import json, os, subprocess
+env = dict(os.environ, VENDETTA_TEST_BRIDGE_FIRST_MS='0')
+bridge = subprocess.Popen(['vendetta', 'mcp-bridge', 'SOCKET'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True, env=env)
+def read_until(pred):
+    while True:
+        line = bridge.stdout.readline()
+        assert line, 'bridge exited before expected message'
+        msg = json.loads(line)
+        if pred(msg):
+            return msg
+bridge.stdin.write(''.join(json.dumps(m) + chr(10) for m in (
+    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+     'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}},
+)))
+bridge.stdin.flush()
+init = read_until(lambda m: m.get('id') == 1)
+first = read_until(lambda m: m.get('id') == 2)
+read_until(lambda m: m.get('method') == 'notifications/tools/list_changed')
+bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list', 'params': {}}) + chr(10))
+bridge.stdin.flush()
+after = read_until(lambda m: m.get('id') == 3)
+json.dump({
+    'init': init['result']['serverInfo']['name'],
+    'first': sorted(tool['name'] for tool in first['result']['tools']),
+    'after': sorted(tool['name'] for tool in after['result']['tools']),
+}, open('OUT', 'w'))
+bridge.kill()
+'''
 STAND_IN = Path(__file__).resolve().parent / 'stand_in_mcp.py'
 
 
@@ -777,6 +809,16 @@ listen = "{relay_socket}"
             assert hm.compare_digest(b64.urlsafe_b64decode(pad(tag)),
                                       hm.new(key, named.encode(), hl.sha256).digest()), 'not signed by the host'
             assert b64.urlsafe_b64decode(pad(named)).decode().startswith('vendetta:machine:'), 'not the sandbox agent\'s key'
+            # When the token arrives after the first-request wait cap (0 ms in this
+            # probe), the bridge answers empty at once, then sends list_changed once
+            # the host-signed token connects, and the next tools/list returns the tools.
+            late = clone / 'late.py'
+            late.write_text(LATE_TOKEN_SCRIPT.replace('SOCKET', entry['args'][1]).replace('OUT', str(clone / 'late.json')))
+            ran(f'run: python3 {late} 2> {clone}/late.err')
+            late_result = wait(lambda: json.loads((clone / 'late.json').read_text())
+                               if (clone / 'late.json').exists() else None, lambda: 'the late-token recovery: '
+                               + ((clone / 'late.err').read_text()[-1500:] if (clone / 'late.err').exists() else 'no run'))
+            assert late_result == {'init': 'vendetta-bridge', 'first': [], 'after': ['web_tool']}, late_result
             before = folder_revision()
             assert before > 0, 'the folder carries no revision'
 
