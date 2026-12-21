@@ -1,0 +1,1022 @@
+//! Runtime event loop for `vendetta-telegram-group`.
+//!
+//! Uses two control-socket connections (`feed` for subscriptions and reads,
+//! `actions` for `resume_agent` and `plugin_prompt`), a background Telegram
+//! `getUpdates` poller thread, a 120s `Heartbeat`, and `watch_termination`.
+
+use crate::{
+    PLUGIN,
+    config::{GroupBinding, Settings, validate},
+    resolve::{BindingStatus, ResolvedBindings, resolve_all_bindings},
+    state::{Listed, PromptBefore, StateStore},
+    telegram_io::{
+        AlbumMember, BotMessageTracker, InboundAction, InboundMedia, decode_update,
+        get_updates_long_poll,
+    },
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use vendetta_media::photo_cache::Cache as PhotoCache;
+use vendetta_plugin_rt::{config_flag, plugin_table};
+use vendetta_protocol::{
+    AgentInfo, Client, Event, Heartbeat, Topic,
+    rpc::{
+        Request as RpcRequest,
+        agents::{HistoryListing, ListAgents, ListHistory},
+    },
+    terminating,
+};
+use vendetta_telegram_bot::api::{BotClient, BotIdentity};
+
+const HEARTBEAT_LIMIT: Duration = Duration::from_secs(120);
+const POLL_TIMEOUT_SECS: u64 = 25;
+const POLL_ERROR_BACKOFF: Duration = Duration::from_secs(2);
+const EVENT_WAIT: Duration = Duration::from_millis(150);
+const TYPING_INTERVAL: Duration = Duration::from_secs(4);
+const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
+const READ_RETRY: Duration = Duration::from_secs(2);
+const FINISHING_TURN_GRACE: Duration = Duration::from_secs(8);
+const RESUME_WAIT: Duration = Duration::from_secs(30);
+const RESUME_POLL: Duration = Duration::from_millis(150);
+const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const HISTORY_LIMIT: usize = 200;
+const ALBUM_QUIET: Duration = Duration::from_secs(2);
+const ALBUM_DEADLINE: Duration = Duration::from_secs(10);
+const MAX_PENDING_ALBUMS: usize = 128;
+
+mod actions;
+mod delivery;
+mod outbound;
+mod prompts;
+mod service;
+mod turns;
+
+use actions::actions_worker;
+use delivery::{deliver_for_conversation, deliver_new_replies, sync_baselines};
+use outbound::{PendingSend, drain_outbound_queue_with_retry_bounds, enqueue_plain};
+use prompts::{
+    GroupPrompt, MAX_REFUSALS, Waiting, flush_pending_albums, release_waiting, submit_group_prompt,
+    tell_owner,
+};
+use service::{handle_service_call, service_declaration};
+use turns::{
+    agent_is_busy_or_waiting, end_turns_busy_again, flush_finishing_turns, refresh_typing,
+    restore_persisted_turns, sync_persisted_turns,
+};
+
+pub(crate) trait WorkerClient: Send + 'static {
+    fn subscribe(&self, topics: &[Topic]) -> Result<()>;
+    fn call(&self, method: &str, params: Value) -> Result<Value>;
+    fn call_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value>;
+    fn next_event(&self, timeout: Duration) -> Result<Option<Event>>;
+    fn drain_events(&self) -> Result<Vec<Event>>;
+    fn closed(&self) -> bool;
+}
+
+impl WorkerClient for Client {
+    fn subscribe(&self, topics: &[Topic]) -> Result<()> {
+        Client::subscribe(self, topics)
+    }
+
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        Client::call(self, method, params)
+    }
+
+    fn call_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+        Client::call_timeout(self, method, params, timeout)
+    }
+
+    fn next_event(&self, timeout: Duration) -> Result<Option<Event>> {
+        Client::next_event(self, timeout)
+    }
+
+    fn drain_events(&self) -> Result<Vec<Event>> {
+        Client::drain_events(self)
+    }
+
+    fn closed(&self) -> bool {
+        Client::closed(self)
+    }
+}
+
+fn worker_request<R: RpcRequest>(
+    client: &dyn WorkerClient,
+    request: &R,
+    timeout: Duration,
+) -> Result<R::Reply> {
+    let params = request.params()?;
+    let reply = client.call_timeout(R::METHOD, params, timeout)?;
+    Ok(serde_json::from_value(reply)?)
+}
+
+/// Runtime tuning parameters (overridable in loopback tests).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PollConfig {
+    pub poll_timeout_secs: u64,
+    pub poll_error_backoff: Duration,
+    pub event_wait: Duration,
+    pub typing_interval: Duration,
+    pub finishing_turn_grace: Duration,
+    /// How soon replies a read could not yet tell the group's are read again.
+    pub read_retry: Duration,
+    pub album_quiet: Duration,
+    pub album_deadline: Duration,
+    pub resume_wait: Duration,
+    pub resume_poll: Duration,
+    pub retry_min: Duration,
+    pub retry_max: Duration,
+}
+
+impl Default for PollConfig {
+    fn default() -> Self {
+        Self {
+            poll_timeout_secs: POLL_TIMEOUT_SECS,
+            poll_error_backoff: POLL_ERROR_BACKOFF,
+            event_wait: EVENT_WAIT,
+            typing_interval: TYPING_INTERVAL,
+            finishing_turn_grace: FINISHING_TURN_GRACE,
+            read_retry: READ_RETRY,
+            album_quiet: ALBUM_QUIET,
+            album_deadline: ALBUM_DEADLINE,
+            resume_wait: RESUME_WAIT,
+            resume_poll: RESUME_POLL,
+            retry_min: Duration::from_secs(1),
+            retry_max: Duration::from_secs(60),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct GroupTurn {
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    idle_since: Option<Instant>,
+    last_typing_at: Option<Instant>,
+    submitted: bool,
+    seen_busy: bool,
+    replied: bool,
+    started_ms: u64,
+    /// `prompt_hash`es the group's prompt can show as in a transcript, once submitted.
+    prompt_hashes: Vec<String>,
+    /// The newest prompt the transcript showed just before the group's: none known, read by time.
+    prompt_before: Option<PromptBefore>,
+    /// The group's prompt's id in the worker's `prompts` listing, and the newest id listed
+    /// just before it was sent.
+    listed: Listed,
+    /// When a read found replies it could not yet tell the group's: it is read again later.
+    read_deferred_at: Option<Instant>,
+}
+
+type AlbumKey = (i64, Option<i64>, i64, String);
+
+struct PendingAlbum {
+    first: Instant,
+    last: Instant,
+    first_message_id: i64,
+    addressed_message_id: Option<i64>,
+    members: Vec<AlbumMember>,
+}
+
+enum ActionJob {
+    DeliverPrompt {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        binding: GroupBinding,
+        prompt_text: String,
+        media: InboundMedia,
+        target_key: String,
+        needs_resume: bool,
+        already_baselined: bool,
+    },
+}
+
+enum ActionOutcome {
+    Submitted {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        conversation_key: String,
+        agent_id: String,
+        baseline_cursor: Option<String>,
+        prompt_hashes: Vec<String>,
+        prompt_before: Option<PromptBefore>,
+        listed: Listed,
+    },
+    Rejected {
+        chat_id: i64,
+        message_id: i64,
+        conversation_key: String,
+        reason: String,
+    },
+    Failed {
+        chat_id: i64,
+        message_id: i64,
+        conversation_key: String,
+        error: String,
+    },
+    Uncertain {
+        chat_id: i64,
+        message_id: i64,
+        conversation_key: String,
+    },
+}
+
+/// Entry point invoked by `vendetta-telegram-group`.
+pub fn run() -> Result<()> {
+    let explicit = config_flag(
+        "vendetta-telegram-group",
+        env!("CARGO_PKG_VERSION"),
+        "Telegram group bridge plugin; started by the notification worker",
+    );
+    vendetta_protocol::supervise()?;
+    let table = plugin_table::<Settings>(explicit.as_deref(), PLUGIN)?;
+    let settings = table
+        .settings
+        .context("plugins.telegram-group is not configured")?;
+    validate(&settings)?;
+
+    let state = StateStore::open_default()?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let token = settings.token.load(&stop)?;
+    let bot = BotClient::new(token, stop.clone())?;
+    let identity = bot.get_me()?;
+
+    let feed = Client::from_env(PLUGIN)?;
+    let actions = Client::from_env(PLUGIN)?;
+    run_loop(
+        settings,
+        state,
+        bot,
+        identity,
+        feed,
+        actions,
+        stop,
+        PollConfig::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
+    settings: Settings,
+    mut state: StateStore,
+    bot: BotClient,
+    identity: BotIdentity,
+    feed: F,
+    actions: A,
+    stop: Arc<AtomicBool>,
+    config: PollConfig,
+) -> Result<()> {
+    feed.subscribe(&[
+        Topic::Agents,
+        Topic::Transcripts,
+        Topic::History,
+        Topic::ServiceCalls,
+        Topic::Resync,
+    ])?;
+    feed.call("set_services", json!({ "services": service_declaration() }))?;
+    feed.call("report_health", json!({"state": "running"}))?;
+
+    let heartbeat = Heartbeat::new("telegram-group", HEARTBEAT_LIMIT);
+    let mut tracker = BotMessageTracker::default();
+
+    let mut agents = fetch_agents(&feed)?;
+    let mut history = fetch_history(&feed, &settings, &heartbeat)?;
+    let (mut active_turns, mut cursors) =
+        restore_persisted_turns(&state, config.finishing_turn_grace);
+    let mut in_flight_keys: HashSet<String> = HashSet::new();
+    let mut outbound_queue: VecDeque<PendingSend> = VecDeque::new();
+    let mut pending_albums: HashMap<AlbumKey, PendingAlbum> = HashMap::new();
+    let mut waiting = Waiting::default();
+
+    let mut resolved = resolve_current(&settings, &agents, &history);
+
+    // Baseline existing bound conversations at startup so historical messages are never replayed,
+    // while keeping persisted pre-turn cursors for turns that were active across a restart.
+    sync_baselines(
+        &feed,
+        &agents,
+        &resolved,
+        &in_flight_keys,
+        &mut cursors,
+        &heartbeat,
+    );
+    if !active_turns.is_empty() {
+        deliver_new_replies(
+            &feed,
+            &mut outbound_queue,
+            &agents,
+            &resolved,
+            true,
+            &HashSet::new(),
+            &mut cursors,
+            &mut active_turns,
+            &heartbeat,
+            config.read_retry,
+        );
+        drain_outbound_queue_with_retry_bounds(
+            &bot,
+            &mut tracker,
+            &mut outbound_queue,
+            &heartbeat,
+            config.retry_min,
+            config.retry_max,
+        );
+    }
+    sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
+
+    let (poll_tx, poll_rx) = mpsc::channel::<Vec<Value>>();
+    let poll_bot = bot.clone_client()?;
+    let initial_offset = state.data.last_update_id.map(|id| id.saturating_add(1));
+    let poll_stop = stop.clone();
+    let poll_timeout = config.poll_timeout_secs;
+    let poll_backoff = config.poll_error_backoff;
+    let poll_handle = thread::Builder::new()
+        .name("telegram-group-poll".into())
+        .spawn(move || {
+            poll_updates_loop(
+                poll_bot,
+                initial_offset,
+                poll_timeout,
+                poll_backoff,
+                poll_tx,
+                poll_stop,
+            );
+        })
+        .context("Start Telegram poll thread")?;
+
+    let (action_tx, action_rx) = mpsc::channel::<ActionJob>();
+    let (outcome_tx, outcome_rx) = mpsc::channel::<ActionOutcome>();
+    let action_stop = stop.clone();
+    let action_bot = bot.clone_client()?;
+    let media_cache = PhotoCache::new(state.media_dir())?;
+    let action_typing_interval = config.typing_interval;
+    let action_resume_wait = config.resume_wait;
+    let action_resume_poll = config.resume_poll;
+    let action_handle = thread::Builder::new()
+        .name("telegram-group-actions".into())
+        .spawn(move || {
+            actions_worker(
+                actions,
+                action_bot,
+                media_cache,
+                action_rx,
+                outcome_tx,
+                action_typing_interval,
+                action_resume_wait,
+                action_resume_poll,
+                action_stop,
+            );
+        })
+        .context("Start Telegram group actions thread")?;
+
+    let result = (|| -> Result<()> {
+        while !terminating() && !stop.load(Ordering::Relaxed) {
+            heartbeat.beat();
+            ensure!(!feed.closed(), "Control connection closed");
+
+            // 1. Process inbound Telegram updates from the poller thread.
+            while let Ok(updates) = poll_rx.try_recv() {
+                for update in updates {
+                    heartbeat.beat();
+                    let decoded = decode_update(
+                        &update,
+                        &identity,
+                        |chat_id| find_binding(&settings, chat_id),
+                        &settings.allowed_user_ids,
+                        &tracker,
+                    );
+                    let decoded = match decoded {
+                        Ok(decoded) => decoded,
+                        Err(err) => {
+                            eprintln!("vendetta-telegram-group: ignore malformed update: {err:#}");
+                            continue;
+                        }
+                    };
+                    state.set_last_update_id(decoded.update_id)?;
+                    let Some(inbound) = decoded.inbound else {
+                        continue;
+                    };
+                    let Some((binding, status)) =
+                        find_binding_with_status(&settings, &resolved, inbound.chat_id)
+                    else {
+                        continue;
+                    };
+                    match inbound.action {
+                        InboundAction::Help => {
+                            let uname = identity.username.as_deref().unwrap_or("bot");
+                            let text = format!(
+                                "Mention @{uname} or reply to one of my messages to prompt the bound agent.\nCommands: /status, /help"
+                            );
+                            enqueue_plain(
+                                &mut outbound_queue,
+                                inbound.chat_id,
+                                inbound.thread_id,
+                                Some(inbound.message_id),
+                                &text,
+                            );
+                        }
+                        InboundAction::Status => {
+                            let msg = format_status_message(status, inbound.chat_id);
+                            enqueue_plain(
+                                &mut outbound_queue,
+                                inbound.chat_id,
+                                inbound.thread_id,
+                                Some(inbound.message_id),
+                                &msg,
+                            );
+                        }
+                        InboundAction::Prompt { text, media } => {
+                            submit_group_prompt(
+                                &feed,
+                                &bot,
+                                binding,
+                                status,
+                                &resolved,
+                                &cursors,
+                                &mut in_flight_keys,
+                                &mut active_turns,
+                                &mut waiting,
+                                &action_tx,
+                                GroupPrompt {
+                                    chat_id: inbound.chat_id,
+                                    thread_id: inbound.thread_id,
+                                    message_id: inbound.message_id,
+                                    text,
+                                    media,
+                                    refusals: 0,
+                                },
+                            );
+                        }
+                        InboundAction::AlbumMember(member) => {
+                            let key = (
+                                inbound.chat_id,
+                                inbound.thread_id,
+                                inbound.user_id,
+                                member.media_group_id.clone(),
+                            );
+                            let now = Instant::now();
+                            if !pending_albums.contains_key(&key)
+                                && pending_albums.len() >= MAX_PENDING_ALBUMS
+                                && let Some(oldest) = pending_albums
+                                    .iter()
+                                    .min_by_key(|(_, a)| a.first)
+                                    .map(|(k, _)| k.clone())
+                            {
+                                pending_albums.remove(&oldest);
+                            }
+                            let entry = pending_albums.entry(key).or_insert_with(|| PendingAlbum {
+                                first: now,
+                                last: now,
+                                first_message_id: inbound.message_id,
+                                addressed_message_id: None,
+                                members: Vec::new(),
+                            });
+                            entry.last = now;
+                            if member.addressed && entry.addressed_message_id.is_none() {
+                                entry.addressed_message_id = Some(inbound.message_id);
+                            }
+                            entry.members.push(*member);
+                        }
+                    }
+                }
+            }
+
+            // 1b. Flush completed albums whose quiet window or max deadline has elapsed.
+            flush_pending_albums(
+                &feed,
+                &bot,
+                &settings,
+                &resolved,
+                &cursors,
+                &mut pending_albums,
+                &mut in_flight_keys,
+                &mut active_turns,
+                &mut waiting,
+                &mut outbound_queue,
+                &action_tx,
+                config.album_quiet,
+                config.album_deadline,
+                Instant::now(),
+            );
+
+            // 2. Process completed prompt/resume actions.
+            while let Ok(outcome) = outcome_rx.try_recv() {
+                match outcome {
+                    ActionOutcome::Submitted {
+                        chat_id,
+                        thread_id,
+                        message_id,
+                        conversation_key,
+                        agent_id,
+                        baseline_cursor,
+                        prompt_hashes,
+                        prompt_before,
+                        listed,
+                    } => {
+                        in_flight_keys.remove(&conversation_key);
+                        waiting.sent.remove(&conversation_key);
+                        if let Some(cursor) = baseline_cursor {
+                            cursors.entry(conversation_key.clone()).or_insert(cursor);
+                        }
+                        let _ = bot.set_message_reaction(chat_id, message_id, "👍", false);
+                        let _ = bot.send_chat_action(chat_id, thread_id, "typing");
+                        // Refresh agents so `is_busy` / `seen_busy` reflects the post-submit state
+                        // (and newly resumed agents appear immediately for `deliver_for_conversation`).
+                        if let Ok(fresh_agents) = fetch_agents(&feed) {
+                            agents = fresh_agents;
+                            resolved = resolve_current(&settings, &agents, &history);
+                            end_turns_busy_again(&resolved, &mut active_turns);
+                        }
+                        let live_agent = agents
+                            .iter()
+                            .find(|a| a.conversation_key == conversation_key);
+                        let read_agent_id = live_agent.map_or(agent_id.clone(), |a| a.id.clone());
+                        let agent_cwd =
+                            live_agent.map_or_else(std::path::PathBuf::new, |a| a.cwd.clone());
+                        let is_sandboxed = live_agent.is_some_and(|a| a.sandbox.is_some());
+                        let is_busy = live_agent.is_some_and(agent_is_busy_or_waiting);
+                        let is_conflicted = resolved.conflicted_keys.contains(&conversation_key)
+                            || resolved.conflicted_chats.contains(&chat_id);
+                        if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                            turn.last_typing_at = Some(Instant::now());
+                            turn.idle_since = None;
+                            turn.submitted = true;
+                            turn.prompt_hashes = prompt_hashes;
+                            turn.prompt_before = prompt_before;
+                            turn.listed = listed;
+                            if is_busy {
+                                turn.seen_busy = true;
+                            }
+                            // Keep the turn through this read: the agent list predates it, so
+                            // an idle agent here may already be running and still replying.
+                            deliver_for_conversation(
+                                &feed,
+                                &mut outbound_queue,
+                                &conversation_key,
+                                &read_agent_id,
+                                &agent_cwd,
+                                is_sandboxed,
+                                true,
+                                is_conflicted,
+                                &mut cursors,
+                                &mut active_turns,
+                                &heartbeat,
+                            );
+                            if !is_busy
+                                && active_turns
+                                    .get(&conversation_key)
+                                    .is_some_and(|turn| turn.replied)
+                            {
+                                // A reply came in after that list: list again to tell a turn that
+                                // has finished from one still writing its later replies.
+                                if let Ok(fresh_agents) = fetch_agents(&feed) {
+                                    agents = fresh_agents;
+                                    resolved = resolve_current(&settings, &agents, &history);
+                                }
+                                let busy_now = agents
+                                    .iter()
+                                    .find(|a| a.conversation_key == conversation_key)
+                                    .is_some_and(agent_is_busy_or_waiting);
+                                if busy_now {
+                                    if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                                        turn.seen_busy = true;
+                                    }
+                                } else {
+                                    // Done: read once more for what it wrote between the two.
+                                    deliver_for_conversation(
+                                        &feed,
+                                        &mut outbound_queue,
+                                        &conversation_key,
+                                        &read_agent_id,
+                                        &agent_cwd,
+                                        is_sandboxed,
+                                        false,
+                                        is_conflicted,
+                                        &mut cursors,
+                                        &mut active_turns,
+                                        &heartbeat,
+                                    );
+                                    if active_turns
+                                        .get(&conversation_key)
+                                        .is_some_and(|turn| turn.read_deferred_at.is_none())
+                                    {
+                                        active_turns.remove(&conversation_key);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ActionOutcome::Rejected {
+                        chat_id,
+                        message_id,
+                        conversation_key,
+                        reason,
+                        ..
+                    } => {
+                        in_flight_keys.remove(&conversation_key);
+                        active_turns.remove(&conversation_key);
+                        match waiting.sent.remove(&conversation_key) {
+                            // Listed ready but refused: it turned busy first; wait for it again.
+                            Some(mut prompt) if prompt.refusals < MAX_REFUSALS => {
+                                eprintln!(
+                                    "vendetta-telegram-group: prompt for chat {chat_id} ({conversation_key}) refused ({reason}); waiting for the agent"
+                                );
+                                prompt.refusals += 1;
+                                let _ = bot.set_message_reaction(chat_id, message_id, "👀", false);
+                                waiting.held.insert(chat_id);
+                                waiting
+                                    .queues
+                                    .entry(chat_id)
+                                    .or_default()
+                                    .push_front(prompt);
+                            }
+                            _ => {
+                                let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+                                tell_owner(
+                                    &feed,
+                                    Some(&conversation_key),
+                                    &format!(
+                                        "Telegram group {chat_id}: the agent refused a member's message ({reason})."
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    ActionOutcome::Failed {
+                        chat_id,
+                        message_id,
+                        conversation_key,
+                        error,
+                        ..
+                    } => {
+                        in_flight_keys.remove(&conversation_key);
+                        active_turns.remove(&conversation_key);
+                        waiting.sent.remove(&conversation_key);
+                        let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+                        tell_owner(
+                            &feed,
+                            Some(&conversation_key),
+                            &format!(
+                                "Telegram group {chat_id}: a member's message did not reach the agent: {error}"
+                            ),
+                        );
+                    }
+                    ActionOutcome::Uncertain {
+                        chat_id,
+                        message_id,
+                        conversation_key,
+                    } => {
+                        in_flight_keys.remove(&conversation_key);
+                        active_turns.remove(&conversation_key);
+                        waiting.sent.remove(&conversation_key);
+                        let _ = bot.set_message_reaction(chat_id, message_id, "🤷", false);
+                        tell_owner(
+                            &feed,
+                            Some(&conversation_key),
+                            &format!(
+                                "Telegram group {chat_id}: a member's message may not have reached the agent; it was not sent again."
+                            ),
+                        );
+                    }
+                }
+            }
+
+            // Flush any immediate responses before waiting on control-socket events.
+            drain_outbound_queue_with_retry_bounds(
+                &bot,
+                &mut tracker,
+                &mut outbound_queue,
+                &heartbeat,
+                config.retry_min,
+                config.retry_max,
+            );
+            sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
+
+            // 3. Wait for and drain control-socket events.
+            let mut events = Vec::new();
+            if let Some(first) = feed.next_event(config.event_wait)? {
+                events.push(first);
+                events.extend(feed.drain_events()?);
+            }
+
+            let mut refresh_agents = false;
+            let mut refresh_history = false;
+            let mut resync = false;
+            let mut transcript_processes: HashSet<String> = HashSet::new();
+            let mut service_calls: Vec<u64> = Vec::new();
+
+            for event in events {
+                match event {
+                    Event::Agents => refresh_agents = true,
+                    Event::History => refresh_history = true,
+                    Event::Transcript { process_key } => {
+                        transcript_processes.insert(process_key);
+                    }
+                    Event::ServiceCall { call, service } if service == PLUGIN => {
+                        service_calls.push(call);
+                    }
+                    Event::ServiceCancelled { .. } => {}
+                    Event::Resync => {
+                        resync = true;
+                        refresh_agents = true;
+                        refresh_history = true;
+                    }
+                    _ => {}
+                }
+            }
+
+            if refresh_agents {
+                agents = fetch_agents(&feed)?;
+                waiting.held.clear();
+            }
+            if refresh_history {
+                history = fetch_history(&feed, &settings, &heartbeat)?;
+            }
+
+            if refresh_agents || refresh_history {
+                resolved = resolve_current(&settings, &agents, &history);
+            }
+            if refresh_agents {
+                end_turns_busy_again(&resolved, &mut active_turns);
+            }
+
+            for call in service_calls {
+                heartbeat.beat();
+                handle_service_call(
+                    &feed,
+                    &bot,
+                    &mut tracker,
+                    &settings,
+                    &resolved,
+                    call,
+                    &heartbeat,
+                );
+            }
+
+            // Baseline any newly bound or newly started live conversations (excluding in-flight resumes).
+            sync_baselines(
+                &feed,
+                &agents,
+                &resolved,
+                &in_flight_keys,
+                &mut cursors,
+                &heartbeat,
+            );
+
+            // Read and deliver completed replies for bound agents whose transcript grew (or on resync).
+            if resync || !transcript_processes.is_empty() {
+                deliver_new_replies(
+                    &feed,
+                    &mut outbound_queue,
+                    &agents,
+                    &resolved,
+                    resync,
+                    &transcript_processes,
+                    &mut cursors,
+                    &mut active_turns,
+                    &heartbeat,
+                    config.read_retry,
+                );
+            }
+
+            // If a submitted turn that was seen busy has returned to idle without replying yet,
+            // read its transcript once before retiring so replies written at turn end aren't missed.
+            flush_finishing_turns(
+                &feed,
+                &mut outbound_queue,
+                &resolved,
+                &mut cursors,
+                &mut active_turns,
+                &heartbeat,
+                config.read_retry,
+            );
+
+            // Keep typing indicator alive while a group-triggered turn is running,
+            // and retire completed turns (`replied`, `seen_busy -> idle` after grace, else TTL).
+            refresh_typing(
+                &bot,
+                &resolved,
+                &mut active_turns,
+                config.typing_interval,
+                config.finishing_turn_grace,
+            );
+
+            // Hand each group's oldest waiting message to its agent once the agent is free.
+            release_waiting(
+                &feed,
+                &bot,
+                &settings,
+                &resolved,
+                &mut cursors,
+                &mut in_flight_keys,
+                &mut active_turns,
+                &mut waiting,
+                &action_tx,
+            );
+
+            // Drain outbound queue each loop tick (handling 429 retry_after backoff).
+            drain_outbound_queue_with_retry_bounds(
+                &bot,
+                &mut tracker,
+                &mut outbound_queue,
+                &heartbeat,
+                config.retry_min,
+                config.retry_max,
+            );
+            sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
+        }
+        Ok(())
+    })();
+
+    stop.store(true, Ordering::Release);
+    drop(action_tx);
+    let _ = action_handle.join();
+    let _ = poll_handle.join();
+    while let Ok(outcome) = outcome_rx.try_recv() {
+        if let ActionOutcome::Submitted {
+            conversation_key,
+            baseline_cursor,
+            prompt_hashes,
+            prompt_before,
+            listed,
+            ..
+        } = outcome
+        {
+            if let Some(cursor) = baseline_cursor {
+                cursors.entry(conversation_key.clone()).or_insert(cursor);
+            }
+            if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                turn.idle_since = None;
+                turn.submitted = true;
+                turn.prompt_hashes = prompt_hashes;
+                turn.prompt_before = prompt_before;
+                turn.listed = listed;
+            }
+        }
+    }
+    let _ = sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue);
+    result
+}
+
+fn poll_updates_loop(
+    bot: BotClient,
+    mut next_offset: Option<i64>,
+    timeout_secs: u64,
+    error_backoff: Duration,
+    tx: mpsc::Sender<Vec<Value>>,
+    stop: Arc<AtomicBool>,
+) {
+    while !stop.load(Ordering::Relaxed) && !terminating() {
+        match get_updates_long_poll(&bot, next_offset, timeout_secs) {
+            Ok(updates) => {
+                if let Some(max_id) = updates.iter().filter_map(|u| u["update_id"].as_i64()).max() {
+                    next_offset = Some(max_id.saturating_add(1));
+                }
+                if !updates.is_empty() && tx.send(updates).is_err() {
+                    break;
+                }
+            }
+            Err(err) => {
+                if stop.load(Ordering::Relaxed) || terminating() {
+                    break;
+                }
+                eprintln!("vendetta-telegram-group: getUpdates error: {err:#}");
+                if vendetta_telegram_bot::api::wait_until(Instant::now() + error_backoff, &stop)
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn all_bindings(settings: &Settings) -> Vec<&GroupBinding> {
+    settings.groups.iter().collect()
+}
+
+fn resolve_current(
+    settings: &Settings,
+    agents: &[AgentInfo],
+    history: &[HistoryListing],
+) -> ResolvedBindings {
+    let bindings = all_bindings(settings);
+    resolve_all_bindings(&bindings, agents, history)
+}
+
+fn find_binding(settings: &Settings, chat_id: i64) -> Option<&GroupBinding> {
+    all_bindings(settings)
+        .into_iter()
+        .find(|b| b.chat_id == chat_id)
+}
+
+fn find_binding_with_status<'a>(
+    settings: &'a Settings,
+    resolved: &'a ResolvedBindings,
+    chat_id: i64,
+) -> Option<(&'a GroupBinding, &'a BindingStatus)> {
+    all_bindings(settings)
+        .into_iter()
+        .zip(resolved.per_binding.iter())
+        .find(|(b, _)| b.chat_id == chat_id)
+}
+
+fn fetch_agents(client: &dyn WorkerClient) -> Result<Vec<AgentInfo>> {
+    Ok(worker_request(client, &ListAgents {}, RPC_TIMEOUT)?.agents)
+}
+
+fn fetch_history(
+    client: &dyn WorkerClient,
+    settings: &Settings,
+    heartbeat: &Heartbeat,
+) -> Result<Vec<HistoryListing>> {
+    heartbeat.beat();
+    let mut entries = worker_request(
+        client,
+        &ListHistory {
+            limit: Some(HISTORY_LIMIT),
+            conversation_key: None,
+            conversation_keys: Vec::new(),
+        },
+        RPC_TIMEOUT,
+    )?
+    .entries;
+
+    let mut seen: HashSet<String> = entries.iter().map(|e| e.conversation_key.clone()).collect();
+    let missing_keys: Vec<String> = all_bindings(settings)
+        .into_iter()
+        .filter(|b| b.auto_resume)
+        .filter_map(|b| b.id.as_deref())
+        .filter(|id| id.starts_with("vendetta:") && !seen.contains(*id))
+        .map(str::to_owned)
+        .collect();
+
+    if !missing_keys.is_empty() {
+        heartbeat.beat();
+        let extra = worker_request(
+            client,
+            &ListHistory {
+                limit: None,
+                conversation_key: None,
+                conversation_keys: missing_keys,
+            },
+            RPC_TIMEOUT,
+        )?
+        .entries;
+        for entry in extra {
+            heartbeat.beat();
+            if seen.insert(entry.conversation_key.clone()) {
+                entries.push(entry);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+fn format_status_message(status: &BindingStatus, chat_id: i64) -> String {
+    match status {
+        BindingStatus::Exact(target) => {
+            let title = if target.title().trim().is_empty() {
+                target.conversation_key()
+            } else {
+                target.title()
+            };
+            let project = target.project_label();
+            if project.is_empty() {
+                format!("{title}: {}", target.state_summary())
+            } else {
+                format!("{title} ({project}): {}", target.state_summary())
+            }
+        }
+        BindingStatus::None => "No matching agent found for this group binding.".to_owned(),
+        BindingStatus::Ambiguous(n) => {
+            format!("Binding is ambiguous ({n} matching agents); narrow the title or id.")
+        }
+        BindingStatus::Conflicted(why) => {
+            eprintln!(
+                "vendetta-telegram-group: conflicting group binding for chat {chat_id}: {why}"
+            );
+            "Group binding conflicts with another binding; fix the groups in config.toml."
+                .to_owned()
+        }
+        BindingStatus::Invalid(err) => {
+            eprintln!("vendetta-telegram-group: invalid group binding for chat {chat_id}: {err}");
+            "Invalid group binding; fix the groups in config.toml.".to_owned()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

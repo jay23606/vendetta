@@ -1,0 +1,461 @@
+//! Background action worker for resuming agents, downloading prompt media, and sending prompts.
+
+use super::{
+    ActionJob, ActionOutcome, RPC_TIMEOUT, WorkerClient,
+    delivery::{listed_before, prompt_before, prompt_hashes},
+    worker_request,
+};
+use crate::{config::GroupBinding, state::Listed, telegram_io::InboundMedia};
+use anyhow::{Result, ensure};
+use serde_json::json;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use vendetta_media::{
+    Image, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, photo_cache::Cache as PhotoCache,
+};
+use vendetta_protocol::{
+    AgentInfo, ResumedReadiness, State, resumed_agent_readiness,
+    rpc::{
+        agents::{ListAgents, ListHistory},
+        conversation::ReadAgentMessages,
+        launch::ResumeAgent,
+        plugins::PluginPrompt,
+    },
+    terminating, uncertain,
+};
+use vendetta_telegram_bot::api::{BotClient, MAX_VOICE_DOWNLOAD};
+
+const MAX_COMBINED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_COMBINED_DOCUMENT_BYTES: usize = 40 * 1024 * 1024;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn actions_worker<A: WorkerClient>(
+    actions: A,
+    bot: BotClient,
+    mut media_cache: PhotoCache,
+    rx: mpsc::Receiver<ActionJob>,
+    tx: mpsc::Sender<ActionOutcome>,
+    typing_interval: Duration,
+    resume_wait: Duration,
+    resume_poll: Duration,
+    stop: Arc<AtomicBool>,
+) {
+    while let Ok(job) = rx.recv() {
+        if stop.load(Ordering::Relaxed) || terminating() {
+            break;
+        }
+        match job {
+            ActionJob::DeliverPrompt {
+                chat_id,
+                thread_id,
+                message_id,
+                binding,
+                prompt_text,
+                media,
+                target_key,
+                needs_resume,
+                already_baselined,
+            } => {
+                let outcome = execute_deliver_prompt(
+                    &actions,
+                    &bot,
+                    &mut media_cache,
+                    chat_id,
+                    thread_id,
+                    message_id,
+                    &binding,
+                    &prompt_text,
+                    &media,
+                    &target_key,
+                    needs_resume,
+                    already_baselined,
+                    typing_interval,
+                    resume_wait,
+                    resume_poll,
+                    &stop,
+                );
+                if tx.send(outcome).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+enum WaitError {
+    Rejected(String),
+    Failed(String),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wait_for_resumed_ready(
+    actions: &dyn WorkerClient,
+    bot: &BotClient,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    target_key: &str,
+    deadline: Instant,
+    typing_interval: Duration,
+    resume_poll: Duration,
+    last_typing_at: &mut Instant,
+    stop: &AtomicBool,
+) -> std::result::Result<AgentInfo, WaitError> {
+    loop {
+        if stop.load(Ordering::Relaxed) || terminating() {
+            return Err(WaitError::Failed("Plugin is stopping".into()));
+        }
+        if last_typing_at.elapsed() >= typing_interval {
+            let _ = bot.send_chat_action(chat_id, thread_id, "typing");
+            *last_typing_at = Instant::now();
+        }
+        let list = worker_request(actions, &ListAgents {}, RPC_TIMEOUT)
+            .map_err(|err| WaitError::Failed(format!("{err:#}")))?;
+        if let Some(found) = list
+            .agents
+            .into_iter()
+            .find(|a| a.conversation_key == target_key)
+        {
+            if found.state == State::Approval {
+                return Err(WaitError::Rejected("approval".into()));
+            }
+            if found.question_pending {
+                return Err(WaitError::Rejected("question_pending".into()));
+            }
+            if found.state == State::Running {
+                return Err(WaitError::Rejected("working".into()));
+            }
+            let checked = actions
+                .call_timeout(
+                    "read_agent",
+                    json!({"id": found.id, "lines": 1, "check_input": true}),
+                    RPC_TIMEOUT,
+                )
+                .map_err(|err| WaitError::Failed(format!("{err:#}")))?;
+            match resumed_agent_readiness(
+                found.state,
+                found.question_pending,
+                false,
+                &checked,
+                &found.id,
+            )
+            .map_err(|err| WaitError::Failed(format!("{err:#}")))?
+            {
+                ResumedReadiness::Ready => return Ok(found),
+                ResumedReadiness::Blocked(reason) => return Err(WaitError::Rejected(reason)),
+                ResumedReadiness::Pending => {}
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(WaitError::Rejected("unknown_state".into()));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        thread::sleep(resume_poll.min(remaining));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_deliver_prompt(
+    actions: &dyn WorkerClient,
+    bot: &BotClient,
+    media_cache: &mut PhotoCache,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    message_id: i64,
+    binding: &GroupBinding,
+    prompt_text: &str,
+    media: &InboundMedia,
+    target_key: &str,
+    needs_resume: bool,
+    already_baselined: bool,
+    typing_interval: Duration,
+    resume_wait: Duration,
+    resume_poll: Duration,
+    stop: &AtomicBool,
+) -> ActionOutcome {
+    let fail = |error: String| ActionOutcome::Failed {
+        chat_id,
+        message_id,
+        conversation_key: target_key.to_owned(),
+        error,
+    };
+    let reject = |reason: String| ActionOutcome::Rejected {
+        chat_id,
+        message_id,
+        conversation_key: target_key.to_owned(),
+        reason,
+    };
+
+    let mut last_typing_at = Instant::now();
+    let (mut live_agent, resume_deadline) = if needs_resume {
+        let hist = match worker_request(
+            actions,
+            &ListHistory {
+                limit: None,
+                conversation_key: Some(target_key.to_owned()),
+                conversation_keys: Vec::new(),
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(list) => list,
+            Err(err) => return fail(format!("{err:#}")),
+        };
+        let Some(entry) = hist
+            .entries
+            .into_iter()
+            .find(|e| e.conversation_key == target_key)
+        else {
+            return fail("Conversation is no longer available to resume".into());
+        };
+        let _ = bot.send_chat_action(chat_id, thread_id, "typing");
+        last_typing_at = Instant::now();
+        if let Err(err) = worker_request(actions, &ResumeAgent { id: entry.id }, RPC_TIMEOUT) {
+            return fail(format!("Could not resume agent: {err:#}"));
+        }
+        let deadline = Instant::now() + resume_wait;
+        match wait_for_resumed_ready(
+            actions,
+            bot,
+            chat_id,
+            thread_id,
+            target_key,
+            deadline,
+            typing_interval,
+            resume_poll,
+            &mut last_typing_at,
+            stop,
+        ) {
+            Ok(found) => (found, Some(deadline)),
+            Err(WaitError::Rejected(reason)) => return reject(reason),
+            Err(WaitError::Failed(error)) => return fail(error),
+        }
+    } else {
+        let list = match worker_request(actions, &ListAgents {}, RPC_TIMEOUT) {
+            Ok(list) => list,
+            Err(err) => return fail(format!("{err:#}")),
+        };
+        let Some(found) = list
+            .agents
+            .into_iter()
+            .find(|a| a.conversation_key == target_key)
+        else {
+            return fail("Bound agent is no longer live".into());
+        };
+        (found, None)
+    };
+
+    let baseline_cursor = if !already_baselined {
+        match worker_request(
+            actions,
+            &ReadAgentMessages {
+                id: live_agent.id.clone(),
+                cursor: None,
+                since_start: false,
+                load_images: false,
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(resp) if resp.supported => Some(resp.cursor),
+            Ok(_) => None,
+            Err(err) => return fail(format!("{err:#}")),
+        }
+    } else {
+        None
+    };
+
+    let final_prompt = match prepare_prompt_with_media(bot, media_cache, prompt_text, media) {
+        Ok(prompt) => prompt,
+        Err(err) => return fail(format!("Failed to download media: {err:#}")),
+    };
+
+    // The listing first: a prompt sent between the two reads is then counted as a copy before
+    // the group's, and the group's replies are dropped rather than another's posted.
+    let listed_before = listed_before(actions, target_key);
+    let prompt_before = prompt_before(actions, &live_agent.id);
+
+    // Never retry an uncertain plugin_prompt! Only a clean preflight
+    // `unknown_state` right after a resume is retryable within the deadline.
+    loop {
+        let agent_id = live_agent.id.clone();
+        match worker_request(
+            actions,
+            &PluginPrompt {
+                id: live_agent.id.clone(),
+                text: final_prompt.clone(),
+                label: binding.label.clone(),
+                require_idle: true,
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(receipt) if receipt.submitted => {
+                return ActionOutcome::Submitted {
+                    chat_id,
+                    thread_id,
+                    message_id,
+                    conversation_key: target_key.to_owned(),
+                    agent_id,
+                    baseline_cursor,
+                    prompt_hashes: prompt_hashes(&final_prompt),
+                    prompt_before,
+                    listed: Listed {
+                        id: receipt.prompt.clone(),
+                        before: listed_before.clone(),
+                    },
+                };
+            }
+            Ok(receipt) => {
+                let is_unknown_state = receipt.reason.as_deref() == Some("unknown_state")
+                    || receipt.message.as_deref() == Some("unknown_state");
+                let reason = receipt
+                    .message
+                    .or(receipt.reason)
+                    .unwrap_or_else(|| "rejected".into());
+                if needs_resume
+                    && is_unknown_state
+                    && let Some(deadline) = resume_deadline
+                    && Instant::now() < deadline
+                {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if !remaining.is_zero() {
+                        thread::sleep(resume_poll.min(remaining));
+                    }
+                    match wait_for_resumed_ready(
+                        actions,
+                        bot,
+                        chat_id,
+                        thread_id,
+                        target_key,
+                        deadline,
+                        typing_interval,
+                        resume_poll,
+                        &mut last_typing_at,
+                        stop,
+                    ) {
+                        Ok(refreshed) => {
+                            live_agent = refreshed;
+                            continue;
+                        }
+                        Err(WaitError::Rejected(r)) => return reject(r),
+                        Err(WaitError::Failed(error)) => return fail(error),
+                    }
+                }
+                return reject(reason);
+            }
+            Err(err) if uncertain(&err) => {
+                return ActionOutcome::Uncertain {
+                    chat_id,
+                    message_id,
+                    conversation_key: target_key.to_owned(),
+                };
+            }
+            Err(err) => return fail(format!("{err:#}")),
+        }
+    }
+}
+
+pub(super) fn prepare_prompt_with_media(
+    bot: &BotClient,
+    media_cache: &mut PhotoCache,
+    base_text: &str,
+    media: &InboundMedia,
+) -> Result<String> {
+    if media.is_empty() {
+        return Ok(base_text.to_owned());
+    }
+    ensure!(
+        media.photos.len() <= 10,
+        "At most 10 photos are allowed per prompt"
+    );
+    ensure!(
+        media.documents.len() <= 10,
+        "At most 10 documents are allowed per prompt"
+    );
+
+    let mut doc_entries = Vec::new();
+    let mut doc_bytes = 0usize;
+    for doc in &media.documents {
+        if let Some(size) = doc.document.size {
+            ensure!(
+                size <= MAX_DOCUMENT_BYTES as u64,
+                "Document exceeds the 20 MiB limit"
+            );
+        }
+        let bytes = bot.download_file(
+            &doc.document.id,
+            &doc.document.unique_id,
+            doc.document.size,
+            MAX_DOCUMENT_BYTES,
+            true,
+        )?;
+        doc_bytes = doc_bytes.saturating_add(bytes.len());
+        ensure!(
+            doc_bytes <= MAX_COMBINED_DOCUMENT_BYTES,
+            "Documents exceed the combined 40 MiB limit"
+        );
+        let path = media_cache.put_document(&bytes, doc.document.file_name.as_deref())?;
+        doc_entries.push(vendetta_media::document_entry(
+            &doc.label,
+            doc.document.file_name.as_deref(),
+            doc.document.mime_type.as_deref(),
+            doc.caption.as_deref(),
+            &path,
+        )?);
+    }
+
+    for voice in &media.voices {
+        let bytes = bot.download_file(
+            &voice.id,
+            &voice.unique_id,
+            voice.size,
+            MAX_VOICE_DOWNLOAD,
+            false,
+        )?;
+        let path = media_cache.put_document(&bytes, Some("voice.ogg"))?;
+        doc_entries.push(vendetta_media::document_entry(
+            "Voice note",
+            Some("voice.ogg"),
+            Some("audio/ogg"),
+            None,
+            &path,
+        )?);
+    }
+
+    let mut prompt = if doc_entries.is_empty() {
+        base_text.to_owned()
+    } else {
+        vendetta_media::with_documents(&doc_entries, base_text)
+    };
+
+    let mut img_bytes = 0usize;
+    for photo in &media.photos {
+        if let Some(size) = photo.size {
+            ensure!(
+                size <= MAX_IMAGE_BYTES as u64,
+                "Photo exceeds the 8 MiB limit"
+            );
+        }
+        let bytes = bot.download_file(
+            &photo.id,
+            &photo.unique_id,
+            photo.size,
+            MAX_IMAGE_BYTES,
+            true,
+        )?;
+        let image = Image::from_bytes(bytes)?;
+        img_bytes = img_bytes.saturating_add(image.bytes().len());
+        ensure!(
+            img_bytes <= MAX_COMBINED_IMAGE_BYTES,
+            "Photos exceed the combined 16 MiB limit"
+        );
+        let path = media_cache.put(&image)?;
+        prompt = vendetta_protocol::with_photo_file(&prompt, &path);
+    }
+
+    Ok(prompt)
+}
