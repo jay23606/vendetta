@@ -201,11 +201,20 @@ extension AppModel {
     /// it is drawn with while the workers list has it, and its sandbox; nil off a coordinator
     /// for a host's own agent (#381).
     func place(of topic: Topic) -> AgentPlace? {
-        // Off a fleet only the chat names its worker: no endpoint lookup for each row's draw.
-        let worker = topic.worker ?? (onWorkers ? worker(of: topic) : nil)
+        let worker = namedWorker(topic)
         return AgentPlace(
             worker: worker.map { Self.displayName($0, names: knownWorkerNames) }, sandbox: topic.sandbox?.name,
             icon: worker.flatMap { listedWorkerIcon($0.id) })
+    }
+
+    /// The worker a chat names. Off a fleet only the chat itself says one: no endpoint lookup for each row's draw.
+    private func namedWorker(_ topic: Topic) -> WireTopicWorker? {
+        topic.worker ?? (onWorkers ? worker(of: topic) : nil)
+    }
+
+    /// The name of the host a chat's agent runs on; nil off a coordinator, where there is one.
+    func hostName(_ topic: Topic) -> String? {
+        namedWorker(topic).map { Self.displayName($0, names: knownWorkerNames) }
     }
 
     /// A worker's name as a person reads it: never its id, which a server names a worker

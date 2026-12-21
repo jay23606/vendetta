@@ -174,7 +174,7 @@ struct LaneHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StateGlyph(state: AgentState(glyph: lane["state"].string), size: 9)
+            StateGlyph(state: AgentState(glyph: lane["state"].string), size: 14)
             Text(lane["title"].string ?? "").font(Quiet.Fonts.section).foregroundStyle(Quiet.ink)
             if lane["count"] != "none" {
                 Text("\(count)")

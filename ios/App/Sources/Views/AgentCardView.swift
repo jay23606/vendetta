@@ -245,7 +245,7 @@ struct CardBody: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
-                StateGlyph(state: state, size: 10)
+                StateGlyph(state: state, size: 14)
                 Text(agent.title)
                     .font(Quiet.Fonts.rowTitle).foregroundStyle(ended ? Quiet.muted : Quiet.ink)
                     .lineLimit(1)

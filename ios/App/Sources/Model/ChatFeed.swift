@@ -46,6 +46,41 @@ final class ChatFeed {
         if right != next { right = next }
     }
     @ObservationIgnored private var linesFrom: (Message?, AgentState, CurrentTool?)?
+    /// Where its agent runs and on what, in words, as its row, its title and its info sheet say it.
+    private(set) var place: [PlacePart] = []
+    /// What its row says beneath the title: what waits on the owner, its team, its subagents.
+    private(set) var words = RowWords()
+    /// The line on its message box's top edge; nil while its agent is simply ready.
+    private(set) var strip: StripLine?
+    /// What those are worded from (`AppModel.refreshWords`).
+    struct Said: Equatable {
+        var place: PlacePart.Facts
+        var words: RowWords.Facts
+        var strip: StripLine.Facts
+    }
+    @ObservationIgnored private var said: Said?
+
+    /// Words them again where their facts changed.
+    func say(_ next: Said) {
+        guard said != next else { return }
+        let old = said
+        said = next
+        if old?.place != next.place {
+            let place = PlacePart.line(next.place)
+            if self.place != place { self.place = place }
+        }
+        if old?.words != next.words {
+            let words = RowWords.of(next.words)
+            if self.words != words { self.words = words }
+        }
+        if old?.strip != next.strip {
+            let strip = StripLine.of(next.strip)
+            if self.strip != strip { self.strip = strip }
+        }
+    }
+
+    /// The running turn's newest call, as `Topic.currentTool`.
+    @ObservationIgnored var tool: CurrentTool? { linesFrom?.2 }
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.

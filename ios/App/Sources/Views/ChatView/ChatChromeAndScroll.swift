@@ -184,7 +184,7 @@ struct ChatTitle: View {
                 StartMark(view: start, size: 8)
                 if label { Text(start.title).foregroundStyle(start.tone == .quiet ? Quiet.muted : start.tone.ink) }
             } else if !quiet {
-                StateGlyph(state: state, size: 8)
+                StateGlyph(state: state, size: 14)
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
@@ -530,7 +530,7 @@ struct ApprovalBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                StateGlyph(state: .approval, size: 9)
+                StateGlyph(state: .approval, size: 14)
                 Text(MetaLine(["Approval"] + kicker).text)
                     .font(Quiet.Fonts.kicker)
                     .foregroundStyle(Quiet.alarm)

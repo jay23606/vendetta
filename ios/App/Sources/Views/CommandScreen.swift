@@ -169,7 +169,7 @@ struct CommandAgentRow: View {
             command.look(at: .init(topic: row.topic, hash: row.hash))
         } label: {
             HStack(spacing: 10) {
-                StateGlyph(state: state, size: 10)
+                StateGlyph(state: state, size: 14)
                 Text(model.listing.displayName(row.topic))
                     .font(Quiet.Fonts.rowTitle)
                     .foregroundStyle(Quiet.ink)
@@ -224,7 +224,7 @@ struct CommandLineView: View {
                 Image(systemName: "mic.slash").foregroundStyle(Quiet.alarm)
                 Text("Microphone off").font(.subheadline.weight(.semibold))
             case .needsYou:
-                StateGlyph(state: .approval, size: 10)
+                StateGlyph(state: .approval, size: 14)
                 Text("The Master needs you in its chat").font(.subheadline.weight(.semibold))
             }
             Spacer(minLength: 0)
@@ -246,7 +246,7 @@ struct CommandCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                StateGlyph(state: card.kind == .approval ? .approval : .question, size: 10)
+                StateGlyph(state: card.kind == .approval ? .approval : .question, size: 14)
                 Text(card.kind == .approval ? "Approval" : "Question")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(card.kind == .approval ? Quiet.alarm : Quiet.ask)

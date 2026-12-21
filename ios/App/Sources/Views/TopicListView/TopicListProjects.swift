@@ -199,7 +199,7 @@ struct ProjectHeader: View {
                         .monospacedDigit()
                         .foregroundStyle(Quiet.faint)
                     if let state = summary?.counts.first?.state {
-                        StateGlyph(state: state, size: 9)
+                        StateGlyph(state: state, size: 14)
                     }
                 }
                 .accessibilityElement(children: .ignore)

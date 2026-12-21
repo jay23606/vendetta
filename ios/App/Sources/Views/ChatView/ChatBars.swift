@@ -10,7 +10,7 @@ struct UsageLimitBar: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             HStack(spacing: 8) {
-                StateGlyph(state: .limited, size: 9)
+                StateGlyph(state: .limited, size: 14)
                     .accessibilityHidden(true)
                 Text(VendettaKit.limitedLine(resetsMs, now: context.date))
                     .font(Quiet.Fonts.rowSecondary.monospacedDigit())
@@ -188,7 +188,7 @@ struct WorkingBar<Accessory: View>: View {
                 HStack(spacing: 6) {
                     HStack(spacing: 6) {
                         if working {
-                            StateGlyph(state: .running, size: 8)
+                            StateGlyph(state: .running, size: 14)
                             if let background {
                                 // Its jobs and how long since its turn ended, by the worker: the same on every open.
                                 TimelineView(.periodic(from: .now, by: 15)) { context in

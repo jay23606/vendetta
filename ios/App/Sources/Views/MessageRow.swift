@@ -808,7 +808,7 @@ struct ProgressContent: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 if active {
-                    StateGlyph(state: .running, size: 8)
+                    StateGlyph(state: .running, size: 14)
                     Text("Working")
                 } else {
                     Text("Activity")

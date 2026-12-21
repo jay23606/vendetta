@@ -429,7 +429,7 @@ struct RouteLink<Label: View>: View {
 }
 
 extension View {
-    /// Rows on the quiet page: no separators and no row fill, as Linear's inbox.
+    /// Rows on the page: no separators and no row fill.
     func quietListRows() -> some View {
         listRowSeparator(.hidden)
             .listSectionSeparator(.hidden)

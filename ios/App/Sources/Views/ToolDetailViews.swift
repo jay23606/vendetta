@@ -30,7 +30,7 @@ struct MessageParts: View {
         for (index, part) in parts.enumerated() {
             switch part.kind {
             case .text: groups.append(.text(index, part.text))
-            case .tool:
+            case .tool, .thinking:
                 if case .tools(let id, let run)? = groups.last {
                     groups[groups.count - 1] = .tools(id, run + [part])
                 } else {

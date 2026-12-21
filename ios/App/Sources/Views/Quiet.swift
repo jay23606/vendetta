@@ -2,43 +2,40 @@ import VendettaKit
 import SwiftUI
 import UIKit
 
-/// The quiet look's tokens: ink on paper, hairlines, and colour only for meaning.
+/// The app's tokens, the same colours as the web client's (`web/src/styles/tokens.css`).
+/// Grounds step up from the screen to what is raised on it to fills; hairlines part them.
+/// Colour means something: an agent's state, who wrote a message, what a tool call does, a change's lines.
 /// Text tokens: `ink2` and `muted` meet 4.5:1 on paper and paper2 in both modes, `faint` 3:1.
 enum Quiet {
-    // MARK: Surfaces and ink, dark measured from Linear's inbox
+    // MARK: Surfaces and ink
 
-    static let paper = dynamic(0xfbfbfc, 0x171719)
-    static let paperUI = dynamicUI(0xfbfbfc, 0x171719)
-    /// The dock, top-bar capsules, row marks, inset blocks, and the owner's prompts.
-    static let paper2 = dynamic(0xf0f0f2, 0x242426)
-    /// `paper2` for UIKit: the owner's prompts in the chat's UIKit rows.
-    static let paper2UI = dynamicUI(0xf0f0f2, 0x242426)
-    /// The selected dock item and pressed rows.
-    static let paper3 = dynamic(0xe2e2e5, 0x363638)
-    /// `paper3` for UIKit: code in the composer.
-    static let paper3UI = dynamicUI(0xe2e2e5, 0x363638)
-    /// An unread row's title, headings, values.
-    static let ink = dynamic(0x2a2a2d, 0xd9d9dc)
-    /// `ink` for UIKit text, such as the composer's.
-    static let inkUI = dynamicUI(0x2a2a2d, 0xd9d9dc)
-    /// An unread row's second line.
+    /// The screen.
+    static let paper = Color(uiColor: paperUI)
+    static let paperUI = dynamicUI(0xffffff, 0x111214)
+    /// Raised on it: cards, the message box, inset blocks.
+    static let paper2 = Color(uiColor: paper2UI)
+    static let paper2UI = dynamicUI(0xf5f6f8, 0x191b1e)
+    /// Fills: a pressed row, a selected tab, a bar's track, code.
+    static let paper3 = Color(uiColor: paper3UI)
+    static let paper3UI = dynamicUI(0xeaecef, 0x26292d)
+    /// Titles, what an agent says, values.
+    static let ink = Color(uiColor: inkUI)
+    static let inkUI = dynamicUI(0x15171b, 0xf3f4f6)
+    /// Second lines, thinking, quotes, controls at rest.
     static let ink2 = Color(uiColor: ink2UI)
-    /// `ink2` for UIKit text, such as a message's runs.
-    static let ink2UI = dynamicUI(0x55555a, 0xa3a3a7)
-    /// A read row's title, meta, times, section labels.
-    static let muted = dynamic(0x6b6b70, 0x909094)
-    /// `muted` for UIKit, such as the composer's placeholder.
-    static let mutedUI = dynamicUI(0x6b6b70, 0x909094)
-    /// A read row's second line.
-    static let faint = dynamic(0x8a8a8f, 0x7c7c80)
-    /// `faint` for UIKit, as a message's time.
-    static let faintUI = dynamicUI(0x8a8a8f, 0x7c7c80)
+    static let ink2UI = dynamicUI(0x555b66, 0xa4a9b1)
+    /// Times, counts and section labels.
+    static let muted = Color(uiColor: mutedUI)
+    static let mutedUI = dynamicUI(0x686f79, 0x868c95)
+    /// What may be missed: a placeholder, a separator's dot.
+    static let faint = Color(uiColor: faintUI)
+    static let faintUI = dynamicUI(0x7b828c, 0x747a83)
     /// Hairlines.
-    static let rule = dynamic(0xf1f1f3, 0x1f1f21)
-    /// Outlines, leaders, and pending steps.
-    static let rule2 = dynamic(0xe6e6e9, 0x272729)
-    /// `rule2` for UIKit, as a working line's rule.
-    static let rule2UI = dynamicUI(0xe6e6e9, 0x272729)
+    static let rule = Color(uiColor: ruleUI)
+    static let ruleUI = dynamicUI(0x10141c, 0xffffff, alpha: (0.10, 0.085))
+    /// A card's or a control's edge, and pending steps.
+    static let rule2 = Color(uiColor: rule2UI)
+    static let rule2UI = dynamicUI(0x10141c, 0xffffff, alpha: (0.16, 0.15))
 
     /// Bars carry no rule under or over them: the navigation bar and the tab bar separate by spacing alone.
     @MainActor static func flattenBars() {
@@ -59,26 +56,73 @@ enum Quiet {
         UITabBar.appearance().scrollEdgeAppearance = tabs
     }
 
-    // MARK: State tones, the terminal chooser's colours
+    // MARK: State tones: a fill or a glyph takes the tone, words its ink
 
-    static let live = dynamic(0x5a9271, 0x6fae86)
-    static let liveUI = dynamicUI(0x5a9271, 0x6fae86)
-    static let ready = dynamic(0x6286ab, 0x86a6c6)
-    static let ask = dynamic(0xa8904c, 0xc4ab6a)
-    static let alarm = dynamic(0xad6b5b, 0xc58676)
-    static let alarmUI = dynamicUI(0xad6b5b, 0xc58676)
-    /// At its provider's usage limit: a calm orange, apart from approval's red and a question's amber.
-    static let limit = dynamic(0xb4531b, 0xf59a62)
+    static let live = Color(uiColor: liveUI)
+    static let liveUI = dynamicUI(0x16955c, 0x3ecf8e)
+    static let ready = Color(uiColor: readyUI)
+    static let readyUI = dynamicUI(0x2f74e6, 0x5b9eff)
+    static let ask = Color(uiColor: askUI)
+    static let askUI = dynamicUI(0xd18a00, 0xf2b63c)
+    static let alarm = Color(uiColor: alarmUI)
+    static let alarmUI = dynamicUI(0xdc3f35, 0xff6a61)
+    /// At its provider's usage limit: orange, apart from approval's red and a question's amber.
+    static let limit = Color(uiColor: limitUI)
+    static let limitUI = dynamicUI(0xcc5f12, 0xff9950)
+    static let liveInk = Color(uiColor: liveInkUI)
+    static let liveInkUI = dynamicUI(0x0f7a49, 0x3ecf8e)
+    static let readyInk = Color(uiColor: readyInkUI)
+    static let readyInkUI = dynamicUI(0x1f62d0, 0x5b9eff)
+    static let askInk = Color(uiColor: askInkUI)
+    static let askInkUI = dynamicUI(0x8f5e00, 0xf2b63c)
+    static let alarmInk = Color(uiColor: alarmInkUI)
+    static let alarmInkUI = dynamicUI(0xc9352b, 0xff6a61)
+    static let limitInk = Color(uiColor: limitInkUI)
+    static let limitInkUI = dynamicUI(0xb04e0a, 0xff9950)
+    /// A sign cut into a filled tone.
+    static let onTone = Color(uiColor: dynamicUI(0xffffff, 0x0b0c0e))
 
-    /// A diff's added and removed lines: the running and approval tones at 8%.
-    static let diffAdd = live.opacity(0.08)
-    static let diffRemove = alarm.opacity(0.08)
-    static let diffAddUI = liveUI.withAlphaComponent(0.08)
-    static let diffRemoveUI = alarmUI.withAlphaComponent(0.08)
+    // MARK: A chat's own colours
 
-    /// Thinking's purple: the board's violet (colour 8), as thinking was purple before the quiet look.
-    static let thinkingUI = projectUI(8)
+    /// What the owner wrote and links: always blue, so it is never read as a state.
+    static let mine = Color(uiColor: mineUI)
+    static let mineUI = dynamicUI(0x2f74e6, 0x5b9eff)
+    /// The owner's card and its edge.
+    static let ownerUI = dynamicUI(0xecf2fd, 0x1b2737)
+    static let owner = Color(uiColor: ownerUI)
+    static let ownerEdgeUI = dynamicUI(0x2f74e6, 0x5b9eff, alpha: (0.24, 0.34))
+    static let ownerEdge = Color(uiColor: ownerEdgeUI)
+    /// Inline code, set apart from the words around it.
+    static let codeInkUI = dynamicUI(0x0c6b79, 0x7fd6e2)
+    static let codeInk = Color(uiColor: codeInkUI)
+    /// What a tool call does, by its icon: reads and searches, edits, the web, other agents, thinking.
+    /// A command and anything else stay `ink2`: amber belongs to what needs the owner.
+    static let kindReadUI = dynamicUI(0x2f74e6, 0x6aa8ff)
+    static let kindEditUI = dynamicUI(0x16955c, 0x4fd39a)
+    static let kindWebUI = dynamicUI(0x0d8594, 0x5cc9d9)
+    static let kindAgentUI = dynamicUI(0xc2417c, 0xff8fbe)
+    static let thinkingUI = dynamicUI(0x7a52dd, 0xb69cff)
     static let thinking = Color(uiColor: thinkingUI)
+
+    static func kindUI(_ kind: ToolKind) -> UIColor {
+        switch kind {
+        case .read, .search: kindReadUI
+        case .edit: kindEditUI
+        case .web: kindWebUI
+        case .agent: kindAgentUI
+        case .terminal, .todo, .other: ink2UI
+        }
+    }
+
+    /// Added and removed lines: their counts, and the grounds of the lines.
+    static let addUI = liveInkUI
+    static let removeUI = alarmInkUI
+    static let add = Color(uiColor: addUI)
+    static let remove = Color(uiColor: removeUI)
+    static let diffAdd = Color(uiColor: diffAddUI)
+    static let diffRemove = Color(uiColor: diffRemoveUI)
+    static let diffAddUI = dynamicUI(0x16955c, 0x3ecf8e, alpha: (0.11, 0.13))
+    static let diffRemoveUI = dynamicUI(0xdc3f35, 0xff6a61, alpha: (0.09, 0.13))
 
     static func tone(_ state: AgentState) -> Color {
         switch state {
@@ -91,24 +135,38 @@ enum Quiet {
         }
     }
 
+    /// The tone as words take it.
+    static func toneInk(_ state: AgentState) -> Color {
+        switch state {
+        case .running, .teamWorking: liveInk
+        case .idle: readyInk
+        case .question: askInk
+        case .approval: alarmInk
+        case .limited: limitInk
+        case .starting, .unknown, .exited: muted
+        }
+    }
+
     // MARK: Type: text styles, so every one follows Dynamic Type
 
     enum Fonts {
-        static let title = Font.title.weight(.medium)
+        static let title = Font.title.weight(.bold)
         static let heading = Font.headline
-        static let section = Font.footnote.weight(.medium)
-        static let rowTitle = Font.body
-        static let rowTitleUnread = Font.body.weight(.medium)
+        static let section = Font.footnote.weight(.semibold)
+        static let rowTitle = Font.callout.weight(.medium)
+        /// A row that needs the owner, or holds something unread.
+        static let rowTitleUnread = Font.callout.weight(.semibold)
         static let rowSecondary = Font.subheadline
-        /// Names about a thing: project, model, branch.
+        /// Names about a thing: host, project, model, branch.
         static let meta = Font.footnote
         /// A key and value table's label and its value.
         static let label = Font.subheadline
         static let value = Font.subheadline
-        /// Mono only for figures, times, code, commands, and paths.
-        static let figure = Font.system(.subheadline, design: .monospaced)
-        static let time = Font.system(.footnote, design: .monospaced)
-        static let count = Font.system(.caption, design: .monospaced).weight(.semibold)
+        /// Digits of one width for figures, times and counts; the code font is for code, commands and paths.
+        static let figure = Font.subheadline.monospacedDigit()
+        static let time = Font.footnote.monospacedDigit()
+        static let count = Font.footnote.weight(.semibold).monospacedDigit()
+        static let code = Font.system(.footnote, design: .monospaced)
         static let chip = Font.footnote.weight(.medium)
         /// A card's kicker: `Question`, `atlas-api · opus`, in the card's tone.
         static let kicker = Font.caption.weight(.semibold)
@@ -148,12 +206,11 @@ enum Quiet {
         reduceMotion ? nil : .easeOut(duration: 0.15)
     }
 
-    private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(dynamicUI(light, dark))
-    }
-
-    private static func dynamicUI(_ light: UInt32, _ dark: UInt32) -> UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) }
+    private static func dynamicUI(_ light: UInt32, _ dark: UInt32, alpha: (light: CGFloat, dark: CGFloat) = (1, 1)) -> UIColor {
+        UIColor {
+            $0.userInterfaceStyle == .dark
+                ? UIColor(rgb: dark).withAlphaComponent(alpha.dark) : UIColor(rgb: light).withAlphaComponent(alpha.light)
+        }
     }
 }
 
@@ -179,12 +236,13 @@ extension AgentState {
 
 // MARK: - State glyph
 
-/// The state as its shape in its tone: a dot runs (pulsing gently), a ring is
-/// ready, a diamond asks, a triangle needs approval, a half-filled ring waits
-/// on a usage limit, a small dot is unknown or gone, and an arc turns while starting. A new state cross-fades in.
+/// An agent's state, the web client's `StateGlyph`: one circle, its tone and its sign. A check is
+/// ready, `?` asks, `!` needs approval, a clock waits for its usage limit. At work an arc turns, about
+/// a dot when it is the manager's team that works; a starting agent's turns in grey, and one that is
+/// gone leaves the circle. A new state cross-fades in.
 struct StateGlyph: View {
     var state: AgentState
-    var size: CGFloat = 10
+    var size: CGFloat = 16
     /// Monochrome counts tint only the states that need the owner.
     var tinted = true
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -195,8 +253,7 @@ struct StateGlyph: View {
         ZStack {
             shape(size).id(state).transition(.opacity)
         }
-        // The team's three figures need more width than a dot.
-        .frame(width: state == .teamWorking ? size * 1.8 : size, height: size)
+        .frame(width: size, height: size)
         .animation(Quiet.motion(reduceMotion), value: state)
         .accessibilityElement()
         .accessibilityLabel(state.label)
@@ -206,55 +263,76 @@ struct StateGlyph: View {
 
     @ViewBuilder private func shape(_ size: CGFloat) -> some View {
         switch state {
-        case .running:
-            Circle().fill(color).modifier(QuietPulse())
-        case .idle:
-            Circle().strokeBorder(color, lineWidth: max(2, size * 0.2))
-        case .question:
-            Rectangle().fill(color)
-                .frame(width: size * 0.72, height: size * 0.72)
-                .rotationEffect(.degrees(45))
-        case .approval:
-            GlyphTriangle().fill(color)
-        case .limited:
-            ZStack {
-                Circle().strokeBorder(color, lineWidth: max(1.5, size * 0.16))
-                GlyphHalf().fill(color)
+        case .idle, .question, .approval, .limited:
+            Circle().fill(color)
+            GlyphSign(state: state)
+                .stroke(Quiet.onTone, style: StrokeStyle(lineWidth: size * 1.6 / 16, lineCap: .round, lineJoin: .round))
+        case .running, .starting, .teamWorking:
+            Circle().inset(by: size * 1.4 / 16).stroke(color.opacity(0.28), lineWidth: size * 2.4 / 16)
+            GlyphArc(size: size, color: color)
+            if state == .teamWorking {
+                Circle().fill(color).frame(width: size * 5.2 / 16, height: size * 5.2 / 16)
             }
-        case .starting:
-            Spinner(color: color, lineWidth: max(1.5, size * 0.16))
-        case .teamWorking:
-            // The manager rests; its team works.
-            Image(systemName: "person.3.fill")
-                .resizable().scaledToFit()
-                .foregroundStyle(color)
         case .unknown, .exited:
-            Circle().fill(color).padding(size * 0.22)
+            Circle().inset(by: size * 1.4 / 16).stroke(color.opacity(0.7), lineWidth: size * 1.8 / 16)
         }
     }
 }
 
-/// A disc's right half, as the terminal's ◑.
-private struct GlyphHalf: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addArc(
-                center: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2,
-                startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
-            path.closeSubpath()
-        }
+/// The arc that turns while an agent works; it rests with Reduce Motion.
+private struct GlyphArc: View {
+    let size: CGFloat
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    var body: some View {
+        Circle().inset(by: size * 1.4 / 16)
+            .trim(from: 0, to: 0.25)
+            .stroke(color, style: StrokeStyle(lineWidth: size * 2.4 / 16, lineCap: .round))
+            .rotationEffect(.degrees(turning ? 270 : -90))
+            .animation(reduceMotion ? nil : .linear(duration: 1.1).repeatForever(autoreverses: false), value: turning)
+            .onAppear { turning = !reduceMotion }
+            .onChange(of: reduceMotion) { _, reduce in turning = !reduce }
     }
 }
 
-private struct GlyphTriangle: Shape {
+/// A state's sign on its disc, on a 16-unit square.
+private struct GlyphSign: Shape {
+    let state: AgentState
+
     func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.04))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.94))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.94))
-            path.closeSubpath()
+        var path = Path()
+        let unit = min(rect.width, rect.height) / 16
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
+        switch state {
+        case .idle:
+            path.move(to: at(4.9, 8.2))
+            path.addLine(to: at(7, 10.3))
+            path.addLine(to: at(11.1, 5.9))
+        case .question:
+            path.move(to: at(6.1, 6.2))
+            path.addArc(center: at(8, 6.1), radius: 1.95 * unit, startAngle: .degrees(178), endAngle: .degrees(60), clockwise: false)
+            path.addQuadCurve(to: at(8, 9.25), control: at(8, 8.5))
+            dot(&path, at(8, 11.6))
+        case .approval:
+            path.move(to: at(8, 4.2))
+            path.addLine(to: at(8, 8.6))
+            dot(&path, at(8, 11.4))
+        case .limited:
+            path.move(to: at(8, 4.6))
+            path.addLine(to: at(8, 8))
+            path.addLine(to: at(10.2, 9.5))
+        case .running, .starting, .teamWorking, .unknown, .exited:
+            break
         }
+        return path
+    }
+
+    /// The sign's stop: a stroke of no length, which its round caps make a dot.
+    private func dot(_ path: inout Path, _ point: CGPoint) {
+        path.move(to: point)
+        path.addLine(to: CGPoint(x: point.x + 0.01, y: point.y))
     }
 }
 
@@ -287,7 +365,7 @@ struct StateCount: Hashable {
     }
 }
 
-/// Mono numbers beside their glyphs, both in the state's tone; exited and unknown stay grey.
+/// Numbers beside their glyphs, both in the state's tone; exited and unknown stay grey.
 struct GlyphCounts: View {
     var counts: [StateCount]
 
@@ -298,9 +376,9 @@ struct GlyphCounts: View {
                     Text("\(item.count)")
                         .contentTransition(.numericText())
                         .fixedSize()
-                    StateGlyph(state: item.state, size: 9)
+                    StateGlyph(state: item.state, size: 12)
                 }
-                .foregroundStyle(item.state.tone)
+                .foregroundStyle(Quiet.toneInk(item.state))
             }
         }
         .font(Quiet.Fonts.count)
@@ -414,7 +492,7 @@ struct TagLabel: View {
     }
 }
 
-/// A small property chip, like Linear's, on a control: outlined; filled only
+/// A small property chip on a control: outlined; filled only
 /// when active.
 struct Chip: View {
     var text: String
@@ -562,10 +640,10 @@ struct TintedStatus: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 6) {
-            if glyph { StateGlyph(state: state, size: 9) }
+            if glyph { StateGlyph(state: state, size: 14) }
             Text(text)
                 .font(Quiet.Fonts.rowSecondary)
-                .foregroundStyle(state.tone)
+                .foregroundStyle(Quiet.toneInk(state))
                 .lineLimit(lineLimit)
         }
         .accessibilityElement(children: .combine)
@@ -694,7 +772,7 @@ struct StepMarker: View {
     }
 }
 
-// MARK: - Rows: Linear's inbox pattern
+// MARK: - Rows
 
 /// A row's leading mark: a monochrome symbol (provider, Master, project) or
 /// the chat's picture in a neutral circle, with the state's glyph at its corner;

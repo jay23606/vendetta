@@ -76,6 +76,7 @@
 		4DAA568A7FF0F71C68AFF074 /* VendettaShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BCD57E632A996A8FF88B9131 /* VendettaShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4EBB0E96EF315A787AC5C8BD /* PluginUIModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A8C8459F1F5E76A1122E327 /* PluginUIModel.swift */; };
 		4F300F15C3C94096455F9D0F /* CueSendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B317B14DA34E72F2FDFCA4 /* CueSendTests.swift */; };
+		51525240931C2A947E0A90C3 /* PlaceLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CDAF08209C8DAFEE6C5F212 /* PlaceLine.swift */; };
 		5264CB6F96612B6322C00AB5 /* MarkedReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7AB80507A87621F17E75DE9 /* MarkedReply.swift */; };
 		533298D727543304D56126C5 /* MockDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28ED7557F0BB0E08AAC34C31 /* MockDashboard.swift */; };
 		54C5B62B833BC62E709902C0 /* ShareQueue in Frameworks */ = {isa = PBXBuildFile; productRef = 37A96E8D7004C465F6CA856E /* ShareQueue */; };
@@ -381,6 +382,7 @@
 		698857746FBB9C4B56FBC8A6 /* ToolDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolDetails.swift; sourceTree = "<group>"; };
 		6A2F06BDBDD24CBA66F2ADEF /* MessageRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRow.swift; sourceTree = "<group>"; };
 		6AC8A836F8BC8FED6FC2C4C2 /* Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
+		6CDAF08209C8DAFEE6C5F212 /* PlaceLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceLine.swift; sourceTree = "<group>"; };
 		6E27778AFA005149720DEBF0 /* PluginPageAsksAndRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginPageAsksAndRows.swift; sourceTree = "<group>"; };
 		6E385959FC725FB1A279845B /* PluginPageElements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginPageElements.swift; sourceTree = "<group>"; };
 		6EFC873FBC6FB25B12778334 /* ChatChromeAndScroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatChromeAndScroll.swift; sourceTree = "<group>"; };
@@ -956,6 +958,7 @@
 				7E7A227FEF2E10C035A94C9D /* PairingView.swift */,
 				613C04A849353FE11AED2775 /* PhotoEditor.swift */,
 				7FCAF097806E4F1B77B72D60 /* PinnedPages.swift */,
+				6CDAF08209C8DAFEE6C5F212 /* PlaceLine.swift */,
 				CF9AAF1E5051D7B8A87E1560 /* PluginFigureViews.swift */,
 				DC4ABC4633742F340CBEF184 /* PluginPageViews.swift */,
 				71CF36F2D75FBCBB1D129D14 /* ProgressViews.swift */,
@@ -1312,6 +1315,7 @@
 				2537644420E2A010C044B6F2 /* PairingView.swift in Sources */,
 				0937E75236C62A6AF71971D5 /* PhotoEditor.swift in Sources */,
 				23A372FAC6493E3347B4F00C /* PinnedPages.swift in Sources */,
+				51525240931C2A947E0A90C3 /* PlaceLine.swift in Sources */,
 				55146270427710158F822112 /* PluginFigureViews.swift in Sources */,
 				D79FF1586077339651382B66 /* PluginPageAsksAndRows.swift in Sources */,
 				2C8564986E757DB220DA264A /* PluginPageElements.swift in Sources */,

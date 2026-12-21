@@ -53,8 +53,11 @@ extension AppModel {
         }
     }
     func setStateGroups(_ groups: [StateGroup]) { stateGroups = groups }
-    /// Every chat's right column worded again, as each minute passes.
-    func refreshRights() { for feed in feeds.values { feed.refreshRight(force: true) } }
+    /// Every chat's right column worded again, as each minute passes, and when a limit resets.
+    func refreshRights() {
+        for feed in feeds.values { feed.refreshRight(force: true) }
+        refreshWords(feeds.values.compactMap { $0.topic?.state == .limited ? $0.id : nil })
+    }
     func show(_ next: Listing) {
         if next.differsOnlyInActivity(from: listing) {
             lateListing = next
@@ -193,6 +196,65 @@ extension AppModel {
         refreshMenus(chats)
     }
 
+    /// The states of everyone in each manager's team, at any depth, by the manager's chat; ended ones left out.
+    private func teamStates() -> [String: [String]] {
+        let topics = listing.topics
+        var teams: [String: [String]] = [:]
+        for topic in topics.values where !topic.managers.isEmpty && topic.state != .exited {
+            var seen: Set<String> = []
+            var above = topic.managers
+            while let id = above.popLast() {
+                guard seen.insert(id).inserted else { continue }
+                teams[id, default: []].append(topic.state.rawValue)
+                above += topics[id]?.managers ?? []
+            }
+        }
+        return teams.mapValues { $0.sorted() }
+    }
+
+    /// Words again where chats `ids` run, what waits there, their teams and their message box's
+    /// line, for those whose facts changed: never while drawing.
+    func refreshWords(_ ids: some Sequence<String>) {
+        let teams = teamStates()
+        // Only a limit's words count down, and by the minute.
+        let minute = Int64(Date().timeIntervalSince1970) / 60 * 60_000
+        for id in ids {
+            guard let feed = feeds[id], let topic = feed.topic else { continue }
+            let away = unreachableWorker(topic)
+            let state = shownState(topic)
+            let team = teams[id] ?? []
+            var place = PlacePart.Facts()
+            place.host = away?.name ?? hostName(topic)
+            place.away = away != nil
+            place.sandbox = topic.sandbox?.name
+            place.sandboxDown = topic.sandbox?.stateLabel
+            place.project = topic.group.flatMap { listing.groups[$0]?.name }
+            place.branch = topic.checkout?.branch
+            place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0]?.title }.first
+            var words = RowWords.Facts(state: state)
+            words.preview = feed.lines.subtitle
+            let held = state == .approval ? feed.latest?.approval : nil
+            words.call = held.map { .init(name: $0.tool, detail: $0.code ?? $0.path) }
+            words.team = team
+            words.subagents = feed.subagents.count
+            var strip = StripLine.Facts(state: state)
+            strip.away = away?.name
+            strip.sandbox = topic.sandbox?.name
+            strip.sandboxDown = topic.sandbox?.stateLabel
+            strip.step = feed.plan?.stepStatus == .running ? feed.plan?.step : nil
+            strip.call = feed.tool.map { .init(name: $0.call.name, detail: $0.call.detail) }
+            strip.team = team
+            strip.jobs = Int(topic.background?.jobs ?? 0)
+            strip.jobsSinceMs = topic.background?.since_ms
+            strip.sinceMs = state == .running ? topic.turnStartedMs : feed.lines.sinceMs
+            if state == .limited {
+                (words.resetsMs, words.nowMs) = (topic.limitResetsMs, minute)
+                (strip.resetsMs, strip.nowMs) = (topic.limitResetsMs, minute)
+            }
+            feed.say(.init(place: place, words: words, strip: strip))
+        }
+    }
+
     /// Works out the menus, swipes and Stop of chats `ids` and their managers
     /// again, for those whose facts changed: the chat, its unread, its worker's
     /// reach, its pin, voice, its managers' names, and the owner's changes on
@@ -200,6 +262,7 @@ extension AppModel {
     func refreshMenus(_ ids: some Sequence<String>) {
         var all = Set(ids)
         for id in Array(all) { all.formUnion(feeds[id]?.topic?.managers ?? []) }
+        refreshWords(all)
         var changed: [(ChatFeed, RowMenu.Facts)] = []
         for id in all {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
