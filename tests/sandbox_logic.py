@@ -145,6 +145,57 @@ for number, name in enumerate(names, 3):
 json.dump(names, open('OUT', 'w'))
 bridge.kill()
 '''
+LATE_TOKEN_SCRIPT = r'''
+import json, os, select, subprocess, time
+env = dict(os.environ,
+           VENDETTA_TEST_BRIDGE_FIRST_MS='100',
+           VENDETTA_TEST_BRIDGE_CALLER_DELAY_MS='1500')
+bridge = subprocess.Popen(['vendetta', 'mcp-bridge', 'SOCKET'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, bufsize=0, env=env)
+fd = bridge.stdout.fileno()
+buf = bytearray()
+seen = []
+def read_line(timeout_s=15.0):
+    deadline = time.monotonic() + timeout_s
+    while b'\n' not in buf:
+        left = deadline - time.monotonic()
+        assert left > 0, f'timed out waiting for bridge output after {timeout_s}s; seen={seen}; buf={bytes(buf)!r}'
+        ready, _, _ = select.select([fd], [], [], left)
+        assert ready, f'timed out waiting for bridge output after {timeout_s}s; seen={seen}; buf={bytes(buf)!r}'
+        chunk = os.read(fd, 4096)
+        assert chunk, f'bridge exited early; seen={seen}; buf={bytes(buf)!r}'
+        buf.extend(chunk)
+    idx = buf.index(b'\n')
+    line = bytes(buf[:idx])
+    del buf[:idx + 1]
+    return json.loads(line.decode('utf-8'))
+bridge.stdin.write(''.join(json.dumps(m) + '\n' for m in (
+    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+     'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}},
+)).encode('utf-8'))
+bridge.stdin.flush()
+deadline = time.monotonic() + 15.0
+while len(seen) < 3:
+    left = deadline - time.monotonic()
+    assert left > 0, f'timed out waiting for [init, empty list, list_changed]; seen={seen}'
+    seen.append(read_line(left))
+assert seen[0].get('id') == 1, seen
+assert seen[1].get('id') == 2, seen
+assert seen[2].get('method') == 'notifications/tools/list_changed', seen
+bridge.stdin.write((json.dumps({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list', 'params': {}}) + '\n').encode('utf-8'))
+bridge.stdin.flush()
+after = read_line(15.0)
+assert after.get('id') == 3, (seen, after)
+json.dump({
+    'init': seen[0]['result']['serverInfo']['name'],
+    'first': sorted(tool['name'] for tool in seen[1]['result']['tools']),
+    'notified': seen[2]['method'],
+    'after': sorted(tool['name'] for tool in after['result']['tools']),
+}, open('OUT', 'w'))
+bridge.kill()
+'''
 STAND_IN = Path(__file__).resolve().parent / 'stand_in_mcp.py'
 
 
@@ -777,6 +828,22 @@ listen = "{relay_socket}"
             assert hm.compare_digest(b64.urlsafe_b64decode(pad(tag)),
                                       hm.new(key, named.encode(), hl.sha256).digest()), 'not signed by the host'
             assert b64.urlsafe_b64decode(pad(named)).decode().startswith('vendetta:machine:'), 'not the sandbox agent\'s key'
+            # When the token arrives after the first-request wait cap (100 ms cap
+            # with a 1500 ms test-only caller delay), the bridge answers empty at
+            # once, then sends list_changed once the host-signed token connects,
+            # and the next tools/list returns the tools.
+            late = clone / 'late.py'
+            late.write_text(LATE_TOKEN_SCRIPT.replace('SOCKET', entry['args'][1]).replace('OUT', str(clone / 'late.json')))
+            ran(f'run: python3 {late} 2> {clone}/late.err')
+            late_result = wait(lambda: json.loads((clone / 'late.json').read_text())
+                               if (clone / 'late.json').exists() else None, lambda: 'the late-token recovery: '
+                               + ((clone / 'late.err').read_text()[-1500:] if (clone / 'late.err').exists() else 'no run'))
+            assert late_result == {
+                'init': 'vendetta-bridge',
+                'first': [],
+                'notified': 'notifications/tools/list_changed',
+                'after': ['web_tool'],
+            }, late_result
             before = folder_revision()
             assert before > 0, 'the folder carries no revision'
 
