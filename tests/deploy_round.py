@@ -3,9 +3,12 @@
 agent_after.sh and tf_after.sh for real with stand-ins on PATH (`ssh` runs the script it is given in
 a folder that plays the Mac). No real hosts, no logins, no network."""
 
+import fcntl
 import json
 import os
+import re
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -31,6 +34,7 @@ def git(cwd: Path, *args: str) -> str:
 STAND_INS = {
     "ssh": """
 echo "$*" >> "$T/ssh.calls"
+[[ "$*" != *"coordinator workers"* ]] || exec vendetta coordinator workers
 echo "${SSH_AUTH_SOCK:-}" > "$T/ssh.agent"
 if [ -e "$T/lost" ]; then
     # The connection goes once the script has done its work there.
@@ -38,11 +42,12 @@ if [ -e "$T/lost" ]; then
     [ "$(cat "$T/lost")" = late ] && exit 124  # as `timeout` does at the limit
     exit 255
 fi
+echo $$ > "$T/shell.pid"
 HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin:/sshd-only" exec bash -s
 """,
     # Runs the unit to its end, so a test needs no waiting; a name already taken is refused.
     "systemd-run": """
-[ -z "${SSH_AUTH_SOCK:-}" ] || case " $* " in *" --setenv=SSH_AUTH_SOCK "*) ;; *) unset SSH_AUTH_SOCK;; esac
+for v in SSH_AUTH_SOCK DEPLOY_AGENT; do [[ " $* " == *" --setenv=$v"* ]] || unset "$v"; done
 while [[ "$1" == -* ]]; do
     case "$1" in --unit=*) unit="${1#--unit=}";; -p) shift;; esac
     shift
@@ -53,13 +58,26 @@ trap 'rmdir "$T/units/$unit"' EXIT
 """,
     "vendetta": """
 case "$1 $2" in
-    "coordinator workers") printf '{"workers":[{"id":"w1","state":"linked","revision":"%s"}]}' "$(cat "$T/revision")" ;;
-    "agent list") cat "$T/agents.json" ;;
+    "coordinator workers") printf '{"workers":[{"id":"w1","state":"%s","revision":"%s"}]}' \
+        "$([ -e "$T/down" ] && echo unreachable || echo linked)" "$(cat "$T/revision")" ;;
+    "agent key") echo round-key ;;
+    "agent list") [ ! -e "$T/down" ] || exit 1; cat "$T/agents.json" ;;
     "agent create")
         while [ $# -gt 0 ]; do case "$1" in --name) name="$2";; --prompt) prompt="$2";; esac; shift; done
         printf '{"agents":[{"title":"%s","conversation_key":"k1","state":"idle"}]}' "$name" > "$T/agents.json"
         sed -n '/^```bash$/,/^```$/{//!p}' <<<"$prompt" > "$T/agent.script"
-        HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin" bash "$T/agent.script" </dev/null > "$T/agent.out" 2>&1 || true ;;
+        HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin" bash "$T/agent.script" </dev/null > "$T/agent.out" 2>&1 || true
+        echo 0 > "$T/reads" ;;
+    # The script has run, but its agent replies only from the third look on; until then it counts as running.
+    "agent transcript")
+        n=$(($(cat "$T/reads") + 1)); echo $n > "$T/reads"
+        python3 -c 'import json, sys
+prompt, out, done = open(sys.argv[1]).read(), open(sys.argv[2]).read(), int(sys.argv[3]) > 2
+reply = [{"owner": False, "text": "```\\n" + "".join(out.splitlines(True)[-20:]) + "```"}] if done else []
+print(json.dumps({"messages": [{"owner": True, "text": prompt}, *reply]}))' "$T/agent.script" "$T/agent.out" "$n" ;;
+    "agent delete") [ "$(cat "$T/reads")" -gt 2 ] || echo "$3" >> "$T/deleted-early" ;;
+    "alert --sound") echo "$VENDETTA_AGENT: $4" >> "$T/alerts" ;;
+    "people update") exit 1 ;;
     "secret exec")
         while [ "$1" != -- ]; do shift; done; shift
         case "$*" in
@@ -83,6 +101,7 @@ echo "$PATH" > "$T/install.path"
 git rev-parse HEAD >> "$T/installs"
 # The worker relinks well before the install ends.
 git rev-parse HEAD > "$T/revision"
+rm -f "$T/down"
 if [ -p "$T/hold" ]; then
     mv "$T/hold" "$T/held"
     echo installing > "$T/started"
@@ -118,7 +137,7 @@ class Remote:
             (bin_dir / name).chmod(0o755)
         (self.mac / ".local" / "bin").symlink_to(bin_dir)
         self.env = {**os.environ, "T": str(base), "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                    "SSH_AUTH_SOCK": str(base / "agent.sock")}
+                    "SSH_AUTH_SOCK": str(base / "agent.sock"), "DEPLOY_AGENT": "round-agent"}
         self.env.pop("XDG_STATE_HOME", None)
         self.write("agents.json", '{"agents":[]}')
 
@@ -167,11 +186,11 @@ class Remote:
         run(self.update_cmd(commit, tag, keys), env=self.env, timeout=30)
         return self.log(f"agent-mac-{tag}")
 
-    def testflight(self, tag: str, keys: dict) -> tuple[str, str]:
+    def testflight(self, tag: str, keys: dict, commit: str = "", last: str = "") -> tuple[str, str]:
         tf = {"build_cwd": str(self.cwd), "signing_dir": str(self.base / "signing"), "app_id": "1",
               "asc_key_secret": "ref", "upload_ssh": "here", **keys}
-        run(["bash", str(SCRIPTS / "tf_after.sh"), str(self.repo), self.second, self.first, tag, str(self.state),
-             json.dumps(tf), "start"], env=self.env, timeout=30)
+        run(["bash", str(SCRIPTS / "tf_after.sh"), str(self.repo), commit or self.second,
+             last or self.first, tag, str(self.state), json.dumps(tf), "start"], env=self.env, timeout=30)
         return self.log(f"tf-{tag}")
 
     def log(self, name: str) -> tuple[str, str]:
@@ -198,13 +217,15 @@ def update_succeeds(r: Remote) -> None:
         assert option in calls, calls
     # The next run at the commit has nothing to do.
     expect(r.update(r.second, "t2"), "agent-done 0", "already on")
-    assert r.read("installs") == r.second
+    assert r.read("installs") == r.second and not r.read("alerts")
 
 
 def update_fails_after_the_worker_relinked(r: Remote) -> None:
     r.write("install.fails")
     expect(r.update(r.second, "t1"), "agent-done 1", "web build failed", "exit 13")
     assert r.read("revision") == r.second
+    alert = r.read("alerts")
+    assert alert.startswith("round-agent: Deploy t1: the update of mac") and "ended with exit 13" in alert, alert
     # A rerun at the commit repairs it.
     r.clear("install.fails")
     expect(r.update(r.second, "t2"), "agent-done 0", "did not finish")
@@ -255,6 +276,8 @@ def two_updates_at_once(r: Remote) -> None:
         os.close(hold)
         os.close(started)
     expect(r.log("agent-mac-t1"), "agent-done 0")
+    # The refused run did nothing, so it leaves nothing unfinished.
+    expect(r.update(r.first, "t4"), "agent-done 0", "already on")
     assert r.read("head-after-hold") == r.first, "the second round moved the first's worktree"
     expect(r.update(r.second, "t3"), "agent-done 0")
 
@@ -262,6 +285,99 @@ def two_updates_at_once(r: Remote) -> None:
 def update_without_ssh_uses_an_agent(r: Remote) -> None:
     expect(r.update(r.second, "t1", {}), "agent-done 0", "agent k1", "agent deleted")
     assert r.read("installs") == r.second and not r.read("ssh.calls")
+
+
+def the_lock_outlives_the_outer_shell(r: Remote) -> None:
+    for fifo in ("hold", "started"):
+        os.mkfifo(r.base / fifo)
+    hold, started = (os.open(r.base / fifo, os.O_RDWR) for fifo in ("hold", "started"))
+    first = subprocess.Popen(r.update_cmd(r.second, "t1", SSH), env=r.env)
+    try:
+        assert select.select([started], [], [], 30)[0], "the first update never installed"
+        os.kill(int(r.read("shell.pid")), signal.SIGKILL)
+        first.wait(30)
+        expect(r.log("agent-mac-t1"), "agent-done 1")
+        expect(r.update(r.second, "t2"), "agent-done 1", "nothing done")
+    finally:
+        os.write(hold, b"go\n")
+        with open(r.mac / "vendetta-wt" / "deploy-agent.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # until the first script ends
+        os.close(hold)
+        os.close(started)
+    # Free again, and the first never said how it ended.
+    expect(r.update(r.second, "t3"), "agent-done 0", "did not finish")
+
+
+def update_repairs_a_worker_left_down(r: Remote) -> None:
+    r.write("down")
+    r.write("install.fails")
+    expect(r.update(r.second, "t1", {}), "agent-done 1", "is not linked")
+    assert not r.read("installs")
+    expect(r.update(r.second, "t2"), "agent-done 1", "worker does not answer", "exit 13")
+    r.write("down")
+    r.clear("install.fails")
+    expect(r.update(r.second, "t3"), "agent-done 0", "unreachable")
+
+
+def update_asks_the_coordinator_with_a_limit(r: Remote) -> None:
+    expect(r.update(r.second, "t1", {**SSH, "coordinator_ssh": "coordinator"}), "agent-done 0")
+    calls = [c for c in r.read("ssh.calls").splitlines() if "coordinator workers" in c]
+    assert calls and all("ConnectTimeout=" in c and "ServerAliveInterval=" in c for c in calls), calls
+
+
+def an_agents_update_is_judged_by_its_exit_status(r: Remote) -> None:
+    r.write("install.fails")
+    expect(r.update(r.second, "t1", {}), "agent-done 1", "web build failed", "exit 13", "agent deleted")
+    assert not r.read("deleted-early"), "the agent was deleted while its script ran"
+    r.clear("install.fails")
+    expect(r.update(r.second, "t2", {}), "agent-done 0", "did not finish")
+    assert r.read("installs").split() == [r.second] * 2
+
+
+def an_agent_that_never_says_is_left_alone(r: Remote) -> None:
+    script = r.base / "bin" / "vendetta"
+    script.write_text(script.read_text().replace('"agent transcript")', '"agent transcript") exit 1 ;; unused)'))
+    seq = r.base / "bin" / "seq"
+    seq.write_text("#!/bin/bash\necho 1 2 3\n")  # the 90 minutes, in three looks
+    seq.chmod(0o755)
+    expect(r.update(r.second, "t1", {}), "agent-done 1", "may still be running")
+    assert "agent deleted" not in r.log("agent-mac-t1")[0]
+
+
+def a_failed_testflight_build_is_made_up_for(r: Remote) -> None:
+    keys = {"build_ssh": "mac-ssh"}
+    r.write("lost", "before")
+    expect(r.testflight("t1", keys), "tf-done 1")
+    assert "round-agent: Deploy t1: TestFlight" in r.read("alerts"), r.read("alerts")
+    r.clear("lost")
+    # The next round starts from the commit whose build failed, and changes nothing in ios/.
+    (r.repo / "README.md").write_text("more")
+    git(r.repo, "add", "-A")
+    git(r.repo, "commit", "-q", "-m", "third")
+    third = git(r.repo, "rev-parse", "HEAD")
+    expect(r.testflight("t2", keys, third, r.second), "tf-done 0", "build 8: VALID")
+    assert r.read("uploaded") == f"ipa of {third}"
+    expect(r.testflight("t3", keys, third, r.second), "tf-done 0", "no ios/ change")
+
+
+def the_round_says_what_did_not_start(r: Remote) -> None:
+    """step_optional_after alone, taken out of round.sh: the rest of a round needs real hosts."""
+    text = (SCRIPTS / "round.sh").read_text()
+    parts = re.findall(r"^(?:run_cmd|start_after|step_optional_after|agent_hosts_json)\(\) \{\n.*?^\}\n", text, re.M | re.S)
+    parts += re.findall(r"^.*DEPLOY_AGENT=\"\$\{DEPLOY_AGENT:-.*\n", text, re.M)
+    host = {"role": "agent", "place": "mac", "worker_id": "w1", "cwd": "relative"}
+    cfg = {"hosts": {"m": host}, "people": {"enabled": True}, "testflight": {"enabled": True, "build_cwd": "relative"}}
+    env = {k: v for k, v in r.env.items() if k != "DEPLOY_AGENT"}
+    env |= {"cfg_json": json.dumps(cfg), "SCRIPT_DIR": str(SCRIPTS), "STATE_DIR": str(r.state), "tag": "t1",
+            "LOG_DIR": str(r.state / "logs"), "COMMIT": r.second, "LAST": r.first, "REPO": str(r.repo),
+            "BIN_DIR": str(r.base / "bin"), "SLICE": "s", "dry_run": "0"}
+    res = run(["bash", "-c", "set -euo pipefail\n" + "".join(parts) + "step_optional_after"], env=env, timeout=30)
+    assert res.returncode == 0, res.stderr
+    for text in ("needs an absolute cwd", "build_cwd must be an absolute path"):
+        assert text in res.stderr, f"the round does not say {text!r}: {res.stderr}"
+    alerts = r.read("alerts")
+    for text in ("the update of mac", "TestFlight", "the people update"):
+        assert f"round-key: Deploy t1: {text}" in alerts, f"no alert for {text!r}: {alerts}"
 
 
 def a_tool_that_reads_its_input_leaves_the_script_alone(r: Remote) -> None:
@@ -289,7 +405,7 @@ def testflight_never_ships_a_stale_ipa(r: Remote) -> None:
         for tag in (f"{name}1", f"{name}2"):
             log = r.testflight(tag, keys)
             assert not r.read("uploaded"), f"an earlier build's IPA was uploaded:\n{log[0]}"
-            expect(log, "tf-done 1", *(["kit failed", "exit 24"] if name == "ssh" else ["no IPA after"]))
+            expect(log, "tf-done 1", "kit failed", "exit 24")
         r.clear("kit.fails")
 
 
@@ -313,6 +429,13 @@ REMOTE_TESTS = [
     update_loses_the_connection,
     two_updates_at_once,
     update_without_ssh_uses_an_agent,
+    the_lock_outlives_the_outer_shell,
+    update_repairs_a_worker_left_down,
+    update_asks_the_coordinator_with_a_limit,
+    an_agents_update_is_judged_by_its_exit_status,
+    an_agent_that_never_says_is_left_alone,
+    a_failed_testflight_build_is_made_up_for,
+    the_round_says_what_did_not_start,
     a_tool_that_reads_its_input_leaves_the_script_alone,
     testflight_succeeds,
     testflight_never_ships_a_stale_ipa,
@@ -323,7 +446,8 @@ REMOTE_TESTS = [
 
 def run_remote(test) -> str:
     """Runs TEST in a folder of its own; what went wrong, or nothing."""
-    with tempfile.TemporaryDirectory() as tmp:
+    # A failed test can leave a script running, still writing there.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         try:
             test(Remote(Path(tmp)))
         except (AssertionError, OSError, subprocess.TimeoutExpired) as e:

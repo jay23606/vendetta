@@ -9,7 +9,7 @@ SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 export VENDETTA_DEPLOY_ROUND=1
 # Detached steps alert the agent that runs the round (if any) when they fail.
-DEPLOY_AGENT="${DEPLOY_AGENT:-$(vendetta agent key 2>/dev/null || true)}"
+export DEPLOY_AGENT="${DEPLOY_AGENT:-$(vendetta agent key 2>/dev/null || true)}"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
 if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR/hypr" ]; then
     HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1 || true)
@@ -608,6 +608,14 @@ step_push() {
     echo "pushed $COMMIT to $REMOTE_BRANCH"
 }
 
+# Starts a step that goes on after the round. The round's own work is done, so a failed start does not
+# fail it: it is said here.
+start_after() {
+    local log="$1"
+    shift
+    run_cmd "$@" || echo "warning: not started: $(grep '^FAIL' "$log" 2>/dev/null | tail -1 | cut -c1-200) (see $log)" >&2
+}
+
 step_optional_after() {
     local people_enabled ci_url ci_wait people_jobs
     people_enabled=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("people",{}).get("enabled") else 0)' "$cfg_json")
@@ -618,7 +626,7 @@ step_optional_after() {
         run_cmd bash -c "
             if command -v systemd-run >/dev/null 2>&1; then
                 systemd-run --user --quiet --collect --unit='deploy-people-$tag' --slice='$SLICE' -p Nice=19 \
-                    ${SSH_AUTH_SOCK:+--setenv=SSH_AUTH_SOCK} \
+                    ${SSH_AUTH_SOCK:+--setenv=SSH_AUTH_SOCK} ${DEPLOY_AGENT:+--setenv=DEPLOY_AGENT} \
                     bash '$SCRIPT_DIR/people_after.sh' '$COMMIT' '$tag' '$STATE_DIR' '$BIN_DIR' '$people_jobs' '$ci_url' '$ci_wait'
             else
                 bash '$SCRIPT_DIR/people_after.sh' '$COMMIT' '$tag' '$STATE_DIR' '$BIN_DIR' '$people_jobs' '$ci_url' '$ci_wait' &
@@ -642,12 +650,14 @@ step_optional_after() {
 
     while IFS= read -r hjson; do
         [ -z "$hjson" ] && continue
-        run_cmd bash "$SCRIPT_DIR/agent_after.sh" "$COMMIT" "$tag" "$STATE_DIR" "$hjson" start || true
+        start_after "$LOG_DIR/agent-$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["place"])' "$hjson")-$tag.log" \
+            bash "$SCRIPT_DIR/agent_after.sh" "$COMMIT" "$tag" "$STATE_DIR" "$hjson" start
     done < <(agent_hosts_json)
 
     tf_enabled=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("enabled") else 0)' "$tf_json")
     if [ "$tf_enabled" = 1 ]; then
-        run_cmd bash "$SCRIPT_DIR/tf_after.sh" "$REPO" "$COMMIT" "$LAST" "$tag" "$STATE_DIR" "$tf_json" start || true
+        start_after "$LOG_DIR/tf-$tag.log" \
+            bash "$SCRIPT_DIR/tf_after.sh" "$REPO" "$COMMIT" "$LAST" "$tag" "$STATE_DIR" "$tf_json" start
     fi
 }
 
