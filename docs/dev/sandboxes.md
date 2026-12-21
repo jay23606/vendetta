@@ -47,4 +47,4 @@ A host running its own Vendetta (`vendetta = true`): only that Vendetta's own sa
 - Each pipe direction holds its window unacked at most.
 - Any change to the lines or to channel/pipe numbering bumps `LINK_PROTOCOL`.
 - A relink's backoff resets only once its events are subscribed: a reporter that says hello and dies still backs off.
-- Nothing spins on a refused pipe: the reporter takes 256 connections/s per socket at most; `vendetta mcp-bridge` backs off 250 ms, doubling to 2 s, after a connection that ended silently.
+- Nothing spins on a refused pipe: the reporter takes 256 connections/s per socket at most; `vendetta mcp-bridge` backs off 250 ms, doubling to 2 s, after a connection that ended silently, and 1 s doubling to 30 s when asking the worker for a caller token fails.

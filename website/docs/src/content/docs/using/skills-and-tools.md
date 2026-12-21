@@ -1,7 +1,7 @@
 ---
 title: "Skills and MCP servers"
 description: "You install a skill or an MCP server with Vendetta once, and every agent of yours has it: Claude, omp, Codex, OpenCode and Antigravity, on every host joined to your coordinator, whether Vendetta…"
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-21
 lead: false
 ---
 
@@ -152,4 +152,6 @@ vendetta mcp remove NAME
   sandbox project's session must first name a live agent of that sandbox with the agent's caller
   token; the worker ends anything else before any MCP, and a host agent's token is refused on a
   sandbox's socket. A person's container's sessions go on unnamed, and no caller is forwarded for them.
-  A bridge no agent runs (a `docker exec` in the sandbox) lists no tools and refuses calls at once.
+  A bridge whose agent is not confirmed yet (including one no agent runs, such as a `docker exec` in
+  the sandbox) lists no tools and refuses calls at once while asking the worker in the background;
+  once a live agent is confirmed, it connects and tells the session to list tools again.
