@@ -196,6 +196,7 @@ export const register = on => {
     const api = nativeApi($);
     readiness.activity();
     bridge.activity++;
+    bridge.turnOver = e.turnId;
     await bind(api);
     const epoch = bridge.epoch;
     const generation = readiness.generation;
@@ -233,6 +234,12 @@ export const register = on => {
     const text = await workflows.current(nativeApi($));
     if (text) sections.push({ id: 'vendetta:workflows', text, scope: 'session' });
     return { sections };
+  });
+
+  // Observed: whether Claude waits on the person, and on what.
+  on('session.state', ($, e, next) => {
+    bridge.sessionState(nativeApi($), e);
+    return next(e);
   });
 
   // Observed: what the status line reads, after each turn and as a limit moves.

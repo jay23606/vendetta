@@ -57,13 +57,11 @@ const COMMAND_TICKS = 30;
 // Heartbeats between reads of what the session has cost.
 const USAGE_TICKS = 10;
 const MAX_LIMITS = 8;
-// Heartbeats between looks for a dialog nothing told of under a quiet turn,
-// and how many looks at a known one without it close that one.
-const DIALOG_BEATS = 4;
+// Looks at a known dialog without it that close it.
 const DIALOG_CLOSED_LOOKS = 2;
-// Heartbeats a running turn goes without activity before the Mod looks for a
-// dialog nothing told it of (Claude's own, after a flagged message).
-const QUIET_TURN_BEATS = 20;
+// Heartbeats Claude waits on the person in a running turn, with nothing told
+// of what it asks, before that is told: 2 s, for what describes itself.
+const WAITING_BEATS = 4;
 // Dialogs closed lately, by what raised them, never told again.
 const MAX_CLOSED_DIALOGS = 32;
 
@@ -459,8 +457,13 @@ export class NativeBridge {
     // cannot answer: Claude's own confirmations, an MCP server's request.
     this.dialog = null;
     this.closedDialogs = [];
-    this.dialogBeats = 0;
-    this.quietSince = { activity: 0, beats: 0 };
+    // What Claude says it waits on the person for ('dialog open'), null when
+    // it does not, how often that began, and the heartbeats it went untold.
+    this.waitingOn = null;
+    this.waits = 0;
+    this.waitingBeats = 0;
+    // The turn whose end is being told: Claude's own is over.
+    this.turnOver = null;
     // Subagents Claude lists as working, and their calls in flight.
     this.working = new Set();
     // The same subagents' rows as the apps show them, by id, and each one's
@@ -1376,9 +1379,10 @@ export class NativeBridge {
       if (this.pending !== command) return 'uncertain';
       let probe = null;
       // An empty append changes nothing; Claude refuses it while a dialog
-      // holds the keys.
+      // holds the keys, a panel someone opened meanwhile too: only one Claude
+      // says it waits on is the command's.
       try { probe = await api.prompt.fill({ text: '', mode: 'append' }); } catch { /* Unknown is no dialog. */ }
-      if (probe?.refusal === 'dialog') return 'terminal';
+      if (probe?.refusal === 'dialog' && this.waitingOn !== null) return 'terminal';
       let now = null;
       try { if (start !== null) now = await api.clock.now(); } catch { /* Unknown: keep looking. */ }
       if (typeof now === 'number' && typeof start === 'number' && now - start >= COMMAND_RUNNING_MS) return 'running';
@@ -1399,7 +1403,6 @@ export class NativeBridge {
     if (this.dialog?.key === key || this.closedDialogs.includes(key)) return;
     if (this.dialog) this.forget(this.dialog.key);
     this.dialog = { key, id: crypto.randomUUID().replaceAll('-', ''), shown, quiet: 0 };
-    this.dialogBeats = 0;
     void this.publish(api);
   }
   closeDialog(api, key = this.dialog?.key) {
@@ -1412,32 +1415,47 @@ export class NativeBridge {
     this.closedDialogs.push(key);
     if (this.closedDialogs.length > MAX_CLOSED_DIALOGS) this.closedDialogs.shift();
   }
-  // While such a dialog is open, a look now and then at whether it still holds
+  // Claude's own word on whether it waits on the person. In a running turn a
+  // panel someone opened reads busy, and only what holds the turn reads
+  // waiting; in an idle session any panel does.
+  sessionState(api, e) {
+    const waitingOn = e.status === 'waiting' ? clip(e.waitingFor, 128) || 'input needed' : null;
+    if (waitingOn === this.waitingOn) return;
+    this.waitingOn = waitingOn;
+    this.waits++;
+    this.waitingBeats = 0;
+    if (this.dialog?.key.startsWith('waiting:')) this.closeDialog(api);
+  }
+  // Tells of a dialog nothing described that a running turn waits on (Claude's
+  // own, after a flagged message), and looks whether a known one still holds
   // Claude's keys: an empty append at the caret changes nothing, and Claude
-  // refuses it under a dialog. An MCP server's request closes with its result.
+  // refuses it under a dialog. That refusal alone never tells of one: a panel
+  // the person opened gives it too.
   async watchDialog(api) {
-    if (this.quietSince.activity !== this.activity) this.quietSince = { activity: this.activity, beats: 0 };
-    else this.quietSince.beats++;
     const dialog = this.dialog;
-    // A running turn gone quiet may wait on a dialog nothing told of: looked
-    // for then alone, never while the person works in an idle session.
-    const stalled = !dialog && this.state === 'running' && this.quietSince.beats >= QUIET_TURN_BEATS &&
-      !this.pending && !this.question() && !this.asking() && !this.suspended;
-    // A known one is looked at every beat, so an answer from an app is seen
-    // closed at once; a quiet turn's only now and then.
-    if ((!dialog && !stalled) || (!dialog && ++this.dialogBeats % DIALOG_BEATS)) return;
+    if (!dialog) {
+      const untold = this.waitingOn !== null && this.state === 'running' && this.currentTurn !== null &&
+        this.turnOver !== this.currentTurn && !this.pending && !this.question() && !this.asking() && !this.suspended;
+      this.waitingBeats = untold ? this.waitingBeats + 1 : 0;
+      if (this.waitingBeats >= WAITING_BEATS) this.openDialog(api, `waiting:${this.waits}`, { header: this.waitingOn, options: [] });
+      return;
+    }
+    // Closed by Claude's word, or with its turn.
+    if (dialog.key.startsWith('waiting:')) {
+      if (this.state === 'idle') this.closeDialog(api);
+      return;
+    }
+    // A panel a message met, with a turn since at work under it, asks nothing.
+    if (dialog.key.startsWith('covered:') && this.currentTurn !== null && this.waitingOn === null) {
+      this.closeDialog(api);
+      return;
+    }
     let covered = null;
     try {
       const box = await api.prompt.read();
       const probe = await api.prompt.fill({ text: '', mode: 'append', cursor: box.cursor });
       covered = probe?.refusal === 'dialog';
     } catch { /* Unknown keeps it open. */ }
-    if (!dialog) {
-      if (covered && !this.dialog && this.activity === this.quietSince.activity) {
-        this.openDialog(api, `covered:${this.activity}:${this.epoch}`, { options: [] });
-      }
-      return;
-    }
     if (this.dialog !== dialog || covered === null) return;
     dialog.quiet = covered ? 0 : dialog.quiet + 1;
     if (dialog.quiet >= DIALOG_CLOSED_LOOKS) this.closeDialog(api, dialog.key);

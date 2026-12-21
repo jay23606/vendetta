@@ -79,6 +79,9 @@ refused `terminal_only`, Claude's terminal showing no panel and taking the next 
 Claude Mod dialog or `answer_agent_dialog` changes also run `python3 tests/claude_dialog.py`:
 an app device answers Claude's mods confirmation and three MCP forms from their cards;
 one only the terminal takes is told.
+Claude Mod dialog or `session.state` changes also run `python3 tests/claude_quiet_turn.py`: with
+`/status` left open, a silent command, a slow model and a slow hook read running; Claude's own refusal
+dialog is told with its choices and closes at once.
 Claude Mod dialog, `blocker.rs`, or `send_message` panel changes also run `python3 tests/claude_unblock.py`:
 with `/mcp`, `/model`'s picker, then `/resume` opened in Claude's terminal, the owner's message closes the
 panel and goes, and the picker, its Switch model?, and the unknown list are answered from their mirrored options.

@@ -101,8 +101,12 @@ permission dialog or other dialog, or close a panel.
   once the dialog has shown 150 ms (Claude refuses keys sooner); one still open after is the
   terminal's, never typed again. Esc only on the owner's tap, or unasked on a show-only view
   (`/mcp`, settings) when the owner's message comes. Never Claude's settings.
-- The Mod finds those dialogs with an empty `prompt.fill` at the caret; MCP forms open at the
-  Elicitation hook and close at ElicitationResult.
+- Never told as asking without evidence that it is: a refused empty `prompt.fill` is none, as
+  any panel the person opened refuses it. In a running turn Claude's own `session.state` tells
+  of a dialog nothing described (its refusal dialog comes with `turn.step` in flight); it reads
+  `busy` under a panel there, but `waiting` under any in an idle session. The empty fill only
+  sees a known one close, or a panel a message meets. MCP forms open at the Elicitation hook
+  and close at ElicitationResult.
 
 ## Hooks
 

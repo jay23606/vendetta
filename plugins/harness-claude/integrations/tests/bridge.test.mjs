@@ -1248,7 +1248,12 @@ test('a command whose dialog holds the terminal is told, and the session takes n
   assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'Opus' }), true);
   assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'sonnet' }), false);
   assert.equal(bridge.switchChosen({ source: 'picker', requested_model: 'opus' }), false);
+  // A panel someone opens meanwhile is not the command's: Claude waits on nobody.
   dialog = true;
+  const looks = fills;
+  while (fills < looks + 2 && !settled().length) await settle();
+  assert.deepEqual(settled(), []);
+  bridge.sessionState($, { status: 'waiting', waitingFor: 'dialog open' });
   while (!settled().length) await settle();
   assert.deepEqual(settled(), ['terminal']);
   assert.equal(bridge.canSubmit(), false);
@@ -2560,27 +2565,141 @@ test("each form Claude draws for an MCP server says how its terminal takes an an
   assert.equal(describeConfirmation([{ question: 'a?', options: [...options, ...options, ...options, ...options, { label: 'ninth' }] }]).answer, undefined);
 });
 
-test('a running turn gone quiet under a dialog nothing told of is told as one, and an active one is not looked at', { timeout: 4000 }, async () => {
+// Claude refuses an empty fill under any panel, so that never tells a dialog: its own
+// `session.state` does, `busy` in a turn under a panel the person opened.
+async function coveredTurn(turnId = 'turn') {
   const harness = await nativeHookHarness();
+  const fills = [];
+  harness.$.prompt.read = async () => ({ text: '', cursor: 0 });
+  harness.$.prompt.fill = async input => { fills.push(input); return { isFilled: false, refusal: 'dialog', text: '' }; };
+  const says = (status, waitingFor) => harness.invoke('session.state', { status, ...(waitingFor ? { waitingFor } : {}) }, async () => ({ status }));
+  const beat = async count => { for (let i = 0; i < count; i++) { harness.heartbeat(); await settle(); } };
+  await harness.invoke('turn.start', { turnId, text: 'go' }, async () => ({ turnId }));
+  await says('busy');
+  return { harness, fills, says, beat, told: () => harness.states.filter(state => state.dialog || state.state === 'input') };
+}
+
+// Pumps a turn.step whose request ends only when `answer` settles.
+function step(harness, answer, e = {}) {
+  const stream = harness.invoke('turn.step', { turnId: 'turn', index: 0, model: 'm', messageCount: 1, ...e },
+    async function* () { yield { kind: 'engine', ref: 1 }; return await answer; });
+  return (async () => { for (;;) { const { done, value } = await stream.next(); if (done) return value; } })();
+}
+
+test('a dialog of its own that Claude waits on mid-request is told as one, once, and closed the moment it goes on', { timeout: 4000 }, async () => {
+  const { harness, fills, says, beat } = await coveredTurn();
   try {
-    let covered = true;
-    const fills = [];
-    harness.$.prompt.read = async () => ({ text: '', cursor: 0 });
-    harness.$.prompt.fill = async input => { fills.push(input); return covered ? { isFilled: false, refusal: 'dialog', text: '' } : { isFilled: true, text: '', cursor: 0 }; };
-    await harness.invoke('turn.start', { turnId: 'quiet-turn', text: 'go' }, async () => ({ turnId: 'quiet-turn' }));
-    const beat = async count => { for (let i = 0; i < count; i++) { harness.heartbeat(); await settle(); } };
-    // Activity keeps the prompt untouched.
-    await beat(10);
-    assert.equal(fills.length, 0);
-    await beat(30);
+    // As Claude 2.1.354 draws "Session paused" after a flagged message: its request still in flight.
+    const answer = deferred();
+    const stepped = step(harness, answer.promise);
+    await says('waiting', 'dialog open');
+    await beat(3);
+    assert.equal(harness.states.at(-1).dialog, undefined, 'one that describes itself comes first');
+    await beat(1);
     const told = await harness.stateWhere(state => state.dialog);
     assert.equal(told.state, 'input');
     assert.equal(told.can_submit, false);
+    assert.equal(told.dialog.header, 'dialog open');
     assert.deepEqual(told.dialog.options, []);
-    assert.equal(told.dialog.question, undefined);
-    covered = false;
-    await beat(12);
-    await harness.stateWhere(state => !state.dialog);
+    await beat(30);
+    assert.equal(harness.states.at(-1).dialog.id, told.dialog.id);
+    assert.equal(fills.length, 0);
+    // Answered there: closed with no look, whatever covers the prompt next.
+    await says('busy');
+    const closed = await harness.stateWhere(state => !state.dialog);
+    assert.equal(closed.state, 'running');
+    await beat(30);
+    assert.equal(harness.states.at(-1).dialog, undefined);
+    // Another in the same turn is a new one.
+    await says('waiting', 'sandbox request');
+    await beat(4);
+    const next = await harness.stateWhere(state => state.dialog);
+    assert.notEqual(next.dialog.id, told.dialog.id);
+    assert.equal(next.dialog.header, 'sandbox request');
+    answer.resolve({ turnId: 'turn', index: 0, answer: '', toolUses: [], stopReason: null, usage: null });
+    await stepped;
+    // Its turn over with no word from Claude: closed too.
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'refusal', isAborted: false }, async () => ({ text: '' }));
+    await beat(1);
+    assert.equal((await harness.stateWhere(state => !state.dialog)).state, 'idle');
+  } finally { await harness.close(); }
+});
+
+test('a busy turn under a panel someone left open is never told as asking, whatever it is busy with', { timeout: 8000 }, async () => {
+  const { harness, fills, says, beat, told } = await coveredTurn();
+  try {
+    // The model has not answered, is retried, throws, or is interrupted.
+    const answer = deferred();
+    const stepped = step(harness, answer.promise);
+    await beat(60);
+    answer.resolve({ turnId: 'turn', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', usage: null });
+    await stepped;
+    await assert.rejects(step(harness, Promise.reject(new Error('overloaded')), { index: 1 }), /overloaded/);
+    await beat(60);
+    // A command says nothing for long, then ends, and a hook runs after it.
+    const command = deferred();
+    const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'long', command: 'cargo clippy' }, async () => {
+      await harness.invoke('tool.run', { tool: 'Bash', tool_use_id: 'long' }, async () => ({}));
+      return command.promise;
+    });
+    await beat(60);
+    command.resolve({ data: {} });
+    await call;
+    await beat(60);
+    // A subagent works.
+    await harness.invoke('turn.start', { turnId: 'sub', text: '', agentId: 'a1' }, async () => ({ turnId: 'sub' }));
+    await beat(60);
+    // The turn's end is slow, and to Claude the open panel then holds an idle session.
+    await says('waiting', 'dialog open');
+    const ended = deferred();
+    const completed = harness.invoke('turn.complete', { turnId: 'turn', reason: 'answer', isAborted: false }, () => ended.promise);
+    await beat(60);
+    ended.resolve({ text: '' });
+    await completed;
+    await beat(60);
+    assert.equal(harness.states.at(-1).state, 'idle');
+    assert.deepEqual(told(), []);
+    assert.equal(fills.length, 0);
+  } finally { await harness.close(); }
+});
+
+test('a panel a message met is told no more once a turn works under it', { timeout: 4000 }, async () => {
+  const { harness, says, beat } = await coveredTurn();
+  try {
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'answer', isAborted: false }, async () => ({ text: '' }));
+    await says('waiting', 'dialog open');
+    harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: 'under a panel', require_idle: false });
+    assert.equal((await harness.settled.promise).status, 'terminal');
+    await beat(10);
+    assert.equal(harness.states.at(-1).state, 'input');
+    // A background subagent's report starts a turn, the panel still open.
+    await harness.invoke('turn.start', { turnId: 'woken', text: '' }, async () => ({ turnId: 'woken' }));
+    await says('busy');
+    await beat(1);
+    const working = await harness.stateWhere(state => !state.dialog);
+    assert.equal(working.state, 'running');
+    assert.equal(working.can_submit, true);
+  } finally { await harness.close(); }
+});
+
+test('what Claude waits on is told once where its question or permission dialog already is', { timeout: 4000 }, async () => {
+  const { harness, says, beat } = await coveredTurn();
+  try {
+    const answer = deferred();
+    const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'asks', command: 'rm x' }, async () => {
+      await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: 'asks', input: { command: 'rm x' }, approver: 'person' }, async () => ({ decision: 'ask' }));
+      await harness.invoke('classic.PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'rm x' } }, async () => ({}));
+      return answer.promise;
+    });
+    await says('waiting', 'permission prompt');
+    await beat(20);
+    const shown = harness.states.at(-1);
+    assert.equal(shown.state, 'approval');
+    assert.equal(shown.dialog, undefined);
+    await says('busy');
+    answer.resolve({ data: {} });
+    await call;
+    assert.equal(harness.states.filter(state => state.dialog).length, 0);
   } finally { await harness.close(); }
 });
 
