@@ -905,9 +905,10 @@ only shows (`/mcp`, settings) is closed for the next message instead, which is
 followed by `Closed /mcp's panel in the terminal.` Any other comes once as a plain
 message: `Claude is asking in its terminal: QUESTION`, then each choice on a line of
 its own, or `(HEADER)` in place of a question it cannot read. One known only to hold the
-prompt, as a refused send found it, says `Something open in Claude's terminal holds its
+prompt, as a refused send or a command that still runs found it, says `Something open in Claude's terminal holds its
 prompt.` Sends are refused meanwhile, `terminal_prompt`. Once it closes, that message is
-edited to say so.
+edited to say so; once its card or another notice shows it instead, to `What Claude's
+terminal showed is in a newer message below.`
 
 A Claude Code session's main-loop permission dialog comes as a message naming the
 call in its text, `Approval needed`, with `Allow once` and `Deny` buttons bound to that

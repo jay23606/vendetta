@@ -962,6 +962,16 @@ impl Dialog {
     pub fn closed_text(name: &str) -> String {
         format!("What was open in {name}'s terminal has closed.")
     }
+    /// What the chat reads in place of `text` once a later message shows the
+    /// dialog: its card, or another notice. True after it closes too.
+    pub fn moved_text(name: &str) -> String {
+        format!("What {name}'s terminal showed is in a newer message below.")
+    }
+    /// What the chat reads in place of `text` once the screen shows a view
+    /// that only shows (`is_panel`), which gets no card.
+    pub fn panel_text(name: &str) -> String {
+        format!("{name}'s terminal showed a view that asks nothing. Your next message closes it.")
+    }
     /// Whether it is a view that only shows, which the owner's next message
     /// closes: no card, no notice.
     pub fn is_panel(&self) -> bool {

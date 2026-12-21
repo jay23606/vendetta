@@ -32,7 +32,7 @@ impl Router {
     /// saying how it can still be answered: the agent exited or restarted. A
     /// terminal dialog the chat was told of went with it.
     pub(super) fn retire_asks(&mut self, index: usize, answerable: Answerable) -> Result<()> {
-        self.settle_dialog(index)?;
+        self.settle_dialog(index, vendetta_protocol::Dialog::closed_text)?;
         let Some(destination) = self.state.topics[index].destination.clone() else {
             return Ok(());
         };
@@ -588,26 +588,45 @@ impl Router {
     /// MCP server's request): what it asks and its choices. Recorded before
     /// it is sent, so it is never told twice.
     pub(super) fn sync_dialog(&mut self, index: usize, agent: &Agent) -> Result<()> {
-        let open = if agent.state == AgentState::Input && !agent.question_pending {
-            let read = self.call("read_agent_dialog", json!({"id": agent.id}))?;
-            ensure!(read["id"] == agent.id, "Dialog target changed");
+        let key = agent.conversation_key.clone();
+        if agent.state != AgentState::Input || agent.question_pending {
+            self.young_dialogs.remove(&key);
+            // A question, an approval or an unread session hides a dialog
+            // that may still be open; any other state has none.
+            return if !agent.question_pending
+                && !matches!(
+                    agent.state,
+                    AgentState::Input | AgentState::Approval | AgentState::Unknown
+                ) {
+                self.settle_dialog(index, vendetta_protocol::Dialog::closed_text)
+            } else {
+                Ok(())
+            };
+        }
+        let read = self.call("read_agent_dialog", json!({"id": agent.id}))?;
+        ensure!(read["id"] == agent.id, "Dialog target changed");
+        let open =
             serde_json::from_value::<Option<vendetta_protocol::Dialog>>(read["dialog"].clone())
                 .ok()
                 .flatten()
-                .filter(|dialog| dialog.validate().is_ok())
-        } else {
-            None
-        };
-        let key = agent.conversation_key.clone();
+                .filter(|dialog| dialog.validate().is_ok());
         let Some(open) = open else {
             self.young_dialogs.remove(&key);
-            return self.settle_dialog(index);
+            return Ok(());
         };
         // One the owner answers here is its question card instead; one they
-        // left open is told of by their next message.
+        // left open is told of by their next message. A notice of it from
+        // when only the terminal took an answer points to the card.
         if open.answer.is_some() {
             self.young_dialogs.remove(&key);
-            return self.settle_dialog(index);
+            return self.settle_dialog(
+                index,
+                if open.is_panel() {
+                    vendetta_protocol::Dialog::panel_text
+                } else {
+                    vendetta_protocol::Dialog::moved_text
+                },
+            );
         }
         // In a tmux pane it may not be drawn yet (an MCP form is told before
         // Claude draws it): looked at again each tick, and told only if no
@@ -634,7 +653,8 @@ impl Router {
         {
             return Ok(());
         }
-        self.settle_dialog(index)?;
+        // Another id is not another dialog: what the screen offers is part of it.
+        self.settle_dialog(index, vendetta_protocol::Dialog::moved_text)?;
         let destination = self.state.topics[index]
             .destination
             .clone()
@@ -678,10 +698,10 @@ impl Router {
         Ok(())
     }
 
-    /// The dialog the chat was told of closed, however it did: its notice says
-    /// so in place of asking for the terminal. Forgotten before the edit,
-    /// which is never retried.
-    fn settle_dialog(&mut self, index: usize) -> Result<()> {
+    /// The dialog the chat was told of closed, or is told below its notice
+    /// now: `text` says which in place of asking for the terminal. Forgotten
+    /// before the edit, which is never retried.
+    fn settle_dialog(&mut self, index: usize, text: fn(&str) -> String) -> Result<()> {
         let Some(told) = self.state.topics[index].dialog.take() else {
             return Ok(());
         };
@@ -695,7 +715,7 @@ impl Router {
         };
         let provider = self.state.topics[index].provider.clone();
         let name = self.harnesses().name(&provider);
-        let text = vendetta_protocol::Dialog::closed_text(&name);
+        let text = text(&name);
         if let Some(part) = self.transport.render(&text, Format::Plain)?.first() {
             let _ = self.effect()?.edit(&destination, &message, part);
         }
