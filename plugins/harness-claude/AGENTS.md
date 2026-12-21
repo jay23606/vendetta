@@ -53,11 +53,6 @@ The owner's rules: change them only when asked; add new ones here.
   `auth_failed`, until the next turn; neither is continued. `login_renewed` compares the
   credentials file's time with the process start, never reads its contents.
 
-## Models
-
-`src/models.rs` lists the login an agent starts on: a proxied one's by `GET /v1/models` on its
-socket (Claude fetches no catalog there), this host's own from the catalog Claude caches.
-
 ## Prompts and commands
 
 - After Escape in its terminal Claude drops the Mod's prompts until someone types there:

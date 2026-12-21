@@ -60,8 +60,6 @@ The owner's rules: change them only when asked; add new ones here.
   only its own logins' lists, an empty one too. Each list names omp's default
   (`DEFAULT_MODEL_PER_PROVIDER`), run by a start with no model (`agents::harnesses::login_model`).
 
-Never run `omp models` unasked: offline it leaves only bundled models in omp's own cache.
-
 ## Shared logins
 
 The worker gives omp sockets, never a token; without a shared login nothing changes.
