@@ -294,6 +294,10 @@ pub(super) struct ApprovalMenu {
 pub(super) struct DialogNotice {
     pub(super) id: String,
     pub(super) process_key: String,
+    /// The message that told it, edited once the dialog closes; none while
+    /// its send is unconfirmed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) message: Option<String>,
 }
 
 /// A permission dialog as `read_agent_approval` describes it.

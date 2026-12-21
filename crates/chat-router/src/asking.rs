@@ -29,8 +29,10 @@ impl Router {
     }
 
     /// The topic's open question menus and approval lose their buttons, each
-    /// saying how it can still be answered: the agent exited or restarted.
+    /// saying how it can still be answered: the agent exited or restarted. A
+    /// terminal dialog the chat was told of went with it.
     pub(super) fn retire_asks(&mut self, index: usize, answerable: Answerable) -> Result<()> {
+        self.settle_dialog(index)?;
         let Some(destination) = self.state.topics[index].destination.clone() else {
             return Ok(());
         };
@@ -599,16 +601,13 @@ impl Router {
         let key = agent.conversation_key.clone();
         let Some(open) = open else {
             self.young_dialogs.remove(&key);
-            if self.state.topics[index].dialog.take().is_some() {
-                self.save()?;
-            }
-            return Ok(());
+            return self.settle_dialog(index);
         };
         // One the owner answers here is its question card instead; one they
         // left open is told of by their next message.
         if open.answer.is_some() {
             self.young_dialogs.remove(&key);
-            return Ok(());
+            return self.settle_dialog(index);
         }
         // In a tmux pane it may not be drawn yet (an MCP form is told before
         // Claude draws it): looked at again each tick, and told only if no
@@ -628,21 +627,79 @@ impl Router {
             }
         }
         self.young_dialogs.remove(&key);
-        let notice = DialogNotice {
-            id: open.id.clone(),
-            process_key: agent.process_key.clone(),
-        };
-        if self.state.topics[index].dialog.as_ref() == Some(&notice) {
+        if self.state.topics[index]
+            .dialog
+            .as_ref()
+            .is_some_and(|told| told.id == open.id && told.process_key == agent.process_key)
+        {
             return Ok(());
         }
+        self.settle_dialog(index)?;
         let destination = self.state.topics[index]
             .destination
             .clone()
             .context("Unbound dialog topic")?;
-        self.state.topics[index].dialog = Some(notice);
+        ensure!(
+            !self.notice_pending(&destination),
+            "An earlier notice for this destination has an uncertain outcome; it will not be replayed"
+        );
+        self.state.topics[index].dialog = Some(DialogNotice {
+            id: open.id.clone(),
+            process_key: agent.process_key.clone(),
+            message: None,
+        });
         self.save()?;
         let name = self.harnesses().name(agent.provider.as_str());
-        self.notice(&destination, &open.text(&name))
+        let parts = self.transport.render(&open.text(&name), Format::Plain)?;
+        for (chunk, part) in parts.iter().enumerate() {
+            self.active()?;
+            self.state.notices.push(NoticeIntent {
+                destination: destination.clone(),
+                chunk,
+            });
+            self.save()?;
+            self.active()?;
+            let message = self
+                .delivery()?
+                .send_tracked(&destination, part)
+                .map_err(|_| {
+                    anyhow::anyhow!(
+                        "Messaging notice outcome is uncertain; it will not be replayed"
+                    )
+                })?;
+            ensure!(bounded(&message, 256), "Invalid dialog notice receipt");
+            // The last part says to answer it there: the one closing edits.
+            if let Some(told) = &mut self.state.topics[index].dialog {
+                told.message = Some(message);
+            }
+            self.state.notices.pop();
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// The dialog the chat was told of closed, however it did: its notice says
+    /// so in place of asking for the terminal. Forgotten before the edit,
+    /// which is never retried.
+    fn settle_dialog(&mut self, index: usize) -> Result<()> {
+        let Some(told) = self.state.topics[index].dialog.take() else {
+            return Ok(());
+        };
+        self.save()?;
+        let Some((destination, message)) = self.state.topics[index]
+            .destination
+            .clone()
+            .zip(told.message)
+        else {
+            return Ok(());
+        };
+        let provider = self.state.topics[index].provider.clone();
+        let name = self.harnesses().name(&provider);
+        let text = vendetta_protocol::Dialog::closed_text(&name);
+        if let Some(part) = self.transport.render(&text, Format::Plain)?.first() {
+            let _ = self.effect()?.edit(&destination, &message, part);
+        }
+        Ok(())
     }
 
     /// The owner's Allow or Deny for the exact dialog its buttons were shown

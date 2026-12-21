@@ -782,8 +782,21 @@ fn a_dialog_only_the_terminal_answers_is_told_once_with_its_choices_and_again_on
         h.agents[0]["state"] = json!("running");
         h.agents[0]["updated_ms"] = json!(7);
     }
+    assert!(harness.lock().edits.is_empty());
     router.tick().unwrap();
     assert!(router.state.topics[0].dialog.is_none());
+    // Its notice no longer sends the owner to the terminal, edited once.
+    router.tick().unwrap();
+    {
+        let h = harness.lock();
+        assert_eq!(h.edits.len(), 1, "{:?}", h.edits);
+        let (_, id, payload) = &h.edits[0];
+        assert_eq!(h.tracked.last().map(|(_, told)| told), Some(id));
+        assert_eq!(
+            payload["text"],
+            "What was open in OMP's terminal has closed."
+        );
+    }
     {
         let mut h = harness.lock();
         h.dialog = Some(dialog(&"e".repeat(32)));
@@ -792,6 +805,23 @@ fn a_dialog_only_the_terminal_answers_is_told_once_with_its_choices_and_again_on
     }
     router.tick().unwrap();
     assert_eq!(told(&harness).len(), 2);
+    assert_eq!(harness.lock().edits.len(), 1);
+    // Another process took the conversation over, asking nothing: gone with the one that asked.
+    {
+        let mut h = harness.lock();
+        h.dialog = None;
+        h.agents[0]["process_key"] = json!("process-next");
+        h.agents[0]["state"] = json!("idle");
+        h.agents[0]["updated_ms"] = json!(9);
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert!(router.state.topics[0].dialog.is_none());
+    {
+        let h = harness.lock();
+        assert_eq!(h.edits.len(), 2, "{:?}", h.edits);
+        assert_ne!(h.edits[0].1, h.edits[1].1);
+    }
     assert!(approval_calls(&harness).is_empty());
 }
 

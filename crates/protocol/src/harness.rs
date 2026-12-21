@@ -936,12 +936,18 @@ impl Dialog {
         Ok(keys)
     }
     /// The dialog as the owner reads it in a chat: what the harness `name`
-    /// asks in its terminal, and each choice.
+    /// asks in its terminal, and each choice. One with neither question nor
+    /// header is only known to hold the prompt: a panel someone opened does
+    /// too, so it is never said to ask.
     pub fn text(&self, name: &str) -> String {
         let mut text = match (&self.question, &self.header) {
             (Some(question), _) => format!("{name} is asking in its terminal: {question}"),
             (None, Some(header)) => format!("{name} is asking in its terminal ({header})."),
-            (None, None) => format!("{name} is asking something in its terminal."),
+            (None, None) => {
+                return format!(
+                    "Something open in {name}'s terminal holds its prompt.\nClose it there; the chat takes messages again once it is closed."
+                );
+            }
         };
         for option in &self.options {
             text.push_str(&format!("\n• {}", option.label));
@@ -951,6 +957,10 @@ impl Dialog {
         }
         text.push_str("\nAnswer it there; the chat takes messages again once it is answered.");
         text
+    }
+    /// What the chat reads in place of `text` once the dialog has closed.
+    pub fn closed_text(name: &str) -> String {
+        format!("What was open in {name}'s terminal has closed.")
     }
     /// Whether it is a view that only shows, which the owner's next message
     /// closes: no card, no notice.
@@ -1084,10 +1094,11 @@ mod dialog_tests {
             options: Vec::new(),
             ..dialog.clone()
         };
-        assert!(
-            unknown
-                .text("Claude")
-                .starts_with("Claude is asking something in its terminal.")
+        // Known only to hold the prompt, it is never said to ask.
+        assert_eq!(
+            unknown.text("Claude"),
+            "Something open in Claude's terminal holds its prompt.\n\
+             Close it there; the chat takes messages again once it is closed."
         );
         for bad in [
             Dialog {
