@@ -145,26 +145,36 @@ for number, name in enumerate(names, 3):
 json.dump(names, open('OUT', 'w'))
 bridge.kill()
 '''
-LATE_TOKEN_SCRIPT = '''
+LATE_TOKEN_SCRIPT = r'''
 import json, os, select, subprocess, time
 env = dict(os.environ,
            VENDETTA_TEST_BRIDGE_FIRST_MS='100',
            VENDETTA_TEST_BRIDGE_CALLER_DELAY_MS='1500')
 bridge = subprocess.Popen(['vendetta', 'mcp-bridge', 'SOCKET'], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True, env=env)
-def read_line(timeout_s=15.0):
-    ready, _, _ = select.select([bridge.stdout], [], [], timeout_s)
-    assert ready, f'timed out waiting for bridge output after {timeout_s}s; seen={seen}'
-    line = bridge.stdout.readline()
-    assert line, f'bridge exited early; seen={seen}'
-    return json.loads(line)
+                          stdout=subprocess.PIPE, bufsize=0, env=env)
+fd = bridge.stdout.fileno()
+buf = bytearray()
 seen = []
-bridge.stdin.write(''.join(json.dumps(m) + chr(10) for m in (
+def read_line(timeout_s=15.0):
+    deadline = time.monotonic() + timeout_s
+    while b'\n' not in buf:
+        left = deadline - time.monotonic()
+        assert left > 0, f'timed out waiting for bridge output after {timeout_s}s; seen={seen}; buf={bytes(buf)!r}'
+        ready, _, _ = select.select([fd], [], [], left)
+        assert ready, f'timed out waiting for bridge output after {timeout_s}s; seen={seen}; buf={bytes(buf)!r}'
+        chunk = os.read(fd, 4096)
+        assert chunk, f'bridge exited early; seen={seen}; buf={bytes(buf)!r}'
+        buf.extend(chunk)
+    idx = buf.index(b'\n')
+    line = bytes(buf[:idx])
+    del buf[:idx + 1]
+    return json.loads(line.decode('utf-8'))
+bridge.stdin.write(''.join(json.dumps(m) + '\n' for m in (
     {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
      'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
     {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
     {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}},
-)))
+)).encode('utf-8'))
 bridge.stdin.flush()
 deadline = time.monotonic() + 15.0
 while len(seen) < 3:
@@ -174,7 +184,7 @@ while len(seen) < 3:
 assert seen[0].get('id') == 1, seen
 assert seen[1].get('id') == 2, seen
 assert seen[2].get('method') == 'notifications/tools/list_changed', seen
-bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list', 'params': {}}) + chr(10))
+bridge.stdin.write((json.dumps({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list', 'params': {}}) + '\n').encode('utf-8'))
 bridge.stdin.flush()
 after = read_line(15.0)
 assert after.get('id') == 3, (seen, after)
