@@ -127,7 +127,6 @@ impl Host {
         Self {
             snapshot: Snapshot {
                 name,
-                supported: cfg!(any(target_os = "linux", target_os = "macos")),
                 os: std::env::consts::OS.into(),
                 ..Snapshot::default()
             },
@@ -170,9 +169,6 @@ impl Host {
 
     /// The 2 s sample: CPU, load, uptime, memory, network.
     pub fn sample(&mut self) {
-        if !self.snapshot.supported {
-            return;
-        }
         let figures = if cfg!(target_os = "macos") {
             macos::figures()
         } else {
@@ -227,9 +223,6 @@ impl Host {
 
     /// The 10 s pass: a history point, disks, agents, processes.
     pub fn slow(&mut self, agents: Option<&[Agent]>) {
-        if !self.snapshot.supported {
-            return;
-        }
         self.ring.push(&std::mem::take(&mut self.bucket));
         self.snapshot.history = self.ring.history();
         self.snapshot.disks = self.disks();
@@ -373,37 +366,53 @@ impl Host {
         } else {
             self.listed()
         };
-        let cores = f64::from(self.snapshot.cores.max(1));
         let seconds = self
             .processes_at
             .map(|then| now.duration_since(then).as_secs_f64().max(0.001));
-        let before = std::mem::take(&mut self.processes_before);
         self.processes_at = Some(now);
-        listed
-            .into_iter()
-            .map(|process| {
-                let spent = match before.get(&process.pid) {
-                    Some((then, name)) if *name == process.name => {
-                        process.cpu_ns.saturating_sub(*then)
-                    }
-                    // Another program under the PID: when it began is unknown.
-                    Some(_) => 0,
-                    // Started since the last pass, so all its time is since then.
-                    None => process.cpu_ns,
-                };
-                let cpu = seconds.map_or(0.0, |s| spent as f64 / 1e9 / s / cores);
-                self.processes_before
-                    .insert(process.pid, (process.cpu_ns, process.name.clone()));
-                (process, cpu)
-            })
-            .collect()
+        let cores = f64::from(self.snapshot.cores.max(1));
+        let before = std::mem::take(&mut self.processes_before);
+        self.processes_before = listed
+            .iter()
+            .map(|p| (p.pid, (p.cpu_ns, p.name.clone())))
+            .collect();
+        shares(listed, &before, seconds, cores)
     }
+}
+
+/// Each process with its share of all cores over the `seconds` since `before`
+/// was read; none on the first pass.
+fn shares(
+    listed: Vec<Process>,
+    before: &HashMap<u32, (u64, String)>,
+    seconds: Option<f64>,
+    cores: f64,
+) -> Vec<(Process, f64)> {
+    listed
+        .into_iter()
+        .map(|process| {
+            let spent = match before.get(&process.pid) {
+                Some((then, name)) if *name == process.name => process.cpu_ns.saturating_sub(*then),
+                // Another program under the PID: when it began is unknown.
+                Some(_) => 0,
+                // Started since the last pass, so all its time is since then.
+                None => process.cpu_ns,
+            };
+            // A process the last pass could not read has more behind it.
+            let cpu = seconds.map_or(0.0, |s| (spent as f64 / 1e9 / s / cores).min(1.0));
+            (process, cpu)
+        })
+        .collect()
 }
 
 /// The busiest process groups by name.
 fn by_name(processes: Vec<(Process, f64)>) -> Vec<Usage> {
     let mut groups: HashMap<String, Usage> = HashMap::new();
     for (process, cpu) in processes {
+        // Kernel threads at rest, and on macOS other users' processes.
+        if process.cpu_ns == 0 && process.memory == 0 {
+            continue;
+        }
         let group = groups.entry(process.name.clone()).or_insert_with(|| Usage {
             name: process.name,
             ..Usage::default()
@@ -504,6 +513,36 @@ mod tests {
         );
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["b", "c"]);
+    }
+
+    #[test]
+    fn a_process_counts_its_time_since_the_last_pass() {
+        let process = |pid, name: &str, seconds: f64| Process {
+            pid,
+            name: name.into(),
+            cpu_ns: (seconds * 1e9) as u64,
+            ..Process::default()
+        };
+        let listed = || {
+            vec![
+                process(1, "known", 12.0),
+                process(2, "new", 4.0),
+                process(3, "now-this", 50.0),
+                process(4, "unread-before", 9000.0),
+            ]
+        };
+        let before = HashMap::from([
+            (1, (10_000_000_000, "known".to_owned())),
+            (3, (1_000_000_000, "was-that".to_owned())),
+        ]);
+        let cpu = |seconds| -> Vec<f64> {
+            shares(listed(), &before, seconds, 2.0)
+                .into_iter()
+                .map(|(_, cpu)| cpu)
+                .collect()
+        };
+        assert_eq!(cpu(Some(10.0)), [0.1, 0.2, 0.0, 1.0]);
+        assert_eq!(cpu(None), [0.0; 4]);
     }
 
     #[test]

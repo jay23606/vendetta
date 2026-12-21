@@ -1351,7 +1351,7 @@ fn collapsed_hosts_show_their_title_lines_and_meters_lined_up() {
         "arch Memory 92% used",
         "▸ ● arch       16 cores · up 3 d 4 h · load 18.20",
         "▸   edge       4 cores · up 12 d 2 h · load 0.31",
-        "▸   mac        Not supported on macOS yet",
+        "▸   mac        10 cores · up 5 d 1 h · load 2.10",
         "  ● studio     Unreachable since 14:02",
         "CPU   91%",
         "RAM   92%",

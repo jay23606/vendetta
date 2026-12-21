@@ -141,6 +141,12 @@ pub fn table() -> HashMap<u32, (u32, String)> {
     imp::table()
 }
 
+/// Every process of every user, for a reader of macOS's own per-process calls.
+#[cfg(target_os = "macos")]
+pub fn pids() -> Vec<u32> {
+    imp::pids()
+}
+
 /// A process table kept from one read to the next, for a caller that reads
 /// it again and again (discovery): every pid is listed each time, so a new
 /// process is always read, while one already known, older than

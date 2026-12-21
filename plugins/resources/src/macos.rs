@@ -4,6 +4,7 @@
 
 use crate::sample::{Figures, Process, Ticks, Used};
 use std::{ffi::CStr, mem, ptr, sync::OnceLock};
+use vendetta_protocol_rt::process;
 
 pub fn figures() -> Figures {
     let cores = cores();
@@ -50,7 +51,9 @@ fn cores() -> Vec<Ticks> {
     }
     // SAFETY: as above, `info` holds `length` integers until it is freed.
     let ticks = unsafe { std::slice::from_raw_parts(info, length as usize) }
-        .chunks_exact(libc::CPU_STATE_MAX as usize)
+        .as_chunks::<{ libc::CPU_STATE_MAX as usize }>()
+        .0
+        .iter()
         .map(|states| {
             // Ticks are unsigned, in an array the kernel types as signed.
             let ticks = |n: usize| u64::from(states[n] as u32);
@@ -150,6 +153,20 @@ fn swap() -> Option<Used> {
 
 /// Bytes received and sent so far by the Ethernet and Wi-Fi interfaces.
 fn network() -> Option<(u64, u64)> {
+    let mut sum = (0, 0);
+    for (index, name) in interfaces(&interface_list()?) {
+        if physical(&name)
+            && let Some((rx, tx)) = traffic(index)
+        {
+            sum.0 += rx;
+            sum.1 += tx;
+        }
+    }
+    Some(sum)
+}
+
+/// The kernel's list of interfaces and their addresses, as messages.
+fn interface_list() -> Option<Vec<u8>> {
     let mut name = [libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, 0];
     let mut read = |buffer: *mut libc::c_void, length: &mut usize| {
         // SAFETY: the kernel writes at most `length` bytes into `buffer`, or
@@ -175,37 +192,70 @@ fn network() -> Option<(u64, u64)> {
     if !read(buffer.as_mut_ptr().cast(), &mut length) {
         return None;
     }
-    let mut rest = &buffer[..length.min(buffer.len())];
-    let mut sum = (0, 0);
+    buffer.truncate(length);
+    Some(buffer)
+}
+
+/// Each interface's index and name in [`interface_list`]'s messages.
+fn interfaces(mut rest: &[u8]) -> Vec<(u32, String)> {
+    const HEADER: usize = mem::size_of::<libc::if_msghdr2>();
+    let mut found = Vec::new();
     // Each message starts with its length, a version, and its type.
     while let [low, high, _, kind, ..] = *rest {
         let size = usize::from(u16::from_ne_bytes([low, high]));
         if size < 4 || size > rest.len() {
             break;
         }
-        if i32::from(kind) == libc::RTM_IFINFO2 && size >= mem::size_of::<libc::if_msghdr2>() {
-            // SAFETY: the message holds a whole if_msghdr2, at any alignment.
-            let message = unsafe { ptr::read_unaligned(rest.as_ptr().cast::<libc::if_msghdr2>()) };
-            if interface(message.ifm_index.into()).is_some_and(|name| physical(&name)) {
-                sum.0 += message.ifm_data.ifi_ibytes;
-                sum.1 += message.ifm_data.ifi_obytes;
-            }
+        let (message, next) = rest.split_at(size);
+        rest = next;
+        if i32::from(kind) != libc::RTM_IFINFO2 || size < HEADER {
+            continue;
         }
-        rest = &rest[size..];
+        // SAFETY: the message holds a whole if_msghdr2, at any alignment.
+        let header = unsafe { ptr::read_unaligned(message.as_ptr().cast::<libc::if_msghdr2>()) };
+        // Its address follows, a sockaddr_dl: the name's length is its sixth
+        // byte, and the name starts at its ninth.
+        let address = &message[HEADER..];
+        let name = address
+            .get(5)
+            .and_then(|length| address.get(8..8 + usize::from(*length)));
+        if let Some(name) = name {
+            found.push((
+                u32::from(header.ifm_index),
+                String::from_utf8_lossy(name).into_owned(),
+            ));
+        }
     }
-    Some(sum)
+    found
 }
 
-fn interface(index: u32) -> Option<String> {
-    let mut name = [0 as libc::c_char; libc::IF_NAMESIZE];
-    // SAFETY: `name` has the IF_NAMESIZE bytes the call may write, NUL included.
-    let found = unsafe { libc::if_indextoname(index, name.as_mut_ptr()) };
-    // SAFETY: on success `name` is NUL-terminated.
-    (!found.is_null()).then(|| {
-        unsafe { CStr::from_ptr(name.as_ptr()) }
-            .to_string_lossy()
-            .into()
-    })
+/// One interface's bytes received and sent so far. The list's own counters
+/// wrap at 4 GiB; these are whole.
+fn traffic(index: u32) -> Option<(u64, u64)> {
+    let mut name = [
+        libc::CTL_NET,
+        libc::PF_LINK,
+        libc::NETLINK_GENERIC,
+        libc::IFMIB_IFDATA,
+        index as libc::c_int,
+        libc::IFDATA_GENERAL,
+    ];
+    // SAFETY: all-zero is a valid ifmibdata.
+    let mut data: libc::ifmibdata = unsafe { mem::zeroed() };
+    let mut length = mem::size_of::<libc::ifmibdata>();
+    // SAFETY: the kernel writes at most `length` bytes into `data`.
+    let result = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            name.len() as libc::c_uint,
+            (&mut data as *mut libc::ifmibdata).cast(),
+            &mut length,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    (result == 0 && length == mem::size_of::<libc::ifmibdata>())
+        .then_some((data.ifmd_data.ifi_ibytes, data.ifmd_data.ifi_obytes))
 }
 
 /// `en0`, `en1`: Ethernet, Wi-Fi, and Thunderbolt ports. Tunnels, bridges over
@@ -215,26 +265,33 @@ fn physical(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Every process. Another user's has its parent and name only, so a tree
+/// that passes through one (`sudo`) holds together.
 pub fn processes() -> Vec<Process> {
-    // SAFETY: a null buffer asks only for the count.
-    let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
-    // Room for processes that start meanwhile.
-    let mut pids = vec![0 as libc::c_int; count.max(0) as usize + 64];
-    let bytes = mem::size_of_val(pids.as_slice()) as libc::c_int;
-    // SAFETY: the kernel writes at most `bytes` into the vector.
-    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
-    pids.truncate(count.max(0) as usize);
-    pids.into_iter().filter_map(process).collect()
+    process::pids()
+        .into_iter()
+        .filter_map(|pid| {
+            own_process(pid).or_else(|| {
+                let (parent, name) = process::info(pid)?;
+                Some(Process {
+                    pid,
+                    parent,
+                    name,
+                    ..Process::default()
+                })
+            })
+        })
+        .collect()
 }
 
-fn process(pid: libc::c_int) -> Option<Process> {
+fn own_process(pid: u32) -> Option<Process> {
     // SAFETY: all-zero is a valid proc_taskallinfo.
     let mut info: libc::proc_taskallinfo = unsafe { mem::zeroed() };
     let size = mem::size_of::<libc::proc_taskallinfo>() as libc::c_int;
     // SAFETY: the kernel writes at most `size` bytes into `info`.
     let written = unsafe {
         libc::proc_pidinfo(
-            pid,
+            pid as libc::c_int,
             libc::PROC_PIDTASKALLINFO,
             0,
             (&mut info as *mut libc::proc_taskallinfo).cast(),
@@ -244,7 +301,7 @@ fn process(pid: libc::c_int) -> Option<Process> {
     if written != size {
         return None;
     }
-    let name = [&info.pbsd.pbi_name[..], &info.pbsd.pbi_comm[..]]
+    let mut name = [&info.pbsd.pbi_name[..], &info.pbsd.pbi_comm[..]]
         .into_iter()
         .map(|chars| {
             let bytes: Vec<u8> = chars
@@ -255,13 +312,50 @@ fn process(pid: libc::c_int) -> Option<Process> {
             String::from_utf8_lossy(&bytes).into_owned()
         })
         .find(|name| !name.is_empty())?;
+    if version(&name)
+        && let Some(started) = process::command_line(pid).and_then(|line| started_as(&line))
+    {
+        name = started;
+    }
     Some(Process {
-        pid: u32::try_from(pid).ok()?,
+        pid,
         parent: info.pbsd.pbi_ppid,
         name,
         cpu_ns: nanoseconds(info.ptinfo.pti_total_user + info.ptinfo.pti_total_system),
-        memory: info.ptinfo.pti_resident_size,
+        memory: footprint(pid).unwrap_or(info.ptinfo.pti_resident_size),
     })
+}
+
+/// Memory as Activity Monitor gives it for a process, compressed included.
+fn footprint(pid: u32) -> Option<u64> {
+    // SAFETY: all-zero is a valid rusage_info_v0.
+    let mut usage: libc::rusage_info_v0 = unsafe { mem::zeroed() };
+    // SAFETY: the kernel writes the version asked for, which `usage` is.
+    let result = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V0,
+            (&mut usage as *mut libc::rusage_info_v0).cast(),
+        )
+    };
+    (result == 0).then_some(usage.ri_phys_footprint)
+}
+
+/// A program kept under its version (`claude` links to `versions/2.1.354`),
+/// which the kernel names it by.
+fn version(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_digit())
+        && name.contains('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-+_".contains(&b))
+}
+
+/// The program's name in its command line's first argument.
+fn started_as(command_line: &[u8]) -> Option<String> {
+    let program = command_line.split(|b| *b == 0).next()?;
+    let name = program.rsplit(|b| *b == b'/').next()?;
+    (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned())
 }
 
 /// Mach's time units, 125/3 ns each on Apple silicon, as nanoseconds.
@@ -287,6 +381,39 @@ mod tests {
         for name in ["en", "lo0", "utun3", "bridge0", "awdl0", "llw0", "anpi0"] {
             assert!(!physical(name), "{name}");
         }
+    }
+
+    #[test]
+    fn interfaces_go_by_the_names_the_system_gives_them() {
+        let found = interfaces(&interface_list().unwrap());
+        assert!(found.iter().any(|(_, name)| name == "lo0"));
+        for (index, name) in found {
+            let name = std::ffi::CString::new(name).unwrap();
+            // SAFETY: a NUL-terminated name.
+            assert_eq!(unsafe { libc::if_nametoindex(name.as_ptr()) }, index);
+            assert!(traffic(index).is_some());
+        }
+        // A message cut short ends the list.
+        assert_eq!(interfaces(&[200, 0, 5, 18, 0]), []);
+        assert_eq!(interfaces(&[0, 0, 5, 18]), []);
+    }
+
+    #[test]
+    fn a_program_named_by_its_version_goes_by_what_it_was_started_as() {
+        assert!(version("2.1.354") && version("1.0.0-beta.2"));
+        assert!(!version("claude") && !version("7zz") && !version("3.x app (GPU)"));
+        assert_eq!(
+            started_as(b"/Users/a/.local/bin/claude\0--resume\0").as_deref(),
+            Some("claude")
+        );
+        assert_eq!(started_as(b""), None);
+    }
+
+    #[test]
+    fn another_users_process_keeps_its_parent() {
+        let launchd = processes().into_iter().find(|p| p.pid == 1).unwrap();
+        assert_eq!(launchd.name, "launchd");
+        assert_eq!(launchd.parent, 0);
     }
 
     #[test]
@@ -317,7 +444,7 @@ mod tests {
             std::hint::black_box(0);
         }
         let before = used();
-        let own = process(std::process::id() as i32).unwrap();
+        let own = own_process(std::process::id()).unwrap();
         let after = used();
         assert!(
             own.cpu_ns > before / 2 && own.cpu_ns < after * 2,

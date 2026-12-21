@@ -13,8 +13,6 @@ pub const HISTORY: usize = 90;
 pub struct Snapshot {
     /// The host's name.
     pub name: String,
-    /// The host's figures can be read here (Linux, macOS); sandboxes show either way.
-    pub supported: bool,
     /// `linux`, `macos`.
     pub os: String,
     pub cores: u32,

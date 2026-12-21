@@ -163,7 +163,7 @@ check says list "16 cores"
 check has list ui-section-edge
 check has list ui-section-mac
 check says list "Unreachable since 14:02"
-check says list "Not supported on macOS yet"
+check says list "10 cores · up 5 d 1 h · load 2.10"
 check says list "27.2 GiB free on /"
 check not says list Processes
 # arch opened: its meters, history, cores, tables, and sandboxes; a stopped sandbox listed.
