@@ -100,7 +100,7 @@ fn find(client: &Client, text: &str, limit: Option<usize>) -> Result<Value> {
     let matches = |entry: &Value| -> bool {
         let key = entry["conversation_key"].as_str().unwrap_or_default();
         if let Some(reference) = &reference {
-            return !key.is_empty() && reference::conversation_hash(key) == reference.hash;
+            return reference::names(key, &reference.hash);
         }
         let title = entry["title"].as_str().unwrap_or_default();
         // A harness's status mark leads some titles: `✳ Fix login`.

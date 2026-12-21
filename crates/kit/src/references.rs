@@ -3,14 +3,10 @@
 //! chat and message one names among those the apps hold.
 use crate::chat::{State, key};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use vendetta_app_wire as wire;
+pub use vendetta_app_wire::conversation::{ANCHOR_LEN, HASH_LEN, conversation_hash, reply_anchor};
 
 const PREFIX: &str = "vendetta://conversation/";
-/// Hex digits in a conversation hash.
-pub const HASH_LEN: usize = 32;
-/// Hex digits in a reply anchor.
-pub const ANCHOR_LEN: usize = 16;
 
 /// A chat, by its conversation's hash, and one reply in it by its anchor; lowercase.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -73,24 +69,6 @@ pub fn link(reference: &Reference) -> String {
     }
 }
 
-fn hex(bytes: &[u8], len: usize) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()[..len].to_owned()
-}
-
-/// The hash naming a conversation by its key.
-pub fn conversation_hash(key: &str) -> String {
-    hex(&Sha256::digest(key.as_bytes()), HASH_LEN)
-}
-
-/// A final reply's anchor, from its text: for replies kept from before
-/// messages carried theirs.
-pub fn reply_anchor(text: &str) -> String {
-    hex(
-        &Sha256::digest(format!("agent\n{}", text.trim())),
-        ANCHOR_LEN,
-    )
-}
-
 /// A message's `refs` without entries that are not reference links, anchors
 /// lowercase and invalid ones dropped; none when nothing is left.
 pub fn clean(refs: Vec<wire::Ref>) -> Option<Vec<wire::Ref>> {
@@ -127,7 +105,8 @@ pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<Strin
     if let Some(topic) = state
         .topics
         .values()
-        .find(|t| t.conversation.as_deref() == Some(hash.as_str()))
+        .filter(|t| t.conversation.as_deref() == Some(hash.as_str()))
+        .min_by_key(|t| t.state == crate::models::AgentState::Exited)
     {
         return Some(topic.id.clone());
     }
@@ -224,17 +203,6 @@ mod tests {
             })
         );
         assert_eq!(of_parts("abc", None), None);
-    }
-
-    #[test]
-    fn hashes_match_the_server() {
-        assert_eq!(conversation_hash("k").len(), HASH_LEN);
-        // As crates/protocol/src/reference.rs writes it.
-        assert_eq!(reply_anchor(" Done \n"), reply_anchor("Done"));
-        assert_eq!(
-            reply_anchor("Done"),
-            hex(&Sha256::digest(b"agent\nDone"), 16)
-        );
     }
 
     fn state(frames: &[Value]) -> State {

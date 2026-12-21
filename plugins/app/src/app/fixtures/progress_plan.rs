@@ -144,7 +144,7 @@ pub(super) fn progress_plan() -> Value {
         let mut state = hub.lock();
         for (link, chat) in [(LOGIN, "t-login"), (TESTS, "t-tests"), (DOCS, "t-docs")] {
             let hash = vendetta_protocol::reference::parse(link).unwrap().hash;
-            state.chats.insert(hash, chat.into());
+            state.links.insert(hash, vec![chat.into()]);
         }
     }
     let mut names = Names {

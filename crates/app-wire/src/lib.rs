@@ -6,6 +6,7 @@
 //! button roles, links, and history match keys), so clients only render.
 use serde::Serialize;
 
+pub mod conversation;
 pub mod frames;
 pub mod live;
 pub mod names;

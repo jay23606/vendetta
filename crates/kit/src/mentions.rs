@@ -379,16 +379,13 @@ fn place(text: &str, links: &mut [Link]) {
 }
 
 /// The link a mention opens: an agent's chat by the reference link to its
-/// conversation (the first 32 hex digits of SHA-256 over its key), a task by
-/// the app's route to it.
+/// conversation, a task by the app's route to it.
 fn link_to(kind: LinkKind, id: &str) -> String {
-    use sha2::Digest;
     match kind {
-        LinkKind::Agent => {
-            let digest = sha2::Sha256::digest(id.as_bytes());
-            let hash: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
-            format!("vendetta://conversation/{hash}")
-        }
+        LinkKind::Agent => crate::references::link(&crate::references::Reference {
+            hash: crate::references::conversation_hash(id),
+            anchor: None,
+        }),
         LinkKind::Photo => format!("vendetta://photo/{id}"),
         LinkKind::Task => {
             let mut path = String::new();

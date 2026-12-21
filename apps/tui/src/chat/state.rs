@@ -123,10 +123,11 @@ impl ChatView {
             if unread == 0 {
                 continue;
             }
-            for hash in [&topic.conversation, &topic.fleet_key]
-                .into_iter()
-                .flatten()
-            {
+            // Two places holding one session share the hash links name it by.
+            if let Some(hash) = &topic.conversation {
+                out.entry(hash.clone()).or_insert(unread);
+            }
+            if let Some(hash) = &topic.fleet_key {
                 out.insert(hash.clone(), unread);
             }
         }
@@ -143,11 +144,12 @@ impl ChatView {
                 settled: topic.settled.is_some(),
                 git: topic.git,
             };
-            for hash in [&topic.conversation, &topic.fleet_key]
-                .into_iter()
-                .flatten()
-            {
-                out.insert(hash.clone(), lifecycle.clone());
+            // Two places holding one session share the hash links name it by.
+            if let Some(hash) = &topic.conversation {
+                out.entry(hash.clone()).or_insert_with(|| lifecycle.clone());
+            }
+            if let Some(hash) = &topic.fleet_key {
+                out.insert(hash.clone(), lifecycle);
             }
         }
         out
@@ -341,17 +343,16 @@ impl ChatView {
     /// key, and on a coordinator its worker's id: false when no chat has it yet.
     /// The chat of the conversation `key` names, when the app lists it.
     pub(super) fn conversation_topic(&self, key: &str) -> Option<String> {
+        let topics = &self.model.chat.state.topics;
         let hashes = conversation_hashes(key, self.own_worker.as_deref());
-        self.model
-            .chat
-            .state
-            .topics
-            .values()
-            .find(|t| {
-                hashes.iter().any(|hash| {
-                    t.conversation.as_deref() == Some(hash) || t.fleet_key.as_deref() == Some(hash)
-                })
-            })
+        let named = |of: fn(&Topic) -> Option<&str>| {
+            hashes
+                .iter()
+                .find_map(|hash| topics.values().find(|t| of(t) == Some(hash)))
+        };
+        // Its own chat before one of the same session in another place.
+        named(|t| t.fleet_key.as_deref())
+            .or_else(|| named(|t| t.conversation.as_deref()))
             .map(|t| t.id.clone())
     }
 

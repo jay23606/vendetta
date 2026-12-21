@@ -565,17 +565,18 @@ impl ChatView {
     // MARK: The switcher's preview
 }
 
-/// The hashes a chat may name an agent's conversation by: its own key's on
-/// the agent's worker, and on a coordinator the key wrapped with that
-/// worker's id (`fleet_key`).
+/// The hashes a chat may name an agent's conversation by, the surest first:
+/// its key's as the fleet sees it and as this worker does (`fleet_key`),
+/// then the one links name it by (`conversation`).
 pub(crate) fn conversation_hashes(key: &str, own_worker: Option<&str>) -> Vec<String> {
-    use vendetta_protocol::reference::conversation_hash;
-    let mut hashes = vec![conversation_hash(key)];
-    if vendetta_protocol::worker_identity(key).is_none()
-        && let Some(fleet) = own_worker.and_then(|own| vendetta_protocol::worker_key(own, key))
-    {
-        hashes.push(conversation_hash(&fleet));
-    }
+    use vendetta_protocol::reference::{conversation_hash, key_hash};
+    let fleet = own_worker
+        .filter(|_| vendetta_protocol::worker_identity(key).is_none())
+        .and_then(|own| vendetta_protocol::worker_key(own, key));
+    let mut hashes: Vec<String> = fleet.iter().map(|key| key_hash(key)).collect();
+    hashes.push(key_hash(key));
+    hashes.push(conversation_hash(key));
+    hashes.dedup();
     hashes
 }
 

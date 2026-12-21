@@ -219,6 +219,36 @@ fn references_use_the_web_client_where_the_transport_has_no_message_links() {
     );
 }
 
+/// A link a sandbox's agent wrote, and one its host wrote before links read
+/// the same everywhere, go to the channel the host keeps for that agent.
+#[test]
+fn a_link_from_inside_a_sandbox_goes_to_its_agents_channel() {
+    use vendetta_protocol::reference::{conversation_hash, key_hash, link};
+    let (_directory, harness, mut router) = fixture("idle");
+    harness.lock().status_enabled = true;
+    let inside = vendetta_protocol::serialized_key("conversation", &["omp", "session-a"]);
+    let key = vendetta_protocol::sandbox_key("shop", &inside).unwrap();
+    harness.lock().agents[0]["conversation_key"] = json!(key);
+    router.tick().unwrap();
+    let thread = router.state.topics[0]
+        .destination
+        .clone()
+        .unwrap()
+        .thread
+        .unwrap();
+    let text = format!(
+        "[a]({}) [b]({}) [c]({})",
+        link(&conversation_hash(&inside), None),
+        link(&key_hash(&key), None),
+        link(&conversation_hash("another"), None),
+    );
+    let base = format!("https://discord.com/channels/1/{thread}");
+    assert_eq!(
+        router.outbound_references(&text),
+        format!("[a]({base}) [b]({base}) c")
+    );
+}
+
 fn sent_with_quiet(harness: &Arc<Mutex<Harness>>) -> Vec<(String, bool)> {
     let harness = harness.lock();
     harness

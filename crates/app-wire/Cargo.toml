@@ -12,6 +12,7 @@ name = "vendetta_app_wire"
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
+sha2.workspace = true
 typeshare.workspace = true
 
 [dev-dependencies]

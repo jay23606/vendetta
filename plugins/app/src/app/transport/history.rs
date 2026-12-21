@@ -374,7 +374,7 @@ impl App {
             return;
         };
         let progress = progress.cloned().map(|mut progress| {
-            state.link_progress(&mut progress);
+            state.link_progress(&mut progress, Some(&topic));
             progress
         });
         if state.progress.get(&topic) == progress.as_ref() {

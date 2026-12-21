@@ -167,8 +167,7 @@ impl State {
         };
         let mut managers: Vec<String> = Vec::new();
         for key in keys {
-            let hash = vendetta_protocol::reference::conversation_hash(key);
-            if let Some(manager) = self.chats.get(&hash)
+            if let Some(manager) = self.chat_of(key)
                 && *manager != topic.id
                 && shown(manager)
                 && !managers.contains(manager)
@@ -238,46 +237,88 @@ impl State {
     /// it is relayed through), as any other endpoint sees it.
     fn fleet_key(&self, topic: &str) -> Option<String> {
         let key = self.conversation_keys.get(topic)?;
-        let own = self
-            .own_worker
+        if self.own_id().is_none()
+            && vendetta_protocol::worker_identity(key).is_none()
+            && self
+                .persisted
+                .topics
+                .get(topic)
+                .is_some_and(|meta| meta.fleet_key.is_some())
+        {
+            return None;
+        }
+        Some(vendetta_protocol::reference::key_hash(
+            &self.fleet_wide(key),
+        ))
+    }
+
+    /// This endpoint's worker's id: on the coordinator's app, that of the
+    /// worker it is relayed through.
+    fn own_id(&self) -> Option<&str> {
+        self.own_worker
             .as_ref()
             .map(|worker| worker.id.as_str())
-            .or(self.worker_id.as_deref());
-        let fleet = match own {
-            Some(own) if vendetta_protocol::worker_identity(key).is_none() => {
-                vendetta_protocol::worker_key(own, key).unwrap_or_else(|| key.clone())
-            }
-            None if vendetta_protocol::worker_identity(key).is_none()
-                && self
-                    .persisted
-                    .topics
-                    .get(topic)
-                    .is_some_and(|meta| meta.fleet_key.is_some()) =>
-            {
-                return None;
-            }
-            _ => key.clone(),
-        };
-        Some(vendetta_protocol::reference::conversation_hash(&fleet))
+            .or(self.worker_id.as_deref())
+    }
+
+    /// A conversation `key` as the rest of the fleet sees it: another
+    /// worker's is already, this endpoint's own is wrapped with its worker's
+    /// id, once that is known.
+    pub(crate) fn fleet_wide<'k>(&self, key: &'k str) -> std::borrow::Cow<'k, str> {
+        if vendetta_protocol::worker_identity(key).is_some() {
+            return key.into();
+        }
+        self.own_id()
+            .and_then(|own| vendetta_protocol::worker_key(own, key))
+            .map_or(key.into(), Into::into)
+    }
+
+    /// The chat of the conversation `key`, as this place or another names it.
+    fn chat_of(&self, key: &str) -> Option<&String> {
+        self.chats.get(key).or_else(|| {
+            self.linked_chat(&vendetta_protocol::reference::conversation_hash(key), None)
+        })
+    }
+
+    /// The chat a link's `hash` opens, for a link written in chat `from`.
+    pub(crate) fn linked_chat(&self, hash: &str, from: Option<&str>) -> Option<&String> {
+        let named = self.links.get(&hash.to_ascii_lowercase())?;
+        if let [only] = named.as_slice() {
+            return Some(only);
+        }
+        let key = |topic: &str| self.conversation_keys.get(topic).map(String::as_str);
+        vendetta_protocol::reference::opened(
+            named.iter().filter_map(|topic| {
+                let live = self
+                    .topic(topic)
+                    .is_some_and(|meta| self.topic_state(meta) != TopicState::Exited);
+                Some((topic, key(topic)?, live))
+            }),
+            from.and_then(key),
+        )
     }
 
     /// A conversation `key` as every endpoint of the fleet names it, hashed:
     /// `None` for this endpoint's own while its worker's id is unknown.
     pub(crate) fn fleet_hash(&self, key: &str) -> Option<String> {
-        if vendetta_protocol::worker_identity(key).is_some() {
-            return Some(vendetta_protocol::reference::conversation_hash(key));
-        }
-        let own = self
-            .own_worker
-            .as_ref()
-            .map(|worker| worker.id.as_str())
-            .or(self.worker_id.as_deref())?;
-        let fleet = vendetta_protocol::worker_key(own, key)?;
-        Some(vendetta_protocol::reference::conversation_hash(&fleet))
+        let fleet = self.fleet_wide(key);
+        vendetta_protocol::worker_identity(&fleet)?;
+        Some(vendetta_protocol::reference::key_hash(&fleet))
     }
 
-    /// Each bound chat keeps its conversation's fleet key, saved once it changes.
+    /// The chats each link's hash may name, and each bound chat's fleet key,
+    /// saved once it changes: read again when the chats or this endpoint's
+    /// worker change.
     fn remember_fleet_keys(&mut self) {
+        let mut bound: Vec<(&String, &String)> = self.conversation_keys.iter().collect();
+        bound.sort();
+        let mut links: HashMap<String, Vec<String>> = HashMap::with_capacity(bound.len());
+        for (topic, key) in bound {
+            for hash in vendetta_protocol::reference::link_hashes(&self.fleet_wide(key)) {
+                links.entry(hash).or_default().push(topic.clone());
+            }
+        }
+        self.links = links;
         let keys: Vec<(String, String)> = self
             .conversation_keys
             .iter()
@@ -605,19 +646,16 @@ impl State {
         let mut listed_managers = HashMap::new();
         let groups_before = self.wire_groups();
         for chat in chats {
-            let hash = vendetta_protocol::reference::conversation_hash(&chat.conversation_key);
             if let Some((worker, _)) = vendetta_protocol::worker_identity(&chat.conversation_key) {
                 key_workers.insert(chat.topic.clone(), worker.to_owned());
             }
-            self.chats.insert(hash.clone(), chat.topic.clone());
-            conversations.insert(chat.topic.clone(), hash);
+            self.chats
+                .insert(chat.conversation_key.clone(), chat.topic.clone());
+            conversations.insert(
+                chat.topic.clone(),
+                vendetta_protocol::reference::conversation_hash(&chat.conversation_key),
+            );
             conversation_keys.insert(chat.topic.clone(), chat.conversation_key.clone());
-            if let Some(key) = chat.shared_key.as_ref().filter(|key| !key.is_empty()) {
-                self.chats.insert(
-                    vendetta_protocol::reference::conversation_hash(key),
-                    chat.topic.clone(),
-                );
-            }
             if chat.muted {
                 muted.insert(chat.topic.clone());
             }
@@ -1170,40 +1208,42 @@ impl State {
                 wire::OriginKind::Agent => wire::clean_title(name, None),
                 _ => name.clone(),
             }),
-            topic: origin.conversation_key.as_ref().and_then(|key| {
-                self.chats
-                    .get(&vendetta_protocol::reference::conversation_hash(key))
-                    .cloned()
-            }),
+            topic: origin
+                .conversation_key
+                .as_ref()
+                .and_then(|key| self.chat_of(key).cloned()),
             via: origin.via.clone(),
         }
     }
 
     /// Points each reference at the app chat of its conversation.
     pub(super) fn link_refs(&self, message: &mut wire::Message) {
+        let from = message.topic.as_deref();
         for reference in &mut message.refs {
-            self.link_ref(reference);
+            self.link_ref(reference, from);
         }
         if let Some(progress) = &mut message.progress {
-            self.link_progress(progress);
+            self.link_progress(progress, from);
         }
         if let Some(update) = &mut message.progress_update {
             for change in &mut update.changes {
                 if let Some(link) = &mut change.item.link {
-                    self.link_ref(link);
+                    self.link_ref(link, from);
                 }
             }
         }
     }
 
-    fn link_ref(&self, reference: &mut wire::Ref) {
+    /// Points a reference written in chat `from` at the chat it opens.
+    fn link_ref(&self, reference: &mut wire::Ref, from: Option<&str>) {
         reference.topic = vendetta_protocol::reference::parse(&reference.link)
-            .and_then(|parsed| self.chats.get(&parsed.hash))
+            .and_then(|parsed| self.linked_chat(&parsed.hash, from))
             .cloned();
     }
 
-    /// Points each item's link at the app chat of its conversation.
-    pub(super) fn link_progress(&self, progress: &mut wire::Progress) {
+    /// Points each item's link in chat `from`'s plan at the app chat of its
+    /// conversation.
+    pub(super) fn link_progress(&self, progress: &mut wire::Progress, from: Option<&str>) {
         let summary = &mut progress.summary;
         let items = progress
             .phases
@@ -1214,7 +1254,7 @@ impl State {
             .chain(summary.last_done.as_mut());
         for item in items {
             if let Some(link) = &mut item.link {
-                self.link_ref(link);
+                self.link_ref(link, from);
             }
         }
     }

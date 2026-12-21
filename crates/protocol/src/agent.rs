@@ -416,7 +416,7 @@ pub struct Shared {
     pub by: String,
     /// The sharer's person name, the one in this entry's peer keys.
     pub person: String,
-    /// The sharer's own conversation key, which reference links hash.
+    /// The sharer's own conversation key.
     pub key: String,
     pub state: SharedState,
 }

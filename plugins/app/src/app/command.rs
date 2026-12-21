@@ -66,8 +66,7 @@ impl State {
         let mut marker = format!("{MARKER_LEAD}the owner hears your reply aloud.");
         if let Some(hash) = looking_at {
             let title = self
-                .chats
-                .get(hash)
+                .linked_chat(hash, None)
                 .and_then(|chat| self.topic(chat))
                 .map(|meta| self.wire_topic(meta).title)
                 .unwrap_or_default();

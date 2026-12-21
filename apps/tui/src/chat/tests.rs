@@ -300,6 +300,26 @@ fn an_agents_chat_is_found_by_its_conversation_hash() {
     assert!(view.model.wanted.is_some());
 }
 
+/// One session on the host and in a sandbox has one link hash; each place's
+/// agent still opens its own chat.
+#[test]
+fn one_session_in_two_places_opens_each_places_chat() {
+    use vendetta_protocol::reference::{conversation_hash, key_hash};
+    let own = vendetta_protocol::serialized_key("conversation", &["claude", "one"]);
+    let boxed = vendetta_protocol::sandbox_key("shop", &own).unwrap();
+    let mut frames = fixture("sync.json")[..1].to_vec();
+    for (at, key) in [(1, &own), (2, &boxed)] {
+        frames[0]["topics"][at]["conversation"] = json!(conversation_hash(key));
+        frames[0]["topics"][at]["fleet_key"] = json!(key_hash(key));
+    }
+    let ids = [1, 2].map(|at| frames[0]["topics"][at]["id"].as_str().unwrap().to_owned());
+    let mut view = view(&frames);
+    for (key, id) in [(&own, &ids[0]), (&boxed, &ids[1])] {
+        assert!(view.open_conversation(key));
+        assert_eq!(view.model.open.as_ref(), Some(id));
+    }
+}
+
 #[test]
 fn the_link_says_hello_inflates_frames_and_carries_requests() {
     use std::io::Write;
