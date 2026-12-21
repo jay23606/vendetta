@@ -361,6 +361,21 @@ mod tests {
 
     #[test]
     fn a_running_start_is_the_start_until_it_ends_unreaped() {
+        // On macOS `ps` is root's by setuid, so it is read as another user's is.
+        let mut other = std::process::Command::new("ps")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !zombie(other.id()) {
+            assert!(std::time::Instant::now() < deadline, "ps never ended");
+            std::thread::yield_now();
+        }
+        assert_eq!(running_start(other.id()).as_deref(), Some(""));
+        assert!(table().contains_key(&other.id()));
+        other.wait().unwrap();
+        assert!(!zombie(other.id()));
+
         let mut child = std::process::Command::new("cat")
             .stdin(std::process::Stdio::piped())
             .spawn()
