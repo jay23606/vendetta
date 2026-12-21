@@ -6,11 +6,11 @@ guide: docs/plugins.md, "Proton Pass".
 
 ## Rules
 
-- Never run the real `pass-cli`, `pass-cli-agent`, or `secret-tool` against the owner's
+- Never run the real `pass-cli`, `pass-cli-agent`, `secret-tool`, or `security` against the owner's
   account or keyring, other than `--help`. Tests use `tests/fake.py`.
 - Its session is its own: `PROTON_PASS_SESSION_DIR` under Vendetta's state, the keyring backend
   over D-Bus (`PROTON_PASS_KEY_PROVIDER=keyring`, `PROTON_PASS_LINUX_KEYRING=dbus`) on every
-  run, and no `PROTON_PASS_*` inherited from the plugin's environment.
+  run (on macOS pass-cli's keyring is the login keychain), and no `PROTON_PASS_*` inherited from the plugin's environment.
 - Sign in only as `pass-cli-agent` does: the keyring's token in `pass-cli login`'s
   environment, into a fresh folder, only when pass-cli says the session is missing or ended.
   Never `logout`, another login, or another backend.

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""A stand-in for pass-cli, secret-tool, and busctl, for the proton-pass
+"""A stand-in for pass-cli, secret-tool, busctl, and macOS's security, for the proton-pass
 plugin's tests: never the real programs, never a real account.
 
-`fake.py ROOT TOOL ARGS...`, TOOL `pass-cli`, `secret-tool`, or `busctl`.
+`fake.py ROOT TOOL ARGS...`, TOOL `pass-cli`, `secret-tool`, `busctl`, or
+`security`.
 ROOT holds the fixtures and what the fake saw:
 - `fixtures.json`: `{token, name, shares, items}`; items change on create.
-- `keyring.json`: `{attributes, token}`, what `secret-tool lookup` finds.
+- `keyring.json`: `{attributes, token}`, what `secret-tool lookup` finds, or
+  `security find-generic-password` by `service` and `account`.
 - `locked`: `false` (default), `true`, or `fail` for the login keyring.
 - `session_root`: the plugin's session folder's parent, `ROOT/state/proton-pass`
   by default; a pass-cli run in a session elsewhere is a violation.
@@ -80,6 +82,18 @@ def secret_tool(root, args):
     if pairs != keyring['attributes']:
         sys.exit(1)
     sys.stdout.write(keyring['token'])
+
+
+def security(root, args):
+    record(root, 'security', args, None)
+    keyring = load(root / 'keyring.json', None)
+    if not keyring or args[:1] != ['find-generic-password'] or args[-1:] != ['-w']:
+        sys.exit(44)
+    pairs = dict(zip(args[1:-1:2], args[2:-1:2]))
+    wanted = keyring['attributes']
+    if pairs != {'-s': wanted.get('service'), '-a': wanted.get('account')}:
+        sys.exit(44)
+    print(keyring['token'])
 
 
 def busctl(root, args):
@@ -261,7 +275,7 @@ def pass_cli(root, args):
 
 def main(argv):
     root, tool, args = Path(argv[0]), argv[1], argv[2:]
-    {'pass-cli': pass_cli, 'secret-tool': secret_tool, 'busctl': busctl}[tool](root, args)
+    {'pass-cli': pass_cli, 'secret-tool': secret_tool, 'busctl': busctl, 'security': security}[tool](root, args)
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 ---
 title: "Configuration keys"
 description: "Every key each config file takes, with its default."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -339,7 +339,7 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.proton-pass] enabled` | boolean | `true` | yes | Run the plugin. |
 | `[plugins.proton-pass] pass_cli` | string |  |  | The `pass-cli` program: an absolute path, `~/` for your home, or a name on `PATH`. Unset, `pass-cli` on `PATH`, else `~/.local/bin/pass-cli`: those are trusted as shipped, and any other program waits for `vendetta secret confirm`. |
 | `[plugins.proton-pass] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
-| `[plugins.proton-pass.keyring.NAME]` | string |  |  | The attributes the plugin's Proton Pass token is stored under in the GNOME keyring, as `secret-tool store` took them: one to eight. |
+| `[plugins.proton-pass.keyring.NAME]` | string |  |  | The attributes the plugin's Proton Pass token is stored under in the GNOME keyring, as `secret-tool store` took them: one to eight. On macOS, the login keychain item's `service` and `account`, by default `vendetta` and `proton-pass`. |
 | `[plugins.resources]` | table |  | some | The apps' Resources page: CPU, memory, disks, and network of every linked host. |
 | `[plugins.resources] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
 | `[plugins.resources] enabled` | boolean | `true` | yes | Run the plugin. |

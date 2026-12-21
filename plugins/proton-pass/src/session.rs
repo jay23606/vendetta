@@ -1,9 +1,9 @@
 //! The plugin's own pass-cli session, set up as `pass-cli-agent` sets up the
 //! agents' shared one: its own session directories under Vendetta's state,
-//! the keyring backend over D-Bus and nothing else, the login keyring checked
-//! unlocked first, `info` before work, and, only when pass-cli says the
+//! the keyring backend (over D-Bus on Linux) and nothing else, the login
+//! keyring checked unlocked first, `info` before work, and, only when pass-cli says the
 //! session is missing or expired, a fresh directory logged in with the token
-//! from the GNOME keyring (passed in the environment, never argv). It never
+//! from the GNOME keyring or the macOS login keychain (passed in the environment, never argv). It never
 //! logs out, never logs in any other way, and never changes a backend.
 
 use crate::{
@@ -47,9 +47,38 @@ const MAX_REASON: usize = 300;
 /// they start from.
 pub struct Tools {
     pub pass_cli: Vec<OsString>,
-    pub secret_tool: Vec<OsString>,
-    pub busctl: Vec<OsString>,
+    pub keyring: Keyring,
     pub base_env: Vec<(OsString, OsString)>,
+}
+
+/// Where the token is kept, and how it is read.
+pub enum Keyring {
+    /// The Secret Service (GNOME keyring) over D-Bus.
+    SecretService {
+        secret_tool: Vec<OsString>,
+        busctl: Vec<OsString>,
+    },
+    /// The macOS login keychain, through `security`.
+    Keychain {
+        security: Vec<OsString>,
+        /// Whether it is locked, asked without a dialog; none when it cannot tell.
+        locked: fn() -> Option<bool>,
+    },
+}
+
+impl Keyring {
+    fn here() -> Self {
+        #[cfg(target_os = "macos")]
+        return Self::Keychain {
+            security: vec!["/usr/bin/security".into()],
+            locked: crate::keychain::locked,
+        };
+        #[cfg(not(target_os = "macos"))]
+        Self::SecretService {
+            secret_tool: vec!["secret-tool".into()],
+            busctl: vec!["busctl".into()],
+        }
+    }
 }
 
 impl Tools {
@@ -59,8 +88,7 @@ impl Tools {
     pub fn new(pass_cli: PathBuf) -> Self {
         Self {
             pass_cli: vec![pass_cli.into()],
-            secret_tool: vec!["secret-tool".into()],
-            busctl: vec!["busctl".into()],
+            keyring: Keyring::here(),
             base_env: base_environment(std::env::vars_os()),
         }
     }
@@ -281,17 +309,22 @@ impl Session {
 
     /// The login keyring, unlocked: only a `true` answer is `locked`.
     fn check_keyring(&self, deadline: Instant, stop: &AtomicBool) -> Result<(), Fault> {
-        // A test's stand-in keyring runs anywhere.
-        if cfg!(target_os = "macos") && self.tools.busctl == [OsString::from("busctl")] {
-            return Err(Fault::failed(
-                "Proton Pass is not supported on macOS: its token lives in the GNOME keyring over D-Bus, which macOS lacks",
-            ));
-        }
+        let is_locked = Fault::new(ErrorCode::Locked, "the login keyring is locked; unlock it");
+        let busctl = match &self.tools.keyring {
+            Keyring::SecretService { busctl, .. } => busctl,
+            Keyring::Keychain { locked, .. } => {
+                return match locked() {
+                    Some(false) => Ok(()),
+                    Some(true) => Err(is_locked),
+                    None => Err(Fault::failed("the login keychain is unreachable")),
+                };
+            }
+        };
         let unreachable = Fault::failed("the keyring is unreachable over the session bus");
         if !self.has_bus() {
             return Err(unreachable);
         }
-        let mut argv = self.tools.busctl.clone();
+        let mut argv = busctl.clone();
         argv.extend(
             [
                 "--user",
@@ -317,10 +350,7 @@ impl Session {
             String::from_utf8_lossy(&output.stdout).trim(),
         ) {
             (true, "b false") => Ok(()),
-            (true, "b true") => Err(Fault::new(
-                ErrorCode::Locked,
-                "the login keyring is locked; unlock it",
-            )),
+            (true, "b true") => Err(is_locked),
             _ => Err(unreachable),
         }
     }
@@ -375,12 +405,28 @@ impl Session {
             ErrorCode::SignedOut,
             "no Proton Pass token in the keyring; see Proton Pass in docs/plugins.md",
         );
-        let mut argv = self.tools.secret_tool.clone();
-        argv.push("lookup".into());
-        for (name, value) in &self.keyring {
-            argv.push(name.into());
-            argv.push(value.into());
-        }
+        let argv = match &self.tools.keyring {
+            Keyring::SecretService { secret_tool, .. } => {
+                let mut argv = secret_tool.clone();
+                argv.push("lookup".into());
+                for (name, value) in &self.keyring {
+                    argv.push(name.into());
+                    argv.push(value.into());
+                }
+                argv
+            }
+            Keyring::Keychain { security, .. } => {
+                let mut argv = security.clone();
+                argv.push("find-generic-password".into());
+                for (name, value) in &self.keyring {
+                    argv.push(if name == "service" { "-s" } else { "-a" }.into());
+                    argv.push(value.into());
+                }
+                // Prints the password alone.
+                argv.push("-w".into());
+                argv
+            }
+        };
         let output = run::run(Run {
             argv: &argv,
             env: &self.tools.base_env,
@@ -390,7 +436,7 @@ impl Session {
             stop,
         })
         .map_err(|failure| match failure {
-            Failure::Start => Fault::failed("secret-tool could not be started"),
+            Failure::Start => Fault::failed("the keyring's tool could not be started"),
             _ => missing,
         })?;
         let mut output = output;

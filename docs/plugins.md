@@ -323,9 +323,8 @@ runs it only with its own `[plugins.local-secrets]` table. `enabled = false` tur
 The plugin serves the worker your Proton Pass vaults as `secrets-pass`, so references are
 `pass://VAULT/ITEM[/FIELD]` ([protocol](protocol.md#secrets)). It runs
 [pass-cli](https://protonpass.github.io/pass-cli/) with a token of its own, read from your
-GNOME keyring, in its own session under `~/.local/state/vendetta/proton-pass`; your own
-pass-cli session is never touched. It needs that keyring over D-Bus, so it is Linux-only:
-on macOS each call fails saying so. It runs on demand: a secret call starts it and waits
+GNOME keyring or, on macOS, your login keychain, in its own session under `~/.local/state/vendetta/proton-pass`; your own
+pass-cli session is never touched. It runs on demand: a secret call starts it and waits
 for it, and it stops after 10 minutes without one; meanwhile the Secrets page shows what it
 said last.
 
@@ -337,6 +336,14 @@ pass-cli agent create vendetta --expiration 1y --vault Agents | jq -r .token \
 pass-cli agent access grant vendetta --vault-name Agents --role editor   # a vault agents save to
 ```
 
+On macOS, store it in the login keychain instead, where `keyring` names its `service` and
+`account`:
+
+```sh
+pass-cli agent create vendetta --expiration 1y --vault Agents \
+  | jq -r '"add-generic-password -U -s vendetta -a proton-pass -w \"\(.token)\""' | security -i
+```
+
 `--vault` gives it a vault to read (repeat it for more, or grant one later with `pass-cli
 agent access grant`); saving needs `editor`. Grant it only the vaults Vendetta needs: any
 program you run, agents included, can read the token from your keyring and reach those
@@ -344,7 +351,7 @@ vaults itself, outside Vendetta's approvals and audit. An agent token has Proton
 each read and save with the reason Vendetta gives; a personal access token (`pass-cli pat
 create`, then `pass-cli pat access grant`) works too, without that log. Before it expires, run
 `pass-cli agent renew vendetta --expiration 1y --output json | jq -r .token` into the same
-`secret-tool store`; the plugin signs in with the new one when its session next ends.
+`secret-tool store` (on macOS, the token into the same `security -i` line); the plugin signs in with the new one when its session next ends.
 
 - Before work it checks that the login keyring is unlocked and that its session holds
   (`pass-cli info`). When pass-cli says the session ended (they last two hours), it signs
