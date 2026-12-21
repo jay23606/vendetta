@@ -310,6 +310,70 @@ fn at_names_an_agent_or_task_and_the_message_references_it() {
 }
 
 #[test]
+fn the_at_menus_highlight_stays_on_its_mention_as_the_rows_move() {
+    let keys = ChatKeys::default();
+    let agents = |ids: &[&str]| -> Vec<Mention> {
+        ids.iter()
+            .map(|id| Mention {
+                kind: "agent",
+                id: (*id).into(),
+                name: format!("Agent {id}"),
+                details: Vec::new(),
+            })
+            .collect()
+    };
+    let draw = |composer: &Composer, ids: &[&str]| {
+        crate::test_support::trimmed(40, 12, |frame| {
+            let area = Rect::new(0, 10, 40, 2);
+            let _ = composer.draw(frame, area, &[], false, &agents(ids), &Images::new(None));
+        });
+    };
+    let hit =
+        |composer: &mut Composer, code| composer.key(press(code, KeyModifiers::empty()), &keys);
+    let open = || {
+        let mut composer = Composer::new();
+        typed(&mut composer, &keys, "@");
+        draw(&composer, &["a", "b", "c", "d"]);
+        composer
+    };
+
+    // Not moved: the first row, whichever agent comes to it.
+    let mut composer = open();
+    draw(&composer, &["d", "a", "b", "c"]);
+    hit(&mut composer, KeyCode::Enter);
+    assert_eq!(composer.text(), "@Agent d ");
+
+    // Moved: the same agent, up or down the list; ↓ goes on from there.
+    let mut composer = open();
+    hit(&mut composer, KeyCode::Down);
+    hit(&mut composer, KeyCode::Down);
+    draw(&composer, &["c", "a", "b", "d"]);
+    draw(&composer, &["d", "a", "c", "b"]);
+    hit(&mut composer, KeyCode::Down);
+    draw(&composer, &["b", "d", "a", "c"]);
+    hit(&mut composer, KeyCode::Enter);
+    assert_eq!(composer.text(), "@Agent b ");
+
+    // Gone: the nearest row, and that agent from then on.
+    let mut composer = open();
+    hit(&mut composer, KeyCode::Up);
+    draw(&composer, &["a", "b", "c"]);
+    draw(&composer, &["c", "a", "b"]);
+    hit(&mut composer, KeyCode::Tab);
+    assert_eq!(composer.text(), "@Agent c ");
+
+    // Another word starts from its first row, a shorter one too.
+    let mut composer = open();
+    typed(&mut composer, &keys, "ag");
+    draw(&composer, &["a", "b", "c"]);
+    hit(&mut composer, KeyCode::Down);
+    hit(&mut composer, KeyCode::Backspace);
+    draw(&composer, &["a", "b", "c"]);
+    hit(&mut composer, KeyCode::Enter);
+    assert_eq!(composer.text(), "@Agent a ");
+}
+
+#[test]
 fn send_queue_leave_and_stop() {
     let keys = ChatKeys::default();
     let mut composer = Composer::new();

@@ -73,8 +73,10 @@ pub(crate) struct Composer {
     grouping: Option<Grouping>,
     /// The box fills the chat (Alt+E), as the apps' Expand.
     pub expanded: bool,
-    /// The agent or task highlighted in the @ menu.
-    mention_active: usize,
+    /// The row highlighted in the @ menu, as last drawn.
+    mention_active: Cell<usize>,
+    /// The @ word the owner moved the highlight on; none leaves it on the first row.
+    mention_moved: RefCell<Option<String>>,
     /// The agents and tasks the @ menu last showed.
     shown_mentions: RefCell<Vec<Mention>>,
     /// The agents and tasks picked into the text, for the server's references.
@@ -201,7 +203,13 @@ impl Composer {
             self.expanded = false;
         }
         self.mentioned.clear();
-        self.mention_active = 0;
+        self.highlight_first();
+    }
+
+    /// The @ menu's highlight back on its first row, until the owner moves it.
+    fn highlight_first(&self) {
+        self.mention_active.set(0);
+        self.mention_moved.take();
     }
 
     /// The @ word being typed before the cursor, while the menu may show.
@@ -283,7 +291,7 @@ impl Composer {
         let after = self.text[self.cursor..].to_owned();
         self.text = format!("{before}{after}");
         self.cursor = before.len();
-        self.mention_active = 0;
+        self.highlight_first();
         // A photo's or person's name stands for itself in the text.
         if matches!(mention.kind, "agent" | "task") {
             self.mentioned.push(mention);
@@ -308,7 +316,7 @@ impl Composer {
         self.text.clear();
         self.cursor = 0;
         self.active = None;
-        self.mention_active = 0;
+        self.highlight_first();
         true
     }
 
@@ -341,7 +349,7 @@ impl Composer {
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
         self.active = None;
-        self.mention_active = 0;
+        self.highlight_first();
     }
 
     /// The command name being typed, while the menu may show.
