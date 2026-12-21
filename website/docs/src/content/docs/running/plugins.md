@@ -1,7 +1,7 @@
 ---
 title: "Plugins"
 description: "A plugin is a separate program that the worker starts, keeps running, and stops with itself."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -118,7 +118,8 @@ by their [scopes](#agent-scopes), so turn those on too. With a
 plugin reads "Resources off", and one that left the fleet "Unreachable since" the time it
 went. A host warns when a disk has under 30 GiB free, memory is over 90% used, or the
 5-minute load passes its core count; the Overview shows the warnings and a Hosts row.
-macOS hosts list their sandboxes only for now.
+On macOS an agent's figures are its process and those it started, with no scopes needed,
+and the busiest processes are your user's own.
 
 ### Usage
 

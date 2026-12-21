@@ -13,7 +13,9 @@ sandboxes as a [plugin page](plugin-ui.md). Worker side: `src/control/methods/re
 - Sandboxes: `sandbox_stats` every 10 s, disk every 10 min.
 - Fleet: other workers' `snapshot`s via `fleet_resources` every 10 s; an enrolled worker
   that doesn't answer is listed `unreachable`, even if never seen.
-- macOS: host listed as not supported; sandboxes still show.
+- macOS (`macos.rs`): Mach, `sysctl`, and `proc_pidinfo`, never a spawned tool. Memory used
+  is apps, wired, and compressed, as Activity Monitor counts it; network is the `enN` ports.
+  The kernel gives only this user's processes; an agent is its process tree, not a scope.
 - Every read is bounded (files ≤ 256 KiB, call deadlines). Sampling runs in the watched
   main loop with the service; worker calls run on a second connection in their own
   watched loop, so a slow answer never holds up the page.

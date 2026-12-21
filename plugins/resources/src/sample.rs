@@ -24,6 +24,29 @@ pub fn read(path: impl AsRef<Path>) -> Option<String> {
     Some(text)
 }
 
+/// One 2 s reading of a host's counters; a part it could not read is none.
+#[derive(Default)]
+pub struct Figures {
+    /// All cores together, then each.
+    pub cpu: Option<(Ticks, Vec<Ticks>)>,
+    pub load: Option<[f64; 3]>,
+    pub uptime: Option<u64>,
+    /// Memory and swap.
+    pub memory: Option<(Used, Used)>,
+    /// Bytes received and sent so far.
+    pub network: Option<(u64, u64)>,
+}
+
+/// One process: its CPU time so far and resident bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: String,
+    pub cpu_ns: u64,
+    pub memory: u64,
+}
+
 /// CPU time in clock ticks: busy and all, for one `cpu` line of `/proc/stat`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ticks {
@@ -170,11 +193,12 @@ pub fn physical_interface(name: &str) -> bool {
             .exists()
 }
 
-/// One process's figures from `/proc/PID/stat`: its name, CPU ticks so far,
-/// and resident pages.
+/// One process's figures from `/proc/PID/stat`: its name, parent, CPU ticks so
+/// far, and resident pages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessStat {
     pub name: String,
+    pub parent: u32,
     pub ticks: u64,
     pub rss_pages: u64,
 }
@@ -185,10 +209,11 @@ pub fn process_stat(text: &str) -> Option<ProcessStat> {
     let close = text.rfind(')')?;
     let name = text.get(open + 1..close)?.to_owned();
     let rest: Vec<&str> = text.get(close + 1..)?.split_whitespace().collect();
-    // After the name: state is field 3, utime 14, stime 15, rss 24.
+    // After the name: state is field 3, ppid 4, utime 14, stime 15, rss 24.
     let field = |n: usize| rest.get(n - 3).and_then(|v| v.parse::<u64>().ok());
     Some(ProcessStat {
         name,
+        parent: field(4)? as u32,
         ticks: field(14)? + field(15)?,
         rss_pages: field(24)?,
     })
@@ -322,6 +347,7 @@ mod tests {
             process_stat(stat),
             Some(ProcessStat {
                 name: "Web Content (x)".into(),
+                parent: 1,
                 ticks: 200,
                 rss_pages: 2048
             })

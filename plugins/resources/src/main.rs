@@ -17,6 +17,18 @@ use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod format;
 mod host;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(target_os = "macos"))]
+mod macos {
+    //! Never called here; `cfg!(target_os = "macos")` guards each use.
+    pub fn figures() -> crate::sample::Figures {
+        unreachable!("macOS only")
+    }
+    pub fn processes() -> Vec<crate::sample::Process> {
+        unreachable!("macOS only")
+    }
+}
 mod page;
 mod sample;
 mod snapshot;

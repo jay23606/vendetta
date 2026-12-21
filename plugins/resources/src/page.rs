@@ -407,10 +407,14 @@ fn host(nodes: &mut Map<String, Value>, view: &HostView, collapsed: bool, now_ms
         nodes.insert(
             key.clone(),
             json!({"kind": "table", "title": "Agents",
-                "columns": [{"label": "Agent"}, {"label": "Project", "narrow": false},
-                    {"label": "CPU", "align": "end"}, {"label": "Memory", "align": "end"}],
-                "rows": usage_rows(s.agents.as_deref().unwrap_or_default(), true),
-                "empty": if s.agents.is_some() { "No agent in a scope" } else { "Measuring…" }}),
+            "columns": [{"label": "Agent"}, {"label": "Project", "narrow": false},
+                {"label": "CPU", "align": "end"}, {"label": "Memory", "align": "end"}],
+            "rows": usage_rows(s.agents.as_deref().unwrap_or_default(), true),
+            "empty": match (&s.agents, s.os.as_str()) {
+                (None, _) => "Measuring…",
+                (_, "macos") => "No agent running",
+                _ => "No agent in a scope",
+            }}),
         );
         children.push(key);
         let key = format!("procs:{name}");
