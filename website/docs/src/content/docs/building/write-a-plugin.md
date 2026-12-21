@@ -256,7 +256,7 @@ Every other key in the table is the plugin's own to read from the file `VENDETTA
 ## Next
 
 - [Rules for a plugin](/building/plugin-reference/#rules-for-a-plugin): never repeat an uncertain request, start from a baseline, keep handles to their connection, treat agent text as untrusted.
-- [Writing one in Rust](/building/plugin-reference/#writing-one-in-rust): the same loop with `vendetta-protocol` and `vendetta-ui-common`.
+- [Writing one in Rust](/building/plugin-reference/#writing-one-in-rust): the same loop with `vendetta-protocol` and `vendetta-plugin-rt`.
 - [Publishing a plugin](/building/plugin-reference/#publishing-a-plugin), so others install it with `vendetta plugin install`.
 - [Plugin UI](/building/plugin-ui/) for every slot and element, and [Control protocol](/building/protocol/) for every method and event.
 - Harnesses, terminals, and provisioners: [Plugin reference](/building/plugin-reference/#writing-a-harness).

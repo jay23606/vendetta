@@ -21,8 +21,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic};
-use vendetta_ui_common::plugin::{control_socket, plugin_table};
 
 /// This plugin's name, and its service's.
 pub(crate) const PLUGIN: &str = "voice-elevenlabs";
@@ -102,7 +102,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-voice-elevenlabs",
         env!("CARGO_PKG_VERSION"),
         "Voice calls' provider for Vendetta; started by the notification worker",

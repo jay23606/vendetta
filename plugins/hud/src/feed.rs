@@ -7,8 +7,8 @@ use std::{
     thread,
     time::Duration,
 };
+use vendetta_plugin_rt::control_socket;
 use vendetta_protocol::{Client, Heartbeat, Topic};
-use vendetta_ui_common::plugin::control_socket;
 
 const WAIT: Duration = Duration::from_secs(1);
 const WATCHDOG: Duration = Duration::from_secs(120);

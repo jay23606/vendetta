@@ -145,7 +145,7 @@ pub(crate) fn effective_whitelist<'a>(binding: &'a GroupBinding, defaults: &'a [
 mod tests {
     use super::*;
     use crate::PLUGIN;
-    use vendetta_ui_common::plugin::parse_plugin_table;
+    use vendetta_plugin_rt::parse_plugin_table;
 
     fn sample_toml() -> &'static str {
         r#"

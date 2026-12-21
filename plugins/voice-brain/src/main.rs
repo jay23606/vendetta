@@ -19,10 +19,10 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{
     CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
 };
-use vendetta_ui_common::plugin::{control_socket, plugin_table};
 
 /// The service the hub's config names.
 const SERVICE: &str = "voice-brain";
@@ -141,7 +141,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-voice-brain",
         env!("CARGO_PKG_VERSION"),
         "The brain of a Vendetta voice call; started by the notification worker",

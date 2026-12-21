@@ -18,8 +18,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_credentials::TokenSource;
+use vendetta_plugin_rt::{plugin_table, terminating};
 use vendetta_protocol::{Client, Heartbeat, Topic};
-use vendetta_ui_common::plugin::{plugin_table, terminating};
 
 /// Alerts waiting for delivery; more are dropped.
 const QUEUE: usize = 32;
@@ -371,7 +371,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-ntfy",
         env!("CARGO_PKG_VERSION"),
         "Vendetta alerts pushed to an ntfy topic; started by the notification worker",
@@ -507,13 +507,13 @@ mod tests {
 
     #[test]
     fn settings_take_a_token_source_and_refuse_unknown_keys() {
-        let config = vendetta_ui_common::plugin::parse_plugin_table::<Settings>(
+        let config = vendetta_plugin_rt::parse_plugin_table::<Settings>(
             "[plugins.ntfy]\nurl = \"https://ntfy.sh/t\"\ntoken = { env = \"NTFY_TOKEN\" }\napp_links = true\n[plugins.hud]\nx = 1\n", "ntfy")
         .unwrap();
         let settings = config.settings.unwrap();
         assert!(settings.app_links && settings.token.is_some());
         assert!(
-            vendetta_ui_common::plugin::parse_plugin_table::<Settings>(
+            vendetta_plugin_rt::parse_plugin_table::<Settings>(
                 "[plugins.ntfy]\nurl = \"https://ntfy.sh/t\"\ntoken_env = \"X\"\n",
                 "ntfy"
             )

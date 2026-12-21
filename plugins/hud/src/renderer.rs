@@ -24,11 +24,11 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::{terminating, watch_termination};
 use vendetta_protocol::Heartbeat;
 use vendetta_ui_common::{
     cards::{self, Position},
     icons::IconSet,
-    plugin::{terminating, watch_termination},
 };
 
 const TICK: Duration = Duration::from_millis(100);

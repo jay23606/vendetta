@@ -19,7 +19,7 @@ sha2.workspace = true
 libc.workspace = true
 vendetta-instance = { path = "../../crates/instance" }
 vendetta-protocol = { path = "../../crates/protocol" }
-vendetta-ui-common = { path = "../../crates/ui-common" }
+vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 
 [dev-dependencies]
 tempfile.workspace = true

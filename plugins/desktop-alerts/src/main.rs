@@ -19,8 +19,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::{plugin_table, terminating};
 use vendetta_protocol::{Client, Heartbeat, Topic, now_ms_i64 as now_ms};
-use vendetta_ui_common::plugin::{plugin_table, terminating};
 
 /// Alerts waiting to be shown; more are dropped.
 const QUEUE: usize = 32;
@@ -218,7 +218,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-desktop-alerts",
         env!("CARGO_PKG_VERSION"),
         "Vendetta alerts shown as desktop notifications; started by the notification worker",
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn settings_refuse_unknown_keys() {
-        let parse = vendetta_ui_common::plugin::parse_plugin_table::<Settings>;
+        let parse = vendetta_plugin_rt::parse_plugin_table::<Settings>;
         assert!(parse("[plugins.desktop-alerts]\n", "desktop-alerts").is_ok());
         assert!(parse("[plugins.desktop-alerts]\nsound = true\n", "desktop-alerts").is_err());
     }

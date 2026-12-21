@@ -13,8 +13,8 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 mod assemble;
 mod cli;
@@ -724,7 +724,7 @@ fn services() -> Value {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-apps",
         env!("CARGO_PKG_VERSION"),
         "Apps and the marketplace in the Vendetta apps; started by the notification worker",

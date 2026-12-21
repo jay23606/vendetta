@@ -16,8 +16,8 @@ use std::{
     time::Duration,
 };
 use vendetta_credentials::TokenSource;
+use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic, services::SPEECH};
-use vendetta_ui_common::plugin::{control_socket, plugin_table};
 
 /// Transcription of voice notes and dictation, and the voice that reads replies
 /// aloud, for the other plugins.
@@ -126,7 +126,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-speech",
         env!("CARGO_PKG_VERSION"),
         "Transcription and narration for Vendetta's plugins; started by the notification worker",
@@ -185,7 +185,7 @@ mod tests {
     }
 
     fn parse(text: &str) -> Result<speech::Speech> {
-        let config = vendetta_ui_common::plugin::parse_plugin_table::<Settings>(text, "speech")?;
+        let config = vendetta_plugin_rt::parse_plugin_table::<Settings>(text, "speech")?;
         build(config.settings.unwrap_or_default())
     }
 

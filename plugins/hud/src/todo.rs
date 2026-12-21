@@ -12,11 +12,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::control_socket;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::{
-    icons::{Icon, IconSet},
-    plugin::control_socket,
-};
+use vendetta_ui_common::icons::{Icon, IconSet};
 
 pub const TITLE: &str = "To-do";
 pub const ICON: Icon = Icon::Task;

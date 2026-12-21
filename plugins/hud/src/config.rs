@@ -4,7 +4,8 @@
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::{collections::HashSet, path::Path};
-use vendetta_ui_common::{icons::Icons, plugin::load_config};
+use vendetta_plugin_rt::load_config;
+use vendetta_ui_common::icons::Icons;
 
 /// A column of cards over every window: your agents, alerts, tasks, a running
 /// dictation, and sections of your own.

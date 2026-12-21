@@ -2,7 +2,7 @@
 name = "vendetta-ui-common"
 version = "0.1.0"
 edition = "2024"
-description = "Presentation code the Vendetta worker, chooser, and plugins share: glyphs, ranking, team tags, and the plugin feed"
+description = "Presentation code the Vendetta worker, chooser, and plugins share: glyphs, ranking, team tags, tasks, and Hyprland helpers"
 license = "AGPL-3.0-only"
 
 [dependencies]
@@ -10,11 +10,9 @@ vendetta-instance = { path = "../instance" }
 libc.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
-clap.workspace = true
 chrono-tz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 unicode-width.workspace = true
 vendetta-terminal = { path = "../terminal" }
 vendetta-kit = { path = "../kit" }

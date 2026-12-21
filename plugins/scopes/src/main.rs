@@ -16,8 +16,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{AgentLifecycle, Client, Event, Heartbeat, Topic, process};
-use vendetta_ui_common::plugin::plugin_table;
 
 /// The longest one call to systemd may take.
 const CALL_LIMIT: Duration = Duration::from_secs(5);
@@ -466,7 +466,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-scopes",
         env!("CARGO_PKG_VERSION"),
         "Each agent in its own systemd user scope with limits; started by the notification worker",
@@ -551,7 +551,7 @@ mod tests {
             }
         );
         let parse = |text: &str| {
-            vendetta_ui_common::plugin::parse_plugin_table::<Settings>(text, "scopes")
+            vendetta_plugin_rt::parse_plugin_table::<Settings>(text, "scopes")
                 .map(|table| table.settings.unwrap())
         };
         let set =

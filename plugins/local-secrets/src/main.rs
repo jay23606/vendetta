@@ -21,11 +21,11 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
+use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{
     Client, Event, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration, Topic,
     secrets::{DESCRIBE, REVEAL, SAVE, SEARCH, STATUS, UPDATE, service_for},
 };
-use vendetta_ui_common::plugin::{control_socket, plugin_table};
 
 /// The scheme this provider serves: `local://VAULT/ITEM[/FIELD]`.
 const SCHEME: &str = "local";
@@ -159,7 +159,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-local-secrets",
         env!("CARGO_PKG_VERSION"),
         "Vendetta's sealed local secrets; started by the worker or the coordinator",

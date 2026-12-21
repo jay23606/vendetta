@@ -18,6 +18,7 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 vendetta-terminal = { path = "../../crates/terminal" }
+vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-tmux = { path = "../../crates/tmux" }
 vendetta-ui-common = { path = "../../crates/ui-common" }

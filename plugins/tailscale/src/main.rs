@@ -21,8 +21,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 /// A pass runs on the worker's events and this often besides.
 const PASS: Duration = Duration::from_secs(30);
@@ -76,7 +76,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-tailscale",
         env!("CARGO_PKG_VERSION"),
         "App endpoints on the tailnet, by port and at their own names; started by the notification worker",

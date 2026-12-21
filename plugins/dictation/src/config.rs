@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::path::Path;
 use vendetta_dictation::Recording;
-use vendetta_ui_common::plugin::load_config;
+use vendetta_plugin_rt::load_config;
 
 /// Push-to-talk dictation: a shortcut records you, and the transcript goes to the
 /// agent in the window you were in, or is pasted.

@@ -32,9 +32,9 @@ use vendetta_dictation::{
     kept::{Destination, Item, Store},
     recorder::microphone,
 };
+use vendetta_plugin_rt::control_socket;
 use vendetta_protocol::{Action, Client};
 use vendetta_transcription::{Transcriber, Worker};
-use vendetta_ui_common::plugin::control_socket;
 
 const TICK: Duration = Duration::from_millis(50);
 /// A display's report never holds up the session for longer.

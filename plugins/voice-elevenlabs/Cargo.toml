@@ -22,5 +22,5 @@ tungstenite.workspace = true
 ureq.workspace = true
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-protocol = { path = "../../crates/protocol" }
-vendetta-ui-common = { path = "../../crates/ui-common" }
+vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 

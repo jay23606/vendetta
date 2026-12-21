@@ -18,8 +18,8 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use vendetta_plugin_rt::terminating;
 use vendetta_protocol::Heartbeat;
-use vendetta_ui_common::plugin::terminating;
 
 const KITTEN: &str = include_str!("kitten.py");
 
@@ -71,11 +71,9 @@ impl Default for Settings {
 }
 
 fn load(path: Option<&Path>) -> Result<Settings> {
-    Ok(
-        vendetta_ui_common::plugin::plugin_table(path, "terminal-kitty")?
-            .settings
-            .unwrap_or_default(),
-    )
+    Ok(vendetta_plugin_rt::plugin_table(path, "terminal-kitty")?
+        .settings
+        .unwrap_or_default())
 }
 
 /// The actions this plugin offers for desktop-wide keys: Vendetta's, always
@@ -188,7 +186,7 @@ mod tests {
 
     pub(crate) fn parse(text: &str) -> Result<Settings, toml::de::Error> {
         Ok(
-            vendetta_ui_common::plugin::parse_plugin_table(text, "terminal-kitty")?
+            vendetta_plugin_rt::parse_plugin_table(text, "terminal-kitty")?
                 .settings
                 .unwrap_or_default(),
         )

@@ -17,12 +17,12 @@ use std::{
     path::Path,
     time::Duration,
 };
+use vendetta_plugin_rt::{plugin_table, terminating};
 use vendetta_protocol::{
     Action, Client, Event, Heartbeat, KEY, ServiceCall, Topic,
     rpc::desktop::{FOCUS_WINDOW, FOCUSED_WINDOW},
 };
 use vendetta_terminal::keys::Applied;
-use vendetta_ui_common::plugin::{plugin_table, terminating};
 
 /// How often Hyprland hears that the binds are still wanted, and the config is
 /// checked for changes.
@@ -208,7 +208,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-shortcuts",
         env!("CARGO_PKG_VERSION"),
         "Desktop-wide keys for Vendetta; started by the notification worker",
@@ -484,7 +484,7 @@ mod tests {
         };
         assert_eq!(Platform::Auto.resolve(), expected);
         assert_eq!(Platform::Macos.resolve(), Platform::Macos);
-        let config = vendetta_ui_common::plugin::parse_plugin_table::<Settings>(
+        let config = vendetta_plugin_rt::parse_plugin_table::<Settings>(
             "[plugins.shortcuts]\nplatform = 'macos'\n",
             "shortcuts",
         )
@@ -494,7 +494,7 @@ mod tests {
             Some(Platform::Macos)
         );
         assert!(
-            vendetta_ui_common::plugin::parse_plugin_table::<Settings>(
+            vendetta_plugin_rt::parse_plugin_table::<Settings>(
                 "[plugins.shortcuts]\nplatform = 'gnome'\n",
                 "shortcuts"
             )

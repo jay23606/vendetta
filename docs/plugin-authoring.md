@@ -323,7 +323,7 @@ the measured rules behind these.
 
 ## Writing one in Rust
 
-`vendetta-protocol` has the client and the wire types, and `vendetta-ui-common` adds
+`vendetta-protocol` has the client and the wire types, and `vendetta-plugin-rt` adds
 the rest of what a plugin's main loop needs. They are not on crates.io, so depend on a
 checkout:
 
@@ -332,13 +332,13 @@ checkout:
 [dependencies]
 anyhow = "1"
 vendetta-protocol = { path = "../vendetta/crates/protocol" }
-vendetta-ui-common = { path = "../vendetta/crates/ui-common" }
+vendetta-plugin-rt = { path = "../vendetta/crates/plugin-rt" }
 ```
 
 ```rust
 use anyhow::{Result, ensure};
 use vendetta_protocol::{Heartbeat, State, exit_on_panic};
-use vendetta_ui_common::plugin::{Feed, terminating, watch_termination};
+use vendetta_plugin_rt::{Feed, terminating, watch_termination};
 use std::time::Duration;
 
 fn main() -> Result<()> {
@@ -364,7 +364,7 @@ fn main() -> Result<()> {
 
 For other methods, `vendetta_protocol::Client` has `call`, `call_timeout`, `subscribe`,
 and `next_event`, and `uncertain(&error)` tells you when a request must not be repeated.
-`vendetta_ui_common::plugin::plugin_table` reads your `[plugins.NAME]` from the config file the
+`vendetta_plugin_rt::plugin_table` reads your `[plugins.NAME]` from the config file the
 worker named, with the shared settings applied, and without the keys only the core reads
 but `enabled`; a plugin in another language skips those itself.
 [plugins/terminal-tmux](../plugins/terminal-tmux/src/main.rs) is the smallest real plugin to read.
@@ -449,7 +449,7 @@ add an entry to
 - Install the binary from `install.sh`.
 - Have its config reject unknown keys while accepting `enabled`, as
   [the tmux plugin's](../plugins/terminal-tmux/src/main.rs) does. The loaders in
-  `vendetta_ui_common::plugin` and `vendetta_chat_router::plugin` leave out the other keys
+  `vendetta_plugin_rt` and `vendetta_chat_router::plugin` leave out the other keys
   only the core reads (`command`, `source`, `commit`, the manifest's, and, but for a chat
   plugin, `secret_approvals`).
 - Mark each setting a coordinator may share `#[schemars(extend("x-shared" = true))]`:

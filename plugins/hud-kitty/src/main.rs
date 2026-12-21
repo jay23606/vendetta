@@ -11,10 +11,10 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::{Feed, terminating};
 use vendetta_protocol::AgentInfo;
 use vendetta_ui_common::{
     desktop::{self as hyprland, Connection},
-    plugin::{Feed, terminating},
     runtime::runtime_file,
 };
 use view::{Display, Row};

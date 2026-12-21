@@ -29,8 +29,8 @@ use vendetta_git_proxy::{
         write_gitconfig,
     },
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 const ID: &str = "github";
 /// The service the forges plugin takes the token from.
@@ -615,7 +615,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-github",
         env!("CARGO_PKG_VERSION"),
         "Your own GitHub as a provider; started by the notification worker",
@@ -850,8 +850,7 @@ mod tests {
     #[test]
     fn the_host_names_its_web_api_and_git() {
         let site = |text: &str| {
-            let config =
-                vendetta_ui_common::plugin::parse_plugin_table::<Settings>(text, "github")?;
+            let config = vendetta_plugin_rt::parse_plugin_table::<Settings>(text, "github")?;
             Site::new(&config.settings.unwrap_or_default())
         };
         let public = site("").unwrap();

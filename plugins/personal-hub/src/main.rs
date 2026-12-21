@@ -21,8 +21,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::{load_config, terminating};
 use vendetta_protocol::{Client, Event, Heartbeat, Master, ServiceCall, Topic, tasks};
-use vendetta_ui_common::plugin::{load_config, terminating};
 
 /// How often the vault's tasks and inbox are looked at for a change.
 const VAULT_TICK: Duration = Duration::from_millis(500);

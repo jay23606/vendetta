@@ -881,7 +881,7 @@ fn the_service_is_the_workers_alone() {
 fn its_table_is_checked_whole() {
     let parse = |text: &str| -> Result<Settings> {
         Ok(
-            vendetta_ui_common::plugin::parse_plugin_table::<Settings>(text, "proton-pass")?
+            vendetta_plugin_rt::parse_plugin_table::<Settings>(text, "proton-pass")?
                 .settings
                 .unwrap_or_default(),
         )

@@ -15,11 +15,9 @@ use vendetta_hyprland_ui::{
     panel::{self, Level, Options, Panel},
     theme::Theme,
 };
+use vendetta_plugin_rt::{terminating, watch_termination};
 use vendetta_protocol::Heartbeat;
-use vendetta_ui_common::{
-    icons::IconSet,
-    plugin::{terminating, watch_termination},
-};
+use vendetta_ui_common::icons::IconSet;
 
 /// How long a failed click stays in its card's header.
 const NOTICE: Duration = Duration::from_secs(5);

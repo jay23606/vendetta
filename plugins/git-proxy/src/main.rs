@@ -23,8 +23,8 @@ use vendetta_git_proxy::{
         remove_stale, stop_listener, write_gitconfig,
     },
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 const LIMITS: Limits = Limits {
     per_target: 8,
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn the_config_takes_hosts_and_nothing_of_claude() {
-        let config = vendetta_ui_common::plugin::parse_plugin_table::<Settings>(
+        let config = vendetta_plugin_rt::parse_plugin_table::<Settings>(
             "[plugins.git-proxy.hosts.\"git.example.dev\"]\nusername = \"o\"\ntoken = { env = \"T\" }\npush = false\n", "git-proxy")
         .unwrap();
         assert_eq!(
@@ -346,7 +346,7 @@ mod tests {
             ["git.example.dev"]
         );
         assert!(
-            vendetta_ui_common::plugin::parse_plugin_table::<Settings>(
+            vendetta_plugin_rt::parse_plugin_table::<Settings>(
                 "[plugins.git-proxy]\ncredentials = \"x\"\n",
                 "git-proxy"
             )

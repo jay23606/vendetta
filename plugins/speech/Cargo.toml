@@ -19,6 +19,6 @@ toml.workspace = true
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-transcription = { path = "../../crates/transcription" }
-vendetta-ui-common = { path = "../../crates/ui-common" }
+vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 vendetta-voice = { path = "../../crates/voice" }
 

@@ -12,8 +12,8 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 mod build;
 mod cache;
@@ -1490,7 +1490,7 @@ fn chats_git(changes: &[ChatChange]) -> Value {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-diff",
         env!("CARGO_PKG_VERSION"),
         "Agents' committed changes in the Vendetta apps; started by the notification worker",

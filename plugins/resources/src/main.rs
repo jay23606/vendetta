@@ -11,8 +11,8 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, ServiceCall, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 mod format;
 mod host;
@@ -288,7 +288,7 @@ fn serve(client: &Client, call: u64, this: &Snapshot, remote: &Mutex<Remote>) {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-resources",
         env!("CARGO_PKG_VERSION"),
         "The Vendetta apps' Resources page; started by the notification worker",

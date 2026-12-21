@@ -7,10 +7,10 @@ use std::{
     thread,
     time::Duration,
 };
+use vendetta_plugin_rt::Feed;
 use vendetta_protocol::{AgentInfo, Harnesses, Heartbeat, State};
 use vendetta_ui_common::{
     icons::{Icon, IconSet, Rgb},
-    plugin::Feed,
     rank::ranked,
     team::MANAGER_TAG,
 };

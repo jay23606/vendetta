@@ -15,13 +15,11 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use vendetta_plugin_rt::{load_config, terminating};
 use vendetta_protocol::Heartbeat;
 use vendetta_terminal::keys::{Applied, GlobalKeys, tmux_key};
 use vendetta_tmux::Tmux;
-use vendetta_ui_common::{
-    icons::{IconSet, Icons},
-    plugin::{load_config, terminating},
-};
+use vendetta_ui_common::icons::{IconSet, Icons};
 
 /// How often the config and the tmux server are checked for the shortcuts.
 const SHORTCUTS: Duration = Duration::from_secs(1);

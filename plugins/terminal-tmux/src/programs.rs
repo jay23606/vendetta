@@ -17,10 +17,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::terminating;
 use vendetta_protocol::{Heartbeat, pane::ProgramStatus};
 use vendetta_terminal::program::{Programs, Terminal};
 use vendetta_tmux::Tmux;
-use vendetta_ui_common::plugin::terminating;
 
 /// How often the server is checked for a restart, without running tmux.
 const SERVER_EVERY: Duration = Duration::from_secs(1);

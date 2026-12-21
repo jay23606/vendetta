@@ -25,9 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_credentials::TokenSource;
+use vendetta_plugin_rt::{plugin_table, terminating};
 use vendetta_protocol::rpc::schedules::TriggerSchedule;
 use vendetta_protocol::{Client, Heartbeat};
-use vendetta_ui_common::plugin::{plugin_table, terminating};
 
 /// The largest request body; larger ones are refused unread.
 const MAX_BODY: usize = 64 * 1024;
@@ -696,7 +696,7 @@ mod tests {
     fn a_secret_is_read_again_once_a_minute_after_it_failed_or_changed() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("secret");
-        let settings: Settings = vendetta_ui_common::plugin::parse_plugin_table::<Settings>(&format!(
+        let settings: Settings = vendetta_plugin_rt::parse_plugin_table::<Settings>(&format!(
             "[plugins.webhooks.hooks.deploy]\nschedule = 's'\nsecret = {{ command = ['cat', '{}'] }}\n",
             file.display()
         ), "webhooks")
@@ -787,10 +787,9 @@ mod tests {
     #[test]
     fn settings_need_loopback_named_hooks_and_bounded_rates() {
         let parse = |text: &str| -> Result<Settings> {
-            let settings =
-                vendetta_ui_common::plugin::parse_plugin_table::<Settings>(text, "webhooks")?
-                    .settings
-                    .unwrap_or_default();
+            let settings = vendetta_plugin_rt::parse_plugin_table::<Settings>(text, "webhooks")?
+                .settings
+                .unwrap_or_default();
             validate(&settings)?;
             Ok(settings)
         };

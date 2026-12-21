@@ -4648,8 +4648,8 @@ dependencies = [
  "tempfile",
  "ureq",
  "vendetta-http",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4719,8 +4719,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-git-proxy",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4776,8 +4776,8 @@ dependencies = [
  "serde_json",
  "vendetta-app-wire",
  "vendetta-kit",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4789,8 +4789,8 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4837,9 +4837,9 @@ dependencies = [
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "vendetta-dictation",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-transcription",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4855,8 +4855,8 @@ dependencies = [
  "sha2",
  "tempfile",
  "vendetta-instance",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4906,8 +4906,8 @@ dependencies = [
  "ureq",
  "vendetta-credentials",
  "vendetta-forge",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4944,8 +4944,8 @@ dependencies = [
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "vendetta-git-proxy",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -4959,8 +4959,8 @@ dependencies = [
  "serde_json",
  "ureq",
  "vendetta-git-proxy",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5088,6 +5088,7 @@ dependencies = [
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "vendetta-hyprland-ui",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-ui-common",
 ]
@@ -5105,6 +5106,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-ui-common",
 ]
@@ -5208,8 +5210,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
  "zeroize",
 ]
 
@@ -5239,8 +5241,8 @@ dependencies = [
  "serde_json",
  "ureq",
  "vendetta-credentials",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5296,8 +5298,8 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5310,8 +5312,21 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
+]
+
+[[package]]
+name = "vendetta-plugin-rt"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.9.12+spec-1.1.0",
+ "vendetta-protocol",
 ]
 
 [[package]]
@@ -5388,8 +5403,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
  "zeroize",
 ]
 
@@ -5487,8 +5502,8 @@ dependencies = [
  "serde",
  "serde_json",
  "vendetta-app-wire",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5532,8 +5547,8 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5580,6 +5595,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-terminal",
  "vendetta-ui-common",
@@ -5596,9 +5612,9 @@ dependencies = [
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
  "vendetta-credentials",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-transcription",
- "vendetta-ui-common",
  "vendetta-voice",
 ]
 
@@ -5610,8 +5626,8 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5662,10 +5678,10 @@ dependencies = [
  "vendetta-chat-router",
  "vendetta-credentials",
  "vendetta-media",
+ "vendetta-plugin-rt",
  "vendetta-plugins",
  "vendetta-protocol",
  "vendetta-telegram-bot",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5693,9 +5709,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-terminal",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5709,6 +5725,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-terminal",
  "vendetta-tmux",
@@ -5752,9 +5769,9 @@ dependencies = [
  "vendetta-git-proxy",
  "vendetta-http",
  "vendetta-library",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-secrets",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5819,12 +5836,10 @@ dependencies = [
  "anyhow",
  "chrono",
  "chrono-tz",
- "clap",
  "libc",
  "serde",
  "serde_json",
  "tempfile",
- "toml 0.9.12+spec-1.1.0",
  "unicode-width",
  "vendetta-instance",
  "vendetta-kit",
@@ -5843,8 +5858,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-app-wire",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5888,8 +5903,8 @@ dependencies = [
  "serde",
  "serde_json",
  "vendetta-kit",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5907,8 +5922,8 @@ dependencies = [
  "tungstenite",
  "ureq",
  "vendetta-credentials",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]
@@ -5924,8 +5939,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-credentials",
+ "vendetta-plugin-rt",
  "vendetta-protocol",
- "vendetta-ui-common",
 ]
 
 [[package]]

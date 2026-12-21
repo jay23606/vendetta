@@ -29,11 +29,11 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::parse_plugin_table;
 use vendetta_protocol::{
     AgentInfo, Caller, CallerKind, Event, ServiceCall, ServiceDeclaration, State, Topic,
 };
 use vendetta_telegram_bot::api::BotClient;
-use vendetta_ui_common::plugin::parse_plugin_table;
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);

@@ -10,8 +10,8 @@ use std::{
     collections::HashMap,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 mod page;
 mod resources;
@@ -123,7 +123,7 @@ fn answer_call(client: &Client, call: u64) -> Result<bool> {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-dashboard",
         env!("CARGO_PKG_VERSION"),
         "The Vendetta apps' Overview; started by the notification worker",

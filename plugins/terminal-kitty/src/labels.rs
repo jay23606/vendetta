@@ -9,8 +9,8 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
+use vendetta_plugin_rt::terminating;
 use vendetta_protocol::{AgentInfo, Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::plugin::terminating;
 
 const WAIT: Duration = Duration::from_secs(5);
 const LONGEST: usize = 40;

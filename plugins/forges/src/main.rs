@@ -18,8 +18,8 @@ use vendetta_forge::{
     Detail, Forge, ForgeError, ForgeKind, Item, ListQuery, Listing, RepoId, fake::Fake,
     parse_remote, poll, web_link,
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
-use vendetta_ui_common::plugin::plugin_table;
 
 mod cache;
 mod forgejo;
@@ -557,7 +557,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-forges",
         env!("CARGO_PKG_VERSION"),
         "Issues and pull requests from your forges; started by the notification worker",

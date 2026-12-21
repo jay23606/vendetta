@@ -17,7 +17,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 vendetta-protocol = { path = "../../crates/protocol" }
-vendetta-ui-common = { path = "../../crates/ui-common" }
+vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 zeroize = "1"
 
 [dev-dependencies]

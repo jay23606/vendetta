@@ -1,5 +1,5 @@
-//! What a supervised presentation plugin needs: its config, the end-of-life
-//! signals from the worker, and a feed of agent changes from the control socket.
+//! What a supervised plugin needs: its config, the end-of-life signals from
+//! the worker, and a feed of agent changes from the control socket.
 use anyhow::{Context, Result};
 use serde::de::{DeserializeOwned, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
 use std::{

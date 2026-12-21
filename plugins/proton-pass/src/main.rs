@@ -21,12 +21,12 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
+use vendetta_plugin_rt::{control_socket, plugin_table};
 use vendetta_protocol::{
     CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall, ServiceDeclaration,
     Topic,
     secrets::{DESCRIBE, ErrorCode, REVEAL, SAVE, SEARCH, STATUS, URLS, service_for},
 };
-use vendetta_ui_common::plugin::{control_socket, plugin_table};
 
 /// How long the worker waits for each method, and the longest a call is worked on.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -240,7 +240,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-proton-pass",
         env!("CARGO_PKG_VERSION"),
         "Proton Pass for Vendetta's secrets; started by the notification worker",

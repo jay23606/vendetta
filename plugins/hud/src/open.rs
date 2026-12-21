@@ -9,8 +9,8 @@ use std::{
     thread,
     time::Duration,
 };
+use vendetta_plugin_rt::control_socket;
 use vendetta_protocol::{Client, rpc::desktop::FocusAgent};
-use vendetta_ui_common::plugin::control_socket;
 
 /// How long the worker has to open an agent.
 const FOCUS: Duration = Duration::from_secs(15);

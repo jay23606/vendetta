@@ -32,6 +32,7 @@ use vendetta_chat_router::{
     MAX_DOCUMENT_BYTES, ResumedReadiness, photo_cache::Cache as PhotoCache, resumed_agent_readiness,
 };
 use vendetta_media::{Image, MAX_IMAGE_BYTES};
+use vendetta_plugin_rt::{config_flag, plugin_table};
 use vendetta_protocol::{
     AgentInfo, CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall,
     ServiceDeclaration, State, Topic, now_ms,
@@ -50,7 +51,6 @@ use vendetta_telegram_bot::{
     api::{self, BotClient, BotIdentity, MAX_REPLY_FILE_BYTES, MAX_VOICE_DOWNLOAD},
     render::{Chunk, MAX_UNITS, render_markdown_default, render_plain},
 };
-use vendetta_ui_common::plugin::{config_flag, plugin_table};
 
 const HEARTBEAT_LIMIT: Duration = Duration::from_secs(120);
 const POLL_TIMEOUT_SECS: u64 = 25;

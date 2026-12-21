@@ -1,13 +1,11 @@
-//! Presentation code the worker, the chooser, and the plugins share, none of
-//! it tied to a terminal library: glyphs and colours, agent ranking, team
-//! tags, chooser visibility records, the per-server runtime files, and the
-//! plugin feed.
+//! Presentation code the worker, the chooser, and the plugins share: glyphs
+//! and colours, agent ranking, team tags, chooser visibility records, task
+//! formatting, Hyprland helpers, and per-server runtime files.
 
 pub mod cards;
 pub mod desktop;
 pub mod hyprland;
 pub mod icons;
-pub mod plugin;
 pub use vendetta_protocol::process;
 pub mod rank;
 pub mod runtime;

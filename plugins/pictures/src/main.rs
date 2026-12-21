@@ -9,11 +9,11 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::json;
 use std::time::{Duration, Instant};
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{
     Client, Heartbeat, Topic,
     rpc::ui::{PictureDrawn, PictureReport, PictureTargets},
 };
-use vendetta_ui_common::plugin::plugin_table;
 
 mod style;
 
@@ -113,7 +113,7 @@ fn pass(client: &Client, asked: &mut Asked) -> Result<bool> {
 }
 
 fn run() -> Result<()> {
-    let explicit = vendetta_ui_common::plugin::config_flag(
+    let explicit = vendetta_plugin_rt::config_flag(
         "vendetta-pictures",
         env!("CARGO_PKG_VERSION"),
         "Draws Vendetta conversations' pictures; started by the notification worker",

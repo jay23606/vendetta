@@ -15,12 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_dictation::{Recipient, Taken, kept::Destination};
+use vendetta_plugin_rt::control_socket;
 use vendetta_protocol::rpc::{
     agents::{AgentInWindow, ListAgents},
     conversation::{Origin, OriginKind, SendMessage, SendRefusal},
 };
 use vendetta_protocol::{Client, InputBlockReason, State};
-use vendetta_ui_common::plugin::control_socket;
 
 /// A pick asks the worker for the agent in the focused window.
 const PICK: Duration = Duration::from_secs(5);

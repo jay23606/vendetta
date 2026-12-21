@@ -14,6 +14,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
 use vendetta_tools::{
     gateway::{
@@ -27,7 +28,6 @@ use vendetta_tools::{
     settings::Settings,
     share::{self, Picked, Sharing},
 };
-use vendetta_ui_common::plugin::plugin_table;
 
 /// Targets are read again on the worker's events, and this often besides.
 const RESYNC: Duration = Duration::from_secs(10);
