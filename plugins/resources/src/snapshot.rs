@@ -66,7 +66,7 @@ pub struct History {
     pub tx: Vec<Option<f64>>,
 }
 
-/// An agent's or a process group's use: share of all cores, resident bytes.
+/// An agent's or a process group's use: share of all cores, bytes of memory.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Usage {

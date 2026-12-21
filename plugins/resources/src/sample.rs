@@ -37,7 +37,8 @@ pub struct Figures {
     pub network: Option<(u64, u64)>,
 }
 
-/// One process: its CPU time so far and resident bytes.
+/// One process: its CPU time so far and bytes of memory: resident, or on
+/// macOS its footprint, compressed included.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Process {
     pub pid: u32,

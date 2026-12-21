@@ -1,6 +1,6 @@
 //! macOS's figures, from Mach, `sysctl`, and `proc_pidinfo`: each call answers
 //! from the kernel at once. It gives CPU time and memory only for processes of
-//! this user, so another user's are left out.
+//! this user; another user's keep only their name and parent.
 
 use crate::sample::{Figures, Process, Ticks, Used};
 use std::{ffi::CStr, mem, ptr, sync::OnceLock};

@@ -1,8 +1,8 @@
 #!/bin/bash
 # The resources plugin's page in isim, on the app's own mock with its fixtures (MUX_RESOURCES,
 # MockResources.swift): the hosts collapsed, each title line with its dot, subtitle, and gauges;
-# arch opened to its meters, history, cores, agents, processes, and sandboxes; mac only its
-# sandboxes; studio unreachable, a title line with nothing to open; one host, open; a host still
+# arch opened to its meters, history, cores, agents, processes, and sandboxes; mac with
+# its sandboxes; studio unreachable, a title line with nothing to open; one host, open; a host still
 # measuring; the home menu's Resources entry with its status in place of a count; the figures
 # moving every 2 s; a worker an install left on its old build leading the Overview's notices
 # (MUX_REPLACED_WORKER), and its banner over the chats. Phone light and
