@@ -254,7 +254,7 @@ export const register = on => {
   // switch's cost was theirs to weigh: Claude does not ask again in the
   // terminal. Another hook's ask or block stands.
   on('classic.PreModelSwitch', async ($, e, next) => {
-    const result = await next(e);
+    const result = await bridge.switchHooks(() => next(e));
     if (!bridge.switchChosen(e) || result.block !== undefined || result.permissionDecision !== undefined) return result;
     return { ...result, permissionDecision: 'allow' };
   });

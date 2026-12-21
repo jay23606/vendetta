@@ -79,16 +79,15 @@ refused `terminal_only`, Claude's terminal showing no panel and taking the next 
 Claude Mod dialog or `answer_agent_dialog` changes also run `python3 tests/claude_dialog.py`:
 an app device answers Claude's mods confirmation and three MCP forms from their cards;
 one only the terminal takes is told.
-Claude Mod dialog or `session.state` changes also run `python3 tests/claude_quiet_turn.py`: with
-`/status` left open, a silent command, a slow model and a slow hook read running; Claude's own refusal
-dialog is told with its choices and closes at once.
+Claude Mod dialog or `session.state` changes also run `python3 tests/claude_quiet_turn.py`: turns
+under an open `/status` read running; Claude's own refusal dialog is told.
 Claude Mod dialog, `blocker.rs`, or `send_message` panel changes also run `python3 tests/claude_unblock.py`:
 with `/mcp`, `/model`'s picker, then `/resume` opened in Claude's terminal, the owner's message closes the
 panel and goes, and the picker, its Switch model?, and the unknown list are answered from their mirrored options.
 Claude Mod command or model-switch changes also run `python3 tests/claude_model_choice.py`,
 which checks an agent moves to another model and effort idle and mid-turn, passes Claude's
-switch check once a reply warmed its cache, and that a dialog the Mod cannot settle is told
-as `terminal_prompt` and holds input until answered in the terminal.
+switch check, and that a dialog the Mod cannot settle is told as `terminal_prompt` and holds
+input until answered, beside a background subagent too.
 Claude interrupt changes also run `python3 tests/claude_interrupt.py`, which checks a
 turn is interrupted while its model answers, while its tool runs (the command
 stops, as with Escape), while the first of two calls runs (the second never starts),

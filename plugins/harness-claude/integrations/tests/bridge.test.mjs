@@ -1248,14 +1248,14 @@ test('a command whose dialog holds the terminal is told, and the session takes n
   assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'Opus' }), true);
   assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'sonnet' }), false);
   assert.equal(bridge.switchChosen({ source: 'picker', requested_model: 'opus' }), false);
-  // A panel someone opens meanwhile is not the command's: Claude waits on nobody.
+  // Claude reads busy over its dialog while a background subagent works.
+  bridge.sessionState($, { status: 'busy' });
   dialog = true;
   const looks = fills;
-  while (fills < looks + 2 && !settled().length) await settle();
-  assert.deepEqual(settled(), []);
-  bridge.sessionState($, { status: 'waiting', waitingFor: 'dialog open' });
-  while (!settled().length) await settle();
+  while (fills < looks + 3 && !settled().length) await settle();
   assert.deepEqual(settled(), ['terminal']);
+  assert.equal(bridge.snapshot().state, 'input');
+  assert.equal(bridge.snapshot().dialog.header, '/model');
   assert.equal(bridge.canSubmit(), false);
   assert.equal(bridge.snapshot().terminal_prompt, 'model');
   // Answered in the terminal: nothing more is told, and input opens again.
@@ -1301,6 +1301,144 @@ test('a long command like /compact is accepted while it runs, and prompts sent m
   while (!submitted.length) await settle();
   assert.deepEqual(submitted, ['after compaction']);
   assert.equal(bridge.commandRun, null);
+});
+
+// A command accepted as still running: `beat` is the heartbeat's look, `open` whether something covers the prompt.
+const acceptedCommand = async ({ busy = false, text = '/compact', clock = true, before } = {}) => {
+  const { bridge, $, calls } = fixture();
+  const run = deferred();
+  const screen = { open: false };
+  let now = 0;
+  const submitted = [];
+  $.clock = { ...(clock ? { now: async () => now } : {}), after: (ms, callback) => { const timer = setTimeout(() => { now += ms; callback(); }, 1); return { cancel: () => clearTimeout(timer) }; } };
+  $.prompt.read = async () => ({ text: '', cursor: 0 });
+  $.prompt.fill = async () => screen.open ? { isFilled: false, refusal: 'dialog', text: '' } : { isFilled: true, text: '' };
+  $.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+  $.held = heldStore();
+  $.command = { list: async () => [{ name: text.slice(1).split(' ')[0] }], run: () => { void before?.(bridge, screen); return run.promise; } };
+  if (busy) bridge.sessionState($, { status: 'busy' });
+  const send = (sent, key = commandId) => bridge.dispatch($, { id: key, session_id: 'session', op: 'submit', text: sent, require_idle: false }, bridge.socket);
+  const settled = () => calls.filter(c => c.url.endsWith('/settle')).map(c => c.body.status);
+  const beat = async count => { for (let i = 0; i < count; i++) await bridge.watchDialog($); };
+  await send(text, id);
+  assert.deepEqual(settled(), ['accepted']);
+  return { bridge, $, run, screen, submitted, send, settled, beat };
+};
+
+test('a command under a background subagent that opens no dialog runs, and what waited for it goes after it', { timeout: 4000 }, async () => {
+  const { bridge, run, submitted, send, settled, beat } = await acceptedCommand({ busy: true });
+  await beat(60);
+  assert.equal(bridge.snapshot().state, 'idle');
+  assert.equal(bridge.snapshot().dialog, undefined);
+  await send('after it');
+  assert.deepEqual(settled(), ['accepted', 'accepted']);
+  assert.deepEqual(submitted, []);
+  run.resolve({ text: '' });
+  while (!submitted.length) await settle();
+  assert.deepEqual(submitted, ['after it']);
+  await send('and later');
+  assert.deepEqual(submitted, ['after it', 'and later']);
+  assert.equal(bridge.watched.size, 0);
+});
+
+test('a dialog a command opens long after it was accepted is told, each one, and closed with the command', { timeout: 4000 }, async () => {
+  const { bridge, $, run, screen, submitted, send, settled, beat } = await acceptedCommand({ text: '/slow' });
+  await beat(10);
+  assert.equal(bridge.dialog, null);
+  screen.open = true;
+  bridge.sessionState($, { status: 'waiting', waitingFor: 'dialog open' });
+  await beat(3);
+  assert.equal(bridge.dialog, null);
+  await beat(1);
+  const first = bridge.snapshot();
+  assert.equal(first.state, 'input');
+  assert.equal(first.can_submit, false);
+  assert.equal(first.dialog.header, '/slow');
+  await beat(20);
+  assert.equal(bridge.snapshot().dialog.id, first.dialog.id);
+  // Answered, it asks once more.
+  screen.open = false;
+  await beat(2);
+  assert.equal(bridge.dialog, null);
+  screen.open = true;
+  await beat(4);
+  assert.notEqual(bridge.snapshot().dialog.id, first.dialog.id);
+  screen.open = false;
+  run.resolve({ text: '' });
+  while (bridge.commandRun) await settle();
+  assert.equal(bridge.dialog, null);
+  await send('after it');
+  assert.deepEqual(settled(), ['accepted', 'accepted']);
+  assert.deepEqual(submitted, ['after it']);
+});
+
+test('the hooks of a model switch cover the prompt and ask nothing; the dialog after them is told', { timeout: 4000 }, async () => {
+  const hooks = [];
+  register((event, matcher, fn) => { hooks.push({ event, fn: fn ?? matcher }); });
+  assert.deepEqual(await hooks.find(h => h.event === 'classic.PreModelSwitch').fn({}, { source: 'picker' }, async () => ({ permissionDecision: 'ask' })), { permissionDecision: 'ask' });
+  // Covered from the command's first look on: still accepted as running.
+  const checked = deferred();
+  const { bridge, run, beat } = await acceptedCommand({ busy: true, text: '/model haiku', before: async (bridge, screen) => {
+    screen.open = true;
+    void bridge.switchHooks(() => checked.promise);
+  } });
+  await beat(60);
+  assert.equal(bridge.dialog, null);
+  // The owner's choice holds until the switch has run.
+  assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'haiku' }), true);
+  checked.resolve({ permissionDecision: 'ask' });
+  await settle();
+  await beat(4);
+  assert.equal(bridge.snapshot().state, 'input');
+  run.resolve({ text: '' });
+  while (bridge.dialog) await settle();
+  assert.equal(bridge.checkingSwitch, 0);
+  assert.equal(bridge.switching, null);
+});
+
+test('what covers the prompt over a running command is never said to ask unless Claude says so', { timeout: 4000 }, async () => {
+  // Claude busy with the command alone: a panel the person opened.
+  const alone = await acceptedCommand();
+  alone.bridge.sessionState(alone.$, { status: 'busy' });
+  alone.screen.open = true;
+  await alone.beat(60);
+  assert.equal(alone.bridge.dialog, null);
+  // Busy with other work too, it may be the command's: told as open, not as asking.
+  const beside = await acceptedCommand({ busy: true });
+  beside.screen.open = true;
+  await beside.beat(4);
+  const { id: told, ...shown } = beside.bridge.snapshot().dialog;
+  assert.match(told, /^[a-f0-9]{32}$/);
+  assert.deepEqual(shown, { options: [] });
+});
+
+test('a command is accepted once its looks are over with no clock to time it, and a new conversation waits for none', { timeout: 4000 }, async () => {
+  const { bridge, submitted, send } = await acceptedCommand({ clock: false });
+  assert.notEqual(bridge.commandRun, null);
+  bridge.invalidate();
+  bridge.state = 'idle';
+  await send('in the new one');
+  assert.deepEqual(submitted, ['in the new one']);
+});
+
+test('a dialog of a command held behind a turn is told once the turn is over', { timeout: 4000 }, async () => {
+  const { bridge, $ } = fixture();
+  const run = deferred();
+  let open = false;
+  $.prompt.read = async () => ({ text: '', cursor: 0 });
+  $.prompt.fill = async () => open ? { isFilled: false, refusal: 'dialog', text: '' } : { isFilled: true, text: '' };
+  $.held = heldStore();
+  $.held.set([{ id, text: '/model haiku' }], 0);
+  $.command = { run: () => run.promise };
+  await bridge.flushHeld($);
+  open = true;
+  bridge.working.add('a1');
+  bridge.sessionState($, { status: 'busy' });
+  for (let i = 0; i < 4; i++) await bridge.watchDialog($);
+  assert.equal(bridge.snapshot().state, 'input');
+  run.resolve({ text: '' });
+  while (bridge.dialog) await settle();
+  assert.equal(bridge.snapshot().state, 'idle');
 });
 
 test('a model switch Vendetta did not run is checked as Claude would', async () => {

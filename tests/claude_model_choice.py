@@ -11,7 +11,9 @@ Once a reply warmed the prompt cache, Claude asks in its terminal before a model
 switch; the one the owner picked through Vendetta goes through without that
 dialog. A dialog the Mod cannot settle (here a settings hook that asks before
 haiku) is told as such, and the agent takes input again once it is answered
-in the terminal.
+in the terminal. So it is while a background subagent works, over which Claude
+reads busy; a slow switch that asks nothing there reads as running, and what is
+sent meanwhile goes once it is over.
 """
 import json
 import os
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tmux_control  # noqa: E402
@@ -33,16 +36,92 @@ BINARY = build.BIN / 'vendetta'
 KEY = 'sk-ant-api03-' + 'x' * 80
 HELD = 'SYNTHETIC HELD TURN about the owned fixture'
 REPLY = 'SYNTHETIC HELD REPLY'
+SPAWN = 'SYNTHETIC SPAWN A SUBAGENT'
+TASK = 'SYNTHETIC SUBAGENT TASK'
+LAUNCHED = 'SYNTHETIC LAUNCHED'
 release = threading.Event()
-seen = []
+reported = threading.Event()
+prompts = []
+
+
+def asked(prompt):
+    """The model Claude sent the prompt to, or None while it has not."""
+    return next((model for text, model in prompts if prompt in text), None)
 
 
 def reply(text, request):
-    seen.append(request.get('model'))
+    if request.get('stream'):
+        prompts.append((text, request['model']))
     if HELD in text and 'Write a title' not in text:
         release.wait(60)
         return REPLY
+    if not request.get('stream'):
+        return 'ok'
+    if TASK in text and SPAWN not in text:
+        reported.wait(100)
+        return 'SYNTHETIC REPORT'
+    if SPAWN in text:
+        if 'toolu_owned_spawn' in text:
+            return LAUNCHED
+        names = {tool.get('name') for tool in request.get('tools', [])}
+        return anthropic_model.tool('toolu_owned_spawn', 'Agent' if 'Agent' in names else 'Task', {
+            'description': 'Owned', 'prompt': TASK, 'subagent_type': 'general-purpose', 'run_in_background': True})
     return 'ok'
+
+
+def beside(root, call, tmux, slow):
+    """The same switches in an agent whose background subagent works on."""
+    project = root / 'beside'
+    # Started here in the default mode: auto mode's check of a subagent needs Claude's own server.
+    target = tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'fixtures:', '-c', str(project),
+                  'claude', '--permission-mode', 'default', '--model', 'claude-sonnet-5-6').strip()
+    screen = lambda: tmux('capture-pane', '-p', '-t', target)
+
+    def agent(*states):
+        return next((a for a in call('list_agents')['agents']
+                     if a['provider'] == 'claude' and a['cwd'] == str(project) and a['state'] in states), None)
+
+    ready = wait(lambda: agent('idle'), lambda: f'The second Claude never became ready:\n{screen()}', timeout=90)
+    key = {'id': ready['id']}
+    sent = call('send_message', {**key, 'text': SPAWN})
+    assert sent.get('submitted') is True, sent
+    wait(lambda: LAUNCHED in screen() and 'background agent' in screen(),
+         lambda: f'No background subagent works:\n{screen()}', timeout=30)
+
+    slow.touch()
+    changed = call('set_agent_choice', {**key, 'model': 'opus'}, timeout=30)
+    assert changed.get('changed') is True, f'{changed}\n{screen()}'
+    later = call('send_message', {**key, 'text': 'SYNTHETIC AFTER THE SWITCH'})
+    assert later.get('submitted') is True and later.get('delivery') == 'waiting', later
+    until = time.monotonic() + 5
+    while time.monotonic() < until:
+        now = agent('input', 'approval')
+        assert now is None, f'A switch that asks nothing read as asking: {now["state"]}\n{screen()}'
+        time.sleep(0.2)
+    assert asked('SYNTHETIC AFTER THE SWITCH') is None, 'The message did not wait for the switch'
+    slow.unlink()
+    # The fixture's replies all name one model: what Claude asked for tells the switch.
+    model = wait(lambda: asked('SYNTHETIC AFTER THE SWITCH'),
+                 lambda: f'The message sent during the switch never went:\n{screen()}', timeout=30)
+    assert 'opus' in model, f'{model}\n{screen()}'
+    print('PASS beside a background subagent a slow switch that asks nothing reads running, and what waited goes after it')
+
+    wait(lambda: screen().count(LAUNCHED) == 2, lambda: f'The message was not answered:\n{screen()}', timeout=30)
+    refused = call('set_agent_choice', {**key, 'model': 'haiku'}, timeout=30)
+    assert refused.get('rejected') is True and refused['reason'] == 'terminal_prompt', f'{refused}\n{screen()}'
+    assert 'The fixture asks before haiku' in screen(), screen()
+    wait(lambda: agent('input'), lambda: f'The dialog beside a subagent was not told:\n{screen()}', timeout=10)
+    dialog = call('read_agent_dialog', key)['dialog']
+    assert dialog and dialog['header'] == '/model' and 'The fixture asks before haiku' in dialog['question'], dialog
+    held = call('send_message', {**key, 'text': 'while the dialog is open'})
+    assert held.get('rejected') is True and held.get('reason') == 'terminal_prompt', held
+    tmux('send-keys', '-t', target, 'Enter')
+    wait(lambda: call('send_message', {**key, 'text': 'SYNTHETIC AFTER THE DIALOG'}).get('submitted'),
+         lambda: f'Input did not open again:\n{screen()}', timeout=30)
+    model = wait(lambda: asked('SYNTHETIC AFTER THE DIALOG'),
+                 lambda: f'The message after the dialog never went:\n{screen()}', timeout=30)
+    assert 'haiku' in model, f'{model}\n{screen()}'
+    print('PASS beside a background subagent a dialog the command opened is told, holds input, and frees it once answered')
 
 
 def main():
@@ -57,18 +136,25 @@ def main():
         config = root / 'claude-config'
         config.mkdir()
         (config / '.claude.json').write_text(json.dumps({
-            'hasCompletedOnboarding': True, 'theme': 'dark', 'projects': {},
+            'hasCompletedOnboarding': True, 'theme': 'dark',
+            'projects': {str(root / 'beside'): {'hasTrustDialogAccepted': True}},
             'customApiKeyResponses': {'approved': [KEY[-20:]], 'rejected': []}}))
         project = root / 'project'
-        subprocess.run(['git', 'init', '-q', str(project)], check=True, env=git_env.clean())
+        for path in (project, root / 'beside'):
+            subprocess.run(['git', 'init', '-q', str(path)], check=True, env=git_env.clean())
         (root / 'config.toml').write_text('')
-        # A settings hook that asks the person before any switch to haiku.
+        # A settings hook that asks the person before any switch to haiku, and
+        # holds one to opus, silent, while the file is there.
         ask = root / 'ask-haiku.py'
-        ask.write_text('import json, sys\n'
-                       'if json.load(sys.stdin).get("requested_model") == "haiku":\n'
+        slow = root / 'slow-opus'
+        ask.write_text('import json, os, sys, time\n'
+                       'model = json.load(sys.stdin).get("requested_model")\n'
+                       f'while model == "opus" and os.path.exists({str(slow)!r}):\n'
+                       '    time.sleep(0.1)\n'
+                       'if model == "haiku":\n'
                        '    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreModelSwitch",'
                        ' "permissionDecision": "ask", "permissionDecisionReason": "The fixture asks before haiku"}}))\n')
-        (config / 'settings.json').write_text(json.dumps({'hooks': {'PreModelSwitch': [
+        (config / 'settings.json').write_text(json.dumps({'permissions': {'allow': ['Agent', 'Task']}, 'hooks': {'PreModelSwitch': [
             {'hooks': [{'type': 'command', 'command': f'{sys.executable} {ask}'}]}]}}))
         state = root / 'state'
         env = {key: value for key, value in os.environ.items()
@@ -163,15 +249,18 @@ def main():
         print('PASS a dialog the Mod cannot settle is told as one, named to the apps, and holds input until answered')
 
         tmux('send-keys', '-t', receipt['target'], 'Enter')
-        wait(lambda: shown()[0] == 'Haiku 5.5', lambda: f'The answered switch did not show: {shown()}\n{screen()}')
+        wait(lambda: pair()[0] == 'Haiku', lambda: f'The answered switch did not show: {shown()}\n{screen()}')
         def takes():
             receipt = call('send_message', {'id': idle['id'], 'text': 'after the dialog'})
             return receipt if receipt.get('submitted') else None
         wait(takes, f'Input did not open again:\n{screen()}', timeout=30)
         assert call('read_agent_dialog', {'id': idle['id']})['dialog'] is None
         print('PASS once answered in the terminal the switch applies and the agent takes input again')
+
+        beside(root, call, tmux, slow)
     finally:
         release.set()
+        reported.set()
         if rpc is not None:
             rpc.close()
         tmux_end.kill_server(['tmux', '-S', socket])

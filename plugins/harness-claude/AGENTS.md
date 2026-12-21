@@ -60,17 +60,17 @@ The owner's rules: change them only when asked; add new ones here.
 - Mid-turn prompts are held in `$.state`, join the next root tool result exactly once, else
   fall to Claude's queue at turn end or reload. A known slash command is held with them, never
   joins a tool result, and runs through Claude's command API at turn end or reload, in order;
-  it settles once run, or once idle-running 4.5 s with no dialog (`/compact`), what comes
-  meanwhile held in order.
+  it settles once run, or once idle-running 4.5 s with no dialog (`/compact`), holding
+  what comes meanwhile.
 - An interrupted turn keeps held prompts out of refused tools' results; they run next. Send
   now only while one is held and none joined. Until that turn ends, later calls are refused
-  before they start. A band above Claude's prompt shows held prompts.
+  before they start.
 - Each prompt is reported read once it joins or enters input, dropped when refused; never sent
   again. `withdraw` only while held, through the same versioned write a join races with.
 - Reject remote `/new` and `/clear` before input or durable reset intent; never forward them
   as model text. Keep observing local `/clear`.
-- A built-in that opens a panel never runs from Vendetta: an info-only one run bare is
-  answered from what the Mod reads (`hooks/answers.js`); the rest are refused unrun.
+- A built-in that opens a panel never runs from Vendetta: an info-only one is answered from
+  what the Mod reads (`hooks/answers.js`), the rest refused unrun.
 - `/model` from an app: the Mod answers PreModelSwitch `allow` for that switch alone; other
   hooks' ask or block stands.
 - Provider-tagged OMP/Claude profiles keep exact launch flags and binding identity across
@@ -89,24 +89,20 @@ permission dialog or other dialog, or close a panel.
   call made again within two minutes, only where Claude would ask. Subagents' dialogs, tools
   that need the person, and ones under a ceiling stay the terminal's.
 - Never answer trust dialogs. Managed launches pre-accept trust for the git root (or
-  directory) via `hasTrustDialogAccepted` under Claude's config lock (creating a missing
-  `~/.claude.json`, 0600) and set `hasCompletedOnboarding` only where absent; on failure Claude
-  asks. Installing never changes authentication, permission policy, trust, or other plugins.
+  directory) via `hasTrustDialogAccepted` under Claude's config lock and set
+  `hasCompletedOnboarding` only where absent; on failure Claude asks. Installing never changes authentication, permission policy, trust, or other plugins.
 - A command unsettled while a dialog holds Claude's keys, or sent during one, settles
   `terminal` (`terminal_prompt`), never queued.
 - Dialogs the Mod did not raise (Claude's confirmations, MCP elicitations) are published as
   `dialog`, reading `input`. The owner alone answers from a chat (`answer_agent_dialog`,
   supervised plugins and the chooser) by keys: a digit, a one-field MCP form, else off the
-  screen (`blocker.rs`). The worker types into the tmux pane through its pinned-pane guard, only
-  once the dialog has shown 150 ms (Claude refuses keys sooner); one still open after is the
-  terminal's, never typed again. Esc only on the owner's tap, or unasked on a show-only view
+  screen (`blocker.rs`). The worker types through its pinned-pane guard, only once the dialog
+  has shown 150 ms; one still open after is the terminal's, never typed again. Esc only on the owner's tap, or unasked on a show-only view
   (`/mcp`, settings) when the owner's message comes. Never Claude's settings.
-- Never told as asking without evidence that it is: a refused empty `prompt.fill` is none, as
-  any panel the person opened refuses it. In a running turn Claude's own `session.state` tells
-  of a dialog nothing described (its refusal dialog comes with `turn.step` in flight); it reads
-  `busy` under a panel there, but `waiting` under any in an idle session. The empty fill only
-  sees a known one close, or a panel a message meets. MCP forms open at the Elicitation hook
-  and close at ElicitationResult.
+- Any panel someone opened refuses an empty `prompt.fill`, so that never says Claude asks,
+  but for a command Vendetta itself just ran: a background subagent keeps Claude `busy` over
+  its dialog. Else `session.state` tells: in a running turn `waiting` is a
+  dialog, `busy` a panel; in an idle session `waiting` is either.
 
 ## Hooks
 
