@@ -10,8 +10,11 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use vendetta_provision::{Argv, Container, Description, Endpoint, Ran, Request, bounded, strings};
-use vendetta_provision_docker::ssh::{self, Ssh};
+use vendetta_provision::{
+    Argv, Container, Description, Endpoint, Ran, Request, bounded,
+    ssh::{self, Ssh},
+    strings,
+};
 
 pub struct Attached {
     pub ssh: Ssh,

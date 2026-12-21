@@ -1,5 +1,7 @@
+//! Unit tests for the shared OCI runtime helper.
+
 use super::*;
-use vendetta_provision::{Terminal, Volume};
+use crate::{Terminal, Volume};
 
 fn runtime(kind: Kind) -> Runtime {
     Runtime {
@@ -371,7 +373,7 @@ fn a_boxs_podman_runs_sandboxes_in_its_own_user_mapping() {
     let boxed = Runtime {
         kind: Kind::Podman,
         program: "podman".into(),
-        ssh: Some(ssh::Ssh {
+        ssh: Some(Ssh {
             destination: "box".into(),
             config: None,
             control: None,

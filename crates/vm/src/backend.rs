@@ -13,10 +13,11 @@ use std::{
 };
 use vendetta_provision::{
     Argv, Bind, Container, Description, Endpoint, ImageInfo, ImageUser, Ran, Request, Spec, Stats,
-    Terminal, VmSupport, Volume, VolumeInfo, arch_name, find_on_path, host::HostDescription,
+    Terminal, VmSupport, Volume, VolumeInfo, arch_name, find_on_path,
+    host::HostDescription,
     host::NOT_SUPPORTED,
+    oci::{Kind, Runtime},
 };
-use vendetta_provision_docker::{Kind, Runtime};
 
 /// The Dockerfile stage a sandbox VM's image is built from.
 pub const GUEST_TARGET: &str = "guest";

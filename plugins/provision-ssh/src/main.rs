@@ -12,8 +12,11 @@ mod fake;
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::path::PathBuf;
-use vendetta_provision::{Call, Provisioner, Request};
-use vendetta_provision_docker::{Kind, Runtime, ssh};
+use vendetta_provision::{
+    Call, Provisioner, Request,
+    oci::{Kind, Runtime},
+    ssh,
+};
 
 struct Hosts;
 

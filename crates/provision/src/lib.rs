@@ -4,9 +4,12 @@
 //! supervised process: [`Driver`] is the core's side, [`run`] a provisioner's
 //! `main`. Each call is bounded by its deadline, its process group killed past
 //! it; nothing retries. [`host`] is the host contract the same programs
-//! may answer as `host REQUEST`.
+//! may answer as `host REQUEST`. Shared OCI runtime (`oci`) and SSH (`ssh`)
+//! helpers live here for provisioner binaries and VM backends.
 
 pub mod host;
+pub mod oci;
+pub mod ssh;
 pub mod vm_settings;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};

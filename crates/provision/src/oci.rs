@@ -1,9 +1,14 @@
 //! Docker and rootless Podman as sandbox provisioners, through the subset of
-//! their CLIs both share, on this host or over SSH (`ssh.rs`). Every
+//! their CLIs both share, on this host or over SSH (`crate::ssh`). Every
 //! difference between Docker and Podman is in this file.
 
-pub mod ssh;
+use crate::ssh::{self, Ssh};
 
+use crate::{
+    Argv, Bind, Call, Container, Description, Endpoint, ImageEntry, ImageInfo, ImageUser,
+    Inspected, Provisioner, Ran, Request, Spec, Status, VolumeInfo, arch_name, bounded,
+    find_on_path, strings,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -11,11 +16,6 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
-};
-use vendetta_provision::{
-    Argv, Bind, Call, Container, Description, Endpoint, ImageEntry, ImageInfo, ImageUser,
-    Inspected, Provisioner, Ran, Request, Spec, Status, VolumeInfo, arch_name, bounded,
-    find_on_path, strings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ pub struct Runtime {
     pub kind: Kind,
     pub program: PathBuf,
     /// The host it runs on, else this host.
-    pub ssh: Option<ssh::Ssh>,
+    pub ssh: Option<Ssh>,
 }
 
 impl Oci {
@@ -91,7 +91,7 @@ pub fn image_uid(kind: Kind) -> (u32, u32) {
 }
 
 fn status(text: &str) -> Status {
-    vendetta_provision::container_status(text)
+    crate::container_status(text)
 }
 
 /// What systemd sets in a service's processes, by which Podman keeps a
@@ -102,7 +102,7 @@ const INSPECT_FORMAT: &str =
     "{{.Name}}\t{{.Id}}\t{{.State.Status}}\t{{.State.Pid}}\t{{.Image}}\t{{json .Config.Labels}}";
 
 /// How many other running containers are inspected to prove this runtime's
-/// processes are this host's (see [`vendetta_provision::mark_lost`]).
+/// processes are this host's (see [`crate::mark_lost`]).
 const PROOF_PEERS: usize = 4;
 
 fn labels(text: &str) -> Option<BTreeMap<String, String>> {
@@ -500,7 +500,7 @@ impl Runtime {
             .unzip();
         // Over SSH its process is on that host: the runtime's word stands.
         if self.ssh.is_none() {
-            vendetta_provision::mark_lost(&mut inspected, || self.running_pids(deadline));
+            crate::mark_lost(&mut inspected, || self.running_pids(deadline));
         }
         let found: HashMap<String, Container> = names_found
             .into_iter()
@@ -569,8 +569,8 @@ impl Runtime {
         running: &[String],
         sized: &[String],
         deadline: Duration,
-    ) -> Result<BTreeMap<String, vendetta_provision::Stats>> {
-        let mut found: BTreeMap<String, vendetta_provision::Stats> = BTreeMap::new();
+    ) -> Result<BTreeMap<String, crate::Stats>> {
+        let mut found: BTreeMap<String, crate::Stats> = BTreeMap::new();
         if !running.is_empty() {
             let mut arguments = strings(&[
                 "stats",
@@ -722,7 +722,7 @@ impl Runtime {
         entrypoint: &str,
         args: &[String],
         binds: &[Bind],
-        volumes: &[vendetta_provision::Volume],
+        volumes: &[crate::Volume],
         network: bool,
         user: Option<&str>,
     ) -> Vec<String> {
@@ -834,7 +834,7 @@ fn enable_restart(kind: Kind, person: bool) -> Result<()> {
 /// `image inspect`'s lines of id, tags, and layers.
 /// `stats`' lines, `NAME\tCPU%\tUSED / LIMIT`; Docker writes binary units,
 /// Podman decimal ones, and either `--` for a figure it has not read.
-fn parse_stats(text: &str) -> Vec<(String, vendetta_provision::Stats)> {
+fn parse_stats(text: &str) -> Vec<(String, crate::Stats)> {
     text.lines()
         .filter_map(|line| {
             let mut parts = line.split('\t');
@@ -849,10 +849,10 @@ fn parse_stats(text: &str) -> Vec<(String, vendetta_provision::Stats)> {
             (!name.is_empty()).then(|| {
                 (
                     name,
-                    vendetta_provision::Stats {
+                    crate::Stats {
                         cpu,
-                        memory: vendetta_provision::size(used),
-                        memory_limit: vendetta_provision::size(limit),
+                        memory: crate::size(used),
+                        memory_limit: crate::size(limit),
                         disk: None,
                     },
                 )
@@ -867,7 +867,7 @@ fn parse_sizes(text: &str) -> Vec<(String, u64)> {
         .filter_map(|line| {
             let (name, size) = line.split_once('\t')?;
             let layer = size.split('(').next()?;
-            Some((name.trim().to_owned(), vendetta_provision::size(layer)?))
+            Some((name.trim().to_owned(), crate::size(layer)?))
         })
         .collect()
 }

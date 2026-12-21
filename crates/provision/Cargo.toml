@@ -12,6 +12,7 @@ test-hooks = []
 
 [dependencies]
 vendetta-instance = { path = "../instance" }
+vendetta-protocol = { path = "../protocol" }
 anyhow.workspace = true
 libc.workspace = true
 schemars.workspace = true

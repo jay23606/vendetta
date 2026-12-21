@@ -5,8 +5,10 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::{path::Path, time::Duration};
-use vendetta_provision::{Argv, Call, Endpoint, Request, bounded};
-use vendetta_provision_docker::ssh::{self, Ssh};
+use vendetta_provision::{
+    Argv, Call, Endpoint, Request, bounded,
+    ssh::{self, Ssh},
+};
 
 pub fn call(settings: &ssh::Settings, call: Call) -> Result<Value> {
     let ssh = Ssh::new(settings)?;

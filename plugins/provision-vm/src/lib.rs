@@ -26,8 +26,8 @@ use vendetta_provision::{
     Argv, Call, Container, ImageInfo, Provisioner, Ran, Request, Spec, Stats, Status, Terminal,
     Volume, bounded,
     host::{HostCall, HostInfo, HostRequest, HostSpec, NOT_SUPPORTED},
+    oci::{Runtime, image_uid},
 };
-use vendetta_provision_docker::{Runtime, image_uid};
 pub use vendetta_vm::backend::IMAGE_USER;
 use vendetta_vm::{
     backend::{self, Backend, HOST_TARGET, Holding, ONCE_MEMORY},

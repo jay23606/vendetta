@@ -5418,17 +5418,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-instance",
+ "vendetta-protocol",
 ]
 
 [[package]]
 name = "vendetta-provision-docker"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "libc",
- "serde",
- "serde_json",
- "vendetta-protocol",
  "vendetta-provision",
 ]
 
@@ -5454,7 +5450,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-provision",
- "vendetta-provision-docker",
  "vendetta-vm",
 ]
 
@@ -5463,7 +5458,6 @@ name = "vendetta-provision-podman"
 version = "0.1.0"
 dependencies = [
  "vendetta-provision",
- "vendetta-provision-docker",
 ]
 
 [[package]]
@@ -5473,7 +5467,6 @@ dependencies = [
  "anyhow",
  "serde_json",
  "vendetta-provision",
- "vendetta-provision-docker",
 ]
 
 [[package]]
@@ -5486,7 +5479,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-provision",
- "vendetta-provision-docker",
  "vendetta-vm",
 ]
 
@@ -5873,7 +5865,6 @@ dependencies = [
  "tempfile",
  "vendetta-instance",
  "vendetta-provision",
- "vendetta-provision-docker",
 ]
 
 [[package]]

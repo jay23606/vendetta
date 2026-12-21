@@ -26,9 +26,8 @@ use systemd::Systemd;
 use vendetta_provision::vm_settings::{VmSettings, bytes, program};
 use vendetta_provision::{
     Call, Container, ImageInfo, Provisioner, Request, Spec, Stats, Status, VmSupport, Volume,
-    bounded, host::HostCall,
+    bounded, host::HostCall, oci::Runtime,
 };
-use vendetta_provision_docker::Runtime;
 pub use vendetta_vm::backend::{GUEST_TARGET, HOST_TARGET, IMAGE_USER as IMAGE_USER_NAME};
 use vendetta_vm::{
     backend::{self, Backend, Holding, ONCE_MEMORY},

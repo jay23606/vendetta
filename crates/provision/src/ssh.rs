@@ -123,7 +123,7 @@ fn control_folder() -> Option<PathBuf> {
 /// a pane's argv still names its container and tag plainly.
 /// Fails, naming the host, when SSH itself could not reach it: ssh exits 255
 /// then, and says why on its last line.
-pub fn reached(ssh: &Ssh, ran: &vendetta_provision::Ran) -> Result<()> {
+pub fn reached(ssh: &Ssh, ran: &crate::Ran) -> Result<()> {
     let said = ran.stderr.trim().lines().last().unwrap_or_default();
     let unreached = said.starts_with("ssh:")
         || said.contains("Permission denied (")
@@ -199,8 +199,8 @@ mod tests {
         );
     }
 
-    fn ran(code: i32, stderr: &str) -> vendetta_provision::Ran {
-        vendetta_provision::Ran {
+    fn ran(code: i32, stderr: &str) -> crate::Ran {
+        crate::Ran {
             code,
             stdout: String::new(),
             stderr: stderr.into(),
