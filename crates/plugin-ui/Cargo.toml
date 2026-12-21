@@ -1,0 +1,11 @@
+[package]
+name = "vendetta-plugin-ui"
+version = "0.1.0"
+edition = "2024"
+description = "Plugin UI page, patch, node, and field types, validation, and readers shared by the worker and kit"
+license = "AGPL-3.0-only"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+vendetta-app-wire = { path = "../app-wire" }

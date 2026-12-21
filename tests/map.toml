@@ -245,7 +245,7 @@ note = "Also with `--socket` on the live server after installing its documented 
 [[test]]
 run = "python3 tests/tmux_pages.py"
 tier = "nightly"
-paths = ["apps/tui/src/plugin_page.rs", "apps/tui/src/plugin_page/**", "apps/tui/src/pages_ui.rs", "apps/tui/src/pages_ui/**", "crates/agents/src/agents/overview.rs", "src/control/methods/overview.rs", "crates/projects/src/projects/colors.rs", "crates/plugins/src/ui.rs", "plugins/dashboard/**", "plugins/apps/src/pages.rs", "plugins/apps/src/main.rs", "crates/kit/src/ui.rs", "apps/tui/src/keys.rs", "tests/tmux_pages.py"]
+paths = ["apps/tui/src/plugin_page.rs", "apps/tui/src/plugin_page/**", "apps/tui/src/pages_ui.rs", "apps/tui/src/pages_ui/**", "crates/agents/src/agents/overview.rs", "src/control/methods/overview.rs", "crates/projects/src/projects/colors.rs", "crates/plugins/src/ui.rs", "crates/plugin-ui/**", "plugins/dashboard/**", "plugins/apps/src/pages.rs", "plugins/apps/src/main.rs", "crates/kit/src/ui.rs", "apps/tui/src/keys.rs", "tests/tmux_pages.py"]
 before = ["itest"]
 
 [[test]]
@@ -747,20 +747,20 @@ needs = "Docker or Podman"
 [[test]]
 run = "cd web && bun run check"
 tier = "deploy"
-paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 before = ["web"]
 
 [[test]]
 run = "cd web && bun run test"
 tier = "nightly"
-paths = ["web/**", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/**", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 before = ["web"]
 
 [[test]]
 run = "cd web && bun run check:gate"
-paths = ["web/src/**", "web/e2e/**", "web/tsconfig.json", "web/tsconfig.e2e.json", "web/package.json", "web/bun.lock", "web/scripts/kit.sh", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/src/**", "web/e2e/**", "web/tsconfig.json", "web/tsconfig.e2e.json", "web/package.json", "web/bun.lock", "web/scripts/kit.sh", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 within = "cd web && bun run check"
 before = ["web"]
@@ -769,7 +769,7 @@ budget = 120  # it builds the kit (cargo) when crates/kit changed
 
 [[test]]
 run = "cd web && bun run test:related"
-paths = ["web/src/**", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/src/**", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 within = "cd web && bun run test"
 before = ["web"]
@@ -781,7 +781,7 @@ run = "cd web && bun run e2e"
 tier = "nightly"
 rerun = "cd web && bun run e2e --failed"
 timeout = 3600  # a runner's four cores take two shards at a time
-paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 before = ["web"]
 impact = true
@@ -792,7 +792,7 @@ note = "With paths, at most 10 impact-selected specs on Chrome; nightly every sp
 run = "cd web && E2E_SHARDS=2 bun run e2e e2e/chat.spec.ts e2e/chat-flow.spec.ts e2e/composer.spec.ts e2e/new-chat.spec.ts e2e/approval-card.spec.ts e2e/dialog-card.spec.ts e2e/pages.spec.ts e2e/switcher.spec.ts e2e/reload.spec.ts e2e/centring.spec.ts"
 tier = "nightly"
 core = true
-paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 within = "cd web && bun run e2e"
 before = ["web"]
@@ -840,7 +840,7 @@ note = "Prints long tasks and frame times for a 50,000-line change; PERF_INLINE=
 [[test]]
 run = "ios/scripts/kit-test.sh"
 tier = "nightly"
-paths = ["ios/Packages/**", "ios/scripts/kit-test.sh", "ios/scripts/kit.sh", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "tests/fixtures/resources-*.json"]
+paths = ["ios/Packages/**", "ios/scripts/kit-test.sh", "ios/scripts/kit.sh", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**", "tests/fixtures/resources-*.json"]
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
 needs = "Swift"
 note = "CI runs the app's tests and builds an unsigned IPA."
@@ -850,7 +850,7 @@ run = "ios/scripts/linux-check.sh"
 hosted = false  # the iOS SDK pieces and tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"  # arch and the Pi never run the iOS app
-paths = ["ios/App/**", "ios/Share/**", "ios/Widgets/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/project.yml", "ios/scripts/linux-check.sh", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["ios/App/**", "ios/Share/**", "ios/Widgets/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/project.yml", "ios/scripts/linux-check.sh", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
 within = "ios/scripts/linux-check.sh --isim"  # which builds the same first
 needs = "Apple's iOS SDK pieces, the matching swift.org Swift, and LLVM 23's ld64.lld (docs/dev/apps.md)"
@@ -861,7 +861,7 @@ run = "ios/scripts/linux-check.sh --isim"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/scripts/linux-check.sh", "ios/scripts/isim-tests.py", "ios/scripts/isim-build.sh", "ios/scripts/isim-incremental.py", "ios/scripts/isim-coverage*", "ios/scripts/isim-impact.py", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["ios/App/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/scripts/linux-check.sh", "ios/scripts/isim-tests.py", "ios/scripts/isim-build.sh", "ios/scripts/isim-incremental.py", "ios/scripts/isim-coverage*", "ios/scripts/isim-impact.py", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 impact = "isim"  # only the tests that ran what changed (ios/scripts/isim-impact.py)
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
 needs = "the above, isim, and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
@@ -1489,7 +1489,7 @@ before = ["itest"]
 [[test]]
 run = "python3 tests/plugin_ui.py"
 tier = "nightly"
-paths = ["crates/plugins/src/ui.rs", "crates/plugins/src/calls.rs", "plugins/app/src/app_server/ui.rs", "plugins/dashboard/**", "crates/kit/src/ui.rs", "tests/plugin_ui.py"]
+paths = ["crates/plugins/src/ui.rs", "crates/plugins/src/calls.rs", "crates/plugin-ui/**", "plugins/app/src/app_server/ui.rs", "plugins/dashboard/**", "crates/kit/src/ui.rs", "tests/plugin_ui.py"]
 before = ["itest"]
 
 [[test]]
@@ -1743,7 +1743,7 @@ paths = ["marketplace/**"]
 [[test]]
 run = "python3 tests/apps_device.py"
 tier = "nightly"
-paths = ["plugins/apps/**", "marketplace/**", "plugins/app/src/app_server/ui.rs", "plugins/app/src/app_server/page_state.rs", "plugins/app/src/app_server/handle.rs", "plugins/app/src/app/pins_pages.rs", "crates/plugins/src/ui.rs", "tests/apps_device.py"]
+paths = ["plugins/apps/**", "marketplace/**", "plugins/app/src/app_server/ui.rs", "plugins/app/src/app_server/page_state.rs", "plugins/app/src/app_server/handle.rs", "plugins/app/src/app/pins_pages.rs", "crates/plugins/src/ui.rs", "crates/plugin-ui/**", "tests/apps_device.py"]
 before = ["itest"]
 needs = "omp"
 

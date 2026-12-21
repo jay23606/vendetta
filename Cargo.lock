@@ -5158,6 +5158,7 @@ dependencies = [
  "uniffi",
  "vendetta-app-wire",
  "vendetta-list-order",
+ "vendetta-plugin-ui",
  "wasm-bindgen",
 ]
 
@@ -5349,6 +5350,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vendetta-plugin-ui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vendetta-app-wire",
+]
+
+[[package]]
 name = "vendetta-plugins"
 version = "0.1.0"
 dependencies = [
@@ -5361,7 +5371,7 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "vendetta-handover",
  "vendetta-instance",
- "vendetta-kit",
+ "vendetta-plugin-ui",
  "vendetta-protocol",
 ]
 

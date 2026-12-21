@@ -12,7 +12,7 @@ use std::{
     sync::{Mutex, OnceLock, mpsc::Receiver},
     time::Duration,
 };
-use vendetta_kit::ui::{self, Page, Patch, VERSION};
+use vendetta_plugin_ui::{self as ui, Page, Patch, TONES, VERSION};
 use vendetta_protocol::rpc::ui::{ContributionList, PagePatches, PageRead};
 
 const MAX_CONTRIBUTIONS: usize = 16;
@@ -20,14 +20,14 @@ const MAX_PAGES: usize = 8;
 /// Pages a plugin builds on request, besides its others.
 const MAX_ON_DEMAND: usize = 32;
 const MAX_PREFIXES: usize = 8;
-const MAX_URL: usize = 2000;
+const MAX_URL: usize = ui::read::URL_MAX;
 /// The most a plugin command's arguments carry.
 const MAX_COMMAND_ARGS: usize = 64 * 1024;
 const MAX_NODES: usize = 4000;
 const MAX_NODE: usize = 16 * 1024;
 const MAX_PAGE: usize = 2 * 1024 * 1024;
 const MAX_KEY: usize = 200;
-const MAX_ARGS: usize = 4 * 1024;
+const MAX_ARGS: usize = ui::read::COPY_MAX;
 const MAX_LOG: usize = 64;
 /// Where an action's answer comes.
 pub(crate) type Answer = Receiver<Result<Value, String>>;
@@ -364,7 +364,10 @@ fn check_context(context: &Value, ask: &Value) -> Result<()> {
     let fields = fields
         .as_object()
         .context("ui_call context.fields is an object")?;
-    ensure!(fields.len() <= 4, "context.fields: at most 4");
+    ensure!(
+        fields.len() <= ui::read::ASK_FIELDS,
+        "context.fields: at most 4"
+    );
     let multiline = ui::multiline_fields(ask);
     for (id, text) in fields {
         let multiline = multiline.contains(id);
@@ -382,9 +385,6 @@ fn check_context(context: &Value, ask: &Value) -> Result<()> {
     }
     Ok(())
 }
-
-/// The tones a contribution's status may take.
-const TONES: &[&str] = &["ask", "alarm", "ok", "accent", "muted"];
 
 /// A contribution with its known fields only.
 fn contribution(value: &Value) -> Result<Value> {
@@ -415,7 +415,7 @@ fn contribution(value: &Value) -> Result<Value> {
     if !value["status"].is_null() {
         ensure!(slot == "nav", "Only a nav contribution has a status");
         let status = &value["status"];
-        let text = text(status, "text", 12)?.context("status has text")?;
+        let text = text(status, "text", ui::read::STATUS_MOST)?.context("status has text")?;
         let mut kept = json!({"text": text});
         if let Some(tone) = status["tone"].as_str() {
             ensure!(TONES.contains(&tone), "status.tone is a tone");
