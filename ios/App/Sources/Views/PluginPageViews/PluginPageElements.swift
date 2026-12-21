@@ -1,0 +1,618 @@
+import SwiftUI
+import VendettaKit
+
+// MARK: Elements
+
+/// A tone as the app's colour.
+@MainActor
+enum UiTone {
+    static func color(_ tone: String?) -> Color? {
+        switch tone {
+        case "ask": return Quiet.ask
+        case "alarm": return Quiet.alarm
+        case "ok": return Quiet.live
+        case "accent": return Color.app
+        case "muted": return Quiet.muted
+        default: return nil
+        }
+    }
+}
+
+struct UiText: View {
+    var node: JSON
+
+    var body: some View {
+        let style = node["style"].string
+        let font: Font =
+            switch style {
+            case "title": Quiet.Fonts.heading
+            case "caption": Quiet.Fonts.meta
+            case "mono": Quiet.Fonts.time
+            case "kicker": Quiet.Fonts.kicker
+            default: Quiet.Fonts.rowSecondary
+            }
+        Text(node["text"].string ?? "")
+            .font(font)
+            .foregroundStyle(UiTone.color(node["tone"].string) ?? (style == "caption" ? Quiet.muted : Quiet.ink))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct UiBadge: View {
+    var node: JSON
+
+    var body: some View {
+        let text = node["text"].string ?? node["count"].int.map(String.init) ?? ""
+        Text(text)
+            .font(Quiet.Fonts.chip).monospacedDigit()
+            .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ink2)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Quiet.rule2))
+    }
+}
+
+struct UiEmpty: View {
+    var node: JSON
+
+    var body: some View {
+        ContentUnavailableView {
+            Text(node["title"].string ?? "")
+        } description: {
+            if let text = node["text"].string { Text(text) }
+        }
+    }
+}
+
+/// A plugin's button: an app page, a plugin page, its action (asked first
+/// with `ask`, or `confirm`), or a filter.
+struct UiButton: View {
+    @Environment(AppModel.self) private var model
+    var node: JSON
+    /// The node as the kit read it.
+    var read: UiRead
+    var key: String
+    var plugin: String
+    var page: String
+    /// Drawn in the navigation bar, whose own button styles would stretch it.
+    var bar = false
+    /// In the bar beside its icon buttons (Filter): its icon alone, as they are, where it has one.
+    var iconOnly = false
+    var filter: ([String: [String]]) -> Void = { _ in }
+    @State private var confirming = false
+    @State private var asking: UiAsking?
+
+    var body: some View {
+        let label = node["label"].string ?? ""
+        let style = node["style"].string ?? "secondary"
+        let symbol = node["icon"]["symbol"].string
+        Group {
+            if iconOnly, let symbol {
+                Button(action: press) { Image(systemName: UiSymbol.system(symbol)) }
+            } else {
+                Button(action: press) {
+                    HStack(spacing: 5) {
+                        if let symbol, style != "primary" {
+                            Image(systemName: UiSymbol.system(symbol)).imageScale(.small)
+                        }
+                        Text(label).lineLimit(1)
+                    }
+                    .font(Quiet.Fonts.rowSecondary.weight(style == "primary" ? .semibold : .regular))
+                    .foregroundStyle(style == "primary" ? Quiet.paper : Quiet.ink)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(style == "primary" ? Quiet.ink : Color.clear, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+                            .strokeBorder(style == "secondary" ? Quiet.rule2 : Color.clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("ui-button-\(key)")
+        .confirmationDialog(node["confirm"].string ?? "", isPresented: $confirming, titleVisibility: .visible) {
+            Button(label) { run() }
+        }
+        .uiAsk($asking) { choice, _, context in
+            Task { await model.uiChoice(choice, plugin: plugin, node: key, page: page, context: context) }
+        }
+    }
+
+    private func press() {
+        if let ask = read.ask {
+            asking = UiAsking(ask: ask)
+        } else if node["confirm"].string != nil {
+            confirming = true
+        } else {
+            run()
+        }
+    }
+
+    private func run() {
+        Haptics.select()
+        guard let on = read.on else { return }
+        switch on {
+        case .action: Task { await model.uiAction(plugin, node: key, page: page) }
+        case .filter(let picks): filter(picks)
+        default: model.follow(on, plugin: plugin)
+        }
+    }
+}
+
+/// A span's time in words, kept current by the page's clock.
+enum UiTime {
+    static func words(_ span: JSON, now: Date, short: Bool) -> String {
+        guard let ms = span["time"].number.map({ Int64($0) }) else { return "" }
+        let zone = span["zone"].string.flatMap(TimeZone.init(identifier:)) ?? .current
+        switch span["style"].string {
+        case "age": return Overview.ago(ms, now: now)
+        case "due":
+            let task = WireOverviewTask(
+                id: "", title: "", project: nil, due_ms: ms, all_day: span["all_day"] == true, deadline: false,
+                overdue: span["tone"] == "alarm")
+            return Overview.due(task, zone: zone, now: now)
+        default:
+            if short {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_GB")
+                format.timeZone = zone
+                format.dateFormat = "HH:mm"
+                return format.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))
+            }
+            return Overview.when(ms, now: now, zone: zone)
+        }
+    }
+}
+
+/// A row's inline parts.
+/// A row's quiet line: its project's mark and name, then its parts, apart by
+/// dots, in one text that wraps between words rather than cutting any.
+struct UiSpanLine: View {
+    var spans: [JSON]
+    /// The project's name and colour, leading the line.
+    var project: (name: String, color: Color?)?
+    var now: Date
+
+    var body: some View {
+        var parts: [Text] = []
+        if let project {
+            parts.append(
+                Text(Image(systemName: "square.fill")).font(.system(size: 9)).foregroundColor(project.color ?? Quiet.rule2)
+                    + Text("\u{2009}" + project.name).foregroundColor(Quiet.ink2))
+        }
+        for span in spans {
+            if span["time"].number != nil {
+                parts.append(Text(UiTime.words(span, now: now, short: false).replacingOccurrences(of: " ", with: "\u{00A0}")).foregroundColor(UiTone.color(span["tone"].string) ?? Quiet.muted))
+            } else if let text = span["text"].string, !text.isEmpty {
+                let color = UiTone.color(span["tone"].string) ?? (span["faint"] == true ? Quiet.muted : Quiet.ink2)
+                let part = Text(text.replacingOccurrences(of: " ", with: "\u{00A0}")).foregroundColor(color)
+                parts.append(span["mono"] == true ? part.font(Quiet.Fonts.time) : part)
+            }
+        }
+        let dot = Text(" · ").foregroundColor(Quiet.faint)
+        let line = parts.enumerated().reduce(Text("")) { line, item in item.offset == 0 ? item.element : line + dot + item.element }
+        return line.font(Quiet.Fonts.rowSecondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct UiSpans: View {
+    var spans: [JSON]
+    var now: Date
+    /// In a strip: each part apart, as the strip's line spaces them.
+    var strip: Bool
+
+    var body: some View {
+        HStack(spacing: strip ? 8 : 4) {
+            ForEach(Array(spans.enumerated()), id: \.offset) { _, span in
+                if span["time"].number != nil {
+                    Text(UiTime.words(span, now: now, short: strip))
+                        .font(Quiet.Fonts.time)
+                        .foregroundStyle(UiTone.color(span["tone"].string) ?? (strip ? Quiet.ink2 : Quiet.muted))
+                        .lineLimit(1)
+                } else {
+                    Text(span["text"].string ?? "")
+                        .font(span["mono"] == true ? Quiet.Fonts.time : Quiet.Fonts.meta)
+                        .foregroundStyle(UiTone.color(span["tone"].string) ?? (span["faint"] == true ? Quiet.faint : Quiet.ink2))
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+struct UiRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.uiTile) private var tile
+    @Environment(\.uiCard) private var card
+    @Environment(\.uiNarrowCards) private var narrowCards
+    var key: String
+    var node: JSON
+    var scope: UiScope
+    /// A kicker and its parts on one line, as a strip draws them.
+    var inline: Bool
+    /// A row action's ask being shown.
+    @State private var asking: UiAsking?
+
+    var body: some View {
+        if !inline, card, let media = UiPagePreview.media(of: node, in: scope.page) {
+            cardBody(media)
+        } else {
+            rowBody
+        }
+    }
+
+    /// A gallery's card: the app as it looks, its words beneath in one column, the menu and
+    /// chevron in its corner. Flat, so a gallery's many cards lay out at once.
+    private func cardBody(_ media: UiPagePreview) -> some View {
+        let actions = scope.read(key).actions
+        let tone = UiTone.color(node["tone"].string)
+        let spans = node["spans"].array ?? []
+        let project = node["project"]["name"].string
+        let radius = Quiet.Metrics.insetRadius - 2
+        return Button(action: open) {
+            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                PagePreviewView(preview: media, icon: UiIcon(node["icon"]))
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
+                    // Faded where the card cuts it.
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .padding(.bottom, 4)
+                if let title = node["title"].string {
+                    let words = Text(title).font(narrowCards ? Quiet.Fonts.section : Quiet.Fonts.rowTitle)
+                        .foregroundStyle(tone ?? Quiet.ink)
+                        .lineLimit(2)
+                    // A phone's card is narrow: a smaller title, and no icon, its preview standing for the app.
+                    if !narrowCards, let icon = node["icon"]["symbol"].string {
+                        HStack(spacing: 8) {
+                            Image(systemName: UiSymbol.system(icon)).font(.system(size: 15, weight: .medium)).foregroundStyle(tone ?? Quiet.ink2)
+                                .accessibilityHidden(true)
+                            words
+                        }
+                    } else {
+                        words
+                    }
+                }
+                if !spans.isEmpty || project != nil {
+                    UiSpanLine(spans: spans, project: project.map { ($0, model.projectColor($0).map(Quiet.project)) }, now: scope.now)
+                }
+                if let text = node["text"].string, !text.isEmpty {
+                    Text(text).font(narrowCards ? Quiet.Fonts.meta : Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2).lineLimit(2)
+                }
+            }
+            .padding(Quiet.Metrics.insetPad)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier("ui-row-open-\(key)")
+        }
+        .buttonStyle(.plain)
+        .disabled(scope.read(key).on == nil)
+        .accessibilityLabel(node["label"].string ?? node["title"].string ?? "")
+        .accessibilityIdentifier("ui-row-\(key)")
+        .overlay(alignment: .topTrailing) {
+            if !actions.isEmpty {
+                Menu {
+                    items(actions)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Quiet.muted)
+                        .frame(width: 36, height: 36)
+                        .background(Quiet.paper.opacity(0.9), in: Circle())
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Actions")
+                .accessibilityIdentifier("ui-row-actions-\(key)")
+                .padding(Quiet.Metrics.insetPad)
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
+                .strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline)
+        }
+        .contextMenu { items(actions) }
+        .uiAsk($asking) { choice, item, context in
+            Task { await model.uiChoice(choice, plugin: scope.plugin, node: key, page: scope.pageID, item: item, context: context) }
+        }
+    }
+
+    private var rowBody: some View {
+        let actions = scope.read(key).actions
+        return HStack(alignment: tile ? .top : .center, spacing: 0) {
+            Button(action: open) { content }
+                .buttonStyle(.plain)
+                .disabled(scope.read(key).on == nil)
+                .accessibilityLabel(node["label"].string ?? node["title"].string ?? node["kicker"].string ?? "")
+                .accessibilityIdentifier(
+                    key == "strip:next" ? "strip-schedules" : key == "strip:today" ? "strip-tasks" : "ui-row-\(key)")
+            if !actions.isEmpty, !inline {
+                // The same actions as holding the row: shown, so they are found.
+                Menu {
+                    items(actions)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Quiet.muted)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Actions")
+                .accessibilityIdentifier("ui-row-actions-\(key)")
+            }
+            if !inline, case .page = scope.read(key).on {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.faint)
+                    .padding(.leading, actions.isEmpty ? 0 : 4)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: open)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, tile ? Quiet.Metrics.insetPad : 0)
+        .padding(.vertical, tile ? 2 : 0)
+        .frame(maxHeight: tile ? .infinity : nil, alignment: .top)
+        .overlay {
+            if tile {
+                RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
+                    .strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline)
+            }
+        }
+        .contextMenu {
+            if !inline { items(actions) }
+        }
+        .uiAsk($asking) { choice, item, context in
+            Task { await model.uiChoice(choice, plugin: scope.plugin, node: key, page: scope.pageID, item: item, context: context) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let spans = node["spans"].array ?? []
+        let tone = UiTone.color(node["tone"].string)
+        if inline {
+            HStack(spacing: 12) {
+                Text(node["kicker"].string ?? "").font(Quiet.Fonts.meta.weight(.semibold)).foregroundStyle(Quiet.muted)
+                if let title = node["title"].string { Text(title).foregroundStyle(tone ?? Quiet.ink2).lineLimit(1) }
+                UiSpans(spans: spans, now: scope.now, strip: true)
+            }
+            .contentShape(Rectangle())
+        } else {
+            let project = node["project"]["name"].string
+            let icon = node["icon"]["symbol"].string
+            HStack(alignment: tile ? .top : .center, spacing: Quiet.Metrics.markGap) {
+                // An icon leads the row on a quiet tile; the project's name stays on its line.
+                if let icon {
+                    Image(systemName: UiSymbol.system(icon))
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(tone ?? Quiet.ink2)
+                        .frame(width: 36, height: 36)
+                        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                    if let kicker = node["kicker"].string {
+                        Text(kicker).font(Quiet.Fonts.meta.monospaced()).foregroundStyle(Quiet.muted).lineLimit(1)
+                    }
+                    if let title = node["title"].string {
+                        Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(tone ?? Quiet.ink)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !spans.isEmpty || project != nil {
+                        UiSpanLine(spans: spans, project: project.map { ($0, model.projectColor($0).map(Quiet.project)) }, now: scope.now)
+                    }
+                    if let text = node["text"].string, !text.isEmpty {
+                        // A line under the title, two at most.
+                        Text(text).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, Quiet.Metrics.rowPad)
+            .frame(minHeight: spans.isEmpty && project == nil && node["text"].string == nil ? 44 : Quiet.Metrics.row2 - 8, alignment: .leading)
+            .contentShape(Rectangle())
+            // Its words by an identifier of their own: isim gives a page's first control the
+            // page's identifier, and a row with actions shows it only its menu's.
+            .accessibilityIdentifier("ui-row-open-\(key)")
+        }
+    }
+
+    @ViewBuilder private func items(_ actions: [UiNodeAction]) -> some View {
+        ForEach(actions) { action in
+            Button {
+                run(action)
+            } label: {
+                Label(action.label, systemImage: Self.symbol(action))
+            }
+            .accessibilityLabel(action.aria ?? action.label)
+            .accessibilityIdentifier("ui-row-action-\(key)-\(action.item)")
+        }
+    }
+
+    /// Its icon, or one for what it does when it names none.
+    static func symbol(_ action: UiNodeAction) -> String {
+        if let symbol = action.icon.symbol { return UiSymbol.system(symbol) }
+        switch action.on {
+        case .copy: return "doc.on.doc"
+        case .url: return "safari"
+        case .navigate("forward", _): return "arrowshape.turn.up.right"
+        case .navigate("new_agent", _): return "plus"
+        default: return "circle"
+        }
+    }
+
+    private func open() {
+        guard let on = scope.read(key).on else { return }
+        Haptics.select()
+        switch on {
+        case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID) }
+        // A row that picks facets, as a source's row picks its source.
+        case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
+        default: model.follow(on, plugin: scope.plugin)
+        }
+    }
+
+    private func run(_ action: UiNodeAction) {
+        Haptics.select()
+        // An action that asks first: its choices run it.
+        if let ask = action.ask {
+            asking = UiAsking(ask: ask, item: action.item)
+            return
+        }
+        switch action.on {
+        case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID, item: action.item) }
+        case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
+        default: model.follow(action.on, plugin: scope.plugin)
+        }
+    }
+}
+
+/// A project's colour mark and name.
+struct ProjectMark: View {
+    @Environment(AppModel.self) private var model
+    var project: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(model.projectColor(project).map(Quiet.project) ?? Quiet.rule2)
+                .frame(width: 8, height: 8)
+            Text(project).lineLimit(1)
+        }
+    }
+}
+
+/// One small item: what is wrong in its tone, then what it is about.
+struct UiNotice: View {
+    @Environment(AppModel.self) private var model
+    var key: String
+    var node: JSON
+    var scope: UiScope
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+        Button {
+            Haptics.select()
+            if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
+        } label: {
+            HStack(spacing: 5) {
+                Text(node["kicker"].string ?? "").font(Quiet.Fonts.meta.weight(.semibold))
+                    .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ask)
+                if let project = node["project"]["name"].string {
+                    ProjectMark(project: project).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
+                }
+                Text(node["text"].string ?? "").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .frame(maxWidth: 420, minHeight: 26)
+            .overlay(shape.strokeBorder(Quiet.rule2, lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// An `agent` node: the app's own card.
+struct UiAgent: View {
+    @Environment(AppModel.self) private var model
+    var key: String
+    var node: JSON
+    var scope: UiScope
+    @State private var asking: UiAsking?
+
+    var body: some View {
+        if let agent = scope.page.agents[key] {
+            let actions = scope.read(key).actions.map {
+                CardAction(item: $0.item, label: $0.label, symbol: $0.symbol, on: $0.on, ask: $0.ask, aria: $0.aria)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                DashboardCardView(
+                    agent: agent, answers: node["answers"] == true, pluginActions: actions, now: scope.now, actions: scope.cardActions,
+                    perform: perform)
+                if let tree = scope.layout.trees[key], tree.shown {
+                    UiTeamTree(key: key, node: node, tree: tree, title: agent.title, scope: scope)
+                }
+            }
+            .uiAsk($asking) { choice, item, context in
+                Task { await model.uiChoice(choice, plugin: scope.plugin, node: key, page: scope.pageID, item: item, context: context) }
+            }
+        }
+    }
+
+    private func perform(_ action: CardAction) {
+        Haptics.select()
+        if let ask = action.ask {
+            asking = UiAsking(ask: ask, item: action.item)
+            return
+        }
+        switch action.on {
+        case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
+        case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID, item: action.item) }
+        default: model.follow(action.on, plugin: scope.plugin)
+        }
+    }
+}
+
+/// An agent's team beneath its card: a disclosure with the members' count
+/// and how many work, then, once opened, its direct members' cards indented
+/// along a rule, each with its own tree. Collapsed until opened; kept open per device.
+struct UiTeamTree: View {
+    @Environment(AppModel.self) private var model
+    var key: String
+    var node: JSON
+    var tree: UiLayout.Tree
+    var title: String
+    var scope: UiScope
+
+    var body: some View {
+        let open = model.treeOpen(scope.plugin, scope.pageID, key)
+        let members = scope.shown(node, "team").filter { scope.node($0)["kind"] == "agent" }
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.select()
+                withAnimation(.dashboardMove) { model.setTreeOpen(scope.plugin, scope.pageID, key, !open) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .imageScale(.small)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Image(systemName: "person.3").imageScale(.small)
+                    Text(tree.members == 1 ? "1 member" : "\(tree.members) members")
+                    if tree.working > 0 {
+                        Text("·").foregroundStyle(Quiet.faint)
+                        Text("\(tree.working) working").foregroundStyle(Quiet.live)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.muted)
+                .monospacedDigit()
+                .padding(.horizontal, 12)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                "\(open ? "Hide" : "Show") the team of \(title), \(tree.members) \(tree.members == 1 ? "member" : "members"), \(tree.working) working")
+            .accessibilityAddTraits(open ? .isSelected : [])
+            .accessibilityIdentifier("tree-\(key)")
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(members, id: \.self) { member in
+                        UiAgent(key: member, node: scope.node(member), scope: scope)
+                            .transition(.dashboardCard)
+                    }
+                }
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Quiet.rule2).frame(width: 1).padding(.leading, 5).padding(.bottom, 4)
+                }
+            }
+        }
+    }
+}

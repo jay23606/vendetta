@@ -1,0 +1,372 @@
+import SwiftUI
+import VendettaKit
+
+// MARK: Filters
+
+extension UiFilter {
+    /// The filter without these facets' picks: what narrows, a switch's view aside.
+    func without(_ facets: [UiFacet]) -> UiFilter {
+        var next = self
+        for facet in facets { next.facets[facet.id] = nil }
+        return next
+    }
+}
+
+/// One facet of a filter bar, as the plugin offers it.
+struct UiFacet: Identifiable {
+    struct Option: Identifiable {
+        var value: String
+        var label: String
+        var project: String?
+        var provider: String?
+        var id: String { value }
+    }
+
+    var id: String
+    var label: String
+    var menu: Bool
+    /// A two-way switch: `label` with nothing picked, its one option's label with it picked.
+    var toggle: Bool
+    var symbol: String?
+    var options: [Option]
+
+    init(_ json: JSON) {
+        id = json["id"].string ?? ""
+        label = json["label"].string ?? ""
+        menu = json["style"] == "menu"
+        toggle = json["style"] == "toggle"
+        symbol = json["icon"]["symbol"].string
+        options = (json["options"].array ?? []).compactMap { option in
+            guard let value = option["value"].string else { return nil }
+            return Option(
+                value: value, label: option["label"].string ?? value, project: option["project"]["name"].string,
+                provider: option["provider"].string)
+        }
+    }
+
+    /// "All projects" for chips, "Any provider" for a menu.
+    var all: String { menu ? "Any \(label.lowercased())" : "All \(label.lowercased())s" }
+
+    func option(_ value: String) -> Option { options.first { $0.value == value } ?? Option(value: value, label: value) }
+}
+
+/// An option's label: a project's colour mark, a provider's mark, or plain.
+struct UiOptionLabel: View {
+    var option: UiFacet.Option
+    var prefix: String = ""
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let project = option.project {
+            HStack(spacing: 5) {
+                ProjectSquare(project: project)
+                Text(prefix + option.label).lineLimit(1)
+            }
+        } else if let provider = option.provider {
+            HStack(spacing: 5) {
+                ProviderIcon(provider: provider)
+                Text(prefix + model.harnessName(provider)).lineLimit(1)
+            }
+        } else {
+            Text(prefix + option.label).lineLimit(1)
+        }
+    }
+}
+
+struct ProjectSquare: View {
+    @Environment(AppModel.self) private var model
+    var project: String
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+            .fill(model.projectColor(project).map(Quiet.project) ?? Quiet.rule2)
+            .frame(width: 8, height: 8)
+    }
+}
+
+/// The filter bar: chips for some facets, menus for others, and what is picked as chips that remove it.
+struct UiFilterBar: View {
+    var node: JSON
+    var scope: UiScope
+
+    var body: some View {
+        let all = (node["facets"].array ?? []).map(UiFacet.init)
+        // Switches lead, on every width; the rest are chips and menus.
+        let toggles = all.filter { $0.toggle && $0.options.count == 1 }
+        let facets = all.filter { !($0.toggle && $0.options.count == 1) }
+        VStack(alignment: .leading, spacing: 0) {
+            if !toggles.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(toggles) { FacetToggle(facet: $0, filter: scope.filter, set: scope.setFilter) }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.top, 8)
+                .padding(.bottom, scope.wide ? 0 : 8)
+            }
+            if scope.wide {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
+                            if index > 0, facet.menu, !facets[index - 1].menu {
+                                Rectangle().fill(Quiet.rule2).frame(width: 1, height: 18).padding(.horizontal, 4)
+                            }
+                            if facet.menu {
+                                FacetMenu(facet: facet, filter: scope.filter, set: scope.setFilter)
+                            } else {
+                                FilterChip(label: facet.all, color: nil, on: scope.filter.picked(facet.id).isEmpty) {
+                                    scope.setFilter(scope.filter.setting(facet.id, []))
+                                }
+                                ForEach(facet.options) { option in
+                                    FacetChip(facet: facet, option: option, filter: scope.filter, set: scope.setFilter)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Quiet.Metrics.gutter)
+                }
+                .scrollIndicators(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+            }
+            let narrows = scope.filter.without(toggles).narrows
+            ActiveFilters(facets: facets, filter: scope.filter, set: scope.setFilter, kept: Set(toggles.map(\.id)))
+                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.bottom, narrows ? (scope.wide ? 10 : 8) : 0)
+                .padding(.top, narrows && !scope.wide ? 8 : 0)
+        }
+    }
+}
+
+/// A toggle facet: a two-way switch between nothing picked (`label`) and its one option.
+struct FacetToggle: View {
+    var facet: UiFacet
+    var filter: UiFilter
+    var set: (UiFilter) -> Void
+
+    var body: some View {
+        let option = facet.options[0]
+        let on = filter.picked(facet.id).contains(option.value)
+        Picker(
+            facet.label,
+            selection: Binding(
+                get: { on },
+                set: { picked in
+                    Haptics.select()
+                    set(filter.setting(facet.id, picked ? [option.value] : []))
+                })
+        ) {
+            Text(facet.label).tag(false)
+            Text(option.label).tag(true)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+        // Each segment's place, named for tests to touch: the system's segments carry no identifiers.
+        .overlay {
+            HStack(spacing: 0) {
+                Color.white.opacity(0.001).accessibilityIdentifier("filter-\(facet.id)-all")
+                Color.white.opacity(0.001).accessibilityIdentifier("filter-\(facet.id)-\(option.value)")
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .accessibilityIdentifier("filter-\(facet.id)")
+    }
+}
+
+struct FacetChip: View {
+    var facet: UiFacet
+    var option: UiFacet.Option
+    var filter: UiFilter
+    var set: (UiFilter) -> Void
+
+    var body: some View {
+        let on = filter.picked(facet.id).contains(option.value)
+        let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+        Button {
+            Haptics.select()
+            set(filter.toggling(facet.id, option.value))
+        } label: {
+            UiOptionLabel(option: option)
+                .font(Quiet.Fonts.chip)
+                .padding(.horizontal, 9)
+                .frame(minHeight: 28)
+                .foregroundStyle(on ? Quiet.ink : Quiet.ink2)
+                .background(on ? Quiet.paper3 : Color.clear, in: shape)
+                .overlay(shape.strokeBorder(on ? Color.clear : Quiet.rule2, lineWidth: 1))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("filter-\(option.label)")
+    }
+}
+
+/// A menu facet: any, or several picked.
+struct FacetMenu: View {
+    var facet: UiFacet
+    var filter: UiFilter
+    var set: (UiFilter) -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let picked = filter.picked(facet.id)
+        Menu {
+            Button {
+                set(filter.setting(facet.id, []))
+            } label: {
+                if picked.isEmpty { Label(facet.all, systemImage: "checkmark") } else { Text(facet.all) }
+            }
+            ForEach(facet.options) { option in
+                let label = option.provider.map(model.harnessName) ?? option.label
+                Button {
+                    set(filter.toggling(facet.id, option.value))
+                } label: {
+                    if picked.contains(option.value) { Label(label, systemImage: "checkmark") } else { Text(label) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if let symbol = facet.symbol { Image(systemName: UiSymbol.system(symbol)).imageScale(.small) }
+                if picked.count == 1 {
+                    UiOptionLabel(option: facet.option(picked[0]))
+                } else {
+                    Text(picked.isEmpty ? facet.all : "\(picked.count) \(facet.label.lowercased())s")
+                }
+                Image(systemName: "chevron.down").imageScale(.small)
+            }
+            .font(Quiet.Fonts.chip)
+            .foregroundStyle(picked.isEmpty ? Quiet.ink2 : Quiet.ink)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 28)
+        }
+        .disabled(facet.options.isEmpty && picked.isEmpty)
+        .accessibilityIdentifier("filter-\(facet.id)")
+    }
+}
+
+/// Every active part of the filter as a chip that removes it, and Clear.
+struct ActiveFilters: View {
+    var facets: [UiFacet]
+    var filter: UiFilter
+    var set: (UiFilter) -> Void
+    /// Facets Clear leaves as they are: the switches, which choose a view, not a narrowing.
+    var kept: Set<String> = []
+
+    private struct Chip: Identifiable {
+        var facet: UiFacet?
+        var option: UiFacet.Option
+        var id: String { "\(facet?.id ?? "search"):\(option.value)" }
+    }
+
+    var body: some View {
+        let query = filter.query.trimmingCharacters(in: .whitespaces)
+        let chips =
+            facets.flatMap { facet in filter.picked(facet.id).map { Chip(facet: facet, option: facet.option($0)) } }
+            + (query.isEmpty ? [] : [Chip(facet: nil, option: .init(value: query, label: "\u{201C}\(query)\u{201D}"))])
+        if !chips.isEmpty {
+            FlowLayout(spacing: 6) {
+                ForEach(chips) { chip in
+                    // A menu's pick says which facet it is, unless its mark does.
+                    let prefix = chip.facet.map { $0.menu && chip.option.provider == nil ? "\($0.label): " : "" } ?? ""
+                    Button {
+                        Haptics.select()
+                        if let facet = chip.facet { set(filter.toggling(facet.id, chip.option.value)) } else { set(UiFilter(facets: filter.facets)) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            UiOptionLabel(option: chip.option, prefix: prefix)
+                            Image(systemName: "xmark").imageScale(.small).foregroundStyle(Quiet.muted)
+                        }
+                        .font(Quiet.Fonts.chip)
+                        .foregroundStyle(Quiet.ink)
+                        .padding(.horizontal, 9)
+                        .frame(minHeight: 26)
+                        .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(prefix)\(chip.option.label)")
+                    .accessibilityIdentifier("chip-\(chip.id)")
+                }
+                Button("Clear") {
+                    Haptics.select()
+                    set(UiFilter(facets: filter.facets.filter { kept.contains($0.key) }))
+                }
+                .font(Quiet.Fonts.chip)
+                .foregroundStyle(Quiet.ink2)
+                .frame(minHeight: 26)
+                .accessibilityIdentifier("filters-clear")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .transition(.opacity)
+        }
+    }
+}
+
+/// The phone's filters: each facet's options as chips, in a sheet.
+struct FilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var facets: [JSON]
+    @Binding var filter: UiFilter
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    // The bar's switches stay on the page itself.
+                    ForEach(facets.map(UiFacet.init).filter { !$0.toggle }) { facet in
+                        if !facet.options.isEmpty || !filter.picked(facet.id).isEmpty {
+                            Text(facet.label).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
+                            FlowLayout(spacing: 6) {
+                                FilterChip(label: facet.all, color: nil, on: filter.picked(facet.id).isEmpty) {
+                                    filter = filter.setting(facet.id, [])
+                                }
+                                ForEach(facet.options) { option in
+                                    FacetChip(facet: facet, option: option, filter: filter) { filter = $0 }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(Quiet.Metrics.gutter)
+            }
+            .navigationTitle("Filter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    let toggles = facets.map(UiFacet.init).filter(\.toggle)
+                    Button("Clear") {
+                        filter = UiFilter(facets: filter.facets.filter { key, _ in toggles.contains { $0.id == key } }, query: filter.query)
+                    }
+                    .disabled(!filter.without(toggles).picks)
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
+/// A chat menu's `chat_menu` items, each calling its plugin with the chat;
+/// a divider sets them apart, after them when `trailing`, else before.
+struct PluginMenuItems: View {
+    @Environment(AppModel.self) private var model
+    var topic: String
+    var live: Bool
+    var trailing = false
+
+    var body: some View {
+        let items = model.uiSlot("chat_menu").filter { $0.shows(live: live) }
+        if !items.isEmpty {
+            if !trailing { Divider() }
+            ForEach(items) { item in
+                Button { model.run(item, context: ["topic": .string(topic)]) } label: {
+                    Label(item.label, systemImage: UiSymbol.system(item.symbol))
+                }
+                .accessibilityIdentifier("chat-menu-\(item.name)")
+            }
+            if trailing { Divider() }
+        }
+    }
+}
