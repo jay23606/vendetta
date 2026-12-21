@@ -56,7 +56,7 @@ struct Summary {
 }
 
 pub struct Provider {
-    session: Session,
+    pub(crate) session: Session,
     kept: Duration,
     vaults: Option<(Instant, Vec<Share>)>,
     items: HashMap<String, (Instant, Vec<Summary>)>,

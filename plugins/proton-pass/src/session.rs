@@ -405,13 +405,17 @@ impl Session {
     }
 
     /// The token, read from the keyring into memory, zeroed when dropped.
-    fn token(&self, deadline: Instant, stop: &AtomicBool) -> Result<Zeroizing<String>, Fault> {
+    pub(crate) fn token(
+        &self,
+        deadline: Instant,
+        stop: &AtomicBool,
+    ) -> Result<Zeroizing<String>, Fault> {
         let missing = Fault::new(
             ErrorCode::SignedOut,
             "no Proton Pass token in the keyring; see Proton Pass in docs/plugins.md",
         );
         let refused = Fault::failed(
-            "the login keychain did not let `security` read the token; store it again as Proton Pass in docs/plugins.md says",
+            "the login keychain did not let `security` read the token; delete the item and store it again, as Proton Pass in docs/plugins.md says",
         );
         let keychain = matches!(self.tools.keyring, Keyring::Keychain { .. });
         let argv = match &self.tools.keyring {

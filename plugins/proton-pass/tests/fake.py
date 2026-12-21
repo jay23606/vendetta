@@ -11,7 +11,8 @@ ROOT holds the fixtures and what the fake saw:
 - `locked`: `false` (default), `true`, or `fail` for the login keyring.
 - `session_root`: the plugin's session folder's parent, `ROOT/state/proton-pass`
   by default; a pass-cli run in a session elsewhere is a violation.
-- `refuse`: when there, `security` may not read the item.
+- `refuse`: when there, `security` may not read the item; `ask` in it waits as
+  on a dialog nobody answers.
 - `fail.json`: `{command, stderr}`: the next pass-cli `command` (such as
   `item view`) fails with `stderr`; removed once used.
 - `calls.jsonl`: each run: tool, argv, which pass-cli variables were set,
@@ -25,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 SENTINEL = 'FAKE-STDERR-SENTINEL'
 
@@ -88,6 +90,8 @@ def secret_tool(root, args):
 def security(root, args):
     record(root, 'security', args, None)
     if (root / 'refuse').exists():
+        if (root / 'refuse').read_text() == 'ask':
+            time.sleep(10)
         sys.exit(36)
     keyring = load(root / 'keyring.json', None)
     if not keyring or args[:1] != ['find-generic-password'] or args[-1:] != ['-w']:

@@ -338,7 +338,9 @@ pass-cli agent access grant vendetta --vault-name Agents --role editor   # a vau
 
 On macOS, store it in the login keychain instead, where `keyring` names its `service` and
 `account`. Run this in a terminal on the Mac itself: over ssh the keychain refuses it. If only
-the storing failed, use the renewal below rather than making another:
+the storing failed, use the renewal below rather than making another. An item `security` may
+not read, such as one made in Keychain Access, stays so when stored over: run `security
+delete-generic-password -s vendetta -a proton-pass` first.
 
 ```sh
 pass-cli agent create vendetta --expiration 1y --vault Agents \
@@ -361,14 +363,14 @@ pass-cli agent renew vendetta --expiration 1y --output json \
 ```
 
 - Before work it checks that the login keyring is unlocked and that its session holds
-  (`pass-cli info`). When pass-cli says the session ended (they last two hours), it signs
-  in again with the keyring's token, in a new session folder, the token in pass-cli's
-  environment, never its arguments. It never logs out, signs in any other way, or keeps
-  pass-cli's key anywhere but the keyring (over D-Bus on Linux). pass-cli keys its keyring entry by
-  session folder, so your own sessions keep theirs. One risk remains: when pass-cli finds
-  one of the plugin's sessions unusable it clears that session's entry and also the old
-  shared `cli-local-key` entry, which only a session not opened since pass-cli moved to
-  per-session entries still reads.
+  (`pass-cli info`). When pass-cli says the session ended (they last two hours), it
+  signs in again with the keyring's token, in a new session folder, the token in
+  pass-cli's environment, never its arguments. It never logs out, signs in any other
+  way, or keeps pass-cli's key anywhere but the keyring (over D-Bus on Linux). pass-cli
+  keys its keyring entry by session folder, so your own sessions keep theirs. One risk
+  remains: when pass-cli finds one of the plugin's sessions unusable it clears that
+  session's entry and also the old shared `cli-local-key` entry, which only a session
+  not opened since pass-cli moved to per-session entries still reads.
 - Every reveal reads the value from pass-cli, after checking the keyring and the session,
   so Proton Pass logs each one. Values pass through pipes only, are kept in no file, and
   are zeroed in the plugin's memory once answered; vault and item lists are kept for five

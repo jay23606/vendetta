@@ -8,7 +8,13 @@ use crate::{
     session::{Keyring, Session, Tools, base_environment},
 };
 use serde_json::{Value, json};
-use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt};
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::fs::PermissionsExt,
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
+};
 use tempfile::TempDir;
 use vendetta_protocol::{Caller, secrets::MAX_VALUE};
 
@@ -399,6 +405,18 @@ fn a_keychain_gives_the_token_unless_it_is_locked() {
     refusing.write("refuse", "");
     assert_eq!(status_of(&mut refusing)["state"], "error");
     assert!(refusing.runs(&[]).is_empty());
+    // Refused outright, and by a dialog nobody answers.
+    for how in ["", "ask"] {
+        refusing.write("refuse", how);
+        let started = Instant::now();
+        let fault = refusing
+            .provider
+            .session
+            .token(started + Duration::from_secs(1), &AtomicBool::new(false))
+            .unwrap_err();
+        assert!(fault.words.contains("delete the item"), "{how}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
 
     let mut locked = keychain(|| Some(true));
     assert_eq!(status_of(&mut locked)["state"], "locked");
