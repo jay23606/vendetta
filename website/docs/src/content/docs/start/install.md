@@ -1,7 +1,7 @@
 ---
 title: "Install"
 description: "Vendetta runs on Linux (x8664 and arm64) and on macOS 13 or newer (Apple silicon)."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-21
 lead: false
 ---
 
@@ -55,11 +55,28 @@ download. Arguments after `bash -s --` go to `install.sh`
 
 ### From source
 
-Clone the repository and run its install script, which builds what you pick:
+Install [Rust](https://rustup.rs), and clone the repository:
 
 ```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
 git clone https://github.com/vendetta-corp/vendetta
 cd vendetta
+```
+
+For the web client, which comes with the **app** plugin, add its build tools; without them
+the install skips it and says so. Install [Bun](https://bun.sh) (with Homebrew,
+`brew install oven-sh/bun/bun`), then:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --locked \
+  --version "$(sed -n 's/^wasm-bindgen = { version = "=\([^"]*\)".*/\1/p' crates/kit/Cargo.toml)"
+```
+
+Then run the install script, which builds what you pick:
+
+```sh
 bash install.sh
 ```
 
@@ -206,9 +223,14 @@ your config and chats. Agents that are running keep running until you stop them.
 
 ## macOS
 
-`install.sh` works the same on macOS. launchd runs the worker and the scheduler from
-login, as `dev.vendetta.notify` and `dev.vendetta.schedule` in `~/Library/LaunchAgents`,
-with the `PATH` you install from. Sockets live in `~/.local/state`, as macOS has no
-`XDG_RUNTIME_DIR`. Desktop alerts go to Notification Center. Kitty's HUD and the Hyprland
-pieces are Linux-only. The Vendetta menu-bar app (`plugins/dictation-macos`) adds hotkey
-dictation and draws the [HUD](/using/hud/#desktop-hud).
+`install.sh` works the same on macOS. Building from source needs Apple's command line tools
+(`xcode-select --install`). [Homebrew](https://brew.sh) installs the programs your plugins
+need, such as ffmpeg; `install.sh` finds it in `/opt/homebrew` even when it is not on your
+`PATH`. Without it, install those programs yourself first.
+
+launchd runs the worker and the scheduler from login, as `dev.vendetta.notify` and
+`dev.vendetta.schedule` in `~/Library/LaunchAgents`, with the `PATH` you install from.
+Sockets live in `~/.local/state`, as macOS has no `XDG_RUNTIME_DIR`. Desktop alerts go
+to Notification Center. Kitty's HUD and the Hyprland pieces are Linux-only. The Vendetta
+menu-bar app (`plugins/dictation-macos`) adds hotkey dictation and draws the
+[HUD](/using/hud/#desktop-hud).

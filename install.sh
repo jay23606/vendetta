@@ -567,13 +567,24 @@ program_problem() {
     fi
 }
 
-# The package manager here, as `runs` lines key packages: apt, pacman, dnf, or brew.
+# On a Mac whose shell profile has not put Homebrew on PATH (an agent's shell, say), puts it
+# there, for what this installs and for the PATH the launchd agents keep.
+find_homebrew() {
+    local prefix="${HOMEBREW_PREFIX:-/opt/homebrew}"
+    if [[ "$(uname -s)" == Darwin && -x "$prefix/bin/brew" ]] && ! command -v brew >/dev/null 2>&1; then
+        export PATH="$prefix/bin:$prefix/sbin:$PATH"
+    fi
+}
+
+# The package manager here, as `runs` lines key packages: apt, pacman, dnf, or brew; nothing
+# when there is none, which is no failure: `set -e` would end the install without a word.
 package_manager() {
     local program key
     for program in apt-get:apt pacman:pacman dnf:dnf brew:brew; do
         key="${program#*:}" program="${program%%:*}"
         command -v "$program" >/dev/null 2>&1 && { printf '%s\n' "$key"; return; }
     done
+    return 0
 }
 
 # The command that installs PACKAGES with MANAGER, as one line; with RUN set, the one
@@ -917,6 +928,7 @@ main() {
         uninstall "$purge" "$yes"
         return
     fi
+    find_homebrew
     # From a release: its archives in place of a build.
     if [[ -n "$tag" ]]; then
         export VENDETTA_RELEASE="$tag"

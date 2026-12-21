@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """install.sh's runtime programs (`runs` in integrations/plugins.txt), on a stubbed PATH:
-nothing installed when all are there; missing ones installed through the package manager
+under `set -e`, as main runs it: nothing installed when all are there; missing ones installed through the package manager
 (apt, dnf's own package name); ffmpeg without its fd protocol refused; and, when nothing
-can install them, a stop naming each program and the command that installs it.
+can install them, a stop naming each program and the command that installs it. Homebrew
+off PATH is found on a Mac.
 
 Run: python3 tests/install_runtime.py
 """
@@ -38,7 +39,7 @@ def host(temporary, *programs):
 
 def install_runtime(folder, groups):
     result = subprocess.run(
-        ["bash", "-c", 'source "$1"; install_runtime "$2" "$3"', "install-runtime",
+        ["bash", "-c", 'set -euo pipefail; source "$1"; install_runtime "$2" "$3"', "install-runtime",
          str(ROOT / "install.sh"), str(GROUPS), groups],
         capture_output=True, text=True, env={"PATH": str(folder), "HOME": str(folder.parent)},
     )
@@ -119,8 +120,30 @@ def no_package_manager_says_so():
         assert "  - ffmpeg is not installed: install ffmpeg with your package manager" in result.stderr, result.stderr
 
 
+def homebrew_off_path_is_found_on_a_mac():
+    for system, on_path, found in (("Darwin", False, True), ("Darwin", True, False), ("Linux", False, False)):
+        with tempfile.TemporaryDirectory(prefix="vendetta-runtime-") as temporary:
+            folder = host(temporary)
+            (folder / "uname").unlink()
+            stub(folder, "uname", f"#!/bin/sh\necho {system}\n")
+            prefix = Path(temporary) / "homebrew"
+            (prefix / "bin").mkdir(parents=True)
+            stub(prefix / "bin", "brew")
+            if on_path:
+                stub(folder, "brew")
+            result = subprocess.run(
+                ["bash", "-c", 'set -euo pipefail; source "$1"; find_homebrew; printf "%s" "$PATH"',
+                 "find-homebrew", str(ROOT / "install.sh")],
+                capture_output=True, text=True,
+                env={"PATH": str(folder), "HOME": temporary, "HOMEBREW_PREFIX": str(prefix)},
+            )
+            assert result.returncode == 0, result
+            want = f"{prefix}/bin:{prefix}/sbin:{folder}" if found else str(folder)
+            assert result.stdout == want, (system, on_path, result.stdout)
+
+
 for check in (all_present_installs_nothing, core_alone_needs_no_ffmpeg, apt_installs_what_is_missing,
               a_failed_install_stops_naming_each_and_its_command, ffmpeg_without_fd_is_refused,
-              no_package_manager_says_so):
+              no_package_manager_says_so, homebrew_off_path_is_found_on_a_mac):
     check()
     print(f"ok {check.__name__}")
