@@ -133,9 +133,11 @@ impl Known {
         self.failed = false;
     }
 
-    /// The ask got no answer, as while the harness's plugin is down: what is
-    /// known stands.
-    fn unanswered(&mut self) {
+    /// The ask ended at `now` with no answer, as while the harness's plugin is
+    /// down: what is known stands. The wait counts from here, as a call to a
+    /// plugin that is starting may itself take longer than [`RECHECK`].
+    fn unanswered(&mut self, now: Instant) {
+        self.asked = Some(now);
         self.asking = false;
         self.failed = true;
     }
@@ -218,11 +220,11 @@ pub(super) fn title(
             };
             match answer {
                 Ok(answer) => known.answered(answer, &key.1, &before),
-                Err(_) => known.unanswered(),
+                Err(_) => known.unanswered(Instant::now()),
             }
         });
         if !queued {
-            known.unanswered();
+            known.unanswered(now);
         }
     }
     known.title.clone()
@@ -362,7 +364,9 @@ mod tests {
         for _ in 0..2 {
             now += RECHECK;
             known.ask(now, 1);
-            known.unanswered();
+            // A call that waited for its plugin to start before it failed.
+            now += RECHECK * 2;
+            known.unanswered(now);
             assert!(!known.due(now + RECHECK - Duration::from_millis(1), 2));
             assert!(known.due(now + RECHECK, 1), "its files did not change");
             assert_eq!(known.title.as_deref(), Some("Fix titles"));
