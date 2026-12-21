@@ -106,7 +106,7 @@ mod events;
 mod fence_expiry;
 #[path = "../idle_timeout.rs"]
 mod idle_timeout;
-#[path = "../input.rs"]
+#[path = "../input/mod.rs"]
 mod input;
 #[path = "../progress.rs"]
 pub mod progress;

@@ -1,0 +1,314 @@
+//! Exact-agent guards, snapshot reads, `/photo`, `/stop`, and baselining before submission.
+
+use super::super::*;
+use super::{Command, Target, done};
+
+impl Router {
+    /// The exact agent, through every guard before anything is sent to it.
+    pub(in super::super) fn input_agent(
+        &mut self,
+        update: &Incoming,
+        initial: Option<&Agent>,
+        input: &Command,
+        target: &Target,
+    ) -> Result<Option<Agent>> {
+        let text = input.text.as_ref();
+        let command = input.command;
+        let slash = input.slash;
+        let queue = input.queue;
+        let photo_path = input.photo_path;
+        let root = target.root;
+        let key = target.key.clone();
+        let index = target.index;
+        let ordinary_prompt = target.ordinary_prompt;
+        let restore_prompt = ordinary_prompt && self.state.topics[index].session_known;
+        let agent =
+            if restore_prompt {
+                match self.prompt_target(
+                    index,
+                    update.sequence,
+                    Duration::from_secs(30),
+                    update
+                        .album_target
+                        .as_ref()
+                        .map(|(_, process)| process.as_str()),
+                ) {
+                    Ok(agent) => agent,
+                    Err(error) if error.is::<idle_timeout::ResumeNotReady>() => {
+                        let process = error.downcast::<idle_timeout::ResumeNotReady>().unwrap().0;
+                        return done(self.hold_resume_prompt(update, &key, process));
+                    }
+                    Err(error) => return done(self.rejected_by(
+                        update,
+                        Refusal::ResumeFailed,
+                        &error,
+                        &format!(
+                            "Nothing was submitted and this prompt will not be replayed. {error}"
+                        ),
+                    )),
+                }
+            } else {
+                let target = self.target(&key, root && initial.is_none());
+                if target.is_err() && update.media_group_id.is_some() {
+                    return done(self.rejected_input(
+                        update,
+                        Refusal::AgentChanged,
+                        "The album's bound agent changed or is unavailable. Nothing was submitted.",
+                    ));
+                }
+                self.input_preflight(update, target)?
+            };
+        if update.album_target.as_ref().is_some_and(|(key, process)| {
+            *key != agent.conversation_key || (!restore_prompt && *process != agent.process_key)
+        }) {
+            return done(self.rejected_input(
+                update,
+                Refusal::AgentChanged,
+                "The agent bound when album collection began has changed. Nothing was submitted.",
+            ));
+        }
+        if let Some(expected) = initial {
+            ensure!(
+                agent.id == expected.id
+                    && agent.process_key == expected.process_key
+                    && agent.conversation_key == expected.conversation_key,
+                "Initial prompt agent was replaced"
+            );
+        }
+        if queue && !self.has(agent.provider.as_str(), Capability::QueuesPrompts) {
+            return done(self.rejected_input(
+                update,
+                Refusal::Queue,
+                "This agent does not queue prompts. Use /queue inside the topic of one that does; nothing was sent.",
+            ));
+        }
+        if command == Some("/status") {
+            let checked = self.call(
+                "read_agent",
+                json!({"id":agent.id,"lines":1,"check_input":true}),
+            )?;
+            ensure!(
+                checked["id"] == agent.id && checked["untrusted"] == true,
+                "Stale agent input inspection"
+            );
+            let ready = checked["input_ready"]
+                .as_bool()
+                .context("Invalid agent input readiness")?;
+            let reason = serde_json::from_value::<vendetta_protocol::InputBlockReason>(
+                checked["input_blocked_reason"].clone(),
+            )
+            .unwrap_or(vendetta_protocol::InputBlockReason::Unavailable);
+            if !ready
+                && reason == vendetta_protocol::InputBlockReason::QuestionPending
+                && self.sync_question(index, &agent, false)?
+            {
+                return done(if self.questions.contains_key(&key) {
+                    self.show_question(&key, &update.destination)
+                } else {
+                    self.notice(
+                        &update.destination,
+                        "A structured question is pending; answer it in the provider terminal.",
+                    )
+                });
+            }
+            if !ready {
+                return done(self.notice(
+                    &update.destination,
+                    &format!("Remote input is blocked. {}", reason.message()),
+                ));
+            }
+            ensure!(
+                checked["input_blocked_reason"].is_null(),
+                "Contradictory agent input readiness"
+            );
+            let idle = self.idle_agent_reason(&agent);
+            return done(self.notice(
+                &update.destination,
+                &format!("{}\n{idle}", agent_status(&agent)),
+            ));
+        }
+        // An agent outside tmux has no terminal to read; its input goes through
+        // its native channel, which send_message guards.
+        if command == Some("/read") || !agent.pane.is_empty() {
+            let snapshot = self.read_snapshot(&agent);
+            let snapshot = self.input_preflight(update, snapshot)?;
+            if command == Some("/read") {
+                return done(self.notice(&update.destination, &format!("Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n{}", if snapshot.is_empty() { "(empty)" } else { &snapshot })));
+            }
+        }
+        // Exact list/read/list: the snapshot is data, never authorization or a prompt.
+        let current = self.target(&key, root && initial.is_none());
+        let current = self.input_preflight(update, current)?;
+        if current.id != agent.id
+            || current.process_key != agent.process_key
+            || current.conversation_key != agent.conversation_key
+        {
+            return done(self.rejected_input(
+                update,
+                Refusal::AgentChanged,
+                "Agent changed while reading. Nothing was sent; inspect /status before retrying.",
+            ));
+        }
+        if let Some(raw) = photo_path {
+            let raw = raw.trim();
+            ensure!(!raw.is_empty() && raw.len() <= 4096, "Invalid photo path");
+            let path = if raw.starts_with('"') {
+                PathBuf::from(
+                    serde_json::from_str::<String>(raw).context("Invalid quoted photo path")?,
+                )
+            } else {
+                PathBuf::from(raw)
+            };
+            let path = if path.is_absolute() {
+                path
+            } else {
+                ensure!(
+                    current.cwd.is_absolute(),
+                    "Relative photo needs the agent's exact working directory"
+                );
+                current.cwd.join(path)
+            };
+            // Read where its agent runs: in its sandbox, or on its worker
+            // when this router's disk is not that worker's.
+            let image = if current.sandbox.is_some() || self.files_unreachable(&current) {
+                self.agent_photo(&current, &path)?
+            } else {
+                Image::read(&path)?
+            };
+            self.state.notices.push(NoticeIntent {
+                destination: update.destination.clone(),
+                chunk: 0,
+            });
+            self.save()?;
+            self.active()?;
+            self.delivery()?
+                .send_image(&update.destination, &image, None)
+                .map_err(|_| anyhow::anyhow!("Requested photo delivery outcome is uncertain"))?;
+            self.state.notices.pop();
+            return done(self.save());
+        }
+        if matches!(current.state, AgentState::Approval | AgentState::Unknown) {
+            let reason = if current.state == AgentState::Approval {
+                Refusal::Approval
+            } else {
+                Refusal::UnknownState
+            };
+            return done(self.rejected_input(update, reason, status(current.state)));
+        }
+        if command == Some("/stop") {
+            if current.state != AgentState::Running {
+                return done(self.notice(
+                    &update.destination,
+                    "Agent is not running; no interrupt was sent.",
+                ));
+            }
+            self.interrupt(index, update.sequence, &current)?;
+            return done(self.notice(
+                &update.destination,
+                "Interrupt sent. This does not approve any terminal prompt.",
+            ));
+        }
+        if slash {
+            let question = if current.question_pending {
+                true
+            } else {
+                let inspection = self.question_state(&current);
+                self.input_preflight(update, inspection)?.question.is_some()
+            };
+            if question {
+                self.rejected_input(
+                    update,
+                    Refusal::QuestionOpen, "Resolve the current native question before sending a slash command. Nothing was sent.",
+                )?;
+                return done(self.reshow_question(index, &current, &update.destination));
+            }
+        }
+        if initial.is_some() {
+            let inspection = self.question_state(&current);
+            let inspection = self.input_preflight(update, inspection)?;
+            if current.question_pending || inspection.question.is_some() {
+                self.rejected_input(update, Refusal::QuestionOpen, "A provider question is active. The first message was not submitted; resolve it in the terminal.")?;
+                return done(self.reshow_question(index, &current, &update.destination));
+            }
+        } else if !slash && self.question_update(index, &current, update)? {
+            return Ok(None);
+        }
+        if text.len() > 65536
+            || text
+                .chars()
+                .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
+        {
+            return done(self.rejected_input(update, Refusal::InvalidText, "Your message was not sent: use at most 65536 UTF-8 bytes and no control characters other than tabs/newlines."));
+        }
+        let baseline = (|| -> Result<()> {
+            // Establish a baseline before accepting a prompt, so its response cannot be mistaken for startup history.
+            if self.has(current.provider.as_str(), Capability::Transcripts)
+                && self.state.topics[index].cursor.is_none()
+            {
+                if root && self.master_start {
+                    let baseline =
+                        self.call("prepare_agent_messages", json!({"id": current.id}))?;
+                    ensure!(
+                        baseline["id"] == current.id,
+                        "Master changed while baselining"
+                    );
+                    let cursor = baseline["cursor"]
+                        .as_str()
+                        .filter(|cursor| bounded(cursor, 8192))
+                        .context("Invalid Master reply baseline")?;
+                    self.state.topics[index].cursor = Some(cursor.into());
+                    self.save()?;
+                } else {
+                    self.drain(index, &current)?;
+                }
+                ensure!(
+                    self.state.topics[index].cursor.is_some(),
+                    "Agent transcript is not ready; input was not sent"
+                );
+                let fresh = self.target(&key, root && initial.is_none())?;
+                ensure!(
+                    fresh.id == current.id
+                        && fresh.process_key == current.process_key
+                        && fresh.conversation_key == current.conversation_key
+                        && !fresh.question_pending
+                        && matches!(
+                            fresh.state,
+                            AgentState::Idle | AgentState::Input | AgentState::Running
+                        ),
+                    "Agent changed while baselining; input was not sent"
+                );
+            }
+            Ok(())
+        })();
+        self.input_preflight(update, baseline)?;
+        // A Retry goes only to the exact agent its voice was for.
+        if let Some(expected) = &update.expected_agent
+            && (current.id != expected.0
+                || current.process_key != expected.1
+                || current.conversation_key != expected.2)
+        {
+            return done(self.rejected_input(update, Refusal::RetryAgentGone, RETRY_AGENT_GONE));
+        }
+        // Voice is transcribed off this thread, with any spoken marks; the
+        // input comes back here once it is, for the agent it was meant for.
+        let carries_voice = update.voice.is_some()
+            || std::iter::once(update)
+                .chain(&update.album)
+                .any(|member| member.reply_voice.is_some());
+        if (carries_voice && update.heard_voice.is_none())
+            || update
+                .marks
+                .as_ref()
+                .is_some_and(crate::marks::Pending::awaiting)
+        {
+            return done(self.start_spoken(
+                update,
+                &key,
+                root && initial.is_none(),
+                &current,
+                initial,
+            ));
+        }
+        Ok(Some(current))
+    }
+}

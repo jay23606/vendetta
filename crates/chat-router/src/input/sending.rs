@@ -1,0 +1,416 @@
+//! Off-thread `send_message` dispatch, per-chat hold queue, and receipt settlement.
+
+use super::super::*;
+use super::InFlightSend;
+
+impl Router {
+    pub(in super::super) fn sending_pending(&self, destination: &Destination) -> bool {
+        self.sending
+            .iter()
+            .any(|send| send.update.destination == *destination)
+    }
+
+    pub(in super::super) fn sending_pending_sequence(&self, sequence: i64) -> bool {
+        self.sending
+            .iter()
+            .any(|send| send.update.sequence == sequence)
+    }
+
+    fn is_stop_command(&self, update: &Incoming) -> bool {
+        update.callback.is_none()
+            && update.voice.is_none()
+            && !self.transport.capabilities().owner_chat
+            && matches!(
+                commands::parse(
+                    update.text.as_deref().unwrap_or_default(),
+                    self.transport.bot_username(),
+                ),
+                commands::Parsed::Slash {
+                    local: Some("stop"),
+                    ..
+                }
+            )
+    }
+
+    /// Holds non-callback input (other than `/stop`) to a chat whose previous
+    /// `send_message` is still running off the router thread, preserving
+    /// per-chat order while letting the owner's `/stop` win immediately.
+    pub(in super::super) fn hold_behind_sending(&mut self, update: &Incoming) -> Result<bool> {
+        if update.callback.is_some() || self.is_stop_command(update) {
+            return Ok(false);
+        }
+        let Some(send) = self
+            .sending
+            .iter_mut()
+            .find(|send| send.update.destination == update.destination)
+        else {
+            return Ok(false);
+        };
+        if send.held.len() >= crate::spoken::MAX_HELD {
+            let why = format!(
+                "Vendetta is still confirming your previous message, and {} more messages already wait behind it. This one was not sent; send it again once that one settles.",
+                crate::spoken::MAX_HELD
+            );
+            self.rejected_input(update, Refusal::VoiceFull, &why)?;
+            return Ok(true);
+        }
+        send.held.push_back(update.clone());
+        let key = send.key.clone();
+        self.record_held_input(&key, &update.destination, update.sequence)?;
+        Ok(true)
+    }
+
+    /// Settles every off-thread `send_message` whose reply has arrived, then
+    /// dispatches any inputs that waited behind it in order.
+    pub(in super::super) fn poll_sending(&mut self) -> Result<()> {
+        let started = Instant::now();
+        let mut result = Ok(());
+        let mut index = 0;
+        'sends: while index < self.sending.len() {
+            let outcome = match self.sending[index].receiver.as_mut() {
+                Some(rx) => match rx.try_recv() {
+                    Ok(reply) => Some(Self::map_control_result(reply)),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        Some(Self::map_control_result(Err(anyhow::anyhow!(
+                            "Background send_message thread ended without a reply"
+                        ))))
+                    }
+                },
+                None => None,
+            };
+            if let Some(receipt) = outcome {
+                let send = &mut self.sending[index];
+                send.receiver = None;
+                let (update, key, agent, images_empty, voice_transcript, cut) = (
+                    send.update.clone(),
+                    send.key.clone(),
+                    send.agent.clone(),
+                    send.images_empty,
+                    send.voice_transcript.take(),
+                    std::mem::take(&mut send.cut),
+                );
+                result = result.and(self.finish_send_message(
+                    &update,
+                    &key,
+                    &agent,
+                    images_empty,
+                    voice_transcript,
+                    cut,
+                    receipt,
+                ));
+            }
+            let mut went = 0;
+            while self.sending[index].receiver.is_none()
+                && (went == 0 || started.elapsed() < self.spoken_flush_budget)
+            {
+                let Some(update) = self.sending[index].held.pop_front() else {
+                    break;
+                };
+                went += 1;
+                let send = self.sending.remove(index);
+                self.release_held_input(&send.key, update.sequence);
+                result = result.and(self.dispatch_collected_input(&update));
+                if let Some(next) = self
+                    .sending
+                    .iter_mut()
+                    .find(|next| next.update.destination == send.update.destination)
+                {
+                    for held in send.held.into_iter().rev() {
+                        next.held.push_front(held);
+                    }
+                    continue 'sends;
+                }
+                self.sending.insert(index, send);
+            }
+            if self.sending[index].receiver.is_none() && self.sending[index].held.is_empty() {
+                self.sending.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        result
+    }
+
+    fn send_wait(&mut self, agent: &Agent) -> Duration {
+        #[cfg(not(any(test, feature = "testing")))]
+        if self.has(agent.provider.as_str(), Capability::ScreenPrompts) {
+            return Duration::ZERO;
+        }
+        let _ = agent;
+        self.send_inline_wait
+    }
+
+    fn map_control_result(result: Result<Value>) -> Result<Value> {
+        result.map_err(
+            |error| match sandboxes::SandboxRefused::from_error(&error) {
+                Some(refused) => refused.into(),
+                None => delivery_diagnostics::ControlFailure::new(&error).into(),
+            },
+        )
+    }
+
+    pub(super) fn dispatch_send_message(
+        &mut self,
+        update: &Incoming,
+        key: &str,
+        current: &Agent,
+        prompt: &str,
+        voice_transcript: Option<String>,
+        cut: Vec<(&'static str, Option<u32>, u32)>,
+    ) -> Result<()> {
+        if !self.has(current.provider.as_str(), Capability::ScreenPrompts) {
+            let receipt = self.call("send_message", json!({"id": current.id, "text": prompt}));
+            return self.finish_send_message(
+                update,
+                key,
+                current,
+                true,
+                voice_transcript,
+                cut,
+                receipt,
+            );
+        }
+        self.active()?;
+        self.commit_durable()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let control = self.control.clone();
+        let inbox = self.observed.inbox().cloned();
+        let expected_id = current.id.clone();
+        let conversation_key = current.conversation_key.clone();
+        let process_key = current.process_key.clone();
+        let prompt_text = prompt.to_owned();
+        let send_timeout = self.send_timeout;
+        vendetta_instance::Builder::new()
+            .name("send-message".into())
+            .spawn(move || {
+                let result = control.send_message(
+                    &expected_id,
+                    &conversation_key,
+                    &process_key,
+                    &prompt_text,
+                    send_timeout,
+                );
+                let _ = tx.send(result);
+                if let Some(inbox) = inbox {
+                    inbox.notify();
+                }
+            })?;
+        let wait = self.send_wait(current);
+        match rx.recv_timeout(wait) {
+            Ok(result) => self.finish_send_message(
+                update,
+                key,
+                current,
+                true,
+                voice_transcript,
+                cut,
+                Self::map_control_result(result),
+            ),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                self.sending.push(InFlightSend {
+                    update: update.clone(),
+                    key: key.to_owned(),
+                    agent: current.clone(),
+                    images_empty: true,
+                    voice_transcript,
+                    cut,
+                    receiver: Some(rx),
+                    held: std::collections::VecDeque::new(),
+                });
+                Ok(())
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => self.finish_send_message(
+                update,
+                key,
+                current,
+                true,
+                voice_transcript,
+                cut,
+                Self::map_control_result(Err(anyhow::anyhow!(
+                    "Background send_message thread ended without a reply"
+                ))),
+            ),
+        }
+    }
+
+    fn clear_pending_input(&mut self, key: &str, sequence: i64) {
+        if let Some(topic) = self
+            .state
+            .topics
+            .iter_mut()
+            .find(|topic| topic.conversation_key == key)
+            && matches!(topic.pending, Some(Pending::Input { sequence: pending }) if pending == sequence)
+        {
+            topic.pending = None;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finish_send_message(
+        &mut self,
+        update: &Incoming,
+        key: &str,
+        current: &Agent,
+        images_empty: bool,
+        voice_transcript: Option<String>,
+        cut: Vec<(&'static str, Option<u32>, u32)>,
+        receipt: Result<Value>,
+    ) -> Result<()> {
+        let index = self
+            .state
+            .topics
+            .iter()
+            .position(|topic| topic.conversation_key == key);
+        let deleted = index.is_some_and(|i| self.state.topics[i].deleted);
+        // A sandbox refusal reached nothing: the prompt is rejected, never
+        // uncertain, and the topic stays open for the next one.
+        let receipt = match receipt {
+            Err(error) if sandboxes::refused(&error).is_some() => {
+                self.clear_pending_input(key, update.sequence);
+                self.refuse_input(update, Refusal::SandboxRefused)?;
+                if deleted {
+                    return Ok(());
+                }
+                return self.notice(
+                    &update.destination,
+                    &format!("Nothing was submitted. {error}"),
+                );
+            }
+            // Sent, but not confirmed: marked on its message, never resent,
+            // and the chat takes the next one at once.
+            Err(error) => {
+                self.active()?;
+                self.release_unconfirmed(update, &error)?;
+                return Ok(());
+            }
+            Ok(receipt) => receipt,
+        };
+        if receipt["id"] == current.id
+            && receipt["submitted"] == false
+            && receipt["rejected"] == true
+        {
+            self.clear_pending_input(key, update.sequence);
+            let reason = serde_json::from_value::<vendetta_protocol::InputBlockReason>(
+                receipt["reason"].clone(),
+            )
+            .unwrap_or(vendetta_protocol::InputBlockReason::Unavailable);
+            // A dialog holds its terminal: its card, the message behind it.
+            if !deleted
+                && reason == vendetta_protocol::InputBlockReason::TerminalPrompt
+                && images_empty
+                && let Some(index) = index
+                && self.held_by_dialog(index, current, update)?
+            {
+                return Ok(());
+            }
+            self.refuse_input(update, Refusal::Worker(reason))?;
+            if deleted {
+                return Ok(());
+            }
+            // A command that only opens in the terminal: the bridge's own line names it.
+            let message = match receipt["message"].as_str() {
+                Some(message) if reason == vendetta_protocol::InputBlockReason::TerminalOnly => {
+                    message.to_owned()
+                }
+                _ => reason.message().to_owned(),
+            };
+            return self.notice(
+                &update.destination,
+                &format!("Nothing was submitted. {message}"),
+            );
+        }
+        if !(receipt["id"] == current.id && receipt["submitted"] == true) {
+            let error = anyhow::anyhow!("Invalid agent input receipt; outcome is uncertain");
+            self.release_unconfirmed(update, &error)?;
+            return Ok(());
+        }
+        if self.has(current.provider.as_str(), Capability::Transcripts) {
+            match self.live_text.get_mut(key) {
+                Some(live) if live.process_key == current.process_key => {
+                    if live.cursor.is_none() {
+                        live.fresh_start = true;
+                    }
+                }
+                _ => {
+                    self.live_text.insert(
+                        key.to_owned(),
+                        LiveText {
+                            process_key: current.process_key.clone(),
+                            fresh_start: true,
+                            ..LiveText::default()
+                        },
+                    );
+                }
+            }
+        }
+        self.clear_pending_input(key, update.sequence);
+        self.accept_input(update)?;
+        if deleted {
+            return Ok(());
+        }
+        // A panel held its terminal and was closed so this could go.
+        if let Some(panel) = receipt["closed_panel"].as_str() {
+            self.notice(
+                &update.destination,
+                &vendetta_protocol::Blocker::closed_line(panel),
+            )?;
+        }
+        // A command the agent's bridge answered itself: the answer is its reply.
+        if let Some(output) = receipt["output"]
+            .as_str()
+            .filter(|output| !output.trim().is_empty())
+        {
+            self.notice(&update.destination, output)?;
+        }
+        // A photo's batch has no read to follow.
+        if images_empty && let Some(message) = update.message_id.as_deref() {
+            self.follow_prompt(&update.destination, message, &receipt);
+        }
+        if let Some(pending) = update
+            .marks
+            .as_ref()
+            .filter(|pending| pending.heard.is_some())
+            && let Some(id) = update.message_id.as_deref()
+        {
+            // Local and final, like a voice note's transcript: never replayed.
+            let _ = self.effect()?.show_spoken(
+                &update.destination,
+                id,
+                &pending.transcripts(),
+                &crate::marks::key(&pending.block()),
+            );
+        }
+        if let Some(transcript) = voice_transcript {
+            // Native display is preferred; it is local and final, so a refusal
+            // falls back to the notice rather than replaying anything.
+            let native = update.message_id.as_deref().is_some_and(|id| {
+                self.effect_or_skip().is_some_and(|transport| {
+                    transport
+                        .show_transcription(&update.destination, id, &transcript)
+                        .unwrap_or(false)
+                })
+            });
+            if !native {
+                self.notice(
+                    &update.destination,
+                    &format!("Voice message sent to agent:\n\n{transcript}"),
+                )?;
+            }
+        }
+        for (what, ran, heard) in cut {
+            let ran = match ran.filter(|ran| *ran > heard) {
+                Some(ran) => format!("ran {}", crate::spoken::clock(ran)),
+                None => format!("ran past {}", crate::spoken::clock(heard)),
+            };
+            self.notice(
+                &update.destination,
+                &format!(
+                    "{what} {ran}; the first {} was transcribed and sent. The rest was not.",
+                    crate::spoken::clock(heard)
+                ),
+            )?;
+        }
+        Ok(())
+    }
+}
