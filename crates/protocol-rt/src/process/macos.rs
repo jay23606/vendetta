@@ -125,6 +125,10 @@ struct VnodeWithPath {
 
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
 
+/// `proc_pidinfo`'s argument that has it find a process that ended and is not
+/// reaped yet; without it such a one reads as gone.
+const ENDED_TOO: u64 = 1;
+
 fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
     // SAFETY: an all-zero proc_bsdinfo is valid, and the kernel writes at
     // most `size` bytes into it.
@@ -134,7 +138,7 @@ fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
         libc::proc_pidinfo(
             pid as c_int,
             libc::PROC_PIDTBSDINFO,
-            0,
+            ENDED_TOO,
             (&mut info as *mut libc::proc_bsdinfo).cast(),
             size,
         )
@@ -323,7 +327,7 @@ fn short(pid: u32) -> Option<libc::proc_bsdshortinfo> {
         libc::proc_pidinfo(
             pid as c_int,
             libc::PROC_PIDT_SHORTBSDINFO,
-            0,
+            ENDED_TOO,
             (&mut info as *mut libc::proc_bsdshortinfo).cast(),
             size,
         )
