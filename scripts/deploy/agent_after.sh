@@ -20,24 +20,15 @@ log_dir="$state_dir/logs"
 mkdir -p "$log_dir"
 short="${commit:0:12}"
 
-# Fields name paths on the remote host: never expanded here.
-read_field() {
-    python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get(sys.argv[2],""))' "$host_json" "$1"
-}
-
-place=$(read_field place)
-provider=$(read_field provider); provider=${provider:-omp}
-login=$(read_field login); login=${login:-claude}
-cwd=$(read_field cwd)
+# Paths among them are the remote host's own: never expanded here.
+vars=$(fields "$host_json" place provider=omp login=claude cwd worker_id coord_ssh:coordinator_ssh \
+    host_ssh:ssh launchd_csv:launchd_labels)
+eval "$vars"
 worktree="$(dirname "$cwd")/$(basename "$cwd")-wt/deploy-agent"
-worker_id=$(read_field worker_id)
-coord_ssh=$(read_field coordinator_ssh)
-host_ssh=$(read_field ssh)
 run="$log_dir/agent-$place-$tag"
 # A file per run that began here and is not known to have ended well: a worker on the commit is not a
 # whole install.
 unfinished="$state_dir/unfinished-$place"
-launchd_csv=$(python3 -c 'import json,sys; print(",".join(json.loads(sys.argv[1]).get("launchd_labels", [])))' "$host_json")
 
 installed() {
     local out

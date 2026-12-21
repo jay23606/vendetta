@@ -3,6 +3,20 @@
 
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 
+# Prints `VAR=value` lines, quoted for eval, for keys of the JSON object: KEY, KEY=DEFAULT, or VAR:KEY.
+# A list's items are joined by commas.
+# Usage: fields JSON SPEC...
+fields() {
+    python3 -c '
+import json, shlex, sys
+d = json.loads(sys.argv[1])
+for spec in sys.argv[2:]:
+    key, _, default = spec.partition("=")
+    var, _, key = key.rpartition(":")
+    value = d.get(key) or default
+    print(f"{var or key}={shlex.quote(value if isinstance(value, str) else ",".join(value))}")' "$@"
+}
+
 # Runs CMD outside the round's session, with its SSH agent and the agent to alert. Fails when UNIT is
 # still running.
 # Usage: detach UNIT [SYSTEMD_RUN_OPTION...] -- CMD...

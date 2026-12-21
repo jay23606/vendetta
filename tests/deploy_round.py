@@ -205,7 +205,9 @@ class Remote:
 
     def step(self, cmd: list[str], env: dict | None = None) -> subprocess.CompletedProcess[str]:
         """Runs CMD and waits for all it leaves running: each holds the pipe's other end."""
-        done, held = os.pipe()
+        done, low = os.pipe()
+        held = fcntl.fcntl(low, fcntl.F_DUPFD, 100)  # the scripts open their locks on 8 and 9
+        os.close(low)
         try:
             res = run(cmd, env=env or self.env, timeout=30, pass_fds=(held,), stdin=subprocess.DEVNULL)
         finally:

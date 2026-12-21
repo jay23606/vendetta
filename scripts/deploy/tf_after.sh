@@ -27,16 +27,14 @@ key="${9:-}"
 log_dir="$state_dir/logs"
 mkdir -p "$log_dir"
 
-tf_get() {
-    python3 -c 'import json,os,sys; d=json.loads(sys.argv[1]); v=d.get(sys.argv[2],""); print(os.path.expanduser(str(v)))' "$tf_json" "$1"
-}
-
-build_place=$(tf_get build_place)
-# build_cwd is a path on build_place: never expanded here.
-build_cwd=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_cwd",""))' "$tf_json")
-build_provider=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_provider","omp"))' "$tf_json")
-build_ssh=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_ssh",""))' "$tf_json")
-build_login=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_login","claude"))' "$tf_json")
+# build_cwd is a path on the build host: never expanded here.
+vars=$(fields "$tf_json" build_place build_cwd build_provider=omp build_ssh build_login=claude \
+    upload_host:upload_ssh app_id signing_dir asc_key_json asc_key_file asc_key_id_secret \
+    asc_issuer_id_secret asc_key_secret)
+eval "$vars"
+signing_dir="${signing_dir/#\~/$HOME}"
+asc_key_json="${asc_key_json/#\~/$HOME}"
+asc_key_file="${asc_key_file/#\~/$HOME}"
 build_worktree="$(dirname "$build_cwd")/$(basename "$build_cwd")-wt/testflight"
 # Per round: a build number is reused until one is uploaded, so another round's IPA can bear it.
 stage_dir="$state_dir/testflight/$tag"
@@ -44,14 +42,7 @@ stage_dir="$state_dir/testflight/$tag"
 # next round, whatever that one changes.
 shipped="$state_dir/testflight.commit"
 # How the build host reaches this one to copy the IPA back (ssh destination).
-upload_host=$(tf_get upload_ssh); upload_host=${upload_host:-$(id -un)@$(uname -n)}
-app_id=$(tf_get app_id)
-signing_dir=$(tf_get signing_dir)
-asc_key_json=$(tf_get asc_key_json)
-asc_key_file=$(tf_get asc_key_file)
-asc_key_id_secret=$(tf_get asc_key_id_secret)
-asc_issuer_id_secret=$(tf_get asc_issuer_id_secret)
-asc_key_secret=$(tf_get asc_key_secret)
+upload_host="${upload_host:-$(id -un)@$(uname -n)}"
 
 # Runs CMD with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_FILE or ASC_KEY_P8 set.
 with_asc() {
