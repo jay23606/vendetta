@@ -649,7 +649,7 @@ with each `terminal.env` pair, `NAME=VALUE`, by which the core finds the panes t
 show a sandbox. A provisioner keeps nothing of its own between calls.
 
 Rust provisioners implement `Provisioner` in crates/provision (`crates/provision/src/lib.rs`)
-and make `main` call `vendetta_provision::run`. plugins/provision-docker (`plugins/provision-docker/src/lib.rs`)
+and make `main` call `vendetta_provision::run`. [plugins/provision-docker](../plugins/provision-docker/src/lib.rs)
 is Docker and Podman both, here or over SSH (`ssh.rs`); `provision-podman` is its rootless
 mode and `provision-ssh` an SSH host's runtime. A sandbox on an SSH host gets no `binds`: the core copies
 in what a local one mounts (`exec_command` as root, a tar on stdin) and moves the image

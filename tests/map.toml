@@ -176,8 +176,8 @@ within = "tests/rust-tests"
 note = "The link envelope's framing, windows and backpressure, and both ends opening channels and pipes; the sandbox tests run the link end to end."
 
 [[test]]
-run = "cargo nextest run -p vendetta --bin vendetta sandboxes::link sandboxes::sockets && cargo nextest run -p vendetta-tools mcp_bridge"
-paths = ["crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/report.rs", "crates/people/src/people/sandboxes/sockets.rs", "crates/link/src/writer.rs", "plugins/tools/src/mcp_bridge.rs", "crates/people/src/people/above.rs", "crates/projects/src/above.rs"]
+run = "cargo nextest run -p vendetta --bin vendetta sandboxes::link sandboxes::sockets && cargo nextest run -p vendetta-library mcp_bridge"
+paths = ["crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/report.rs", "crates/people/src/people/sandboxes/sockets.rs", "crates/link/src/writer.rs", "crates/library/src/mcp_bridge.rs", "crates/people/src/people/above.rs", "crates/projects/src/above.rs"]
 within = "tests/rust-tests"
 note = "An old-wire reporter (stand-in: link protocol 2, or pipes in the host's range) against the host: refused at once with protocol mismatch naming sandbox update-all, its reporter ended, no relink before BACKOFF_MOST; a hello alone never resets the backoff; a bridge whose server ends every connection at once reconnects a handful of times, not thousands."
 
@@ -2460,7 +2460,13 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/omp_unblock.py",
   "python3 tests/workflow_delivery.py",
 ]
-"plugins/tools/src/{main.rs,mcp_bridge.rs}" = [
+"plugins/tools/src/main.rs" = [
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
+]
+"crates/library/src/mcp_bridge.rs" = [
   "python3 tests/central_mcp.py",
   "python3 tests/skills_library.py",
   "python3 tests/central_coordinator.py",
