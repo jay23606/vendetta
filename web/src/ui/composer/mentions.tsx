@@ -7,8 +7,8 @@ import { type Outgoing, store, useApp } from "../../model/store";
 import { Spinner, cx } from "../common";
 import { usePhotoUrls } from "./attachments";
 
-/** A shared chat's other people, then the message's own photos, then agents and tasks, matching the @ word being typed. */
-export function MentionPicker({ term, attachments, people, active, setActive, pick }: { term: string; attachments: Outgoing[]; people: NotePerson[]; active: number; setActive: (i: number) => void; pick: (m: Mention) => void }) {
+/** A shared chat's other people, then the message's own photos, then agents, the chat's project's first, and tasks, matching the @ word being typed. */
+export function MentionPicker({ topic, term, attachments, people, active, setActive, pick }: { topic?: string; term: string; attachments: Outgoing[]; people: NotePerson[]; active: number; setActive: (i: number) => void; pick: (m: Mention) => void }) {
   useApp((s) => s.state);
   useApp((s) => s.history);
   useApp((s) => s.tasks);
@@ -18,9 +18,13 @@ export function MentionPicker({ term, attachments, people, active, setActive, pi
     if (!store.history) store.refreshHistory();
     if (!store.tasks && !store.tasksLoading && personalHub) store.refreshTasks();
   }, [personalHub]);
-  const matches = mentionMatchesFor(term, attachments, people);
+  const matches = mentionMatchesFor(topic, term, attachments, people);
   const urls = usePhotoUrls(attachments);
   const list = useRef<HTMLUListElement>(null);
+  // Another word lists from its first match, wherever the last list was scrolled.
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [term]);
   useEffect(() => {
     list.current?.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
   }, [active]);
@@ -75,8 +79,13 @@ export function currentMentions(mentioned: Mention[]): Mention[] {
   return mentioned.map((m) => fresh.find((f) => f.kind === m.kind && f.id === m.id && f.name === m.name) ?? m);
 }
 
-/** A shared chat's people first, then the message's photos, by their place among its attachments, then agents and tasks. */
-export function mentionMatchesFor(term: string, attachments: Outgoing[], people: NotePerson[]): Mention[] {
+/** What @ lists in `topic`: a shared chat's people first, then the message's photos, by their place among its attachments, then agents, the chat's project's first, and tasks. */
+export function mentionMatchesFor(topic: string | undefined, term: string, attachments: Outgoing[], people: NotePerson[]): Mention[] {
   const first = [...people.map(personMention), ...photoNumbers(attachments).map(photoMention)];
-  return [...first, ...store.mentions()].filter((m) => mentionMatches(m, term)).slice(0, 30 + first.length);
+  const found: Mention[] = [];
+  for (const mention of [...first, ...store.mentions(topic)]) {
+    if (found.length === 30 + first.length) break;
+    if (mentionMatches(mention, term)) found.push(mention);
+  }
+  return found;
 }

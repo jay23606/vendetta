@@ -346,7 +346,7 @@ export function Composer({
           <Button variant="ghost" size="sm" label="Cancel reply" icon={<X size={15} />} onClick={clearReply} />
         </div>
       )}
-      {term !== undefined && <MentionPicker term={term} attachments={attachments} people={people} active={activeMention} setActive={setActiveMention} pick={pickMention} />}
+      {term !== undefined && <MentionPicker topic={topic} term={term} attachments={attachments} people={people} active={activeMention} setActive={setActiveMention} pick={pickMention} />}
       {showsCommands && <CommandPicker matches={commandMatches} loading={!chatCommands || chatCommands.loading} active={highlighted} pick={pickCommand} />}
       {attachments.length > 0 && (
         <AttachmentTray
@@ -444,7 +444,7 @@ export function Composer({
                   }
                 }
                 if (term !== undefined) {
-                  const count = mentionMatchesFor(term, attachments, people).length;
+                  const count = mentionMatchesFor(topic, term, attachments, people).length;
                   if (event.key === "Escape") {
                     event.preventDefault();
                     setDismissed(text);
@@ -457,7 +457,7 @@ export function Composer({
                   }
                   if (count && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing))) {
                     event.preventDefault();
-                    pickMention(mentionMatchesFor(term, attachments, people)[Math.min(activeMention, count - 1)]);
+                    pickMention(mentionMatchesFor(topic, term, attachments, people)[Math.min(activeMention, count - 1)]);
                     return;
                   }
                 }

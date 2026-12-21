@@ -25,6 +25,39 @@ test("lists an agent once when its name is typed letter by letter", async () => 
   await waitFor(() => expect(options()).toHaveLength(1));
 });
 
+test("lists the open chat's project first after @, as its page does, then the rest", async () => {
+  // The server's order, which no sort of the client's would make: docs-site has a pinned agent, two in the
+  // owner's order, and a team whose member runs in another project.
+  const rows = (...ids: string[]) => ids.map((id) => ({ topic: id.trim(), depth: id.length - id.trimStart().length, band: id === "t15" ? "pinned" : "live" }));
+  const list = {
+    master: "master",
+    sections: [
+      { id: "g-chats", title: "Chats", rows: rows("t7") },
+      { id: "g-mux", title: "vendetta", rows: rows("t3", "t2", " t1") },
+      { id: "g-docs", title: "docs-site", rows: rows("t15", "t14", "t11", " t12", " t13") },
+      { id: "g-shop", title: "acme-art.shop", rows: rows("t5", "t12", "t4") },
+    ],
+  };
+  const { user } = await openApp("#/project/docs-site", { before: () => mock(`/list?set=${encodeURIComponent(JSON.stringify(list))}`) });
+  const own = ["Error codes table", "Endpoint examples", "Docs lead", "Changelog sweep", "API reference lead"];
+  await waitFor(() => expect(all(".project-page .row__title").map((el) => el.textContent)).toEqual(own));
+  /** What @ and `term` list in a chat, top to bottom. */
+  const listed = async (name: string, term = "") => {
+    await screen.findByRole("main", { name });
+    await fill(user, `@${term}`);
+    const options = within(await screen.findByRole("listbox", { name: "Mention" })).getAllByRole("option");
+    return options.map((el) => el.querySelector(".mention__name")!.textContent);
+  };
+  const rest = ["Master", "Training coach", "Release notes", "Fix the HUD resize", "Web client parity", "Product photos", "Checkout copy"];
+  go("#/topic/t13");
+  expect((await listed("API reference lead")).slice(0, 12)).toEqual([...own, ...rest]);
+  // A word typed keeps the project's matches first, though others' come before them in the list.
+  expect((await listed("API reference lead", "le")).slice(0, 5)).toEqual(["Error codes table", "Endpoint examples", "Docs lead", "API reference lead", "Release notes"]);
+  // The Master's chat is in no project's list: none goes ahead.
+  go("#/topic/master");
+  expect((await listed("Master")).slice(0, 5)).toEqual(rest.slice(0, 5));
+});
+
 test("mentions agents and tasks with @ and sends their references", async () => {
   const { user } = await openApp("#/topic/t4");
   await user.type(composer(), "@");
