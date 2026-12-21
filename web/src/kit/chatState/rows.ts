@@ -1,0 +1,307 @@
+// Chat row presentation, previews, queued cards, plan bars, quotes, and calendar days.
+import * as kit from "../rust";
+import type { AgentState, ChatRow, Message, Resolution, Topic } from "../models";
+import type * as Wire from "../wire";
+import { type ChatState, engineReading, key } from "./engine";
+import { latest } from "./messages";
+
+/** What a chat's row says under its title while its agent is in `agent`, from its newest message; none while it holds none. */
+export function rowPreview(state: ChatState, topic: string | undefined, agent: AgentState): string | undefined {
+  // Once per state and chat: every row asks on each change of the store, and the state rarely changes.
+  let known = previews.get(state);
+  if (!known) previews.set(state, (known = new Map()));
+  const k = `${topic ?? ""}\u0000${agent}`;
+  if (known.has(k)) return known.get(k);
+  const line = engineReading(state)?.rowPreview(topic, agent) ?? undefined;
+  known.set(k, line);
+  return line;
+}
+
+const previews = new WeakMap<ChatState, Map<string, string | undefined>>();
+
+/** A message sent while a chat's agent works, as the card above the composer shows it (`queued::Card`). */
+export interface QueuedCard {
+  id: string;
+  text: string;
+  /** "queue": goes after the turn (`queue` requests); "harness": the agent's harness has it (`press`). */
+  waits: "queue" | "harness";
+  sending: boolean;
+  /** "send_now": `press` n:now; "edit": `queue` edit; "remove": `queue` remove, or `press` n:cancel on a harness card. */
+  actions: ("send_now" | "edit" | "remove")[];
+}
+
+/** The cards above a chat's composer: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
+export function queued(state: ChatState, topic: string | undefined, running: boolean, deliversNow: boolean): { cards: QueuedCard[]; paused: boolean } {
+  const json = engineReading(state)?.queued(topic, running, deliversNow);
+  return json ? JSON.parse(json) : { cards: [], paused: false };
+}
+
+/** The pinned plan as one bar: done of total, the step in hand, and the fill (`plan_bar::PlanBar`); none without a plan. */
+export interface PlanBar {
+  done: number;
+  total: number;
+  /** The step in progress, else the first blocked one, else the next; none when the plan is done. */
+  step?: string;
+  /** That step's status. */
+  stepStatus?: "running" | "blocked" | "pending";
+  fraction: number;
+  finished: boolean;
+  blocked: boolean;
+}
+
+export function planBar(state: ChatState, topic: string | undefined): PlanBar | undefined {
+  const json = engineReading(state)?.planBar(topic);
+  return json ? JSON.parse(json) : undefined;
+}
+
+/**
+ * When a chat's running turn began, as the kit works it out over every message it holds,
+ * not only those shown: the worker's `started` whenever it says; else the owner's prompt
+ * unless a final reply came after it, never after `seen`, when this device first saw the
+ * turn run; else `seen`.
+ */
+export function turnStart(state: ChatState, topic: string | undefined, seen: number, started?: number): number {
+  return engineReading(state)?.turnStart(topic, started, seen) ?? seen;
+}
+
+/** A shown message's one-line preview, as a quote or a notification shows it. */
+export function preview(state: ChatState, message: Message): string {
+  return engineReading(state)?.preview(message.topic, message.id) ?? "";
+}
+
+/** What a reply's quote shows of a message the chat shows: its preview and who wrote it. */
+export function quote(state: ChatState, message: Message): { quote: string; quoteFrom: string } {
+  const json = engineReading(state)?.quote(message.topic, message.id);
+  return json ? (JSON.parse(json) as { quote: string; quoteFrom: string }) : { quote: "Message", quoteFrom: "" };
+}
+
+/** The prose a message the chat shows reads aloud: a running turn's response without its tool lines while the chat hides them. */
+export function spokenText(state: ChatState, message: Message, toolCalls = true): string {
+  return engineReading(state)?.spokenText(message.topic, message.id, toolCalls) ?? "";
+}
+
+/** Where a push for `topic` and `fleetKey` leads among the chats listed (`crates/kit/src/push.rs`): `{topic}` to open (undefined, the root chat), or "wait". */
+export function pushOpen(state: ChatState, topic: string | undefined, fleetKey: string | undefined): { topic?: string } | "wait" {
+  const json = engineReading(state)?.pushOpen(topic, fleetKey);
+  const open = json ? (JSON.parse(json) as { kind: "open" | "wait"; topic?: string | null }) : { kind: "wait" as const };
+  return open.kind === "wait" ? "wait" : open.topic ? { topic: open.topic } : {};
+}
+
+/** A message's Markdown, as the kit reads it: its text, or a running turn's responses. */
+export function commandMarkdown(state: ChatState, message: Pick<Message, "topic" | "id" | "text">): string {
+  return engineReading(state)?.commandMarkdown(message.topic, message.id) ?? message.text;
+}
+
+/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
+export function priorityCardsJson(state: ChatState): string {
+  return engineReading(state)?.priorityCards() ?? "[]";
+}
+
+/** What the server's voice reads of a message: a turn's responses without its thinking, else its text. */
+export function narrationText(state: ChatState, message: Message): string {
+  const engine = engineReading(state);
+  return engine ? kit.narrationText(engine, message.topic, message.id) : message.text;
+}
+
+// MARK: What a chat draws
+
+/** How a chat shows its messages. */
+export interface RowsOptions {
+  /** How many of the newest rows the window holds. */
+  rows: number;
+  showThinking: boolean;
+  showToolCalls: boolean;
+  /** Code changes of a running turn show as diff cards; true when absent. */
+  showLiveDiffs?: boolean;
+  /** The chat's agent is running a turn. */
+  running: boolean;
+  /** How much of the agent's work shows (`ViewMode`); "all" when absent. */
+  mode?: ViewMode;
+}
+
+/** Reply: prompts, final replies, questions and approvals. Normal: tool calls fold into runs. All: every tool call expanded. */
+export type ViewMode = "reply" | "normal" | "all";
+
+/** What a chat draws of its messages, as the kit works it out (`crates/kit/src/rows.rs`). */
+/** Which card or bubble a message's row draws (`row_look::RowKind`). */
+export type RowKind = "note" | "origin" | "thinking" | "timer" | "alert" | "answered" | "resolved" | "progressCard" | "progressUpdate" | "secret" | "approval" | "bubble";
+
+/** How one shown message's row draws, as the kit decides it with the chat's rows (`row_look::MessageLook`). */
+export interface MessageLook {
+  kind: RowKind;
+  /** It starts or ends a run of one sender's messages. */
+  first: boolean;
+  last: boolean;
+  /** The one-line preview of the message it replies to, while the chat holds it, and who wrote that. */
+  quote: string | null;
+  quoteFrom: string | null;
+  /** An answered question's one line (`question::Receipt`). */
+  receipt?: AnswerReceipt;
+  /** A live question's options numbered with the digit key that picks each; none when it shows no buttons. */
+  options?: NumberedOption[];
+  /** Picking an option, or its digit key, answers at once. */
+  submitsOnPick?: boolean;
+  /** Where its Markdown cuts collapsed: from the start, or for live progress from the end. */
+  collapse: "start" | "end" | null;
+  /** Its other text, or a transcript, as it shows collapsed, when it is long enough to collapse. */
+  short: string | null;
+  /** Its time, delivery and receipt show under it. */
+  footer: boolean;
+  edited: boolean;
+}
+
+/** An option as its card draws it: its number, the digit key that picks it (1 to 9), and its flags. */
+export interface NumberedOption {
+  number: number;
+  key?: string;
+  label: string;
+  detail?: string;
+  recommended: boolean;
+  selected: boolean;
+  /** The button data that picks it. */
+  data: string;
+}
+
+/** "You answered *Per key or per IP?* · Per key": the lead, then each question with its answer. */
+export interface AnswerReceipt {
+  lead: string;
+  items: { question: string; answer: string | null }[];
+  text: string;
+}
+
+export interface ChatRows {
+  /** Where the window starts among the chat's messages. */
+  start: number;
+  /** Earlier messages exist: "Show earlier" shows. */
+  earlier: boolean;
+  /** The messages shown, in order; a question thread's carries its `questionRun` and `resolution`. */
+  shown: Message[];
+  rows: ChatRow[];
+  /** The running turn's status and plan, for the working bar. */
+  status?: Message;
+  /** The shown messages an "Interrupted" mark goes under. */
+  interrupted: Set<string>;
+  /** How each shown message's row draws, by message, as the kit decides it. */
+  looks: Map<string, MessageLook>;
+  /** Each row starts a day: the row before it ends on another. */
+  days: boolean[];
+  /** Routine team update runs, each by the shown message it stands in for. */
+  routine: Map<string, RoutineRun>;
+}
+
+/** A manager's routine team updates drawn as one collapsed row (`rows::RoutineRun`). */
+export interface RoutineRun {
+  id: string;
+  updates: number;
+  /** "3 routine team updates". */
+  title: string;
+  messages: Message[];
+  /** How each of `messages` draws, as the kit decides it, by message id. */
+  looks: Map<string, MessageLook>;
+}
+
+type KitThread = { id: string; run: Message[]; ending: Resolution; receiptLine?: AnswerReceipt; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
+
+/** The shown messages with each question thread's run and ending on the message it stands in for. */
+function threaded(shown: Message[], threads: KitThread[]): Message[] {
+  if (!threads.length) return shown;
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  return shown.map((m) => {
+    const thread = byId.get(m.id);
+    if (!thread) return m;
+    const byRun = new Map(thread.run.map((r) => [r.id, r]));
+    const questionAsked = thread.asked.map((a) => ({ page: a.question, replies: a.replies.flatMap((id) => byRun.get(id) ?? []) }));
+    return { ...m, questionRun: thread.run, resolution: thread.ending, questionAsked, questionTitles: thread.titles, questionReceipt: thread.receiptLine };
+  });
+}
+
+/** The reader's time zone, whose calendar days a chat's rows follow: a view's rows are worked out again when it changes. */
+export const readerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Where the reader's calendar days start, in ms: worked out once per zone, widened as older or newer messages ask. */
+const days = { zone: "", starts: [] as number[] };
+
+/** The first index whose start is past `ts`. */
+function pastIndex(starts: readonly number[], ts: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid] > ts) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/** Where the reader's days start, from the day of `messages`' oldest to the one after their newest, by the local calendar, whatever a day's length. */
+export function dayStarts(messages: readonly Message[]): number[] {
+  if (!messages.length) return [];
+  let oldest = Infinity;
+  let newest = -Infinity;
+  for (const m of messages) {
+    oldest = Math.min(oldest, m.ts);
+    newest = Math.max(newest, m.ts);
+  }
+  const midnight = (ms: number, step = 0) => {
+    const day = new Date(ms);
+    day.setDate(day.getDate() + step);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+  };
+  const zone = readerZone();
+  if (days.zone !== zone || !days.starts.length) Object.assign(days, { zone, starts: [midnight(oldest)] });
+  const earlier: number[] = [];
+  for (let first = days.starts[0]; first > oldest; ) earlier.push((first = midnight(first, -1)));
+  if (earlier.length) days.starts = [...earlier.reverse(), ...days.starts];
+  const starts = days.starts;
+  while (starts[starts.length - 1] <= newest) starts.push(midnight(starts[starts.length - 1], 1));
+  return starts.slice(Math.max(0, pastIndex(starts, oldest) - 1), Math.min(starts.length, pastIndex(starts, newest) + 1));
+}
+
+const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), looks: new Map(), days: [], routine: new Map() };
+
+/** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, the running turn's status, and where "Interrupted" marks go. */
+export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
+  const engine = engineReading(state);
+  if (!engine) return NO_ROWS;
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.running, options.mode ?? "all", new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
+    start: number;
+    earlier: boolean;
+    shown: Message[];
+    looks: MessageLook[];
+    rows: { id: string; messages: number[]; day: boolean }[];
+    status: Message | null;
+    threads: KitThread[];
+    interrupted: string[];
+    routine: (Omit<RoutineRun, "looks"> & { looks: MessageLook[] })[];
+  };
+  const shown = threaded(drawn.shown, drawn.threads);
+  return {
+    start: drawn.start,
+    earlier: drawn.earlier,
+    shown,
+    rows: drawn.rows.map((row) => ({ id: row.id, message: shown[row.messages[0]] })),
+    status: drawn.status ?? undefined,
+    interrupted: new Set(drawn.interrupted),
+    looks: new Map(shown.map((m, i) => [m.id, drawn.looks[i]])),
+    days: drawn.rows.map((row) => row.day),
+    routine: new Map(drawn.routine.map((run) => [run.id, { ...run, looks: new Map(run.messages.map((m, i) => [m.id, run.looks[i]])) }])),
+  };
+}
+
+/** How many rows a chat's messages from `from` on draw, as the window counts them. */
+export function rowCount(state: ChatState, topic: string | undefined, from: number, options: Omit<RowsOptions, "rows" | "running">): number {
+  return engineReading(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.mode ?? "all") ?? 0;
+}
+
+/** A chat's newest `last` messages, each question's resolved menus as one message carrying its `questionRun` and `resolution`. */
+export function questions(state: ChatState, topic: string | undefined, last: number): Message[] {
+  const engine = engineReading(state);
+  if (!engine) return [];
+  const { shown, threads } = JSON.parse(engine.questions(topic, last)) as { shown: Message[]; threads: KitThread[] };
+  return threaded(shown, threads);
+}
+
+export function activity(state: ChatState, topic: Topic): number {
+  return latest(state, topic.id)?.ts ?? topic.createdMs;
+}
