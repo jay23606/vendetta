@@ -41,6 +41,13 @@ jobs:
             --exclude vendetta-dictation-hyprland \
             --exclude vendetta-hud-kitty \
             --exclude vendetta-provision-fake
+      # What only macOS can tell: a send there blocks but for a flag its headers don't name.
+      # A regression hangs, so the step has a limit of its own.
+      - name: Sends that must not wait
+        timeout-minutes: 10
+        run: |
+          cargo test --locked -p vendetta-protocol-rt bounded::
+          cargo test --locked -p vendetta-base conduit::
 
   dictation-macos:
     runs-on: macos-15

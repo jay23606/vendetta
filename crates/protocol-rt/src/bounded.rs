@@ -56,8 +56,8 @@ impl<'a> Within<'a> {
     }
 }
 
-/// For `send`: not blocking, and no `SIGPIPE` where the platform can say so
-/// per call (elsewhere Rust ignores it).
+/// For `send`: not blocking; on Linux, no `SIGPIPE` either (elsewhere only
+/// Rust's ignoring it spares the process).
 #[cfg(target_os = "linux")]
 pub const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
 /// macOS ignores `MSG_DONTWAIT` when sending and blocks. `MSG_NBIO`, which

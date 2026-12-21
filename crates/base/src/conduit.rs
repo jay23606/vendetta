@@ -478,10 +478,11 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
-        drop((conduit, left));
+        // Before the peer closes: macOS refuses it after.
         right
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
+        drop((conduit, left));
         let mut reader = BufReader::new(right);
         assert_eq!(vendetta_protocol::read_frame(&mut reader).unwrap(), None);
     }
