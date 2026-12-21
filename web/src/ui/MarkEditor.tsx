@@ -2,96 +2,53 @@
 // highlights, each with a note, on photos and paused frames, and frames and
 // segments of videos and sounds. Closing keeps a draft; Send replies.
 import { KIT } from "../kit/constants";
-import { ArrowUp, ChevronLeft, Highlighter, ChevronRight, Image as ImageIcon, Mic, MicOff, Pause, Play, Trash2, Video, Volume2, VolumeX, Waves, X } from "lucide-react";
-import { type ComponentType, createContext, type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Highlighter, Pause, Play, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import * as chat from "../kit/chatState";
 import {
   type DraftMark,
   type MarkDraft,
-  type MarkPicture,
   type MarkRegion,
   type MediaItem,
   type VoiceClip,
   MAX_MARKS,
-  VideoFrames,
   addMark,
-  canMark,
   draftProblem,
   findMark,
   fitted,
   frameMs,
-  isAudioFile,
-  isImage,
-  isVideo,
-  markDuration,
   markPictures,
-  markSummary,
   markTime,
   marksOn,
-  mediaItems,
-  newDraft,
   removeMark,
   updateMark,
   voiceProblem,
   voiceSecondsLeft,
 } from "../kit/marks";
 import { cueTable } from "../kit/cues";
-import { framesPerSecond } from "../kit/media";
-import type { Blob } from "../kit/models";
 import type * as Wire from "../kit/wire";
 import type { EditorStart } from "../model/marks";
-import { Recorder } from "../model/recorder";
 import { store, useApp } from "../model/store";
 import { Spinner, cx } from "./common";
 import { MarkCanvas, type MarkTool, TOOLS } from "./MarkCanvas";
-import { loadImage, markedJpeg } from "./markDrawing";
-import { grabFrames, seekExact, spoiledSource, still, videoSource } from "./markFrames";
-import { AudioStage, Scrubber, markers, peaksOf } from "./MarkTimeline";
-import { AudioBubble, claimSound } from "./Media";
+import { markedJpeg } from "./markDrawing";
+import { AudioStage, Scrubber, markers } from "./MarkTimeline";
+import {
+  MarkEditorContext,
+  type MarkEditorState,
+  NO_VOICE,
+  editorParts,
+  markableItems,
+  openMarks,
+  restored,
+  useMarkEditor,
+  wireBlob,
+} from "./markEditor/context";
+import { useMarkPlayer } from "./markEditor/useMarkPlayer";
+import { NoteField, SendPanel } from "./markEditor/VoiceControls";
+import { MarkRow, RepeatButton, StripThumb } from "./markEditor/StripAndList";
 
-export const NO_VOICE = "Voice notes need transcription in Vendetta. Type the note instead.";
-
-/** What the editor shares with parts others add to it, such as a video's cues. */
-export interface MarkEditorState {
-  item: MediaItem;
-  draft: MarkDraft;
-  /** Saves the draft, renumbered. */
-  update(draft: MarkDraft): void;
-  selected?: string;
-  select(id: string | undefined): void;
-  /** The editor's own player for the video or sound shown, once it has loaded. */
-  media: RefObject<HTMLVideoElement | null>;
-  /** Where the owner stands, in seconds, and as the milliseconds a mark takes. */
-  time: number;
-  timeMs: number;
-  playing: boolean;
-  /** Goes to a time and shows its exact frame. */
-  seek(seconds: number): void;
-  /** Runs `action` once the editor stands on the exact frame shown, pausing first if it plays. */
-  onFrame(action: () => void): void;
-  /** Pauses where it stands, for what moves the time itself. */
-  stop(): void;
-}
-
-export const MarkEditorContext = createContext<MarkEditorState | undefined>(undefined);
-export const useMarkEditor = () => useContext(MarkEditorContext);
-
-/** Parts others add: over the stage (captions), and the panel beside the marks list (a video's cues). */
-export const editorParts: { stage?: ComponentType; panel?: ComponentType; tools?: ComponentType } = {};
-
-/** Opens the editor on the reply a chat's photo, video, or audio file came in. */
-export function openMarks(topic: string | undefined, blob: string, time?: number) {
-  store.marks.open({ topic, blob, time });
-}
-
-/** The reply an item came in, in the chat as it is now: what one marks session holds. */
-export function markableItems(topic: string | undefined, blob: string): MediaItem[] | undefined {
-  const items = mediaItems(store.state.messages[chat.key(topic)] ?? []);
-  const item = items.find((i) => i.blob.id === blob);
-  if (!item || !canMark(item)) return undefined;
-  return items.filter((i) => i.group === item.group && canMark(i));
-}
+export { MarkEditorContext, type MarkEditorState, NO_VOICE, editorParts, markableItems, openMarks, useMarkEditor };
 
 /** The editor, while one is open. */
 export function MarkEditorHost() {
@@ -109,32 +66,6 @@ function EditorFor({ start }: { start: EditorStart }) {
   }, [items]);
   if (!items?.length) return null;
   return <MarkEditor items={items} start={start.blob} time={start.time ?? 0} onClose={() => store.marks.close()} />;
-}
-
-/** A saved draft brought up to the media shown now: their order, and which are sounds. */
-function restored(saved: MarkDraft | undefined, items: MediaItem[]): MarkDraft {
-  const group = items[0].group;
-  const blobs = items.map((i) => i.blob.id);
-  const audio = items.filter((i) => isAudioFile(i.blob)).map((i) => i.blob.id);
-  return saved ? { ...saved, blobs, audio } : newDraft(group, items[0].topic, blobs, audio);
-}
-
-function frameRate(blob: Blob): number {
-  return framesPerSecond(blob.frameRate);
-}
-
-/** As the server lists a blob. */
-function wireBlob(blob: Blob): Wire.BlobRef {
-  return {
-    id: blob.id,
-    mime: blob.mime,
-    size: blob.size,
-    ...(blob.width !== undefined ? { width: blob.width } : {}),
-    ...(blob.height !== undefined ? { height: blob.height } : {}),
-    ...(blob.fileName !== undefined ? { file_name: blob.fileName } : {}),
-    ...(blob.durationMs !== undefined ? { duration_ms: blob.durationMs } : {}),
-    ...(blob.frameRate !== undefined ? { frame_rate: blob.frameRate } : {}),
-  };
 }
 
 /** Keys the media viewer acts on, which never reach it while the editor is over it. */
@@ -155,30 +86,43 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
   const [composing, setComposing] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const [pictures, setPictures] = useState(() => new Map<string, CanvasImageSource>());
-  const [times, setTimes] = useState<Record<string, number>>(() => Object.fromEntries(items.filter((i) => !isImage(i.blob)).map((i) => [i.blob.id, i.blob.id === start ? startTime : 0])));
   const [pendingIn, setPendingIn] = useState<number>();
-  const [frameProblem, setFrameProblem] = useState<string>();
-  const [strips, setStrips] = useState<Record<string, HTMLCanvasElement[]>>({});
-  const [waves, setWaves] = useState<Record<string, number[]>>({});
-  const [player, setPlayer] = useState<{ blob?: string; url?: string; duration: number; live: boolean; playing: boolean; soundOff: boolean; failed?: string }>({ duration: 0, live: false, playing: false, soundOff: false });
-  const [scrubbing, setScrubbing] = useState(false);
-  const [liveTime, setLiveTime] = useState(0);
-  const media = useRef<HTMLVideoElement>(null);
   const note = useRef<HTMLTextAreaElement>(null);
-  const reading = useRef(0);
 
-  const item = items.find((i) => i.blob.id === current)!;
-  const video = isVideo(item.blob);
-  const audio = isAudioFile(item.blob);
-  const timed = video || audio;
-  const fps = audio ? 10 : frameRate(item.blob);
-  const time = player.live || scrubbing ? liveTime : (times[current] ?? 0);
-  const timeMs = Math.round(time * 1000);
-  const frameSlop = Math.floor(1000 / fps / 2) + 1;
-  const key = video ? `${current}@${timeMs}` : current;
-  const picture = pictures.get(key);
-  const duration = player.blob === current ? player.duration : (item.blob.durationMs ?? 0) / 1000;
+  const {
+    media,
+    item,
+    video,
+    audio,
+    timed,
+    time,
+    timeMs,
+    frameSlop,
+    picture,
+    pictures,
+    duration,
+    strips,
+    waves,
+    player,
+    setPlayer,
+    scrubbing,
+    setScrubbing,
+    setLiveTime,
+    times,
+    setTimes,
+    frameProblem,
+    setFrameProblem,
+    clamped,
+    onLoaded,
+    onError,
+    play,
+    settle,
+    stopLive,
+    onFrame,
+    seek,
+    step,
+    baseImage,
+  } = useMarkPlayer({ items, current, start, startTime, draft, noteRef: note });
 
   const save = useCallback(
     (next: MarkDraft) => {
@@ -190,205 +134,6 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
 
   // What the marks reply to: the message of the first mark's media, so the message replied to carries a mark.
   const replyTo = (draft.marks[0] && items.find((i) => i.blob.id === draft.marks[0].blob)?.message) ?? items[0].message;
-
-  /** A time the editor can show an exact frame at. */
-  const clamped = useCallback((seconds: number) => VideoFrames.clamp(seconds, player.blob === current ? player.duration : 0, item.blob.durationMs, fps), [player.blob, player.duration, current, item.blob.durationMs, fps]);
-
-  // MARK: Pictures
-
-  // A photo's bytes, once.
-  useEffect(() => {
-    if (!isImage(item.blob) || pictures.has(current)) return;
-    let alive = true;
-    void (async () => {
-      const url = await store.blobUrl(current);
-      const image = url ? await loadImage(url).catch(() => undefined) : undefined;
-      if (alive && image) setPictures((p) => new Map(p).set(current, image));
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [current, item.blob, pictures]);
-
-  /** Reads the exact frame where the editor stands, falling back a few frames before. */
-  const showFrame = useCallback(
-    async (at: number, blob = current) => {
-      const el = media.current;
-      if (!el || !isVideo(items.find((i) => i.blob.id === blob)!.blob)) return;
-      const k = `${blob}@${Math.round(at * 1000)}`;
-      if (pictures.has(k)) return setFrameProblem(undefined);
-      const token = ++reading.current;
-      const frame = 1 / Math.max(fps, 1);
-      for (let attempt = 0; attempt <= 3; attempt++) {
-        const t = Math.max(0, at - attempt * frame);
-        const sought = await seekExact(el, t);
-        // A later read took over: this one stops, rather than seek the shared element to earlier frames.
-        if (token !== reading.current) return;
-        if (!sought) continue;
-        const image = still(el);
-        if (!image) continue;
-        setFrameProblem(undefined);
-        const shown = Math.round(t * 1000);
-        // A frame read just before the one asked is where the editor stands.
-        if (attempt > 0) setTimes((all) => ({ ...all, [blob]: t }));
-        setPictures((p) => {
-          // Few frames stay: the one shown and those marked.
-          const keep = new Set(draft.marks.flatMap((m) => (m.time ? [`${m.blob}@${frameMs(m.time)}`] : [])));
-          const next = new Map([...p].filter(([name]) => !name.includes("@") || keep.has(name) || name === k));
-          return next.set(`${blob}@${shown}`, image);
-        });
-        return;
-      }
-      if (token === reading.current) setFrameProblem("This frame can't be read. Step back a frame.");
-    },
-    [current, items, pictures, fps, draft.marks],
-  );
-
-  // MARK: The editor's own player
-
-  // Only the video or sound shown has a player; silent until Play.
-  useEffect(() => {
-    if (!timed) return;
-    let alive = true;
-    setPlayer({ blob: current, duration: (item.blob.durationMs ?? 0) / 1000, live: false, playing: false, soundOff: false });
-    void (async () => {
-      const source = await videoSource(item.blob);
-      if (!alive) return;
-      if (typeof source !== "string") {
-        setPlayer((p) => ({ ...p, failed: source ? "No longer available" : "Couldn't load. Check the connection." }));
-        return;
-      }
-      setPlayer((p) => ({ ...p, url: source }));
-    })();
-    return () => {
-      alive = false;
-      reading.current++;
-      media.current?.pause();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current]);
-
-  // Once loaded: its length, its exact frame, and its strip or waveform.
-  const onLoaded = () => {
-    const el = media.current;
-    if (!el || player.blob !== current) return;
-    const length = Number.isFinite(el.duration) ? el.duration : 0;
-    setPlayer((p) => ({ ...p, duration: length }));
-    const at = VideoFrames.clamp(times[current] ?? 0, length, item.blob.durationMs, fps);
-    setTimes((all) => ({ ...all, [current]: at }));
-    if (video) void showFrame(at);
-    const url = player.url!;
-    const blob = current;
-    if (video && !strips[blob] && length > 0) {
-      void grabFrames(url, Array.from({ length: 12 }, (_, i) => Math.round(((length * (i + 0.5)) / 12) * 1000)), 160).then((frames) => {
-        if (frames.every(Boolean)) setStrips((s) => ({ ...s, [blob]: frames as HTMLCanvasElement[] }));
-      });
-    }
-    if (audio && !waves[blob]) {
-      void (async () => {
-        try {
-          const bytes = await (await fetch(url)).arrayBuffer();
-          const context = new OfflineAudioContext(1, 1, 44_100);
-          const peaks = peaksOf(await context.decodeAudioData(bytes));
-          setWaves((w) => ({ ...w, [blob]: peaks }));
-        } catch {
-          // A plain line until there is a waveform.
-        }
-      })();
-    }
-  };
-
-  /** The player's source failed: a fresh URL once, then it says so. */
-  const retried = useRef<string | undefined>(undefined);
-  const onError = () => {
-    const url = player.url;
-    if (!url || player.blob !== current) return;
-    if (retried.current === current) return setPlayer((p) => ({ ...p, failed: audio ? "This audio file can't be played." : "This video can't be played." }));
-    retried.current = current;
-    spoiledSource(item.blob, url);
-    const blob = current;
-    void videoSource(item.blob, true).then((source) => {
-      if (blob !== current) return;
-      if (typeof source === "string") setPlayer((p) => ({ ...p, url: source }));
-      else setPlayer((p) => ({ ...p, failed: source ? "No longer available" : "Couldn't load. Check the connection." }));
-    });
-  };
-
-  // While it plays, the play head follows it.
-  useEffect(() => {
-    if (!player.live) return;
-    let frame = 0;
-    const follow = () => {
-      if (media.current) setLiveTime(media.current.currentTime);
-      frame = requestAnimationFrame(follow);
-    };
-    frame = requestAnimationFrame(follow);
-    return () => cancelAnimationFrame(frame);
-  }, [player.live]);
-
-  /** Plays from where the owner stands; from the start once on the last frame. */
-  const play = () => {
-    const el = media.current;
-    if (!el || !player.url) return;
-    note.current?.blur();
-    reading.current++;
-    const from = VideoFrames.playStart(times[current] ?? 0, player.duration, item.blob.durationMs, fps);
-    el.currentTime = from;
-    el.muted = player.soundOff;
-    setLiveTime(from);
-    // One sound at a time across the app.
-    claimSound(el);
-    void el.play().catch(() => setPlayer((p) => ({ ...p, live: false, playing: false })));
-    setPlayer((p) => ({ ...p, live: true, playing: true }));
-  };
-
-  /** Pauses on the frame shown and reads it exactly: the picture marks go on. */
-  const settle = useCallback(async () => {
-    const el = media.current;
-    if (!el) return;
-    el.pause();
-    el.muted = true;
-    const at = VideoFrames.paused(el.currentTime, player.duration, item.blob.durationMs, fps);
-    setTimes((all) => ({ ...all, [current]: at }));
-    setPlayer((p) => ({ ...p, live: false, playing: false }));
-    if (video) await showFrame(at);
-  }, [player.duration, item.blob.durationMs, fps, current, video, showFrame]);
-
-  /** Pauses at once where it stands, for what moves the time itself. */
-  const stopLive = useCallback(() => {
-    const el = media.current;
-    if (!el || !player.live) return;
-    el.pause();
-    el.muted = true;
-    setTimes((all) => ({ ...all, [current]: clamped(el.currentTime) }));
-    setPlayer((p) => ({ ...p, live: false, playing: false }));
-  }, [player.live, current, clamped]);
-
-  /** What places or edits a mark at the time shown: while playing, it pauses first and waits for the exact frame. */
-  const onFrame = useCallback(
-    (action: () => void) => {
-      if (!player.live) return action();
-      const id = current;
-      void settle().then(() => id === current && action());
-    },
-    [player.live, current, settle],
-  );
-
-  const seek = useCallback(
-    (seconds: number) => {
-      stopLive();
-      const at = clamped(seconds);
-      setTimes((all) => ({ ...all, [current]: at }));
-      if (audio && media.current) media.current.currentTime = at;
-      if (video) void showFrame(at);
-    },
-    [stopLive, clamped, current, audio, video, showFrame],
-  );
-
-  const step = (frames: number) => {
-    const next = VideoFrames.middle(VideoFrames.index(time, fps) + frames, fps);
-    seek(next);
-  };
 
   // MARK: Marks
 
@@ -440,11 +185,11 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
     added(...addMark(draft, { blob: current, note: "", time: { start: a, end: b } }));
   };
 
-  const setSegment = (id: string, start: number, end: number) => {
+  const setSegment = (id: string, startMs: number, endMs: number) => {
     const mark = findMark(draft, id);
     if (!mark) return;
-    if (end <= start) return store.showToast("A segment must end after it starts.", true);
-    save(updateMark(draft, { ...mark, time: { start, end } }));
+    if (endMs <= startMs) return store.showToast("A segment must end after it starts.", true);
+    save(updateMark(draft, { ...mark, time: { start: startMs, end: endMs } }));
   };
 
   const remove = (id: string) => {
@@ -491,37 +236,19 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
 
   // MARK: Sending
 
-  const baseImage = async (picture: MarkPicture): Promise<CanvasImageSource | undefined> => {
-    const blob = items.find((i) => i.blob.id === picture.blob)?.blob;
-    if (!blob) return undefined;
-    if (isVideo(blob)) {
-      const k = `${blob.id}@${picture.timeMs ?? 0}`;
-      const kept = pictures.get(k);
-      if (kept) return kept;
-      // A video not shown is read just for its frame.
-      const source = await videoSource(blob);
-      if (typeof source !== "string") return undefined;
-      return (await grabFrames(source, [picture.timeMs ?? 0]))[0];
-    }
-    const kept = pictures.get(blob.id);
-    if (kept) return kept;
-    const url = await store.blobUrl(blob.id);
-    return url ? await loadImage(url).catch(() => undefined) : undefined;
-  };
-
   const send = async () => {
-    const media = items.map((i) => i.blob);
-    const found = draftProblem(draft, media, cueTable(media, store.subtitles.cues)) ?? voiceProblem(draft, voiceLimit);
+    const mediaBlobs = items.map((i) => i.blob);
+    const found = draftProblem(draft, mediaBlobs, cueTable(mediaBlobs, store.subtitles.cues)) ?? voiceProblem(draft, voiceLimit);
     if (found) return setProblem(found);
     setSending(true);
     setProblem(undefined);
     try {
       const prepared: { data: globalThis.Blob; numbers: number[] }[] = [];
-      for (const picture of markPictures(draft)) {
-        const base = await baseImage(picture);
-        if (!base) return setProblem(`The picture for mark ${picture.numbers.join(", ")} can't be read. Try again, or move that mark to another frame.`);
+      for (const pic of markPictures(draft)) {
+        const base = await baseImage(pic);
+        if (!base) return setProblem(`The picture for mark ${pic.numbers.join(", ")} can't be read. Try again, or move that mark to another frame.`);
         try {
-          prepared.push({ data: await markedJpeg(base, draft.marks.filter((m) => picture.numbers.includes(m.number))), numbers: picture.numbers });
+          prepared.push({ data: await markedJpeg(base, draft.marks.filter((m) => pic.numbers.includes(m.number))), numbers: pic.numbers });
         } catch {
           return setProblem("A marked picture couldn't be made.");
         }
@@ -814,307 +541,6 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
       </div>
     </MarkEditorContext.Provider>,
     document.body,
-  );
-}
-
-/** One of the reply's items in the strip, with its marks' count. */
-function StripThumb({ item, index, count, current, picture, onClick }: { item: MediaItem; index: number; count: number; current: boolean; picture?: CanvasImageSource; onClick: () => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [thumb, setThumb] = useState<CanvasImageSource | undefined>(picture);
-  useEffect(() => {
-    if (picture) return setThumb(picture);
-    if (!isImage(item.blob)) return;
-    let alive = true;
-    void store.blobUrl(item.blob.id).then((url) => {
-      if (url) loadImage(url).then((image) => alive && setThumb(image), () => {});
-    });
-    return () => {
-      alive = false;
-    };
-  }, [picture, item.blob]);
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el || !thumb) return;
-    const scale = window.devicePixelRatio || 1;
-    el.width = 48 * scale;
-    el.height = 48 * scale;
-    const ctx = el.getContext("2d")!;
-    const source = thumb as HTMLImageElement & HTMLCanvasElement;
-    const [w, h] = [source.naturalWidth || source.width, source.naturalHeight || source.height];
-    const cover = Math.max(el.width / w, el.height / h);
-    ctx.drawImage(thumb, (el.width - w * cover) / 2, (el.height - h * cover) / 2, w * cover, h * cover);
-  }, [thumb]);
-  const label = isAudioFile(item.blob) ? `Audio ${item.blob.fileName ?? ""}`.trim() : isVideo(item.blob) ? "Video" : "Photo";
-  return (
-    <button type="button" role="tab" aria-selected={current} className={cx("strip-thumb", current && "is-current")} onClick={onClick} aria-label={`${label} ${index + 1}`} data-testid={`marks-item-${item.blob.id}`}>
-      {isAudioFile(item.blob) ? (
-        <span className="strip-thumb__audio">
-          <Waves size={16} aria-hidden />
-          <span>{item.blob.fileName ?? "Audio"}</span>
-        </span>
-      ) : thumb ? (
-        <canvas ref={canvas} aria-hidden />
-      ) : isVideo(item.blob) ? (
-        <Video size={16} aria-hidden />
-      ) : (
-        <ImageIcon size={16} aria-hidden />
-      )}
-      {count > 0 && <span className="strip-thumb__count">{count}</span>}
-    </button>
-  );
-}
-
-/** One mark in the list: its number, item, time and kind, and note. */
-function MarkRow({ mark, selected, media, onClick, onDelete }: { mark: DraftMark; selected: boolean; media?: number; onClick: () => void; onDelete: () => void }) {
-  const details = [media ? `Item ${media}` : undefined, markSummary(mark), mark.voice ? `Spoken ${markDuration((mark.voice.duration ?? 0) * 1000)}` : undefined].filter(Boolean).join(" · ");
-  return (
-    <li className={cx("mark-row", selected && "is-selected")} data-testid={`mark-row-${mark.number}`}>
-      <button type="button" className="mark-row__main" onClick={onClick}>
-        <span className={cx("mark-badge", selected && "is-selected")}>{mark.number}</span>
-        <span className="mark-row__text">
-          {details && <span className="mark-row__details">{details}</span>}
-          <span className={cx("mark-row__note", !mark.note && "is-empty")}>{mark.note || (mark.voice ? "Spoken note" : "No note")}</span>
-        </span>
-      </button>
-      <button type="button" className="icon-button mark-row__delete" onClick={onDelete} aria-label={`Delete mark ${mark.number}`} title="Delete">
-        <Trash2 size={14} />
-      </button>
-    </li>
-  );
-}
-
-/** Once on press, then again and again after 0.4 s held. */
-function RepeatButton({ label, testid, onStep, children }: { label: string; testid: string; onStep: () => void; children: React.ReactNode }) {
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const stop = () => clearTimeout(timer.current);
-  useEffect(() => stop, []);
-  return (
-    <button
-      type="button"
-      className="icon-button"
-      aria-label={label}
-      title={label}
-      data-testid={testid}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        onStep();
-        const again = () => {
-          onStep();
-          timer.current = setTimeout(again, 90);
-        };
-        timer.current = setTimeout(again, 400);
-      }}
-      onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onStep();
-        }
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** A recording kept in this browser, which plays here. */
-function ClipPlayer({ clip }: { clip: VoiceClip }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    void store.marks.url(clip.id).then((u) => setUrl(u ?? null));
-  }, [clip.id]);
-  return <AudioBubble blob={{ id: clip.id, mime: clip.mime, size: clip.size, duration: clip.duration }} owner={false} url={url} />;
-}
-
-/**
- * Hold to speak, as in the message box, or tap to keep recording until
- * tapped again; dimmed where Vendetta can't transcribe. `limit` is the
- * seconds the send's other recordings leave.
- */
-function MicButton({ transcription, limit, onRecorded, onActive, label }: { transcription: boolean; limit: number; onRecorded: (clip: VoiceClip) => void; onActive?: (active: boolean) => void; label: string }) {
-  const recorder = useMemo(() => new Recorder(), []);
-  const [, setTick] = useState(0);
-  const press = useRef<{ at: number; locked: boolean } | undefined>(undefined);
-  useEffect(() => {
-    recorder.onChange = () => setTick((t) => t + 1);
-    return () => void recorder.finish(true);
-  }, [recorder]);
-  useEffect(() => onActive?.(recorder.active), [recorder.active, onActive]);
-  const finish = useCallback(async () => {
-    const note = await recorder.finish();
-    if (!note) return store.showToast("Too short to keep.", true);
-    onRecorded(await store.marks.keepClip(note.data, note.duration));
-  }, [recorder, onRecorded]);
-  // At the send's limit, recording stops and is kept.
-  useEffect(() => {
-    if (recorder.active && (recorder.limitReached || recorder.elapsed >= limit)) void finish();
-  });
-  if (!transcription) {
-    return (
-      <button type="button" className="icon-button mic-button is-off" onClick={() => store.showToast(NO_VOICE)} aria-label="Voice notes unavailable" title={NO_VOICE}>
-        <MicOff size={18} />
-      </button>
-    );
-  }
-  if (limit <= 0 && !recorder.active) {
-    return (
-      <button type="button" className="icon-button mic-button is-off" onClick={() => store.showToast("The send's recordings already take all the time one send has.", true)} aria-label="No recording time left">
-        <MicOff size={18} />
-      </button>
-    );
-  }
-  return (
-    <span className="mic">
-      {recorder.active && (
-        <span className="mic__bar" role="status">
-          <span className="mic__dot" aria-hidden />
-          <span className="num">{markDuration(recorder.elapsed * 1000)}</span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void recorder.finish(true)}>
-            Cancel
-          </button>
-        </span>
-      )}
-      <button
-        type="button"
-        className={cx("icon-button mic-button", recorder.active && "is-recording")}
-        aria-label={recorder.active ? "Stop recording" : label}
-        title={recorder.active ? "Stop recording" : `${label}: hold to speak, or tap to start and stop`}
-        data-testid="mark-mic"
-        onPointerDown={async (event) => {
-          if (event.button !== 0) return;
-          if (recorder.active) {
-            // A tapped recording ends with the next tap.
-            press.current = undefined;
-            return void finish();
-          }
-          press.current = { at: performance.now(), locked: false };
-          if (!(await recorder.start())) {
-            press.current = undefined;
-            return store.showToast("The microphone is not available.", true);
-          }
-          recorder.maxDuration = limit;
-        }}
-        onPointerUp={() => {
-          const p = press.current;
-          press.current = undefined;
-          if (!p || !recorder.active) return;
-          // A quick tap keeps recording until tapped again; a hold ends on release.
-          if (performance.now() - p.at < 350) return;
-          void finish();
-        }}
-      >
-        <Mic size={18} />
-      </button>
-    </span>
-  );
-}
-
-/** The selected mark's note, under the picture so its place stays in view: typed, spoken, or both. */
-function NoteField({ mark, field, autoFocus, transcription, voiceLeft, onNote, onVoice }: { mark: DraftMark; field: RefObject<HTMLTextAreaElement | null>; autoFocus?: boolean; transcription: boolean; voiceLeft: number; onNote: (text: string) => void; onVoice: (clip: VoiceClip | undefined) => void }) {
-  return (
-    <div className="note-field">
-      <span className="mark-badge is-selected">{mark.number}</span>
-      <div className="note-field__body">
-        {mark.voice && (
-          <div className="note-field__voice">
-            <ClipPlayer clip={mark.voice} />
-            <button type="button" className="icon-button icon-button--danger" onClick={() => onVoice(undefined)} aria-label="Delete recording" data-testid="note-voice-delete">
-              <Trash2 size={14} />
-            </button>
-          </div>
-        )}
-        <textarea
-          ref={field}
-          autoFocus={autoFocus}
-          className="input note-field__text"
-          rows={1}
-          value={mark.note}
-          placeholder={`Note for mark ${mark.number}: what should change here?`}
-          onChange={(event) => onNote(event.target.value)}
-          data-testid="note-field"
-          aria-label={`Note for mark ${mark.number}`}
-        />
-      </div>
-      <MicButton transcription={transcription} limit={voiceLeft} onRecorded={(clip) => onVoice(clip)} label={`Speak the note for mark ${mark.number}`} />
-    </div>
-  );
-}
-
-/** Under the picture, ready to send: what goes, optional words or a spoken reply, and Send. */
-function SendPanel({
-  draft,
-  pictures,
-  sending,
-  problem,
-  transcription,
-  voiceLeft,
-  onText,
-  onVoice,
-  onSend,
-}: {
-  draft: MarkDraft;
-  pictures: number;
-  sending: boolean;
-  problem?: string;
-  transcription: boolean;
-  voiceLeft: number;
-  onText: (text: string) => void;
-  onVoice: (clip: VoiceClip | undefined) => void;
-  onSend: () => void;
-}) {
-  const [recording, setRecording] = useState(false);
-  const spoken = draft.marks.filter((m) => m.voice).length;
-  const count = draft.marks.length;
-  const summary = [`${count === 1 ? "1 mark" : `${count} marks`}${pictures > 0 ? ` on ${pictures === 1 ? "1 picture" : `${pictures} pictures`}` : ""}`, spoken > 0 ? `${spoken} spoken` : undefined].filter(Boolean).join(" · ");
-  return (
-    <div className="send-panel" data-testid="marks-send-panel">
-      <p className="send-panel__summary">{summary}</p>
-      <div className="send-panel__row">
-        {draft.replyVoice ? (
-          <div className="send-panel__voice">
-            <ClipPlayer clip={draft.replyVoice} />
-            <button type="button" className="icon-button icon-button--danger" onClick={() => onVoice(undefined)} aria-label="Delete spoken reply">
-              <Trash2 size={14} />
-            </button>
-          </div>
-        ) : (
-          !recording && (
-            <textarea
-              className="input send-panel__text"
-              rows={1}
-              value={draft.text}
-              placeholder="Add a message (optional)"
-              onChange={(event) => onText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  onSend();
-                }
-              }}
-              data-testid="marks-text"
-              aria-label="Message"
-            />
-          )
-        )}
-        {!draft.replyVoice && (!draft.text || recording) && <MicButton transcription={transcription} limit={voiceLeft} onRecorded={onVoice} onActive={setRecording} label="Speak the reply" />}
-        {sending ? (
-          <Spinner />
-        ) : (
-          !recording && (
-            <button type="button" className="send-panel__send" onClick={onSend} aria-label="Send marks" title="Send marks" data-testid="marks-send-confirm">
-              <ArrowUp size={18} />
-            </button>
-          )
-        )}
-      </div>
-      {problem && (
-        <p className="send-panel__problem" role="alert">
-          {problem}
-        </p>
-      )}
-    </div>
   );
 }
 
