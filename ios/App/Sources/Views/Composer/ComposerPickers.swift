@@ -2,49 +2,109 @@ import SwiftUI
 import UIKit
 import VendettaKit
 
-/// Where the chat puts what a list above the message box must fit between.
-struct PickerBounds: Equatable {
-    /// The bottom of the chat's header, its bars under the title included.
-    var header: CGFloat
-    /// The top of the bars above the message box.
-    var bars: CGFloat
+/// The room a list above the message box has: from the chat's title down to the box. What stands
+/// between them keeps its place while a row still fits, then gives its room to the list, one part
+/// after another. The list takes what is left, so it never goes beneath the header.
+@MainActor @Observable
+final class PickerSpace {
+    /// What stands between the title and the list, in the order it gives way.
+    enum Part: Int, CaseIterable {
+        /// The chat's bars above the message box.
+        case bars
+        /// The bars under the title, the pinned pages among them.
+        case titled
+        /// The reply quote and the attachments.
+        case attached
+    }
+
+    /// One row, the least a list shows before anything gives way to it.
+    static let row: CGFloat = 44
+
+    /// The bottom of the chat's title.
+    var title: CGFloat = 0
+    /// How tall each part stands when it shows.
+    private var heights: [Part: CGFloat] = [:]
+    /// The open list's bottom, which stands on the message box however tall the list is.
+    private var bottom: CGFloat?
+    @ObservationIgnored private var list: UUID?
+
+    func givesWay(_ part: Part) -> Bool {
+        // With every part before it out of the way.
+        room(from: part).map { $0 < Self.row } ?? false
+    }
+
+    /// How tall the list may be, at most `most`.
+    func height(most: CGFloat) -> CGFloat {
+        let first = Part.allCases.first { !givesWay($0) }
+        guard let room = room(from: first) else { return most }
+        return min(most, max(0, room))
+    }
+
+    /// What is left for the list by `part` and those that give way after it; by nothing without one.
+    private func room(from part: Part?) -> CGFloat? {
+        guard let bottom else { return nil }
+        let standing = Part.allCases.filter { part != nil && $0.rawValue >= part!.rawValue }
+        return bottom - title - standing.reduce(0) { $0 + (heights[$1] ?? 0) }
+    }
+
+    func measured(_ part: Part, _ height: CGFloat) {
+        // Out of the way it has no height of its own to tell.
+        guard !givesWay(part), heights[part] != height else { return }
+        heights[part] = height
+    }
+
+    func opened(_ list: UUID, bottom: CGFloat) {
+        self.list = list
+        self.bottom = bottom
+    }
+
+    /// The list closed, unless another has opened since.
+    func closed(_ list: UUID) {
+        guard self.list == list else { return }
+        self.list = nil
+        bottom = nil
+    }
 }
 
-private struct PickerBoundsKey: EnvironmentKey {
-    static let defaultValue: PickerBounds? = nil
+private struct PickerSpaceKey: EnvironmentKey {
+    static let defaultValue: PickerSpace? = nil
 }
 
 extension EnvironmentValues {
     /// The open chat's; nil outside one.
-    var pickerBounds: PickerBounds? {
-        get { self[PickerBoundsKey.self] }
-        set { self[PickerBoundsKey.self] = newValue }
+    var pickerSpace: PickerSpace? {
+        get { self[PickerSpaceKey.self] }
+        set { self[PickerSpaceKey.self] = newValue }
     }
 }
 
-/// Holds a list above the message box to the room there is: `most` tall, less
-/// when the keyboard and the chat's bars leave less, so its first rows and the
-/// bars over it never go beneath the header.
+/// Holds a list above the message box to the room there is, `most` tall at most.
 struct PickerRoom: ViewModifier {
-    @Environment(\.pickerBounds) private var bounds
+    @Environment(\.pickerSpace) private var space
     var most: CGFloat
-    @State private var frame: CGRect?
-
-    /// Two rows, however little room there is.
-    static let least: CGFloat = 88
+    @State private var list = UUID()
 
     func body(content: Content) -> some View {
         content
-            .frame(maxHeight: Self.height(most: most, frame: frame, bounds: bounds))
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .frame(maxHeight: space?.height(most: most) ?? most)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { space?.opened(list, bottom: $0) }
+            .onDisappear { space?.closed(list) }
     }
+}
 
-    /// The list's bottom stands on the message box and the bars keep their height above
-    /// it, so what it gets is the same whatever height it has now.
-    static func height(most: CGFloat, frame: CGRect?, bounds: PickerBounds?) -> CGFloat {
-        guard let frame, let bounds, bounds.bars.isFinite else { return most }
-        let bars = max(0, frame.minY - bounds.bars)
-        return min(most, max(least, frame.maxY - bounds.header - bars))
+/// Stands between the title and a list above the message box, out of the way when that has less than a row.
+struct GivesWay: ViewModifier {
+    var part: PickerSpace.Part
+    var space: PickerSpace?
+
+    func body(content: Content) -> some View {
+        let away = space?.givesWay(part) ?? false
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
+            .frame(height: away ? 0 : nil, alignment: .bottom)
+            .opacity(away ? 0 : 1)
+            .allowsHitTesting(!away)
+            .accessibilityHidden(away)
     }
 }
 
@@ -61,11 +121,12 @@ struct MentionPicker: View {
     var body: some View {
         let pictures = photos.filter { Mention.photo($0.number).matches(term) }
         let matches = model.mentionChoices(topic: topic, term: term)
-        Group {
-            if matches.isEmpty && pictures.isEmpty {
+        let none = matches.isEmpty && pictures.isEmpty
+        VStack(spacing: 0) {
+            if none {
                 Text(term.isEmpty ? "No one to mention" : "Nothing matches “\(term)”")
                     .font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -120,9 +181,9 @@ struct MentionPicker: View {
                 }
                 // Another word's list opens at its first match, wherever this one was scrolled.
                 .id(term)
-                .modifier(PickerRoom(most: 220))
             }
         }
+        .modifier(PickerRoom(most: none ? PickerSpace.row : 220))
         .background(.bar)
         .task {
             // Chats' conversation keys come from history; tasks from the hub.
@@ -235,8 +296,9 @@ struct CommandPicker: View {
     }
 
     var body: some View {
-        Group {
-            if case .loaded(let all, _) = model.slashCommands(topic: topic) {
+        let loaded: [SlashCommand]? = if case .loaded(let all, _) = model.slashCommands(topic: topic) { all } else { nil }
+        VStack(spacing: 0) {
+            if let all = loaded {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(SlashCommand.matching(query, in: all)) { command in
@@ -248,15 +310,15 @@ struct CommandPicker: View {
                         }
                     }
                 }
-                .modifier(PickerRoom(most: 250))
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("Loading commands…").font(.footnote).foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .modifier(PickerRoom(most: loaded == nil ? PickerSpace.row : 250))
         .background(.bar)
         .task(id: topic) { model.loadSlashCommands(topic: topic) }
         .accessibilityIdentifier("command-picker")
