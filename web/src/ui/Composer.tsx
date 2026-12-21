@@ -1,20 +1,17 @@
 // The message box: text with drafts, attachments, queue mode, and voice notes.
-import { ArrowUp, AudioLines, Camera, ChevronLeft, ChevronUp, CircleUser, FileText, Film, ListChecks, ImagePlus, ListPlus, Lock, LockOpen, Maximize2, Mic, Minimize2, Paperclip, Plus, Square, Trash2, User, UsersRound, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, ImagePlus, ListPlus, Maximize2, Minimize2, Paperclip, Plus, Square, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pasteReaches, readPaste } from "../kit/clipboard";
 import { type SlashCommand, matchCommands, slashQuery } from "../kit/commands";
 import { displayName, key as chatKey, quote } from "../kit/chatState";
-import { type Mention, insertMention, mentionMatches, mentionRefs, noteWarning, peopleNamed, personMention, photoMention, photoNumbers, photoRefs, photoRemoved, typingMention } from "../kit/mentions";
+import { type Mention, insertMention, mentionRefs, noteWarning, peopleNamed, photoRefs, photoRemoved, typingMention } from "../kit/mentions";
 import type { Message } from "../kit/models";
 import type { NotePerson } from "../kit/wire";
 import { permissionModeLabel } from "../kit/rust";
-import { clock } from "../kit/time";
-import { leftLabel } from "../kit/voice";
 import { Recorder, type VoiceNote } from "../model/recorder";
 import { type Outgoing, type ProgressReply, type ReplyTarget, store, useApp, voiceModeOn } from "../model/store";
-import { MAX_MESSAGE_UPLOADS, MAX_UPLOAD, uploads, videoMime } from "../model/upload";
 import { COMMAND_LIST, CommandPicker, commandOption } from "./Commands";
-import { Button, Dialog, Menu, Spinner, cx, mod, useMenu } from "./common";
+import { Button, Menu, cx, mod, useMenu } from "./common";
 import { finePointer } from "./viewport";
 import { ReplyQuote } from "./MessageRow";
 import { ProgressItemQuote } from "./Progress";
@@ -23,106 +20,11 @@ import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
 import { useAgentFacts } from "./agentFacts";
 import { contextLine, percentOf } from "../kit/usage";
 import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
+import { AttachmentTray, MAX_ATTACHMENTS, attachAll, prepareFiles } from "./composer/attachments";
+import { MentionPicker, currentMentions, mentionMatchesFor } from "./composer/mentions";
+import { ComposerModes, QuickVoiceNote, RecordingBar, VoiceButton } from "./composer/voice";
 
-const MAX_PHOTO = 8 * 1024 * 1024;
-const MAX_ATTACHMENTS = 10;
-
-/** Photos go as JPEG at most 2560 px on the long side, like the iOS app sends them. */
-async function preparePhoto(file: File): Promise<Outgoing> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && ["image/jpeg", "image/png", "image/webp"].includes(file.type) && file.size <= MAX_PHOTO) {
-    bitmap.close();
-    return { kind: "photo", mime: file.type, data: file, fileName: file.name };
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  for (const quality of [0.85, 0.7, 0.55]) {
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (blob && blob.size <= MAX_PHOTO) return { kind: "photo", mime: "image/jpeg", data: blob, fileName: file.name.replace(/\.\w+$/, "") + ".jpg" };
-  }
-  throw new Error("This photo is too large to send.");
-}
-
-/**
- * Files as they attach: photos made fit to send, MP4 and MOV videos to upload
- * as video, anything else as a file, uploaded first when large. What can't go says why.
- */
-export async function prepareFiles(files: File[], have: number): Promise<Outgoing[]> {
-  const out: Outgoing[] = [];
-  for (const file of files.slice(0, Math.max(0, MAX_ATTACHMENTS - have))) {
-    try {
-      const video = videoMime(file);
-      if (file.type.startsWith("image/") && file.type !== "image/svg+xml" && file.type !== "image/gif") out.push(await preparePhoto(file));
-      else if (file.size > MAX_UPLOAD) store.showToast(`${file.name} is over 256 MB.`, true);
-      else if (video) out.push({ kind: "video", mime: video, data: file, fileName: file.name });
-      else {
-        // Only MP4 and MOV play as video; another kind goes as a file.
-        if (file.type.startsWith("video/")) store.showToast(`${file.name} goes as a file: only MP4 and MOV videos play in the chat.`);
-        out.push({ kind: "document", mime: file.type || "application/octet-stream", data: file, fileName: file.name });
-      }
-    } catch (error) {
-      store.showToast(error instanceof Error ? error.message : "That file could not be attached.", true);
-    }
-  }
-  if (files.length > MAX_ATTACHMENTS - have) store.showToast("Up to ten attachments at once.", true);
-  return out;
-}
-
-/** Attachments added to those already there: ten at most, their videos and files over 20 MB 1 GB together. */
-export function attachAll(current: Outgoing[], added: Outgoing[]): Outgoing[] {
-  let bytes = current.filter(uploads).reduce((sum, a) => sum + a.data.size, 0);
-  const kept = added.filter((a) => {
-    if (!uploads(a)) return true;
-    if (bytes + a.data.size > MAX_MESSAGE_UPLOADS) return false;
-    bytes += a.data.size;
-    return true;
-  });
-  if (kept.length < added.length) store.showToast("A message's videos and files over 20 MB take 1 GB together at most.", true);
-  return [...current, ...kept].slice(0, MAX_ATTACHMENTS);
-}
-
-/** Object URLs for the attachments' photos, by place; "" for the rest. */
-function usePhotoUrls(attachments: Outgoing[]): string[] {
-  const [urls, setUrls] = useState<string[]>([]);
-  useEffect(() => {
-    const made = attachments.map((a) => (a.kind === "photo" ? URL.createObjectURL(a.data) : ""));
-    setUrls(made);
-    return () => made.forEach((u) => u && URL.revokeObjectURL(u));
-  }, [attachments]);
-  return urls;
-}
-
-/** The attachments about to go; with `onEdit`, a photo opens to be drawn on, cropped, or turned. */
-export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments: Outgoing[]; onRemove: (index: number) => void; onEdit?: (index: number) => void }) {
-  const urls = usePhotoUrls(attachments);
-  return (
-    <div className="tray" aria-label="Attachments">
-      {attachments.map((a, i) => (
-        <div className="tray__item" key={i}>
-          {a.kind === "photo" && urls[i] && onEdit ? (
-            <button type="button" className="tray__edit" onClick={() => onEdit(i)} aria-label={`Edit ${a.fileName ?? "photo"}`} title="Draw on, crop, or turn">
-              <img src={urls[i]} alt="" />
-            </button>
-          ) : a.kind === "photo" && urls[i] ? (
-            <img src={urls[i]} alt="" />
-          ) : (
-            <span className="tray__file">
-              {a.kind === "video" ? <Film size={20} aria-hidden /> : <FileText size={20} aria-hidden />}
-              <span>{a.fileName ?? "File"}</span>
-            </span>
-          )}
-          <button type="button" className="tray__remove" onClick={() => onRemove(i)} aria-label={`Remove ${a.fileName ?? "attachment"}`}>
-            <X size={12} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
+export { AttachmentTray, ComposerModes, QuickVoiceNote, RecordingBar, VoiceButton, attachAll, prepareFiles };
 
 /** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
 function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
@@ -145,327 +47,6 @@ function ComposerChips({ topic, running, onUsage }: { topic: string; running: bo
         </button>
       )}
     </div>
-  );
-}
-
-/** Talk instead of typing: voice mode, beside the field. */
-export function ComposerModes({ topic, compact }: { topic?: string; compact?: boolean }) {
-  const voiceOn = useApp(voiceModeOn);
-  if (!voiceOn) return null;
-  return (
-    <div className={cx("modes", compact && "modes--compact")}>
-      <Button size="sm" variant="ghost" icon={<AudioLines size={15} />} onClick={() => store.startVoiceMode(topic)} title="Talk with the agent and hear its replies" label={compact ? "Voice mode" : undefined}>
-        {compact ? undefined : "Voice"}
-      </Button>
-    </div>
-  );
-}
-
-/** Hold to record and release to send; slide left to cancel, or up to lock and keep recording hands-free. */
-export function VoiceButton({ recorder, onNote, cancelling, setCancelling }: { recorder: Recorder; onNote: (note: VoiceNote) => void; cancelling: boolean; setCancelling: (v: boolean) => void }) {
-  const press = useRef<{ began: number; x: number; y: number; sendsLocked: boolean; settled: boolean } | null>(null);
-  const [lift, setLift] = useState(0);
-  const [holding, setHolding] = useState(false);
-  const level = useApp(() => recorder.level);
-  const locked = useApp(() => recorder.locked);
-
-  const begin = async (lock: boolean) => {
-    if (!(await recorder.start())) {
-      if (press.current) press.current.settled = true;
-      setHolding(false);
-      // A slide up while the microphone was starting locked a recording that never began.
-      recorder.locked = false;
-      store.changed();
-      store.showToast("Microphone access is needed for voice notes.", true);
-      return;
-    }
-    if (lock && recorder.active) {
-      recorder.locked = true;
-      store.changed();
-    }
-  };
-  const sendLocked = () => {
-    void recorder.finish().then((note) => (note ? onNote(note) : store.showToast("Too short to send.", true)));
-  };
-  return (
-    <div className={cx("voice-button", holding && "is-holding", cancelling && "is-cancelling", locked && "is-locked")}>
-      {holding && (
-        <span className="lock-hint" style={{ transform: `translate(-50%, ${-lift * 34}px)` }} aria-hidden>
-          {lift > 0.85 ? <Lock size={14} /> : <LockOpen size={14} />}
-          <ChevronUp size={12} className="lock-hint__chevron" style={{ opacity: 1 - lift }} />
-        </span>
-      )}
-      {holding && <span className="voice-button__halo" style={{ transform: `scale(${1 + level * 0.6})` }} aria-hidden />}
-      <button
-        type="button"
-        className="voice-button__core"
-        aria-label={locked ? "Send voice message" : "Record a voice message"}
-        title={locked ? "Send voice message" : "Hold to record, slide up to lock"}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          press.current = { began: performance.now(), x: event.clientX, y: event.clientY, sendsLocked: recorder.locked, settled: false };
-          if (!recorder.locked) {
-            setHolding(true);
-            begin(false);
-          }
-        }}
-        onPointerMove={(event) => {
-          const current = press.current;
-          // The gesture counts from the press, not from when the microphone is live: a microphone can take
-          // a moment to start, and a slide made meanwhile would otherwise be lost.
-          if (!current || current.sendsLocked || current.settled) return;
-          const dx = event.clientX - current.x;
-          const dy = event.clientY - current.y;
-          setLift(Math.min(1, Math.max(0, -dy / 70)));
-          const cancel = dx < -45;
-          if (cancel !== cancelling) setCancelling(cancel);
-          if (dx < -90) {
-            current.settled = true;
-            setCancelling(false);
-            setHolding(false);
-            setLift(0);
-            recorder.finish(true);
-          } else if (dy < -70) {
-            current.settled = true;
-            recorder.locked = true;
-            setHolding(false);
-            setLift(0);
-            store.changed();
-          }
-        }}
-        onPointerUp={() => {
-          const current = press.current;
-          press.current = null;
-          setLift(0);
-          setHolding(false);
-          setCancelling(false);
-          if (!current) return;
-          if (current.sendsLocked) sendLocked();
-          else if (current.settled) return;
-          else if (performance.now() - current.began < 300) {
-            // Too short to be a hold: drop it and say how recording works.
-            recorder.finish(true);
-            store.showToast("Hold to record. Slide up to lock.");
-          } else {
-            void recorder.finish().then((note) => note && onNote(note));
-          }
-        }}
-        onPointerCancel={() => {
-          press.current = null;
-          setHolding(false);
-          setLift(0);
-          if (!recorder.locked) recorder.finish(true);
-        }}
-        onKeyDown={(event) => {
-          // From the keyboard, Enter or Space records hands-free and sends when pressed again.
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          if (recorder.locked) sendLocked();
-          else if (!recorder.active) begin(true);
-        }}
-      >
-        {locked ? <ArrowUp size={18} /> : <Mic size={18} />}
-      </button>
-    </div>
-  );
-}
-
-/** A shared chat's other people, then the message's own photos, then agents and tasks, matching the @ word being typed. */
-function MentionPicker({ term, attachments, people, active, setActive, pick }: { term: string; attachments: Outgoing[]; people: NotePerson[]; active: number; setActive: (i: number) => void; pick: (m: Mention) => void }) {
-  useApp((s) => s.state);
-  useApp((s) => s.history);
-  useApp((s) => s.tasks);
-  const personalHub = useApp((s) => s.state.personalHub);
-  useEffect(() => {
-    // Chats' conversation keys come from history; tasks from the hub.
-    if (!store.history) store.refreshHistory();
-    if (!store.tasks && !store.tasksLoading && personalHub) store.refreshTasks();
-  }, [personalHub]);
-  const matches = mentionMatchesFor(term, attachments, people);
-  const urls = usePhotoUrls(attachments);
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    list.current?.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-  // Tasks and providers are still on their way: nothing reads as missing yet.
-  const loading = useApp((s) => s.historyLoading || s.tasksLoading);
-  if (!matches.length && loading) {
-    return (
-      <p className="mentions mentions--empty muted small">
-        <Spinner size={13} label="Loading mentions" /> Loading
-      </p>
-    );
-  }
-  if (!matches.length) return <p className="mentions mentions--empty muted small">{term ? `Nothing matches “${term}”` : "No agents or tasks to mention"}</p>;
-  return (
-    <ul className="mentions" role="listbox" aria-label="Mention" id="mention-list" ref={list}>
-      {matches.map((m, i) => (
-        <li
-          key={`${m.kind}:${m.id}`}
-          id={`mention-${i}`}
-          role="option"
-          aria-selected={i === active}
-          className={cx("mention", i === active && "is-active")}
-          onPointerDown={(e) => e.preventDefault()}
-          onPointerEnter={() => setActive(i)}
-          onClick={() => pick(m)}
-        >
-          {m.kind === "person" ? (
-            <User size={16} className="mention__icon" aria-hidden />
-          ) : m.kind === "photo" ? (
-            urls[Number(m.id) - 1] ? <img src={urls[Number(m.id) - 1]} alt="" className="mention__thumb" /> : <span className="mention__thumb" aria-hidden />
-          ) : m.kind === "agent" ? (
-            <CircleUser size={16} className="mention__icon" aria-hidden />
-          ) : (
-            <ListChecks size={16} className="mention__icon" aria-hidden />
-          )}
-          <span className="mention__name">{m.name}</span>
-          {m.kind === "person" && <span className="mention__detail">Person</span>}
-          {m.details.map((d) => (
-            <span key={d} className="mention__detail">
-              {d}
-            </span>
-          ))}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The picked mentions with what the app knows now, such as a conversation key that loaded after the pick. */
-function current(mentioned: Mention[]): Mention[] {
-  const fresh = store.mentions();
-  return mentioned.map((m) => fresh.find((f) => f.kind === m.kind && f.id === m.id && f.name === m.name) ?? m);
-}
-
-/** A shared chat's people first, then the message's photos, by their place among its attachments, then agents and tasks. */
-function mentionMatchesFor(term: string, attachments: Outgoing[], people: NotePerson[]): Mention[] {
-  const first = [...people.map(personMention), ...photoNumbers(attachments).map(photoMention)];
-  return [...first, ...store.mentions()].filter((m) => mentionMatches(m, term)).slice(0, 30 + first.length);
-}
-
-/** How long a recording may go on, once a minute or less is left: it is sent when this runs out. */
-function TimeLeft({ recorder }: { recorder: Recorder }) {
-  const left = useApp(() => recorder.timeLeft);
-  if (left === undefined) return null;
-  return (
-    <span className="recording__left num" role="timer" aria-label={`${left} ${left === 1 ? "second" : "seconds"} left`} title="Sent when the time runs out">
-      {leftLabel(left)}
-    </span>
-  );
-}
-
-export function RecordingBar({ recorder, cancelling }: { recorder: Recorder; cancelling: boolean }) {
-  const elapsed = useApp(() => recorder.elapsed);
-  const levels = useApp(() => recorder.levels);
-  const locked = useApp(() => recorder.locked);
-  return (
-    <div className={cx("recording", cancelling && "is-cancelling")} role="status" aria-label="Recording">
-      {locked && (
-        <button type="button" className="icon-button icon-button--danger" onClick={() => recorder.finish(true)} aria-label="Delete recording" title="Delete recording">
-          <Trash2 size={16} />
-        </button>
-      )}
-      <span className="recording__dot" aria-hidden />
-      <span className="recording__time num">{clock(elapsed)}</span>
-      <TimeLeft recorder={recorder} />
-      <span className="recording__wave" aria-hidden>
-        {levels.map((l, i) => (
-          <span key={i} style={{ height: `${Math.max(10, l * 100)}%`, opacity: 0.35 + (0.65 * i) / levels.length }} />
-        ))}
-      </span>
-      {!locked && (
-        <span className="recording__cancel">
-          <ChevronLeft size={14} aria-hidden /> Slide to cancel
-        </span>
-      )}
-    </div>
-  );
-}
-
-/**
- * Records a voice note for a chat from the list, without opening it: recording
- * starts at once, Send sends it, and Delete or closing drops it.
- */
-export function QuickVoiceNote({ topic, title, onClose }: { topic: string; title: string; onClose: () => void }) {
-  const recorderRef = useRef<Recorder>(null);
-  if (!recorderRef.current) {
-    recorderRef.current = new Recorder();
-    recorderRef.current.onChange = () => store.changed();
-  }
-  const recorder = recorderRef.current;
-  const recording = useApp(() => recorder.active);
-  const elapsed = useApp(() => recorder.elapsed);
-  const levels = useApp(() => recorder.levels);
-  const limit = useApp(() => recorder.limitReached);
-  const send = useCallback(() => {
-    const finished = recorder.finish();
-    onClose();
-    void finished.then((note) => {
-      if (!note) return store.showToast("Too short to send.", true);
-      // A note that fails waits in the chat, ready to send again.
-      if (store.isOnline) store.showToast(`Voice note sent to ${title}`);
-      else store.showToast(`Offline: the voice note waits unsent in ${title}.`, true);
-      store.sendVoice(topic, note);
-    });
-  }, [recorder, onClose, title, topic]);
-  // Where a note closed unsent waits, as the chat is named when it closes.
-  const where = useRef({ topic, title });
-  where.current = { topic, title };
-  useEffect(() => {
-    let open = true;
-    recorder.start().then((ok) => {
-      if (ok || !open) return;
-      store.showToast("Microphone access is needed for voice notes.", true);
-      onClose();
-    });
-    return () => {
-      open = false;
-      // Closed without Send or Delete, as by Escape: what was said waits unsent in the chat.
-      const { topic: at, title: named } = where.current;
-      void recorder.finish().then((note) => {
-        if (!note) return;
-        store.keepVoice(at, note, "Not sent: the voice note was closed");
-        store.showToast(`The voice note waits unsent in ${named}`);
-      });
-    };
-  }, [recorder, onClose]);
-  useEffect(() => {
-    if (limit) send();
-  }, [limit, send]);
-  return (
-    <Dialog
-      title="Voice note"
-      onClose={onClose}
-      className="quick-voice"
-      footer={
-        <>
-          <Button
-            variant="secondary"
-            label="Delete"
-            icon={<Trash2 size={15} />}
-            onClick={() => {
-              recorder.finish(true);
-              onClose();
-            }}
-          />
-          <Button variant="primary" label="Send" icon={<ArrowUp size={15} />} onClick={send} disabled={!recording} />
-        </>
-      }
-    >
-      <p className="muted small quick-voice__to">{title}</p>
-      <div className="recording" role="status" aria-label="Recording">
-        <span className="recording__dot" aria-hidden />
-        <span className="recording__time num">{clock(elapsed)}</span>
-        <TimeLeft recorder={recorder} />
-        <span className="recording__wave" aria-hidden>
-          {levels.map((l, i) => (
-            <span key={i} style={{ height: `${Math.max(10, l * 100)}%`, opacity: 0.35 + (0.65 * i) / levels.length }} />
-          ))}
-        </span>
-      </div>
-    </Dialog>
   );
 }
 
@@ -730,7 +311,7 @@ export function Composer({
     if (!canSend) return;
     // Starting: text waits in the queue; photos, files, and voice notes wait for the agent.
     if (queuing) return void (queues && enqueue());
-    store.send(text, topic, reply, attachments, [...mentionRefs(text, current(mentioned)), ...photoRefs(text, attachments)]);
+    store.send(text, topic, reply, attachments, [...mentionRefs(text, currentMentions(mentioned)), ...photoRefs(text, attachments)]);
     setText("");
     setExpanded(false);
     setMentioned([]);
@@ -741,7 +322,7 @@ export function Composer({
     if (!topic) return;
     const typed = text.trim();
     if (!typed) return;
-    const mentions = mentionRefs(typed, current(mentioned));
+    const mentions = mentionRefs(typed, currentMentions(mentioned));
     setText("");
     setMentioned([]);
     if (!(await store.queue("add", topic, { text: typed, mentions }))) setText(typed);
