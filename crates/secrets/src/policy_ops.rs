@@ -1,0 +1,444 @@
+//! Policy views, provider trust, owner config confirmation, and plugin config value reads.
+
+use crate::sight::{Asker, Context};
+use crate::{
+    ADMIN_PLUGIN, COORDINATOR_PLUGIN, DECLARED_PATH, Hosted, Secrets, Who, actor_of, audit_item,
+    error, methods, policy, store,
+};
+use anyhow::{Result, ensure};
+use std::{
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
+};
+use vendetta_protocol::{
+    now_ms,
+    secrets::{
+        Actor, AuditAction, AuditEntry, Changed, ConfigReference, ConfirmSubject, ErrorCode,
+        GrantedBy, PluginReference, Policy, PolicyView, ProviderClaim, RevealArgs, SecretRef,
+        SecretValue,
+    },
+};
+
+impl Secrets {
+    pub(crate) fn policy_view(&self) -> Result<PolicyView> {
+        // An unreadable config grants nothing of its own.
+        let current = self.current().unwrap_or_default();
+        self.with_store(|store| {
+            Ok(PolicyView {
+                config: policy::tightened(&current.policy, &store.confirmed.policy),
+                app: store.app.clone(),
+                effective: policy::merged(
+                    &policy::tightened(&current.policy, &store.confirmed.policy),
+                    &store.app,
+                ),
+                config_pending: policy::pending(&current, &store.confirmed, &self.claims(&current)),
+            })
+        })
+    }
+
+    /// Each provider serving now, with the command its table runs.
+    pub(crate) fn claims(&self, current: &policy::FromConfig) -> Vec<ProviderClaim> {
+        self.providers
+            .served()
+            .into_iter()
+            .map(|(scheme, plugin)| ProviderClaim {
+                command: current.command(&plugin),
+                scheme,
+                plugin,
+            })
+            .collect()
+    }
+
+    /// The providers trusted now, by scheme and plugin: Vendetta's own Proton
+    /// Pass as shipped, and those the owner confirmed. An impostor serving a
+    /// scheme first is never called with a reference or a value.
+    pub fn trusted_providers(&self) -> Vec<(String, String)> {
+        self.trusted_for(&Asker::default())
+    }
+
+    /// As [`Self::trusted_providers`], with the admin's provider as it
+    /// serves `asker` on a person's worker.
+    pub(crate) fn trusted_for(&self, asker: &Asker) -> Vec<(String, String)> {
+        let current = self.current().unwrap_or_default();
+        let claims = self.claims(&current);
+        let confirmed = self
+            .with_store(|store| Ok(store.confirmed.providers.clone()))
+            .unwrap_or_default();
+        let mut trusted: Vec<(String, String)> = claims
+            .into_iter()
+            .filter(|claim| policy::provider_trusted(claim, &confirmed))
+            .map(|claim| (claim.scheme, claim.plugin))
+            .collect();
+        // The admin's, on a person's worker: their link is the trust.
+        for scheme in self.providers.admin_schemes(asker.project.as_deref()) {
+            if !trusted.iter().any(|(served, _)| *served == scheme) {
+                trusted.push((scheme, ADMIN_PLUGIN.into()));
+            }
+        }
+        trusted
+    }
+
+    /// Refuses a scheme no trusted provider serves now.
+    pub(crate) fn trusted(&self, scheme: &str, asker: &Asker) -> Result<()> {
+        if self
+            .trusted_for(asker)
+            .iter()
+            .any(|(served, _)| served == scheme)
+        {
+            return Ok(());
+        }
+        if self
+            .providers
+            .served()
+            .iter()
+            .any(|(served, _)| served == scheme)
+        {
+            return Err(error(
+                ErrorCode::Unavailable,
+                &format!(
+                    "the provider of {scheme} waits for the owner's `vendetta secret confirm`"
+                ),
+            ));
+        }
+        Err(error(
+            ErrorCode::Unavailable,
+            &format!("no plugin serves secrets-{scheme}"),
+        ))
+    }
+
+    /// Whether messaging plugin `platform` shows and decides approval cards:
+    /// off in config's `[secrets]`, the apps' part, or its own table's
+    /// `secret_approvals` wins.
+    pub(crate) fn approvals_on(&self, platform: &str) -> bool {
+        let current = self.current().unwrap_or_default();
+        !current.approvals_off.iter().any(|off| off == platform)
+            && self
+                .effective()
+                .is_ok_and(|policy| policy::approvals_on(&policy, platform))
+    }
+
+    pub(crate) fn effective(&self) -> Result<Policy> {
+        Ok(self.policy_view()?.effective)
+    }
+
+    /// Alerts the owner once for each new pending config.
+    pub(crate) fn check_pending(&self) {
+        let Ok(view) = self.policy_view() else {
+            return;
+        };
+        let hash = view
+            .config_pending
+            .as_ref()
+            .map(|pending| pending.hash.clone());
+        self.end_stale_confirmations(ConfirmSubject::Secrets, hash.as_deref());
+        self.check_owner_agents();
+        let mut alerted = self.alerted.lock().unwrap();
+        if *alerted == hash {
+            return;
+        }
+        alerted.clone_from(&hash);
+        drop(alerted);
+        self.changed(&[Changed::Policy]);
+        if hash.is_some() {
+            self.alert(
+                "Vendetta secrets",
+                "The config's secrets changed; confirm with `vendetta secret confirm`",
+            );
+        }
+    }
+
+    /// `secret_policy_set`: replaces the apps' part.
+    pub(crate) fn set_app_policy(&self, who: &Who, policy: Policy) -> Result<()> {
+        self.edit_app_policy(who, |app| {
+            *app = policy;
+            Ok(())
+        })
+        .map(drop)
+    }
+
+    /// Changes the apps' part in place under the store's lock, so two
+    /// devices' changes never clobber each other: the owner's terminal or
+    /// the app plugin, as `secret_policy_set` allows. The new part.
+    pub(crate) fn edit_app_policy(
+        &self,
+        who: &Who,
+        edit: impl FnOnce(&mut Policy) -> Result<()>,
+    ) -> Result<Policy> {
+        methods::may_set_policy(self, who)?;
+        let actor = actor_of(who);
+        let policy = self.with_store(|store| {
+            let mut policy = store.app.clone();
+            edit(&mut policy)?;
+            // A policy that reads back differently is never stored.
+            let text = serde_json::to_value(&policy)?;
+            ensure!(
+                serde_json::from_value::<Policy>(text)? == policy,
+                "Invalid policy"
+            );
+            store.app = policy.clone();
+            store.save_app()?;
+            self.audit(store, Self::entry(AuditAction::Policy, actor, "ok"));
+            Ok(policy)
+        })?;
+        self.changed(&[Changed::Policy, Changed::Audit]);
+        Ok(policy)
+    }
+
+    /// Appends an audit entry (its `seq` and, when zero, `at_ms` assigned)
+    /// and tells subscribers: for callers outside this module, such as a
+    /// person's use of the admin's vaults.
+    pub fn record(&self, mut entry: AuditEntry) -> Result<u64> {
+        if entry.at_ms == 0 {
+            entry.at_ms = now_ms();
+        }
+        let seq = self.with_store(|store| store.audit(entry))?;
+        self.changed(&[Changed::Audit]);
+        Ok(seq)
+    }
+
+    /// `secret_policy_confirm`: the owner confirms config's secrets as
+    /// `hash` named them.
+    pub(crate) fn confirm(&self, who: &Who, hash: &str) -> Result<()> {
+        let actor = actor_of(who);
+        let current = self.current()?;
+        self.with_store(|store| {
+            let pending = policy::pending(&current, &store.confirmed, &self.claims(&current))
+                .ok_or_else(|| anyhow::anyhow!("Nothing waits for confirmation"))?;
+            ensure!(
+                pending.hash == hash,
+                "changed: the config differs from what you reviewed; review it again"
+            );
+            // Providers confirmed before stay so while restarting.
+            let mut providers = store.confirmed.providers.clone();
+            for claim in self.claims(&current) {
+                if !providers.contains(&claim) {
+                    providers.push(claim);
+                }
+            }
+            let mut references = current.references.clone();
+            // While no coordinator plugin has told this worker its references,
+            // those confirmed before stay so.
+            if self.coordinator.lock().unwrap().is_none() {
+                references.extend(
+                    store
+                        .confirmed
+                        .references
+                        .iter()
+                        .filter(|found| found.plugin.starts_with(COORDINATOR_PLUGIN))
+                        .cloned(),
+                );
+            }
+            // What a plugin declared before this worker started stays confirmed
+            // until that plugin declares again.
+            let declared = self.declared.lock().unwrap();
+            references.extend(
+                store
+                    .confirmed
+                    .references
+                    .iter()
+                    .filter(|found| {
+                        found.path.first().map(String::as_str) == Some(DECLARED_PATH)
+                            && !found.plugin.starts_with(COORDINATOR_PLUGIN)
+                            && !declared.contains_key(&found.plugin)
+                    })
+                    .cloned(),
+            );
+            drop(declared);
+            store.confirmed = store::Confirmed {
+                policy: current.policy.clone(),
+                references,
+                providers,
+            };
+            store.save_confirmed()?;
+            self.audit(store, Self::entry(AuditAction::Policy, actor, "ok"));
+            Ok(())
+        })?;
+        *self.alerted.lock().unwrap() = None;
+        self.changed(&[Changed::Policy, Changed::Audit]);
+        Ok(())
+    }
+
+    /// Config's secrets as they read now: the worker's config file's, and the
+    /// references its coordinator's `coordinator.toml` names.
+    pub(crate) fn current(&self) -> Result<policy::FromConfig> {
+        let mut current = (self.config)()?;
+        current
+            .references
+            .retain(|found| !found.plugin.starts_with(COORDINATOR_PLUGIN));
+        if let Some(coordinator) = &*self.coordinator.lock().unwrap() {
+            current.references.extend(coordinator.iter().cloned());
+        }
+        // A plugin's declared references are bound to the command it runs
+        // now, as its config's are: another command waits for the owner again.
+        for references in self.declared.lock().unwrap().values() {
+            let bound: Vec<ConfigReference> = references
+                .iter()
+                .map(|found| ConfigReference {
+                    command: current.command(&found.plugin),
+                    ..found.clone()
+                })
+                .collect();
+            current.references.extend(bound);
+        }
+        Ok(current)
+    }
+
+    /// What plugin `plugin` declared it reads (`plugin_secret_references`),
+    /// replacing what it declared before: the owner confirms each as config's
+    /// (`path` `references/OWNER`).
+    pub fn declare_plugin_references(&self, plugin: &str, references: Vec<PluginReference>) {
+        let references: Vec<ConfigReference> = references
+            .into_iter()
+            .map(|found| ConfigReference {
+                plugin: plugin.to_owned(),
+                path: vec![DECLARED_PATH.to_owned(), found.owner],
+                reference: found.reference,
+                command: Vec::new(),
+                new: false,
+            })
+            .collect();
+        let mut declared = self.declared.lock().unwrap();
+        if declared.get(plugin) == Some(&references) {
+            return;
+        }
+        declared.insert(plugin.to_owned(), references);
+        drop(declared);
+        self.changed(&[Changed::Policy]);
+    }
+
+    /// `secret_confirmed`: whether the owner confirmed `reference` as a
+    /// reference of plugin `name`'s (a coordinator's plugin as this worker names it).
+    pub(crate) fn reference_confirmed(&self, name: &str, reference: &SecretRef) -> Result<bool> {
+        let current = self.current()?;
+        self.with_store(|store| {
+            Ok(current
+                .references
+                .iter()
+                .filter(|found| found.plugin == name && found.reference == *reference)
+                .any(|found| policy::confirmed_at(&store.confirmed, found)))
+        })
+    }
+
+    /// This worker as the host of a plugin's own secrets ([`plugin_api`]).
+    pub(crate) fn hosted(&self) -> Hosted<'_> {
+        Hosted(self)
+    }
+
+    /// The references the coordinator's `coordinator.toml` names, as a plugin it
+    /// relays here told them (`relay:NAME`'s hello): each a `coordinator-NAME`
+    /// plugin's. Reading one waits for the owner's confirmation as the
+    /// worker's own config does.
+    pub fn set_coordinator_references(&self, references: Vec<ConfigReference>) {
+        let references: Vec<_> = references
+            .into_iter()
+            .filter(|found| found.plugin.starts_with(COORDINATOR_PLUGIN))
+            .collect();
+        let mut known = self.coordinator.lock().unwrap();
+        if known.as_ref() == Some(&references) {
+            return;
+        }
+        *known = Some(references);
+        drop(known);
+        self.changed(&[Changed::Policy]);
+    }
+
+    /// `secret_config`: a value plugin `name`'s own table names at a path the
+    /// owner confirmed it at.
+    pub(crate) fn config_value(
+        &self,
+        name: &str,
+        reference: &SecretRef,
+        wait: Duration,
+        stop: &AtomicBool,
+    ) -> Result<SecretValue> {
+        let current = self.current()?;
+        let named: Vec<_> = current
+            .references
+            .iter()
+            .filter(|found| found.plugin == name && found.reference == *reference)
+            .collect();
+        if named.is_empty() {
+            return Err(error(
+                ErrorCode::NotFound,
+                &format!("[plugins.{name}] names no such secret"),
+            ));
+        }
+        let confirmed = self.with_store(|store| {
+            Ok(named
+                .iter()
+                .find(|found| policy::confirmed_at(&store.confirmed, found))
+                .map(|found| found.path.clone()))
+        })?;
+        let Some(path) = confirmed else {
+            self.check_pending();
+            return Err(error(
+                ErrorCode::Pending,
+                "confirm the config's secrets with `vendetta secret confirm`",
+            ));
+        };
+        let actor = Actor::Plugin {
+            name: name.to_owned(),
+            path: path.clone(),
+        };
+        let until = Instant::now() + wait;
+        while !self
+            .providers
+            .served()
+            .iter()
+            .any(|(scheme, _)| scheme == reference.scheme())
+            && Instant::now() < until
+            && !stop.load(std::sync::atomic::Ordering::Acquire)
+        {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let outcome = self
+            .trusted(reference.scheme(), &Asker::default())
+            .and_then(|()| {
+                self.providers
+                    .describe(reference, Duration::ZERO, &Asker::default(), stop)
+            })
+            .and_then(|described| {
+                let value = self.providers.reveal(
+                    reference.scheme(),
+                    &RevealArgs {
+                        vault: described.item.vault.id.clone(),
+                        item: described.item.id.clone(),
+                        field: described.field.clone(),
+                        reason: format!("Vendetta config: plugins.{name}.{}", path.join(".")),
+                    },
+                    &Asker {
+                        context: Context {
+                            actor: Some(actor.clone()),
+                            ..Default::default()
+                        },
+                        project: None,
+                        quiet: false,
+                    },
+                    stop,
+                )?;
+                Ok((described, value))
+            });
+        let (code, items) = match &outcome {
+            Ok((described, _)) => (
+                "ok".to_owned(),
+                vec![audit_item(reference.scheme(), described)],
+            ),
+            Err(failed) => (
+                ErrorCode::of(&format!("{failed:#}"))
+                    .unwrap_or(ErrorCode::Failed)
+                    .as_str()
+                    .to_owned(),
+                Vec::new(),
+            ),
+        };
+        self.with_store(|store| {
+            let mut entry = Self::entry(AuditAction::Reveal, actor, &code);
+            entry.items = items;
+            entry.granted = Some(GrantedBy::Config);
+            self.audit(store, entry);
+            Ok(())
+        })?;
+        self.changed(&[Changed::Audit]);
+        Ok(outcome?.1)
+    }
+}
