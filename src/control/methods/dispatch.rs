@@ -1,0 +1,323 @@
+//! Control method dispatch, routing across fleet/peers/sandboxes, and raw reply caching.
+
+use super::{
+    Arc, Context, Control, HISTORY_REPLY, HistoryInputs, HistoryReply, METHODS, Result,
+    agents_launched, bump_state_generation, is_read_method, mark_pictures, recent_read,
+    scan::CHANGES_AGENTS, state_generation,
+};
+use serde_json::{Value, json};
+
+pub(crate) enum Reply {
+    Value(Value),
+    Raw(Arc<str>),
+}
+
+impl Reply {
+    pub(crate) fn into_value(self) -> Result<Value> {
+        match self {
+            Self::Value(value) => Ok(value),
+            Self::Raw(raw) => Ok(serde_json::from_str(&raw)?),
+        }
+    }
+}
+
+impl Control {
+    pub(in crate::control) fn set_raw_reply(&mut self, raw: Arc<str>) -> Value {
+        self.raw_reply = Some(raw);
+        Value::Null
+    }
+
+    pub(crate) fn take_raw_reply(&mut self) -> Option<Arc<str>> {
+        self.raw_reply.take()
+    }
+
+    /// A read of the recent scan ([`Self::read`]) whose answer goes out as
+    /// it is. A whole `list_history` asked again while its scan, the events
+    /// that change listings, this connection's resumes and the worker's
+    /// state are as they were, within [`HISTORY_REPLY`], is the text sent
+    /// last: no listing built, copied, merged or serialized again.
+    pub(crate) fn read_wire(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        if name != "list_history"
+            || arguments.get("conversation_key").is_some()
+            || arguments.get("conversation_keys").is_some()
+        {
+            return self.read(|control| control.call_wire(name, arguments));
+        }
+        let inputs = HistoryInputs {
+            arguments: arguments.to_string(),
+            listing: crate::control::server::listing_published(),
+            state: state_generation(),
+            teams: vendetta_agents::agents::teams::current(),
+            mutes: vendetta_agents::agents::mutes::current(),
+            kept: vendetta_agents::agents::kept::current(),
+            resumed: self.resumed.len(),
+            master: self.master_project(),
+        };
+        let scan = self.recent_scan(recent_read()).map(|scan| scan.id);
+        if let Some(kept) = &self.history_reply
+            && scan == Some(kept.scan)
+            && kept.at.elapsed() < HISTORY_REPLY
+            && kept.inputs == inputs
+        {
+            self.raw_reply = Some(kept.raw.clone());
+            return Ok(Value::Null);
+        }
+        self.history_reply = None;
+        let listing = self.read(|control| control.call_wire(name, arguments))?;
+        let raw: Arc<str> = match self.raw_reply.take() {
+            Some(raw) => raw,
+            None => serde_json::to_string(&listing)?.into(),
+        };
+        if self.recent.is_some() {
+            self.history_reply = Some(HistoryReply {
+                inputs,
+                scan: self.recent_scan_id(),
+                at: std::time::Instant::now(),
+                raw: raw.clone(),
+            });
+        }
+        self.raw_reply = Some(raw);
+        Ok(Value::Null)
+    }
+
+    pub(crate) fn call_wire(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.raw_reply = None;
+        match self.call_reply(name, arguments)? {
+            Reply::Value(value) => Ok(value),
+            Reply::Raw(raw) => {
+                self.raw_reply = Some(raw);
+                Ok(Value::Null)
+            }
+        }
+    }
+
+    pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_reply(name, arguments)?.into_value()
+    }
+
+    pub(crate) fn call_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
+        if self.depth == 0 && self.coordinator_link {
+            use crate::control::load;
+            load::count(load::Count::Answered(load::method(name)));
+        }
+        // Only a caller's own call: one the worker makes while serving another stays here.
+        if self.depth == 0 && !self.local_only && !self.coordinator_link {
+            match crate::worker::fleet::route(self, name, &arguments) {
+                Ok(Some(mut result)) => {
+                    // Other workers' entries come without pictures: this worker's own.
+                    mark_pictures(name, &mut result);
+                    return Ok(Reply::Value(result));
+                }
+                Ok(None) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.call_inner_reply(name, arguments)
+    }
+
+    /// [`Self::call`] without other workers: this worker's own answer with
+    /// its people's and sandboxes', what the fleet route builds on.
+    pub(crate) fn call_inner(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_inner_reply(name, arguments)?.into_value()
+    }
+
+    pub(crate) fn call_inner_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
+        let _within = crate::control::server::Within::enter(name);
+        self.depth += 1;
+        let result = if self.depth == 1 && !self.local_only && !self.without_peers {
+            match vendetta_people::people::peers::route::route(self, name, &arguments) {
+                Ok(Some(result)) => Ok(Reply::Value(result)),
+                Ok(None) => self.call_local_reply(name, arguments),
+                Err(error) => Err(error),
+            }
+        } else if self.depth == 1 && !self.local_only {
+            self.call_local_reply(name, arguments)
+        } else {
+            self.call_host_reply(name, arguments)
+        };
+        self.depth -= 1;
+        if CHANGES_AGENTS.contains(&name) {
+            agents_launched();
+        }
+        if !is_read_method(name) {
+            bump_state_generation();
+        }
+        // Drawn pictures, on this worker's and its sandboxes' and people's entries alike.
+        match result {
+            Ok(Reply::Value(mut listing)) => {
+                mark_pictures(name, &mut listing);
+                Ok(Reply::Value(listing))
+            }
+            other => other,
+        }
+    }
+
+    /// This person's own answer, sandboxes merged, without other people's:
+    /// what the peers route builds on.
+    pub(crate) fn call_local(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_local_reply(name, arguments)?.into_value()
+    }
+
+    pub(super) fn call_local_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
+        let _within = crate::control::server::Within::enter(name);
+        if !self.local_only {
+            match vendetta_people::people::admin::route(self, name, &arguments) {
+                Ok(Some(result)) => return Ok(Reply::Value(result)),
+                Ok(None) => {}
+                Err(error) => return Err(error),
+            }
+            match vendetta_people::people::sharing::route(self, name, &arguments) {
+                Ok(Some(result)) => return Ok(Reply::Value(result)),
+                Ok(None) => {}
+                Err(error) => return Err(error),
+            }
+            // A launch by project and place names its checkout before it is routed.
+            if name == "create_agent"
+                && (arguments.get("project_id").is_some() || arguments.get("place").is_some())
+            {
+                let (arguments, extra) =
+                    match vendetta_projects::projects::placing::place_launch(arguments)? {
+                        vendetta_projects::projects::placing::Placed::Answer(answer) => {
+                            return Ok(Reply::Value(answer));
+                        }
+                        vendetta_projects::projects::placing::Placed::Launch { args, extra } => {
+                            (args, extra)
+                        }
+                    };
+                // Placed in a checkout here: this host's, never a sandbox
+                // that shares the project's name.
+                let here = extra["place"] == vendetta_protocol::rpc::projects::HOST
+                    && extra.get("checkout").is_some();
+                let mut result = if here {
+                    self.call_host(name, arguments)?
+                } else {
+                    self.call_local(name, arguments)?
+                };
+                if result["checked"] == true
+                    && let (Some(result), Some(extra)) = (result.as_object_mut(), extra.as_object())
+                {
+                    result.extend(extra.clone());
+                }
+                return Ok(Reply::Value(result));
+            }
+            match vendetta_people::people::sandboxes::route::route(self, name, &arguments) {
+                Ok(Some(result)) => {
+                    // A manager's act on a sandbox member settles its reminder too.
+                    if ACTS.contains(&name) && !self.relay {
+                        self.acted(&arguments, &result);
+                    }
+                    return Ok(Reply::Value(result));
+                }
+                Ok(None) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.call_host_reply(name, arguments)
+    }
+
+    pub(super) fn call_host(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_host_reply(name, arguments)?.into_value()
+    }
+
+    /// A method's own answer. One that answers with text kept from before
+    /// ([`Self::set_raw_reply`]) comes back as that text, which a caller
+    /// building on the answer reads as a value.
+    pub(super) fn call_host_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
+        let saved = self.raw_reply.take();
+        let result = self.call_handler(name, arguments);
+        let raw = std::mem::replace(&mut self.raw_reply, saved);
+        match (result, raw) {
+            (Ok(_), Some(raw)) => Ok(Reply::Raw(raw)),
+            (result, _) => result.map(Reply::Value),
+        }
+    }
+
+    pub(super) fn call_handler(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        if self.sandboxes_only
+            && let Some(empty) = Self::host_listing_left_out(name)
+        {
+            return Ok(empty);
+        }
+        let (_, handler) = METHODS
+            .iter()
+            .flat_map(|methods| methods.iter())
+            .find(|(method, _)| *method == name)
+            .with_context(|| format!("Unknown tool: {name}"))?;
+        if !ACTS.contains(&name) || self.relay {
+            return handler(self, name, arguments);
+        }
+        let result = handler(self, name, arguments.clone());
+        if let Ok(value) = &result {
+            self.acted(&arguments, value);
+        }
+        result
+    }
+
+    /// This host's own part of a listing, empty, for a control that lists
+    /// only sandboxes; `None` for any other call.
+    pub(super) fn host_listing_left_out(name: &str) -> Option<Value> {
+        Some(match name {
+            "list_agents" => json!({"agents": []}),
+            "list_history" => json!({"entries": []}),
+            "overview" => {
+                let mut board = json!({"as_of_ms": chrono::Utc::now().timestamp_millis()});
+                for section in vendetta_people::people::remote::SECTIONS {
+                    board[section] = json!([]);
+                }
+                board
+            }
+            _ => return None,
+        })
+    }
+
+    /// A manager acted on members, or the owner did: their reminders, the
+    /// manager's or every one's, are settled. A refused act settles nothing.
+    pub(super) fn acted(&mut self, arguments: &Value, value: &Value) {
+        if value["rejected"] == true || value["submitted"] == false {
+            return;
+        }
+        let mut members: Vec<String> = Vec::new();
+        if let Some(id) = arguments["id"].as_str() {
+            if let Ok((conversation, process)) = self.identity_keys(id) {
+                members.extend([conversation, process]);
+            } else if let Some(target) = self.sandbox_handles().get(id)
+                && let Some(key) = vendetta_protocol::sandbox_key(&target.sandbox, &target.key)
+            {
+                members.push(key);
+            }
+        }
+        for key in ["conversation_key", "agent"] {
+            if let Some(key) = arguments[key].as_str() {
+                members.push(key.to_owned());
+            }
+        }
+        if let Some(agents) = arguments["agents"].as_array() {
+            members.extend(agents.iter().filter_map(Value::as_str).map(str::to_owned));
+        }
+        if members.is_empty() {
+            return;
+        }
+        if let Some(caller) = self.launcher().filter(|_| !self.supervised_caller()) {
+            vendetta_agents::agents::relay::acted(Some(&caller), &members);
+        } else if self.is_owner() {
+            vendetta_agents::agents::relay::acted(None, &members);
+        }
+    }
+}
+
+/// What a manager does to a member that settles a reminder of its last
+/// event: a prompt, an answer, an interrupt, closing, renaming, releasing,
+/// or deleting it; the owner's too.
+pub(super) const ACTS: &[&str] = &[
+    "send_message",
+    "answer_agent_question",
+    "answer_agent_approval",
+    "answer_agent_dialog",
+    "interrupt_agent",
+    "close_agent",
+    "kill_agent",
+    "restart_agent",
+    "rename_agent",
+    "release_agents",
+    "delete_agent",
+];

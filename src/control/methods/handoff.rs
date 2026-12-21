@@ -1,0 +1,998 @@
+//! Manager briefs, team updates, first-prompt delivery, and launch naming handoffs.
+
+use super::{
+    Control, Duration, InputBlockReason, Instant, Result, ancestors, bail, discovery, ensure,
+    may_take_input, process_gone, thread, workflows,
+};
+use serde_json::{Value, json};
+
+/// How one prompt names the conversation it goes to.
+pub(super) struct Named {
+    pub(super) conversation: String,
+    pub(super) naming: vendetta_harness::native::Naming,
+    /// The manager waited for this prompt to name it.
+    pub(super) waited: bool,
+}
+
+/// How long a new manager has to take its brief.
+pub(super) const BRIEF_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long `create_agent` waits for a new agent to take its first message
+/// before it holds it (`VENDETTA_TEST_FIRST_PROMPT_MS`).
+pub(super) const FIRST_PROMPT_WAIT: Duration = Duration::from_secs(30);
+/// How often a held first message's or brief's agent is looked at.
+pub(super) const HELD_CHECK: Duration = Duration::from_secs(1);
+
+/// What became of a new agent's first message, or a new manager's brief,
+/// at its launch.
+pub(super) enum Handoff {
+    Sent,
+    /// Still starting: held, and sent once it takes input.
+    Held,
+    NotSent(String),
+}
+
+/// Ends a hold in `held.json` when its thread ends, however it ends.
+pub(super) struct Ended(pub(super) u64);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        vendetta_agents::agents::held::end(self.0);
+    }
+}
+
+/// A new manager's brief, held until it takes input.
+pub(super) struct HeldBrief {
+    /// Its process key, which tells whether it still runs.
+    started: String,
+    /// Its team's key: the process key, then the conversation's.
+    key: String,
+    /// Its server key and pane.
+    at: (String, String),
+    project: String,
+    members: Vec<String>,
+    task: Option<String>,
+}
+
+/// A launch's server key and pane, where its agent is listed.
+pub(super) fn launch_pane(
+    receipt: &vendetta_agents::terminals::terminal::LaunchReceipt,
+) -> (String, String) {
+    let location = receipt.location();
+    let pane = location
+        .target
+        .rsplit_once('.')
+        .map(|(_, pane)| pane.to_owned())
+        .unwrap_or_default();
+    (location.server.clone(), pane)
+}
+
+/// The longest display name `create_agent` passes to a harness at launch.
+pub(super) const MAX_AGENT_NAME: usize = 80;
+
+/// Launch arguments that give a new conversation its display name up front,
+/// from a harness that takes one at launch; one that takes none is named in
+/// the names store once it starts (`create_agent`).
+pub(super) fn name_arguments(provider: &str, name: Option<&str>) -> Result<Vec<String>> {
+    let Some(name) = name else {
+        return Ok(Vec::new());
+    };
+    ensure!(
+        !name.trim().is_empty()
+            && name.trim() == name
+            && name.chars().count() <= MAX_AGENT_NAME
+            && !name.chars().any(char::is_control),
+        "name must be 1 to {MAX_AGENT_NAME} characters on one line"
+    );
+    if !vendetta_agents::agents::harness::capabilities(provider).names_at_launch {
+        return Ok(Vec::new());
+    }
+    vendetta_agents::agents::harnesses::name_arguments(provider, name)
+}
+
+impl Control {
+    pub(in crate::control) fn tell_manager(&mut self, manager: &str, text: &str) -> Option<String> {
+        self.tell(manager, text, false, "Team change", None)
+    }
+
+    /// [`tell_manager`] with a new manager's brief, which names the manager
+    /// only from the owner's request, if it came with one.
+    pub(super) fn brief(
+        &mut self,
+        manager: &str,
+        text: &str,
+        request: Option<&str>,
+    ) -> Option<String> {
+        let text = &workflows::with_preamble(self, manager, text);
+        self.tell(manager, text, false, "Manager brief", request)
+    }
+
+    /// Who a `create_agent` starts the agent for: the manager the worker's own
+    /// reconciler names, else the calling agent.
+    pub(crate) fn creator(&mut self) -> Option<String> {
+        self.creating_for.clone().or_else(|| self.launcher())
+    }
+
+    /// `method`'s listing with the other workers' entries while linked to a
+    /// coordinator, as a client's own call has them, from within another call.
+    pub(super) fn listed_with_fleet(&mut self, method: &str, args: Value) -> Result<Value> {
+        match crate::worker::fleet::route(self, method, &args)? {
+            Some(listing) => Ok(listing),
+            None => self.call(method, args),
+        }
+    }
+
+    /// The manager this call creates an agent for: the worker's own creation
+    /// for it, else the calling agent, which becomes a manager if it was not
+    /// one; never the Master, which neither manages nor joins a team.
+    pub(crate) fn team_creator(&mut self) -> Option<String> {
+        let creator = self.creator();
+        self.team_creator_of(creator)
+    }
+
+    /// [`Self::team_creator`] of a creator already found.
+    pub(crate) fn team_creator_of(&mut self, creator: Option<String>) -> Option<String> {
+        let creator = creator?;
+        (!self.master_conversation(&creator).unwrap_or(true)).then_some(creator)
+    }
+
+    /// The manager `create_agent`'s `managed_by` names, checked: an agent
+    /// that may lead a team, which becomes a manager if it was not one, and
+    /// a launch shown in its project's Agents tab. Another worker's key
+    /// comes from its own route, already checked there.
+    pub(crate) fn named_manager(
+        &mut self,
+        manager: &str,
+        placement: vendetta_protocol::rpc::launch::Placement,
+    ) -> Result<String> {
+        ensure!(
+            !manager.is_empty() && !manager.chars().any(char::is_control),
+            "managed_by names an agent"
+        );
+        ensure!(
+            placement != vendetta_protocol::rpc::launch::Placement::Terminal,
+            "An agent of a team starts in its project's Agents tab, not a terminal window"
+        );
+        let manager = [manager.to_owned()];
+        if self.is_coordinator_link() {
+            self.check_team_call(&manager)?;
+        } else {
+            self.checked_listed(&manager)?;
+        }
+        let [manager] = manager;
+        Ok(manager)
+    }
+
+    /// The manager a `create_agent`'s raw `args` starts its agent for: the
+    /// one `managed_by` names, checked, else the calling agent's team.
+    pub(crate) fn create_manager(&mut self, args: &Value) -> Result<Option<String>> {
+        match args.get("managed_by") {
+            None | Some(Value::Null) => Ok(self.team_creator()),
+            Some(Value::String(named)) => {
+                let placement =
+                    serde_json::from_value(args["placement"].clone()).unwrap_or_default();
+                self.named_manager(named, placement).map(Some)
+            }
+            Some(_) => bail!("managed_by names an agent"),
+        }
+    }
+
+    /// Tells `manager`, unless it is `caller`, that `key` joined its team
+    /// at its start, on a worker or in a sandbox whose create held the team
+    /// change.
+    pub(crate) fn tell_new_member(&mut self, manager: &str, key: &str, caller: Option<&str>) {
+        if caller == Some(manager) {
+            return;
+        }
+        let change = vendetta_agents::agents::teams::Change::started(manager, key);
+        let listed = self.known(&[manager.to_owned(), key.to_owned()]);
+        let _ = self.joined(manager, listed, &change, caller);
+    }
+
+    /// The worker's own `create_agent` for an agent of `manager`'s team: it
+    /// joins that team, muted, as an agent the manager starts does, and a new
+    /// manager's brief names it. Only the worker's code reaches this.
+    pub(crate) fn create_for(&mut self, manager: &str, arguments: Value) -> Result<Value> {
+        self.creating_for = Some(manager.to_owned());
+        let result = self.call("create_agent", arguments);
+        self.creating_for = None;
+        result
+    }
+
+    /// Sends `text` to the listed agent `id` as the worker, named `name`,
+    /// through `send_message`'s guards: a project file agent's brief.
+    pub(crate) fn send_as_worker(&mut self, id: &str, text: &str, name: &str) -> Result<Value> {
+        self.sending_as = Some(vendetta_agents::agents::prompts::Origin::of(
+            vendetta_agents::agents::prompts::OriginKind::Worker,
+            Some(name.to_owned()),
+        ));
+        let sent = self.call(
+            "send_message",
+            json!({"id": id, "text": text, "require_idle": false}),
+        );
+        self.sending_as = None;
+        sent
+    }
+
+    /// Sends `text` to the listed agent `id` as the supervised plugin whose
+    /// label is `label`, through `send_message`'s guards (`plugin_prompt`).
+    pub(in crate::control) fn send_as_plugin(
+        &mut self,
+        id: &str,
+        text: &str,
+        label: &str,
+        require_idle: bool,
+    ) -> Result<Value> {
+        self.sending_as = Some(vendetta_agents::agents::prompts::Origin::of(
+            vendetta_agents::agents::prompts::OriginKind::Plugin,
+            Some(label.to_owned()),
+        ));
+        let sent = self.call(
+            "send_message",
+            json!({"id": id, "text": text, "require_idle": require_idle}),
+        );
+        self.sending_as = None;
+        sent
+    }
+
+    /// Sends the running Master `text` as the worker, under `name`, through
+    /// `send_message`'s guards: the reason it was not taken, or `None`.
+    pub(crate) fn tell_master(&mut self, text: &str, name: &str) -> Option<String> {
+        // Another worker runs the Master: the prompt goes there.
+        if let vendetta_base::enrollment::MasterPlace::Elsewhere(_) =
+            vendetta_base::enrollment::master_place()
+        {
+            return match crate::worker::fleet::master_call(
+                "master_feed",
+                json!({"text": text, "name": name}),
+            ) {
+                Ok(answer) => answer["refused"].as_str().map(str::to_owned),
+                Err(error) => Some(format!("{error:#}")),
+            };
+        }
+        let result = (|| -> Result<Option<String>> {
+            let Some(project) = self.master_project() else {
+                return Ok(Some("There is no Master: [master.start] is not set".into()));
+            };
+            let Some(id) = self.master_handle(project)? else {
+                return Ok(Some("The Master is not running".into()));
+            };
+            let sent = self.send_as_worker(&id, text, name)?;
+            Ok((sent["submitted"] != true).then(|| {
+                sent["reason"]
+                    .as_str()
+                    .unwrap_or("The Master did not take the prompt")
+                    .to_owned()
+            }))
+        })();
+        result.unwrap_or_else(|error| Some(format!("{error:#}")))
+    }
+
+    /// [`tell_manager`] with a team update: a turn it starts, the manager
+    /// not running, is quiet.
+    pub(crate) fn tell_team_update(&mut self, manager: &str, text: &str) -> Option<String> {
+        self.tell(manager, text, true, "Team update", None)
+    }
+
+    /// What Vendetta sends a manager never names it, but for the owner's
+    /// request in its brief.
+    pub(super) fn tell(
+        &mut self,
+        manager: &str,
+        text: &str,
+        update: bool,
+        name: &str,
+        request: Option<&str>,
+    ) -> Option<String> {
+        // A manager on another worker: that worker tells it, as its own.
+        if vendetta_protocol::worker_identity(manager).is_some() {
+            return match vendetta_base::link::ask_coordinator(
+                "fleet_call",
+                json!({"key": manager, "history": false, "method": "team_update",
+                       "params": {"manager": manager, "text": text, "update": update,
+                                  "name": name, "request": request}}),
+                std::time::Duration::from_secs(120),
+            ) {
+                Ok(answer) => answer["refused"].as_str().map(str::to_owned),
+                Err(error) => Some(format!("{error:#}")),
+            };
+        }
+        let mut quiet = false;
+        self.naming = Some(
+            request
+                .map(str::trim)
+                .filter(|request| !request.is_empty())
+                .map_or(vendetta_harness::native::Naming::None, |request| {
+                    vendetta_harness::native::Naming::From(request.to_owned())
+                }),
+        );
+        self.sending_as = Some(vendetta_agents::agents::prompts::Origin::of(
+            vendetta_agents::agents::prompts::OriginKind::Worker,
+            Some(name.to_owned()),
+        ));
+        // The key quiet turns are kept under: the listed conversation's.
+        let mut keyed = manager.to_owned();
+        let result = (|| -> Result<Option<String>> {
+            // A manager recording its conversation moves to a new handle:
+            // refused before anything was typed, it is found again.
+            for _ in 0..3 {
+                let listing = self.call("list_agents", json!({}))?;
+                let Some(agent) = listing["agents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    // Found by the process it was listed as, too.
+                    .find(|agent| {
+                        agent["conversation_key"] == manager || agent["process_key"] == manager
+                    })
+                else {
+                    // An idle-stopped declared manager starts again for its
+                    // team's update, and gets it once it takes input.
+                    if update && vendetta_agents::agents::bindings::hold_for_wake(manager, text)? {
+                        return Ok(None);
+                    }
+                    return Ok(Some("The manager is not running".into()));
+                };
+                let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                keyed = agent["conversation_key"]
+                    .as_str()
+                    .unwrap_or(manager)
+                    .to_owned();
+                // Marked before sending, so the turn it starts cannot outrun it.
+                let mut loud = false;
+                if update && !quiet && agent["state"] != "running" {
+                    if vendetta_agents::agents::relay::update_alerts(
+                        &keyed,
+                        agent["process_key"].as_str().unwrap_or_default(),
+                    ) {
+                        loud = true;
+                    } else {
+                        quiet = true;
+                        vendetta_agents::agents::relay::begin_quiet(
+                            &keyed,
+                            chrono::Utc::now().timestamp_millis(),
+                        );
+                    }
+                }
+                let sent = self.call(
+                    "send_message",
+                    json!({"id": id, "text": text, "require_idle": false}),
+                )?;
+                if sent["submitted"] == true {
+                    if loud {
+                        // The turn it starts is no quiet one, whatever the last
+                        // was; the last one's reply is left as it was until then.
+                        vendetta_agents::agents::relay::end_quiet(&keyed);
+                    }
+                    return Ok(None);
+                }
+                let reason = sent["reason"]
+                    .as_str()
+                    .unwrap_or("The manager did not take the prompt")
+                    .to_owned();
+                let moved = (json!(reason) == json!(InputBlockReason::Unavailable)
+                    || reason == vendetta_agents::agents::listed::Stale.to_string())
+                    && self.resolve(&id).is_err();
+                if !moved {
+                    return Ok(Some(reason));
+                }
+            }
+            Ok(Some(
+                "The manager moved to a new handle while it was told".into(),
+            ))
+        })();
+        self.sending_as = None;
+        self.naming = None;
+        let refused = result.unwrap_or_else(|error| Some(format!("{error:#}")));
+        if quiet && refused.is_some() {
+            vendetta_agents::agents::relay::end_quiet(&keyed);
+        }
+        refused
+    }
+
+    /// How a prompt to `id` names its session: as Vendetta's own send says,
+    /// or, for a manager that started with no request, from this first
+    /// prompt anyone else sends it. Never over the owner's name.
+    pub(super) fn naming_for(&self, id: &str, text: &str) -> Option<Named> {
+        use vendetta_harness::native::Naming;
+        let conversation = self.message_target(id).ok()?.2;
+        let waited = self.naming.is_none();
+        if waited && !vendetta_agents::agents::teams::current().is_unnamed(&conversation) {
+            return None;
+        }
+        let naming = match self.naming.clone() {
+            _ if vendetta_agents::agents::names::owner().contains_key(&conversation) => {
+                Naming::None
+            }
+            Some(naming) => naming,
+            None => Naming::From(text.to_owned()),
+        };
+        Some(Named {
+            conversation,
+            naming,
+            waited,
+        })
+    }
+
+    /// After a prompt was taken: a waiting manager is named, by its Mod for a
+    /// harness with one, else by Vendetta from the request.
+    pub(super) fn named(&mut self, named: Option<Named>, provider: &str) {
+        let Some(named) = named else {
+            return;
+        };
+        if named.waited {
+            let _ = vendetta_agents::agents::teams::update(|teams| {
+                teams.set_unnamed(&named.conversation, false);
+                Ok(())
+            });
+        }
+        if !vendetta_agents::agents::harness::capabilities(provider).has_mod
+            && let vendetta_harness::native::Naming::From(text) = &named.naming
+        {
+            let text = vendetta_protocol::sharing::without_sender(text);
+            let _ = vendetta_agents::agents::names::request(
+                &named.conversation,
+                &vendetta_agents::agents::names::from_request(text),
+            );
+        }
+    }
+
+    /// Notes final replies of a muted member one of its managers read, so
+    /// the relay does not tell that manager of them again.
+    pub(super) fn read_by_manager(&mut self, member: &str, anchors: impl Iterator<Item = String>) {
+        if !vendetta_agents::agents::mutes::current().contains(member) {
+            return;
+        }
+        let Some(caller) = self.launcher() else {
+            return;
+        };
+        if vendetta_agents::agents::teams::current().manages(&caller, member) {
+            vendetta_agents::agents::relay::read(&caller, member, anchors);
+        }
+    }
+
+    /// [`Self::read_by_manager`] for a sandbox agent's replies read through its
+    /// link: `member` finds its wrapped conversation key in the host's listing,
+    /// the one the caller is found in.
+    pub(crate) fn read_by_manager_routed(
+        &mut self,
+        member: impl FnOnce(&[Value]) -> Option<String>,
+        anchors: Vec<String>,
+    ) {
+        let caller = self.caller();
+        let Ok(listing) = self.call("list_agents", json!({})) else {
+            return;
+        };
+        let Some(agents) = listing["agents"].as_array() else {
+            return;
+        };
+        let Some(member) = member(agents) else {
+            return;
+        };
+        if !vendetta_agents::agents::mutes::current().contains(&member) {
+            return;
+        }
+        let Some(launcher) = crate::worker::alerts::caller(
+            caller,
+            &ancestors(caller),
+            agents,
+            discovery::process_start,
+        ) else {
+            return;
+        };
+        if vendetta_agents::agents::teams::current().manages(&launcher, &member) {
+            vendetta_agents::agents::relay::read(&launcher, &member, anchors);
+        }
+    }
+
+    /// Waits for an agent it just launched to take input. Its listed id and
+    /// conversation key once it does, the key following the agent the pane
+    /// shows (a team kept by the started key follows it, renamed); else the
+    /// last key and why not, after `wait`. `who` names it in reasons.
+    pub(super) fn await_input(
+        &mut self,
+        (server, pane): (&str, &str),
+        started: &str,
+        who: &str,
+        wait: Duration,
+    ) -> (String, std::result::Result<String, String>) {
+        let deadline = Instant::now() + wait;
+        let mut key = started.to_owned();
+        let mut reason = format!("The {who} did not start in time");
+        loop {
+            let found = self
+                .call("list_agents", json!({}))
+                .ok()
+                .and_then(|listing| {
+                    listing["agents"]
+                        .as_array()?
+                        .iter()
+                        .find(|agent| agent["pane"] == pane && agent["server_key"] == server)
+                        .cloned()
+                });
+            if let Some(agent) = found {
+                let conversation = agent["conversation_key"].as_str().unwrap_or_default();
+                if !conversation.is_empty() && conversation != key {
+                    let pair = [(key.clone(), conversation.to_owned())];
+                    if vendetta_agents::agents::teams::update(|teams| Ok(teams.rename(&pair)))
+                        .is_ok()
+                    {
+                        key = conversation.to_owned();
+                    }
+                }
+                let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                let ready = may_take_input(&agent)
+                    && !id.is_empty()
+                    && self
+                        .call(
+                            "read_agent",
+                            json!({"id": id, "lines": 1, "check_input": true}),
+                        )
+                        .is_ok_and(|status| {
+                            if status["input_ready"] != true {
+                                reason = format!(
+                                    "The {who} is not taking input ({})",
+                                    status["input_blocked_reason"]
+                                        .as_str()
+                                        .unwrap_or("starting")
+                                );
+                            }
+                            status["input_ready"] == true
+                        });
+                if ready {
+                    return (key, Ok(id));
+                }
+            }
+            // A stop ends the wait as its deadline does: the held path takes it.
+            if Instant::now() >= deadline || crate::control::server::stopping() {
+                return (key, Err(reason));
+            }
+            thread::sleep(vendetta_protocol::scaled(Duration::from_millis(200)));
+        }
+    }
+
+    /// Waits for a manager it just launched to take input, then sends its
+    /// brief once. One still starting when the wait ends, its process
+    /// running, has it held and sent once it takes input (`hold_brief`).
+    /// Its conversation key, and what became of the brief; the team follows
+    /// the agent the pane shows.
+    pub(super) fn brief_manager(
+        &mut self,
+        receipt: &vendetta_agents::terminals::terminal::LaunchReceipt,
+        started: &str,
+        project: &str,
+        members: &[String],
+        task: Option<&str>,
+    ) -> (String, Handoff) {
+        let (server, pane) = launch_pane(receipt);
+        let wait = vendetta_protocol::deadline("BRIEF", BRIEF_TIMEOUT);
+        let (key, ready) = self.await_input((&server, &pane), started, "manager", wait);
+        if let Err(reason) = ready {
+            if process_gone(started).is_ok_and(|(gone, _)| !gone) {
+                let brief = HeldBrief {
+                    started: started.to_owned(),
+                    key: key.clone(),
+                    at: (server, pane),
+                    project: project.to_owned(),
+                    members: members.to_vec(),
+                    task: task.map(str::to_owned),
+                };
+                self.hold_brief(brief);
+                return (key, Handoff::Held);
+            }
+            return (
+                key,
+                Handoff::NotSent(format!("{reason}; no brief was sent")),
+            );
+        }
+        match self.send_brief(&key, project, members, task) {
+            Ok(()) => (key, Handoff::Sent),
+            Err(why) => (key, Handoff::NotSent(why)),
+        }
+    }
+
+    /// A new manager's brief as its team stands now, sent once; marked
+    /// briefed once it went.
+    pub(super) fn send_brief(
+        &mut self,
+        key: &str,
+        project: &str,
+        members: &[String],
+        task: Option<&str>,
+    ) -> std::result::Result<(), String> {
+        let above = self.above(key);
+        let brief = self.listed(members).map(|listed| {
+            vendetta_agents::agents::teams::brief(
+                project,
+                &listed,
+                task,
+                above
+                    .as_ref()
+                    .map(|(listed, muted)| (listed.as_slice(), *muted)),
+            )
+        });
+        let told = brief
+            .map_err(|error| format!("{error:#}"))
+            .and_then(|brief| self.brief(key, &brief, task).map_or(Ok(()), Err));
+        if told.is_ok() {
+            // With no request, the owner's first prompt names it.
+            let unnamed = task.is_none_or(|task| task.trim().is_empty());
+            let _ = vendetta_agents::agents::teams::update(|teams| {
+                teams.mark_briefed(key);
+                teams.set_unnamed(key, unnamed);
+                Ok(())
+            });
+        }
+        told
+    }
+
+    /// Sends a new manager its brief once it takes input, on a thread of its
+    /// own, as `create_agent` returns: held in memory while its process
+    /// runs, the team followed to the conversation the pane shows, the brief
+    /// written as the team stands when it goes. One that exits first, or
+    /// refuses it, gets a note saying it was not sent.
+    pub(super) fn hold_brief(&mut self, mut brief: HeldBrief) {
+        let terminals = self.terminals.clone();
+        let hold = vendetta_agents::agents::held::begin(
+            vendetta_agents::agents::held::Kind::Brief,
+            &brief.key,
+        );
+        let spawned = vendetta_instance::Builder::new()
+            .name("held-brief".into())
+            .spawn(move || {
+                let _ended = Ended(hold);
+                let mut control = Control::new(terminals);
+                let why = loop {
+                    if process_gone(&brief.started).is_ok_and(|(gone, _)| gone) {
+                        break "The manager exited before it took input".to_owned();
+                    }
+                    let at = (brief.at.0.as_str(), brief.at.1.as_str());
+                    let (key, ready) =
+                        control.await_input(at, &brief.key, "manager", Duration::ZERO);
+                    vendetta_agents::agents::held::rekey(hold, &key);
+                    brief.key = key;
+                    if ready.is_err() {
+                        thread::sleep(HELD_CHECK);
+                        continue;
+                    }
+                    match control.send_brief(
+                        &brief.key,
+                        &brief.project,
+                        &brief.members,
+                        brief.task.as_deref(),
+                    ) {
+                        Ok(()) => return,
+                        Err(why) => break why,
+                    }
+                };
+                eprintln!("A new manager's brief was not sent: {why}");
+                vendetta_agents::agents::annotations::worker_note(
+                    &brief.key,
+                    &format!("Its brief was not sent: {why}"),
+                );
+            });
+        if let Err(error) = spawned {
+            vendetta_agents::agents::held::end(hold);
+            eprintln!("A new manager's brief was not held: {error}");
+        }
+    }
+
+    /// Waits for an agent it just launched to take input, then sends it the
+    /// caller's first prompt once, through `send_message`'s guards, as the
+    /// caller would. One still starting when the wait ends, its process
+    /// running, has it held and sent once it takes input (`hold_first`).
+    /// Its conversation key, and what became of the prompt. Never sent twice.
+    pub(super) fn first_prompt(
+        &mut self,
+        receipt: &vendetta_agents::terminals::terminal::LaunchReceipt,
+        started: &str,
+        prompt: &str,
+        provider: &str,
+        images: Vec<vendetta_media::Image>,
+    ) -> (String, Handoff) {
+        let wait = vendetta_protocol::deadline("FIRST_PROMPT", FIRST_PROMPT_WAIT);
+        let (server, pane) = launch_pane(receipt);
+        let (key, ready) = self.await_input((&server, &pane), started, "agent", wait);
+        let id = match ready {
+            Ok(id) => id,
+            Err(reason) => {
+                if process_gone(started).is_ok_and(|(gone, _)| !gone) {
+                    self.hold_first(started, Some((server, pane)), prompt, images);
+                    return (key, Handoff::Held);
+                }
+                return (
+                    key,
+                    Handoff::NotSent(format!("{reason}; the first message was not sent")),
+                );
+            }
+        };
+        match self.send_first(&id, prompt, provider, &images) {
+            Ok(()) => (key, Handoff::Sent),
+            Err(reason) => (key, Handoff::NotSent(reason)),
+        }
+    }
+
+    /// Sends a new agent's first message, as this caller would, once the
+    /// agent takes input, on a thread of its own, as `create_agent` returns:
+    /// held in memory while its process runs, through dialogs the owner
+    /// answers in its terminal, never sent twice. One that exits first, or
+    /// refuses it, gets a note saying it was not sent.
+    pub(super) fn hold_first(
+        &mut self,
+        started: &str,
+        pane: Option<(String, String)>,
+        prompt: &str,
+        images: Vec<vendetta_media::Image>,
+    ) {
+        use vendetta_protocol::rpc::launch::FirstOutcome;
+        let origin = self.prompt_origin(None);
+        let terminals = self.terminals.clone();
+        let key = started.to_owned();
+        let prompt = prompt.to_owned();
+        let hold =
+            vendetta_agents::agents::held::begin(vendetta_agents::agents::held::Kind::Prompt, &key);
+        let spawned = vendetta_instance::Builder::new()
+            .name("first-prompt".into())
+            .spawn(move || {
+                let _ended = Ended(hold);
+                let mut control = Control::new(terminals).local_only();
+                control.sending_as = Some(origin);
+                let pane = pane
+                    .as_ref()
+                    .map(|(server, pane)| (server.as_str(), pane.as_str()));
+                loop {
+                    let delivered =
+                        control.deliver_first(&key, pane, Some(&prompt), &images, Duration::ZERO);
+                    if let Some(conversation) = &delivered.conversation_key {
+                        vendetta_agents::agents::held::rekey(hold, conversation);
+                    }
+                    let why = match delivered.outcome {
+                        FirstOutcome::Sent | FirstOutcome::Ready => return,
+                        FirstOutcome::Waiting | FirstOutcome::NeedsYou => {
+                            thread::sleep(HELD_CHECK);
+                            continue;
+                        }
+                        FirstOutcome::Refused | FirstOutcome::Gone => delivered
+                            .reason
+                            .unwrap_or_else(|| "it did not take it".into()),
+                    };
+                    let conversation = delivered.conversation_key.unwrap_or(key);
+                    eprintln!("A new agent's first message was not sent: {why}");
+                    vendetta_agents::agents::annotations::worker_note(
+                        &conversation,
+                        &format!("Its first message was not sent: {why}"),
+                    );
+                    return;
+                }
+            });
+        if let Err(error) = spawned {
+            vendetta_agents::agents::held::end(hold);
+            eprintln!("A new agent's first message was not held: {error}");
+        }
+    }
+
+    /// Sends a new agent its first message once, through `send_message`'s
+    /// guards: photos natively where the provider takes images, else as
+    /// private files the prompt names. A harness that takes input before it
+    /// records its conversation (Codex) may record it meanwhile, which moves
+    /// its process to a new handle: refused as unavailable or stale, nothing
+    /// typed, the message goes to the process's new handle.
+    pub(super) fn send_first(
+        &mut self,
+        id: &str,
+        prompt: &str,
+        provider: &str,
+        images: &[vendetta_media::Image],
+    ) -> std::result::Result<(), String> {
+        let prompt = workflows::with_preamble(self, id, prompt);
+        let mut id = id.to_owned();
+        for _ in 0..3 {
+            match self.send_first_once(&id, &prompt, provider, images) {
+                // Refused before anything was typed: unavailable, or its handle stale.
+                Err(reason)
+                    if (json!(reason) == json!(InputBlockReason::Unavailable)
+                        || reason == vendetta_agents::agents::listed::Stale.to_string())
+                        && self.resolve(&id).is_err() =>
+                {
+                    match self.rehandled(&id) {
+                        Some(next) => id = next,
+                        None => return Err(reason),
+                    }
+                }
+                sent => return sent,
+            }
+        }
+        self.send_first_once(&id, &prompt, provider, images)
+    }
+
+    /// The listed handle of the process `id` named, once its handle went
+    /// stale (it recorded its conversation).
+    pub(super) fn rehandled(&mut self, id: &str) -> Option<String> {
+        let (_, process) = self.identity_keys(id).ok()?;
+        let listing = self.call("list_agents", json!({})).ok()?;
+        listing["agents"]
+            .as_array()?
+            .iter()
+            .find(|agent| agent["process_key"] == process.as_str())?["id"]
+            .as_str()
+            .filter(|next| *next != id)
+            .map(str::to_owned)
+    }
+
+    pub(super) fn send_first_once(
+        &mut self,
+        id: &str,
+        prompt: &str,
+        provider: &str,
+        images: &[vendetta_media::Image],
+    ) -> std::result::Result<(), String> {
+        let sent = if images.is_empty()
+            || vendetta_agents::agents::harness::capabilities(provider).native_images
+        {
+            if images.is_empty() {
+                self.call(
+                    "send_message",
+                    json!({"id": id, "text": prompt, "require_idle": false}),
+                )
+            } else {
+                self.send_image(id, images, prompt)
+            }
+        } else {
+            vendetta_people::people::sandboxes::inside::photo_prompt(images, prompt).and_then(
+                |prompt| {
+                    self.call(
+                        "send_message",
+                        json!({"id": id, "text": prompt, "require_idle": false}),
+                    )
+                },
+            )
+        };
+        sent.map_err(|error| format!("{error:#}")).and_then(|sent| {
+            if sent["submitted"] == true {
+                Ok(())
+            } else {
+                Err(sent["reason"]
+                    .as_str()
+                    .unwrap_or("The agent did not take the first message")
+                    .to_owned())
+            }
+        })
+    }
+
+    /// One bounded wait for an agent `create_agent {defer_prompt}` started
+    /// to take input, found by its process or conversation key, or by its
+    /// pane, then its first message sent once. A provider dialog waiting on
+    /// the owner ends the wait at once; nothing is sent then.
+    pub(in crate::control) fn deliver_first(
+        &mut self,
+        key: &str,
+        pane: Option<(&str, &str)>,
+        prompt: Option<&str>,
+        images: &[vendetta_media::Image],
+        wait: Duration,
+    ) -> vendetta_protocol::rpc::launch::Delivered {
+        use vendetta_protocol::rpc::launch::{Delivered, FirstOutcome};
+        let deadline = Instant::now() + wait;
+        let mut conversation = None;
+        let mut reason = "The agent has not started yet".to_owned();
+        let done = |outcome, reason: Option<String>, conversation: Option<String>| Delivered {
+            outcome,
+            reason,
+            conversation_key: conversation,
+        };
+        loop {
+            let found = self
+                .call("list_agents", json!({}))
+                .ok()
+                .and_then(|listing| {
+                    listing["agents"]
+                        .as_array()?
+                        .iter()
+                        .find(|agent| {
+                            agent["process_key"] == key
+                                || agent["conversation_key"] == key
+                                || pane.is_some_and(|(server, pane)| {
+                                    agent["server_key"] == server && agent["pane"] == pane
+                                })
+                        })
+                        .cloned()
+                });
+            match found {
+                None => {
+                    if process_gone(key).is_ok_and(|(gone, _)| gone) {
+                        return done(
+                            FirstOutcome::Gone,
+                            Some("The agent exited before it took input".into()),
+                            conversation,
+                        );
+                    }
+                }
+                Some(agent) => {
+                    if let Some(key) = agent["conversation_key"]
+                        .as_str()
+                        .filter(|key| !key.is_empty())
+                    {
+                        conversation = Some(key.to_owned());
+                    }
+                    let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                    let named = may_take_input(&agent);
+                    let status = (named && !id.is_empty())
+                        .then(|| {
+                            self.call(
+                                "read_agent",
+                                json!({"id": id, "lines": 1, "check_input": true}),
+                            )
+                            .ok()
+                        })
+                        .flatten();
+                    if let Some(status) = status {
+                        if status["input_ready"] == true {
+                            let default;
+                            let provider = match agent["provider"]
+                                .as_str()
+                                .and_then(vendetta_base::harnesses::id_of)
+                            {
+                                Some(provider) => provider,
+                                None => {
+                                    match vendetta_agents::agents::harnesses::default_provider() {
+                                        Ok(provider) => {
+                                            default = provider;
+                                            &default
+                                        }
+                                        Err(why) => {
+                                            let why = format!("{why:#}");
+                                            return done(
+                                                FirstOutcome::Refused,
+                                                Some(why),
+                                                conversation,
+                                            );
+                                        }
+                                    }
+                                }
+                            };
+                            let text = prompt.unwrap_or_default();
+                            if text.is_empty() && images.is_empty() {
+                                return done(FirstOutcome::Ready, None, conversation);
+                            }
+                            return match self.send_first(&id, text, provider, images) {
+                                Ok(()) => done(FirstOutcome::Sent, None, conversation),
+                                Err(why) => done(FirstOutcome::Refused, Some(why), conversation),
+                            };
+                        }
+                        match status["input_blocked_reason"].as_str() {
+                            Some("approval") => {
+                                return done(
+                                    FirstOutcome::NeedsYou,
+                                    Some(
+                                        "A dialog in its terminal waits for you, such as trusting this folder."
+                                            .into(),
+                                    ),
+                                    conversation,
+                                );
+                            }
+                            Some("question_pending") => {
+                                return done(
+                                    FirstOutcome::NeedsYou,
+                                    Some(
+                                        "A question in its terminal waits for your answer.".into(),
+                                    ),
+                                    conversation,
+                                );
+                            }
+                            other => {
+                                reason = format!(
+                                    "The agent is not taking input yet ({})",
+                                    other.unwrap_or("starting")
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            // A stop ends the wait as its deadline does.
+            if Instant::now() >= deadline || crate::control::server::stopping() {
+                return done(FirstOutcome::Waiting, Some(reason), conversation);
+            }
+            thread::sleep(vendetta_protocol::scaled(Duration::from_millis(200)));
+        }
+    }
+}

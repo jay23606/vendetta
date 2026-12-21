@@ -1,0 +1,480 @@
+//! Conversation deletion, kept/ephemeral marking, and process-exit verification helpers.
+
+use super::{
+    Context, Control, Duration, Instant, MAX_TEAM_CALL, Result, bail, conversation_of, discovery,
+    ensure, history, process_identity,
+};
+use serde_json::{Value, json};
+
+/// A new handle or disappearing discovery result is not proof of process exit.
+/// Both keys must name the same provider, and the replacement must be live.
+/// Whether the exact process `key` names is proven exited: a host process
+/// from another boot, or whose pid no longer runs with its start time; a
+/// sandbox's process once its project is no longer a sandbox project (its
+/// container went with it). Also whether that is why. Never a peer's.
+pub(super) fn process_gone(key: &str) -> Result<(bool, bool)> {
+    if let Some((sandbox, _)) = vendetta_protocol::sandbox_identity(key) {
+        let state = vendetta_protocol::state_directory();
+        let recorded =
+            vendetta_people::people::sandboxes::projects::read(&state)?.contains_key(sandbox);
+        return Ok((!recorded, !recorded));
+    }
+    let Some((boot, _, pid, start)) = process_identity(key) else {
+        return Ok((false, false));
+    };
+    Ok((
+        boot != vendetta_ui_common::process::boot_id() || history::process_exited(pid, start),
+        false,
+    ))
+}
+
+pub(super) fn replaced_process_exited(previous: &str, current: &str) -> bool {
+    let Some((old_boot, old_provider, old_pid, old_start)) = process_identity(previous) else {
+        return false;
+    };
+    let Some((boot, provider, pid, start)) = process_identity(current) else {
+        return false;
+    };
+    let valid_boot = |value: &str| {
+        value.len() == 36
+            && value.bytes().enumerate().all(|(index, byte)| {
+                if matches!(index, 8 | 13 | 18 | 23) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+                }
+            })
+    };
+    previous != current
+        && old_provider == provider
+        && valid_boot(old_boot)
+        && boot == vendetta_ui_common::process::boot_id()
+        && discovery::process_start(pid) == start
+        && (old_boot != boot || history::process_exited(old_pid, old_start))
+}
+
+/// A history entry's process (boot, provider, pid, start) and conversation.
+pub(super) type ArchiveKey = ((String, String, u32, String), String);
+
+impl Control {
+    /// Deletes an agent: the owner any but the Master, a manager a member of
+    /// its own team it no longer needs. Stops it, if live, with one SIGTERM
+    /// once confirmed idle, then deletes the exited conversation, its chats
+    /// and topics, as the owner's deletion does. Its conversation files stay.
+    /// Refuses, changing nothing, a kept one, a live one not idle, a manager
+    /// whose team still has members, and, for a manager, any other agent.
+    pub(super) fn delete_agent(
+        &mut self,
+        key: &str,
+    ) -> Result<vendetta_protocol::rpc::teams::AgentDeleted> {
+        let rejected = |reason: &str| vendetta_protocol::rpc::teams::AgentDeleted {
+            agent: key.to_owned(),
+            deleted: false,
+            rejected: true,
+            reason: Some(reason.to_owned()),
+            topics: None,
+        };
+        let caller = match self.owner_check() {
+            Ok(()) => None,
+            Err(why) => {
+                let Some(caller) = self.launcher() else {
+                    return Ok(rejected(&format!(
+                        "owner_only: only the owner or an agent's manager deletes it: {why}"
+                    )));
+                };
+                Some(caller)
+            }
+        };
+        let teams = vendetta_agents::agents::teams::current();
+        // Another worker's agent: that worker deletes it, as it deletes its
+        // own, once this one checked a manager's rights on the shared teams.
+        if vendetta_protocol::worker_identity(key).is_some() {
+            if let Some(caller) = &caller {
+                if !teams.manages(caller, key) {
+                    return Ok(rejected("A manager deletes only members of its own team"));
+                }
+                if teams.managers_of(key).len() > 1 {
+                    return Ok(rejected(
+                        "Another manager leads it too; release it from your team instead",
+                    ));
+                }
+            }
+            let mut deleted: vendetta_protocol::rpc::teams::AgentDeleted = serde_json::from_value(
+                crate::worker::fleet::agent_call(key, "delete_agent", json!({"agent": key}))?,
+            )?;
+            if deleted.deleted {
+                crate::worker::fleet::deleted_elsewhere();
+            }
+            // Its conversation as this worker names it.
+            if let Some((worker, _)) = vendetta_protocol::worker_identity(key)
+                && vendetta_protocol::worker_identity(&deleted.agent).is_none()
+                && let Some(wrapped) = vendetta_protocol::worker_key(worker, &deleted.agent)
+            {
+                deleted.agent = wrapped;
+            }
+            // Its chats on this worker's own plugins are this worker's to
+            // delete once that worker deleted it.
+            if deleted.deleted
+                && let Some(topics) = self.delete_orphaned_chats(&deleted.agent)?
+            {
+                deleted.topics = Some(deleted.topics.unwrap_or(0) + topics);
+            }
+            return Ok(deleted);
+        }
+        let live = self.call("list_agents", json!({}))?;
+        let history = self.call("list_history", json!({"limit": 2000}))?;
+        // A conversation that never took a prompt is in no listing once it
+        // ended, only in its team; one whose history entry is gone, only in
+        // its chats.
+        let conversation = conversation_of(key, &live["agents"])
+            .or_else(|| conversation_of(key, &history["entries"]))
+            .transpose()?
+            .or_else(|| {
+                (teams.is_manager(key) || !teams.managers_of(key).is_empty())
+                    .then(|| key.to_owned())
+            });
+        let conversation = match conversation {
+            Some(conversation) => conversation,
+            None if !vendetta_agents::agents::lifecycle::orphaned(key)?.is_empty() => {
+                key.to_owned()
+            }
+            None => bail!("unknown_agent: Unknown agent {key}"),
+        };
+        if let Some(caller) = &caller {
+            if !teams.manages(caller, &conversation) {
+                return Ok(rejected("A manager deletes only members of its own team"));
+            }
+            if teams.managers_of(&conversation).len() > 1 {
+                return Ok(rejected(
+                    "Another manager leads it too; release it from your team instead",
+                ));
+            }
+            if vendetta_agents::agents::bindings::is_declared(&conversation, "") {
+                return Ok(rejected(
+                    "Its project's vendetta.toml declares it; only the owner deletes it",
+                ));
+            }
+        } else if self.master_conversation(&conversation)? {
+            return Ok(rejected("The Master is never deleted; stop it instead"));
+        }
+        if !teams.members(&conversation).is_empty() {
+            return Ok(rejected(if caller.is_some() {
+                "It manages a team that still has members; it deletes or releases them first"
+            } else {
+                "It manages a team that still has members; delete or release them first"
+            }));
+        }
+        let kept = vendetta_agents::agents::kept::checked().map_err(anyhow::Error::msg)?;
+        let mut processes = live["agents"]
+            .as_array()
+            .into_iter()
+            .chain(history["entries"].as_array())
+            .flatten()
+            .filter(|entry| entry["conversation_key"] == conversation.as_str())
+            .filter_map(|entry| entry["process_key"].as_str());
+        if vendetta_agents::agents::kept::is_kept(&kept, &conversation, "")
+            || processes.any(|process| kept.contains(process))
+        {
+            return Ok(rejected(if caller.is_some() {
+                "The owner keeps this conversation"
+            } else {
+                "It is kept; stop keeping it first"
+            }));
+        }
+        let running: Vec<Value> = live["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|agent| agent["conversation_key"] == conversation.as_str())
+            .cloned()
+            .collect();
+        let topics = match self.stop_and_delete(&conversation, &running, true)? {
+            Ok(topics) => topics,
+            Err(reason) => return Ok(rejected(reason)),
+        };
+        Ok(vendetta_protocol::rpc::teams::AgentDeleted {
+            agent: conversation,
+            deleted: true,
+            topics: Some(topics),
+            ..Default::default()
+        })
+    }
+
+    /// Stops a conversation's `running` agents, each with one SIGTERM once
+    /// confirmed idle with no question open, waits for its confirmed exit,
+    /// then deletes the exited conversation, its chats and topics, as the
+    /// owner's deletion does. Its files stay. `settled`: an agent listed
+    /// idle or Unknown with no question open, which the guarded stop
+    /// refuses, is closed regardless. One that never took a prompt, which
+    /// the history never records, leaves only Vendetta's own state, its
+    /// teams and mutes among it, to forget; one whose history entry is gone
+    /// leaves that and its chats. The number of chats and topics;
+    /// why, when it left the conversation alone.
+    pub(crate) fn stop_and_delete(
+        &mut self,
+        conversation: &str,
+        running: &[Value],
+        settled: bool,
+    ) -> Result<std::result::Result<usize, &'static str>> {
+        for agent in running {
+            let state = agent["state"].as_str();
+            let idle = matches!(state, Some("idle" | "input" | "limited"));
+            let stuck = settled && (idle || state == Some("unknown"));
+            if !(idle || stuck) || agent["question_pending"] == true {
+                return Ok(Err(
+                    "It is working, asking, or waiting on an approval; wait for it, or interrupt it first",
+                ));
+            }
+            let id = agent["id"].as_str().context("Invalid agent listing")?;
+            let mut closed = self.close_agent(id, true)?;
+            if !closed.terminated && stuck {
+                closed = self.close_agent(id, false)?;
+            }
+            if closed.stopping {
+                return Ok(Err(
+                    "It did not exit after Stop; force stop it, then delete it",
+                ));
+            }
+            if !closed.terminated {
+                return Ok(Err(
+                    "It changed while being stopped and was left running; inspect it before trying again",
+                ));
+            }
+        }
+        // Its exit reaches the history with the next scan.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let entry = loop {
+            let (entries, _, _) = self.auto_delete_view()?;
+            let live = entries.iter().any(|entry| {
+                !entry.exited
+                    && vendetta_agents::agents::lifecycle::conversation(entry) == conversation
+            });
+            let exited = entries.into_iter().find(|entry| {
+                entry.exited
+                    && vendetta_agents::agents::lifecycle::conversation(entry) == conversation
+            });
+            let mut found = exited.filter(|_| !live);
+            if found.is_none() && !live {
+                // A listing reads only the newest journals: look in them all.
+                // One that never took a prompt wrote no transcript, so none
+                // keeps it once stopped: only its place in teams and the rest
+                // of Vendetta's own state remain.
+                let (_, panes) = self.snapshot()?;
+                let recorded =
+                    history::refresh_conversations(&panes, &self.unplaced, &[conversation]);
+                if recorded.is_empty() {
+                    // Its history entry is gone, aged out or deleted, but
+                    // chats are still bound to it: they go as an exited
+                    // conversation's do.
+                    if let Some(topics) = self.delete_orphaned_chats(conversation)? {
+                        return Ok(Ok(topics));
+                    }
+                    let processes: Vec<String> = running
+                        .iter()
+                        .filter_map(|agent| agent["process_key"].as_str())
+                        .map(str::to_owned)
+                        .collect();
+                    vendetta_agents::agents::deletion::forget(
+                        &[conversation.to_owned()],
+                        &processes,
+                    );
+                    return Ok(Ok(0));
+                }
+                if recorded.iter().all(|entry| entry.exited) {
+                    found = recorded.into_iter().next();
+                }
+            }
+            if let Some(entry) = found {
+                break entry;
+            }
+            if Instant::now() >= deadline {
+                bail!(
+                    "It stopped, but its conversation was not seen exited in time; it was not deleted. Inspect it before trying again"
+                )
+            }
+            std::thread::sleep(vendetta_protocol::scaled(Duration::from_millis(250)));
+        };
+        let plan = vendetta_agents::agents::deletion::exited(&self.terminals.server_key()?, entry)?;
+        let topics = plan.entries[0].1.len();
+        vendetta_agents::agents::deletion::carry_out(&plan, &self.terminals, self.caller())?;
+        Ok(Ok(topics))
+    }
+
+    /// Deletes the chats still bound to `conversation`, which no live agent
+    /// or history entry here knows, as an exited conversation's: the number
+    /// of chats and topics, or `None` when none are.
+    pub(super) fn delete_orphaned_chats(&mut self, conversation: &str) -> Result<Option<usize>> {
+        let orphaned = vendetta_agents::agents::lifecycle::orphaned(conversation)?;
+        if orphaned.is_empty() {
+            return Ok(None);
+        }
+        let plan = vendetta_agents::agents::deletion::planned(
+            &self.terminals.server_key()?,
+            Vec::new(),
+            &[],
+            orphaned,
+        )?;
+        let topics = plan.entries.iter().map(|(_, bound)| bound.len()).sum();
+        vendetta_agents::agents::deletion::carry_out(&plan, &self.terminals, self.caller())?;
+        Ok(Some(topics))
+    }
+
+    /// Keeps or stops keeping conversations named by conversation or process
+    /// key, so auto-delete never deletes them. The owner's alone: the chooser,
+    /// supervised plugins, and callers no agent runs. Refuses, changing
+    /// nothing, a key to keep that no live agent or recorded conversation
+    /// has; one to stop keeping may be any kept key. Keeping one ends its
+    /// being ephemeral.
+    pub(super) fn keep(&mut self, keys: &[String], kept: bool) -> Result<Value> {
+        let conversations = self.mark_owned(
+            &vendetta_agents::agents::kept::KEPT,
+            &vendetta_agents::agents::kept::EPHEMERAL,
+            keys,
+            kept,
+            "keeps conversations",
+            false,
+        )?;
+        Ok(serde_json::to_value(vendetta_protocol::rpc::teams::Kept {
+            agents: conversations,
+            kept,
+        })?)
+    }
+
+    /// Makes conversations ephemeral, so they go once idle, or no longer;
+    /// as `keep`, and making one ephemeral stops keeping it. Refuses the Master.
+    pub(super) fn ephemeral(&mut self, keys: &[String], ephemeral: bool) -> Result<Value> {
+        let conversations = self.mark_owned(
+            &vendetta_agents::agents::kept::EPHEMERAL,
+            &vendetta_agents::agents::kept::KEPT,
+            keys,
+            ephemeral,
+            "makes conversations ephemeral",
+            true,
+        )?;
+        Ok(serde_json::to_value(
+            vendetta_protocol::rpc::teams::Ephemeral {
+                agents: conversations,
+                ephemeral,
+            },
+        )?)
+    }
+
+    /// Puts conversations named by conversation or process key in the
+    /// owner's `store`, taking them out of `other`, or takes them out of it;
+    /// their conversation keys.
+    pub(super) fn mark_owned(
+        &mut self,
+        store: &vendetta_agents::agents::kept::Store,
+        other: &vendetta_agents::agents::kept::Store,
+        keys: &[String],
+        on: bool,
+        what: &str,
+        refuse_master: bool,
+    ) -> Result<Vec<String>> {
+        ensure!(!keys.is_empty(), "Name at least one agent");
+        ensure!(
+            keys.len() <= MAX_TEAM_CALL,
+            "At most {MAX_TEAM_CALL} agents at once"
+        );
+        ensure!(
+            self.launcher().is_none(),
+            "Only the owner {what}; an agent may not"
+        );
+        if self.peer.is_some() {
+            self.owner_check()
+                .map_err(|why| anyhow::anyhow!("owner_only: only the owner {what}: {why}"))?;
+        }
+        let live = self.call("list_agents", json!({}))?;
+        let history = self.call("list_history", json!({"limit": 2000}))?;
+        let stored = store.current();
+        let master = self.master_project();
+        let mut conversations: Vec<String> = Vec::new();
+        for key in keys {
+            let conversation = match conversation_of(key, &live["agents"])
+                .or_else(|| conversation_of(key, &history["entries"]))
+                .transpose()?
+            {
+                Some(conversation) => conversation,
+                None if !on && stored.contains(key) => key.clone(),
+                None => bail!("Unknown agent {key}"),
+            };
+            if on && refuse_master {
+                let is_master = live["agents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .chain(history["entries"].as_array().into_iter().flatten())
+                    .any(|entry| {
+                        entry["conversation_key"] == conversation.as_str()
+                            && vendetta_agents::agents::master_start::is_master(
+                                master,
+                                entry["project"].as_str().unwrap_or_default(),
+                                entry["cwd"].as_str().unwrap_or_default(),
+                            )
+                    });
+                ensure!(!is_master, "The Master is never ephemeral");
+            }
+            if !conversations.contains(&conversation) {
+                conversations.push(conversation);
+            }
+        }
+        // A process key set before its provider named the conversation is
+        // the same conversation.
+        let processes: Vec<String> = live["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(history["entries"].as_array().into_iter().flatten())
+            .filter(|value| {
+                value["conversation_key"]
+                    .as_str()
+                    .is_some_and(|key| conversations.iter().any(|named| named == key))
+            })
+            .filter_map(|value| value["process_key"].as_str().map(str::to_owned))
+            .collect();
+        store.update(|keys| {
+            vendetta_agents::agents::kept::set(keys, &conversations, on)?;
+            if !on {
+                vendetta_agents::agents::kept::set(keys, &processes, false)?;
+            }
+            Ok(())
+        })?;
+        if on {
+            other.update(|keys| {
+                vendetta_agents::agents::kept::set(keys, &conversations, false)?;
+                vendetta_agents::agents::kept::set(keys, &processes, false)
+            })?;
+        }
+        Ok(conversations)
+    }
+
+    /// The history as auto-delete judges it, the Master's project, and the
+    /// host's server key.
+    pub(crate) fn auto_delete_view(
+        &mut self,
+    ) -> Result<(Vec<history::Entry>, Option<&'static str>, String)> {
+        let (server, panes) = self.snapshot()?;
+        Ok((
+            history::refresh(&panes, &self.unplaced, 2000),
+            self.master_project(),
+            server,
+        ))
+    }
+
+    /// The history's current record of `listed`'s exact process and
+    /// conversation, which must have exited.
+    pub(super) fn exited_history(&mut self, listed: &history::Entry) -> Result<history::Entry> {
+        let (_, panes) = self.snapshot()?;
+        let current = history::refresh(&panes, &self.unplaced, 2000)
+            .into_iter()
+            .find(|current| {
+                current.agent_key() == listed.agent_key() && current.session_id == listed.session_id
+            })
+            .context("This conversation is no longer in the history")?;
+        ensure!(
+            current.exited,
+            "This agent is still running; stop it, or delete it from its chat"
+        );
+        Ok(current)
+    }
+}
