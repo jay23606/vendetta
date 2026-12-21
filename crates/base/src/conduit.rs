@@ -487,6 +487,37 @@ mod tests {
         assert_eq!(vendetta_protocol::read_frame(&mut reader).unwrap(), None);
     }
 
+    /// A reader that stops reading, its socket full, holds up no other's events.
+    #[test]
+    fn a_stuck_reader_keeps_no_event_from_another() {
+        let outgoing = Arc::new(Outgoing::default());
+        let writer = outgoing.start("control-subscriber").unwrap();
+        let (stuck_near, _stuck_far) = UnixStream::pair().unwrap();
+        let (quick_near, quick_far) = UnixStream::pair().unwrap();
+        let stuck = Conduit::new(&stuck_near, &outgoing).unwrap();
+        let quick = Conduit::new(&quick_near, &outgoing).unwrap();
+        // A writer that waits on the stuck one fails here rather than hangs.
+        quick_far
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(quick_far);
+        let event = Event::Ui {
+            plugin: "p".repeat(4096),
+        };
+        // Far past what a socket holds.
+        for round in 0..400 {
+            assert!(stuck.queue(&event) && quick.queue(&event));
+            let Some(Frame::Event { seq, .. }) =
+                vendetta_protocol::read_frame(&mut reader).unwrap()
+            else {
+                panic!("expected an event");
+            };
+            assert_eq!(seq, round + 1);
+        }
+        outgoing.stop();
+        writer.join().unwrap();
+    }
+
     /// An answer past 16 KiB, kept as text or not, leaves the connection no
     /// buffer of its size; the next answer starts at its length, and every answer
     /// arrives whole.
