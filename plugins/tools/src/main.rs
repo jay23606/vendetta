@@ -440,7 +440,6 @@ fn run() -> Result<()> {
                     revision: manifest.revision,
                 },
             );
-            live.share.revision = live.share.error.is_none().then_some(manifest.revision);
             if (live.share.error.clone(), live.share.revision) != before {
                 report_at = Instant::now() - report_every;
             }

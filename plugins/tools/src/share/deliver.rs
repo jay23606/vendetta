@@ -166,12 +166,13 @@ fn link(place: &Place, skill: &str, copy: &str) -> Result<()> {
     Ok(())
 }
 
-/// What a sync delivered: the `state.json` digests and the skills the store
-/// did not hold yet (they keep the copy they had).
+/// What a sync delivered: the `state.json` digests, the folder's revision,
+/// and the skills the store did not hold yet (they keep the copy they had).
 #[derive(Debug, PartialEq)]
 pub struct Synced {
     pub skills: String,
     pub servers: String,
+    pub revision: u64,
     pub missing: Vec<String>,
 }
 
@@ -261,9 +262,10 @@ pub fn sync(
         write(&mcp_path, mcp.as_bytes(), 0o600)?;
     }
     let (skill_digest, server_digest) = digests(skills, servers);
+    let folder_revision = changes(&skill_digest, &server_digest, revision);
     let state =
         json!({"skills": skill_digest, "mcp": server_digest, "gateway": !servers.is_empty(),
-        "revision": changes(&skill_digest, &server_digest, revision)})
+        "revision": folder_revision})
         .to_string();
     let state_path = root.join("state.json");
     if std::fs::read(&state_path).ok().as_deref() != Some(state.as_bytes()) {
@@ -272,6 +274,7 @@ pub fn sync(
     Ok(Synced {
         skills: skill_digest,
         servers: server_digest,
+        revision: folder_revision,
         missing,
     })
 }
@@ -382,6 +385,13 @@ mod tests {
             std::fs::read_to_string(root.join("skills/one/SKILL.md")).unwrap(),
             "changed"
         );
+        // A pick change with the same library revision still moves the folder's revision
+        // and matches `state.json`.
+        let unpicked = sync(&place, &store, &[], &[], 3).unwrap();
+        assert_ne!(unpicked.revision, third.revision);
+        let state: Value =
+            serde_json::from_slice(&std::fs::read(root.join("state.json")).unwrap()).unwrap();
+        assert_eq!(state["revision"].as_u64(), Some(unpicked.revision));
         remove_tree(&target).unwrap();
     }
 }

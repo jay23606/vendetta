@@ -44,6 +44,7 @@ import github  # noqa: E402
 import owned_worker  # noqa: E402
 from sandboxes import (GIT_TOKEN, INSIDE_PROBE, RELAY, ROOT, TOKEN, Owner, git_fixture,  # noqa: E402
                        proxy_fixture, run, sandbox_agents, tiny_png, wait)
+import teams  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
 STARTED = time.monotonic()
@@ -251,6 +252,9 @@ def main():
     # message or brief; inside the sandbox too, whose worker the fake provisioner gives these.
     env['VENDETTA_TEST_FIRST_PROMPT_MS'] = '5000'
     env['VENDETTA_TEST_BRIEF_MS'] = '5000'
+    # Claude's shared-tools reloader polls every 2 s and waits 3 s for an idle session to settle.
+    env['VENDETTA_TEST_SHARED_TICK_MS'] = '250'
+    env['VENDETTA_TEST_SHARED_SETTLED_MS'] = '300'
     # The fake provisioner's sandboxes, volumes, and images.
     boxes = Boxes('fake', scratch, env)
     enter = boxes.enter
@@ -857,26 +861,44 @@ listen = "{relay_socket}"
                          lambda: f'the revision never moved for an unpicked server: {folder_state()}', timeout=60, every=1)
             assert moved['skills'] == shown['skills'] and moved['gateway'] == shown['gateway'], (shown, moved)
             before = folder_revision()
-            # Unpicked, the skill and the gateway entry go.
-            for item in ('skill:sandbox-notes', 'mcp:stand'):
-                client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': False})
-            wait(lambda: run([*inside, 'test', '-e', f'{tools}/shared/skills/sandbox-notes'],
-                             check=False).returncode != 0
-                 and 'vendetta' not in run([*inside, 'cat', f'{tools}/shared/.mcp.json'], check=False).stdout,
-                 'an unpicked skill and the gateway stayed', timeout=60, every=2)
-            # The change moved the folder's revision, which the host reports over the link.
-            assert folder_revision() > before, 'the revision stayed with the folder changed'
-            # Unpicking the skill changes the folder's skills and gateway: the sandbox's Claude plugin
-            # reloads again, a session's reload kept for the new content (the sessions of this run
-            # come and go, so which chat is noted is not asserted).
-            def reloaded_for_nothing():
-                text = run([*inside, 'cat', '/home/agent/.local/state/vendetta/harness-claude/shared-reload.json'],
-                           check=False).stdout
-                kept = json.loads(text) if text.strip() else {}
-                empty = {'skills': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-                         'gateway': False}
-                return kept.get('applied', {}).get(f'sandbox:{name}') == empty and empty in kept.get('loaded', {}).values()
-            wait(reloaded_for_nothing, 'the unpicked skill never reloaded a session', timeout=90, every=2)
+            # Subscribe to `notes` before unpicking so the reload's completion event is never missed.
+            notes_watcher = Owner(relay_socket)
+            notes_watcher.call('subscribe', {'topics': ['notes']})
+            notes_events = teams.Events(notes_watcher)
+            try:
+                # Unpicked, the skill and the gateway entry go.
+                for item in ('skill:sandbox-notes', 'mcp:stand'):
+                    client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': False})
+                wait(lambda: run([*inside, 'test', '-e', f'{tools}/shared/skills/sandbox-notes'],
+                                 check=False).returncode != 0
+                     and 'vendetta' not in run([*inside, 'cat', f'{tools}/shared/.mcp.json'], check=False).stdout,
+                     'an unpicked skill and the gateway stayed', timeout=60, every=2)
+                # The change moved the folder's revision, which the host reports over the link.
+                assert folder_revision() != before, 'the revision stayed with the folder changed'
+                # Unpicking the skill changes the folder's skills and gateway: the sandbox's Claude plugin
+                # reloads again, a session's reload kept for the new content (the sessions of this run
+                # come and go, so which chat is noted is not asserted). Wait on the `notes` event that
+                # signals the reload completed rather than polling.
+                def reloaded_for_nothing():
+                    text = run([*inside, 'cat', '/home/agent/.local/state/vendetta/harness-claude/shared-reload.json'],
+                               check=False).stdout
+                    kept = json.loads(text) if text.strip() else {}
+                    empty = {'skills': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+                             'gateway': False}
+                    return kept.get('applied', {}).get(f'sandbox:{name}') == empty and empty in kept.get('loaded', {}).values()
+                if not reloaded_for_nothing():
+                    reloaded = False
+                    for event in notes_events.frames(timeout=30):
+                        if event.get('kind') in ('notes', 'resync') and reloaded_for_nothing():
+                            reloaded = True
+                            break
+                    assert reloaded, (
+                        'the unpicked skill never reloaded a session: '
+                        + run([*inside, 'cat', '/home/agent/.local/state/vendetta/harness-claude/shared-reload.json'],
+                              check=False).stdout
+                    )
+            finally:
+                notes_watcher.close()
             host_keys = {agent['conversation_key'] for agent in owner.call('list_agents')['agents']
                          if not agent.get('sandbox')}
             assert not [note for note in owner.call('agent_notes')['notes']
