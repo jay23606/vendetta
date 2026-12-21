@@ -29,6 +29,7 @@ The owner's rules: change them only when asked; add new ones here.
 - Only Claude refreshes the login: one minimal `claude -p` (`token::REFRESH_ARGS`; `claude
   auth status` no longer refreshes), once a minute while due, not once per expiry: Claude may
   keep a token minutes from expiry.
+- A `LOGIN_AS_IS` request (Vendetta's own reads) never starts that refresh or counts as use.
 - Syncing: only once the owner syncs the `claude` credential (`vendetta secret sync add
   claude`, off by default) do the access token and expiry leave the plugin, as a C13 sealed
   version only, never plaintext on a link, in a log, or a file other than Claude's own. Only

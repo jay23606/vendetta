@@ -29,6 +29,11 @@ pub const HEAD_READ: Duration = Duration::from_millis(500);
 /// Each wait for a request body's bytes.
 pub const BODY_READ: Duration = Duration::from_secs(60);
 const CONNECT: Duration = Duration::from_secs(30);
+/// A request naming this header is answered on the login as it is: a read no
+/// one waits for never has it refreshed, which takes a model turn. The proxy
+/// keeps the header to itself.
+pub const LOGIN_AS_IS: &str = "x-vendetta-login-as-is";
+
 /// Where requests go: `https://host[:port]`, or plain `http://` to loopback
 /// for tests.
 #[derive(Clone)]
