@@ -624,7 +624,8 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
 /// Starts a stand-in of `provider`, running as `name`, by a shell that exits
 /// at once: its ancestry holds no tmux this test may itself run under. It
 /// reports conversation `id` and holds `open` open, then this answers what
-/// it is discovered as once titled `title`, else as after the deadline.
+/// it is discovered as by the pass after it is titled `title`, its harness
+/// having answered by then, else as after the deadline.
 fn orphan_titled(
     dir: &std::path::Path,
     (provider, name): (&str, &str),
@@ -632,7 +633,10 @@ fn orphan_titled(
     open: &std::path::Path,
     title: &str,
 ) -> Discovered {
-    let idle = idler(dir, Some(name));
+    // A copy of its own: the one before, just killed, may still run its copy.
+    let program = dir.join(format!("program-{id}"));
+    fs::create_dir_all(&program).unwrap();
+    let idle = idler(&program, Some(name));
     let mut shell = vendetta_instance::command("/bin/sh");
     shell
         .args(["-c", "\"$@\" < \"$OPEN\" > /dev/null 2>&1 & echo $!", "sh"])
@@ -666,22 +670,29 @@ fn orphan_titled(
     )
     .unwrap();
     let mut monitor = Monitor::default();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let discovered = loop {
-        // The first pass asks; a later one reads the answer.
-        let found = monitor
+    let mut scan = || {
+        monitor
             .all_agents()
             .into_iter()
-            .find(|found| found.agent.pid == pid && found.agent.session_id == id);
+            .find(|found| found.agent.pid == pid && found.agent.session_id == id)
+    };
+    let wait = std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        // The first pass asks; a later one reads the answer.
+        let found = scan();
         if found
             .as_ref()
             .is_some_and(|found| found.agent.title == title)
             || std::time::Instant::now() > deadline
         {
-            break found;
+            break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
-    };
+    }
+    // Harness calls run in turn: this one after every ask so far.
+    crate::agents::harness_link::within(wait, || ()).expect("the harness answered");
+    let discovered = scan();
     // SAFETY: kill takes no pointers; the pid is the orphan this test started.
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     let discovered = discovered.expect("discovered with its conversation");
