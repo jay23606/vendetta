@@ -23,11 +23,20 @@ describe("uploads", () => {
 });
 
 /** A server holding uploads as the plugin does, answering on a link the test can drop. */
+interface UploadTestFrame extends Record<string, unknown> {
+  type?: string;
+  upload?: string;
+  kind?: string;
+  size?: number;
+  offset?: number;
+  data?: string;
+}
+
 function harness(options: { chunk?: number; refuse?: string[]; forget?: number } = {}) {
   const chunk = options.chunk ?? 4;
   const held = new Map<string, Uint8Array[]>();
   const sizes = new Map<string, number>();
-  const sent: Record<string, any>[] = [];
+  const sent: UploadTestFrame[] = [];
   const refusals = [...(options.refuse ?? [])];
   /** Pieces after which the server forgets the upload, once. */
   let forget = options.forget;
@@ -39,9 +48,10 @@ function harness(options: { chunk?: number; refuse?: string[]; forget?: number }
     {
       send(frame) {
         if (!online) return false;
-        sent.push(frame);
+        const typed = frame as UploadTestFrame;
+        sent.push(typed);
         if (deaf) return true;
-        queueMicrotask(() => answer(frame));
+        queueMicrotask(() => answer(typed));
         return true;
       },
       online: () => online,
@@ -49,14 +59,15 @@ function harness(options: { chunk?: number; refuse?: string[]; forget?: number }
     { reply: 50, reconnect: 200 },
   );
   const status = (id: string, extra: Record<string, unknown> = {}) => uploads.status({ upload: id, received: received(id), size: sizes.get(id) ?? 0, chunk, ...extra });
-  function answer(frame: Record<string, any>) {
+  function answer(frame: UploadTestFrame) {
     const id = frame.upload;
-    if (frame.type === "upload_start") {
+    if (typeof id !== "string") return;
+    if (frame.type === "upload_start" && typeof frame.size === "number") {
       if (!held.has(id)) held.set(id, []);
       sizes.set(id, frame.size);
       return status(id);
     }
-    if (frame.type === "upload_chunk") {
+    if (frame.type === "upload_chunk" && typeof frame.data === "string") {
       if (!held.has(id)) return uploads.status({ upload: id, received: 0, size: 0, chunk, message: "unknown" });
       if (frame.offset === received(id)) held.get(id)!.push(Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0)));
       if (forget !== undefined && held.get(id)!.length === forget) {

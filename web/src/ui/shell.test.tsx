@@ -278,8 +278,8 @@ test("Snooze folds a chat into Snoozed, and Unsnooze brings it back, each with a
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Snoozed Product photos until /));
   const sentSnooze = sent.filter((f) => f.action === "snooze");
   expect(sentSnooze).toHaveLength(1);
-  expect(sentSnooze[0].args.topic).toBe("t5");
-  expect(sentSnooze[0].args.until_ms).toBeGreaterThan(Date.now());
+  expect(sentSnooze[0].args?.topic).toBe("t5");
+  expect(sentSnooze[0].args?.until_ms).toBeGreaterThan(Date.now());
   // Snoozed is a folded band with its count; its rows show once it is opened.
   const band = await waitFor(() => {
     const found = document.querySelector<HTMLElement>('.sidebar .band[data-band="snoozed"]');
@@ -327,12 +327,12 @@ test("the palette snoozes and settles the chat in view", async () => {
   expect(palette.getAllByRole("option").map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/Snooze in 1 hour/i), expect.stringMatching(/Snooze tomorrow morning/i)]));
   await user.click(palette.getByRole("option", { name: /Snooze in 1 hour/i }));
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Snoozed Checkout copy until /));
-  expect(sent.filter((f) => f.action === "snooze").map((f) => f.args.topic)).toEqual(["t4"]);
+  expect(sent.filter((f) => f.action === "snooze").map((f) => f.args?.topic)).toEqual(["t4"]);
   await user.keyboard("{Control>}k{/Control}");
   const again = within(await screen.findByRole("dialog", { name: "Search" }));
   await user.type(again.getByRole("combobox"), ">settle");
   await user.click(again.getByRole("option", { name: /^Settle/ }));
-  await waitFor(() => expect(sent.filter((f) => f.action === "settle").map((f) => f.args.topic)).toEqual(["t4"]));
+  await waitFor(() => expect(sent.filter((f) => f.action === "settle").map((f) => f.args?.topic)).toEqual(["t4"]));
 });
 
 test("By project folds a snoozed or settled chat out of its project into the trailing sections", async () => {

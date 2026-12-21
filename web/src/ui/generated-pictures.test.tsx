@@ -71,7 +71,7 @@ test("a picture whose fetches fail stays failed across chat changes until reconn
   // Each drawn picture is asked three times, then given up.
   const asked = () => {
     const counts = new Map<string, number>();
-    for (const frame of sentFrames(["fetch"])) if (String(frame.blob).startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
+    for (const frame of sentFrames(["fetch"])) if (typeof frame.blob === "string" && frame.blob.startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
     return counts;
   };
   await waitFor(() => expect(asked().size && Math.min(...asked().values())).toBeGreaterThanOrEqual(3));
@@ -96,7 +96,7 @@ test("a picture given up on is offered again after a pause, then after a longer 
     const picture = () => document.querySelector(".chat__head .chat-mark img.avatar__image");
     const fewest = () => {
       const counts = new Map<string, number>();
-      for (const frame of sentFrames(["fetch"])) if (String(frame.blob).startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
+      for (const frame of sentFrames(["fetch"])) if (typeof frame.blob === "string" && frame.blob.startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
       return counts.size ? Math.min(...counts.values()) : 0;
     };
     // Given up after three asks, each is asked again after the first pause.

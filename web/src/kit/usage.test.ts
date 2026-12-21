@@ -190,8 +190,11 @@ describe("the status Live Activity's usage", () => {
   // The lock screen reads what the Overview's strip shows: its window labels
   // and its rounded percent, the rest left.
   it("labels and rounds each listed window as the strip does", () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const cases = (live["../../../fixtures/kit/live.json"] as any).usage as any[];
+    const cases = (
+      live["../../../fixtures/kit/live.json"] as {
+        usage: { name: string; provider: string; limits: unknown; usage: { window: string; left: number; name: string }[] }[];
+      }
+    ).usage;
     expect(cases.length).toBeGreaterThan(0);
     for (const c of cases) {
       const info = parseAgentInfo({ provider: c.provider.toLowerCase(), limits: c.limits });

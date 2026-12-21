@@ -126,26 +126,44 @@ export const main = () => within(screen.getByRole("main"));
 
 export { screen, waitFor, within };
 
+export interface SentArgs extends Record<string, unknown> {
+  topic?: string;
+  until_ms?: number;
+}
+
+export interface SentFrame extends Record<string, unknown> {
+  type?: string;
+  action?: string;
+  args?: SentArgs;
+  blob?: string;
+  text?: string;
+  data?: string;
+  reads?: unknown[];
+}
+
 // What the page sends, every frame on every link since the last `openApp`.
-const sent: Record<string, any>[] = [];
+const sent: SentFrame[] = [];
 const send = WebSocket.prototype.send;
 WebSocket.prototype.send = function (data) {
   try {
-    if (typeof data === "string") sent.push(JSON.parse(data));
+    if (typeof data === "string") {
+      const parsed: unknown = JSON.parse(data);
+      if (parsed && typeof parsed === "object") sent.push(parsed as SentFrame);
+    }
   } catch {}
   return send.call(this, data);
 };
 export const clearSent = () => void (sent.length = 0);
 
 /** The frames of these types the page has sent since it opened, live: it grows as the page sends. */
-export function sentFrames(types: string[]): Record<string, any>[] {
-  const now = () => sent.filter((frame) => types.includes(frame.type));
+export function sentFrames(types: string[]): SentFrame[] {
+  const now = () => sent.filter((frame) => typeof frame.type === "string" && types.includes(frame.type));
   // `has` too: an array method such as `filter` asks whether each index is there.
   return new Proxy([], { get: (_, key) => Reflect.get(now(), key), has: (_, key) => Reflect.has(now(), key) });
 }
 
 /** The arguments of each `agents` request of this action the page has sent since it opened, live. */
-export function agentsSent(action: string): Record<string, any>[] {
+export function agentsSent(action: string): SentArgs[] {
   const now = () => sent.filter((f) => f.type === "agents" && f.action === action).map((f) => f.args ?? {});
   return new Proxy([], { get: (_, key) => Reflect.get(now(), key), has: (_, key) => Reflect.has(now(), key) });
 }
