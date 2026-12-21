@@ -2,7 +2,53 @@ import SwiftUI
 import UIKit
 import VendettaKit
 
-/// Agents and tasks matching the @ word being typed.
+/// Where the chat puts what a list above the message box must fit between.
+struct PickerBounds: Equatable {
+    /// The bottom of the chat's header, its bars under the title included.
+    var header: CGFloat
+    /// The top of the bars above the message box.
+    var bars: CGFloat
+}
+
+private struct PickerBoundsKey: EnvironmentKey {
+    static let defaultValue: PickerBounds? = nil
+}
+
+extension EnvironmentValues {
+    /// The open chat's; nil outside one.
+    var pickerBounds: PickerBounds? {
+        get { self[PickerBoundsKey.self] }
+        set { self[PickerBoundsKey.self] = newValue }
+    }
+}
+
+/// Holds a list above the message box to the room there is: `most` tall, less
+/// when the keyboard and the chat's bars leave less, so its first rows and the
+/// bars over it never go beneath the header.
+struct PickerRoom: ViewModifier {
+    @Environment(\.pickerBounds) private var bounds
+    var most: CGFloat
+    @State private var frame: CGRect?
+
+    /// Two rows, however little room there is.
+    static let least: CGFloat = 88
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxHeight: Self.height(most: most, frame: frame, bounds: bounds))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+    }
+
+    /// The list's bottom stands on the message box and the bars keep their height above
+    /// it, so what it gets is the same whatever height it has now.
+    static func height(most: CGFloat, frame: CGRect?, bounds: PickerBounds?) -> CGFloat {
+        guard let frame, let bounds, bounds.bars.isFinite else { return most }
+        let bars = max(0, frame.minY - bounds.bars)
+        return min(most, max(least, frame.maxY - bounds.header - bars))
+    }
+}
+
+/// Agents and tasks matching the @ word being typed, the chat's project's agents first.
 struct MentionPicker: View {
     @Environment(AppModel.self) private var model
     /// The chat it is typed in: a shared one lists its people first.
@@ -72,7 +118,9 @@ struct MentionPicker: View {
                         }
                     }
                 }
-                .frame(maxHeight: 220)
+                // Another word's list opens at its first match, wherever this one was scrolled.
+                .id(term)
+                .modifier(PickerRoom(most: 220))
             }
         }
         .background(.bar)
@@ -200,7 +248,7 @@ struct CommandPicker: View {
                         }
                     }
                 }
-                .frame(maxHeight: 250)
+                .modifier(PickerRoom(most: 250))
             } else {
                 HStack(spacing: 8) {
                     ProgressView()

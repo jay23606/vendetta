@@ -164,3 +164,100 @@ extension AppModelTests {
         XCTAssertTrue(model.isSandboxProject("shop"))
     }
 }
+
+/// What @ lists: the open chat's project first, as its page lists it, in a list held below the header.
+extension AppModelTests {
+    /// vendetta with a pinned agent, the owner's own order, and a team whose member runs in shop.
+    private func mentioningModel() async -> AppModel {
+        func row(_ topic: String, _ band: String = "live", depth: Int = 0) -> JSON {
+            ["topic": .string(topic), "depth": .number(Double(depth)), "band": .string(band)]
+        }
+        MockList.fixed = [
+            "master": "t-master",
+            "sections": [
+                ["id": "g-master", "title": "Chats", "rows": [row("t-coach")]],
+                ["id": "g-shop", "title": "shop", "rows": [row("t-media"), row("t-tax")]],
+                ["id": "g-mux", "title": "vendetta", "rows": [
+                    row("t-notes", "pinned"), row("t-running"), row("t-lead"), row("t-tax", depth: 1), row("t-audit", depth: 1),
+                    row("t-checklist"), row("t-docs", "exited"),
+                ]],
+            ],
+        ]
+        addTeardownBlock { @MainActor in MockList.fixed = nil }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced && model.listing.list.sections.count == 3 }
+        return model
+    }
+
+    func testAtListsTheChatsProjectFirstInItsPagesOrder() async throws {
+        let model = await mentioningModel()
+        func listed(_ topic: String?, _ term: String = "") -> [String] {
+            model.mentionChoices(topic: topic, term: term).filter { $0.kind == .agent }.map(\.id)
+        }
+        let page = try XCTUnwrap(model.listing.tree(project: "vendetta").sections.first).topics.map(\.id)
+        XCTAssertEqual(page, ["t-notes", "t-running", "t-lead", "t-tax", "t-audit", "t-checklist", "t-docs"])
+        // Each once, the open chat in its place; then the rest as the list has it.
+        XCTAssertEqual(listed("t-audit"), page + ["t-master", "t-coach", "t-media"])
+        XCTAssertEqual(listed("t-media"), ["t-media", "t-tax", "t-master", "t-coach"] + page.filter { $0 != "t-tax" })
+        // A word typed keeps the project's matches first.
+        XCTAssertEqual(listed("t-audit", "t-nothing"), [])
+        XCTAssertEqual(listed("t-audit", "re"), ["t-notes", "t-lead", "t-checklist"].filter(page.contains))
+        XCTAssertEqual(listed("t-audit", "i").last, "t-media", "shop's Site intro after vendetta's")
+        // The Master's chat, and none, put no project first.
+        let list = ["t-master", "t-coach", "t-media", "t-tax"] + page.filter { $0 != "t-tax" }
+        XCTAssertEqual(listed("t-master"), list)
+        XCTAssertEqual(listed(nil), list)
+    }
+
+    /// With the keyboard up a busy chat's bars and five rows are more than fits: the list gets
+    /// what is left between them, whatever height it has now.
+    func testTheListAboveTheMessageBoxFitsUnderTheHeader() {
+        let bounds = PickerBounds(header: 64, bars: 0)
+        for height in [220.0, 120] {
+            let frame = CGRect(x: 0, y: 340 - height, width: 375, height: height)
+            // 100 points of bars stand over it, wherever its top is.
+            let over = PickerBounds(header: 64, bars: frame.minY - 100)
+            XCTAssertEqual(PickerRoom.height(most: 220, frame: frame, bounds: over), 340 - 64 - 100)
+        }
+        let low = CGRect(x: 0, y: 500, width: 375, height: 220)
+        XCTAssertEqual(PickerRoom.height(most: 220, frame: low, bounds: PickerBounds(header: 64, bars: 400)), 220)
+        XCTAssertEqual(PickerRoom.height(most: 220, frame: CGRect(x: 0, y: 60, width: 375, height: 80), bounds: bounds), PickerRoom.least)
+        XCTAssertEqual(PickerRoom.height(most: 220, frame: nil, bounds: nil), 220)
+    }
+
+    func testTheMentionListOpensAtItsFirstRowBelowTheHeader() async throws {
+        let model = await mentioningModel()
+        model.setDraft("@", for: "t-running")
+        // As tall as a phone leaves above its keyboard.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 430))
+        let host = UIHostingController(rootView: NavigationStack { ChatView(topic: "t-running") }
+            .environment(model).environment(AudioPlayback()))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
+        func settle() {
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        func field() -> PastingTextView? { views(window).lazy.compactMap { $0 as? PastingTextView }.first }
+        _ = await wait { settle(); return field() != nil }
+        try XCTUnwrap(field()).becomeFirstResponder()
+        func list() -> UIScrollView? {
+            views(window).lazy.compactMap { $0 as? UIScrollView }
+                .first { !($0 is UITextView) && !($0 is UICollectionView) && $0.contentSize.height >= 7 * 44 }
+        }
+        // The chat's messages start below the header: its bar and the pinned page's.
+        func header() -> CGFloat {
+            views(window).lazy.compactMap { $0 as? ChatCollectionView }.first
+                .map { $0.convert(CGPoint(x: 0, y: $0.bounds.minY), to: window).y + $0.contentInset.top } ?? 0
+        }
+        func top() -> CGFloat { list().map { $0.convert($0.bounds, to: window).minY } ?? -1 }
+        let fits = await wait { settle(); return list() != nil && header() > 0 && top() >= header() }
+        XCTAssertTrue(fits, "the list starts at \(top()), the header ends at \(header())")
+        let shown = try XCTUnwrap(list())
+        XCTAssertEqual(shown.contentOffset.y, -shown.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(shown.bounds.height, PickerRoom.least)
+    }
+}

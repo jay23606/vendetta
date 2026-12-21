@@ -18,6 +18,8 @@ struct ChatView: View {
     /// Where the bars below the list start and where the list ends, on screen: the list clears
     /// whatever of the bars it reaches into, however the safe area reports them.
     @State private var barsTop: CGFloat = .infinity
+    /// The bottom of the header and the bars under it: the lists above the message box stay below it.
+    @State private var headerBottom: CGFloat = 0
     @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
@@ -191,6 +193,7 @@ struct ChatView: View {
                         unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { headerBottom = $0 }
         }
         // The chat's width, which the bars below never change: the Progress line fits itself to it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
@@ -260,6 +263,7 @@ struct ChatView: View {
                         topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
                         queues: feed.start?.view().queues == true, showsModes: !starting,
                         ruled: ruled)
+                        .environment(\.pickerBounds, PickerBounds(header: headerBottom, bars: barsTop))
                 }
             }
             .animation(.quietMotion, value: running)
