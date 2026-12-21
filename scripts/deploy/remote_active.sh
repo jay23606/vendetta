@@ -5,7 +5,8 @@
 set -uo pipefail
 
 # Match the proxy by its binary path: process names are cut to 15 characters.
-pid=$(ps -u "$(id -u)" -o pid=,args= | awk '$2 ~ /\/vendetta-claude-proxy$/ {print $1; exit}')
+procs=$(ps -u "$(id -u)" -o pid=,args=) || exit 1
+pid=$(awk '$2 ~ /\/vendetta-claude-proxy$/ {print $1; exit}' <<<"$procs")
 if [ -z "$pid" ]; then
     echo "0 0"
     exit 0
