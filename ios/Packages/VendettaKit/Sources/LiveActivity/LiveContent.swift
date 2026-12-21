@@ -18,15 +18,11 @@ public struct LiveContent: Codable, Hashable, Sendable {
     public var tone: String?
     /// The status activity's counts.
     public var summary: Summary?
-    /// The status activity's open questions and approvals: the longest-waiting question, and the longest-waiting approval.
+    /// The status activity's open questions and approvals, the longest waits first.
     public var asks: [Ask]?
-    /// The status activity's projects with agents that need the owner or work, as plain text.
-    public var projects: [ProjectCount]?
-    /// How many more such projects there are than `projects` lists.
-    public var more: Int?
     /// A failure to answer from the lock screen, set by the phone's own update; the next push clears it.
     public var failure: String?
-    /// The status activity's usage: one provider's weekly then 5-hour window, or each provider's weekly, Claude first.
+    /// The status activity's usage: one account's weekly then 5-hour window, or each account's weekly.
     public var usage: [Usage]?
     /// What made an agent activity: the agent's title, or the plugin's or
     /// process's name. Never on the status activity.
@@ -37,7 +33,7 @@ public struct LiveContent: Codable, Hashable, Sendable {
     public init(
         title: String, subtitle: String? = nil, status: Status? = nil, progress: Progress? = nil,
         timer: Timer? = nil, counters: [Counter]? = nil, icon: String? = nil, tone: String? = nil,
-        summary: Summary? = nil, asks: [Ask]? = nil, projects: [ProjectCount]? = nil, more: Int? = nil, failure: String? = nil, usage: [Usage]? = nil,
+        summary: Summary? = nil, asks: [Ask]? = nil, failure: String? = nil, usage: [Usage]? = nil,
         source: String? = nil, topic: String? = nil
     ) {
         self.title = title
@@ -50,8 +46,6 @@ public struct LiveContent: Codable, Hashable, Sendable {
         self.tone = tone
         self.summary = summary
         self.asks = asks
-        self.projects = projects
-        self.more = more
         self.failure = failure
         self.usage = usage
         self.source = source
@@ -97,20 +91,16 @@ public struct LiveContent: Codable, Hashable, Sendable {
         }
     }
 
-    /// The fleet, as the Overview's lanes count it: the ring has one segment
-    /// per agent. `needs` includes the `approvals` among them.
+    /// The fleet, as the Overview's lanes count it. `needs` includes the
+    /// `approvals` among them.
     public struct Summary: Codable, Hashable, Sendable {
         public var needs: Int
         public var working: Int
         public var approvals: Int?
-        public var ready: Int?
-        public var machines: Int?
-        public init(needs: Int, working: Int, approvals: Int? = nil, ready: Int? = nil, machines: Int? = nil) {
+        public init(needs: Int, working: Int, approvals: Int? = nil) {
             self.needs = needs
             self.working = working
             self.approvals = approvals
-            self.ready = ready
-            self.machines = machines
         }
     }
 
@@ -121,15 +111,18 @@ public struct LiveContent: Codable, Hashable, Sendable {
         public var topic: String
         public var message: String
         public var agent: String
+        /// The machine the agent runs on, by its short name.
+        public var host: String?
         public var text: String?
         /// Milliseconds; its wait counts up from there.
         public var since: Int64?
         public var options: [Option]?
-        public init(kind: String, topic: String, message: String, agent: String, text: String? = nil, since: Int64? = nil, options: [Option]? = nil) {
+        public init(kind: String, topic: String, message: String, agent: String, host: String? = nil, text: String? = nil, since: Int64? = nil, options: [Option]? = nil) {
             self.kind = kind
             self.topic = topic
             self.message = message
             self.agent = agent
+            self.host = host
             self.text = text
             self.since = since
             self.options = options
@@ -142,15 +135,6 @@ public struct LiveContent: Codable, Hashable, Sendable {
         }
     }
 
-    public struct ProjectCount: Codable, Hashable, Sendable {
-        public var name: String
-        public var count: Int
-        public init(name: String, count: Int) {
-            self.name = name
-            self.count = count
-        }
-    }
-
     public struct Option: Codable, Hashable, Sendable {
         public var label: String
         public var data: String
@@ -160,24 +144,25 @@ public struct LiveContent: Codable, Hashable, Sendable {
         }
     }
 
-    /// How much of one provider's limit is left, as the Overview's
-    /// usage strip reads it: whole percent left, the window as the strip
-    /// labels it ("5h", "wk"), and when it resets.
+    /// How much of one plan's limit is used: whole percent, the window
+    /// ("week", "5h"), and when it resets.
     public struct Usage: Codable, Hashable, Sendable {
         public var name: String
-        public var left: Int
+        public var used: Int
         public var window: String
         public var resets: Int64?
-        public init(name: String, left: Int, window: String, resets: Int64? = nil) {
+        public init(name: String, used: Int, window: String, resets: Int64? = nil) {
             self.name = name
-            self.left = left
+            self.used = used
             self.window = window
             self.resets = resets
         }
-        /// Under 20% left: drawn in the attention colour.
-        public var low: Bool { left < 20 }
-        /// Under 10% left: the compact island shows it too.
-        public var critical: Bool { left < 10 }
+        /// The bar's tone: amber from 70% used, red from 90%.
+        public var tone: String { used >= 90 ? "alarm" : used >= 70 ? "ask" : "bar" }
+        /// From 80% used it shows whatever else does.
+        public var high: Bool { used >= 80 }
+        /// From 90% used the compact island shows it when nothing needs the owner.
+        public var critical: Bool { used >= 90 }
     }
 
     /// The link a tap follows: the chat, or nothing (the app opens as it was).

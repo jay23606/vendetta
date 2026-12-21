@@ -72,7 +72,7 @@ mod live;
 #[path = "../writes.rs"]
 mod writes;
 pub use alerts::{Origin, OriginKind, origin_name, shown_origin};
-pub use live::{Listed as LiveListed, ProjectCount, StatusAgent, StatusSource};
+pub use live::{Listed as LiveListed, StatusAgent, StatusSource};
 #[path = "../commands.rs"]
 pub mod commands;
 #[path = "../delivery_diagnostics.rs"]

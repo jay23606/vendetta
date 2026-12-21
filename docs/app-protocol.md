@@ -2003,18 +2003,18 @@ for the status activity; `info` is what iOS says (`os`, `enabled`, `frequent`,
 `push_to_start`, `start_token`, `start_token_seen`, `request`, the outcome of the
 app's own start), which the server logs with the counts, never a token. The reply
 `live_registered {start, activities, status}` says what the server now holds. The status
-activity is always on for a device whose switch is on: "All quiet" when nothing
+activity is always on for a device whose switch is on: "Nothing running" when nothing
 happens. In the foreground the app starts it itself (`Activity.request`) when none runs
 and ends all but the newest; the server push-starts it otherwise. The server
 push-starts what should show and the device lacks, sends updates to each activity's token (the status one at
 most every 20 s at priority 5, at once at priority 10 when something newly needs the
 owner; an agent's at most every 5 s at priority 10) with a `stale-date` 30 minutes out
 on the status one, ends what should no longer show, and restarts one after 7 h 45 min.
-Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`, `ready`, `machines`) for its ring, and `asks` the longest-waiting question and approval with their `topic`, `message`, and up to two answers (`options`, each the `data` a `press` sends); with no ask waiting, `projects` (at most four, `more` for the rest) gives the plain per-project counts line; the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
-activity's `usage` is one account's weekly and 5-hour limits, or each account's weekly, from `agent_info`, as the apps'
+Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`), and `asks` the two longest waits, an approval always among them, with their `topic`, `message`, `host` (the machine's short name, where known), and up to two answers (`options`, each the `data` a `press` sends); the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
+activity's `usage` is the percent used of one account's weekly and 5-hour limits, or each account's weekly (at most three), from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone
-is sent only when an account crosses 20% or 10% left.
+is sent only when an account crosses 70%, 80% or 90% used.
 
 ## Web Push
 
