@@ -1,0 +1,420 @@
+//! Agent state transition tracking, `running.json` restart persistence,
+//! and held alerts awaiting UI display (`Awaiting`).
+
+use super::router::{Message, SandboxBudget, chat_link, muted_there, process_gone, shown_project};
+use super::{HOLD, REPEAT, SHOWN_WAIT};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use vendetta_agents::agents::history::Activity;
+/// The state transitions give an agent running only for the background work its
+/// ended turn left.
+const BACKGROUND: &str = "background";
+
+/// The processes whose turn the last listing saw running, kept so a worker that
+/// restarts, as a deploy does, tells of a turn that ended while it was down.
+pub(super) const RUNNING_FILE: &str = "running.json";
+/// How often the kept list is rewritten while unchanged, proving it current.
+pub(super) const RUNNING_REFRESH: Duration = Duration::from_secs(60);
+/// How old a kept list a starting worker still takes.
+pub(super) const RUNNING_FRESH_MS: i64 = 5 * 60_000;
+/// The most running processes kept, within the state file's bound.
+const RUNNING_KEPT: usize = 32;
+
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct Running {
+    pub(super) saved_ms: i64,
+    pub(super) processes: Vec<String>,
+}
+
+/// The previous state of an agent no listing showed yet.
+static UNSEEN: (String, bool) = (String::new(), false);
+
+/// Alerts from observed agent state, for harnesses whose turns record no hook
+/// activity. A hook alert for the same conversation wins.
+#[derive(Default)]
+pub(super) struct Transitions {
+    /// The previous listing's state and pending question, by process.
+    pub(super) states: Option<HashMap<String, (String, bool)>>,
+    /// When the first listing was taken: an agent a later listing shows first,
+    /// with a state written since, changed into it then.
+    pub(super) baseline_ms: i64,
+    /// When each running process's current turn started, from `turn_started_ms`
+    /// or the first poll that saw it running.
+    pub(super) started: HashMap<String, i64>,
+    /// The previous listing's agents, as an exit reports them, by process.
+    pub(super) listed: HashMap<String, Observed>,
+    /// Agents whose process ended since the last call to `exits`.
+    pub(super) exited: Vec<Observed>,
+    pub(super) pending: Vec<(Instant, Observed)>,
+    /// The latest alert by app link hash: when it was processed, and when
+    /// its event happened (0 when unknown).
+    pub(super) recent: HashMap<String, (Instant, i64)>,
+    /// Quiet turns' ends an event told, as `recent` keeps alerts: they hold
+    /// back only a listing's showing of that same end.
+    pub(super) quiet_ended: HashMap<String, (Instant, i64)>,
+}
+
+#[derive(Clone)]
+pub(super) struct Observed {
+    pub(super) process: String,
+    pub(super) provider: String,
+    pub(super) session: String,
+    pub(super) project: String,
+    /// It is the Master.
+    pub(super) master: bool,
+    pub(super) activity: Activity,
+    pub(super) title: String,
+    pub(super) key: String,
+    /// What it asks or reports, as the listing says.
+    pub(super) detail: String,
+    /// The tmux pane it shows in; empty outside tmux.
+    pub(super) pane: String,
+    /// The listing's time, which the app reports once it shows it.
+    pub(super) updated_ms: i64,
+    pub(super) turn_started_ms: Option<i64>,
+    /// A manager's turn a team update started, which alerts nobody.
+    pub(super) quiet: bool,
+    /// A finished turn's background work still running.
+    pub(super) background: usize,
+    /// A sandbox's agent its sandbox mutes, as the listing says (#262).
+    pub(super) muted: bool,
+}
+
+/// Due alerts held until a plugin that shows agents' replies, the app, shows
+/// their chat as listed when they fired, or [`SHOWN_WAIT`] passes.
+#[derive(Default)]
+pub(super) struct Awaiting {
+    pub(super) held: Vec<Held>,
+    /// What sandboxes' agents may still alert the owner of.
+    pub(super) budget: SandboxBudget,
+    /// Quiet turns whose end an event told, by chat and when it happened,
+    /// for [`Transitions`] to take: a listing showing the same end later is
+    /// no alert either, whatever its own quiet mark says by then.
+    pub(super) quiet_ended: Vec<(String, i64)>,
+}
+
+pub(super) struct Held {
+    pub(super) until: Instant,
+    pub(super) key: String,
+    pub(super) updated_ms: i64,
+    pub(super) message: Arc<Message>,
+    pub(super) deadline: Instant,
+    /// Its entry in the worker's notifications, which plugins push once due.
+    pub(super) notice: Option<u64>,
+}
+
+/// A due alert: its message, until when it is worth sending, and its entry
+/// in the worker's notifications.
+pub(super) type Released = (Arc<Message>, Instant, Option<u64>);
+
+impl Awaiting {
+    pub(super) fn hold(
+        &mut self,
+        (key, updated_ms): (String, i64),
+        message: Arc<Message>,
+        deadline: Instant,
+        notice: Option<u64>,
+        now: Instant,
+    ) {
+        self.held.push(Held {
+            until: now + SHOWN_WAIT,
+            key,
+            updated_ms,
+            message,
+            deadline,
+            notice,
+        });
+    }
+
+    /// The alerts to send now, with their deadlines: shown, out of time, or
+    /// with no plugin to wait for (`shown` answers none).
+    pub(super) fn released(
+        &mut self,
+        now: Instant,
+        shown: impl Fn(&str, i64) -> Option<bool>,
+    ) -> Vec<Released> {
+        let mut released = Vec::new();
+        self.held.retain(|held| {
+            let ready = now >= held.until || shown(&held.key, held.updated_ms) != Some(false);
+            if ready {
+                released.push((held.message.clone(), held.deadline, held.notice));
+            }
+            !ready
+        });
+        released
+    }
+}
+
+impl Transitions {
+    /// A starting worker's: the turns its predecessor saw running, when it kept
+    /// them recently, are its first listing's previous state; otherwise that
+    /// listing is a baseline.
+    pub(super) fn resumed(kept: Option<Running>, now_ms: i64) -> Self {
+        let states = kept
+            .filter(|kept| (0..RUNNING_FRESH_MS).contains(&now_ms.saturating_sub(kept.saved_ms)))
+            .map(|kept| {
+                kept.processes
+                    .into_iter()
+                    .map(|process| (process, ("running".to_owned(), false)))
+                    .collect()
+            });
+        Self {
+            baseline_ms: if states.is_some() { now_ms } else { 0 },
+            states,
+            ..Self::default()
+        }
+    }
+
+    /// The processes whose turn runs now, to keep across a restart.
+    pub(super) fn running(&self) -> Vec<String> {
+        let mut running: Vec<String> = self
+            .states
+            .iter()
+            .flatten()
+            .filter(|(_, (state, _))| state == "running")
+            .map(|(process, _)| process.clone())
+            .collect();
+        running.sort();
+        running.truncate(RUNNING_KEPT);
+        running
+    }
+
+    pub(super) fn observe(&mut self, listing: &[serde_json::Value], now: Instant) {
+        let baseline = self.states.is_none();
+        let mut states = HashMap::new();
+        let mut listed = HashMap::new();
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        for agent in listing {
+            let (Some(process), Some(provider), Some(key)) = (
+                agent["process_key"].as_str(),
+                agent["provider"].as_str(),
+                agent["conversation_key"].as_str(),
+            ) else {
+                continue;
+            };
+            if !vendetta_agents::agents::harness::capabilities(provider).launchable {
+                continue;
+            }
+            // Another worker's agent, listed with a coordinator: its own worker
+            // alerts the owner and tells its managers. Told here too, a manager
+            // heard each of its turns twice, the second under a key no `ack` settled.
+            if vendetta_protocol::worker_identity(process).is_some()
+                || vendetta_protocol::worker_identity(key).is_some()
+            {
+                continue;
+            }
+            let sandboxed = vendetta_protocol::sandbox_identity(process).is_some();
+            // Running only for background work its ended turn left: its own state,
+            // whose start is the turn's end.
+            let jobs = agent["background"]["jobs"].as_u64();
+            let state = match agent["state"].as_str().unwrap_or("") {
+                "running" if jobs.is_some() => BACKGROUND.to_owned(),
+                state => state.to_owned(),
+            };
+            let question = agent["question_pending"].as_bool().unwrap_or(false);
+            // An agent first listed after the baseline, as one that started
+            // and asked before a listing showed it, changed from nothing.
+            let previous = self.states.as_ref().and_then(|states| {
+                states.get(process).or_else(|| {
+                    agent["updated_ms"]
+                        .as_i64()
+                        .is_some_and(|at| at > self.baseline_ms)
+                        .then_some(&UNSEEN)
+                })
+            });
+            if state == "running" {
+                if let Some(at) = agent["turn_started_ms"].as_i64() {
+                    self.started.insert(process.to_owned(), at);
+                } else if previous.is_some_and(|(was, _)| was != "running") {
+                    self.started.entry(process.to_owned()).or_insert(now_ms);
+                }
+                // A turn that began after a quiet one's told end is a later
+                // turn: its end alerts as any does.
+                let chat = chat_link(key);
+                if let (Some(started), Some((_, ended))) =
+                    (self.started.get(process), self.quiet_ended.get(&chat))
+                    && started > ended
+                {
+                    self.quiet_ended.remove(&chat);
+                }
+            }
+            // Unknown, as while a helper or the worker restarts, is no change:
+            // the last known state holds, so a turn that ends meanwhile is told.
+            if state == "unknown"
+                && let Some(previous) = previous
+            {
+                states.insert(process.to_owned(), previous.clone());
+            } else if let Some((was, asked)) = previous {
+                let detail = agent["detail"].as_str().unwrap_or("");
+                let activity = match state.as_str() {
+                    "approval" if was != "approval" => Some(Activity::Approval),
+                    "limited" if was != "limited" => Some(Activity::Limited),
+                    "input" if question && !(was == "input" && *asked) => Some(Activity::Input),
+                    BACKGROUND if was == "running" => Some(Activity::Completed),
+                    "idle" | "input"
+                        if (was == "running" || was == BACKGROUND) && detail != "Interrupted" =>
+                    {
+                        Some(if detail.starts_with("Agent error") {
+                            Activity::Error
+                        } else {
+                            Activity::Completed
+                        })
+                    }
+                    _ => None,
+                };
+                let turn_started_ms = if activity == Some(Activity::Completed) {
+                    self.started.remove(process)
+                } else {
+                    if !matches!(state.as_str(), "running" | BACKGROUND) {
+                        self.started.remove(process);
+                    }
+                    None
+                };
+                // A sandbox's agent: the sandbox's activity feed tells it
+                // (`take_activity`). Told here too, a manager heard its turn twice,
+                // once under each project name, whenever the feed came after the hold.
+                if let Some(activity) = activity.filter(|_| !sandboxed) {
+                    self.pending.push((
+                        now + vendetta_protocol::timer("ALERT_HOLD", HOLD),
+                        Observed {
+                            process: process.to_owned(),
+                            provider: provider.to_owned(),
+                            session: agent["session_id"].as_str().unwrap_or("").to_owned(),
+                            project: shown_project(agent),
+                            master: agent["master"] == true,
+                            activity,
+                            title: agent["title"].as_str().unwrap_or("").to_owned(),
+                            key: key.to_owned(),
+                            detail: agent["detail"].as_str().unwrap_or("").to_owned(),
+                            pane: agent["pane"].as_str().unwrap_or("").to_owned(),
+                            updated_ms: agent["updated_ms"].as_i64().unwrap_or(0),
+                            turn_started_ms,
+                            quiet: agent["quiet"] == true,
+                            background: if state == BACKGROUND {
+                                jobs.unwrap_or(1).max(1) as usize
+                            } else {
+                                0
+                            },
+                            // A host agent: the host's mutes say.
+                            muted: false,
+                        },
+                    ));
+                }
+            } else if !matches!(state.as_str(), "running" | BACKGROUND | "unknown") {
+                self.started.remove(process);
+            }
+            states
+                .entry(process.to_owned())
+                .or_insert((state, question));
+            listed.insert(
+                process.to_owned(),
+                Observed {
+                    process: process.to_owned(),
+                    provider: provider.to_owned(),
+                    session: agent["session_id"].as_str().unwrap_or("").to_owned(),
+                    project: shown_project(agent),
+                    master: agent["master"] == true,
+                    activity: Activity::Stopped,
+                    title: agent["title"].as_str().unwrap_or("").to_owned(),
+                    key: key.to_owned(),
+                    detail: String::new(),
+                    pane: agent["pane"].as_str().unwrap_or("").to_owned(),
+                    updated_ms: 0,
+                    turn_started_ms: None,
+                    quiet: false,
+                    background: 0,
+                    muted: muted_there(agent),
+                },
+            );
+        }
+        // An agent no longer listed exited only once its process is gone.
+        for (process, mut agent) in std::mem::replace(&mut self.listed, listed) {
+            if !states.contains_key(&process) && process_gone(&process) {
+                self.started.remove(&process);
+                agent.updated_ms = now_ms;
+                self.exited.push(agent);
+            }
+        }
+        // A process a listing missed while it still runs keeps its state.
+        for (process, previous) in self.states.take().into_iter().flatten() {
+            if !states.contains_key(&process) && !process_gone(&process) {
+                states.insert(process, previous);
+            }
+        }
+        // The first listing is a baseline, but for the turns kept running: a
+        // restart never replays old turns.
+        if baseline {
+            self.baseline_ms = now_ms;
+        }
+        self.states = Some(states);
+    }
+
+    /// The agents that exited since the last call.
+    pub(super) fn exits(&mut self) -> Vec<Observed> {
+        std::mem::take(&mut self.exited)
+    }
+
+    pub(super) fn alerted(&mut self, chat: Option<String>, now: Instant, at_ms: i64) {
+        if let Some(chat) = chat {
+            self.recent.insert(chat, (now, at_ms));
+        }
+    }
+
+    /// An event told a quiet turn's end, at `at_ms`.
+    pub(super) fn quiet_ended(&mut self, chat: String, now: Instant, at_ms: i64) {
+        self.quiet_ended.insert(chat, (now, at_ms));
+    }
+
+    pub(super) fn due(&mut self, now: Instant) -> Vec<Observed> {
+        let repeat = vendetta_protocol::timer("ALERT_REPEAT", REPEAT);
+        self.recent
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < repeat);
+        self.quiet_ended
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < repeat);
+        let (due, held): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|(at, _)| *at <= now);
+        self.pending = held;
+        let mut alerts = Vec::new();
+        for (_, observed) in due {
+            // A quiet turn's end is no alert, nor does it hold back the next.
+            let chat = chat_link(&observed.key);
+            if observed.activity == Activity::Completed
+                && (observed.quiet
+                    || self.quiet_ended.get(&chat).is_some_and(|(_, at_ms)| {
+                        *at_ms == 0
+                            || observed.updated_ms == 0
+                            || observed.updated_ms.abs_diff(*at_ms) < repeat.as_millis() as u64
+                    }))
+            {
+                continue;
+            }
+            // A turn that resumed or ended within the hold was a flicker, not an alert.
+            let current = self
+                .states
+                .as_ref()
+                .and_then(|states| states.get(&observed.process));
+            // One alert per conversation within the window, by when each
+            // happened where both say: a notifier behind under load takes
+            // two questions seconds apart at once, and both are news.
+            let repeated = self.recent.get(&chat).is_some_and(|(_, at_ms)| {
+                *at_ms == 0
+                    || observed.updated_ms == 0
+                    || observed.updated_ms.abs_diff(*at_ms) < repeat.as_millis() as u64
+            });
+            if repeated || current.is_none_or(|(state, _)| state == "running") {
+                continue;
+            }
+            // Its managers' early word holds back nobody's alert once the work ends.
+            if observed.background == 0 {
+                self.recent.insert(chat, (now, observed.updated_ms));
+            }
+            alerts.push(observed);
+        }
+        alerts
+    }
+}
