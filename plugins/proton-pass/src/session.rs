@@ -1,10 +1,11 @@
 //! The plugin's own pass-cli session, set up as `pass-cli-agent` sets up the
 //! agents' shared one: its own session directories under Vendetta's state,
 //! the keyring backend (over D-Bus on Linux) and nothing else, the login
-//! keyring checked unlocked first, `info` before work, and, only when pass-cli says the
-//! session is missing or expired, a fresh directory logged in with the token
-//! from the GNOME keyring or the macOS login keychain (passed in the environment, never argv). It never
-//! logs out, never logs in any other way, and never changes a backend.
+//! keyring checked unlocked first, `info` before work, and, only when pass-cli
+//! says the session is missing or expired, a fresh directory logged in with
+//! the token from the GNOME keyring or the macOS login keychain (passed in the
+//! environment, never argv). It never logs out, never logs in any other way,
+//! and never changes a backend.
 
 use crate::{
     fault::{self, Fault},
@@ -34,6 +35,8 @@ const LOGIN: Duration = Duration::from_secs(45);
 const KEYRING: Duration = Duration::from_secs(5);
 /// Old session directories nothing points at go after this.
 const PRUNE_AFTER: Duration = Duration::from_secs(7 * 24 * 3600);
+/// `security`'s exit for an item that is not there (`errSecItemNotFound`).
+const NO_ITEM: i32 = 44;
 const CURRENT: &str = "current";
 const PREFIX: &str = "session-";
 /// What the plugin's own environment never passes to pass-cli: the key
@@ -52,6 +55,8 @@ pub struct Tools {
 }
 
 /// Where the token is kept, and how it is read.
+// Each system makes one of the two; the tests make both everywhere.
+#[allow(dead_code)]
 pub enum Keyring {
     /// The Secret Service (GNOME keyring) over D-Bus.
     SecretService {
@@ -405,6 +410,10 @@ impl Session {
             ErrorCode::SignedOut,
             "no Proton Pass token in the keyring; see Proton Pass in docs/plugins.md",
         );
+        let refused = Fault::failed(
+            "the login keychain did not let `security` read the token; store it again as Proton Pass in docs/plugins.md says",
+        );
+        let keychain = matches!(self.tools.keyring, Keyring::Keychain { .. });
         let argv = match &self.tools.keyring {
             Keyring::SecretService { secret_tool, .. } => {
                 let mut argv = secret_tool.clone();
@@ -437,11 +446,17 @@ impl Session {
         })
         .map_err(|failure| match failure {
             Failure::Start => Fault::failed("the keyring's tool could not be started"),
+            // It waits on a dialog asking whether `security` may read the item.
+            Failure::TimedOut if keychain => refused,
             _ => missing,
         })?;
         let mut output = output;
         if !output.success {
-            return Err(missing);
+            return Err(if keychain && output.code != Some(NO_ITEM) {
+                refused
+            } else {
+                missing
+            });
         }
         let read = Zeroizing::new(std::mem::take(&mut output.stdout));
         let token = std::str::from_utf8(&read).map_err(|_| missing)?.trim();

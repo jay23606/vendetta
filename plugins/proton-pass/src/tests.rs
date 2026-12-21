@@ -1,5 +1,5 @@
 //! The provider against `tests/fake.py`, a stand-in pass-cli, secret-tool,
-//! and busctl over fixture vaults: every method and error, the session's
+//! busctl, and macOS's security over fixture vaults: every method and error, the session's
 //! setup, and what never reaches argv, an error, or another backend.
 
 use super::*;
@@ -390,6 +390,15 @@ fn a_keychain_gives_the_token_unless_it_is_locked() {
     assert_eq!(status_of(&mut open)["state"], "ready");
     assert_eq!(open.calls()[0]["tool"], "security");
     open.clean();
+
+    // An item that is not there, and one `security` may not read.
+    let mut empty = keychain(|| Some(false));
+    fs::remove_file(empty.dir.path().join("keyring.json")).unwrap();
+    assert_eq!(status_of(&mut empty)["state"], "signed_out");
+    let mut refusing = keychain(|| Some(false));
+    refusing.write("refuse", "");
+    assert_eq!(status_of(&mut refusing)["state"], "error");
+    assert!(refusing.runs(&[]).is_empty());
 
     let mut locked = keychain(|| Some(true));
     assert_eq!(status_of(&mut locked)["state"], "locked");

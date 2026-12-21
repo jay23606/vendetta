@@ -21,6 +21,8 @@ const POLL: Duration = Duration::from_millis(10);
 
 pub struct Output {
     pub success: bool,
+    /// Its exit status; none when a signal ended it.
+    pub code: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
@@ -171,6 +173,7 @@ fn collect(child: &mut Child, spec: &Run<'_>) -> Result<Output, Failure> {
     nonblocking(stderr.as_raw_fd())?;
     let mut output = Output {
         success: false,
+        code: None,
         stdout: Vec::new(),
         stderr: Vec::new(),
     };
@@ -196,6 +199,7 @@ fn collect(child: &mut Child, spec: &Run<'_>) -> Result<Output, Failure> {
             && err_done
         {
             output.success = status.success();
+            output.code = status.code();
             break;
         }
         thread::sleep(POLL.min(spec.deadline.saturating_duration_since(Instant::now())));

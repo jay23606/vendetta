@@ -292,7 +292,8 @@ calls into the core.
 ## Proton Pass plugin
 
 `plugins/proton-pass` (scheme `pass`) runs `pass-cli` with its own session directory and
-a PAT read from the GNOME keyring, as `pass-cli-agent` does: keyring backend over D-Bus,
+a PAT read from the GNOME keyring (on macOS, the login keychain), as `pass-cli-agent` does:
+keyring backend (over D-Bus on Linux),
 `info` before work, never another backend, a logout, or a login of its own; a locked
 keyring is `locked`, a rejected PAT `signed_out`. `PROTON_PASS_AGENT_REASON` carries the
 request's reason. Output is parsed in memory; errors are mapped to codes, never passed on.
