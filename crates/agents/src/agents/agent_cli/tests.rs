@@ -1,0 +1,273 @@
+//! Unit tests for `vendetta agent` CLI help output, progress plans, link
+//! formatting, handle stripping, and resume matching.
+
+use super::format::{object, plan, with_denials, with_links, without_handles};
+use super::resolve::{in_team, resumed_by};
+use super::*;
+use serde_json::json;
+use vendetta_protocol::plan::TodoStatus;
+
+#[test]
+fn options_say_each_denial_in_words() {
+    let mut options = serde_json::json!({"placement": {"mac": {
+        "claude": {"reason": "Claude stays off the Mac"},
+        "omp": {"logins": [{"provider": "claude", "source": "own", "reason": "shared"}],
+                "default_login": {"provider": "claude", "source": "coordinator"}},
+        "opencode": {"logins": [{"provider": "native", "source": "own", "reason": "no"}]}
+    }}});
+    with_denials(&mut options);
+    assert_eq!(
+        options["denied"],
+        serde_json::json!([
+            "mac: claude can't start here: Claude stays off the Mac",
+            "mac: omp can't use its own Claude login here: shared",
+            "mac: opencode can't use its own login here: no"
+        ])
+    );
+    assert_eq!(
+        options["placement_notes"],
+        serde_json::json!(["mac: omp starts on its coordinator Claude login when none is named"])
+    );
+    let mut none = serde_json::json!({"providers": []});
+    with_denials(&mut none);
+    assert!(none.get("denied").is_none());
+}
+
+/// Every `agent` command names the method it prints, one the schema has,
+/// and its --help shows that answer's fields.
+#[test]
+fn every_command_says_what_it_prints() {
+    use clap::CommandFactory;
+    #[derive(clap::Parser)]
+    struct Cli {
+        #[command(subcommand)]
+        command: Command,
+    }
+    let methods = vendetta_protocol::schema::methods();
+    for (path, method) in OUTPUTS {
+        assert!(methods.contains(method), "{path}: {method} is not a method");
+    }
+    let agent = with_outputs(Cli::command());
+    let mut missing = Vec::new();
+    for command in agent.get_subcommands() {
+        let leaves: Vec<(String, &clap::Command)> = match command.has_subcommands() {
+            true => command
+                .get_subcommands()
+                .map(|inner| {
+                    (
+                        format!("{} {}", command.get_name(), inner.get_name()),
+                        inner,
+                    )
+                })
+                .collect(),
+            false => vec![(command.get_name().to_owned(), command)],
+        };
+        for (path, leaf) in leaves {
+            if ["key", "team-defaults"].contains(&path.as_str()) {
+                continue;
+            }
+            if leaf.get_after_long_help().is_none() {
+                missing.push(path);
+            }
+        }
+    }
+    assert!(missing.is_empty(), "no output in --help: {missing:?}");
+    let list = agent.find_subcommand("list").unwrap();
+    let help = list.get_after_long_help().unwrap().to_string();
+    assert!(
+        help.contains("{agents: [{") && help.contains("conversation_key"),
+        "{help}"
+    );
+    assert!(help.contains("`link`"), "{help}");
+}
+
+#[test]
+fn a_key_only_a_team_holds_names_its_manager_or_member() {
+    let teams = json!({"teams": [{"manager": "M", "members": ["A", "B"]}]});
+    assert!(in_team(&teams, "M") && in_team(&teams, "B"));
+    assert!(!in_team(&teams, "C") && !in_team(&json!({}), "A"));
+}
+
+#[test]
+fn a_resumed_process_is_matched_as_the_app_matches_it() {
+    // A sandbox's receipt names the host's attach pane: matched by sandbox and process.
+    let key = &vendetta_protocol::sandbox_key(
+        "test",
+        "vendetta:conversation:v1/6:claude/36:4b589e36-0000-4000-8000-000000000000",
+    )
+    .unwrap();
+    let receipt = json!({"sandbox": {"name": "test"}, "process_key": "P2",
+        "server_key": "/tmp/tmux-1002/default,1,2,3", "target": "$1:@2.%3"});
+    let agent = json!({"sandbox": {"name": "test"}, "process_key": "P2",
+        "server_key": "sandbox-server", "tmux_session_id": "$9", "window": "@9", "pane": "%9"});
+    assert!(resumed_by(&receipt, key, &agent));
+    assert!(!resumed_by(
+        &receipt,
+        key,
+        &json!({"sandbox": {"name": "test"}, "process_key": "P3"})
+    ));
+    assert!(!resumed_by(
+        &receipt,
+        key,
+        &json!({"sandbox": {"name": "other"}, "process_key": "P2"})
+    ));
+    let lagged = json!({"sandbox": {"name": "test"}, "process_key": null});
+    assert!(resumed_by(&lagged, key, &agent));
+    // A host one by its exact server and pane.
+    let host = json!({"server_key": "S", "target": "$1:@2.%3"});
+    let agent = json!({"server_key": "S", "tmux_session_id": "$1", "window": "@2", "pane": "%3"});
+    assert!(resumed_by(&host, "vendetta:conversation:v1/x", &agent));
+    let moved = json!({"server_key": "S", "tmux_session_id": "$1", "window": "@2", "pane": "%4"});
+    assert!(!resumed_by(&host, "vendetta:conversation:v1/x", &moved));
+    let in_sandbox = json!({"sandbox": {"name": "test"}, "server_key": "S",
+        "tmux_session_id": "$1", "window": "@2", "pane": "%3"});
+    assert!(!resumed_by(
+        &host,
+        "vendetta:conversation:v1/x",
+        &in_sandbox
+    ));
+}
+
+/// `fixtures/app/progress-plan.json`'s command sets its snapshot.
+#[test]
+fn the_progress_fixture_command_sets_its_snapshot() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/app/progress-plan.json"
+    ))
+    .unwrap();
+    let fixture = &fixture["plan"];
+    let words: Vec<String> = serde_json::from_value(fixture["cli"].clone()).unwrap();
+    assert_eq!(
+        words[..6],
+        ["vendetta", "agent", "plan", "set", "--phase", "Release"]
+    );
+    let snapshot = plan(&words[6..], "Release").unwrap();
+    assert_eq!(
+        serde_json::to_value(&snapshot).unwrap(),
+        fixture["snapshot"]
+    );
+}
+
+#[test]
+fn plan_items_take_a_status_prefix_or_are_pending() {
+    let items = [
+        "done:Survey",
+        "in_progress: Build it",
+        "Test: all of it",
+        "blocked:",
+    ]
+    .map(String::from);
+    assert!(plan(&items, "Plan").is_err());
+    let chat = format!("vendetta://conversation/{}", "4F1C".repeat(8));
+    let reply = format!("{}/reply/{}", chat.to_lowercase(), "9a2e".repeat(4));
+    let change = "vendetta://page/diff/change-ab12cd34";
+    let linked = plan(
+        &[
+            format!("done:Fix login {reply}  {change}"),
+            format!("in_progress:Review {chat}"),
+        ],
+        "Plan",
+    )
+    .unwrap();
+    let linked_items = &linked.phases[0].items;
+    assert_eq!(linked_items[0].text, "Fix login");
+    assert_eq!(linked_items[0].link.as_deref(), Some(reply.as_str()));
+    assert_eq!(linked_items[0].change.as_deref(), Some(change));
+    assert_eq!(linked_items[1].text, "Review");
+    assert_eq!(linked_items[1].link, Some(chat.to_lowercase()));
+    assert!(linked.validate().is_ok());
+    for bad in [
+        format!("done:{change}"),
+        format!("done:Twice {change} {change}"),
+        "Bad vendetta://page/diff/change-xyz".into(),
+        "Bad vendetta://conversation/4f1c".into(),
+    ] {
+        assert!(plan(std::slice::from_ref(&bad), "Plan").is_err(), "{bad}");
+    }
+    // A link inside the text stays text.
+    let inline = plan(&[format!("See {change} first")], "Plan").unwrap();
+    assert_eq!(
+        inline.phases[0].items[0].text,
+        format!("See {change} first")
+    );
+    let snapshot = plan(&items[..3], "Release").unwrap();
+    assert_eq!(snapshot.phases.len(), 1);
+    assert_eq!(snapshot.phases[0].name, "Release");
+    let rows: Vec<_> = snapshot.phases[0]
+        .items
+        .iter()
+        .map(|item| (item.text.as_str(), item.status))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Survey", TodoStatus::Done),
+            ("Build it", TodoStatus::InProgress),
+            ("Test: all of it", TodoStatus::Pending),
+        ]
+    );
+}
+
+#[test]
+fn handles_never_leave_the_connection() {
+    let mut value = json!({"id": "agent-1", "submitted": true,
+        "agents": [{"id": "agent-2", "process_key": "p"}],
+        "entries": [{"id": "history-3", "conversation_key": "c"}],
+        "agent": {"id": "agent-4", "state": "idle"},
+        "question": {"id": "0123456789abcdef0123456789abcdef", "questions": []},
+        "messages": [{"id": "message-5"}]});
+    without_handles(&mut value);
+    assert_eq!(
+        value,
+        json!({"submitted": true, "agents": [{"process_key": "p"}],
+            "entries": [{"conversation_key": "c"}], "agent": {"state": "idle"},
+            "question": {"id": "0123456789abcdef0123456789abcdef", "questions": []},
+            "messages": [{"id": "message-5"}]})
+    );
+}
+
+#[test]
+fn agents_and_final_replies_carry_their_links() {
+    let key = "vendetta:conversation:v1/5:codex/12:019a-session";
+    let chat = "vendetta://conversation/69c1a6c47d33a90d320fe46e4b2c9105";
+    let mut listed = json!({"agents": [{"conversation_key": key}, {"conversation_key": ""}]});
+    with_links(&mut listed, None);
+    assert_eq!(listed["agents"][0]["link"], chat);
+    assert!(listed["agents"][1].get("link").is_none());
+    let mut team =
+        json!({"manager": {"conversation_key": key}, "members": [{"conversation_key": key}]});
+    with_links(&mut team, None);
+    assert_eq!(team["manager"]["link"], chat);
+    assert_eq!(team["members"][0]["link"], chat);
+    let mut assigned = json!({"manager": key, "members": [key]});
+    with_links(&mut assigned, None);
+    assert_eq!(assigned, json!({"manager": key, "members": [key]}));
+    let mut transcript = json!({"messages": [
+        {"owner": true, "text": "Fix it"},
+        {"owner": false, "response": true, "text": "Looking"},
+        {"owner": false, "text": "  hi \n"},
+    ]});
+    with_links(&mut transcript, Some(key));
+    let messages = transcript["messages"].as_array().unwrap();
+    assert!(messages[0].get("anchor").is_none() && messages[1].get("anchor").is_none());
+    assert_eq!(messages[2]["anchor"], "971c04ef6119d2da");
+    assert_eq!(
+        messages[2]["link"],
+        format!("{chat}/reply/971c04ef6119d2da")
+    );
+    let mut read = json!({"messages": [{"id": "m", "text": "hi"}]});
+    with_links(&mut read, Some(key));
+    assert_eq!(read["messages"][0]["anchor"], "971c04ef6119d2da");
+}
+
+#[test]
+fn absent_options_are_left_out() {
+    assert_eq!(
+        object([
+            ("id", json!("a")),
+            ("cursor", Value::Null),
+            ("lines", json!(5))
+        ]),
+        json!({"id": "a", "lines": 5})
+    );
+}
