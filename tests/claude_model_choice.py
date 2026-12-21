@@ -105,6 +105,11 @@ def main():
             model = call('agent_info', {'id': found['id']})['model'] or {}
             return model.get('name'), model.get('effort')
 
+        def pair():
+            # The family alone: its alias moves to each new version.
+            name, effort = shown()
+            return (name or '').split(' ')[0], effort
+
         def launches():
             return [json.loads(path.read_text())['command']
                     for path in state.rglob('conversation-launches/process-*.json')]
@@ -112,7 +117,7 @@ def main():
         assert any('--model=opus' in c and '--effort=high' in c for c in launches()), launches()
         changed = call('set_agent_choice', {'id': found['id'], 'model': 'sonnet', 'effort': 'low'})
         assert changed['changed'] is True and changed['queued'] is False and changed['saved'] is True, changed
-        wait(lambda: shown() == ('Sonnet 5.5', 'low'), lambda: f'The new pair did not show: {shown()}\n{screen()}')
+        wait(lambda: pair() == ('Sonnet', 'low'), lambda: f'The new pair did not show: {shown()}\n{screen()}')
         commands = launches()
         assert any('--model=sonnet' in c and '--effort=low' in c and '--model=opus' not in c
                    and '--effort=high' not in c for c in commands), commands
@@ -120,7 +125,7 @@ def main():
 
         refused = call('set_agent_choice', {'id': found['id'], 'effort': 'off'}, error=True)
         assert 'effort is one of' in refused, refused
-        assert shown() == ('Sonnet 5.5', 'low'), shown()
+        assert pair() == ('Sonnet', 'low'), shown()
         print('PASS a level the provider does not take is refused, changing nothing')
 
         sent = call('send_message', {'id': found['id'], 'text': HELD})
@@ -139,7 +144,7 @@ def main():
         idle = wait(agent, f'The agent did not settle idle:\n{screen()}', timeout=30)
         changed = call('set_agent_choice', {'id': idle['id'], 'model': 'opus'})
         assert changed['changed'] is True and changed['queued'] is False, f'{changed}\n{screen()}'
-        wait(lambda: shown()[0] == 'Opus 5.5', lambda: f'The switch did not show: {shown()}\n{screen()}')
+        wait(lambda: pair()[0] == 'Opus', lambda: f'The switch did not show: {shown()}\n{screen()}')
         assert 'Switch model?' not in screen(), screen()
         print('PASS a switch the owner picked goes through without Claude asking again in the terminal')
 
