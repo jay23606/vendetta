@@ -1,0 +1,518 @@
+//! Unit tests for sandbox CLI, image metadata/building, and lifecycle helpers.
+
+use super::*;
+use std::path::Path;
+
+#[test]
+fn a_sandboxs_folder_goes_whole_while_something_keeps_adding_to_it_by_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("sandboxes/gitdemo");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let (folder, stop) = (folder.clone(), stop.clone());
+        // As a proxy serves its socket again while the folder is there.
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                if folder.exists() {
+                    let _ = std::fs::create_dir_all(folder.join("claude"));
+                    let _ = std::fs::write(folder.join("claude/claude.sock"), "");
+                }
+            }
+        })
+    };
+    for _ in 0..200 {
+        std::fs::create_dir_all(folder.join("gitdemo/.git/objects")).unwrap();
+        std::fs::write(folder.join("gitdemo/.git/HEAD"), "ref").unwrap();
+        remove_folder(&folder).unwrap();
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.join().unwrap();
+    // Nothing of it is left aside; a folder gone already is fine.
+    let _ = std::fs::remove_dir_all(&folder);
+    remove_folder(&folder).unwrap();
+    let left: Vec<_> = std::fs::read_dir(dir.path().join("sandboxes"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+/// A person's refresh that leaves a sandbox on an old image fails, so
+/// the admin's people update does; the admin's own only says so.
+/// A container whose process is gone goes in one recreate: a stop that
+/// fails yet leaves it stopped, or a remove the runtime refuses until a
+/// stop settles it.
+#[test]
+fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
+    use std::cell::{Cell, RefCell};
+    let calls = RefCell::new(Vec::new());
+    let settled = Cell::new(false);
+    let stop = || {
+        calls.borrow_mut().push("stop");
+        settled.set(true);
+        anyhow::bail!("conmon exited prematurely")
+    };
+    let remove = || {
+        calls.borrow_mut().push("remove");
+        ensure!(settled.get(), "container is running");
+        Ok(())
+    };
+    // The runtime said running; this host proved its process gone.
+    take_down(false, true, stop, || true, remove).unwrap();
+    assert_eq!(*calls.borrow(), ["remove", "stop", "remove"]);
+    // Read stopped with nothing proven (a runtime in a VM or on another
+    // host): a refused remove is the error, and nothing is stopped.
+    calls.borrow_mut().clear();
+    settled.set(false);
+    let refused = take_down(false, false, stop, || true, remove).unwrap_err();
+    assert_eq!(refused.to_string(), "container is running");
+    assert_eq!(*calls.borrow(), ["remove"]);
+    // Running as both see it, with --stop: its failed stop left it stopped.
+    calls.borrow_mut().clear();
+    take_down(true, false, stop, || settled.get(), remove).unwrap();
+    assert_eq!(*calls.borrow(), ["stop", "remove"]);
+    // A stop that failed and left it running is the error.
+    let still = take_down(
+        true,
+        false,
+        || anyhow::bail!("refused"),
+        || false,
+        || Ok(()),
+    );
+    assert_eq!(still.unwrap_err().to_string(), "refused");
+}
+
+#[test]
+fn a_persons_refresh_waits_for_their_worker_to_move_its_sandboxes() {
+    use std::time::Duration;
+    let old = vec!["chats".to_owned(), "shop".to_owned()];
+    // Moved one at a time: done once neither is left.
+    let mut looks = 0;
+    let left = wait_moved(
+        old.clone(),
+        Duration::from_secs(5),
+        Duration::ZERO,
+        |names| {
+            looks += 1;
+            names.iter().skip(1).cloned().collect()
+        },
+    );
+    assert!(left.is_empty());
+    assert_eq!(looks, 2);
+    // Never moved: what is left once the wait is over.
+    let left = wait_moved(old.clone(), Duration::ZERO, Duration::ZERO, |names| {
+        names.to_vec()
+    });
+    assert_eq!(left, old);
+}
+
+#[test]
+fn a_persons_sandbox_left_on_an_old_image_fails_the_refresh() {
+    let old = vec!["chats".to_owned()];
+    assert!(refreshed(&[], &[], true).is_ok());
+    assert!(refreshed(&[], &old, false).is_ok());
+    let error = refreshed(&[], &old, true).unwrap_err().to_string();
+    assert!(error.contains("chats"), "{error}");
+    assert!(refreshed(&old, &[], false).is_err());
+}
+
+#[test]
+fn only_a_runtime_refusing_the_images_files_is_checked_again() {
+    let refused = anyhow::anyhow!(
+        "omp exited with code 126 in the check: Error: runc: exec: \"/bin/sh\": \
+         stat /bin/sh: permission denied: OCI permission denied"
+    )
+    .context("omp in the image does not reach Vendetta's Claude proxy");
+    assert!(super::refused_own_files(&refused));
+    let broken = anyhow::anyhow!("omp exited with code 1 in the check: 401 Unauthorized");
+    assert!(!super::refused_own_files(&broken));
+}
+
+#[test]
+fn a_replaced_worker_judges_images_by_the_installed_sources() {
+    use std::os::unix::fs::PermissionsExt;
+    let install = tempfile::tempdir().unwrap();
+    let installed = install.path().join("vendetta");
+    let write = |body: &str| {
+        std::fs::write(&installed, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let running = std::path::Path::new("/old/vendetta (deleted)");
+    write(r#"[ "$*" = "sandbox image sources" ] && echo aaaa"#);
+    assert_eq!(
+        super::sources_of(running, &installed).unwrap().as_deref(),
+        Some("aaaa")
+    );
+    // The next install's answer, not the first one kept.
+    write(r#"[ "$*" = "sandbox image sources" ] && echo bbbbbbbb"#);
+    assert_eq!(
+        super::sources_of(running, &installed).unwrap().as_deref(),
+        Some("bbbbbbbb")
+    );
+    // One built from no commit has none.
+    write("echo; exit 0");
+    assert_eq!(super::sources_of(running, &installed).unwrap(), None);
+    // Not replaced: this build's own.
+    assert_eq!(
+        super::sources_of(&installed, &installed)
+            .unwrap()
+            .as_deref(),
+        super::SOURCES
+    );
+}
+
+#[test]
+fn only_a_bind_mounted_inside_a_volume_has_its_mount_point_made() {
+    use vendetta_provision::{Bind, Spec, Volume};
+    let bind = |source: &str, path: &str| Bind {
+        source: source.into(),
+        path: path.into(),
+        read_only: false,
+    };
+    let volume = |path: &str| Volume {
+        volume: format!("v{path}"),
+        path: path.into(),
+    };
+    let spec = Spec {
+        volumes: vec![
+            volume("/home/agent/.claude"),
+            volume("/home/agent/.local/state"),
+        ],
+        binds: vec![
+            // A host VM's: its user is the image's, so its clone is under the volume.
+            bind(
+                "/home/agent/.local/state/vendetta/sandboxes/shop/shop",
+                "/home/agent/.local/state/vendetta/sandboxes/shop/shop",
+            ),
+            // A desktop's: another home.
+            bind(
+                "/home/o/.local/state/x/inbox",
+                "/home/o/.local/state/x/inbox",
+            ),
+            bind("/srv/claude", "/run/vendetta-claude"),
+            // A sibling's name is no prefix of it.
+            bind("/x", "/home/agent/.local/stateful"),
+        ],
+        ..Spec::default()
+    };
+    assert_eq!(
+        super::mount_points_in_volumes(&spec),
+        ["/home/agent/.local/state/vendetta/sandboxes/shop/shop"]
+    );
+}
+
+#[test]
+fn a_vm_images_context_adds_the_guest_agent_and_a_hosts_its_podman() {
+    use super::*;
+    let install = tempfile::tempdir().unwrap();
+    let executable = install.path().join("vendetta");
+    let sandbox_binaries = [
+        "vendetta-terminal-tmux",
+        "vendetta-diff",
+        "vendetta-apps",
+        "vendetta-harness-claude",
+        "vendetta-harness-omp",
+        "vendetta-harness-codex",
+        "vendetta-harness-agy",
+    ];
+    for name in std::iter::once("vendetta").chain(sandbox_binaries) {
+        std::fs::write(install.path().join(name), name).unwrap();
+    }
+    let names = |target| -> Vec<&str> {
+        context_files_of(&executable, target)
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    // The sandbox's context as it always was, so its tags stay.
+    let sandbox = names(Target::Sandbox);
+    assert_eq!(
+        sandbox,
+        [
+            "Dockerfile",
+            "integrations/sandbox/entrypoint.sh",
+            "vendetta",
+            "vendetta-terminal-tmux",
+            "vendetta-diff",
+            "vendetta-apps",
+            "vendetta-harness-claude",
+            "vendetta-harness-omp",
+            "vendetta-harness-codex",
+            "vendetta-harness-agy",
+        ]
+    );
+    // A VM image without the agent installed says what to do.
+    let error = context_files_of(&executable, Target::Guest)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("vendetta-guest is not installed beside vendetta"),
+        "{error}"
+    );
+    std::fs::write(install.path().join("vendetta-guest"), "guest").unwrap();
+    assert_eq!(
+        names(Target::Guest),
+        [&sandbox[..], &["vendetta-guest"]].concat()
+    );
+    assert!(context_files_of(&executable, Target::Host).is_err());
+    std::fs::write(install.path().join("vendetta-provision-podman"), "podman").unwrap();
+    assert_eq!(
+        names(Target::Host),
+        [
+            &sandbox[..],
+            &["vendetta-guest", "vendetta-provision-podman"]
+        ]
+        .concat()
+    );
+    let hash = |target| context_hash(&context_files_of(&executable, target).unwrap());
+    assert_ne!(hash(Target::Sandbox), hash(Target::Guest));
+    assert_ne!(hash(Target::Guest), hash(Target::Host));
+}
+
+#[test]
+fn a_projects_size_changes_and_goes_back_to_the_default() {
+    use super::*;
+    let settings = super::super::Settings::default();
+    let mut entry: super::super::projects::Entry = serde_json::from_value(
+        serde_json::json!({"repo": "/r", "origin": "existing", "created_ms": 0, "runtime": "vm"}),
+    )
+    .unwrap();
+    set_size(&settings, &mut entry, Some("4g"), Some(4), Some("30G")).unwrap();
+    assert_eq!(
+        (entry.memory.as_deref(), entry.cpus, entry.disk.as_deref()),
+        (Some("4g"), Some(4), Some("30G"))
+    );
+    set_size(&settings, &mut entry, Some(""), Some(0), None).unwrap();
+    assert_eq!(
+        (entry.memory.as_deref(), entry.cpus, entry.disk.as_deref()),
+        (None, None, Some("30G"))
+    );
+    assert!(set_size(&settings, &mut entry, None, None, Some("1G")).is_err());
+    entry.runtime = Some("podman".into());
+    let refused = set_size(&settings, &mut entry, None, Some(2), None).unwrap_err();
+    assert!(refused.to_string().contains("VM sandbox only"), "{refused}");
+    set_size(&settings, &mut entry, Some("1g"), None, None).unwrap();
+}
+
+#[test]
+fn a_vm_sandbox_keeps_this_hosts_image_of_its_own_target() {
+    use super::*;
+    let state = Path::new("/state");
+    assert_eq!(
+        built_file_for(state, "vm"),
+        state.join("sandboxes/image-guest.json")
+    );
+    assert_eq!(
+        built_file_for(state, "podman"),
+        state.join("sandboxes/image.json")
+    );
+    let context = Sandboxes {
+        settings: Settings::default(),
+        runtime: Runtime::stand_in("microvm", (1000, 1000)),
+        state: state.into(),
+        instance: String::new(),
+        built: built_file_for(state, "microvm"),
+    };
+    assert_eq!(context.image_name(), "vendetta-sandbox-guest");
+    assert_eq!(
+        context.registry(),
+        "ghcr.io/vendetta-corp/vendetta-sandbox-guest"
+    );
+    assert!(tag_prefix(&context, "abc").starts_with("vendetta-sandbox-guest:"));
+    let container = Sandboxes {
+        runtime: Runtime::stand_in("podman", (1000, 1000)),
+        ..context.clone()
+    };
+    assert_eq!(container.image_name(), "vendetta-sandbox");
+    // A VM's runtime holds its image; an SSH host's is this host's container one.
+    let mut settings = Settings {
+        runtime: "vm".into(),
+        ..Settings::default()
+    };
+    settings.projects.insert(
+        "g".into(),
+        super::super::Project {
+            repo: "/r".into(),
+            runtime: Some("microvm".into()),
+            ..Default::default()
+        },
+    );
+    let sandbox = Sandbox::new(&settings, "g", state).unwrap();
+    assert_eq!(image_runtime(&settings, &sandbox), "microvm");
+    assert_eq!(container_runtime(&settings), "podman");
+}
+
+#[test]
+fn proxied_prefixes_are_the_gitconfigs_rewritten_remotes() {
+    let config = "# Vendetta\n[url \"http://vendetta-git/git.example.dev/\"]\n\tinsteadOf = https://git.example.dev/\n\tinsteadOf = git@git.example.dev:\n[http \"http://vendetta-git/\"]\n\tproxy = \"socks5h://localhost/run/vendetta-claude/git.sock\"\n";
+    assert_eq!(
+        proxied_prefixes(config),
+        ["https://git.example.dev/", "git@git.example.dev:"]
+    );
+}
+
+#[test]
+fn only_this_installs_tag_is_current_and_a_pin_carries_over() {
+    let context = Sandboxes {
+        settings: Settings::default(),
+        runtime: Runtime::stand_in("docker", (1001, 1001)),
+        state: PathBuf::from("/nonexistent"),
+        instance: String::new(),
+        built: PathBuf::from("/nonexistent/image.json"),
+    };
+    let prefix = tag_prefix(&context, "abc123");
+    let built = |tag: String| Built {
+        tag,
+        id: "sha256:1".into(),
+        revision: None,
+        sources: None,
+        compiled: false,
+    };
+    assert!(built_matches(&context, &built(prefix.clone()), "abc123", None).unwrap());
+    assert!(
+        built_matches(
+            &context,
+            &built(format!("{prefix}-claude2.1.300")),
+            "abc123",
+            None
+        )
+        .unwrap()
+    );
+    // An image an earlier install built, its context's hash another.
+    assert!(!built_matches(&context, &built(prefix.clone()), "def456", None).unwrap());
+    assert!(!built_matches(&context, &built(format!("{prefix}-token")), "abc123", None).unwrap());
+    assert_eq!(
+        pinned_claude(&format!("{prefix}-claude2.1.300")),
+        Some("2.1.300")
+    );
+    assert_eq!(
+        pinned_claude(&format!("{prefix}-claude2.1.300-token")),
+        Some("2.1.300")
+    );
+    assert_eq!(pinned_claude(&prefix), None);
+}
+
+#[test]
+fn a_pulled_image_is_current_only_for_its_own_sources() {
+    let mut context = Sandboxes {
+        settings: Settings::default(),
+        runtime: Runtime::stand_in("podman", (1000, 1000)),
+        state: PathBuf::from("/nonexistent"),
+        instance: String::new(),
+        built: PathBuf::from("/nonexistent/image.json"),
+    };
+    let pulled = Built {
+        tag: "vendetta-sandbox:aaaa".into(),
+        id: "sha256:1".into(),
+        revision: Some("c1".into()),
+        sources: Some("aaaa".into()),
+        compiled: false,
+    };
+    let current = |context: &Sandboxes, own| built_matches(context, &pulled, "x", own).unwrap();
+    assert!(current(&context, Some("aaaa")));
+    assert!(!current(&context, Some("bbbb")));
+    // An install not built from a clean commit never takes a pulled image.
+    assert!(!current(&context, None));
+    // Nor one that no longer pulls: token mode builds its own.
+    context.settings.claude_proxy = super::super::ProxyMode::Token;
+    assert!(!current(&context, Some("aaaa")));
+    context.settings.claude_proxy = super::super::ProxyMode::Socket;
+    context.settings.registry.clear();
+    assert!(!current(&context, Some("aaaa")));
+    // One compiled here from the install's checkout is current without pulling,
+    // for its own sources and the proxy mode it was built for.
+    let compiled = Built {
+        compiled: true,
+        ..pulled.clone()
+    };
+    let current = |context: &Sandboxes, own| built_matches(context, &compiled, "x", own).unwrap();
+    assert!(current(&context, Some("aaaa")));
+    assert!(!current(&context, Some("bbbb")));
+    context.settings.claude_proxy = super::super::ProxyMode::Token;
+    assert!(!current(&context, Some("aaaa")));
+}
+
+#[test]
+fn a_local_compile_builds_what_the_dockerfiles_build_stage_does() {
+    let (image, packages) = build_stage(DOCKERFILE).unwrap();
+    assert!(image.starts_with("docker.io/library/rust:"), "{image}");
+    for package in [
+        "vendetta",
+        "vendetta-terminal-tmux",
+        "vendetta-diff",
+        "vendetta-apps",
+        "vendetta-harness-claude",
+        "vendetta-harness-omp",
+        "vendetta-harness-codex",
+        "vendetta-harness-agy",
+    ] {
+        assert!(
+            packages.iter().any(|p| p == package),
+            "{package} in {packages:?}"
+        );
+    }
+}
+
+#[test]
+fn ci_builds_the_image_when_its_sources_change() {
+    let script = include_str!("../../../../../../integrations/sandbox/sources.sh");
+    let workflow = include_str!("../../../../../../.github/workflows/sandbox-image.yml");
+    let list = script
+        .split("for path in ")
+        .nth(1)
+        .and_then(|rest| rest.split("; do").next())
+        .unwrap();
+    let paths: Vec<&str> = list
+        .split_whitespace()
+        .filter(|word| *word != "\\")
+        .collect();
+    assert!(
+        paths.contains(&"src") && paths.contains(&"Cargo.lock"),
+        "{paths:?}"
+    );
+    for path in paths {
+        assert!(
+            workflow.contains(&format!("      - {path}\n"))
+                || workflow.contains(&format!("      - {path}/**\n")),
+            "the workflow's paths miss {path}"
+        );
+    }
+}
+
+#[test]
+fn branches_sent_in_are_plain_names() {
+    for good in ["main", "agent/feature-1", "v1.2"] {
+        assert!(valid_branch(good), "{good}");
+    }
+    for bad in [
+        "", "-x", "a..b", "a b", "a/", ".a", "a//b", "a:b", "a~1", "HEAD^",
+    ] {
+        assert!(!valid_branch(bad), "{bad}");
+    }
+}
+
+#[test]
+fn the_shipped_image_has_no_sudo_and_names_its_sandbox() {
+    assert!(
+        !DOCKERFILE
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .any(|line| line.contains("sudo"))
+    );
+    assert!(DOCKERFILE.contains("chmod ug-s"));
+    // Vendetta's and Claude's programs are root's, and nothing the agent
+    // owns is on PATH.
+    assert!(DOCKERFILE.contains(
+        "--chown=root:root --chmod=0755 /vendetta /vendetta-terminal-tmux /vendetta-diff /vendetta-apps /vendetta-harness-claude /vendetta-harness-omp /vendetta-harness-codex /vendetta-harness-agy /usr/local/bin/"
+    ));
+    assert!(
+        DOCKERFILE.contains("install -o root -g root -m 0755 /tmp/claude /usr/local/bin/claude")
+    );
+    assert!(DOCKERFILE.contains("ENV PATH=/usr/local/bin:/usr/bin:/bin"));
+    assert!(
+        !ENTRYPOINT
+            .lines()
+            .any(|line| line.trim_start().starts_with("vendetta "))
+    );
+    assert!(ENTRYPOINT.contains("VENDETTA_SANDBOX"));
+}
