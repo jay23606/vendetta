@@ -9,6 +9,5 @@ pub mod icons;
 pub use vendetta_protocol::process;
 pub mod rank;
 pub mod runtime;
-pub mod safe_file;
 pub mod tasks;
 pub mod team;

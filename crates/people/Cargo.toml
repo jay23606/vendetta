@@ -34,6 +34,7 @@ vendetta-media = { path = "../media" }
 vendetta-plugins = { path = "../plugins" }
 vendetta-protocol = { path = "../protocol" }
 vendetta-provision = { path = "../provision" }
+vendetta-safe-fs = { path = "../safe-fs" }
 vendetta-secrets = { path = "../secrets" }
 vendetta-vm = { path = "../vm" }
 

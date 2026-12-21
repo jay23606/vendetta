@@ -17,6 +17,7 @@ unicode-width.workspace = true
 vendetta-terminal = { path = "../terminal" }
 vendetta-kit = { path = "../kit" }
 vendetta-protocol = { path = "../protocol" }
+vendetta-safe-fs = { path = "../safe-fs" }
 
 [dev-dependencies]
 tempfile.workspace = true

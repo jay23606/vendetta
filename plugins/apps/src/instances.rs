@@ -201,7 +201,8 @@ pub fn merge(
 pub fn write_state(pages: &Path, page: &str, value: &serde_json::Value) -> Result<()> {
     let raw = serde_json::to_vec(value)?;
     ensure!(raw.len() <= MAX_STATE, "A page's state is at most 256 KiB");
-    store::write_private(&state_file(pages, page), &raw)
+    vendetta_safe_fs::write_private(&state_file(pages, page), &raw)?;
+    Ok(())
 }
 
 /// What `use` did.
@@ -262,7 +263,7 @@ impl Instances {
         if let Some(state) = state
             && !state_path.exists()
         {
-            store::write_private(&state_path, &state)?;
+            vendetta_safe_fs::write_private(&state_path, &state)?;
         }
         let now = now_ms();
         let digest = digest(&files.app);

@@ -478,7 +478,8 @@ fn keep(dir: &Path, bytes: &[u8]) -> Result<Attachment> {
         _ => "img",
     };
     let path = private_file(dir, extension)?;
-    write_private(&path, bytes)?;
+    vendetta_safe_fs::write_private_new(&path, bytes)
+        .with_context(|| format!("Create {}", path.display()))?;
     let mut attachment = Attachment::from_path(&path)?;
     attachment.name = format!("image.{extension}");
     attachment.temporary = true;
@@ -503,20 +504,6 @@ pub(crate) fn private_dir(dir: &Path) -> Result<()> {
         .create(dir)
         .with_context(|| format!("Create {}", dir.display()))?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
-/// Writes `bytes` to a new 0600 file at `path`.
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .with_context(|| format!("Create {}", path.display()))?;
-    file.write_all(bytes)?;
     Ok(())
 }
 

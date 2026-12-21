@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, OpenOptions, TryLockError},
-    io::{Read, Write},
+    io::Read,
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
@@ -284,31 +284,7 @@ impl<T: DeserializeOwned + Default + Clone> Default for StateCache<T> {
     }
 }
 
-/// How [`write_atomic`] writes.
-#[derive(Clone, Copy, Debug)]
-pub struct Atomic {
-    /// The new file's mode.
-    pub mode: u32,
-    /// Sync the file before it replaces the old one.
-    pub sync: bool,
-    /// Sync its folder after.
-    pub sync_folder: bool,
-}
-
-impl Atomic {
-    /// Mode 0600, synced: for state files.
-    pub const PRIVATE: Self = Self {
-        mode: 0o600,
-        sync: true,
-        sync_folder: true,
-    };
-    /// Mode 0600, not synced: for files whose loss on a crash is harmless.
-    pub const UNSYNCED: Self = Self {
-        mode: 0o600,
-        sync: false,
-        sync_folder: false,
-    };
-}
+pub use vendetta_safe_fs::Atomic;
 
 /// Writes `raw` to a new file named for `temporary`, and renames it over
 /// `destination`, in the same folder; removes it when any step fails. Its
@@ -316,38 +292,12 @@ impl Atomic {
 /// and a count), so a temporary a crash left, or another writer's, never
 /// blocks a write. It is created new, so never through a link.
 pub fn write_atomic(temporary: &Path, destination: &Path, raw: &[u8], how: Atomic) -> Result<()> {
-    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let mut name = temporary.as_os_str().to_owned();
-    name.push(format!(
-        ".{}.{}",
-        std::process::id(),
-        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let temporary = Path::new(&name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(how.mode)
-        .custom_flags(NOFOLLOW)
-        .open(temporary)?;
-    let result = (|| -> Result<()> {
-        file.write_all(raw)?;
-        if how.sync {
-            file.sync_all()?;
-        }
-        fs::rename(temporary, destination)?;
-        if how.sync_folder {
-            let folder = destination
-                .parent()
-                .filter(|folder| !folder.as_os_str().is_empty());
-            File::open(folder.unwrap_or(Path::new(".")))?.sync_all()?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
+    Ok(vendetta_safe_fs::write_atomic(
+        temporary,
+        destination,
+        raw,
+        how,
+    )?)
 }
 
 /// [`write_atomic`] with [`Atomic::PRIVATE`] into `dir`: `name`, through
@@ -360,18 +310,7 @@ pub fn write_state(dir: &Path, name: &str, temporary: &str, raw: &[u8]) -> Resul
 /// folder made 0700 when missing, through a temporary beside it
 /// ([`write_atomic`] with [`Atomic::PRIVATE`]).
 pub fn write_private(path: &Path, raw: &[u8]) -> Result<()> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(parent)
-            .with_context(|| format!("Make {}", parent.display()))?;
-    }
-    write_atomic(&path.with_extension("tmp"), path, raw, Atomic::PRIVATE)
-        .with_context(|| format!("Write {}", path.display()))
+    vendetta_safe_fs::write_private(path, raw).with_context(|| format!("Write {}", path.display()))
 }
 
 /// `path`'s JSON, a private state file of at most `max_bytes` ([`load_state`]):

@@ -13,6 +13,7 @@ libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 vendetta-provision = { path = "../provision" }
+vendetta-safe-fs = { path = "../safe-fs" }
 
 [dev-dependencies]
 tempfile.workspace = true

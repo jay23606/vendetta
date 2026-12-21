@@ -25,7 +25,8 @@ pub(crate) fn edit_with(editor: &str, text: &str) -> Result<Option<String>> {
     attach::private_dir(&folder)?;
     let path = folder.join("message.md");
     let _ = std::fs::remove_file(&path);
-    attach::write_private(&path, text.as_bytes())?;
+    vendetta_safe_fs::write_private_new(&path, text.as_bytes())
+        .with_context(|| format!("Create {}", path.display()))?;
     let status = Command::new("sh")
         .args(["-c", &format!("{editor} \"$1\""), "sh"])
         .arg(&path)

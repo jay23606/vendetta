@@ -609,7 +609,7 @@ impl Model {
                 let path = folder.join(format!("{short}-{name}"));
                 let written = path.exists()
                     || attach::private_dir(&folder)
-                        .and_then(|()| attach::write_private(&path, &bytes))
+                        .and_then(|()| Ok(vendetta_safe_fs::write_private_new(&path, &bytes)?))
                         .is_ok();
                 if written {
                     self.arrived.push(Arrived::Open(path));

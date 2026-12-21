@@ -13,8 +13,6 @@ use std::{
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use vendetta_ui_common::safe_file;
-
 const MAX_THEME_FILE_BYTES: u64 = 1024 * 1024;
 const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -297,7 +295,7 @@ fn load_settings(path: &Path) -> Option<GeneralSettings> {
 }
 
 fn read_bounded_text(path: &Path) -> Option<String> {
-    safe_file::read_regular_text(path, MAX_THEME_FILE_BYTES).ok()
+    vendetta_safe_fs::read_regular_text(path, MAX_THEME_FILE_BYTES).ok()
 }
 
 fn finite_or(value: f64, fallback: f64) -> f64 {

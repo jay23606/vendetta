@@ -6,11 +6,7 @@
 use crate::domain::Role;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
 use vendetta_vm::{layout::Layout, seed::Seed};
 
 pub const FILE: &str = "vm.json";
@@ -60,33 +56,14 @@ impl Record {
         let mut record = self.clone();
         record.seed.enroll = None;
         let text = serde_json::to_vec_pretty(&record)?;
-        write_private(&Self::path(layout, name), &text)
+        let path = Self::path(layout, name);
+        vendetta_safe_fs::write_private(&path, &text)
+            .with_context(|| format!("Write {}", path.display()))
     }
 
     pub fn token(&self) -> &str {
         &self.seed.token
     }
-}
-
-/// Writes `bytes` at `path`, 0600, through a temporary file renamed over it.
-pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    let folder = path.parent().context("A path with no folder")?;
-    std::fs::create_dir_all(folder).with_context(|| format!("Create {}", folder.display()))?;
-    let temporary = folder.join(format!(
-        ".{}.{}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-        std::process::id()
-    ));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temporary)
-        .with_context(|| format!("Write {}", temporary.display()))?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&temporary, path).with_context(|| format!("Write {}", path.display()))
 }
 
 /// Names of the VMs whose folder has a record.

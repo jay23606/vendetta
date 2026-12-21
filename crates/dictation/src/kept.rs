@@ -10,7 +10,6 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
-    io::ErrorKind,
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     thread,
@@ -250,7 +249,7 @@ impl Store {
                 if meta.failure.is_empty() {
                     meta.failure = "The dictation stopped before its text was delivered".into();
                 }
-                write_private(&path, META, &serde_json::to_vec(&meta)?)?;
+                write_kept(&path, META, &serde_json::to_vec(&meta)?)?;
             }
             if meta.owner.is_none() && meta.segments == 0 {
                 let _ = fs::remove_dir_all(&path);
@@ -335,7 +334,7 @@ impl Item {
 
     /// Keep the next segment's audio.
     pub fn add(&mut self, wav: &[u8]) -> Result<()> {
-        write_private(&self.dir(), &format!("{}.wav", self.meta.segments), wav)?;
+        write_kept(&self.dir(), &format!("{}.wav", self.meta.segments), wav)?;
         self.meta.segments += 1;
         self.save()
     }
@@ -389,7 +388,7 @@ impl Item {
         let dir = self.dir();
         let texts = &texts[..texts.len().min(self.meta.segments)];
         for (index, text) in texts.iter().enumerate().skip(self.meta.transcribed) {
-            write_private(&dir, &format!("{index}.txt"), text.as_bytes())?;
+            write_kept(&dir, &format!("{index}.txt"), text.as_bytes())?;
         }
         self.meta.transcribed = self.meta.transcribed.max(texts.len());
         self.meta.destination = destination;
@@ -416,7 +415,7 @@ impl Item {
     }
 
     fn save(&self) -> Result<()> {
-        write_private(&self.dir(), META, &serde_json::to_vec(&self.meta)?)
+        write_kept(&self.dir(), META, &serde_json::to_vec(&self.meta)?)
     }
 }
 
@@ -452,21 +451,16 @@ pub fn valid_id(id: &str) -> bool {
 use vendetta_protocol::now_ms_i64 as now_ms;
 
 /// Replace `dir/name` with `bytes`, private and never through a link.
-fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
-    let temporary = dir.join(format!(".{name}.tmp"));
-    match fs::remove_file(&temporary) {
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
-        _ => {}
-    }
-    vendetta_protocol::write_atomic(
-        &temporary,
+fn write_kept(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    Ok(vendetta_safe_fs::write_atomic(
+        &dir.join(format!(".{name}.tmp")),
         &dir.join(name),
         bytes,
-        vendetta_protocol::Atomic {
+        vendetta_safe_fs::Atomic {
             sync_folder: false,
-            ..vendetta_protocol::Atomic::PRIVATE
+            ..vendetta_safe_fs::Atomic::PRIVATE
         },
-    )
+    )?)
 }
 
 fn read_private(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
@@ -598,7 +592,7 @@ mod tests {
         let item = store.begin().unwrap();
         let mut meta = item.meta.clone();
         meta.owner.as_mut().unwrap().start = "1".into();
-        write_private(&item.dir(), META, &serde_json::to_vec(&meta).unwrap()).unwrap();
+        write_kept(&item.dir(), META, &serde_json::to_vec(&meta).unwrap()).unwrap();
         std::mem::forget(item);
         // Nothing was recorded in it, so nothing is kept.
         assert_eq!(store.list().unwrap().len(), 1);

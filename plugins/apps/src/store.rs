@@ -190,23 +190,17 @@ fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         path.file_name().unwrap_or_default().to_string_lossy(),
         std::process::id()
     ));
-    // A leftover from a crash is replaced, never written through.
-    let _ = std::fs::remove_file(&temporary);
     // On disk before it replaces the old: a crash leaves one or the other whole.
-    vendetta_protocol::write_atomic(
+    vendetta_safe_fs::write_atomic(
         &temporary,
         path,
         bytes,
-        vendetta_protocol::Atomic {
+        vendetta_safe_fs::Atomic {
             mode,
-            ..vendetta_protocol::Atomic::PRIVATE
+            ..vendetta_safe_fs::Atomic::PRIVATE
         },
-    )
-}
-
-/// [`write_file`], readable by this user alone.
-pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    write_atomic_mode(path, bytes, 0o600)
+    )?;
+    Ok(())
 }
 
 pub fn save_json(path: &Path, value: &impl Serialize) -> Result<()> {

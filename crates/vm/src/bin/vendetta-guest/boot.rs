@@ -38,17 +38,6 @@ fn read_seed() -> Result<Seed> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn write_private(path: &Path, bytes: &[u8], owner: Option<(u32, u32)>) -> Result<()> {
-    let partial = path.with_extension("partial");
-    std::fs::write(&partial, bytes)?;
-    std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o600))?;
-    if let Some((uid, gid)) = owner {
-        std::os::unix::fs::chown(&partial, Some(uid), Some(gid))?;
-    }
-    std::fs::rename(&partial, path)?;
-    Ok(())
-}
-
 /// The agent's token, from the seed.
 pub fn token() -> Result<String> {
     Ok(read_seed()?.token)
@@ -120,7 +109,7 @@ pub fn seed() -> Result<()> {
     if Path::new(ENROLLED).exists() {
         seed.enroll = None;
     }
-    write_private(&seed_copy(), &serde_json::to_vec(&seed)?, None)?;
+    vendetta_safe_fs::write_private_owned(&seed_copy(), &serde_json::to_vec(&seed)?, None)?;
 
     set_hostname(&seed.hostname)?;
     if let Err(error) = run("resize2fs", &["/dev/vda"]) {
@@ -143,7 +132,7 @@ pub fn seed() -> Result<()> {
                         std::os::unix::fs::chown(&dir, Some(uid), Some(gid))?;
                     }
                 }
-                write_private(&path, config.as_bytes(), Some((uid, gid)))?;
+                vendetta_safe_fs::write_private_owned(&path, config.as_bytes(), Some((uid, gid)))?;
             }
         }
     } else {
@@ -151,7 +140,7 @@ pub fn seed() -> Result<()> {
             env: seed.env.clone(),
             workdir: seed.workdir.clone(),
         };
-        write_private(
+        vendetta_safe_fs::write_private_owned(
             &sandbox_file(),
             &serde_json::to_vec(&start)?,
             Some((uid, gid)),
@@ -316,6 +305,6 @@ pub fn enroll() -> Result<()> {
     }
     std::fs::create_dir_all(Path::new(ENROLLED).parent().context("ENROLLED")?)?;
     std::fs::write(ENROLLED, b"")?;
-    write_private(&seed_copy(), &serde_json::to_vec(&seed)?, None)?;
+    vendetta_safe_fs::write_private_owned(&seed_copy(), &serde_json::to_vec(&seed)?, None)?;
     Ok(())
 }

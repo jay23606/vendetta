@@ -89,7 +89,7 @@ fn position_file(key: &str) -> PathBuf {
 
 /// Where the column was dragged to; `None` while it sits in the corner.
 pub fn position(key: &str) -> Option<Position> {
-    let text = crate::safe_file::read_regular_text(&position_file(key), 1024).ok()?;
+    let text = vendetta_safe_fs::read_regular_text(&position_file(key), 1024).ok()?;
     serde_json::from_str(&text).ok()
 }
 

@@ -22,6 +22,7 @@ ureq.workspace = true
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
+vendetta-safe-fs = { path = "../../crates/safe-fs" }
 
 [dev-dependencies]
 tempfile.workspace = true

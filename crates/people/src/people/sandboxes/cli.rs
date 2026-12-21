@@ -1862,7 +1862,9 @@ fn record(
         sources,
         compiled,
     };
-    write_private(&context.built_path(), &serde_json::to_vec_pretty(&built)?)?;
+    let built_path = context.built_path();
+    private_directory(built_path.parent().context("No parent")?)?;
+    vendetta_safe_fs::write_private(&built_path, &serde_json::to_vec_pretty(&built)?)?;
     Ok(())
 }
 
@@ -1883,14 +1885,6 @@ fn private_directory(path: &Path) -> Result<()> {
     if meta.mode() & 0o077 != 0 {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
     }
-    Ok(())
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    private_directory(path.parent().context("No parent")?)?;
-    let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, bytes)?;
-    std::fs::rename(temporary, path)?;
     Ok(())
 }
 
@@ -2417,11 +2411,10 @@ impl Updating {
     fn begin(sandbox: &Sandbox) -> Result<Self> {
         let pid = std::process::id();
         let start = vendetta_protocol::process::process_start(pid);
-        write_private(
-            &updating_file(sandbox),
-            format!("{pid} {start}\n").as_bytes(),
-        )?;
-        Ok(Self(updating_file(sandbox)))
+        let path = updating_file(sandbox);
+        private_directory(path.parent().context("No parent")?)?;
+        vendetta_safe_fs::write_private(&path, format!("{pid} {start}\n").as_bytes())?;
+        Ok(Self(path))
     }
 }
 

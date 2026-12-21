@@ -49,7 +49,7 @@ fn device_path() -> PathBuf {
 
 pub(crate) fn load_device() -> Option<Device> {
     let path = device_path();
-    let raw = vendetta_ui_common::safe_file::read_regular_text(&path, 64 * 1024).ok()?;
+    let raw = vendetta_safe_fs::read_regular_text(&path, 64 * 1024).ok()?;
     serde_json::from_str::<Device>(&raw)
         .ok()
         .filter(|device| !device.token.is_empty())

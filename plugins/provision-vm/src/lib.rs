@@ -245,7 +245,7 @@ impl Vms {
     /// starts it, transient, its network first).
     fn define(&self, virsh: &Virsh, name: &str, record: &Record) -> Result<()> {
         let path = self.layout.disks(name).join("domain.xml");
-        record::write_private(&path, self.domain_xml(name, record)?.as_bytes())?;
+        vendetta_safe_fs::write_private(&path, self.domain_xml(name, record)?.as_bytes())?;
         if record.role == Role::Once {
             self.network(name, record, false)?;
             virsh.create(&path, self.left())
