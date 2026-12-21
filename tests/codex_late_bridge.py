@@ -28,19 +28,20 @@ BINARY = build.BIN / 'vendetta'
 STAND_IN = Path(__file__).resolve().parent / 'stand_in_mcp.py'
 BURST = 6
 
-# A Codex stand-in: forks onto its own pty, names itself `codex`, runs the
-# bridge as its MCP server and writes what its first list held to `result`.
-# It ends when its folder or the test that started it is gone.
+# A harness stand-in (`codex` here; tests/sandbox_logic.py's in a sandbox):
+# forks onto its own pty, takes the harness's process name, runs the bridge as
+# its MCP server and writes what its first list held to `result`. It ends when
+# its folder or the test that started it (`-`: none it can see) is gone.
 CODEX = r'''
 import ctypes, json, os, pathlib, pty, select, subprocess, sys, time
-bridge, folder, test = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3:]
+bridge, folder, name, test_pid = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4]
 def started(pid):
     return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
-test_pid = test[0]
-test_start = started(test_pid)
+# In a sandbox the test's own pid is not seen: its folder alone keeps it.
+test_start = started(test_pid) if test_pid != "-" else None
 def orphaned():
     try:
-        return not folder.is_dir() or started(test_pid) != test_start
+        return not folder.is_dir() or (test_start is not None and started(test_pid) != test_start)
     except (OSError, IndexError):
         return True
 if os.fork():
@@ -48,7 +49,7 @@ if os.fork():
 os.setsid()
 pid, master = pty.fork()
 if pid == 0:
-    ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0)
+    ctypes.CDLL(None).prctl(15, name.encode(), 0, 0, 0)
     began = time.monotonic()
     server = subprocess.Popen(json.loads(bridge), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL)
@@ -105,7 +106,7 @@ def start_codex(world, bridge, name):
     script = world.root / 'codex' / 'codex.py'
     if not script.exists():
         script.write_text(CODEX)
-    subprocess.run([sys.executable, str(script), json.dumps(bridge), str(folder), str(os.getpid())],
+    subprocess.run([sys.executable, str(script), json.dumps(bridge), str(folder), 'codex', str(os.getpid())],
                    cwd=world.root, env=world.env, check=True, timeout=10)
     return folder
 
