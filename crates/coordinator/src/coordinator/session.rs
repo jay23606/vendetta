@@ -6,16 +6,13 @@
 
 use super::{
     Line, Own,
-    serve::{Coordinator, FOLDERS, SuspendedPipeEntry, TICK, prepare, send, stopping},
+    serve::{Coordinator, FOLDERS, Slot, SuspendedPipeEntry, TICK, prepare, send, stopping},
 };
 use anyhow::{Context, Result, bail};
 use std::{
     net::TcpStream,
     os::{fd::AsFd, unix::net::UnixStream},
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Arc,
     time::Instant,
 };
 use tungstenite::WebSocket;
@@ -55,8 +52,8 @@ pub(super) struct Session {
     /// When it ticks next while nothing comes.
     next: Instant,
     result: Result<()>,
-    /// Worker connections open now, linked or arriving.
-    open: Arc<AtomicUsize>,
+    /// Its place among the worker connections, held until it ends.
+    slot: Slot,
 }
 
 /// Whose session it is.
@@ -93,7 +90,7 @@ impl Session {
         name: &str,
         session: u64,
         peer_protocol: u32,
-        open: Arc<AtomicUsize>,
+        slot: Slot,
     ) -> Option<Self> {
         let master_told = coordinator.master.resolve(&coordinator.registry);
         let welcome = Line::Other(Own::Welcome {
@@ -106,7 +103,6 @@ impl Session {
         if let Err(error) = send(&mut socket, &welcome) {
             super::serve::ended(&mut socket, coordinator, id, session);
             eprintln!("Coordinator: a worker's link: {error:#}");
-            open.fetch_sub(1, Ordering::AcqRel);
             return None;
         }
         let accept = {
@@ -182,7 +178,7 @@ impl Session {
             writing: false,
             next: Instant::now(),
             result: Ok(()),
-            open,
+            slot,
         };
         // From here its end ([`Connection::end`]) undoes what it started.
         // Never blocking: a pass reads until the socket has no more and
@@ -290,7 +286,7 @@ impl Connection for Session {
             link,
             at,
             result,
-            open,
+            slot,
             ..
         } = self;
         // Its last words wait, briefly, as the link's writes did ([`prepare`]).
@@ -333,7 +329,7 @@ impl Connection for Session {
         if let Err(error) = result {
             eprintln!("Coordinator: a worker's link: {error:#}");
         }
-        open.fetch_sub(1, Ordering::AcqRel);
+        drop(slot);
     }
 }
 
