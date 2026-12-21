@@ -1,0 +1,15 @@
+[package]
+name = "vendetta-handover"
+version = "0.1.0"
+edition = "2024"
+description = "Unix domain socket (SCM_RIGHTS) descriptor handover across worker, coordinator, and proxy restarts"
+license = "AGPL-3.0-only"
+
+[dependencies]
+anyhow.workspace = true
+libc.workspace = true
+vendetta-instance = { path = "../instance" }
+vendetta-protocol = { path = "../protocol" }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -4,35 +4,13 @@
 //! freed; [`report`] sums the live samples by stack, so the heap a long-running
 //! worker holds can be read without stopping it or attaching a profiler.
 
-use serde::{Deserialize, Serialize};
 use std::alloc::{GlobalAlloc, Layout, System};
+use vendetta_protocol::rpc::control::{Report, Site};
 
 /// The mean bytes allocated between two samples.
 pub const RATE: usize = 256 * 1024;
 /// The deepest stack a sample keeps.
 pub const DEPTH: usize = 32;
-
-/// What [`report`] says.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Report {
-    /// glibc's own count: bytes in use, free inside the heap, and in mappings
-    /// of their own.
-    pub in_use: u64,
-    pub free: u64,
-    pub mapped: u64,
-    /// Whether sampling runs in this process.
-    pub sampling: bool,
-    /// Live samples by stack, the largest first: estimated bytes and samples.
-    pub sites: Vec<Site>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Site {
-    pub bytes: u64,
-    pub samples: u64,
-    /// Each frame as `PATH+0xADDRESS`, the address `addr2line -e PATH` reads.
-    pub frames: Vec<String>,
-}
 
 /// The system allocator, sampled where it can be: glibc on Linux.
 pub struct Sampled;

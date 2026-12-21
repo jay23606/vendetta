@@ -142,6 +142,28 @@ pub struct WorkerMemory {
     pub top: Option<usize>,
 }
 
+/// What [`report`] says.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Report {
+    /// glibc's own count: bytes in use, free inside the heap, and in mappings
+    /// of their own.
+    pub in_use: u64,
+    pub free: u64,
+    pub mapped: u64,
+    /// Whether sampling runs in this process.
+    pub sampling: bool,
+    /// Live samples by stack, the largest first: estimated bytes and samples.
+    pub sites: Vec<Site>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Site {
+    pub bytes: u64,
+    pub samples: u64,
+    /// Each frame as `PATH+0xADDRESS`, the address `addr2line -e PATH` reads.
+    pub frames: Vec<String>,
+}
+
 /// Every other linked worker's `resources_snapshot`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -319,7 +341,7 @@ pub struct HostResources {
 }
 
 request!(ResourcesSnapshot = "resources_snapshot" => HostResources);
-request!(WorkerMemory = "worker_memory" => crate::heap::Report);
+request!(WorkerMemory = "worker_memory" => Report);
 request!(FleetResources = "fleet_resources" => FleetHosts);
 request!(CallerIdentity = "caller_identity" => Caller);
 request!(NotifyReply = "notify_reply" => Flagged);

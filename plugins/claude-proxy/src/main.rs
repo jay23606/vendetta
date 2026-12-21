@@ -33,9 +33,10 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use vendetta_handover as handover;
 use vendetta_plugin_rt::plugin_table;
 use vendetta_protocol::{
-    Client, Event, Heartbeat, Topic, handover, handover_ack, reset_termination, terminating,
+    Client, Event, Heartbeat, Topic, handover_ack, reset_termination, terminating,
     terminating_flag, terminating_standby,
 };
 

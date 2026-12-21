@@ -1127,7 +1127,7 @@ pub(super) fn take_suspended_pipe(
 }
 
 fn adopt_handover(coordinator: &Coordinator) {
-    let loaded = match vendetta_protocol::handover::connect_handover(&coordinator_handover_path()) {
+    let loaded = match vendetta_handover::connect_handover(&coordinator_handover_path()) {
         Ok(Some(loaded)) => loaded,
         Ok(None) => return,
         Err(error) => {
@@ -1195,9 +1195,9 @@ fn handover_on_stop(coordinator: &Coordinator) {
         return;
     };
     let raw: Vec<_> = fds.iter().map(AsRawFd::as_raw_fd).collect();
-    if let Err(error) = vendetta_protocol::handover::spawn_holder(
+    if let Err(error) = vendetta_handover::spawn_holder(
         &coordinator_handover_path(),
-        vendetta_protocol::handover::grace(),
+        vendetta_handover::grace(),
         &meta_bytes,
         &raw,
     ) {

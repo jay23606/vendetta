@@ -203,8 +203,11 @@ fn connect_handover_once(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>>
         }
         Err(error) => return Err(error).with_context(|| format!("Connect {}", path.display())),
     };
-    let (_, uid) = crate::process::peer(&stream)?;
-    ensure!(uid == crate::process::uid(), "Handover peer uid mismatch");
+    let (_, uid) = vendetta_protocol::process::peer(&stream)?;
+    ensure!(
+        uid == vendetta_protocol::process::uid(),
+        "Handover peer uid mismatch"
+    );
     let (meta, fds) = recv_fds(&stream)?;
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let mut writer = &stream;
@@ -227,7 +230,7 @@ pub fn connect_handover(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>> 
 
 /// The handover socket path for `vendetta-claude-proxy`.
 pub fn claude_proxy_socket() -> PathBuf {
-    crate::state_directory().join("h-cp.sock")
+    vendetta_protocol::state_directory().join("h-cp.sock")
 }
 
 fn inode(path: &Path) -> Option<(u64, u64)> {
@@ -240,7 +243,9 @@ fn inode(path: &Path) -> Option<(u64, u64)> {
 /// receiver's `ACK` byte. Returns `true` only when `ACK` was received.
 pub fn send_to_peer(stream: &UnixStream, meta: &[u8], fds: &[RawFd]) -> bool {
     let _ = stream.set_nonblocking(false);
-    if !crate::process::peer(stream).is_ok_and(|(_, uid)| uid == crate::process::uid()) {
+    if !vendetta_protocol::process::peer(stream)
+        .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
+    {
         return false;
     }
     if send_fds(stream, meta, fds).is_err() {
@@ -274,11 +279,11 @@ fn serve_within(
     fds: &[RawFd],
     timeout: Duration,
     stop: Option<&AtomicBool>,
-    owner: Option<&crate::process::Pinned>,
+    owner: Option<&vendetta_protocol::process::Pinned>,
 ) -> Result<bool> {
     listener.set_nonblocking(true)?;
     let started = Instant::now();
-    let owner_max = crate::deadline("HANDOVER_OWNER", OWNER_MAX);
+    let owner_max = vendetta_protocol::deadline("HANDOVER_OWNER", OWNER_MAX);
     let mut deadline = started + timeout;
     loop {
         if stop.is_some_and(|flag| flag.load(Ordering::Acquire)) {
@@ -327,7 +332,7 @@ pub fn serve_handover(
     fds: &[RawFd],
     timeout: Duration,
     stop: Option<&AtomicBool>,
-    owner: Option<&crate::process::Pinned>,
+    owner: Option<&vendetta_protocol::process::Pinned>,
 ) -> Result<bool> {
     let bound_inode = inode(path);
     let handed_over = serve_within(&listener, meta, fds, timeout, stop, owner);
@@ -397,13 +402,13 @@ fn spawn_holder_attempt(
 ) -> Result<()> {
     let mut child = command.spawn().context("Start handover holder")?;
     let attempt = (|| -> Result<()> {
-        let me = crate::process::uid();
+        let me = vendetta_protocol::process::uid();
         let deadline = Instant::now() + IO_TIMEOUT;
         let stream = loop {
             match xfer.accept() {
                 Ok((stream, _)) => {
                     let _ = stream.set_nonblocking(false);
-                    if crate::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
+                    if vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
                         break stream;
                     }
                 }
@@ -514,11 +519,14 @@ pub fn run_holder(socket_path: &Path, transfer_path: &Path, timeout: Duration) -
     }
     let stream = UnixStream::connect(transfer_path)
         .with_context(|| format!("Connect {}", transfer_path.display()))?;
-    let (pid, uid) = crate::process::peer(&stream)?;
-    ensure!(uid == crate::process::uid(), "Transfer peer uid mismatch");
+    let (pid, uid) = vendetta_protocol::process::peer(&stream)?;
+    ensure!(
+        uid == vendetta_protocol::process::uid(),
+        "Transfer peer uid mismatch"
+    );
     // The process handing over waits on the ACK below, so this pins it: the
     // grace starts once it has exited, however long its own stop takes.
-    let owner = crate::process::Pinned::pin(pid).ok();
+    let owner = vendetta_protocol::process::Pinned::pin(pid).ok();
     let (meta, fds) = recv_fds(&stream)?;
     let listener = bind_handover(socket_path)?;
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -544,7 +552,7 @@ pub const OWNER_MAX: Duration = Duration::from_secs(120);
 
 /// How long a handover socket waits for a restarted process by default.
 pub fn grace() -> Duration {
-    crate::deadline("HANDOVER", Duration::from_secs(15))
+    vendetta_protocol::deadline("HANDOVER", Duration::from_secs(15))
 }
 
 #[cfg(test)]
@@ -646,7 +654,7 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
-        let pinned = crate::process::Pinned::pin(owner.id()).unwrap();
+        let pinned = vendetta_protocol::process::Pinned::pin(owner.id()).unwrap();
         // Its stop held up past the grace: the descriptors are still held.
         let held = dir.path().join("held.sock");
         let listener = bind_handover(&held).unwrap();
@@ -660,7 +668,7 @@ mod tests {
         assert_eq!(meta, b"kept");
         assert!(server.join().unwrap());
         // Once it has exited, the grace runs out as without one.
-        let pinned = crate::process::Pinned::pin(owner.id()).unwrap();
+        let pinned = vendetta_protocol::process::Pinned::pin(owner.id()).unwrap();
         owner.kill().unwrap();
         owner.wait().unwrap();
         let ended = dir.path().join("ended.sock");

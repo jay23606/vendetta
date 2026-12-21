@@ -19,7 +19,7 @@ pub(super) const METHODS: &[Method] = &[
 fn worker_memory(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     control.require_owner_or_worker(name)?;
     let args: WorkerMemory = serde_json::from_value(arguments)?;
-    Ok(serde_json::to_value(vendetta_protocol::heap::report(
+    Ok(serde_json::to_value(crate::worker::heap::report(
         args.top.unwrap_or(30).min(500),
     ))?)
 }

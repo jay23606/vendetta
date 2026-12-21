@@ -20,7 +20,7 @@ use anyhow::{Context, Result};
 /// The worker samples its heap as it runs (`vendetta notify memory`); a
 /// command that never starts sampling only counts bytes.
 #[global_allocator]
-static HEAP: vendetta_protocol::heap::Sampled = vendetta_protocol::heap::Sampled;
+static HEAP: crate::worker::heap::Sampled = crate::worker::heap::Sampled;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -555,7 +555,7 @@ fn main() -> Result<()> {
         timeout_ms,
     }) = &cli.command
     {
-        return vendetta_protocol::handover::run_holder(
+        return vendetta_handover::run_holder(
             socket,
             transfer,
             std::time::Duration::from_millis(*timeout_ms),

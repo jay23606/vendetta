@@ -1561,7 +1561,7 @@ fn supervise(run: &Run) {
         && !run.stop[0].load(Ordering::Acquire)
         && run.launch.lock().unwrap().manifest.drain_on_stop
     {
-        let _ = std::fs::remove_file(vendetta_protocol::handover::claude_proxy_socket());
+        let _ = std::fs::remove_file(vendetta_handover::claude_proxy_socket());
     }
 }
 
@@ -1653,7 +1653,7 @@ fn spawn(
         let _ = std::fs::create_dir_all(dir);
         let seq = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!("h-{}-{seq}.sock", std::process::id()));
-        let listener = vendetta_protocol::handover::bind_handover(&path)?;
+        let listener = vendetta_handover::bind_handover(&path)?;
         listener.set_nonblocking(true)?;
         Some((listener, path))
     } else {
@@ -1714,7 +1714,7 @@ fn wait(
     if standby() {
         let _ = stdin.write_all(b"standby\n");
         if ack.is_some() {
-            let _ = std::fs::remove_file(vendetta_protocol::handover::claude_proxy_socket());
+            let _ = std::fs::remove_file(vendetta_handover::claude_proxy_socket());
         }
     }
     drop(stdin);

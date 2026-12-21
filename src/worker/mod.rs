@@ -9,6 +9,7 @@ pub(crate) mod config_show;
 pub(crate) mod coordinator;
 pub(crate) mod credentials;
 pub(crate) mod fleet;
+pub(crate) mod heap;
 pub(crate) mod leases;
 pub(crate) mod live;
 pub(crate) mod notifications;

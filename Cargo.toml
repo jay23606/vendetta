@@ -83,6 +83,7 @@ vendetta-terminal = { path = "crates/terminal" }
 vendetta-media = { path = "crates/media" }
 vendetta-kit = { path = "crates/kit" }
 vendetta-link = { path = "crates/link" }
+vendetta-handover = { path = "crates/handover" }
 vendetta-plugins = { path = "crates/plugins" }
 vendetta-protocol = { path = "crates/protocol" }
 vendetta-app-wire = { path = "crates/app-wire" }

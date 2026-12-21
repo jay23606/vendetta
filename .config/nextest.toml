@@ -27,7 +27,7 @@ default-filter = """not (
   (binary_id(=vendetta-chat-router) & test(=router::tests::wizard::session_wizard_full_receipt_history_remains_usable_and_evicted_replies_fail_closed)) |
   (binary_id(=vendetta-claude-proxy) & test(=token::tests::a_refresh_that_left_the_token_runs_again)) |
   (binary_id(=vendetta-discord) & test(=discord::tests::channels::nonprivate_or_malformed_permissions_fail_closed_on_every_channel_boundary)) |
-  (binary_id(=vendetta-git-proxy) & test(=listen::tests::connections_close_once_served)) |
+  (binary_id(=vendetta-socket-proxy) & test(=listen::tests::connections_close_once_served)) |
   (binary_id(=vendetta-harness) & test(=rpc::tests::a_call_past_its_deadline_is_unavailable)) |
   (binary_id(=vendetta-harness-claude) & test(=tests::trust_marks_only_the_root_and_keeps_everything_else)) |
   (binary_id(=vendetta-people) & test(=people::sharing::store::tests::changes_go_through_the_file_and_wait_for_the_lock)) |

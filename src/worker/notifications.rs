@@ -96,7 +96,7 @@ pub(crate) fn command(
         Command::Memory { top, json } => memory(top, json),
         Command::Run { startup_id } => {
             vendetta_protocol::keep_state_private()?;
-            vendetta_protocol::heap::start();
+            crate::worker::heap::start();
             vendetta_protocol::exit_on_panic();
             let settings = Config::load(config.clone())?;
             ensure_worker_enabled(&settings)?;
@@ -149,7 +149,7 @@ pub(crate) fn command(
 /// Prints `worker_memory`: each place with its frames named by `addr2line`
 /// from the binaries' symbols, the allocator's own frames left out.
 fn memory(top: usize, json: bool) -> Result<()> {
-    let report: vendetta_protocol::heap::Report =
+    let report: vendetta_protocol::rpc::control::Report =
         vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "notify-memory")
             .context("No worker runs; start it with `vendetta notify start`")?
             .request(&vendetta_protocol::rpc::control::WorkerMemory { top: Some(top) })?;
@@ -181,7 +181,7 @@ fn memory(top: usize, json: bool) -> Result<()> {
             .frames
             .iter()
             .map(|frame| names.get(frame).map_or(frame.as_str(), String::as_str))
-            .filter(|name| !name.contains("vendetta_protocol::heap"))
+            .filter(|name| !name.contains("vendetta::worker::heap"))
             .collect();
         // What was allocated, then the Vendetta code that asked for it.
         if let Some(first) = names.first() {
@@ -212,7 +212,7 @@ fn shorten(name: &str) -> String {
 
 /// `PATH+0xADDRESS` to its function's name, each file's frames in one `addr2line`.
 fn name_frames(
-    sites: &[vendetta_protocol::heap::Site],
+    sites: &[vendetta_protocol::rpc::control::Site],
 ) -> std::collections::HashMap<String, String> {
     let mut by_file: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
     for frame in sites.iter().flat_map(|site| &site.frames) {
@@ -860,7 +860,7 @@ fn worker_handover_path() -> PathBuf {
 }
 
 fn adopt_handover() {
-    let loaded = match vendetta_protocol::handover::connect_handover(&worker_handover_path()) {
+    let loaded = match vendetta_handover::connect_handover(&worker_handover_path()) {
         Ok(Some(loaded)) => loaded,
         Ok(None) => return,
         Err(error) => {
@@ -1001,9 +1001,9 @@ fn handover_before_exit() {
         return;
     };
     let raw: Vec<_> = fds.iter().map(AsRawFd::as_raw_fd).collect();
-    if let Err(error) = vendetta_protocol::handover::spawn_holder(
+    if let Err(error) = vendetta_handover::spawn_holder(
         &worker_handover_path(),
-        vendetta_protocol::handover::grace(),
+        vendetta_handover::grace(),
         &meta_bytes,
         &raw,
     ) {

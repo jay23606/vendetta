@@ -4536,6 +4536,7 @@ dependencies = [
  "vendetta-app-wire",
  "vendetta-base",
  "vendetta-coordinator",
+ "vendetta-handover",
  "vendetta-harness",
  "vendetta-instance",
  "vendetta-kit",
@@ -4717,6 +4718,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "vendetta-handover",
  "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-socket-proxy",
@@ -4740,6 +4742,7 @@ dependencies = [
  "tungstenite",
  "vendetta-agents",
  "vendetta-base",
+ "vendetta-handover",
  "vendetta-instance",
  "vendetta-layers-testing",
  "vendetta-link",
@@ -4958,6 +4961,17 @@ dependencies = [
  "vendetta-plugin-rt",
  "vendetta-protocol",
  "vendetta-socket-proxy",
+]
+
+[[package]]
+name = "vendetta-handover"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "tempfile",
+ "vendetta-instance",
+ "vendetta-protocol",
 ]
 
 [[package]]
@@ -5337,6 +5351,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
+ "vendetta-handover",
  "vendetta-instance",
  "vendetta-kit",
  "vendetta-protocol",

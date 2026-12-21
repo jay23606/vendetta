@@ -277,7 +277,7 @@ preloaded, cut CPU to ~41% but cost +40 MB tuned (+350 MB untuned), and tcmalloc
 no allocator swap. Still, a thread that allocates in a tight loop makes others sharing its arena
 wait (#349): reuse buffers in loops; avoid building large intermediate collections per call.
 
-The worker's sampling allocator (`vendetta_protocol::heap::Sampled`) sits on every allocation and
+The worker's sampling allocator (`src/worker/heap.rs`, `Sampled`) sits on every allocation and
 free. Its fast path touches one thread-local counter per allocation and one bit of an 8 KB filter
 per free; all else waits for a sample. Alloc+free of small blocks, one thread: glibc 3.8 ns,
 sampled 6.3 → 5.1 ns (8 threads: 0.64 ns, 1.14 → 0.92 ns).
