@@ -2,7 +2,8 @@
 """This repository's development hooks, one checker for every harness.
 
   check.py pre-tool        a PreToolUse hook's JSON on stdin (Claude, Codex): refuses a
-                           build or test command run outside tests/slot
+                           build or test command run outside tests/slot, and a removal
+                           Claude would stop to ask the owner about
   check.py stop            a Stop hook's JSON on stdin: sends the turn back once when files
                            this session edited are left uncommitted
   check.py command         a shell command on stdin; prints {"refuse": REASON|null} (omp)
@@ -22,6 +23,9 @@ import sys
 REFUSAL = ('Run it through tests/slot, which shares build slots between checkouts: '
            '`tests/slot cargo nextest run -p CRATE NAME`, `tests/slot cargo check -p CRATE`; '
            'an integration test `tests/slot --integration python3 tests/NAME.py`.')
+REMOVAL = ('Claude Code stops to ask the owner about a removal it cannot follow, whatever the permission '
+           'mode. Run the `rm` as a command of its own with absolute, literal paths, or leave the '
+           'files and use a new folder.')
 # Keep in step with COMMIT_NOTICE in crates/harness/src/native.rs.
 COMMIT_NOTICE = 'Vendetta: uncommitted changes you made:'
 CARGO_HEAVY = {'build', 'b', 'check', 'c', 'test', 't', 'nextest', 'clippy', 'run', 'r', 'bench', 'doc'}
@@ -108,6 +112,33 @@ def refused(command, depth=0):
             return f'`{base} playwright` ran outside tests/slot. ' + REFUSAL
         if re.search(r'(^|/)ios/scripts/(isim-[^/]*|kit-test)\.sh$', name):
             return f'`{name}` ran outside tests/slot. ' + REFUSAL
+    return None
+
+
+def unclear_removal(command, depth=0):
+    """Why Claude would ask the owner about a removal in `command`, or None: a relative path
+    after a change of directory, or a recursive or globbed path held in a variable."""
+    moved = False
+    for step in words(command):
+        step = program(step)
+        if not step:
+            continue
+        name = os.path.basename(step[0])
+        if name in ('cd', 'pushd', 'popd'):
+            moved = True
+        elif name in ('bash', 'sh', 'zsh') and '-c' in step[1:-1] and depth < 2:
+            inner = unclear_removal(step[step.index('-c') + 1], depth + 1)
+            if inner:
+                return inner
+        elif name == 'rm':
+            flags = [word for word in step[1:] if word.startswith('-')]
+            paths = [word for word in step[1:] if not word.startswith('-')]
+            recursive = any(flag == '--recursive' or re.fullmatch(r'-[A-Za-z]*[rR][A-Za-z]*', flag)
+                            for flag in flags)
+            if moved and any(not path.startswith(('/', '~', '$')) for path in paths):
+                return '`rm` of a relative path after `cd`. ' + REMOVAL
+            if any('$' in path and (recursive or re.search(r'[*?\[]', path)) for path in paths):
+                return '`rm` of a path held in a variable. ' + REMOVAL
     return None
 
 
@@ -200,9 +231,10 @@ def main():
     if action == 'pre-tool':
         hook = json.load(sys.stdin)
         command = shell_command(hook.get('tool_input'))
-        if os.environ.get('VENDETTA_IN_SLICE') or not command:
+        if not command:
             return
-        reason = refused(command)
+        reason = unclear_removal(command) or (
+            None if os.environ.get('VENDETTA_IN_SLICE') else refused(command))
         if reason:
             print(json.dumps({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',

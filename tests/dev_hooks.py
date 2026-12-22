@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """This repository's development hooks (scripts/dev-hooks/check.py) on synthetic input:
-which commands are refused outside tests/slot and which pass; the turn-end notice
+which commands are refused outside tests/slot and which pass; which removals go back
+to the agent; the turn-end notice
 naming only the uncommitted files this session's transcript edited, quiet otherwise;
 the pre-commit hook refusing a badly formatted staged Rust file. Owned temporary
 repositories only."""
@@ -55,6 +56,17 @@ def main():
                env={**ENV, 'VENDETTA_IN_SLICE': '1'}) == ''
     assert json.loads(run('command', 'cargo test -p a'))['refuse']
     assert run('pre-tool', 'not json') == '', 'its own error is silent'
+    removals = ('cd /tmp/x; rm -f target/out/*', 'cd a && ls\nrm notes.txt', 'T=/tmp/x; rm -rf "$T"',
+                'rm -f $O/*.png', 'bash -c "cd a; rm -r b"')
+    for command in removals:
+        for env in (ENV, {**ENV, 'VENDETTA_IN_SLICE': '1'}):
+            out = run('pre-tool', json.dumps({'tool_name': 'Bash', 'tool_input': {'command': command}}), env=env)
+            assert out and 'absolute, literal' in out, (command, out)
+        assert json.loads(run('command', command))['refuse'] is None, 'omp asks nobody: ' + command
+    for command in ('rm -rf /tmp/x/out', 'rm notes.txt', 'cd a && rm -f /tmp/x/*.png', 'rm -f "$T"',
+                    "cat <<'EOF' > x.sh\ncd a; rm -rf b\nEOF", 'cd a && git rm b', 'cd a; grep "rm -rf" b'):
+        assert refused(command) is None, command
+    print('PASS a removal Claude would ask the owner about goes back to the agent')
     print('PASS builds and tests are refused outside tests/slot, everything else passes')
 
     with tempfile.TemporaryDirectory(prefix='vendetta-dev-hooks-') as temporary:
