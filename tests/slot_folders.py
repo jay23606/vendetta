@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,29 +127,28 @@ KINDS = [
 ]
 
 
-def left_behind(directory):
+def leaves(directory, number):
     """A process a finished command left running holds none of the locks the command ran under."""
-    for number, (flags, mark, taken) in enumerate(KINDS):
-        locks = directory / f'left-{number}'
-        env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101', **EXTRA,
-               'VENDETTA_SLOT_LOCKS': str(locks)}
-        env.pop('VENDETTA_SLOT_HELD', None)
-        done = subprocess.run([str(ROOT / 'tests/slot'), *flags, 'sh', '-c', LEAVES + mark],
-                              cwd=directory, env=env, capture_output=True, text=True, timeout=60)
-        assert done.returncode == 0, (flags, mark, done.stdout, done.stderr)
-        *during, pid = done.stdout.split()
-        try:
-            os.kill(int(pid), 0)
-            assert {re.sub('^(ios-checkout)-.*', r'\1', name) for name in during} == taken, (flags, mark, during)
-            for lock in locks.iterdir():
-                with open(lock) as file:
-                    try:
-                        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        raise AssertionError(f'a process left behind holds {lock.name} ({flags} {mark})') from None
-        finally:
-            os.kill(int(pid), signal.SIGKILL)
-    print('PASS a command holds its locks while it runs; a process it leaves behind holds none')
+    flags, mark, taken = KINDS[number]
+    locks = directory / f'left-{number}'
+    env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101', **EXTRA,
+           'VENDETTA_SLOT_LOCKS': str(locks)}
+    env.pop('VENDETTA_SLOT_HELD', None)
+    done = subprocess.run([str(ROOT / 'tests/slot'), *flags, 'sh', '-c', LEAVES + mark],
+                          cwd=directory, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, (flags, mark, done.stdout, done.stderr)
+    *during, pid = done.stdout.split()
+    try:
+        os.kill(int(pid), 0)
+        assert {re.sub('^(ios-checkout)-.*', r'\1', name) for name in during} == taken, (flags, mark, during)
+        for lock in locks.iterdir():
+            with open(lock) as file:
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise AssertionError(f'a process left behind holds {lock.name} ({flags} {mark})') from None
+    finally:
+        os.kill(int(pid), signal.SIGKILL)
 
 
 def main():
@@ -272,7 +272,10 @@ def checks():
             holder.wait()
         print('PASS a Deploy round\'s build takes no shared slot: it runs while another holds the only one')
 
-        left_behind(Path(directory))
+        # Side by side: each has lock files of its own.
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(lambda number: leaves(Path(directory), number), range(len(KINDS))))
+        print('PASS a command holds its locks while it runs; a process it leaves behind holds none')
         desktop.close()
 
 
