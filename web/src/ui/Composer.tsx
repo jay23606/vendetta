@@ -21,7 +21,7 @@ import { useAgentFacts } from "./agentFacts";
 import { contextLine, percentOf } from "../kit/usage";
 import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
 import { AttachmentTray, MAX_ATTACHMENTS, attachAll, prepareFiles } from "./composer/attachments";
-import { MentionPicker, currentMentions, mentionMatchesFor } from "./composer/mentions";
+import { MentionPicker, currentMentions, useHighlight, useMentionMatches } from "./composer/mentions";
 import { ComposerModes, QuickVoiceNote, RecordingBar, VoiceButton } from "./composer/voice";
 
 export { AttachmentTray, ComposerModes, QuickVoiceNote, RecordingBar, VoiceButton, attachAll, prepareFiles };
@@ -105,10 +105,12 @@ export function Composer({
     setBefore(head);
     setSelected(sel);
   }, []);
-  const [activeMention, setActiveMention] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  /** A shared chat's other people, for @ mentions. */
+  const [people, setPeople] = useState<NotePerson[]>([]);
   const term = before !== null && !recording && dismissed !== text ? typingMention(before) : undefined;
-  useEffect(() => setActiveMention(0), [term]);
+  const mentionList = useMentionMatches(topic, term, attachments, people);
+  const [activeMention, setActiveMention] = useHighlight(mentionList, term);
   const pickMention = (mention: Mention) => {
     if (before === null) return;
     // What changes is the @ word typed: it becomes the name, as typing it would.
@@ -260,7 +262,6 @@ export function Composer({
     const info = topic ? s.state.topics[topic] : undefined;
     return !!info && (!!info.shared || !!info.shares?.length);
   });
-  const [people, setPeople] = useState<NotePerson[]>([]);
   const peopleAsked = useRef<string>(undefined);
   const openTopic = useRef(topic);
   openTopic.current = topic;
@@ -346,7 +347,7 @@ export function Composer({
           <Button variant="ghost" size="sm" label="Cancel reply" icon={<X size={15} />} onClick={clearReply} />
         </div>
       )}
-      {term !== undefined && <MentionPicker term={term} attachments={attachments} people={people} active={activeMention} setActive={setActiveMention} pick={pickMention} />}
+      {term !== undefined && <MentionPicker term={term} matches={mentionList} attachments={attachments} active={activeMention} setActive={setActiveMention} pick={pickMention} />}
       {showsCommands && <CommandPicker matches={commandMatches} loading={!chatCommands || chatCommands.loading} active={highlighted} pick={pickCommand} />}
       {attachments.length > 0 && (
         <AttachmentTray
@@ -444,7 +445,7 @@ export function Composer({
                   }
                 }
                 if (term !== undefined) {
-                  const count = mentionMatchesFor(term, attachments, people).length;
+                  const count = mentionList.length;
                   if (event.key === "Escape") {
                     event.preventDefault();
                     setDismissed(text);
@@ -457,7 +458,7 @@ export function Composer({
                   }
                   if (count && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing))) {
                     event.preventDefault();
-                    pickMention(mentionMatchesFor(term, attachments, people)[Math.min(activeMention, count - 1)]);
+                    pickMention(mentionList[activeMention]);
                     return;
                   }
                 }

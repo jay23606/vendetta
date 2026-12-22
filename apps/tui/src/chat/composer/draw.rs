@@ -210,11 +210,30 @@ impl Composer {
         self.query().is_some() && !self.shown.borrow().is_empty() || self.mention_query().is_some()
     }
 
+    /// Once the owner has moved the highlight it stays on that mention as the
+    /// rows move, or on the nearest row when it is gone. Another word starts
+    /// from its first row.
+    fn follow_highlight(&self, matches: &[Mention], term: &str) {
+        if self.mention_moved.borrow().as_deref() != Some(term) {
+            return self.highlight_first();
+        }
+        let at = self.mention_active.get();
+        let shown = self.shown_mentions.borrow();
+        let row = shown.get(at).and_then(|held| {
+            matches
+                .iter()
+                .position(|m| m.kind == held.kind && m.id == held.id)
+        });
+        self.mention_active
+            .set(row.unwrap_or(at.min(matches.len().saturating_sub(1))));
+    }
+
     /// The agents and tasks matching the @ word above the box, the
     /// highlighted one marked; what matches nothing says so, as the apps'.
     fn draw_mentions(&self, frame: &mut Frame, area: Rect, mentionable: &[Mention]) {
         let Some(term) = self.mention_query() else {
             self.shown_mentions.borrow_mut().clear();
+            self.highlight_first();
             return;
         };
         let matches: Vec<Mention> = mentionable
@@ -227,6 +246,7 @@ impl Composer {
             .take(MENTIONS)
             .cloned()
             .collect();
+        self.follow_highlight(&matches, term);
         *self.shown_mentions.borrow_mut() = matches.clone();
         let width = usize::from(area.width);
         let mut lines: Vec<Line<'static>> = Vec::new();
@@ -238,7 +258,7 @@ impl Composer {
             };
             lines.push(Line::styled(words, dim()));
         }
-        let active = self.mention_active.min(matches.len().saturating_sub(1));
+        let active = self.mention_active.get();
         let first = (active + 1).saturating_sub(MENU_ROWS);
         let shown = matches.iter().enumerate().skip(first).take(MENU_ROWS);
         let column = matches

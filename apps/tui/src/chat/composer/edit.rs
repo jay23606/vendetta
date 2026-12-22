@@ -22,13 +22,16 @@ impl Composer {
                 }
                 KeyCode::Up | KeyCode::Down if plain && count > 0 => {
                     let down = event.code == KeyCode::Down;
-                    self.mention_active =
-                        (self.mention_active + if down { 1 } else { count - 1 }) % count;
+                    let step = if down { 1 } else { count - 1 };
+                    self.mention_active
+                        .set((self.mention_active.get() + step) % count);
+                    let word = self.mention_query().map(str::to_owned);
+                    self.mention_moved.replace(word);
                     return ComposerAction::None;
                 }
                 // Tab or Enter names the highlighted one, as the apps' picker.
                 KeyCode::Tab | KeyCode::Enter if plain && count > 0 => {
-                    let at = self.mention_active.min(count - 1);
+                    let at = self.mention_active.get().min(count - 1);
                     return self.pick_mention(picks[at].clone());
                 }
                 _ => {}
