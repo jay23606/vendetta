@@ -453,9 +453,15 @@ export function KeyboardHost() {
       if (typing) keyedAt = -Infinity;
       if ((typing ? runAction(id) : keyed(() => runAction(id)))) event.preventDefault();
     };
-    // Before any other listener closes what it opened: whether Escape is theirs.
+    // Before any other listener closes what it opened: whether Escape is theirs. Held down it is one press still: it
+    // closes a photo, and not what stands behind it too.
     const snap = (event: KeyboardEvent) => {
-      if (event.key === "Escape") escapeTaken = overlayOpen();
+      if (event.key !== "Escape") return;
+      if (!event.repeat) escapeTaken = overlayOpen();
+      else {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     };
     window.addEventListener("keydown", snap, true);
     window.addEventListener("keydown", onKey);

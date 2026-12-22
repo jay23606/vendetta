@@ -7,6 +7,8 @@ import { type OpenOptions, all, mock, openApp, openPhoto, poll, row, screen, sen
 /** How long the answers hold still here: until `settle`, however slow the machine. */
 const HOLD = 61_234;
 const holds: (() => void)[] = [];
+/** Escape again, as a key held down says it. */
+const heldEscape = () => void fireEvent.keyDown(document.body, { key: "Escape", code: "Escape", repeat: true });
 beforeEach(() => {
   holds.length = 0;
   const later = globalThis.setTimeout;
@@ -370,6 +372,9 @@ test("Voice mode: Escape that closes a photo or a menu over it ends no talk", as
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Photos and videos" })).toBeNull());
   expect(store.voiceMode).toBeDefined();
+  // Held a moment too long, it is still the press that closed the photo.
+  heldEscape();
+  expect(store.voiceMode).toBeDefined();
   await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
   await screen.findByRole("menu");
   await user.keyboard("{Escape}");
@@ -377,4 +382,31 @@ test("Voice mode: Escape that closes a photo or a menu over it ends no talk", as
   expect(store.voiceMode).toBeDefined();
   await user.keyboard("{Escape}");
   expect(store.voiceMode).toBeUndefined();
+});
+
+test("Escape held down closes the photo, and neither the chat behind it nor command mode's column", async () => {
+  const { store, user } = await open("#/topic/t4");
+  const { openMedia } = await import("../model/viewer");
+  const photo = async () => {
+    // A press on a photo leaves the message box.
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => openPhoto(openMedia));
+    await screen.findByRole("dialog", { name: "Photos and videos" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Photos and videos" })).toBeNull());
+    heldEscape();
+  };
+  await photo();
+  expect(store.route).toEqual({ kind: "topic", topic: "t4" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(store.route.kind).toBe("home"));
+  act(() => store.enterCommand());
+  await waitFor(() => expect(store.voiceMode).toBeDefined());
+  act(() => store.lookAt("t4"));
+  await photo();
+  expect(store.command?.lookingAt).toBe("t4");
+  await user.keyboard("{Escape}");
+  heldEscape();
+  expect(store.command?.lookingAt).toBeUndefined();
+  expect(store.command).toBeDefined();
 });
