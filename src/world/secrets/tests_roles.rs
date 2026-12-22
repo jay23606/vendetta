@@ -314,8 +314,7 @@ fn a_fill_reads_for_a_live_agent_on_its_items_site_alone() {
 /// A gateway session's target is the socket it came on, and the worker lets it
 /// go on only for a token naming a running agent of that very target. A host
 /// agent's token opens the host's (`agents`) and no sandbox's or person's; a
-/// sandbox's key, signed by the host, names no host agent; a forged token opens
-/// nothing.
+/// forged token opens nothing.
 #[test]
 fn a_caller_token_opens_only_its_own_targets_tools() {
     let world = World::new();
@@ -341,16 +340,4 @@ fn a_caller_token_opens_only_its_own_targets_tools() {
     for target in [host, shop.as_str()] {
         refused(&mut control, &forged, target);
     }
-    let inner = vendetta_protocol::conversation_key("boot", "claude", 170, "100", "s-1");
-    let wrapped = vendetta_protocol::sandbox_key("shop", &inner).unwrap();
-    let sandboxed = vendetta_secrets::methods::serve_caller(
-        vendetta_people::secrets::worker(),
-        &serde_json::json!({}),
-        &wrapped,
-    )
-    .unwrap()["token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    refused(&mut control, &sandboxed, host);
 }

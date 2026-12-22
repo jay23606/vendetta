@@ -117,8 +117,8 @@ impl State {
         self.declared.lock().unwrap().keys().cloned().collect()
     }
 
-    /// Keeps what `plugin` declared it reads, on disk too; none forgets the
-    /// plugin. Whether that changed anything.
+    /// Keeps what `plugin` declared it reads, on disk too. An empty list
+    /// forgets the plugin. Returns whether anything changed.
     fn set_declared(&self, plugin: &str, references: Vec<PluginReference>) -> Result<bool> {
         let mut declared = self.declared.lock().unwrap();
         if declared.get(plugin) == Some(&references) {
@@ -136,6 +136,10 @@ impl State {
     /// Remembers a confirmation's hash ([`hash`]), on disk too, in `confirmed`,
     /// this state's own set its caller holds.
     fn remember(&self, confirmed: &mut BTreeSet<String>, known: String) -> Result<()> {
+        debug_assert!(
+            known.len() == 64 && known.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "only a hash is kept"
+        );
         confirmed.insert(known);
         vendetta_protocol_rt::write_private(
             &self.confirmed_file,

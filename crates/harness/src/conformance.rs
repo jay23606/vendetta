@@ -190,19 +190,57 @@ fn on_disk(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u64, i64, i
     seen
 }
 
-/// Whether `line` of code (not a comment) names a `.agents` path: a string
-/// such as `".agents"` or `"~/.agents/skills"`, never a field (`self.agents`).
-fn names_agents_path(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    if trimmed.starts_with("//") || trimmed.starts_with('*') || trimmed.starts_with("/*") {
-        return false;
+/// `line`'s code without its comments: `//` to the end (never a URL's `://`)
+/// and `/* … */`, which may span lines (`in_block` carries that over; `#` lines
+/// of a script are code here, so a path there still counts).
+fn code_of(line: &str, in_block: &mut bool) -> String {
+    let mut code = String::new();
+    let mut rest = line;
+    loop {
+        if *in_block {
+            let Some(end) = rest.find("*/") else {
+                return code;
+            };
+            *in_block = false;
+            rest = &rest[end + 2..];
+            continue;
+        }
+        let line_comment = rest
+            .match_indices("//")
+            .find(|(at, _)| !rest[..*at].ends_with(':'))
+            .map(|(at, _)| at);
+        let block = rest.find("/*");
+        match (line_comment, block) {
+            (Some(at), Some(open)) if open < at => {
+                code.push_str(&rest[..open]);
+                *in_block = true;
+                rest = &rest[open + 2..];
+            }
+            (Some(at), _) => {
+                code.push_str(&rest[..at]);
+                return code;
+            }
+            (None, Some(open)) => {
+                code.push_str(&rest[..open]);
+                *in_block = true;
+                rest = &rest[open + 2..];
+            }
+            (None, None) => {
+                code.push_str(rest);
+                return code;
+            }
+        }
     }
-    // A trailing comment, never a URL's `://`.
-    let code = line.split(" //").next().unwrap_or_default();
+}
+
+/// Whether `code` names a `.agents` path: in a string such as `".agents"`,
+/// `"~/.agents/skills"` or a template literal, never a field (`self.agents`).
+fn names_agents_path(code: &str) -> bool {
     code.match_indices(".agents").any(|(at, _)| {
         let before = code[..at].chars().next_back();
         let after = code[at + ".agents".len()..].chars().next();
-        matches!(before, Some('"' | '/' | '\'')) && matches!(after, None | Some('"' | '/' | '\''))
+        matches!(before, Some('"' | '/' | '\'' | '`'))
+            && matches!(after, None | Some('"' | '/' | '\'' | '`'))
     })
 }
 
@@ -224,7 +262,12 @@ fn names_no_agents_folder(id: &str) {
         "{id}'s tests run in another package"
     );
     let mut found = Vec::new();
-    let mut stack = vec![package.join("src"), package.join("integrations")];
+    assert!(package.join("src").is_dir(), "{id} has no src/");
+    // `integrations/`, when the harness has one.
+    let mut stack: Vec<_> = [package.join("src"), package.join("integrations")]
+        .into_iter()
+        .filter(|path| path.is_dir())
+        .collect();
     while let Some(path) = stack.pop() {
         if path.is_dir() {
             stack.extend(
@@ -233,15 +276,14 @@ fn names_no_agents_folder(id: &str) {
                     .flatten()
                     .map(|entry| entry.path()),
             );
-        } else if path
-            .extension()
-            .is_some_and(|ext| ["rs", "js", "mjs", "ts"].iter().any(|known| ext == *known))
+        } else if path.starts_with(package.join("integrations"))
+            || path.extension().is_some_and(|ext| ext == "rs")
         {
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let mut in_block = false;
             for (number, line) in text.lines().enumerate() {
-                if names_agents_path(line) {
+                if names_agents_path(&code_of(line, &mut in_block)) {
                     found.push(format!("{}:{}", path.display(), number + 1));
                 }
             }
@@ -569,21 +611,31 @@ mod tests {
 
     #[test]
     fn an_agents_path_is_named_and_a_field_or_comment_is_not() {
-        for named in [
+        let named = |text: &str| {
+            let mut in_block = false;
+            text.lines()
+                .any(|line| names_agents_path(&code_of(line, &mut in_block)))
+        };
+        for yes in [
             r#"let skills = home.join(".agents").join("skills");"#,
             r#"const SHARED: &str = "~/.agents/skills";"#,
             r#"let url = "https://x.example"; home.join(".agents")"#,
-            r#"join(home, '.agents', 'skills')"#,
+            r#"*dir = home.join(".agents");"#,
+            "join(home, '.agents', 'skills')",
+            "const dir = `${home}/.agents`;",
+            "path.join(home, `.agents`)",
+            "/* a note */ home.join(\".agents\")",
         ] {
-            assert!(names_agents_path(named), "{named}");
+            assert!(named(yes), "{yes}");
         }
-        for not in [
+        for no in [
             "let n = self.agents.len();",
             "/// read from `~/.agents/skills` by the library",
             "foo(); // not ~/.agents here",
             "const defined = (await breakdown(api))?.agents ?? [];",
+            "/* spans\n * ~/.agents/skills\n */ let x = 1;",
         ] {
-            assert!(!names_agents_path(not), "{not}");
+            assert!(!named(no), "{no}");
         }
     }
 
