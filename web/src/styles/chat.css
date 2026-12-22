@@ -358,6 +358,11 @@ a.origin__name:hover {
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
+.origin__body {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
 /* About four lines until opened. */
 .origin__body.is-clamped {
   max-height: calc(4em * var(--leading));

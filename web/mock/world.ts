@@ -922,7 +922,7 @@ export const features: J = { ...INITIAL_FEATURES };
 /** Marked sends and replies to mark (mock/marks.ts). */
 export const marks = createMarks({ add, emit, out, later, blobs, messages, features, failures, svg, keep: keepMedia, tone });
 /** People, shares, sandbox projects, and jobs (mock/sharing.ts). */
-export const sharing = createSharing({ add, emit, out, later, blob, svg, groups, topics, messages, features, sockets, sandboxes });
+export const sharing = createSharing({ add, emit, out, later, blob, svg, voice, groups, topics, messages, features, sockets, sandboxes });
 /** Made-up providers' plugins for Settings → Connections, New project, and People (mock/providers.ts). */
 export const connections = createProviders();
 sharing.install();

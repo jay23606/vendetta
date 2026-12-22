@@ -405,6 +405,49 @@ final class ScreenRowTests: XCTestCase {
         }
     }
 
+    /// Another person's photo or voice note is whole on its card: its words alone fold, once they are long.
+    func testOnlyTheWordsOfAnotherPersonsMessageFold() async throws {
+        let model = await synced()
+        func height(_ message: Message) -> CGFloat {
+            show(OriginCard(message: message, origin: message.origin!, toggle: {}).environment(model).environment(AudioPlayback())).height
+        }
+        let long = String(repeating: "Six lemons, and olive oil for Saturday. ", count: 20)
+        var photo = Message(
+            id: "ana", topic: "t-running", from: .owner, ts: 0, kind: .image, text: "What the fridge still has.",
+            blobs: [Blob(id: "none", mime: "image/jpeg", size: 1, width: 3000, height: 2000)])
+        photo.origin = WireOrigin(kind: .person, name: "Ana", topic: nil, via: nil)
+        var note = Message(
+            id: "ana-note", topic: "t-running", from: .owner, ts: 0, kind: .voice, text: "",
+            blobs: [Blob(id: "none", mime: "audio/mp4", size: 1, duration: 4)])
+        note.origin = photo.origin
+        note.transcript = "We're out of olive oil, and I need six lemons for Saturday."
+        for (message, whole) in [(photo, 187 as CGFloat), (note, 40)] {
+            var message = message
+            let short = height(message)
+            XCTAssertGreaterThan(short, whole + 40, "whole, with who sent it and what they say")
+            model.toggleCollapsed(message.id)
+            let opened = height(message)
+            XCTAssertEqual(opened, short, accuracy: 1, "nothing to open")
+            if message.kind == .image { message.text = long } else { message.transcript = long }
+            let unfolded = height(message)
+            model.toggleCollapsed(message.id)
+            let folded = height(message)
+            XCTAssertGreaterThan(folded, whole + 92, "the words' first lines under it")
+            XCTAssertLessThan(folded, unfolded - 100)
+        }
+    }
+
+    /// An indented line that starts with a word longer than its row starts beside its number or sign all the same.
+    func testALongFirstWordLeavesNoEmptyLineAboveIt() {
+        let word = "serveTheWholeConnectionUntilItIsClosedAgain(now)"
+        for start in ["    ", "\t"] {
+            let numbered = [word, start + word].map { show(ApprovalCode(code: "ls\n" + $0, folded: nil)).height }
+            XCTAssertEqual(numbered[0], numbered[1], accuracy: 1)
+            let changed = [word, start + word].map { show(ApprovalDiff(lines: [DiffLine(sign: "+", text: $0)], folded: 1)).height }
+            XCTAssertEqual(changed[0], changed[1], accuracy: 1)
+        }
+    }
+
     /// Each line of a command stands beside its number, and what wraps goes on under its words.
     func testACommandOfSeveralLinesNumbersThem() throws {
         func rows(_ code: String, folded: String? = nil, from: CGFloat = 11, to: CGFloat = 17) throws -> Int {

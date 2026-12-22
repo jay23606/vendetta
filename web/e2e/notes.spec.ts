@@ -1,5 +1,6 @@
 import { test, online } from "./helpers";
-// Pictures of notes between people on a phone, with NOTE_SHOTS; what notes do: src/ui/notes.test.tsx.
+// Shared chats on a phone: another person's photo and voice note whole on their cards, and pictures of notes between
+// people, with NOTE_SHOTS; what notes do: src/ui/notes.test.tsx.
 // Notes between people in a shared chat (docs/app-protocol.md "Notes between people"),
 // against the mock's sharing world (mock/sharing.ts): Ana shares recipes with this
 // person, Georgi, and with Cara; "Meal plan" is one of its chats.
@@ -26,6 +27,22 @@ const WARNING = "Only people see this; the agent won't.";
 
 test.afterAll(async () => {
   await fetch(`${MOCK}/sharing?off`);
+});
+
+test("another person's photo and voice note are whole on their cards", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await open(page, "#/topic/ts2");
+  const cards = page.getByRole("main", { name: "Shopping list" }).getByRole("group", { name: "From Ana", exact: true });
+  const photo = cards.filter({ hasText: "This is what the fridge still has." });
+  const note = cards.filter({ hasText: "six lemons for Saturday" });
+  await expect(photo.locator("img")).toBeVisible();
+  // Three wide to two high, as it was taken, inside its card.
+  const [card, drawn] = [(await photo.boundingBox())!, (await photo.locator("img").boundingBox())!];
+  expect(drawn.height).toBeGreaterThan(drawn.width * 0.6);
+  expect(drawn.y).toBeGreaterThan(card.y);
+  expect(drawn.y + drawn.height).toBeLessThan(card.y + card.height);
+  await expect(note.getByRole("button", { name: /Play/ })).toBeInViewport({ ratio: 1 });
+  for (const one of [photo, note]) await expect(one.getByRole("button", { name: "Show more" })).toHaveCount(0);
 });
 
 test("on a phone: people first, the warning, and the note", async ({ page }) => {
