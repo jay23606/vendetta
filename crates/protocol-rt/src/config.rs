@@ -105,7 +105,7 @@ fn key_of(line: &str) -> Option<&str> {
     let (key, value) = line.split_once('=')?;
     let key = key.trim();
     let bare = |letter: char| letter.is_ascii_alphanumeric() || "_-.".contains(letter);
-    let value = value.trim().trim_start_matches(['"', '\'']);
+    let value = value.trim().trim_start_matches(['"', '\'']).trim_start();
     let sure = !key.is_empty() && key.chars().all(bare) && !value.is_empty();
     (sure && !value.starts_with(['=', ',', ']', '#'])).then_some(key)
 }
@@ -148,6 +148,7 @@ mod layer_tests {
             ("[worker]\ntags = [\nhunter2= ,\n]\n", "line 3: "),
             ("hunter2= # bot\n", "line 1: "),
             ("[worker]\ntags = [\nhunter2=\",\n]\n", "line 3: "),
+            ("[worker]\ntags = [\nhunter2=\" ,\n]\n", "line 3: "),
             ("[env]\n[\"hunter2\"\n", "line 2: "),
         ] {
             let error = format!("{:?}", super::table(text).unwrap_err());
