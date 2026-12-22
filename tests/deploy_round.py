@@ -73,7 +73,13 @@ case "$1 $2" in
     "notify status")
         [ ! -e "$T/down" ] || exit 1
         [ -e "$T/list.fails" ] && echo "Notification worker is stopped" || echo "Notification worker running (PID 1)" ;;
-    "agent list") [ ! -e "$T/down" ] && [ ! -e "$T/list.fails" ] || { echo "no answer in time" >&2; exit 1; }
+    "agent list")
+        # The worker comes and goes from one look to the next.
+        if [ -e "$T/turns" ]; then
+            mapfile -t turns < "$T/turns"; printf '%s\\n' "${turns[@]:1}" > "$T/turns"
+            if [ "${turns[0]}" = down ]; then : > "$T/down"; else rm -f "$T/down"; fi
+        fi
+        [ ! -e "$T/down" ] && [ ! -e "$T/list.fails" ] || { echo "no answer in time" >&2; exit 1; }
         cat "$T/agents.json" ;;
     "agent create")
         while [ $# -gt 0 ]; do case "$1" in --name) name="$2";; --prompt) prompt="$2";; esac; shift; done
@@ -103,8 +109,8 @@ for n, file in enumerate(sys.argv[3:], 1): json.dump({"messages": said[:n]}, ope
 esac
 """,
     "sleep": "",
-    # Ends every wait of a script after two looks.
-    "seq": 'for ((i = $1; i <= $2 && i <= 2; i++)); do echo $i; done',
+    # Ends every wait of a script after two looks, or as many as the test says.
+    "seq": 'most=2; [ ! -e "$T/looks" ] || most=$(<"$T/looks"); for ((i = $1; i <= $2 && i <= most; i++)); do echo $i; done',
     # A person's worker is always there.
     "pgrep": "echo 1",
     "systemctl": """
@@ -112,9 +118,11 @@ echo "$*" >> "$T/systemctl.calls"
 case "$*" in
     *"show vendetta-notify.service"*)
         [ ! -e "$T/manager.fails" ] || exit 1
+        [ ! -e "$T/no-unit" ] || { printf 'LoadState=not-found\\nMainPID=0\\n'; exit; }
+        echo LoadState=loaded
         # In a crash loop the unit has no process now and then.
-        [ ! -e "$T/crashes" ] || [ "$(grep -c show "$T/systemctl.calls")" -lt 2 ] || { echo 0; exit; }
-        [ -e "$T/down" ] && echo 0 || echo 42 ;;
+        [ ! -e "$T/crashes" ] || [ "$(grep -c show "$T/systemctl.calls")" -lt 2 ] || { echo MainPID=0; exit; }
+        [ -e "$T/down" ] && echo MainPID=0 || echo MainPID=42 ;;
     *) ! grep -qxF -- "$*" "$T/restart.fails" 2>/dev/null ;;
 esac
 """,
@@ -180,7 +188,8 @@ class Remote:
         self.worker_path = f"{self.mac}/.provider tool/bin:{self.mac}/.local/bin:/usr/bin:/bin"
         # A home of its own: nothing here may reach the state of this host's own rounds.
         self.env = {**os.environ, "T": str(base), "HOME": str(base / "home"), "PATH": f"{base}/bin:{os.environ['PATH']}",
-                    "SSH_AUTH_SOCK": str(base / "agent.sock"), "DEPLOY_AGENT": "round-agent"}
+                    "SSH_AUTH_SOCK": str(base / "agent.sock"), "DEPLOY_AGENT": "round-agent",
+                    "VENDETTA_TEST_WORKER_DOWN_MS": "5000"}  # one look
         self.env.pop("XDG_STATE_HOME", None)
         if prepared:
             self.first, self.second = prepared.first, prepared.second
@@ -476,10 +485,11 @@ def the_round_reaches_every_host(r: Remote) -> None:
     for step in ("step_stage_rollback", "step_verify"):
         r.write("ssh.calls")
         res = r.round_step(step, ssh_hosts)
-        hosts = {c.split()[0] for c in r.read("ssh.calls").splitlines()}
+        hosts = {re.sub(r"^(-o \S+ )+", "", c).split()[0] for c in r.read("ssh.calls").splitlines()}
         assert hosts == {"one", "two"}, f"{step} reached {hosts}: {res.stdout}{res.stderr}"
     # What any loop runs could read the list the loop reads.
-    assert not re.search(r"^[^#\n]*\bwhile\b.*\bread\b", (SCRIPTS / "round.sh").read_text(), re.M)
+    text = (SCRIPTS / "round.sh").read_text()
+    assert not re.search(r"^[^#\n]*\bwhile\b.*\bread\b", text, re.M)
 
 
 def the_round_verifies_every_host(r: Remote) -> None:
@@ -546,18 +556,22 @@ def an_unreadable_proxy_is_not_quiet(r: Remote) -> None:
 
 
 def an_update_never_starts_over_agents_it_cannot_list(r: Remote) -> None:
+    r.write("looks", "1")
     r.write("list.fails")
     expect(r.update(r.second, "t1"), "agent-done 1", "exit 14", "the worker runs, but does not list its agents (no answer in time)")
     r.write("manager.fails")
-    expect(r.update(r.second, "t2"), "agent-done 1", "exit 14", "the service manager does not say")
+    expect(r.update(r.second, "t2"), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
     r.clear("manager.fails")
+    r.write("no-unit")
+    expect(r.update(r.second, "t3"), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
+    r.clear("no-unit")
     r.clear("list.fails")
     r.write("agents.json", '{"agents":[{"title":"x","state":"running"}]}')
-    expect(r.update(r.second, "t3"), "agent-done 1", "exit 14", "1 agents are still mid-turn")
+    expect(r.update(r.second, "t4"), "agent-done 1", "exit 14", "1 agents are still mid-turn")
     assert not r.read("installs")
     # A binary that cannot run at all, and no worker: a person's own does not count.
     r.write("down")
-    expect(r.update(r.second, "t4"), "agent-done 0", "the worker does not run: installing")
+    expect(r.update(r.second, "t5"), "agent-done 0", "the worker does not run: installing")
     runtime = Path(f"/run/user/{os.getuid()}")
     assert r.read("install.runtime") == (str(runtime) if runtime.is_dir() else "")
 
@@ -568,19 +582,36 @@ def an_update_repairs_a_crash_loop(r: Remote) -> None:
     expect(r.update(r.second, "t1"), "agent-done 0", "the worker does not run: installing")
 
 
+def an_update_waits_out_a_restart_of_the_worker(r: Remote) -> None:
+    r.write("agents.json", '{"agents":[{"title":"x","state":"running"}]}')
+    r.env["VENDETTA_TEST_WORKER_DOWN_MS"] = "10000"  # two looks
+    r.write("looks", "4")
+    for system in ("Linux", "Darwin"):
+        r.stand_in("uname", f"echo {system}")
+        r.write("turns", "busy\ndown\nbusy\ndown\n")
+        expect(r.update(r.second, system, {"ssh": "mac-ssh"}), "agent-done 1", "exit 14", "went down only just now")
+        assert not r.read("turns"), "not every look was taken"
+        assert not r.read("installs"), f"installed over a busy agent on {system}"
+
+
 def an_update_asks_launchd_on_a_mac(r: Remote) -> None:
     r.stand_in("uname", "echo Darwin")
     keys = {"ssh": "mac-ssh"}
+    r.write("looks", "1")
     r.write("list.fails")
     expect(r.update(r.second, "t1", keys), "agent-done 1", "exit 14", "the worker runs, but")
     r.write("launchctl.rc", "112")  # no such domain: nobody is logged in
-    expect(r.update(r.second, "t2", keys), "agent-done 1", "exit 14", "the service manager does not say")
+    expect(r.update(r.second, "t2", keys), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
     assert not r.read("installs")
-    r.write("launchctl.rc", "113")  # not loaded
+    r.write("launchctl.rc", "113")  # not loaded, though its job is there
     expect(r.update(r.second, "t3", keys), "agent-done 0", "the worker does not run: installing")
     r.clear("launchctl.rc")
     r.write("down")
     expect(r.update(r.first, "t4", keys), "agent-done 0", "the worker does not run: installing")
+    r.write("down")
+    r.write("launchctl.rc", "113")
+    (r.mac / "Library" / "LaunchAgents" / "dev.vendetta.notify.plist").unlink()
+    expect(r.update(r.second, "t5", keys), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
 
 
 def settings_that_cannot_be_read_are_said(r: Remote) -> None:
@@ -736,6 +767,7 @@ REMOTE_TESTS = [
     an_unreadable_proxy_is_not_quiet,
     an_update_never_starts_over_agents_it_cannot_list,
     an_update_repairs_a_crash_loop,
+    an_update_waits_out_a_restart_of_the_worker,
     an_update_asks_launchd_on_a_mac,
     settings_that_cannot_be_read_are_said,
     testflight_waits_and_runs_with_a_limit,
