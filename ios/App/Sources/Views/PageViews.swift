@@ -29,7 +29,7 @@ struct PageCard: View {
                 Spacer(minLength: 0)
                 Menu {
                     Button { full = true } label: {
-                        Label("Open Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        Label("Open full screen", systemImage: "arrow.up.left.and.arrow.down.right")
                     }
                     if let topic {
                         PinMenuButton(page: page, pin: pin, topic: topic)
@@ -79,7 +79,7 @@ struct PageCard: View {
     static func title(_ name: String) -> String { PageLink.title(name) }
 }
 
-/// Pin to Chat, or Unpin, for a page's menu.
+/// Pin to chat, or Unpin, for a page's menu.
 struct PinMenuButton: View {
     @Environment(AppModel.self) private var model
     let page: PageRef
@@ -93,7 +93,7 @@ struct PinMenuButton: View {
             }
         } else {
             Button { Task { await model.pin(page, topic: topic) } } label: {
-                Label("Pin to Chat", systemImage: "pin")
+                Label("Pin to chat", systemImage: "pin")
             }
         }
     }
@@ -160,7 +160,7 @@ struct PageViewer: View {
                                 dismiss()
                                 model.show(.topic(topic))
                             } label: {
-                                Label("Open Chat", systemImage: "bubble.left.and.bubble.right")
+                                Label("Open chat", systemImage: "bubble.left.and.bubble.right")
                             }
                             .accessibilityIdentifier("pin-open-chat")
                         } label: {
@@ -188,7 +188,7 @@ struct PageViewer: View {
                             Button { Task { await model.pin(page, topic: topic) } } label: {
                                 Image(systemName: "pin")
                             }
-                            .accessibilityLabel("Pin to Chat")
+                            .accessibilityLabel("Pin to chat")
                             .accessibilityIdentifier("page-pin")
                         }
                     }
@@ -235,7 +235,7 @@ struct PageSendPanel: View {
                     .foregroundStyle(Quiet.ink2)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Button("Open Chat", action: openChat)
+                Button("Open chat", action: openChat)
                     .font(Quiet.Fonts.section)
                     .accessibilityIdentifier("page-open-chat")
                 Button(action: close) {

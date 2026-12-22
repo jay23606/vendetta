@@ -3,9 +3,10 @@ import VendettaKit
 
 // MARK: Elements
 
-/// A tone as the app's colour.
+/// A tone as the app's colour: a dark enough ink for words, the tone itself for what is filled with it.
 @MainActor
 enum UiTone {
+    /// As words take it.
     static func color(_ tone: String?) -> Color? {
         switch tone {
         case "ask": return Quiet.askInk
@@ -14,6 +15,16 @@ enum UiTone {
         case "accent": return Color.app
         case "muted": return Quiet.muted
         default: return nil
+        }
+    }
+
+    /// As a bar, a line or a dot is filled.
+    static func fill(_ tone: String?) -> Color? {
+        switch tone {
+        case "ask": return Quiet.ask
+        case "alarm": return Quiet.alarm
+        case "ok": return Quiet.live
+        default: return color(tone)
         }
     }
 }
@@ -100,7 +111,7 @@ struct UiButton: View {
                 Button(action: press) {
                     Image(systemName: UiSymbol.system(symbol))
                         .font(.system(size: 15, weight: .medium)).foregroundStyle(Quiet.ink2)
-                        .frame(width: 44, height: 36).contentShape(Rectangle())
+                        .frame(width: 44, height: 36).tapArea(above: 4, below: 4)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -119,7 +130,7 @@ struct UiButton: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
                             .strokeBorder(style == "secondary" ? Quiet.rule2 : Color.clear))
-                    .contentShape(Rectangle())
+                    .tapArea(above: 4, below: 4, sides: 4)
                 }
                 .buttonStyle(.plain)
             }
@@ -177,7 +188,8 @@ enum UiTime {
 
 /// What a row is of and how it stands, one part after another in one grey: its kicker, its project
 /// unless the row already says it, then its parts. The time and the lines added and removed end it,
-/// whole however long the rest is.
+/// whole however long the rest is. A row's words of its own join the line where all of them fit, else
+/// they take up to two lines beneath.
 struct UiSpanLine: View {
     var node: JSON
     var now: Date
@@ -219,22 +231,34 @@ struct UiSpanLine: View {
         let facts: [Text] =
             [node["kicker"].string.flatMap { $0.isEmpty ? nil : Text($0).foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ink2) },
              Self.named(node).map { Text($0).foregroundStyle(Quiet.ink2) }].compactMap { $0 }
-            + (ends ? spans.dropLast() : spans[...]).filter { Self.stats($0) == nil }.compactMap(part) + [words].compactMap { $0 }
+            + (ends ? spans.dropLast() : spans[...]).filter { Self.stats($0) == nil }.compactMap(part)
         let time = ends ? spans.last.flatMap(part) : nil
         if wraps || typeSize.isAccessibilitySize {
-            joined(facts + [time, stats].compactMap { $0 }).secondFont()
+            joined(facts + [words, time, stats].compactMap { $0 }).secondFont()
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-        } else {
-            HStack(spacing: 0) {
-                if !facts.isEmpty { joined(facts).lineLimit(1) }
-                if let time { (facts.isEmpty ? time : Self.dot + time).lineLimit(1).fixedSize() }
-                if let stats {
-                    Spacer(minLength: 8)
-                    stats.lineLimit(1).fixedSize()
+        } else if let words {
+            ViewThatFits(in: .horizontal) {
+                line(facts + [words], time: time, stats: stats)
+                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                    if !facts.isEmpty || time != nil || stats != nil { line(facts, time: time, stats: stats) }
+                    words.lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .secondFont()
+        } else {
+            line(facts, time: time, stats: stats).secondFont()
+        }
+    }
+
+    private func line(_ facts: [Text], time: Text?, stats: Text?) -> some View {
+        HStack(spacing: 0) {
+            if !facts.isEmpty { joined(facts).lineLimit(1) }
+            if let time { (facts.isEmpty ? time : Self.dot + time).lineLimit(1).fixedSize() }
+            if let stats {
+                Spacer(minLength: 8)
+                stats.lineLimit(1).fixedSize()
+            }
         }
     }
 
@@ -295,7 +319,7 @@ struct UiSpans: View {
                 } else {
                     Text(span["text"].string ?? "")
                         .font(span["mono"] == true ? Quiet.Fonts.time : Quiet.Fonts.meta)
-                        .foregroundStyle(UiTone.color(span["tone"].string) ?? (span["faint"] == true ? Quiet.faint : Quiet.ink2))
+                        .foregroundStyle(UiTone.color(span["tone"].string) ?? (span["faint"] == true ? Quiet.muted : Quiet.ink2))
                         .lineLimit(1)
                         // In a strip only a name, its plain words, gives way.
                         .fixedSize(horizontal: strip && (span["tone"].string != nil || span["faint"] == true || span["mono"] == true), vertical: false)
@@ -381,11 +405,12 @@ struct UiRow: View {
                         .foregroundStyle(Quiet.muted)
                         .frame(width: 36, height: 36)
                         .background(Quiet.paper.opacity(0.9), in: Circle())
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Actions")
                 .accessibilityIdentifier("ui-row-actions-\(key)")
-                .padding(Quiet.Metrics.insetPad)
+                .padding(Quiet.Metrics.insetPad - 4)
             }
         }
         .overlay {
@@ -415,7 +440,7 @@ struct UiRow: View {
                     Image(systemName: "ellipsis")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Quiet.muted)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Actions")
@@ -589,33 +614,50 @@ private struct NoticeWords: View {
     }
 }
 
+/// A notice's words: a button where they lead somewhere, else plain words.
+struct NoticePress<Label: View>: View {
+    @Environment(AppModel.self) private var model
+    var on: UiOn?
+    var plugin: String
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        if let on {
+            Button {
+                Haptics.select()
+                model.follow(on, plugin: plugin)
+            } label: {
+                label
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        } else {
+            label.accessibilityElement(children: .combine)
+        }
+    }
+}
+
 /// A notice on its own line in a wide window's row of them.
 struct UiNotice: View {
-    @Environment(AppModel.self) private var model
     var key: String
     var node: JSON
     var scope: UiScope
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
-        Button {
-            Haptics.select()
-            if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
-        } label: {
+        NoticePress(on: scope.read(key).on, plugin: scope.plugin) {
             NoticeWords(node: node)
                 .padding(.horizontal, 9)
                 .frame(maxWidth: 420, minHeight: 28)
                 .overlay(shape.strokeBorder(Quiet.rule2, lineWidth: 1))
-                .contentShape(shape)
+                .tapArea(above: 8, below: 8)
         }
-        .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 /// A phone's notices, a line each: the first two, and the rest once asked for at the second one's end.
 struct UiNoticeRows: View {
-    @Environment(AppModel.self) private var model
     var keys: [String]
     var scope: UiScope
     @State private var all = false
@@ -627,25 +669,22 @@ struct UiNoticeRows: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(shown, id: \.self) { key in
                 HStack(spacing: 12) {
-                    Button {
-                        Haptics.select()
-                        if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
-                    } label: {
+                    NoticePress(on: scope.read(key).on, plugin: scope.plugin) {
                         NoticeWords(node: scope.node(key))
-                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
                     if key == shown.last, keys.count > Self.first {
-                        Button(all ? "Show fewer" : "\(keys.count - Self.first) more") {
+                        Button {
                             Haptics.select()
                             withAnimation(.quietMotion) { all.toggle() }
+                        } label: {
+                            Text(all ? "Show fewer" : "\(keys.count - Self.first) more")
+                                .secondLine(weight: .medium)
+                                .frame(minHeight: 44)
+                                .tapArea(sides: 6)
                         }
                         .buttonStyle(.plain)
-                        .secondLine(weight: .medium)
-                        .frame(minHeight: 38)
-                        .contentShape(Rectangle())
                         .fixedSize()
                     }
                 }
@@ -735,7 +774,8 @@ struct UiTeamTree: View {
                 .monospacedDigit()
                 .padding(.horizontal, 12)
                 .frame(minHeight: 28)
-                .contentShape(Rectangle())
+                // The room between the cards above and below.
+                .tapArea(above: 6, below: 6)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(

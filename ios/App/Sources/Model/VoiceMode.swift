@@ -123,7 +123,7 @@ final class VoiceMode {
     @ObservationIgnored private var note: OutgoingAttachment?
 
     static let refusedNotice = "That voice note didn't go through."
-    /// Settings' Talk Over Replies; unset, on where the conversation asks for it (command mode).
+    /// Settings' Talk over replies; unset, on where the conversation asks for it (command mode).
     static let bargeInKey = "voiceBargeIn"
     /// Speaking over a reading stops it and takes the turn.
     let bargeIn: Bool

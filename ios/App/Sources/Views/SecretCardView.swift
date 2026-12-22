@@ -59,7 +59,7 @@ struct SecretCardView: View {
             titleVisibility: .visible
         ) {
             if let choice = always {
-                Button("Always Allow") { press(choice, confirmed: true) }
+                Button("Always allow") { press(choice, confirmed: true) }
                     .accessibilityIdentifier("secret-always-confirm")
             }
             Button("Cancel", role: .cancel) { always = nil }

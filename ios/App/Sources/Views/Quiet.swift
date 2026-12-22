@@ -1,8 +1,10 @@
 import VendettaKit
+import Observation
 import SwiftUI
 import UIKit
 
-/// The app's tokens, the same colours as the web client's (`web/src/styles/tokens.css`).
+/// The app's tokens, the same colours as the web client's (`web/src/styles/tokens.css`), which
+/// `web/src/styles/tokens.test.ts` holds them to.
 /// Grounds step up from the screen to what is raised on it to fills; hairlines part them.
 /// Colour means something: an agent's state, who wrote a message, what a tool call does, a change's lines.
 /// Text tokens: `ink2` and `muted` meet 4.5:1 on paper and paper2 in both modes, `faint` 3:1.
@@ -17,7 +19,7 @@ enum Quiet {
     static let paper2UI = dynamicUI(0xf5f6f8, 0x191b1e)
     /// Fills: a pressed row, a selected tab, a bar's track, code.
     static let paper3 = Color(uiColor: paper3UI)
-    static let paper3UI = dynamicUI(0xeaecef, 0x26292d)
+    static let paper3UI = dynamicUI(0xeaecef, 0x202327)
     /// Titles, what an agent says, values.
     static let ink = Color(uiColor: inkUI)
     static let inkUI = dynamicUI(0x15171b, 0xf3f4f6)
@@ -49,11 +51,23 @@ enum Quiet {
         UINavigationBar.appearance().compactAppearance = bar
         UINavigationBar.appearance().scrollEdgeAppearance = scrolled
         UINavigationBar.appearance().compactScrollEdgeAppearance = scrolled
+        let tabs = tabBar()
+        UITabBar.appearance().standardAppearance = tabs
+        UITabBar.appearance().scrollEdgeAppearance = tabs
+    }
+
+    /// The tab bar without a rule, its numbers in the asking tone: the system's red means something failed.
+    @MainActor static func tabBar() -> UITabBarAppearance {
         let tabs = UITabBarAppearance()
         tabs.configureWithDefaultBackground()
         tabs.shadowColor = .clear
-        UITabBar.appearance().standardAppearance = tabs
-        UITabBar.appearance().scrollEdgeAppearance = tabs
+        for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
+            for state in [item.normal, item.selected] {
+                state.badgeBackgroundColor = askInkUI
+                state.badgeTextAttributes = [.foregroundColor: paperUI]
+            }
+        }
+        return tabs
     }
 
     // MARK: State tones: a fill or a glyph takes the tone, words its ink
@@ -90,7 +104,7 @@ enum Quiet {
     static let mine = Color(uiColor: mineUI)
     static let mineUI = dynamicUI(0x2f74e6, 0x5b9eff)
     /// The owner's card and its edge.
-    static let ownerUI = dynamicUI(0xecf2fd, 0x1b2737)
+    static let ownerUI = dynamicUI(0xecf2fd, 0x1c2431)
     static let owner = Color(uiColor: ownerUI)
     static let ownerEdgeUI = dynamicUI(0x2f74e6, 0x5b9eff, alpha: (0.24, 0.34))
     static let ownerEdge = Color(uiColor: ownerEdgeUI)
@@ -143,7 +157,7 @@ enum Quiet {
     static let diffAdd = Color(uiColor: diffAddUI)
     static let diffRemove = Color(uiColor: diffRemoveUI)
     static let diffAddUI = dynamicUI(0x16955c, 0x3ecf8e, alpha: (0.11, 0.13))
-    static let diffRemoveUI = dynamicUI(0xdc3f35, 0xff6a61, alpha: (0.09, 0.13))
+    static let diffRemoveUI = dynamicUI(0xdc3f35, 0xff6a61, alpha: (0.10, 0.13))
 
     static func tone(_ state: AgentState) -> Color {
         switch state {
@@ -396,14 +410,8 @@ struct ListLabel<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title).font(Quiet.Fonts.section).foregroundStyle(tint).lineLimit(1).layoutPriority(1)
-            if let count { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint) }
-            if let open {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Quiet.faint)
-                    .rotationEffect(.degrees(open ? 0 : -90))
-                    .accessibilityHidden(true)
-            }
+            if let count { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted) }
+            if let open { FoldMark(folded: !open) }
             Spacer(minLength: 4)
             trailing
         }
@@ -432,7 +440,6 @@ struct IconRow<Trailing: View>: View {
     var symbol: String
     var rule: Bool
     @ViewBuilder var trailing: Trailing
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     init(_ title: String, symbol: String, rule: Bool = true, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -442,20 +449,51 @@ struct IconRow<Trailing: View>: View {
     }
 
     var body: some View {
-        let icon = Quiet.Metrics.icon * min(scale, 2)
         HStack(spacing: Quiet.Metrics.iconGap) {
-            Image(systemName: symbol)
-                .font(.system(size: 16 * min(scale, 2)))
-                .foregroundStyle(Quiet.ink2)
-                .frame(width: icon)
-                .accessibilityHidden(true)
+            ColumnIcon(symbol)
             Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
             Spacer(minLength: 8)
             trailing
         }
         .frame(minHeight: 48)
-        .rowRule(rule, leading: icon + Quiet.Metrics.iconGap)
+        .rowRule(rule)
         .contentShape(Rectangle())
+    }
+}
+
+/// A symbol in the column a chat's state has, as wide as `StateGlyph` at any text size, so the words after either line up.
+struct ColumnIcon: View {
+    var symbol: String
+    var size: CGFloat
+    var weight: Font.Weight
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    init(_ symbol: String, size: CGFloat = 16, weight: Font.Weight = .regular) {
+        self.symbol = symbol
+        self.size = size
+        self.weight = weight
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .symbolSize(size, weight)
+            .foregroundStyle(Quiet.ink2)
+            .frame(width: Quiet.Metrics.icon * min(scale, 2))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The chevron of what folds: down while open.
+struct FoldMark: View {
+    var folded: Bool
+    var size: CGFloat = 9
+
+    var body: some View {
+        Image(systemName: "chevron.down")
+            .symbolSize(size, .bold)
+            .foregroundStyle(Quiet.faint)
+            .rotationEffect(.degrees(folded ? -90 : 0))
+            .accessibilityHidden(true)
     }
 }
 
@@ -463,7 +501,7 @@ struct IconRow<Trailing: View>: View {
 struct RowChevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 12, weight: .semibold))
+            .symbolSize(12, .semibold)
             .foregroundStyle(Quiet.faint)
             .accessibilityHidden(true)
     }
@@ -482,7 +520,54 @@ private struct SizedFont: ViewModifier {
     func body(content: Content) -> some View { content.font(.system(size: size, weight: weight)) }
 }
 
+/// A symbol's size beside words, growing with them up to twice, as `StateGlyph` does.
+private struct SymbolSize: ViewModifier {
+    var size: CGFloat
+    var weight: Font.Weight
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View { content.font(.system(size: size * min(scale, 2), weight: weight)) }
+}
+
+/// The hairline under a list row, from past its icon unless told where, to the screen's edge.
+private struct RowRule: ViewModifier {
+    var shown: Bool
+    var leading: CGFloat?
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if shown {
+                Hairline()
+                    .padding(.leading, leading ?? Quiet.Metrics.icon * min(scale, 2) + Quiet.Metrics.iconGap)
+                    .padding(.trailing, -Quiet.Metrics.side)
+            }
+        }
+    }
+}
+
+/// What takes a tap, larger than what is drawn.
+private struct TapArea: Shape {
+    var above: CGFloat
+    var below: CGFloat
+    var sides: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - sides, y: rect.minY - above, width: rect.width + 2 * sides, height: rect.height + above + below))
+    }
+}
+
 extension View {
+    /// A symbol of `size` beside words, growing with them.
+    func symbolSize(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View {
+        modifier(SymbolSize(size: size, weight: weight))
+    }
+
+    /// Takes a finger's taps this far past what is drawn; the layout around it leaves that room free.
+    func tapArea(above: CGFloat = 0, below: CGFloat = 0, sides: CGFloat = 0) -> some View {
+        contentShape(TapArea(above: above, below: below, sides: sides))
+    }
+
     /// A row's middle line, 14 pt: what it asks, its last words, a thing's detail.
     func secondLine(_ ink: Color = Quiet.ink2, weight: Font.Weight = .regular) -> some View {
         secondFont(weight).foregroundStyle(ink)
@@ -514,10 +599,8 @@ extension View {
     }
 
     /// The hairline under a list row, from where its words start to the screen's edge.
-    func rowRule(_ shown: Bool = true, leading: CGFloat = Quiet.Metrics.icon + Quiet.Metrics.iconGap) -> some View {
-        overlay(alignment: .bottom) {
-            if shown { Hairline().padding(.leading, leading).padding(.trailing, -Quiet.Metrics.side) }
-        }
+    func rowRule(_ shown: Bool = true, leading: CGFloat? = nil) -> some View {
+        modifier(RowRule(shown: shown, leading: leading))
     }
 }
 
@@ -538,7 +621,7 @@ struct QuietButtonStyle: ButtonStyle {
             .overlay(shape.strokeBorder(primary ? Color.clear : Quiet.rule2))
             .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
             // 44 pt to tap, 36 pt to see.
-            .contentShape(Rectangle().inset(by: -4))
+            .tapArea(above: 4, below: 4, sides: 4)
     }
 }
 
@@ -710,15 +793,36 @@ struct RuledTable<Content: View>: View {
     }
 }
 
+/// Whether the device's clock says AM and PM, followed when the owner switches it.
+@MainActor
+@Observable
+final class ClockHours {
+    static let shared = ClockHours()
+    private(set) var twelve: Bool
+
+    init(read: @escaping @MainActor () -> Bool = ClockHours.device) {
+        twelve = read()
+        NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.twelve = read() }
+        }
+    }
+
+    static func device() -> Bool {
+        DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
+    }
+
+    /// The room a time of day takes in a list's leading column: more with AM and PM.
+    var column: CGFloat { twelve ? 62 : 38 }
+}
+
 extension Quiet {
-    /// The room a time of day takes in a list's leading column: more where the clock says AM and PM.
-    static let timeColumn: CGFloat =
-        DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true ? 62 : 38
+    /// `ClockHours.column` on this device.
+    @MainActor static var timeColumn: CGFloat { ClockHours.shared.column }
 }
 
 // MARK: - Status, unread, inset
 
-/// A state's glyph and words in its tone, with no fill behind them: `◆ Asks: …`.
+/// A state's glyph and words in its tone, with no fill behind them.
 struct TintedStatus: View {
     var state: AgentState
     var text: String
@@ -858,17 +962,16 @@ struct RowMark: View {
 
 // MARK: - Counts and figures
 
-/// A place's status: its figure, in its tone, a dot of that tone before it when it asks.
+/// A place's status: its figure in its tone's ink, a dot of that tone before it when it asks.
 struct DockStatus: View {
     var status: UiStatus
 
     var body: some View {
-        let tone = status.tone == "muted" ? Quiet.muted : (UiTone.color(status.tone) ?? Quiet.ink2)
         HStack(spacing: 5) {
-            if status.dot { Circle().fill(tone).frame(width: 6, height: 6) }
+            if status.dot { Circle().fill(UiTone.fill(status.tone) ?? Quiet.ink2).frame(width: 6, height: 6) }
             Text(status.text)
                 .font(Quiet.Fonts.count).monospacedDigit()
-                .foregroundStyle(tone)
+                .foregroundStyle(UiTone.color(status.tone) ?? Quiet.ink2)
                 .contentTransition(.numericText())
                 .animation(.dashboardMove, value: status.text)
         }
@@ -886,7 +989,7 @@ struct DockBadge: View {
             .foregroundStyle(Quiet.paper)
             .padding(.horizontal, 4)
             .frame(minWidth: 16, minHeight: 16)
-            .background(Quiet.ask, in: Capsule())
+            .background(Quiet.askInk, in: Capsule())
             .contentTransition(.numericText())
             .animation(.dashboardMove, value: count)
     }

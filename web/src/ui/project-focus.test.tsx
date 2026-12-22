@@ -41,11 +41,11 @@ test("home folds every project, and the project page focuses its project", async
 test("a folded header counts its running agents, and an open one does not", async () => {
   await openApp("#/", { prefs: follow });
   await waitFor(() => expect(header("vendetta")).toBeTruthy());
-  const running = () => header("vendetta").querySelector(".project__running");
-  expect(running()).toHaveTextContent(/^[1-9]\d*$/);
+  const running = () => header("vendetta").querySelector('.project__mark[data-state="running"]');
+  expect(running()).toHaveTextContent(/^([2-9]|\d\d)?$/);
   expect(running()?.querySelector(".state-dot")).not.toBeNull();
   go("#/topic/t1");
-  await waitFor(() => expect(header("vendetta").querySelector(".project__running")).toBeNull());
+  await waitFor(() => expect(header("vendetta").querySelector('.project__mark[data-state="running"]')).toBeNull());
 });
 
 test("the chevron folds the focused project while its chat is open, and opens another; changing project resets it", async () => {
@@ -72,8 +72,8 @@ test("with the option off the folds are manual and the limit applies", async () 
   expect(groupRows("vendetta").length).toBeGreaterThan(0);
   await user.click(fold("vendetta"));
   await waitFor(() => expect(groupRows("vendetta")).toHaveLength(0));
-  expect(header("vendetta").querySelector(".project__running")).not.toBeNull();
-  expect(header("acme-art.shop").querySelector(".project__running")).toBeNull();
+  expect(header("vendetta").querySelector('.project__mark[data-state="running"]')).not.toBeNull();
+  expect(header("acme-art.shop").querySelector('.project__mark[data-state="running"]')).toBeNull();
 });
 
 test("Settings turns the option on and off", async () => {

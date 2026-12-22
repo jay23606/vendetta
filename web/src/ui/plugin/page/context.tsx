@@ -27,8 +27,14 @@ export const openingAs = (plugin: string, on: UiOn | undefined, label: string) =
   if (on && "page" in on && label) opening.set(`${plugin}/${on.page}`, label);
 };
 
-/** The page of the same plugin each page was opened from, for its way back: iOS has its navigation stack, the web draws one. */
-export const cameFrom = new Map<string, string>();
+/** The page of the same plugin each page was opened from, for its way back, as iOS has its navigation stack. */
+const cameFrom = new Map<string, string>();
+export const openedFrom = (plugin: string, pageId: string) => cameFrom.get(`${plugin}/${pageId}`);
+/** Notes that `pageId` was opened from another; one that led there is gone back to, so ways back never go round. */
+function noteOpened(plugin: string, pageId: string, from: string) {
+  for (let at: string | undefined = from; at; at = openedFrom(plugin, at)) if (at === pageId) return;
+  cameFrom.set(`${plugin}/${pageId}`, from);
+}
 
 /** Opens a web link outside the app. */
 export const openUrl = (url: string) => void window.open(url, "_blank", "noopener,noreferrer");
@@ -107,7 +113,7 @@ export function followOn(
   if ("copy" in on) return void copyToClipboard(on.copy);
   if ("filter" in on) return here.filter(on.filter);
   if ("action" in on) return void store.uiAction(plugin, node, { page: pageId, item, choice, ...(fields ? { context: { fields } } : {}) });
-  if ("page" in on && on.page !== pageId && !inPlace) cameFrom.set(`${plugin}/${on.page}`, pageId);
+  if ("page" in on && !inPlace) noteOpened(plugin, on.page, pageId);
   const target = targetOf(plugin, on);
   if (target?.kind === "route") store.show(target.route, inPlace);
   else if (target?.kind === "terminal") store.inspect(target.topic);

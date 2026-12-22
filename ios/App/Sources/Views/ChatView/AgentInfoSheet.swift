@@ -24,7 +24,9 @@ struct AgentInfoSheet: View {
     @State private var typedModel = TypedModel()
     @State private var subagent: String?
     @State private var changes = false
-    @State private var starting = false
+    /// The place a new agent of its project starts at, picked from its host's menu.
+    @State private var starting: String?
+    @State private var said = InfoWords()
     @State private var everyone = false
     @State private var confirmStop = false
     @State private var confirmForceStop = false
@@ -84,18 +86,16 @@ struct AgentInfoSheet: View {
             SubagentSheet(feed: feed, id: ref.id)
         }
         .fullScreenCover(isPresented: $changes) { ChangesScreen(topic: topic).environment(model) }
-        .fullScreenCover(isPresented: $starting) {
+        .fullScreenCover(isPresented: Binding { starting != nil } set: { if !$0 { starting = nil } }) {
             if let info = feed.topic {
-                NewChatScreen(
-                    project: model.listing.projectName(info), started: { dismiss() },
-                    opensAt: info.sandbox?.name ?? info.checkout?.place
-                ).environment(model)
+                NewChatScreen(project: model.listing.projectName(info), started: { dismiss() }, opensAt: starting).environment(model)
             }
         }
+        .modifier(LimitClock(topic: topic))
         .modifier(StopDialogs(topic: topic, info: feed.topic, confirmStop: $confirmStop, confirmForceStop: $confirmForceStop))
         .modifier(StopTicker(stoppingMs: feed.topic?.stoppingMs, now: $stopNow))
         .modifier(RestartConfirmation(topic: $restartAsking))
-        .alert("Other Model", isPresented: $typingModel) {
+        .alert("Other model", isPresented: $typingModel) {
             TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -109,6 +109,8 @@ struct AgentInfoSheet: View {
         }
         // Asked on every opening: a new model may have come since.
         .task { await model.refreshLaunchOptions() }
+        // Its host's menu offers a new agent only where its project starts one.
+        .task { if !model.projectsLoaded { await model.refreshProjects() } }
         // At once, then every 10 seconds while the sheet shows and the app is
         // active; again on coming back to the app or back online.
         .task(id: scenePhase == .active && model.link == .online) {
@@ -152,7 +154,8 @@ struct AgentInfoSheet: View {
         let away = model.unreachableWorker(info)
         let state = model.headState(info)
         let start = away == nil ? feed.start?.view() : nil
-        let words = away.map { "\($0.name) can’t be reached" } ?? start?.title ?? info.declared?.stateLabel ?? Self.words(state)
+        // As the strip leads, without the step in hand; one that ended says how, not that it can go on.
+        let words = start?.title ?? (state == .exited ? said.declared(info.declared) : feed.headline?.text) ?? state.label
         let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 9) {
@@ -183,19 +186,6 @@ struct AgentInfoSheet: View {
             }
         }
         .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
-    }
-
-    /// The state as a person says it.
-    static func words(_ state: AgentState) -> String {
-        switch state {
-        case .running: "Working"
-        case .question: "Waiting for your answer"
-        case .approval: "Waiting for your approval"
-        case .teamWorking: "Its team is working"
-        case .limited: "Out of usage"
-        case .exited: "Ended"
-        default: state.label
-        }
     }
 
     // MARK: Where it runs
@@ -241,36 +231,46 @@ struct AgentInfoSheet: View {
 
     /// The host as a menu: another agent of its project there, and the agents it runs.
     @ViewBuilder private func host(_ host: PlacePart, _ info: Topic) -> some View {
-        let others = model.listing.topics.values
-            .filter { $0.id != topic && $0.state != .exited && model.hostName($0) == host.text }
-            .sorted { model.listing.lastActive($0) > model.listing.lastActive($1) }
-        let project = info.group != nil && info.shared == nil ? model.listing.projectName(info) : nil
-        Menu {
-            if let project, !host.down {
-                Button { starting = true } label: { Label("New \(project) agent on \(host.text)", systemImage: "plus") }
-            }
-            if others.isEmpty {
-                Text("Nothing else runs on \(host.text)")
-            } else {
-                Section("On \(host.text)") {
-                    ForEach(others) { agent in Button(agent.master ? "Master" : agent.title) { open(.topic(agent.id)) } }
-                }
-            }
-        } label: {
-            InfoPick {
-                if let icon = model.hostIcon(info) { WorkerGlyph(icon: icon, size: 13).accessibilityHidden(true) }
-                Text(host.text)
-            }
+        InfoPick {
+            if let icon = model.hostIcon(info) { WorkerGlyph(icon: icon, size: 13).accessibilityHidden(true) }
+            Text(host.text)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(host.text)
-        .accessibilityHint("Shows what runs there")
-        .accessibilityIdentifier("agent-info-host")
+        .accessibilityHidden(true)
+        .overlay {
+            MenuAsOpened(label: host.text, hint: "Shows what runs there", identifier: "agent-info-host") { there(host, info) }
+        }
         if host.down {
             Text("Unreachable").foregroundStyle(Quiet.alarmInk)
         } else if let system = model.hostSystem(info) {
             Text(system).foregroundStyle(Quiet.muted)
         }
+    }
+
+    /// What its host's menu holds as it opens.
+    private func there(_ host: PlacePart, _ info: Topic) -> [UIMenuElement] {
+        var items: [UIMenuElement] = []
+        if !host.down, info.group != nil, info.shared == nil {
+            let project = model.listing.projectName(info)
+            if let start = HostStart.of(ProjectSession.launchable(model.projects).first { $0.name == project }, worker: info.worker?.id, host: host.text, paired: model.pairedWorker) {
+                items.append(
+                    UIAction(
+                        title: "New \(project) agent on \(host.text)", subtitle: start.refused, image: UIImage(systemName: "plus"),
+                        attributes: start.refused == nil ? [] : .disabled
+                    ) { _ in starting = start.place })
+            }
+        }
+        let others = model.listing.topics.values
+            .filter { $0.id != topic && $0.state != .exited && model.hostName($0) == host.text }
+            .sorted { model.listing.lastActive($0) > model.listing.lastActive($1) }
+        if others.isEmpty {
+            items.append(UIAction(title: "Nothing else runs on \(host.text)", attributes: .disabled) { _ in })
+        } else {
+            items.append(
+                UIMenu(
+                    title: "On \(host.text)", options: .displayInline,
+                    children: others.map { agent in UIAction(title: agent.master ? "Master" : agent.title) { _ in open(.topic(agent.id)) } }))
+        }
+        return items
     }
 
     @ViewBuilder private func branch(_ name: String, _ git: WireTopicGit?) -> some View {
@@ -293,7 +293,7 @@ struct AgentInfoSheet: View {
     }
 
     @ViewBuilder private func folder(_ path: String) -> some View {
-        Text(launchShortPath(path: path)).font(Quiet.Fonts.code).lineLimit(1).truncationMode(.head)
+        Text(said.folder(path)).font(Quiet.Fonts.code).lineLimit(1).truncationMode(.head)
         Spacer(minLength: 0)
         Button {
             UIPasteboard.general.string = path
@@ -480,7 +480,7 @@ struct AgentInfoSheet: View {
     /// How the chat is kept, shared and declared, a sentence each.
     @ViewBuilder private func notes(_ info: Topic) -> some View {
         TimelineView(.everyMinute) { context in
-            let notes = chatNotes(chat: holds(info), nowMs: Int64(context.date.timeIntervalSince1970 * 1000))
+            let notes = said.notes(info, at: context.date)
             if !notes.isEmpty {
                 InfoGroup {
                     VStack(alignment: .leading, spacing: 6) { ForEach(notes, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) } }
@@ -490,15 +490,6 @@ struct AgentInfoSheet: View {
                 .accessibilityIdentifier("agent-info-notes")
             }
         }
-    }
-
-    private func holds(_ info: Topic) -> ChatHolds {
-        ChatHolds(
-            muted: info.muted, kept: info.kept, ephemeral: info.ephemeral,
-            deletesMs: info.state == .exited || info.ephemeral ? info.deletesMs : nil,
-            sharedBy: info.shared?.by, shares: info.shares.map(\.name),
-            declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
-            reloadPending: info.reloadPending, staleMs: info.staleMs)
     }
 
     // MARK: Actions
@@ -521,7 +512,7 @@ struct AgentInfoSheet: View {
                     }
                     .accessibilityIdentifier("agent-info-restart")
                     let control = stopControl(info, now: stopNow)
-                    SheetButton(title: control.phase == "stop" ? "Stop" : control.label, destructive: control.phase != "stop") {
+                    SheetButton(title: control.label, destructive: control.phase != "stop") {
                         if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
                     }
                     .disabled(control.phase != "stop" && control.action == nil)
@@ -532,6 +523,90 @@ struct AgentInfoSheet: View {
             .padding(.vertical, 10)
         }
         .background(Quiet.paper)
+    }
+}
+
+/// The kit's words the sheet shows, asked again only as what they are worded from changes: a redraw
+/// asks nothing.
+@MainActor
+private final class InfoWords {
+    private var folder: (path: String, words: String)?
+    private var declared: (from: WireDeclared, words: String?)?
+    private var notes: (chat: Topic, minute: Int64, words: [String])?
+
+    func folder(_ path: String) -> String {
+        if let folder, folder.path == path { return folder.words }
+        let words = launchShortPath(path: path)
+        folder = (path, words)
+        return words
+    }
+
+    func declared(_ from: WireDeclared?) -> String? {
+        guard let from else { return nil }
+        if let declared, declared.from == from { return declared.words }
+        let words = from.stateLabel
+        declared = (from, words)
+        return words
+    }
+
+    /// How the chat is kept, shared and declared; its times go by the minute.
+    func notes(_ info: Topic, at date: Date) -> [String] {
+        let minute = Int64(date.timeIntervalSince1970) / 60
+        if let notes, notes.minute == minute, notes.chat == info { return notes.words }
+        let holds = ChatHolds(
+            muted: info.muted, kept: info.kept, ephemeral: info.ephemeral,
+            deletesMs: info.state == .exited || info.ephemeral ? info.deletesMs : nil,
+            sharedBy: info.shared?.by, shares: info.shares.map(\.name),
+            declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
+            reloadPending: info.reloadPending, staleMs: info.staleMs)
+        let words = chatNotes(chat: holds, nowMs: Int64(date.timeIntervalSince1970 * 1000))
+        notes = (info, minute, words)
+        return words
+    }
+}
+
+/// Where on an agent's host a new agent of its project starts, or why it can't.
+struct HostStart: Equatable {
+    var place: String
+    var refused: String?
+
+    /// Nil where the project has no place on that host. A paired worker calls its own place `host`.
+    static func of(_ project: ProjectSession?, worker: String?, host: String, paired: String?) -> HostStart? {
+        let own = worker != nil && worker == paired
+        guard let project,
+            let here = project.places.first(where: { $0.kind != .sandbox && ($0.place == worker || $0.place == host || own && $0.place == "host") })
+        else { return nil }
+        let view = project.view(here)
+        return HostStart(place: here.place, refused: view.starts ? nil : view.status)
+    }
+}
+
+/// A menu over what is drawn beneath it, its items worked out as it opens.
+private struct MenuAsOpened: UIViewRepresentable {
+    let label: String
+    let hint: String
+    let identifier: String
+    let items: () -> [UIMenuElement]
+
+    final class Items {
+        var make: () -> [UIMenuElement] = { [] }
+    }
+
+    func makeCoordinator() -> Items { Items() }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .custom)
+        let items = context.coordinator
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { done in done(items.make()) }])
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.make = items
+        button.accessibilityLabel = label
+        button.accessibilityHint = hint
+        button.accessibilityIdentifier = identifier
     }
 }
 

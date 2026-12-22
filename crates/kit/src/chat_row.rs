@@ -272,11 +272,27 @@ fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// "Wants to run git push origin main": a held call as a request.
+/// The call an approval holds: its tool with the command or the file it is about; none for
+/// one known by its title alone.
+pub fn held(approval: &vendetta_app_wire::Approval) -> Option<Call> {
+    let about = approval
+        .code
+        .as_deref()
+        .filter(|code| !code.trim().is_empty())
+        .or(approval.path.as_deref())?;
+    (!approval.tool.is_empty()).then(|| Call {
+        name: approval.tool.clone(),
+        detail: Some(about.to_owned()),
+    })
+}
+
+/// "Wants to run git push origin main", "Wants to use mail_send: to Ana": a held call as a
+/// request, with all it acts on.
 pub fn wants(call: &Call) -> String {
     let detail = call.detail();
     match asks_to(call) {
         Some((verb, _)) if !detail.is_empty() => format!("Wants to {verb} {detail}"),
+        _ if !detail.is_empty() => format!("Wants to use {}: {detail}", call.name),
         _ => format!("Wants to use {}", call.name),
     }
 }
@@ -286,6 +302,15 @@ pub fn wants_over(call: &Call) -> String {
     match asks_to(call) {
         Some((_, act)) if !call.detail().is_empty() => format!("Wants to {act}"),
         _ => format!("Wants to use {}", call.name),
+    }
+}
+
+/// "Usage limit · resets in 2h 10m", without the time when nobody knows it.
+fn out_of_usage(resets_ms: Option<i64>, now_ms: i64) -> String {
+    let label = AgentState::Limited.label();
+    match crate::words::limit_resets(resets_ms, now_ms) {
+        resets if resets.is_empty() => label.to_owned(),
+        resets => format!("{label} \u{b7} {}", resets.to_lowercase()),
     }
 }
 
@@ -299,16 +324,11 @@ pub fn words(facts: &WordFacts) -> Words {
             // Its dialog is only in its terminal: the chat's last words don't say what it holds.
             None => "Waiting for your approval".into(),
         }),
-        AgentState::Limited => Some(
-            match crate::words::limit_resets(facts.resets_ms, facts.now_ms) {
-                resets if resets.is_empty() => state.label().to_owned(),
-                resets => format!("{} \u{b7} {}", state.label(), resets.to_lowercase()),
-            },
-        ),
+        AgentState::Limited => Some(out_of_usage(facts.resets_ms, facts.now_ms)),
         _ => None,
     };
     let size = facts.team.len();
-    let waiting = facts.team.iter().filter(|s| s.needs_attention()).count();
+    let waiting = facts.team.iter().filter(|s| s.waits_on_owner()).count();
     let working = facts.team.iter().filter(|s| s.working()).count();
     let team = (size > 0).then(|| match (waiting, working) {
         (0, 0) => TeamWords {
@@ -426,14 +446,7 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
     match state {
         AgentState::Question => say(state, "Waiting for your answer".into(), facts.since_ms),
         AgentState::Approval => say(state, "Waiting for your approval".into(), facts.since_ms),
-        AgentState::Limited => say(
-            state,
-            match crate::words::limit_resets(facts.resets_ms, facts.now_ms) {
-                resets if resets.is_empty() => state.label().to_owned(),
-                resets => format!("{} \u{b7} {}", state.label(), resets.to_lowercase()),
-            },
-            None,
-        ),
+        AgentState::Limited => say(state, out_of_usage(facts.resets_ms, facts.now_ms), None),
         AgentState::Running if facts.jobs > 0 => say(
             state,
             crate::words::background_head(facts.jobs),
@@ -540,7 +553,7 @@ pub fn team_fold(members: &[AgentState], folded: bool) -> TeamFold {
         format!("{n} members")
     };
     let waiting = if folded {
-        members.iter().filter(|s| s.needs_attention()).count() as u32
+        members.iter().filter(|s| s.waits_on_owner()).count() as u32
     } else {
         0
     };

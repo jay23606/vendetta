@@ -201,6 +201,23 @@ fn the_feed_covers_top_level_questions_and_every_approval() {
 }
 
 #[test]
+fn an_approval_of_any_tool_says_what_it_acts_on() {
+    let mut snapshot = common::kit("command")["feed"]["snapshot"].clone();
+    let messages = snapshot["messages"].as_array_mut().unwrap();
+    let asks = messages.iter_mut().find(|m| m["id"] == "a-2").unwrap();
+    asks["approval"] = serde_json::json!({"tool": "mail_send", "code": "to Ana,\n  about Friday"});
+    let mut chat = Chat::new();
+    chat.apply(&snapshot);
+    let cards = command::priority_cards(&chat.state.topics, &chat.state.messages);
+    let card = cards.iter().find(|c| c.message == "a-2").unwrap();
+    assert_eq!(card.headline, "Member wants to use mail_send");
+    assert_eq!(
+        card.announcement,
+        "Member wants to use mail_send: to Ana, about Friday. Say allow or deny."
+    );
+}
+
+#[test]
 fn open_cards_take_in_a_teams_members_but_never_the_master_or_an_ended_agent() {
     let cases = common::kit("command");
     let mut chat = Chat::new();

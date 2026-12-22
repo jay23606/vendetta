@@ -601,8 +601,7 @@ impl Backend for Kitty {
                                 .map(|tty| tty.to_string_lossy().into_owned())
                                 .unwrap_or_default(),
                             zoomed: tab.zoomed(),
-                            // A tab its OS window does not show now.
-                            hidden: !tab.is_active,
+                            hidden: !tab.is_active || tab.behind(window.id),
                         });
                     }
                 }

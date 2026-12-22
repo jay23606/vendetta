@@ -78,6 +78,12 @@ impl AgentState {
         matches!(self, AgentState::Approval | AgentState::Question)
     }
 
+    /// It waits on the owner, who may only have to wait for a limit's reset: what the
+    /// list's Needs you holds, and what "2 need you" counts.
+    pub fn waits_on_owner(self) -> bool {
+        self.needs_attention() || self == AgentState::Limited
+    }
+
     /// Its own turn has ended, so what waits for one may go: idle, or idle
     /// while its team works.
     pub fn turn_ended(self) -> bool {

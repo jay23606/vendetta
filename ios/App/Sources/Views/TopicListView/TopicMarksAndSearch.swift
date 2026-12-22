@@ -185,7 +185,7 @@ struct SearchHitRow: View {
                 Text(hit.message.date, format: .dateTime.day().month(.abbreviated)).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                TeamTagMark(topic: hit.topic.flatMap { model.listing.topics[$0] }, followed: true, opens: false)
+                TeamTagMark(topic: hit.topic.flatMap { model.listing.topics[$0] })
                 Text(highlighted).secondLine().lineLimit(3)
             }
         }

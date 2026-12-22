@@ -1,37 +1,38 @@
 // What heads a project's chats in the list by project: its name and what it needs, its counts, and what can be done there.
 import { CalendarClock, ChevronDown, Folder, ListChecks, MailOpen, MoreHorizontal, Pin, PinOff, Plus } from "lucide-react";
 import * as chat from "../kit/chatState";
+import { type AgentState, needsAttention } from "../kit/models";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag } from "../kit/projects";
 import { countIn } from "../kit/tasks";
 import { routePath, store, useApp } from "../model/store";
-import { Menu, SandboxMark, StateGlyph, cx, projectColorItem, useColorTarget, useDark, useMenu, useProjectColor } from "./common";
+import { Menu, SandboxMark, StateGlyph, cx, projectColorItem, stateTone, useColorTarget, useDark, useMenu, useProjectColor } from "./common";
 import { ProjectName, useSharedStart } from "./Sharing";
 
 /**
- * How many live agents a project has, faint, and the one state mark that matters most (what needs the
- * owner first), whether it is open or folded. The label and tooltip say every count.
+ * How many live agents a project has, faint, and those that need the owner by state; folded, with its rows
+ * hidden, how many work too. A mark says its number above one; the label and tooltip say every count.
  */
 function StateCounts({ summary, className, collapsed = false }: { summary?: ProjectSummary; className?: string; collapsed?: boolean }) {
   if (!summary) return null;
-  // A folded project hides its rows: the figure tells how many of its agents are working.
-  const running = (summary.counts.running ?? 0) + (summary.counts.team_working ?? 0);
-  const figure = collapsed && running > 0;
-  const urgent = COUNTED_STATES.find((state) => summary.counts[state]);
-  const sign = figure && (urgent === "running" || urgent === "team_working") ? undefined : urgent;
-  const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0);
+  const { counts, spoken } = summary;
+  const total = COUNTED_STATES.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
+  const marks: [AgentState, number][] = COUNTED_STATES.filter(needsAttention).map((state) => [state, counts[state] ?? 0]);
+  if (collapsed) marks.push(["running", (counts.running ?? 0) + (counts.team_working ?? 0)]);
   return (
-    <span className={cx("state-counts", className)} role="img" aria-label={summary.spoken} title={summary.spoken}>
+    <span className={cx("state-counts", className)} role="img" aria-label={spoken} title={spoken}>
       {total > 0 && (
         <span className="num project__total" aria-hidden>
           {total}
         </span>
       )}
-      {sign && <StateGlyph state={sign} />}
-      {figure && (
-        <span className="project__running num" title={`${running} running`} aria-hidden>
-          <StateGlyph state="running" />
-          {running}
-        </span>
+      {marks.map(
+        ([state, count]) =>
+          count > 0 && (
+            <span key={state} className={cx("project__mark num", `is-${stateTone[state]}`)} data-state={state} aria-hidden>
+              <StateGlyph state={state} />
+              {count > 1 && count}
+            </span>
+          ),
       )}
     </span>
   );

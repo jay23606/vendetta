@@ -404,10 +404,9 @@ impl Router {
                 limited: agent["state"] == "limited",
             }
         };
-        // As the Overview shows them: muted ones left out.
         let shown = |lane: &[&serde_json::Value]| {
             lane.iter()
-                .filter(|agent| !vendetta_protocol::overview::quiet(agent))
+                .filter(|agent| counted(agent))
                 .map(agent)
                 .collect()
         };
@@ -519,6 +518,12 @@ fn within<T>(
         .collect()
 }
 
+/// Whether the status counts an agent of the lanes. Muted only means no sound (the owner,
+/// 2026-11-15), so a muted one counts, but for one out of usage, which asks nothing.
+fn counted(agent: &serde_json::Value) -> bool {
+    agent["muted"] != true || agent["state"] != "limited"
+}
+
 /// The title the Overview shows: clean, else the provider's name.
 fn overview_title(agent: &serde_json::Value) -> String {
     let clean = vendetta_app_wire::clean_title(agent["title"].as_str().unwrap_or_default(), None);
@@ -536,6 +541,15 @@ fn overview_title(agent: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_status_counts_muted_agents_but_for_those_out_of_usage() {
+        let agent = |state: &str, muted: bool| json!({"state": state, "muted": muted});
+        for state in ["question", "approval", "running", "limited"] {
+            assert!(counted(&agent(state, false)), "{state}");
+            assert_eq!(counted(&agent(state, true)), state != "limited", "{state}");
+        }
+    }
 
     #[test]
     fn a_slow_usage_read_leaves_the_rest_unread_within_the_budget() {

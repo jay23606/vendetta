@@ -32,6 +32,8 @@ struct ChangesScreen: View {
     @State private var title = ""
     @State private var problem: String?
     @State private var resolving = true
+    /// The view that holds `file` is not known yet: one opens, and it never changes under the reader.
+    @State private var deciding = false
     /// The change's pages kept open, so every one's comments can go in one message.
     @State private var held: [String] = []
     /// The chat's changes when it has several, to pick from before one opens.
@@ -50,7 +52,7 @@ struct ChangesScreen: View {
                         chosen = true
                         opening = Task { await open(choice.page) }
                     }
-                } else if let page = pages[source] ?? pages[.branch] {
+                } else if !deciding, let page = pages[source] ?? pages[.branch] {
                     if pages.count > 1 {
                         UnderlinedTabs(
                             tabs: ChangesSource.allCases.filter { pages[$0] != nil }.map {
@@ -64,7 +66,7 @@ struct ChangesScreen: View {
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), file: file, dismiss: { dismiss() })
                         .id(page)
                 } else if let problem {
-                    ContentUnavailableView("No Changes", systemImage: "plusminus", description: Text(problem))
+                    ContentUnavailableView("No changes", systemImage: "plusminus", description: Text(problem))
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -176,6 +178,7 @@ struct ChangesScreen: View {
             pages = [:]
             title = ""
             source = .branch
+            deciding = false
             problem = nil
             chosen = false
         } else {
@@ -196,6 +199,8 @@ struct ChangesScreen: View {
         }
         held.append(change)
         title = page.title
+        deciding = file != nil
+        defer { deciding = false }
         pages[.branch] = change
         func view(_ prefix: String) -> String? {
             page.nodes.values.lazy
@@ -205,25 +210,40 @@ struct ChangesScreen: View {
         let others: [(ChangesSource, String)] = [(.uncommitted, view("work-")), (.turn, view("turn-"))].compactMap { source, id in
             id.map { (source, $0) }
         }
+        let asked = Set(others.map(\.0))
+        var holding: [ChangesSource: Bool] = [:]
         await withTaskGroup(of: (ChangesSource, String, Bool).self) { group in
             for (source, id) in others {
                 group.addTask { (source, id, await self.read(id) != nil) }
             }
-            for await (source, id, loaded) in group where loaded {
+            for await (source, id, loaded) in group {
                 if Task.isCancelled {
-                    model.closeUiPage(Self.plugin, id)
-                } else {
+                    if loaded { model.closeUiPage(Self.plugin, id) }
+                    continue
+                }
+                if loaded {
                     held.append(id)
                     pages[source] = id
-                    // The file an edit opened is in the work not committed yet.
-                    if let file, self.source == .branch, let page = model.uiPages[AppModel.uiKey(Self.plugin, id)]?.data,
-                        Self.holds(file, page)
-                    {
-                        self.source = source
-                    }
+                }
+                guard let file, deciding else { continue }
+                let page = model.uiPages[AppModel.uiKey(Self.plugin, id)]?.data
+                holding[source] = loaded && page.map { Self.holds(file, $0) } == true
+                if let first = Self.first(holding: holding, of: asked) {
+                    self.source = first
+                    deciding = false
                 }
             }
         }
+    }
+
+    /// The view an edited file opens in: work not committed first, then this turn, else the branch.
+    /// Nil while a view that goes before the rest has not said whether it holds the file.
+    static func first(holding: [ChangesSource: Bool], of asked: Set<ChangesSource>) -> ChangesSource? {
+        for source in [ChangesSource.uncommitted, .turn] where asked.contains(source) {
+            guard let holds = holding[source] else { return nil }
+            if holds { return source }
+        }
+        return .branch
     }
 
     /// A page's first reading, waiting while the plugin builds it; the page stays open for the screen.
@@ -508,7 +528,7 @@ private struct ChangesPager: View {
             Hairline()
             if let key = step.hunk {
                 if let header = doc.node(key)["header"].string { HunkHead(header: header) }
-                HunkLines(longest: doc.lines(key).map(\.text.count).max() ?? 0) {
+                HunkLines(lines: doc.lines(key)) {
                     ForEach(doc.lines(key).indices, id: \.self) { index in
                         UnifiedLine(doc: doc, hunk: key, index: index, marks: true)
                             .contentShape(Rectangle())

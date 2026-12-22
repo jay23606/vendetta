@@ -2,7 +2,7 @@
 //! (`attention`, and those out of usage), Working (`running`), and Ready
 //! (`ready`), each in the worker's order, a conversation counted once, in the
 //! first lane that holds it. Messaging's status Live Activity counts them,
-//! the dashboard plugin draws them, and both leave out the same ones ([`quiet`]).
+//! and the dashboard plugin draws them, muted ones only when asked ([`quiet`]).
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -108,9 +108,10 @@ pub fn json_order_key(agent: &Value) -> (std::cmp::Reverse<i64>, std::cmp::Rever
     )
 }
 
-/// Whether an agent is left out until muted ones are asked for: a muted one,
-/// unless an approval waits, which alerts the owner anyway. The apps' chat
-/// list leaves the same ones out.
+/// Whether the dashboard leaves an agent out until muted ones are asked for: a
+/// muted one, unless an approval waits, which alerts the owner anyway. The
+/// apps' list by state leaves the same ones out. Snoozed and settled are the
+/// app's own: the worker doesn't know them.
 pub fn quiet(agent: &Value) -> bool {
     agent["muted"] == true && agent["state"] != "approval"
 }

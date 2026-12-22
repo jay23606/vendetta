@@ -272,11 +272,11 @@ public struct StopWording: Equatable, Sendable {
     public init(_ topic: Topic?) {
         if topic?.declared != nil {
             verb = "Pause"
-            button = "Pause Agent"
+            button = "Pause agent"
             message = "Its project's vendetta.toml keeps it running. Pausing ends the process, and Vendetta won't start it again until you start it."
         } else {
             verb = "Stop"
-            button = "Stop Agent"
+            button = "Stop agent"
             message = "The agent process exits; its conversation is kept and can be resumed from History."
         }
     }

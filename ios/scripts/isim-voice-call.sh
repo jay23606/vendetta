@@ -1,5 +1,5 @@
 #!/bin/bash
-# A voice call in isim on the app's mock (MUX_VOICE_CONVERSATION, MockVoiceCall): Voice Mode in
+# A voice call in isim on the app's mock (MUX_VOICE_CONVERSATION, MockVoiceCall): Voice mode in
 # the Master's chat starts a call, which connects and listens. relay: what the owner says
 # (vendetta://mock-say) reaches the chat labelled Voice, the voice acknowledges it, speaks a
 # progress line by nudge while the agent works, then reads its reply; a nudge's own turn never
@@ -27,8 +27,8 @@ call() {
   to "openurl vendetta://topic/t-master"
   until_has chat-actions
   to "tapid chat-actions"
-  until_has "menu-Voice Mode"
-  to "tapid menu-Voice Mode"
+  until_has "menu-Voice mode"
+  to "tapid menu-Voice mode"
   until_has voice-call-end
   until_says "Talk any time"
 }

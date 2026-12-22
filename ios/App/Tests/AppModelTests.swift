@@ -723,7 +723,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
     }
 
-    /// A manager's menu offers Notify on Team Updates, then Quiet Team Updates once they notify;
+    /// A manager's menu offers Notify on team updates, then Quiet team updates once they notify;
     /// the global setting reads and writes through the app, and a chat's own follows the topic event.
     func testAManagersTeamUpdatesSettingIsTheGlobalOneOrItsOwn() async throws {
         let seeded = (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn)
@@ -736,10 +736,10 @@ final class AppModelTests: XCTestCase {
         let titles = { (id: String) in
             ChatAction.items(.row, for: model.listing.topics[id]).flatMap { $0 }.filter { [.teamUpdatesOn, .teamUpdatesOff].contains($0.action) }.map(\.title)
         }
-        XCTAssertEqual(titles("t-lead"), ["Notify on Team Updates"])
+        XCTAssertEqual(titles("t-lead"), ["Notify on team updates"])
         XCTAssertEqual(titles("t-running"), [], "a member leads no team")
         await model.setTeamUpdates(topic: "t-lead", true)
-        let on = await wait { titles("t-lead") == ["Quiet Team Updates"] }
+        let on = await wait { titles("t-lead") == ["Quiet team updates"] }
         XCTAssertTrue(on)
         let global = await model.teamUpdatesSetting()
         XCTAssertEqual(global, false)
@@ -2044,8 +2044,14 @@ final class AppModelTests: XCTestCase {
         guard case .topic(let id?) = model.path.last else { return XCTFail("the chat did not open") }
         // While it starts, the composer queues: a send is refused.
         XCTAssertEqual(model.state.topics[id]?.startView()?.queues, true)
+        let alone = Self.drawn(WorkEdge(topic: id).environment(model)).height
         let queued = await model.queue("add", topic: id, text: "Then run the suite")
         XCTAssertTrue(queued)
+        // What waits stands under the start, over a call too.
+        let waits = await wait { model.feed(id).queued }
+        XCTAssertTrue(waits)
+        XCTAssertGreaterThan(Self.drawn(WorkEdge(topic: id).environment(model)).height, alone + 30)
+        XCTAssertGreaterThan(Self.drawn(WorkEdge(topic: id, alone: true).environment(model)).height, alone + 30)
         let failed = await wait { model.state.topics[id]?.startView()?.failed == true }
         XCTAssertTrue(failed)
         let view = try XCTUnwrap(model.state.topics[id]?.startView())
@@ -3084,7 +3090,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(failure.message, "That agent manages no team")
     }
 
-    /// Match Project Colors: a chat takes its team's colour, else its
+    /// Match project colors: a chat takes its team's colour, else its
     /// project's; a project's screens the project's; other screens none.
     func testTheAccentFollowsTheChatsTeamOrProject() async throws {
         let model = model()
@@ -3512,7 +3518,7 @@ extension AppModelTests {
         XCTAssertEqual([build.host, build.sandboxName], ["vm", "build"])
     }
 
-    /// Its projects never read, a new chat says why where its place goes, and Try Again reads them.
+    /// Its projects never read, a new chat says why where its place goes, and Try again reads them.
     func testANewChatWhoseProjectsFailedSaysWhyAndReadsThemAgain() async throws {
         MockSocket.projectsFailing = 1
         MockSocket.projectReads = 0
@@ -3668,6 +3674,90 @@ extension AppModelTests {
         let tax = try XCTUnwrap(model.state.topics["t-tax"])
         XCTAssertEqual(tax.state, .limited)
         XCTAssertEqual(limitResets(tax.limitResetsMs)?.hasPrefix("Resets in 2h"), true)
+        // The info sheet leads with the strip's words.
+        XCTAssertEqual(model.feed("t-tax").headline, model.feed("t-tax").strip)
+        XCTAssertEqual(model.feed("t-tax").headline?.text.contains("resets in 2h"), true)
+        XCTAssertEqual(model.feed("t-store").headline?.text.hasPrefix("Its team is working, "), true)
+        // At work it says that; the step in hand is the strip's.
+        XCTAssertEqual(model.feed("t-running").headline?.text, "Working")
+        XCTAssertNotEqual(model.feed("t-running").strip?.text, "Working")
+    }
+
+    /// A manager's team counts everyone under it, those of a manager in it too, and nobody twice.
+    func testATeamsStatesReachThroughItsManagers() {
+        let model = model()
+        var state = ChatState()
+        func put(_ id: String, _ status: String, under managers: [String] = []) {
+            _ = state.apply(["type": "topic", "seq": .number(Double(state.seq + 1)), "topic": [
+                "id": .string(id), "title": .string(id), "state": .string(status), "group": "g", "master": false,
+                "manager": .bool(id == "boss" || id == "lead"), "managers": .array(managers.map(JSON.string)), "read": "0", "created_ms": 0, "muted": false, "kept": false,
+                "ephemeral": false, "reload_pending": false,
+            ]])
+        }
+        put("boss", "team_working")
+        put("lead", "exited", under: ["boss"])
+        put("a", "running", under: ["lead", "boss"])
+        put("b", "idle", under: ["lead"])
+        put("gone", "exited", under: ["lead"])
+        put("other", "running")
+        model.replace(state)
+        XCTAssertEqual(model.listing.topics["a"]?.managers, ["lead", "boss"])
+        XCTAssertEqual(model.teamStates("boss"), ["idle", "running"])
+        XCTAssertEqual(model.teamStates("lead"), ["idle", "running"])
+        XCTAssertEqual(model.teamStates("other"), [])
+        put("b", "question", under: ["lead"])
+        model.replace(state)
+        XCTAssertEqual(model.teamStates("boss"), ["question", "running"])
+    }
+
+    /// An agent's host offers a new one of its project where the project starts there, says why where it
+    /// doesn't, and nothing where the project has no place.
+    func testAHostOffersANewAgentOnlyWhereItsProjectStarts() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjects()
+        let projects = launchable(model)
+        var starts = 0, refuses = 0
+        for project in projects {
+            for place in project.places where place.kind != .sandbox {
+                let start = try XCTUnwrap(HostStart.of(project, worker: nil, host: place.place, paired: nil))
+                XCTAssertEqual(start.place, place.place)
+                if project.view(place).starts {
+                    XCTAssertNil(start.refused)
+                    starts += 1
+                } else {
+                    XCTAssertEqual(start.refused, project.view(place).status)
+                    XCTAssertNotEqual(start.refused, "")
+                    refuses += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(starts, 0)
+        XCTAssertGreaterThan(refuses, 0, "the mock has a place that takes no agent")
+        XCTAssertNil(HostStart.of(projects.first, worker: "w-nowhere", host: "nowhere", paired: "w-desk"))
+        XCTAssertNil(HostStart.of(nil, worker: nil, host: "desk", paired: nil))
+        let shop = try XCTUnwrap(projects.first { $0.name == "shop" })
+        XCTAssertEqual(HostStart.of(shop, worker: "w-desk", host: "desk", paired: "w-desk")?.place, "host")
+        XCTAssertNil(HostStart.of(shop, worker: "w-vm", host: "vm", paired: "w-desk"))
+    }
+
+    /// With lines kept on one line, a hunk is as wide as what is drawn: a tab as four places, wide scripts as they are.
+    func testALinesWidthIsWhatIsDrawn() {
+        let one = Code.width("0")
+        XCTAssertEqual(Code.width("\tlet a = 1"), Code.width("    let a = 1"), accuracy: 0.01)
+        XCTAssertEqual(Code.width("a\tb"), one * 6, accuracy: 0.01)
+        XCTAssertGreaterThan(Code.width("漢字漢字"), one * 5)
+        XCTAssertEqual(Code.split("a\tb").rest, "a    b")
+    }
+
+    /// An edited file opens in the work not committed, else this turn, else the branch, once those before it are read.
+    func testAnEditedFileOpensInOneViewOnceItIsKnown() {
+        XCTAssertNil(ChangesScreen.first(holding: [:], of: [.uncommitted, .turn]))
+        XCTAssertNil(ChangesScreen.first(holding: [.turn: true], of: [.uncommitted, .turn]), "uncommitted goes first")
+        XCTAssertEqual(ChangesScreen.first(holding: [.uncommitted: true], of: [.uncommitted, .turn]), .uncommitted)
+        XCTAssertEqual(ChangesScreen.first(holding: [.uncommitted: false, .turn: true], of: [.uncommitted, .turn]), .turn)
+        XCTAssertEqual(ChangesScreen.first(holding: [.uncommitted: false, .turn: false], of: [.uncommitted, .turn]), .branch)
     }
 
     /// A running chat whose turn ended with background jobs says so in place of a turn's timer;
@@ -3887,7 +3977,7 @@ extension Tree {
 }
 
 extension AppModelTests {
-    /// The By State sections and each row's second line come from the model, never from drawing: a question and an
+    /// The By state sections and each row's second line come from the model, never from drawing: a question and an
     /// approval wait in Needs you, with the question or the command as their line.
     func testTheHomeListGroupsByStateAndSaysWhatEachChatWaitsOn() async throws {
         let model = model()

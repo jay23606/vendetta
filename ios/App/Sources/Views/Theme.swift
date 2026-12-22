@@ -1,11 +1,11 @@
 import VendettaKit
 import SwiftUI
 
-/// A chat's picture filling its circle, with `placeholder` until it loads.
+/// A chat's picture filling its place, with `placeholder` until it loads.
 struct PictureImage<Placeholder: View>: View {
     let id: String
     @ViewBuilder var placeholder: Placeholder
-    /// Avatars are at most about a hundred points across, at three pixels a point.
+    /// Pictures are at most about a hundred points across, at three pixels a point.
     static var pixels: Int { 320 }
 
     var body: some View {
@@ -13,8 +13,8 @@ struct PictureImage<Placeholder: View>: View {
             if let url, let image = Thumbnails.image(url, pixels: Self.pixels) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                // Something to draw while it loads, though the placeholder be empty (a ring
-                // carries the state): with nothing drawn, the loader's task never runs.
+                // Something to draw while it loads, though the placeholder be empty: with nothing
+                // drawn, the loader's task never runs.
                 ZStack {
                     Color.clear
                     placeholder

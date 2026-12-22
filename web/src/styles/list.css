@@ -535,10 +535,19 @@ span.row__delete {
 .project__counts:empty {
   display: none;
 }
-.project__running {
+.project__mark {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+.project__mark.is-ask {
+  color: var(--tone-ask-ink);
+}
+.project__mark.is-alarm {
+  color: var(--tone-alarm-ink);
+}
+.project__mark.is-live {
+  color: var(--tone-live-ink);
 }
 .project__link {
   display: inline-flex;
