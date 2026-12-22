@@ -82,7 +82,7 @@ struct MessageRow: View, Equatable {
                     if let card = look.approval {
                         ApprovalCardView(card: card, message: message, buttons: buttons)
                     }
-                case .bubble: if !cardOnly { bubble }
+                case .bubble: if !cardOnly { bubble.fixedSize(horizontal: false, vertical: true) }
                 }
                 if !message.buttons.isEmpty && message.approval == nil && message.secret == nil {
                     if let card = QuestionCard(message: message) {

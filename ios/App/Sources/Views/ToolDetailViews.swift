@@ -51,17 +51,19 @@ struct MessageParts: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatBubble.gap) {
-            ForEach(groups) { group in
-                switch group {
-                case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
-                case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
-                case .edits(_, let edits): LiveEditCards(edits: edits, link: nil)
-                case .run(let index, let run): ToolRunLine(topic: message.topic, run: run, slot: "run:\(message.id):\(index)")
-                }
-            }
+            ForEach(groups) { drawn($0).fixedSize(horizontal: false, vertical: true) }
             if message.editsLink != nil, parts.contains(where: { $0.kind == .edit }) {
                 LiveEditCards(edits: [], link: message.editsLink)
             }
+        }
+    }
+
+    @ViewBuilder private func drawn(_ group: Group) -> some View {
+        switch group {
+        case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
+        case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
+        case .edits(_, let edits): LiveEditCards(edits: edits, link: nil)
+        case .run(let index, let run): ToolRunLine(topic: message.topic, run: run, slot: "run:\(message.id):\(index)")
         }
     }
 }

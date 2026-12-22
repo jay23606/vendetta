@@ -509,6 +509,9 @@ struct ChatView: View {
             case .line(let line): lineView(item.id, line)
             }
         }
+        // At its own height, as a message (`MessageRow`) and each of its parts (`MessageParts`) are: given one,
+        // isim measures a stack three times over for every stack around it.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Quiet.Metrics.chatEdge)
         .frame(maxWidth: .infinity)
     }
