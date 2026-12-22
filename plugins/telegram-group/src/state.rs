@@ -1,11 +1,11 @@
 //! Persistent non-sensitive metadata for `telegram-group`.
 //!
-//! Stores only `last_update_id` and in-flight turns in
+//! Stores only `last_update_id`, in-flight turns and ids of messages addressed to the bot in
 //! `$XDG_STATE_HOME/vendetta/telegram-group/state.json` (`0700` dir, `0600` file),
 //! writing to disk only when the serialized state actually changes.
 //! Never persists prompt text, transcripts, or credentials.
 
-use crate::PLUGIN;
+use crate::{PLUGIN, telegram_io::RecentMessages};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -82,6 +82,9 @@ pub struct PersistedState {
     /// In-flight group turns awaiting reply delivery across restarts.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub active_turns: BTreeMap<String, PersistedTurn>,
+    /// Members' messages addressed to the bot: their replies to these go on with them.
+    #[serde(skip_serializing_if = "RecentMessages::is_empty")]
+    pub addressed: RecentMessages,
 }
 
 /// Manages private state persistence in `$XDG_STATE_HOME/vendetta/telegram-group/state.json`.

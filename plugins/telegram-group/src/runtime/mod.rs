@@ -10,7 +10,7 @@ use crate::{
     resolve::{BindingStatus, ResolvedBindings, resolve_all_bindings},
     state::{Listed, PromptBefore, StateStore},
     telegram_io::{
-        AlbumMember, BotMessageTracker, InboundAction, InboundMedia, decode_update,
+        AlbumMember, InboundAction, InboundMedia, KnownMessages, RecentMessages, decode_update,
         get_updates_long_poll,
     },
 };
@@ -185,6 +185,7 @@ struct PendingAlbum {
     last: Instant,
     first_message_id: i64,
     addressed_message_id: Option<i64>,
+    message_ids: Vec<i64>,
     members: Vec<AlbumMember>,
 }
 
@@ -302,7 +303,11 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     feed.call("report_health", json!({"state": "running"}))?;
 
     let heartbeat = Heartbeat::new("telegram-group", HEARTBEAT_LIMIT);
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
+    state
+        .data
+        .addressed
+        .retain_chats(|chat_id| find_binding(&settings, chat_id).is_some());
 
     let mut agents = fetch_agents(&feed)?;
     let mut history = fetch_history(&feed, &settings, &heartbeat)?;
@@ -428,7 +433,10 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         &identity,
                         |chat_id| find_binding(&settings, chat_id),
                         &settings.allowed_user_ids,
-                        &tracker,
+                        KnownMessages {
+                            bot: &tracker,
+                            addressed: &state.data.addressed,
+                        },
                     );
                     let decoded = match decoded {
                         Ok(decoded) => decoded,
@@ -446,11 +454,17 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                     else {
                         continue;
                     };
+                    if !matches!(inbound.action, InboundAction::AlbumMember(_)) {
+                        state
+                            .data
+                            .addressed
+                            .record(inbound.chat_id, inbound.message_id);
+                    }
                     match inbound.action {
                         InboundAction::Help => {
                             let uname = identity.username.as_deref().unwrap_or("bot");
                             let text = format!(
-                                "Mention @{uname} or reply to one of my messages to prompt the bound agent.\nCommands: /status, /help"
+                                "To prompt the bound agent, mention @{uname}, or reply to one of my messages or to your own message that was addressed to me.\nCommands: /status, /help"
                             );
                             enqueue_plain(
                                 &mut outbound_queue,
@@ -516,6 +530,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                 last: now,
                                 first_message_id: inbound.message_id,
                                 addressed_message_id: None,
+                                message_ids: Vec::new(),
                                 members: Vec::new(),
                             });
                             entry.last = now;
@@ -523,6 +538,14 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                 entry.addressed_message_id = Some(inbound.message_id);
                             }
                             entry.members.push(*member);
+                            entry.message_ids.push(inbound.message_id);
+                            // A reply to an album names any one of its messages, the mention
+                            // being in another's caption.
+                            if entry.addressed_message_id.is_some() {
+                                for id in &entry.message_ids {
+                                    state.data.addressed.record(inbound.chat_id, *id);
+                                }
+                            }
                         }
                     }
                 }

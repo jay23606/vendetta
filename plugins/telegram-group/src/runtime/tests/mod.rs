@@ -8,7 +8,7 @@ use super::{
     actions::prepare_prompt_with_media, outbound::*, prompts::*, turns::refresh_typing_at, *,
 };
 use crate::state::StateStore;
-use crate::telegram_io::BotMessageTracker;
+use crate::telegram_io::RecentMessages;
 use parking_lot::Mutex;
 use std::{
     io::{BufReader, Read as _, Write as _},
@@ -1166,7 +1166,7 @@ fn outbound_queue_retries_429_without_losing_tail_chunks_and_drops_uncertain() {
     let token = format!("999:{}", "x".repeat(35));
     let stop = Arc::new(AtomicBool::new(false));
     let bot = BotClient::for_test(&token, &api_base, stop.clone()).unwrap();
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     let heartbeat = Heartbeat::new("tg-group-test", Duration::from_secs(60));
     let mut queue: VecDeque<PendingSend> = VecDeque::new();
 

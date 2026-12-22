@@ -1570,7 +1570,7 @@ fn e2e_reply_to_bot_without_mention_via_from_id_and_tracker() {
         .as_i64()
         .unwrap();
 
-    // Turn 2: reply to tracked_msg_id WITHOUT `from` field and WITHOUT @mention -> caught via BotMessageTracker!
+    // Turn 2: reply to tracked_msg_id WITHOUT `from` field and WITHOUT @mention -> caught via RecentMessages!
     harness.bot.push_update(json!({
         "update_id": 2,
         "message": {
@@ -3035,4 +3035,212 @@ fn e2e_updates_are_handled_once_when_telegram_starts_again_lower_and_across_a_re
     assert_eq!(offered(&harness, &["before", "lower"]), [1, 1]);
     let helps = harness.bot.snapshot().sent_messages.len();
     assert_eq!(helps, 1, "the later update answered once");
+}
+
+/// A loop with an idle agent, `conv-1`, for a group whose members 42 and 43 may prompt it.
+fn one_group(config: PollConfig) -> TestHarness {
+    let worker = FakeWorker::new();
+    worker.shared.0.lock().agents.push(live_agent(
+        "ag-1",
+        "conv-1",
+        "agent-1",
+        "input",
+        Path::new("/nonexistent"),
+    ));
+    let harness = TestHarness::start_with(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42, 43],
+            "groups": [{"chat_id": CHATS[0], "title": "^agent-1$"}]
+        }),
+        config,
+        Duration::from_secs(5),
+    );
+    harness.wait_ready();
+    harness
+}
+
+/// `user`'s message without a mention, a reply to the message of `to` when given: as Telegram
+/// sends it, that one comes without what it replied to in turn.
+fn said(update_id: i64, user: i64, text: &str, to: Option<&Value>) -> Value {
+    let mut message = json!({
+        "message_id": update_id + 100,
+        "from": {"id": user, "is_bot": false, "username": format!("member{user}")},
+        "chat": {"id": CHATS[0], "type": "supergroup"},
+        "date": 1700000000 + update_id,
+        "text": text,
+    });
+    if let Some(to) = to {
+        let mut to = to["message"].clone();
+        to.as_object_mut().unwrap().remove("reply_to_message");
+        message["reply_to_message"] = to;
+    }
+    json!({"update_id": update_id, "message": message})
+}
+
+/// The texts the agent was given, once the loop has handled a later update and so every one
+/// before it.
+fn given(harness: &TestHarness, probe: i64) -> Vec<String> {
+    harness
+        .bot
+        .push_update(message(probe, CHATS[0], "/help", None));
+    harness.bot.wait_until("the later update handled", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["reply_to_message_id"] == probe + 100)
+    });
+    prompts(harness)
+}
+
+fn prompts(harness: &TestHarness) -> Vec<String> {
+    let worker = harness.worker.shared.0.lock();
+    worker
+        .prompts
+        .iter()
+        .map(|p| p["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The agent works on its `nth` prompt, answers `reply` and is done; the group gets it as a reply
+/// to `message_id`.
+fn answers(harness: &TestHarness, nth: usize, reply: &str, message_id: i64) {
+    working(harness, nth);
+    harness.worker.append_reply("conv-1", reply, reply, true);
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    posted(harness, reply, message_id);
+}
+
+fn working(harness: &TestHarness, nth: usize) {
+    harness
+        .worker
+        .wait_until("the prompt given", |w| w.prompts.len() == nth);
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness.wait_saved("the agent seen at work", |s| {
+        s["active_turns"]["conv-1"]["seen_busy"] == true
+    });
+}
+
+fn posted(harness: &TestHarness, reply: &str, message_id: i64) {
+    harness.bot.wait_until("the answer posted", |b| {
+        b.sent_messages.iter().any(|m| m["text"] == reply)
+    });
+    let bot = harness.bot.snapshot();
+    let posts: Vec<_> = bot
+        .sent_messages
+        .iter()
+        .filter(|m| m["text"] == reply)
+        .collect();
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert_eq!(posts[0]["reply_to_message_id"], message_id, "{posts:?}");
+}
+
+#[test]
+fn e2e_a_reply_to_ones_own_request_while_the_agent_works_waits_and_is_answered_once() {
+    let harness = one_group(fast_poll_config());
+    let request = message(1, CHATS[0], "first request", None);
+    harness.bot.push_update(request.clone());
+    working(&harness, 1);
+
+    let more = said(2, 42, "and a second thing", Some(&request));
+    harness.bot.push_update(more);
+    harness.bot.wait_until("it marked as waiting", |b| {
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 102 && r["reaction"][0]["emoji"] == "👀")
+    });
+    assert_eq!(prompts(&harness).len(), 1, "not given mid-turn");
+
+    answers(&harness, 1, "first answer", 101);
+    answers(&harness, 2, "second answer", 102);
+    assert_eq!(
+        given(&harness, 90),
+        [
+            "[Telegram @alice]: first request",
+            "[Telegram @member42]: and a second thing\n\n[Replying to]: @grp_bot first request",
+        ]
+    );
+}
+
+#[test]
+fn e2e_a_chain_of_replies_to_ones_own_messages_reaches_the_agent_across_a_restart() {
+    let mut harness = one_group(fast_poll_config());
+    let first = message(1, CHATS[0], "first request", None);
+    let second = said(2, 42, "second link", Some(&first));
+    let third = said(3, 42, "third link", Some(&second));
+    let fourth = said(4, 42, "fourth link", Some(&third));
+    harness.bot.push_update(first);
+    answers(&harness, 1, "answer 1", 101);
+    harness.bot.push_update(second);
+    answers(&harness, 2, "answer 2", 102);
+    harness.bot.push_update(third);
+    answers(&harness, 3, "answer 3", 103);
+    harness.restart();
+    harness.bot.push_update(fourth);
+    answers(&harness, 4, "answer 4", 104);
+    assert_eq!(given(&harness, 90).len(), 4);
+    let saved = std::fs::read_to_string(harness.state_dir.join("state.json")).unwrap();
+    assert!(!saved.contains("link"), "ids only: {saved}");
+}
+
+#[test]
+fn e2e_a_reply_to_anothers_request_or_to_ones_own_unaddressed_message_is_left_alone() {
+    let harness = one_group(fast_poll_config());
+    let request = message(1, CHATS[0], "first request", None);
+    let follow_up = said(2, 42, "second link", Some(&request));
+    let chat = said(5, 42, "lunch?", None);
+    for update in [
+        request.clone(),
+        follow_up.clone(),
+        said(3, 43, "another's reply", Some(&request)),
+        said(4, 43, "another's reply to the follow-up", Some(&follow_up)),
+        chat.clone(),
+        said(6, 42, "a reply to that", Some(&chat)),
+        // Listed nowhere: a mention of theirs is nothing, nor a reply to it.
+        said(
+            7,
+            77,
+            "a stranger's",
+            Some(&said(8, 77, "@grp_bot hi", None)),
+        ),
+    ] {
+        harness.bot.push_update(update);
+    }
+    answers(&harness, 1, "answer 1", 101);
+    answers(&harness, 2, "answer 2", 102);
+    let given = given(&harness, 90);
+    assert_eq!(given.len(), 2, "{given:?}");
+    assert!(given[1].contains("second link"), "{given:?}");
+}
+
+#[test]
+fn e2e_a_reply_to_any_message_of_ones_own_album_reaches_the_agent() {
+    let harness = one_group(fast_poll_config());
+    let file = |id: &str| (format!("photos/{id}.png"), tiny_png_bytes());
+    for id in ["p1", "p2"] {
+        harness.bot.snapshot().files.insert(id.into(), file(id));
+    }
+    let mut first = message(1, CHATS[0], "compare these", Some("p1"));
+    let mut second = message(2, CHATS[0], "", Some("p2"));
+    for part in [&mut first, &mut second] {
+        part["message"]["media_group_id"] = json!("album-1");
+    }
+    for key in ["caption", "caption_entities"] {
+        second["message"].as_object_mut().unwrap().remove(key);
+    }
+    let more = said(3, 42, "the second one", Some(&second));
+    harness.bot.push_update(first);
+    harness.bot.push_update(second);
+    answers(&harness, 1, "album answer", 101);
+    harness.bot.push_update(more);
+    answers(&harness, 2, "second answer", 103);
+    let given = given(&harness, 90);
+    assert!(
+        given[1].starts_with("[Telegram @member42]: the second one"),
+        "{given:?}"
+    );
+    assert!(given[1].contains(".png"), "with its photo: {given:?}");
 }

@@ -8,9 +8,10 @@ pub use decode::decode_update;
 pub(crate) use decode::format_group_prompt;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, VecDeque},
     time::Instant,
 };
 use vendetta_media::{Image, RemoteDocument, RemotePhoto, RemoteVoice};
@@ -23,16 +24,16 @@ use vendetta_telegram_bot::{
 
 /// Maximum characters kept from a quoted `reply_to_message` in memory.
 pub const MAX_QUOTED_CHARS: usize = 2000;
-const MAX_TRACKED_BOT_MESSAGES: usize = 256;
+const MAX_RECENT_MESSAGES: usize = 256;
 
-/// Tracks recent bot `message_id`s per chat so replies to bot messages are
-/// recognized even when `reply_to_message.from` is absent or stripped.
-#[derive(Default)]
-pub struct BotMessageTracker {
-    per_chat: HashMap<i64, VecDeque<i64>>,
+/// The newest message ids of a kind per chat: ids only, never what the messages say.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RecentMessages {
+    per_chat: BTreeMap<i64, VecDeque<i64>>,
 }
 
-impl BotMessageTracker {
+impl RecentMessages {
     pub fn record(&mut self, chat_id: i64, message_id: i64) {
         if message_id <= 0 {
             return;
@@ -41,7 +42,7 @@ impl BotMessageTracker {
         if ids.contains(&message_id) {
             return;
         }
-        if ids.len() >= MAX_TRACKED_BOT_MESSAGES {
+        if ids.len() >= MAX_RECENT_MESSAGES {
             ids.pop_front();
         }
         ids.push_back(message_id);
@@ -52,6 +53,24 @@ impl BotMessageTracker {
             .get(&chat_id)
             .is_some_and(|ids| ids.contains(&message_id))
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.per_chat.is_empty()
+    }
+
+    /// Forgets the chats `keep` refuses.
+    pub fn retain_chats(&mut self, keep: impl Fn(i64) -> bool) {
+        self.per_chat.retain(|chat_id, _| keep(*chat_id));
+    }
+}
+
+/// The messages a reply may answer to reach the agent without a mention.
+#[derive(Clone, Copy)]
+pub struct KnownMessages<'a> {
+    /// The bot's own, for a reply whose `reply_to_message.from` is absent or stripped.
+    pub bot: &'a RecentMessages,
+    /// People's messages that were addressed to the bot.
+    pub addressed: &'a RecentMessages,
 }
 
 /// A document attachment queued for download into the private media store.
@@ -142,11 +161,7 @@ pub fn get_updates_long_poll(
     bot.get_updates_long_poll(offset, timeout_secs, 100, &["message"])
 }
 
-fn record_message_id(
-    tracker: &mut BotMessageTracker,
-    chat_id: i64,
-    response: &Value,
-) -> Option<i64> {
+fn record_message_id(tracker: &mut RecentMessages, chat_id: i64, response: &Value) -> Option<i64> {
     let msg_id = api::response_message_id(response);
     if let Some(id) = msg_id {
         tracker.record(chat_id, id);
@@ -159,7 +174,7 @@ fn record_message_id(
 #[cfg(test)]
 pub fn send_markdown_reply(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
@@ -180,7 +195,7 @@ pub fn send_markdown_reply(
 /// plain text only if Telegram refuses entity formatting (`Refused { retry_after: None }`).
 pub fn send_chunk(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
@@ -196,7 +211,7 @@ pub fn send_chunk(
 /// Sends a single photo via `sendPhoto` and tracks its `message_id`.
 pub fn send_photo(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
@@ -220,7 +235,7 @@ pub fn send_photo(
 /// Sends 2..=10 photos as an album via `sendMediaGroup` and tracks all returned `message_id`s.
 pub fn send_media_group(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
@@ -266,7 +281,7 @@ fn outbound_upload<'a>(
 /// Sends a document via `sendDocument` and tracks its `message_id`.
 pub fn send_document(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     target: ReplyTarget,
     disable_content_type_detection: bool,
     file: OutboundFile<'_>,
@@ -281,7 +296,7 @@ pub fn send_document(
 /// Sends a video via `sendVideo` and tracks its `message_id`.
 pub fn send_video(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     target: ReplyTarget,
     file: OutboundFile<'_>,
 ) -> Result<Option<i64>> {
@@ -295,7 +310,7 @@ pub fn send_video(
 /// Sends an audio file via `sendAudio` and tracks its `message_id`.
 pub fn send_audio(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     target: ReplyTarget,
     file: OutboundFile<'_>,
 ) -> Result<Option<i64>> {
@@ -309,7 +324,7 @@ pub fn send_audio(
 #[cfg(test)]
 fn send_chunks(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
