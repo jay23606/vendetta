@@ -70,7 +70,8 @@ screens have new.
 
 Tap the title **Inbox** to group the list by state or by project, and for History, Select Agents
 and Mark All as Read (it asks first). Tap a section's name to fold it, remembered on the device.
-Tap **Tasks** for the list or the calendar. A project's screen has its tasks and schedules as
+Tap **Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the row
+says when it waits for you, and opens its details with Trust or Untrust), tasks and schedules as
 rows, then its agents; New Agent and its menu are at the top. Swiping a row left shows Delete,
 Stop, and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
