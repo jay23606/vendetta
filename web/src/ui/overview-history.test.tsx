@@ -113,7 +113,7 @@ test("shows loaders, never empty states, until history, the overview, schedules,
 
   await openApp("#/schedules", { delays: { "schedule.list": 1500 } });
   await waitFor(() => expect(screen.getByRole("status", { name: "Loading schedules" })).toBeInTheDocument());
-  await screen.findByText(/Scheduler running/);
+  await screen.findByRole("link", { name: /tesla-news/ });
   expect(screen.queryByRole("status", { name: "Loading schedules" })).toBeNull();
 
   await openApp("#/tasks", { delays: { tasks: 1500 } });

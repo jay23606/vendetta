@@ -92,7 +92,7 @@ test("files tasks under projects and opens a project's tasks", async () => {
   await user.click($(".task__body", find(".task", "Read the Bun 2 changelog"))!);
   await user.selectOptions(await waitFor(() => dialog().getByLabelText("Project")), "vendetta");
   await user.click(dialog().getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(find(".task-section", "vendetta")).toHaveTextContent("Read the Bun 2 changelog"));
+  await waitFor(() => expect(find(".task-section__project", "vendetta").closest(".task-section")).toHaveTextContent("Read the Bun 2 changelog"));
   await user.click($("a", find(".task-section__project", "vendetta"))!);
   await waitFor(() => expect(location.hash).toMatch(/#\/tasks\/vendetta$/));
   await user.click(screen.getByRole("button", { name: "All tasks" }));
