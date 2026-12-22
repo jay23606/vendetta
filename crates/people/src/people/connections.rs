@@ -249,12 +249,24 @@ pub fn git_hosts() -> Vec<(String, Vec<String>)> {
 }
 
 /// This user's sandboxes, by name, with their folders.
+///
+/// While the config cannot be read, as half-saved, those it last gave: what
+/// each may use is never kept so, read from sharing by whoever asks.
 pub fn sandboxes() -> Vec<(String, PathBuf)> {
-    read_sandboxes().unwrap_or_default()
+    vendetta_instance::instance_local! {
+        static LAST: std::sync::Mutex<Vec<(String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+    }
+    vendetta_instance::instance_local! {
+        static UNREAD: crate::proxies::Unread = crate::proxies::Unread::new();
+    }
+    let mut last = LAST.lock().unwrap();
+    if let Some(now) = UNREAD.read("Your sandboxes stay as last read", read_sandboxes()) {
+        *last = now;
+    }
+    last.clone()
 }
 
-/// [`sandboxes`], or why they cannot be read now.
-pub(crate) fn read_sandboxes() -> anyhow::Result<Vec<(String, PathBuf)>> {
+fn read_sandboxes() -> anyhow::Result<Vec<(String, PathBuf)>> {
     let state = vendetta_protocol_rt::state_directory();
     let settings = match crate::people::sandboxes::link::links() {
         Some(links) => links.settings()?,
