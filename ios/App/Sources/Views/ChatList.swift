@@ -213,7 +213,7 @@ final class ChatScroll: NSObject {
         if sameKey, let old = layout.measuredHeight(of: id), abs(height - old) < 0.5 / scale { return }
         measuredKeys[id] = key
         // Internal @State toggles while place is held must not overwrite the unexpanded cache key.
-        if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
+        if !(sameKey && Date.now < growing.until) { cache.set(height, for: key) }
         dirty.remove(id)
         if layout.set(height, for: id, above: aboveTop(id)) {
             heightsChanged = true
@@ -291,9 +291,10 @@ final class ChatScroll: NSObject {
         premeasurePending = true
     }
 
-    /// A row the reader opens or closes grows in place, below what shows, until then; below this line of it, where known.
+    /// A row the reader opens or closes grows in place, below what shows, until then.
     @ObservationIgnored var heldUntil = Date.distantPast
-    @ObservationIgnored var heldLine: RowLine?
+    /// The line under which a row grows or shrinks for what the reader opened or closed there, in sight or not, and until when.
+    @ObservationIgnored var growing: (line: RowLine?, until: Date) = (nil, .distantPast)
     /// An animated scroll to the end under way.
     @ObservationIgnored var animatingToEnd = false
     /// An entry to scroll to once it is in the list.
@@ -620,7 +621,7 @@ final class ChatScroll: NSObject {
             measuredKeys[id] = key
             // The height it last measured, a card it opened included: one that draws
             // otherwise later says so (`resized`).
-            if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
+            if !(sameKey && Date.now < growing.until) { cache.set(height, for: key) }
             let above = aboveTop(id)
             let was = layout.height(of: id)
             if layout.set(height, for: id, above: false) {

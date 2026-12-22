@@ -1456,6 +1456,17 @@ final class ChatScrollTests: XCTestCase {
         reading.resize("m30", to: 1950)
         XCTAssertEqual(reading.screenY("m31")!, next, accuracy: 0.5, "read further down the same message")
 
+        let back = Chat(rows: 60)
+        let (below, stands) = longMessage(back, line: 1000)
+        back.drag(to: back.offset - 700)
+        XCTAssertGreaterThan(stands(), back.view.bounds.height - back.view.adjustedContentInset.bottom)
+        let offset = back.offset
+        back.scroll.arriving(under: below)
+        back.resize("m30", to: 1950)
+        back.scroll.reveal(under: below)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertEqual(back.offset, offset, accuracy: 0.5, "read further up the same message")
+
         let following = Chat(rows: 60)
         let (above, _) = longMessage(following, line: 1000)
         following.scroll.holdPlace(under: above)

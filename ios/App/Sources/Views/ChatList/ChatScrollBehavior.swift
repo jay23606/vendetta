@@ -153,8 +153,8 @@ extension ChatScroll {
     func aboveTop(_ id: String) -> Bool {
         guard let view, let frame = layout.frame(of: id) else { return false }
         let top = view.contentOffset.y + view.adjustedContentInset.top
-        if let heldLine, heldLine.row == id, Date.now < heldUntil {
-            return heldLine.place.map { frame.minY + $0.maxY <= top } ?? false
+        if let line = growing.line, line.row == id, Date.now < growing.until {
+            return line.place.map { frame.minY + $0.maxY <= top } ?? false
         }
         return frame.minY < top
     }
@@ -289,6 +289,7 @@ extension ChatScroll {
     /// waits for that, up to 10 seconds: the reveal ends once it has scrolled, when the reader takes hold of
     /// the list, and when the time is up, so a row growing later never moves a list read elsewhere.
     func reveal(under line: RowLine) {
+        guard shows(line) else { return }
         revealing = (line, .now.addingTimeInterval(Self.revealWait))
         revealed()
         for delay in [0.2, 1, 3, 6] {
@@ -359,9 +360,9 @@ extension ChatScroll {
     /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more.
     func holdPlace(under line: RowLine? = nil) {
         let height = layout.collectionViewContentSize.height
-        heldLine = line
         stood = false
         heldUntil = .now.addingTimeInterval(1)
+        growing = (line, heldUntil)
         holds += 1
         let hold = holds
         // Measured again as the row redraws, and once its animation ends: then whether it
@@ -401,13 +402,20 @@ extension ChatScroll {
         row.flatMap { layout.frame(of: $0) }.map { max($0.height - place.maxY, 0) } ?? 0
     }
 
-    /// What the reader opened under `line` is about to show, however long after their tap: it grows there while the line
-    /// is in sight. Once they scrolled away from it, the chat stays with what they read, or goes on following.
+    /// What the reader opened under `line` is about to show, however long after their tap: it grows there. Once they
+    /// scrolled away from the line, further up or down its row or elsewhere, the chat stays with what they read, or goes
+    /// on following.
     func arriving(under line: RowLine) {
-        guard let view, let frame = layout.frame(of: line.row), let place = line.place else { return }
+        if shows(line) { return holdPlace(under: line) }
+        growing = (line, .now.addingTimeInterval(1))
+    }
+
+    /// Whether the line is in sight, or any of its row where the line's own place isn't known.
+    private func shows(_ line: RowLine) -> Bool {
+        guard let view, let frame = layout.frame(of: line.row) else { return false }
         let shown = view.bounds.inset(by: view.adjustedContentInset)
-        guard frame.minY + place.maxY > shown.minY, frame.minY + place.minY < shown.maxY else { return }
-        holdPlace(under: line)
+        let place = line.place ?? CGRect(origin: .zero, size: frame.size)
+        return frame.minY + place.maxY > shown.minY && frame.minY + place.minY < shown.maxY
     }
 
     // MARK: What the chat reads
