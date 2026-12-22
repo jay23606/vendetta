@@ -56,7 +56,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta release`](#vendetta-release) | Publish this install as a signed release, or show this worker's release key |
 | [`vendetta update`](#vendetta-update) | Install a release, or return to what the last one replaced |
 | [`vendetta api`](#vendetta-api) | The control socket's and app protocol's machine-readable schemas |
-| [`vendetta plugin`](#vendetta-plugin) | Plugins from a Git repository: install, list, update, remove, turn on or off, and search the public index |
+| [`vendetta plugin`](#vendetta-plugin) | Plugins: which are on, turning one on or off, and installing, updating, and removing them |
 | [`vendetta workflow`](#vendetta-workflow) | Workflows: instructions for the Master, managers, members, and agents, and team settings, from a repository; install, scope, and edit them |
 | [`vendetta skill`](#vendetta-skill) | Skills for every agent of yours: review, install, update, list and remove them from a repository or a folder of yours |
 | [`vendetta mcp`](#vendetta-mcp) | MCP servers for every agent of yours: add (a URL), remove, list |
@@ -3375,7 +3375,7 @@ Options:
 
 ## `vendetta plugin`
 
-Plugins from a Git repository: install, list, update, remove, turn on or off, and search the public index
+Plugins: which are on, turning one on or off, and installing, updating, and removing them
 
 ```text
 vendetta plugin [OPTIONS] <COMMAND>
@@ -3402,7 +3402,7 @@ Options:
 
 ### `vendetta plugin list`
 
-Installed plugins: version, source, commit, and whether each is on
+Every plugin, Vendetta's own and those you installed: which are on, what each is doing, and what it is for
 
 ```text
 vendetta plugin list [OPTIONS]
@@ -3410,7 +3410,7 @@ vendetta plugin list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print them as JSON
 ```
 
 ### `vendetta plugin update`
@@ -3423,7 +3423,7 @@ vendetta plugin update [OPTIONS] [NAME]
 
 ```text
 Arguments:
-  [NAME]  
+  [NAME]  One plugin; every installed one when left out
 ```
 
 ```text
@@ -3442,17 +3442,17 @@ vendetta plugin remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The plugin, as `vendetta plugin list` names it, or one of Vendetta's own
 ```
 
 ```text
 Options:
-      --yes              
+      --yes              Remove without asking
 ```
 
 ### `vendetta plugin enable`
 
-Turn an installed plugin on: the worker starts it
+Turn a plugin on: the worker starts it. At a terminal it is installed first when it is not here; a setting it needs is named, with its command
 
 ```text
 vendetta plugin enable [OPTIONS] <NAME>
@@ -3460,12 +3460,12 @@ vendetta plugin enable [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The plugin, as `vendetta plugin list` names it
 ```
 
 ### `vendetta plugin disable`
 
-Turn an installed plugin off: the worker stops it
+Turn a plugin off: the worker stops it, and its settings stay
 
 ```text
 vendetta plugin disable [OPTIONS] <NAME>
@@ -3473,7 +3473,7 @@ vendetta plugin disable [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The plugin, as `vendetta plugin list` names it
 ```
 
 ### `vendetta plugin search`
@@ -3486,13 +3486,13 @@ vendetta plugin search [OPTIONS] [WORDS]...
 
 ```text
 Arguments:
-  [WORDS]...  
+  [WORDS]...  Words to look for; every plugin when left out
 ```
 
 ```text
 Options:
-      --tag <TAG>        
-      --json             
+      --tag <TAG>        Only plugins with this tag
+      --json             Print them as JSON
 ```
 
 ### `vendetta plugin fleet`
@@ -3513,7 +3513,7 @@ vendetta plugin fleet list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print them as JSON
 ```
 
 ### `vendetta plugin fleet confirm`
@@ -3526,7 +3526,7 @@ vendetta plugin fleet confirm [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The install, as `vendetta plugin fleet list` numbers it
 ```
 
 ```text
@@ -3546,7 +3546,7 @@ vendetta plugin fleet retry [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The install, as `vendetta plugin fleet list` numbers it
 ```
 
 ## `vendetta workflow`

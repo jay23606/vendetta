@@ -151,6 +151,17 @@ fn set(path: &Path, key: &str, words: Vec<String>) -> Result<()> {
         [] => anyhow::bail!("Give {key} a value, or `-` to read it from stdin"),
         _ => words,
     };
+    // On is more than a key: the plugin installed, and what it needs set.
+    if let [plugins, name, enabled] = parts.as_slice()
+        && plugins == "plugins"
+        && enabled == "enabled"
+    {
+        return match words.join(" ").as_str() {
+            "true" | "on" | "yes" => crate::plugins::switch::enable(name, path),
+            "false" | "off" | "no" => crate::plugins::switch::disable(name, path),
+            _ => anyhow::bail!("{key}: it takes on or off"),
+        };
+    }
     let value = config_edit::read(&parts, node, &words)?;
     let credential = config_edit::credential(&parts, node, &value);
     anyhow::ensure!(
@@ -175,9 +186,7 @@ fn say(changed: &crate::worker::config_edit::Changed) {
         println!("In place of {}", changed.replaced.join(", "));
     }
     if let Some(name) = &changed.left_off {
-        println!(
-            "The plugin {name} stays off: turn it on with `vendetta config set plugins.{name}.enabled on`"
-        );
+        println!("The plugin {name} stays off: turn it on with `vendetta plugin enable {name}`");
     }
     if changed.private {
         println!("Only you can read the config file from now on");
@@ -189,7 +198,7 @@ fn say(changed: &crate::worker::config_edit::Changed) {
 
 /// Says when a change to the key at `parts` of the config at `path` takes effect,
 /// having the worker apply it when it runs on that file.
-fn applied(path: &Path, parts: &[String]) {
+pub(crate) fn applied(path: &Path, parts: &[String]) {
     let layers = vendetta_base::settings::shared::Layers::read(path).unwrap_or_default();
     let at: Vec<&str> = parts.iter().map(String::as_str).collect();
     if !at.is_empty() && layers.source(&at) == vendetta_base::settings::shared::Source::Coordinator

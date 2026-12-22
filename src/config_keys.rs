@@ -292,6 +292,13 @@ impl Node {
         if free { Vec::new() } else { words }
     }
 
+    /// What it sets, in one line.
+    pub(crate) fn description(self) -> String {
+        let text = self.0["description"].as_str().unwrap_or_default();
+        let text = text.split("\n\n").next().unwrap_or_default();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     /// The keys a plugin's table must have for the plugin to start.
     pub(crate) fn needs(self) -> Vec<&'static str> {
         self.0["x-needs"]
@@ -300,6 +307,11 @@ impl Node {
             .flatten()
             .filter_map(Value::as_str)
             .collect()
+    }
+
+    /// Its guide on the docs site, for a plugin's table.
+    pub(crate) fn docs(self) -> Option<&'static str> {
+        self.0["x-docs"].as_str()
     }
 
     /// Whether it says where a credential is: `{ env }`, `{ command }`, or `{ secret }`.
@@ -458,6 +470,20 @@ fn schema<T: schemars::JsonSchema>() -> Value {
         .to_value()
 }
 
+/// The docs page `plugins/NAME/PLUGIN.md` names for its plugin.
+#[cfg(test)]
+fn guide(name: &str) -> Value {
+    let file = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("plugins")
+        .join(name)
+        .join("PLUGIN.md");
+    std::fs::read_to_string(&file)
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("docs:"))
+        .map_or(Value::Null, |page| page.trim().into())
+}
+
 /// `[plugins.NAME]` of each plugin Vendetta ships, from its
 /// `docs/schema/plugins/NAME.schema.json` (each plugin's `settings_schema_is_current`
 /// writes it): the worker's `command`, `enabled`, and `source`, then the plugin's own keys, and no
@@ -500,6 +526,7 @@ fn with_plugins(mut config: Value) -> Value {
                 "additionalProperties": false,
                 // Not `required`: a plugin turned off may lack them.
                 "x-needs": own.get("required").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
+                "x-docs": guide(name),
             }),
         );
     }

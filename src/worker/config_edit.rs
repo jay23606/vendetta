@@ -546,7 +546,7 @@ pub(crate) fn unset(path: &Path, parts: &[String]) -> Result<bool> {
         {
             ensure!(
                 runs(path, text, name) || !runs(path, &after, name),
-                "Without {} the plugin {name} would start: turn it on with `vendetta config set plugins.{name}.enabled on`",
+                "Without {} the plugin {name} would start: turn it on with `vendetta plugin enable {name}`",
                 dotted(parts)
             );
         }
