@@ -35,11 +35,18 @@ struct Apps {
 #[derive(Subcommand)]
 enum Command {
     /// Apps you may use, matching QUERY's words.
-    List { query: Vec<String> },
+    List {
+        /// Words to look for; none lists all.
+        query: Vec<String>,
+    },
     /// An app's manifest and its notes for you.
-    Show { app: String },
+    Show {
+        /// The app, as SOURCE/ID.
+        app: String,
+    },
     /// Start or update this chat's page of APP (SOURCE/ID) and print its notes.
     Use {
+        /// The app, as SOURCE/ID.
         app: String,
         /// A second page of the same app in this chat.
         #[arg(long)]
@@ -50,20 +57,31 @@ enum Command {
     /// Print a page's state as JSON; with --set, replace it, keeping the keys
     /// the page writes as it last saved them.
     State {
+        /// The page, as `active` lists it.
         page: String,
         /// The new state: a JSON file, or - for stdin.
         #[arg(long)]
         set: Option<PathBuf>,
     },
     /// End an app's use; its page and state stay.
-    Close { page: String },
+    Close {
+        /// The page, as `active` lists it.
+        page: String,
+    },
     /// Write a new app into DIR, named by its last part.
-    New { dir: PathBuf },
+    New {
+        /// The folder to write.
+        dir: PathBuf,
+    },
     /// What keeps the app in DIR from being added or published, one problem a line.
-    Check { dir: PathBuf },
+    Check {
+        /// The app's folder.
+        dir: PathBuf,
+    },
     /// Copy the checked app in DIR into the owner's own apps; with
     /// --from-page, write a new app into DIR from a page instead.
     Add {
+        /// The app's folder.
         dir: Option<PathBuf>,
         /// A pages-folder page (its name or file) to make the app from:
         /// its state comes along, and AGENT.md is a stub to write.
@@ -73,6 +91,7 @@ enum Command {
     /// Write DIR/index.json for a folder of apps, to publish it; default
     /// the owner's own apps.
     Index {
+        /// A folder of apps.
         dir: Option<PathBuf>,
         /// The index's name; default the existing index's, else the folder's.
         #[arg(long)]
@@ -92,7 +111,9 @@ enum SourceCommand {
     /// The owner only: add an https index of apps. Agents can use its apps
     /// at once and will follow their notes.
     Add {
+        /// What to call the source.
         name: String,
+        /// The address of its index.json.
         url: String,
         /// Each app waits for the owner's Allow in Apps before agents use it.
         #[arg(long)]
@@ -101,12 +122,17 @@ enum SourceCommand {
     /// The owner only: turn a source's review on or off. On, apps in use
     /// stay allowed at their current version; off, every app runs as listed.
     Review {
+        /// The source's name.
         name: String,
+        /// Whether each app waits for the owner.
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
     /// The owner only: remove an added source.
-    Remove { name: String },
+    Remove {
+        /// The source's name.
+        name: String,
+    },
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {

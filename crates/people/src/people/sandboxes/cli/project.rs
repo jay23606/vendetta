@@ -53,6 +53,7 @@ pub enum ProjectCommand {
     /// folder when Vendetta made it (new or cloned). The plan says first what
     /// would be lost.
     Remove {
+        /// The sandbox project's name.
         name: String,
         /// For a folder you brought (--existing), delete it too.
         #[arg(long)]
@@ -73,6 +74,7 @@ pub enum ProjectCommand {
     /// Change a sandbox project: the tags agents select its sandbox by, and
     /// its size, applied when its sandbox is next recreated.
     Set {
+        /// The sandbox project's name.
         name: String,
         /// Its tags, comma-separated, replacing what it had; "" for none.
         #[arg(long, value_name = "TAGS")]

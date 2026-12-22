@@ -2,6 +2,7 @@
 //! chooser is `vendetta tui` (`apps/tui`), a command its plugin registers.
 
 mod chooser;
+mod cli_help;
 mod config_keys;
 mod control;
 mod interactive;
@@ -41,12 +42,20 @@ struct Cli {
     command: Option<Action>,
 }
 
+/// How an ordinary install updates, which `vendetta update` alone does not say.
+const UPDATE_HELP: &str = "\
+To update Vendetta to the latest release, run the installer again:
+  curl -fsSL https://vendetta.sh/install.sh | bash
+From a checkout: git pull, then bash install.sh. Your settings and plugins stay.
+The commands here install a release you published yourself (`vendetta release publish`).";
+
 /// `vendetta tools`.
 #[derive(Subcommand)]
 enum ToolsCommand {
     /// The gateway's servers, and each place
     /// that takes tools with the sessions using each server; never a definition.
     Status {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -77,7 +86,7 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
-    /// Print a live snapshot as JSON.
+    /// Every terminal pane and the agent in it, as JSON.
     Snapshot,
     #[command(about = vendetta_agents::agents::agent_cli::ABOUT, long_about = vendetta_agents::agents::agent_cli::LONG_ABOUT)]
     Agent {
@@ -89,18 +98,23 @@ enum Action {
         #[command(subcommand)]
         command: vendetta_agents::agents::agent_cli::ServiceCommand,
     },
-    /// Start the configured Master through the shared guarded managed launcher.
+    /// Start the Master, as [master.start] sets it.
     MasterStart,
     /// Open the existing configured Master terminal without launching an agent.
+    #[command(hide = true)]
     MasterFocus,
     /// Open the previously focused live agent on this exact client.
+    #[command(hide = true)]
     LastAgent,
     /// Open this project's Agents on this exact client.
+    #[command(hide = true)]
     AgentsFocus,
     /// Toggle this project's Agents on this exact client between the one in
     /// view and all of them side by side.
+    #[command(hide = true)]
     AgentsLayout,
     /// A desktop-wide shortcut, run where the owner is; the shortcuts plugin binds these.
+    #[command(hide = true)]
     Shortcut {
         action: chooser::shortcut::Action,
         /// The key that ran it, which a terminal passes on unchanged.
@@ -115,6 +129,7 @@ enum Action {
     },
     /// Open the live agent in an exact tmux pane, such as %12, or a sandbox's
     /// agent by its process key, on the client.
+    #[command(hide = true)]
     AgentFocus {
         /// The agent's exact tmux pane, such as %12.
         #[arg(required_unless_present = "agent", conflicts_with = "agent")]
@@ -123,25 +138,31 @@ enum Action {
         #[arg(long, value_name = "KEY")]
         agent: Option<String>,
     },
-    /// Open the live agent a vendetta://conversation/… link names, in the
-    /// terminal you are at.
-    Open { link: String },
-    /// Project files (vendetta.toml): see and start their agents; trust a project from the chooser or app.
+    /// Open the agent a vendetta://conversation/… link names, in this terminal.
+    Open {
+        /// The link, as `vendetta agent list` and the apps give it.
+        link: String,
+    },
+    /// Project files (vendetta.toml): check one, and see the agents they declare.
+    ///
+    /// A project's file starts nothing until you trust it, in the chooser or an app.
     Project {
         #[command(subcommand)]
         command: vendetta_projects::projects::file::Command,
     },
-    /// Manage native cron and one-time schedules and their Vendetta worker.
+    /// Prompt agents on a cron schedule or at a set time.
     Schedule {
         #[command(subcommand)]
         command: Box<vendetta_scheduler::Cli>,
     },
-    /// Tools for the pages agents write for the Vendetta app.
+    /// Check and link the pages agents write for the app.
     Page {
         #[command(subcommand)]
         command: vendetta_agents::agents::pages::Command,
     },
-    /// Add, connect, update, and remove people: a Vendetta each under your account, their agents in sandboxes.
+    /// Add, connect, update, and remove people.
+    ///
+    /// Each gets a Vendetta of their own under your account, their agents in sandboxes.
     People {
         #[command(subcommand)]
         command: vendetta_people::people::members::Command,
@@ -161,13 +182,15 @@ enum Action {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
-    /// Sandboxes: a project's own isolated place (a container or a VM) that runs its agents on a private clone.
+    /// Run a project's agents isolated, in a container or a VM.
+    ///
+    /// `vendetta sandbox project add` makes a project a sandbox project; its agents then work on a
+    /// private clone inside.
     Sandbox {
         #[command(subcommand)]
         command: vendetta_people::people::sandboxes::cli::Command,
     },
-    /// Hosts this worker makes as VMs, each with a worker that joins your
-    /// coordinator.
+    /// Hosts made as VMs, each with a worker that joins your coordinator.
     Host {
         #[command(subcommand)]
         command: vendetta_people::hosts::cli::Command,
@@ -177,15 +200,17 @@ enum Action {
         #[command(subcommand)]
         command: vendetta_people::hosts::cli::VmCommand,
     },
-    /// What people and projects get from you (Claude, Git, Voice, skills, MCP
-    /// servers, passwords), and sandbox projects shared with a person.
+    /// What people and projects get from you: logins, skills, MCP servers, passwords.
+    ///
+    /// `vendetta share TARGET` lists what TARGET gets; with flags, shares each or, with --off,
+    /// stops. --with shares a sandbox project with a person.
     Share(vendetta_people::people::sharing::cli::Share),
-    /// What you can connect or are given (GitHub and the like): list, connect, disconnect.
+    /// Connect GitHub and other accounts; alone, lists them.
     Providers {
         #[command(subcommand)]
         command: Option<vendetta_people::people::connections::Command>,
     },
-    /// Your skills and MCP tools for projects and people (the tools plugin).
+    /// What the tools plugin serves: MCP servers, and the agents using them.
     Tools {
         #[command(subcommand)]
         command: ToolsCommand,
@@ -202,8 +227,7 @@ enum Action {
     /// admin's proxy socket, which runs it as the admin.
     #[command(hide = true)]
     McpBridge { socket: PathBuf },
-    /// Secrets from your password manager: providers, search, requests,
-    /// grants, the audit, and confirming the config's secrets.
+    /// Secrets from your password manager: search, requests, grants, the audit.
     Secret {
         #[command(subcommand)]
         command: vendetta_secrets::cli::Command,
@@ -214,13 +238,16 @@ enum Action {
         #[command(subcommand)]
         command: Option<worker::config_reload::Command>,
     },
-    /// Run the worker: alerts, the control socket, and supervised plugins.
+    /// Start, stop, and test the worker, which every other command asks.
+    ///
+    /// It runs the plugins, sends the alerts, and serves the apps and the chooser.
     Notify {
         #[command(subcommand)]
         command: worker::notifications::Command,
     },
-    /// Sound an alert on the owner's devices, in this agent's chat, now or up
-    /// to a day ahead. Pending alerts live in the worker's memory only.
+    /// Sound an alert on the owner's devices, now or up to a day ahead.
+    ///
+    /// It sounds in this agent's chat. Pending alerts live in the worker's memory only.
     Alert {
         /// What the alert says: one line of at most 300 characters.
         #[arg(required_unless_present = "cancel")]
@@ -239,8 +266,7 @@ enum Action {
         #[arg(long, value_name = "ID", conflicts_with_all = ["text", "after", "at"])]
         cancel: Option<u64>,
     },
-    /// Start a timer the owner's app counts down, sounding when it ends: an
-    /// alert set DURATION ahead.
+    /// Start a timer the owner's app counts down, sounding when it ends.
     Timer {
         /// How long, such as 90s, 25m, or 1h30m; at most a day.
         duration: String,
@@ -250,13 +276,14 @@ enum Action {
         #[arg(long, value_enum, default_value = "ping")]
         sound: worker::alerts::SoundArg,
     },
-    /// Show a Live Activity on the owner's iPhone: what this agent is doing,
-    /// with progress, a timer, and counters. One per agent.
+    /// Show what an agent is doing as a Live Activity on the owner's iPhone.
+    ///
+    /// With progress, a timer, and counters. One per agent.
     Live {
         #[command(subcommand)]
         command: worker::live::Command,
     },
-    /// A coordinator: what one owner's workers share, and the link between them.
+    /// Link the workers on your hosts, and run what they share.
     Coordinator {
         #[command(subcommand)]
         command: vendetta_coordinator::coordinator::Command,
@@ -279,24 +306,28 @@ enum Action {
         #[arg(long)]
         timeout_ms: u64,
     },
-    /// Install a harness plugin's integration (`vendetta install ID`): its
-    /// observer hooks, extension, or launcher.
+    /// Add Vendetta's hooks to a coding agent, as `vendetta install claude`.
+    ///
+    /// The harness plugin adds its observer hooks, extension, or launcher; with them the
+    /// agent's state, questions, and approvals show.
     Install {
-        /// The harness, as its plugin `harness-ID` declares it.
+        /// The coding agent: claude, codex, omp, opencode, agy, or another harness plugin's id.
         id: String,
     },
-    /// Take a harness plugin's integration out again (`vendetta uninstall ID`): its
-    /// hooks and extension; the provider's other hooks and settings stay.
+    /// Take Vendetta's hooks out of a coding agent again.
+    ///
+    /// The agent's other hooks and settings stay.
     Uninstall {
-        /// The harness, as its plugin `harness-ID` declares it.
+        /// The coding agent: claude, codex, omp, opencode, agy, or another harness plugin's id.
         id: String,
     },
-    /// Publish this install as a signed release, or show this worker's release key.
+    /// Publish this install as a signed release, or show this worker's key.
     Release {
         #[command(subcommand)]
         command: vendetta_coordinator::update::Release,
     },
-    /// Install a release, or return to what the last one replaced.
+    /// Install a release from a folder or your coordinator, or go back a release.
+    #[command(after_help = UPDATE_HELP)]
     Update {
         #[command(subcommand)]
         command: vendetta_coordinator::update::Update,
@@ -313,24 +344,25 @@ enum Action {
         #[command(subcommand)]
         command: Option<plugins::install::cli::Command>,
     },
-    /// Workflows: instructions for the Master, managers, members, and agents,
-    /// and team settings, from a repository; install, scope, and edit them.
+    /// Instructions and team settings for your agents, from a repository.
+    ///
+    /// A workflow holds text for the Master, managers, members, and agents. Install one, say
+    /// where it applies, and add your own text to it.
     Workflow {
         #[command(subcommand)]
         command: vendetta_projects::workflows::cli::Command,
     },
-    /// Skills for every agent of yours: review, install, update, list and
-    /// remove them from a repository or a folder of yours.
+    /// Skills for every agent of yours, from a repository or a folder.
     Skill {
         #[command(subcommand)]
         command: vendetta_library::cli::Command,
     },
-    /// MCP servers for every agent of yours: add (a URL), remove, list.
+    /// MCP servers for every agent of yours.
     Mcp {
         #[command(subcommand)]
         command: vendetta_library::cli::McpCommand,
     },
-    /// What agents may do in your place ([owner] agents_may), and your confirm of it.
+    /// What agents may do in your place, and your confirm of it.
     Owner {
         #[command(subcommand)]
         command: control::delegated_cli::Command,
@@ -512,13 +544,7 @@ fn run() -> Result<()> {
     // Plugin commands under their own heading; an unreadable config lists none.
     let listing = plugin_listing(words.first().map(String::as_str));
     let listed = listing.then(|| plugin_commands(config_path).ok()).flatten();
-    let mut command = Cli::command();
-    if let Some(help) = listed
-        .as_ref()
-        .and_then(vendetta_plugins::commands::Commands::help)
-    {
-        command = command.after_help(help);
-    }
+    let mut command = cli_help::grouped(Cli::command(), listed.as_ref());
     // `vendetta agent … --help` ends with the JSON each command prints.
     if words.first().is_some_and(|word| word == "agent")
         && std::env::args().any(|argument| argument == "--help" || argument == "help")
@@ -539,10 +565,10 @@ fn run() -> Result<()> {
         // The config it names after its own name, as `vendetta tui --config`, finds it too.
         let commands = plugin_commands(cli.config.clone().or_else(|| own_config(rest)))?;
         let Some(registered) = commands.find(name) else {
-            eprintln!(
-                "error: unrecognized subcommand '{name}'\n\nFor more information, try '--help'."
-            );
-            std::process::exit(2);
+            let said = cli_help::unknown(name, &command, &commands);
+            command
+                .error(clap::error::ErrorKind::InvalidSubcommand, said)
+                .exit();
         };
         // The global options it was given reach the command, then the rest.
         let mut globals = Vec::new();
@@ -881,6 +907,26 @@ mod cli_tests {
     fn the_command_line_is_consistent() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn every_visible_argument_has_help() {
+        use clap::CommandFactory;
+        fn bare(command: &clap::Command, path: &str, out: &mut Vec<String>) {
+            out.extend(
+                command
+                    .get_arguments()
+                    .filter(|arg| !arg.is_hide_set())
+                    .filter(|arg| arg.get_help().or(arg.get_long_help()).is_none())
+                    .map(|arg| format!("{path}: {}", arg.get_id())),
+            );
+            for sub in command.get_subcommands().filter(|sub| !sub.is_hide_set()) {
+                bare(sub, &format!("{path} {}", sub.get_name()), out);
+            }
+        }
+        let mut found = Vec::new();
+        bare(&super::Cli::command(), "vendetta", &mut found);
+        assert!(found.is_empty(), "no help for:\n{}", found.join("\n"));
     }
 
     /// `vendetta agent`'s help names no harness: which there are is the
