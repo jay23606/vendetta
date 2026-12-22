@@ -30,6 +30,7 @@ def main() -> int:
     limit = int(os.environ.get("STALE_LIMIT", "15"))
     run: dict[int, int] = {}
     worst = 0
+    samples = 0
     start = time.time()
 
     while not os.path.exists(stop):
@@ -45,6 +46,7 @@ def main() -> int:
             time.sleep(1)
             continue
 
+        samples += 1
         now = time.time() * 1000
         seen = set()
         for a in agents:
@@ -82,7 +84,9 @@ def main() -> int:
     still = sorted(p for p, n in run.items() if n)
     print("samples over", int(time.time() - start), "s; bad samples:", len(bad),
           "; longest stale run:", worst, "; still stale:", still or "none", flush=True)
-    return 1 if worst >= limit or still else 0
+    if not samples:
+        print("no sample could be read", flush=True)
+    return 1 if worst >= limit or still or not samples else 0
 
 
 if __name__ == "__main__":

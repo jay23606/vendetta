@@ -27,7 +27,7 @@ struct MarkedReply: View {
             AudioBubble(blob: blob, owner: true)
         }
         if let transcript = spoken.transcript, !transcript.isEmpty {
-            Text(transcript).font(.subheadline)
+            Text(transcript).secondFont()
         } else if message.delivery != .failed && message.delivery != .rejected {
             Text("Transcribing…").font(.footnote).foregroundStyle(Quiet.ink2)
         }
@@ -80,7 +80,7 @@ struct MarkedReply: View {
                             // A cue suggestion says it all; a note is extra.
                             if !mark.note.isEmpty || (said == nil && mark.cue == nil) {
                                 Text(mark.note.isEmpty ? "No note" : mark.note)
-                                    .font(.subheadline)
+                                    .secondFont()
                                     .opacity(mark.note.isEmpty ? 0.7 : 1)
                             }
                             if let said { voice(said) }
@@ -320,7 +320,7 @@ struct CueMarkText: View {
             Text(Self.heading(cue, role: track?.role, atMs: cue.edit == .add ? mark.time?.frameMs : nil) + (track.map { " · \($0.title)" } ?? ""))
                 .font(.caption2).opacity(0.75)
             if let words = Self.words(cue, current: cue.edit == .add ? nil : current) {
-                Text(words).font(.subheadline).strikethrough(cue.edit == .remove)
+                Text(words).secondFont().strikethrough(cue.edit == .remove)
             }
         }
         .task(id: track?.id) {
@@ -351,7 +351,7 @@ struct PageMarksReply: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text([mark.item, mark.where].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption2).opacity(0.75)
-                        Text(mark.note).font(.subheadline)
+                        Text(mark.note).secondFont()
                     }
                 }
                 .accessibilityElement(children: .combine)

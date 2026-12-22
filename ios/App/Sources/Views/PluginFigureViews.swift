@@ -58,8 +58,8 @@ struct UiSectionHead: View {
             HStack(alignment: .center, spacing: 6) {
                 if let open {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Quiet.muted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .frame(width: 12)
                 } else if chevronColumn {
@@ -69,8 +69,8 @@ struct UiSectionHead: View {
                     Circle().fill(UiTone.color(tone) ?? .clear).frame(width: 7, height: 7)
                 }
                 Text(node["title"].string ?? "")
-                    .font(depth > 0 ? Quiet.Fonts.meta.weight(.semibold) : Quiet.Fonts.section)
-                    .foregroundStyle(tone == "muted" ? Quiet.muted : Quiet.ink)
+                    .font(depth > 0 ? Quiet.Fonts.section : Quiet.Fonts.rowTitle)
+                    .foregroundStyle(tone == "muted" ? Quiet.ink2 : Quiet.ink)
                     .lineLimit(1)
                     .layoutPriority(1)
                 if !narrow, let subtitle {
@@ -111,14 +111,14 @@ struct UiGauges: View {
     }
 }
 
-/// A thin bar filled to a value: the track a rule, the fill its tone or ink.
+/// A thin bar filled to a value: the track a rule, the fill its tone or the colour of usage.
 struct UiMeterBar: View {
     var value: Double
     var tone: String?
     var height: CGFloat
 
     var body: some View {
-        let fill = tone == "muted" ? Quiet.faint : (UiTone.color(tone) ?? Quiet.ink2)
+        let fill = tone == "muted" ? Quiet.faint : (UiTone.color(tone) ?? Quiet.bar)
         let shape = RoundedRectangle(cornerRadius: height / 2, style: .continuous)
         shape.fill(Quiet.rule)
             .frame(height: height)
@@ -157,7 +157,7 @@ struct UiMeterView: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(meter.title).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).lineLimit(1)
+                        Text(meter.title).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
                         Spacer(minLength: 8)
                         if let text = meter.text {
                             Text(text).font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(figure).lineLimit(1)
@@ -188,15 +188,15 @@ struct UiSparklineView: View {
     static let barPitch: CGFloat = 27
 
     var body: some View {
-        let color = line.tone == "muted" ? Quiet.faint : (UiTone.color(line.tone) ?? Quiet.ink2)
+        let color = line.tone == "muted" ? Quiet.faint : (UiTone.color(line.tone) ?? Quiet.bar)
         VStack(alignment: .leading, spacing: 8) {
             if line.title != nil || line.text != nil || line.caption != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let title = line.title {
-                        Text(title).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).lineLimit(1)
+                        Text(title).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
                     }
                     if let caption = line.caption {
-                        Text(caption).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).lineLimit(1)
+                        Text(caption).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     if let text = line.text {
@@ -312,14 +312,14 @@ struct UiTableView: View {
         let columns = Array(table.columns.indices)
         VStack(alignment: .leading, spacing: 0) {
             if let title = table.title {
-                Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                    .padding(.top, 14).padding(.bottom, 4)
+                ListLabel(title)
+                    .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
             }
             if table.rows.isEmpty {
                 if let empty = table.empty {
                     Hairline()
-                    Text(empty).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint).padding(.vertical, 10)
+                    Text(empty).secondLine().padding(.vertical, 10)
                 }
             } else {
                 line(columns) { index in
@@ -361,13 +361,10 @@ struct UiTableView: View {
         }
     }
 
-    private func cell(_ cell: UiTable.Cell, row: UiTable.Row, column: UiTable.Column) -> some View {
-        let mono = column.end || cell.mono
+    /// A figure is a size smaller than the names, its digits of one width.
+    @ViewBuilder private func cell(_ cell: UiTable.Cell, row: UiTable.Row, column: UiTable.Column) -> some View {
         let color: Color = cell.faint ? Quiet.faint : row.muted ? Quiet.muted : (UiTone.color(cell.tone) ?? Quiet.ink)
-        return Text(cell.text)
-            .font(mono ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
-            .monospacedDigit()
-            .foregroundStyle(color)
-            .lineLimit(1)
+        let text = Text(cell.text).monospacedDigit().foregroundStyle(color).lineLimit(1)
+        if column.end || cell.mono { text.font(Quiet.Fonts.time) } else { text.secondFont() }
     }
 }

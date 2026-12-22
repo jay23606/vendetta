@@ -1,20 +1,22 @@
-// The `agent` element: the app's own agent card. The plugin sends the overview's
-// entry; the card adds what the app holds from the chat (the state glyph, the
-// running tool, the team badge, the open question's or approval's answers) and
-// the app's own Open chat, Terminal, Stop, and Resume. The plugin's `actions`
-// are extra buttons, such as Show team.
+// The `agent` element: the app's own agent card, the chat list's row opened up. The
+// plugin sends the overview's entry; the card adds what the app holds from the chat
+// (its state, what it waits for, the running tool, where it runs, its subagents and
+// manager, the open question's or approval's answers) and the app's own Open chat,
+// Terminal, Stop, and Resume. The plugin's `actions` are extra buttons, such as Show team.
 import { allows } from "../../kit/sharing";
-import { BellOff, ChevronDown, ChevronUp, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
-import { type AgentState, type Choice, type Message, type Topic, toolText, unreachableWorker } from "../../kit/models";
+import { type AgentState, type Choice, type Message, type Topic, stateLabel, unreachableWorker } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
 import { isResolvedMenu, questionCard } from "../../kit/question";
-import { isManager, managersOf, teamSize } from "../../kit/teams";
-import { type UiAsk, type UiOn, lastReply, teamBadge, todoShare } from "../../kit/ui";
+import { type UiAsk, type UiOn, lastReply, todoShare } from "../../kit/ui";
 import { store, useApp } from "../../model/store";
 import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
-import { Button, type Confirmation, LimitedWords, Menu, type MenuItem, ProviderIcon, StateGlyph, colorStyle, colored, cx, separator, useMenu, useProjectColor } from "../common";
+import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, StateGlyph, UnreadBadge, colorStyle, colored, cx, entryPlace, separator, useMenu, usePlace, useProjectColor } from "../common";
+import { useStrip } from "../chat/strip";
+import { Markdown } from "../Markdown";
+import { useRowWords } from "../rowWords";
 import { Age } from "./motion";
 import { UiIcon } from "./icons";
 
@@ -98,6 +100,16 @@ function Todo({ done, total }: { done: number; total: number }) {
   );
 }
 
+/** The whole reply, as its chat shows it. */
+const Opened = ({ text }: { text: string }) => (
+  <div className="dash-card__opened">
+    <Markdown text={text} />
+  </div>
+);
+
+/** Said at the line's end instead. */
+const UNDER = ["manager"] as const;
+
 const openChat = (topic?: string) => topic && store.show({ kind: "topic", topic });
 
 /** One answer on a card; `answer` is what the keyboard presses it by. */
@@ -117,13 +129,14 @@ function Answers({ agent, onPressed }: { agent: OverviewAgent; onPressed: () => 
     if (button && store.press(button, message)) onPressed();
   };
   if (approval) {
+    const [allow, deny] = [buttonOf(approval, "allow"), buttonOf(approval, "deny")];
     return (
-      <div className="dash-answers">
-        <AnswerButton answer="approve" filled onClick={() => press(buttonOf(approval, "allow"), approval)}>
-          Approve
+      <div className="card__actions dash-card__answers">
+        <AnswerButton answer="approve" filled onClick={() => press(allow, approval)}>
+          {allow?.text ?? "Allow"}
         </AnswerButton>
-        <AnswerButton answer="deny" onClick={() => press(buttonOf(approval, "deny"), approval)}>
-          Deny
+        <AnswerButton answer="deny" onClick={() => press(deny, approval)}>
+          {deny?.text ?? "Deny"}
         </AnswerButton>
       </div>
     );
@@ -133,7 +146,7 @@ function Answers({ agent, onPressed }: { agent: OverviewAgent; onPressed: () => 
   if (question && card && card.submitsOnPick && !card.multi && card.options.length && (card.steps ?? 1) <= 1) {
     const options = [...card.options].sort((a, b) => Number(b.recommended) - Number(a.recommended));
     return (
-      <div className="dash-answers">
+      <div className="card__actions dash-card__answers">
         {options.map((option, index) => (
           <AnswerButton key={option.button.data} answer={String(index + 1)} filled={option.recommended} title={option.detail} onClick={() => press(option.button, question)}>
             {option.label}
@@ -143,8 +156,8 @@ function Answers({ agent, onPressed }: { agent: OverviewAgent; onPressed: () => 
     );
   }
   return (
-    <div className="dash-answers">
-      <Button size="sm" variant="ghost" onClick={() => openChat(agent.topic)} disabled={!agent.topic}>
+    <div className="card__actions dash-card__answers">
+      <Button size="sm" variant="secondary" onClick={() => openChat(agent.topic)} disabled={!agent.topic}>
         Open
       </Button>
     </div>
@@ -159,6 +172,8 @@ export interface CardProps {
   cardKey: string;
   /** The column it is in (a lane's `id`), which styles it; none outside lanes. */
   lane?: string;
+  /** Its team is a tree beneath it, which says how it stands. */
+  tree?: boolean;
   answers: boolean;
   actions: readonly CardAction[];
   focused: boolean;
@@ -170,7 +185,7 @@ export interface CardProps {
 }
 
 const sameCard = (a: CardProps, b: CardProps) =>
-  a.agent === b.agent && a.cardKey === b.cardKey && a.lane === b.lane && a.answers === b.answers && a.actions === b.actions && a.focused === b.focused && a.onFocus === b.onFocus && a.onConfirm === b.onConfirm && a.onAnswered === b.onAnswered && a.onAction === b.onAction && a.onNewAgent === b.onNewAgent;
+  a.agent === b.agent && a.cardKey === b.cardKey && a.lane === b.lane && a.tree === b.tree && a.answers === b.answers && a.actions === b.actions && a.focused === b.focused && a.onFocus === b.onFocus && a.onConfirm === b.onConfirm && a.onAnswered === b.onAnswered && a.onAction === b.onAction && a.onNewAgent === b.onNewAgent;
 
 export const AgentCard = memo(function AgentCard(props: CardProps) {
   const topic = useApp((s) => (props.agent.topic ? s.state.topics[props.agent.topic] : undefined));
@@ -195,23 +210,23 @@ function PlainAgentCard(props: CardProps) {
   return <AgentCardBody {...props} />;
 }
 
-function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocus, onConfirm, onAnswered, onAction, onNewAgent, topic, chatMenuItems, chatDialogs }: BodyProps) {
+function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, onFocus, onConfirm, onAnswered, onAction, onNewAgent, topic, chatMenuItems, chatDialogs }: BodyProps) {
   const ref = useRef<HTMLDivElement>(null);
   const resuming = useApp((s) => agent.state === "exited" && s.resuming.has(agent.conversation_key || agent.id));
   const pinned = useApp((s) => !!agent.topic && s.state.pinned.agents.includes(agent.topic));
   const messages = useApp((s) => (agent.topic ? s.state.messages[agent.topic] : undefined));
-  const team = useApp((s) => {
-    const t = agent.topic ? s.state.topics[agent.topic] : undefined;
-    if (!t) return undefined;
-    if (isManager(t)) return teamBadge(true, teamSize(s.state, t.id));
-    const first = managersOf(s.state, t.id)[0];
-    return first ? teamBadge(false, 0, chat.displayName(s.state, first)) : undefined;
-  });
+  const manager = useApp((s) => (topic && !topic.master ? s.managerNameOf(topic.id) : undefined));
+  const unread = useApp((s) => (topic ? chat.unread(s.state, topic.id) : 0));
   const menu = useMenu();
   const [replyExpanded, setReplyExpanded] = useState(false);
   const [replying, setReplying] = useState(false);
   const [replyDraft, setReplyDraft] = useState("");
+  // Its age is its chat's, as the list counts it.
+  const active = useApp((s) => (topic ? chat.activity(s.state, topic) : 0));
   const state: AgentState = resuming ? "starting" : agent.state;
+  const words = useRowWords(topic, state);
+  const runsAt = usePlace(topic, UNDER);
+  const place = topic ? runsAt : entryPlace(agent);
   const ended = agent.state === "exited";
   const muted = Boolean(topic?.muted ?? agent.muted);
   const live: Topic | undefined = topic && topic.state !== "exited" ? topic : undefined;
@@ -219,7 +234,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   const interrupting = useApp((s) => !!live && s.interrupting.has(live.id));
   const away = useApp((s) => !!live && !!unreachableWorker(live, s.endpoints));
   const stopControl = useStopControl(live?.stoppingMs);
-  const tool = state === "running" && !!live?.tools?.some((t) => !t.done);
+  const doing = useStrip(state === "running" ? live?.id : undefined, true);
   useEffect(() => {
     if (focused && ref.current && !ref.current.contains(document.activeElement)) {
       ref.current.focus({ preventScroll: true });
@@ -287,48 +302,28 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   const items = (): MenuItem[] => sections(chatMenuItems?.());
   const hasItems = !!chatMenuItems || items().length > 0;
 
+  const waits = state === "question" || state === "approval" || state === "limited";
+  const more = (closed: string, open: string) => (
+    <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
+      {replyExpanded ? open : closed}
+    </button>
+  );
   let line: React.ReactNode = null;
-  if (state === "question") {
-    line = (
-      <p className="dash-card__line">
-        <span className="dash-card__kicker tone-ask-text">Question</span> {agent.detail}
-      </p>
-    );
-  } else if (state === "approval") {
-    line = (
-      <p className="dash-card__line">
-        <span className="dash-card__kicker tone-alarm-text">Approval</span> <code className="dash-card__code">{agent.detail}</code>
-      </p>
-    );
-  } else if (state === "limited") {
-    line = (
-      <p className="dash-card__line tone-limit-text">
-        <LimitedWords resetsMs={live?.limitResetsMs} />
-      </p>
-    );
+  if (waits) {
+    line = <p className="dash-card__line is-ask">{words.ask ?? agent.detail}</p>;
   } else if (state === "running" || state === "starting") {
-    const text = tool && live?.tools ? toolText(live.tools.filter((t) => !t.done).at(-1)!) : agent.detail;
-    if (text) line = <p className={cx("dash-card__line", tool && "is-mono")}>{text}</p>;
+    // Its plan's step or its call, as its message box says it.
+    const text = doing && doing.text !== stateLabel.running ? doing.text : agent.detail;
+    if (text) line = <p className="dash-card__line">{text}</p>;
   } else if (!ended && activeReply) {
     line = (
-      <>
-        <p className={cx("dash-card__line", replyExpanded && "is-expanded")}>{activeReply}</p>
-        {canExpandReply && (
-          <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
-            {replyExpanded ? "Show less" : "Read more"}
-          </button>
-        )}
-      </>
+      <div className="dash-card__reply">
+        {replyExpanded ? <Opened text={activeReply} /> : <p className="dash-card__line">{activeReply}</p>}
+        {canExpandReply && more("Read more", "Show less")}
+      </div>
     );
-  } else if (ended && fullReply.fromMessagesOrPeek && fullReply.text) {
-    line = (
-      <>
-        {replyExpanded && <p className="dash-card__line is-expanded">{fullReply.text}</p>}
-        <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
-          {replyExpanded ? "Hide latest reply" : "Read latest reply"}
-        </button>
-      </>
-    );
+  } else if (ended && replyExpanded && fullReply.text) {
+    line = <Opened text={fullReply.text} />;
   }
 
   const submitReply = (event: React.FormEvent) => {
@@ -343,7 +338,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   return (
     <div
       ref={ref}
-      className={cx("dash-card", lane ? `is-${lane}` : ended && "is-ended", focused && "is-focused")}
+      className={cx("dash-card", lane ? `is-${lane}` : ended && "is-ended", (waits || unread > 0) && "is-unread", focused && "is-focused")}
       data-card={cardKey}
       data-lane={lane ?? ""}
       role="group"
@@ -359,113 +354,102 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
       onContextMenu={hasItems ? menu.fromContext : undefined}
       onPointerDown={hasItems ? menu.fromHold : undefined}
     >
-      <div className="dash-card__head">
-        <StateGlyph state={state} />
-        <span className="dash-card__title">{agent.title}</span>
-        {pinned && (
-          <span className="dash-card__mark" title="Pinned" aria-label="Pinned">
-            <Pin size={12} aria-hidden />
+      <StateGlyph state={state} size={16} />
+      <div className="dash-card__body">
+        <div className="dash-card__head">
+          <ChatPicture avatar={topic?.avatar} />
+          <span className="dash-card__title">{agent.title}</span>
+          {pinned && (
+            <span className="dash-card__mark" role="img" title="Pinned" aria-label="Pinned">
+              <Pin size={12} aria-hidden />
+            </span>
+          )}
+          {muted && <MutedMark />}
+          <span className="dash-card__end">
+            <UnreadBadge count={unread} muted={muted} />
+            <Age ms={active || agent.updated_ms} />
           </span>
-        )}
-        {muted && (
-          <span className="dash-card__mark" title="Muted" aria-label="Muted">
-            <BellOff size={12} aria-hidden />
-          </span>
-        )}
-        <Age ms={agent.updated_ms} />
-        {hasItems && (
-          <button type="button" className="icon-button dash-card__more" onClick={menu.fromButton} aria-label={`Actions for ${agent.title}`} aria-haspopup="menu">
-            <MoreHorizontal size={15} />
-          </button>
-        )}
-      </div>
-      {line}
-      {!ended && (
-        <div className="dash-card__meta">
-          {agent.project && (
-            <span className="dash-meta is-project">
-              <ProjectSquare project={agent.project} />
-              <span className="dash-meta__name">{agent.project}</span>
-            </span>
+          {hasItems && (
+            <button type="button" className="icon-button dash-card__more" onClick={menu.fromButton} aria-label={`Actions for ${agent.title}`} aria-haspopup="menu" aria-expanded={!!menu.at}>
+              <MoreHorizontal size={15} />
+            </button>
           )}
-          {agent.provider && (
-            <span className="dash-meta">
-              <ProviderIcon provider={agent.provider} size={12} />
-            </span>
-          )}
-          {agent.todo && agent.todo.total > 0 && (
-            <span className="dash-meta">
-              <Todo done={agent.todo.done} total={agent.todo.total} />
-            </span>
-          )}
-          {team && (
-            <span className="dash-meta dash-team">
-              <span className="dash-meta__name">{team}</span>
-            </span>
-          )}
-          {agent.schedule && (
-            <span className="dash-meta dash-schedule" title={`Started by the schedule ${agent.schedule}`}>
-              ⏱ <span className="dash-schedule__id dash-meta__name">{agent.schedule}</span>
-            </span>
-          )}
-          <span className="dash-card__actions">
-            {canReplyInline && (
-              <button type="button" className="icon-button" onClick={() => setReplying((v) => !v)} aria-label={`Reply to ${agent.title}`} title="Reply">
-                <CornerDownLeft size={14} />
-              </button>
-            )}
-            {agent.topic && (
-              <button type="button" className="icon-button" onClick={() => openChat(agent.topic)} aria-label={`Open ${agent.title}`} title="Open">
-                <MessageSquareText size={14} />
-              </button>
-            )}
-            {live && (
-              <button type="button" className="icon-button" onClick={() => store.inspect(live.id)} aria-label={`Terminal of ${agent.title}`} title="Terminal">
-                <SquareTerminal size={14} />
-              </button>
-            )}
-            {actions.map((a) => (
-              <button key={a.label} type="button" className="icon-button" onClick={() => onAction(a)} aria-label={a.aria ? a.aria.replaceAll("{title}", agent.title) : `${a.label}: ${agent.title}`} title={a.label}>
-                <UiIcon icon={a.icon} size={14} />
-              </button>
-            ))}
-            {live && !live.shared && !live.master && (
-              stopControl.phase === "force_stop" ? (
-                <button type="button" className="icon-button" onClick={() => onConfirm(forceStopConfirmation(live.id))} disabled={forcing} aria-label={`Force stop ${agent.title}`} title={stopControl.label}>
-                  <OctagonX size={14} />
-                </button>
-              ) : (
-                <button type="button" className="icon-button" onClick={() => onConfirm(stopConfirmation(live))} disabled={stopControl.phase === "stopping"} aria-label={stopControl.phase === "stopping" ? `${stopControl.label}: ${agent.title}` : `Stop ${agent.title}`} title={stopControl.label}>
-                  <StopCircle size={14} />
-                </button>
-              )
-            )}
-          </span>
         </div>
-      )}
-      {replying && (
-        <form className="dash-reply" onSubmit={submitReply}>
-          <input
-            type="text"
-            className="dash-reply__input"
-            aria-label={`Message to ${agent.title}`}
-            placeholder={`Reply to ${agent.title}…`}
-            value={replyDraft}
-            onChange={(event) => setReplyDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                setReplying(false);
-              }
-            }}
-            autoFocus
-          />
-          <button type="submit" className="btn btn--primary btn--sm" disabled={!replyDraft.trim()}>
-            Send
-          </button>
-        </form>
-      )}
-      {answers && <Answers agent={agent} onPressed={collapse} />}
+        {line}
+        <div className="dash-card__foot">
+          <PlaceLine parts={place} provider={agent.provider} className="dash-card__place" />
+          <span className="dash-card__facts">
+            {agent.todo && agent.todo.total > 0 && !ended && <Todo done={agent.todo.done} total={agent.todo.total} />}
+            {words.team && !tree ? <span className={cx("dash-members", `tone-${words.team.tone}`)}>{words.team.text}</span> : words.subagents && <span>{words.subagents}</span>}
+            {manager && !ended && <span className="dash-team">under {manager}</span>}
+            {agent.schedule && (
+              <span className="dash-schedule" title={`Started by the schedule ${agent.schedule}`}>
+                <Clock size={12} role="img" aria-label="Started by the schedule" />
+                <span className="dash-schedule__id">{agent.schedule}</span>
+              </span>
+            )}
+            {ended && fullReply.fromMessagesOrPeek && fullReply.text && more("Read latest reply", "Hide latest reply")}
+          </span>
+          {!ended && (
+            <span className="dash-card__actions">
+              {canReplyInline && (
+                <button type="button" className="icon-button" onClick={() => setReplying((v) => !v)} aria-label={`Reply to ${agent.title}`} title="Reply">
+                  <CornerDownLeft size={14} />
+                </button>
+              )}
+              {agent.topic && (
+                <button type="button" className="icon-button" onClick={() => openChat(agent.topic)} aria-label={`Open ${agent.title}`} title="Open">
+                  <MessageSquareText size={14} />
+                </button>
+              )}
+              {live && (
+                <button type="button" className="icon-button" onClick={() => store.inspect(live.id)} aria-label={`Terminal of ${agent.title}`} title="Terminal">
+                  <SquareTerminal size={14} />
+                </button>
+              )}
+              {actions.map((a) => (
+                <button key={a.label} type="button" className="icon-button" onClick={() => onAction(a)} aria-label={a.aria ? a.aria.replaceAll("{title}", agent.title) : `${a.label}: ${agent.title}`} title={a.label}>
+                  <UiIcon icon={a.icon} size={14} />
+                </button>
+              ))}
+              {live && !live.shared && !live.master && (
+                stopControl.phase === "force_stop" ? (
+                  <button type="button" className="icon-button" onClick={() => onConfirm(forceStopConfirmation(live.id))} disabled={forcing} aria-label={`Force stop ${agent.title}`} title={stopControl.label}>
+                    <OctagonX size={14} />
+                  </button>
+                ) : (
+                  <button type="button" className="icon-button" onClick={() => onConfirm(stopConfirmation(live))} disabled={stopControl.phase === "stopping"} aria-label={stopControl.phase === "stopping" ? `${stopControl.label}: ${agent.title}` : `Stop ${agent.title}`} title={stopControl.label}>
+                    <StopCircle size={14} />
+                  </button>
+                )
+              )}
+            </span>
+          )}
+        </div>
+        {replying && (
+          <form className="dash-reply" onSubmit={submitReply}>
+            <input
+              type="text"
+              className="dash-reply__input"
+              aria-label={`Message to ${agent.title}`}
+              placeholder={`Reply to ${agent.title}…`}
+              value={replyDraft}
+              onChange={(event) => setReplyDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  setReplying(false);
+                }
+              }}
+              autoFocus
+            />
+            <button type="submit" className="btn btn--primary btn--sm" disabled={!replyDraft.trim()}>
+              Send
+            </button>
+          </form>
+        )}
+        {answers && <Answers agent={agent} onPressed={collapse} />}
+      </div>
       {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}
     </div>

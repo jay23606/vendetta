@@ -1,8 +1,8 @@
 //! The Overview's lanes, read from the worker's `overview`: Needs you
 //! (`attention`), Working (`running`), and Ready (`ready`), each in the
 //! worker's order, a conversation counted once, in the first lane that holds
-//! it. The dashboard plugin draws them and messaging's status Live Activity
-//! counts them, so the two always agree.
+//! it. Messaging's status Live Activity counts them; the dashboard plugin
+//! draws them, those out of usage among the ones that need the owner.
 
 use serde_json::Value;
 use std::collections::HashSet;

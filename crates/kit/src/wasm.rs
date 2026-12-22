@@ -63,22 +63,6 @@ pub fn approval_card(approval: &str) -> Option<String> {
     serde_json::to_string(&crate::approval::card(&approval)).ok()
 }
 
-/// Where each message sits among the approvals next to it: `none`, `alone`,
-/// `first`, `middle`, or `last`; the flags say which are approvals (1).
-#[wasm_bindgen(js_name = approvalGroupPlaces)]
-pub fn approval_group_places(approvals: &[u8]) -> Vec<String> {
-    let approvals: Vec<bool> = approvals.iter().map(|flag| *flag != 0).collect();
-    crate::approval::group_places(&approvals)
-        .iter()
-        .map(|place| {
-            serde_json::to_value(place)
-                .ok()
-                .and_then(|value| value.as_str().map(str::to_owned))
-                .unwrap_or_default()
-        })
-        .collect()
-}
-
 /// The indexes of the mentions the text names; `kinds`, `ids`, and `names` run in parallel.
 #[wasm_bindgen(js_name = mentionReferences)]
 pub fn mention_references(
@@ -305,6 +289,19 @@ pub fn words_countdown(at_ms: f64, now_ms: f64) -> String {
     crate::words::countdown(at_ms as i64, now_ms as i64)
 }
 
+#[wasm_bindgen(js_name = wordsRecordedAgo)]
+pub fn words_recorded_ago(at_ms: f64, now_ms: f64) -> String {
+    crate::words::recorded_ago(at_ms as i64, now_ms as i64)
+}
+
+/// `chat_notes::ChatHolds` as JSON; its notes, a sentence each.
+#[wasm_bindgen(js_name = chatNotes)]
+pub fn chat_notes(chat: &str, now_ms: f64) -> Vec<String> {
+    serde_json::from_str(chat)
+        .map(|chat| crate::chat_notes::chat_notes(&chat, now_ms as i64))
+        .unwrap_or_default()
+}
+
 #[wasm_bindgen(js_name = wordsFileSize)]
 pub fn words_file_size(bytes: f64) -> String {
     crate::words::file_size(bytes.max(0.0) as u64)
@@ -319,16 +316,6 @@ pub fn words_span_shapes() -> String {
 #[wasm_bindgen(js_name = wordsAgo)]
 pub fn words_ago(ms: f64, now_ms: f64) -> String {
     crate::words::ago(ms as i64, now_ms as i64)
-}
-
-#[wasm_bindgen(js_name = wordsStaleFor)]
-pub fn words_stale_for(stale_ms: f64, now_ms: f64) -> String {
-    crate::words::stale_for(stale_ms as i64, now_ms as i64)
-}
-
-#[wasm_bindgen(js_name = wordsBackground)]
-pub fn words_background(jobs: u32, since_ms: Option<f64>, now_ms: f64) -> String {
-    crate::words::background(jobs, since_ms.map(|ms| ms as i64), now_ms as i64)
 }
 
 #[wasm_bindgen(js_name = wordsDeletesIn)]

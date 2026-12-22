@@ -15,7 +15,6 @@ async function open(page: Page, route = "#/") {
   await page.goto("/" + route);
   await page.reload();
   await online(page);
-  await expect(page.locator(".link-dot.link-online").first()).toHaveAttribute("title", "Connected");
 }
 
 async function shot(page: Page, name: string) {

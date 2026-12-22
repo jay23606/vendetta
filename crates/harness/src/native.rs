@@ -263,12 +263,18 @@ pub fn verify_child(helper: u32, root: u32) -> Result<()> {
 }
 
 /// The most bytes a Unix socket's path holds, without its NUL.
-pub const MAX_SOCKET_PATH: usize = 107;
+pub const MAX_SOCKET_PATH: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
 /// The longest name a native bridge gives a socket in [`directory`]: a
 /// helper's control socket, `{id}-control-{pid}-{start}.sock`, for a harness
-/// id of up to 8 bytes, a 7-digit pid, and a 20-digit start.
-pub const LONGEST_SOCKET_NAME: usize = 8 + "-control-".len() + 7 + "-".len() + 20 + ".sock".len();
+/// id of up to 8 bytes, and a pid and start of the most digits.
+pub const LONGEST_SOCKET_NAME: usize =
+    8 + "-control-".len() + PID_DIGITS + "-".len() + START_DIGITS + ".sock".len();
+
+/// The most digits of a pid and of a process's start: clock ticks on Linux; on macOS
+/// pids end at 99999 and a start is microseconds since the epoch.
+const PID_DIGITS: usize = if cfg!(target_os = "macos") { 5 } else { 7 };
+const START_DIGITS: usize = if cfg!(target_os = "macos") { 16 } else { 20 };
 
 /// `directory` can hold the native bridges' sockets: its path, a slash, and
 /// the longest socket name fit a Unix socket's path.
@@ -416,11 +422,23 @@ mod tests {
         let folder = |length: usize| PathBuf::from(format!("/{}", "a".repeat(length - 1)));
         check_directory(&folder(fits)).unwrap();
         let error = check_directory(&folder(fits + 1)).unwrap_err().to_string();
-        assert!(error.contains("107"), "{error}");
+        assert!(error.contains(&MAX_SOCKET_PATH.to_string()), "{error}");
         assert!(error.contains("XDG_STATE_HOME"), "{error}");
         // The longest name the Claude helper binds is within the bound.
-        let control = format!("claude-control-{}-{}.sock", "9".repeat(7), "9".repeat(20));
+        let (pid, start) = ("9".repeat(PID_DIGITS), "9".repeat(START_DIGITS));
+        let control = format!("claude-control-{pid}-{start}.sock");
         assert!(control.len() <= LONGEST_SOCKET_NAME);
+    }
+
+    #[test]
+    fn the_longest_socket_path_is_what_this_system_binds() {
+        let folder = tempfile::tempdir().unwrap();
+        let bind = |length: usize| {
+            let name = "s".repeat(length - folder.path().as_os_str().len() - 1);
+            std::os::unix::net::UnixListener::bind(folder.path().join(name))
+        };
+        bind(MAX_SOCKET_PATH).unwrap();
+        assert!(bind(MAX_SOCKET_PATH + 1).is_err());
     }
 
     #[test]

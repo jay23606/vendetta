@@ -19,11 +19,11 @@ import { handlePush, pushFrames, pushRoute } from "./push";
 import { mediaResult, resetMedia, serveMedia } from "./media";
 import { deaf, hear, linkRequest, refused, resetLink, silent } from "./link";
 import { lostRequest, repeated, resetLedger, tellLost } from "./ledger";
-import { VM, WORKER, coordinatorDown, fleetFields, fleetRequest, handleWorkers, renumbered, resetFleet, workerOf } from "./fleet";
+import { VM, WORKER, coordinatorDown, demoHosts, fleetFields, fleetRequest, handleWorkers, renumbered, resetFleet, workerOf } from "./fleet";
 import { type J, newId, sockets } from "./base";
 import { emit, epoch, later, log, out, restartLog, seq, setState, setSubagents, setTools, snapshot, windowing } from "./engine";
 import { resetStarts, setScript } from "./start";
-import { fleetChats, fleetWorkers, projectSet, recordNamed, resetProjects, setWorktreeChats } from "./projects";
+import { fleetChats, fleetWorkers, projectSet, recordNamed, resetProjects, setBranches, setWorktreeChats } from "./projects";
 import { INITIAL_STARTED_BY, INITIAL_TODOS, demoSubagents, startedBy, todos, add, addLive, audioReply, blobs, connections, delays, deletedHistory, demoWorld, drafts, drops, dropOnce, failures, features, groups, HARNESSES, initial, INITIAL_FEATURES, INITIAL_KEPT, INITIAL_PROJECT_FILES, ephemeral, INITIAL_STOPPED, INITIAL_TEAM_CHOICES, kept, launches, sandboxes, marks, PROJECTS, messages, pageBlob, pageStates, projectFiles, queues, resumed, sentPhotos, setEmpty, setMasterInHistory, setPicturesWithheld, setUnanswerable, setSchedulerRunning, setSchedules, setTasks, sharing, stoppedMs, activeMs, subtitled, tasks, tasksZone, teamChoices, teamChoiceSets, teamUpdates, agentChoices, agentChoiceSets, managerSets, hiddenManagers, deleteRequests, topics, videoReply, voices } from "./world";
 import { ask, askable } from "./questions";
 import { handleSchedule, handleTask } from "./schedules";
@@ -213,6 +213,15 @@ if (process.env.MOCK_DEMO) {
   // The release lead stays first in atlas-api, whatever its agents do.
   setPins({ agents: ["t8"] });
   resetProjects(groups.filter((g) => g.name !== "Chats").map((g) => ({ name: g.name, cwd: `/home/me/projects/${g.name}` })));
+  // Where they work: two on the Mac, the database rehearsal in a sandbox, most on a branch of their own.
+  demoHosts("mac-mini");
+  for (const topic of Object.values(topics)) topic.worker = { ...(["t3", "t5"].includes(topic.id) ? VM : WORKER) };
+  Object.assign(sandboxes, { t6: { name: "pg-rehearsal", state: "running" } });
+  setBranches({ t1: "fix-flaky-auth", t2: "rate-limit", t3: "checkout-v2", t5: "react-19", t6: "postgres-17" });
+  setSubagents("t5", [
+    { id: "sa-refs", description: "Find every forwardRef left", status: "running", kind: "Explore", started_ms: Date.now() - 70_000, tools: [{ name: "Grep", detail: "forwardRef in src" }] },
+    { id: "sa-tests", description: "Run the browser tests", status: "running", kind: "general-purpose", started_ms: Date.now() - 40_000, tools: [{ name: "Bash", detail: "pnpm test:browser" }] },
+  ]);
 }
 // MOCK_RUN=1 gives the demo's running chat (t1) a plan and a run of tool calls, for the plan bar, the Plan tab and folded runs.
 if (process.env.MOCK_RUN) {
@@ -249,6 +258,7 @@ const served = Bun.serve({
       reset();
       resetLink();
       resetFleet();
+      setBranches({});
       resetLiveEdits();
       resetToolDetails();
       return new Response("reset");

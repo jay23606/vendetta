@@ -1,7 +1,7 @@
 // Chat rows at every sidebar width: the title on one line, cut with an ellipsis before the icons at its end give way,
 // the project's sandbox is left to its header, and nothing on a row is cut at its right edge.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, test } from "./helpers";
+import { ALL_AROUND, MOCK, open, pressed, test } from "./helpers";
 
 const TITLES = ["Master", "Quick invoice question", "acme-web site relaunch", "acme-web pricing copy", "acme-web offer import", "Checkout form"];
 
@@ -58,65 +58,48 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
   });
 }
 
-test("a row has its state mark, two lines, its age, dimmed muted style and its host icon at the end", async ({ page }) => {
+test("a row has its state, its title, its bell and its age on one line, and where it runs beneath", async ({ page }) => {
   await crowded(page, 1280);
-  const nested = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
-  const link = (await nested.locator(".row__link").boundingBox())!;
-  expect(link.height).toBeLessThanOrEqual(56);
-  // A small state mark before the title; muted dims the row (no bell), its text, counts and host stay readable.
-  await expect(nested.locator(".row__glyph .state-dot")).toBeVisible();
-  await expect(nested.locator(".q-mark")).toHaveCount(0);
-  await expect(nested.locator(".muted-mark")).toHaveCount(0);
-  await expect(nested).toHaveClass(/is-muted/);
-  expect(await nested.locator(".row__body").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
-  expect(await nested.locator(".row__end .row__host").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
-  await expect(nested.locator(".row__end .row__host")).toBeVisible();
-  await expect(nested.locator(".row__where")).toHaveCount(0);
-  // The title and the age share the first line, the second line sits beneath the title.
-  const title = (await nested.locator(".row__title").boundingBox())!;
-  const second = (await nested.locator(".row__bottom").boundingBox())!;
+  const muted = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
+  await expect(muted.locator(".row__glyph .state-dot")).toBeVisible();
+  // Muted says so by its bell; its words stay as readable as any.
+  await expect(muted).toHaveClass(/is-muted/);
+  await expect(muted.locator(".row__top .muted-mark")).toBeVisible();
+  expect(await muted.locator(".row__body").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  const box = async (row: typeof muted, selector: string) => (await row.locator(selector).first().boundingBox())!;
+  const title = await box(muted, ".row__title");
+  const second = await box(muted, ".row__bottom");
   expect(second.y).toBeGreaterThanOrEqual(title.y + title.height - 2);
-  // The unread count then the host icon sit at the first line's end.
+  // The unread count then the age, alone at the first line's end; every row's age ends at one edge.
   const unread = page.locator(".sidebar .row", { hasText: "acme-web offer import" });
-  const unreadLink = (await unread.locator(".row__link").boundingBox())!;
-  const unreadTitle = (await unread.locator(".row__title").boundingBox())!;
-  const end = (await unread.locator(".row__end").boundingBox())!;
-  const badge = (await unread.locator(".row__top .badge").boundingBox())!;
-  const host = (await unread.locator(".row__end .row__host").boundingBox())!;
-  const time = (await unread.locator(".row__time").boundingBox())!;
-  expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(4);
-  expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 60);
-  // The unread count follows the title; the age is alone at the right, after the host.
-  expect(badge.x).toBeLessThan(host.x);
-  expect(time.x).toBeGreaterThan(host.x);
-  expect(time.x).toBeGreaterThan(badge.x + badge.width + 20);
-  // A manager wears a chevron button directly below its title area; clicking it folds the team and shows the counts beside it.
-  const strip = unread.locator(".team-fold");
-  await expect(strip).toBeVisible();
-  await expect(unread.locator(".row__fold")).toHaveCount(0);
-  const stripBox = (await strip.boundingBox())!;
-  expect(stripBox.y).toBeGreaterThanOrEqual(unreadTitle.y + unreadTitle.height - 2);
-  await strip.click();
-  await expect(strip).toHaveClass(/is-collapsed/);
-  const stripCounts = strip.locator(".q-counts");
-  await expect(stripCounts).toBeVisible();
-  const countsBox = (await stripCounts.boundingBox())!;
-  const foldedBox = (await strip.boundingBox())!;
-  expect(countsBox.x).toBeGreaterThan(foldedBox.x + 14);
-  expect(countsBox.x + countsBox.width).toBeLessThanOrEqual(foldedBox.x + foldedBox.width + 1);
-  expect(stripBox.height).toBeGreaterThanOrEqual(24);
+  const [link, name, end, badge, time] = [await box(unread, ".row__link"), await box(unread, ".row__title"), await box(unread, ".row__end"), await box(unread, ".row__top .badge"), await box(unread, ".row__time")];
+  expect(Math.abs(name.y + name.height / 2 - (end.y + end.height / 2))).toBeLessThan(4);
+  expect(end.x + end.width).toBeGreaterThan(link.x + link.width - 60);
+  expect(badge.x).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(time.x).toBeGreaterThanOrEqual(badge.x + badge.width);
+  const ends = await page.locator(".sidebar .row--chat .row__time").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().right)));
+  expect(new Set(ends).size).toBe(1);
+  // A manager wears a chevron button beneath its title; clicking it folds its team, whose count the row keeps saying.
+  const fold = unread.locator(".team-fold");
+  await expect(fold).toBeVisible();
+  const openBox = (await fold.boundingBox())!;
+  expect(openBox.y).toBeGreaterThanOrEqual(name.y + name.height - 2);
+  expect(await pressed(fold, 11)).toEqual(ALL_AROUND);
+  await fold.click();
+  await expect(fold).toHaveClass(/is-collapsed/);
+  await expect(unread.locator(".row__team")).toHaveText(/\S/);
 });
 
-test("collapsed projects sit tightly together without host icons, and See all opens the project page", async ({ page }) => {
+test("collapsed projects sit tightly together without a host, and See all opens the project page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page);
   await fetch(`${MOCK}/fleet?on`);
   await fetch(`${MOCK}/on-workers`);
   await fetch(`${MOCK}/topics?group=g-mux&n=4`);
   await page.reload();
-  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: 20_000 });
-  // No host icons on project headers.
-  await expect(page.locator(".sidebar .project .worker-mark")).toHaveCount(0);
+  await expect(page.locator('[data-link="online"]')).toBeAttached({ timeout: 20_000 });
+  // A project's heading names no host.
+  await expect(page.locator(".sidebar .project .is-host")).toHaveCount(0);
   // See all N agents opens the project's page instead of expanding in place.
   const seeAll = page.locator('.sidebar section.group[aria-label="vendetta"] .see-all');
   await expect(seeAll).toHaveText(/^\s*See all \d+ agents$/);
@@ -132,22 +115,21 @@ test("collapsed projects sit tightly together without host icons, and See all op
   // Collapse two adjacent project groups by their chevrons without opening them, and verify their vertical gap is compact.
   const firstGroup = page.locator('.sidebar section.group[aria-label="peak-coach"]');
   const secondGroup = page.locator('.sidebar section.group[aria-label="groceries"]');
-  const foldBox = (await firstGroup.locator(".project__fold").boundingBox())!;
-  expect(foldBox.width).toBeGreaterThanOrEqual(32);
-  expect(foldBox.height).toBeGreaterThanOrEqual(32);
+  await firstGroup.locator(".project__fold").scrollIntoViewIfNeeded();
+  expect(await pressed(firstGroup.locator(".project__fold"), 15)).toEqual(ALL_AROUND);
   await firstGroup.locator(".project__fold").click();
   await secondGroup.locator(".project__fold").click();
   await expect(page).toHaveURL(/#\/project\/vendetta$/);
   const first = (await firstGroup.locator(".project").boundingBox())!;
   const second = (await secondGroup.locator(".project").boundingBox())!;
   expect(second.y - (first.y + first.height)).toBeLessThanOrEqual(8);
-  // At phone widths the chevron hit area grows to at least 44x44 without shifting the project header height.
+  // At phone widths the chevron takes a press anywhere in 44x44, its header no taller for it.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/");
-  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: 20_000 });
-  const phoneFold = (await page.locator('.sidebar section.group[aria-label="peak-coach"] .project__fold').boundingBox())!;
-  expect(phoneFold.width).toBeGreaterThanOrEqual(44);
-  expect(phoneFold.height).toBeGreaterThanOrEqual(44);
+  await expect(page.locator('[data-link="online"]')).toBeAttached({ timeout: 20_000 });
+  const phoneFold = page.locator('.sidebar section.group[aria-label="peak-coach"] .project__fold');
+  await phoneFold.scrollIntoViewIfNeeded();
+  expect(await pressed(phoneFold, 21)).toEqual(ALL_AROUND);
   const phoneHead = (await page.locator('.sidebar section.group[aria-label="peak-coach"] .project').boundingBox())!;
-  expect(phoneHead.height).toBeLessThanOrEqual(32);
+  expect(phoneHead.height).toBeLessThanOrEqual(44);
 });

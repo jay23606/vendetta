@@ -39,7 +39,13 @@ struct VendettaLiveActivity: Widget {
             let content = context.state
             let presentation = LivePresentation(kind: kind, content: content)
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { if kind != .command { LiveExpandedLeading(kind: kind, content: content) } }
+                DynamicIslandExpandedRegion(.leading) {
+                    if kind != .command {
+                        // "Nothing running" is wider than the room beside the camera, and has room beneath it.
+                        LiveExpandedLeading(kind: kind, content: content)
+                            .dynamicIsland(verticalPlacement: presentation.isQuiet ? .belowIfTooWide : .default)
+                    }
+                }
                 DynamicIslandExpandedRegion(.trailing) { if kind != .command { LiveExpandedTrailing(kind: kind, content: content) } }
                 DynamicIslandExpandedRegion(.center) { if kind != .command { LiveExpandedCenter(kind: kind, content: content) } }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -59,7 +65,7 @@ struct VendettaLiveActivity: Widget {
             } minimal: {
                 LiveMinimal(kind: kind, content: content)
             }
-            .keylineTint(LiveTone.island(presentation.tone))
+            .keylineTint(LiveTone.color(presentation.tone, island: true))
             .widgetURL(content.link)
         }
     }

@@ -8,7 +8,8 @@ import type { UiNode, UiPage } from "../kit/ui";
 import { pageKey } from "../model/slices/ui";
 import { store, useApp } from "../model/store";
 import { Button } from "./common";
-import { PluginScreen, toneClass } from "./plugin/PluginPage";
+import { RowWords, spansOf } from "./plugin/page/RowsAndNotices";
+import { PluginScreen } from "./plugin/PluginPage";
 
 /** The plugin whose chat menu opens a chat's changes. */
 const PLUGIN = "diff";
@@ -16,15 +17,11 @@ export interface ChangeRow {
   /** The change's page, which a click opens. */
   page: string;
   title: string;
-  state?: { text: string; tone?: unknown };
-  counts?: string;
+  /** Its row as the plugin lists it. */
+  node: UiNode;
 }
 
-/**
- * The change rows of the plugin's list pages, in their order, once each: a
- * `row` opening a `change-` page, its state the toned span after the branch
- * and its counts the `+N −M` one.
- */
+/** The change rows of the plugin's list pages, in their order, once each: a `row` opening a `change-` page. */
 export function changeRows(pages: (UiPage | undefined)[]): ChangeRow[] {
   const rows: ChangeRow[] = [];
   const seen = new Set<string>();
@@ -37,15 +34,7 @@ export function changeRows(pages: (UiPage | undefined)[]): ChangeRow[] {
       if (node.kind === "row" && typeof on?.page === "string" && on.page.startsWith("change-")) {
         if (seen.has(on.page)) return;
         seen.add(on.page);
-        const spans = Array.isArray(node.spans) ? (node.spans as Record<string, unknown>[]).filter((s) => s && typeof s === "object") : [];
-        const state = spans.find((s) => typeof s.text === "string" && s.tone !== undefined && s.tone !== "ask" && !s.faint);
-        const counts = spans.find((s) => s.mono === true && typeof s.text === "string" && s.text.startsWith("+"));
-        rows.push({
-          page: on.page,
-          title: typeof node.title === "string" ? node.title : on.page,
-          ...(state ? { state: { text: state.text as string, tone: state.tone } } : {}),
-          ...(counts ? { counts: counts.text as string } : {}),
-        });
+        rows.push({ page: on.page, title: typeof node.title === "string" ? node.title : on.page, node });
         return;
       }
       for (const child of node.children ?? []) walk(child, depth + 1);
@@ -90,16 +79,16 @@ export function useChangeRows(topic: string, manager: boolean): { rows: ChangeRo
   return { rows, own };
 }
 
-/** The Changes tab: the change rows, each opening in place; a lone change opens at once. */
-export function ChangesPane({ rows }: { rows: ChangeRow[] }) {
+/** The Changes tab: the change rows, each opening in place; a lone change opens at once. `own` is the chat's title, which its own changes needn't repeat. */
+export function ChangesPane({ rows, own }: { rows: ChangeRow[]; own?: string }) {
   const [chosen, setChosen] = useState<string>();
   const page = rows.find((r) => r.page === chosen)?.page ?? (rows.length === 1 ? rows[0].page : undefined);
-  if (!rows.length) return <p className="muted small">No changes yet. What the agent commits or leaves uncommitted shows here.</p>;
+  if (!rows.length) return <p className="changes-none muted small">No changes yet. What the agent commits or leaves uncommitted shows here.</p>;
   if (page) {
     return (
       <div className="changes-pane">
         {rows.length > 1 && (
-          <Button variant="ghost" size="sm" icon={<ChevronLeft size={14} />} onClick={() => setChosen(undefined)}>
+          <Button variant="ghost" size="sm" className="changes-pane__all" icon={<ChevronLeft size={14} />} onClick={() => setChosen(undefined)}>
             All {rows.length} changes
           </Button>
         )}
@@ -111,11 +100,9 @@ export function ChangesPane({ rows }: { rows: ChangeRow[] }) {
     <ul className="inspector__changes">
       {rows.map((row) => (
         <li key={row.page}>
-          <button type="button" onClick={() => setChosen(row.page)}>
-            <span className="inspector__change-title">{row.title}</span>
-            <span className="inspector__change-meta small">
-              {row.state && <span className={toneClass(row.state.tone) ?? "muted"}>{row.state.text}</span>}
-              {row.counts && <span className="num muted">{row.counts}</span>}
+          <button type="button" className="ui-row" onClick={() => setChosen(row.page)}>
+            <span className="ui-row__body">
+              <RowWords title={row.title} spans={spansOf(row.node).filter((s) => !own || s.text !== own)} />
             </span>
           </button>
         </li>

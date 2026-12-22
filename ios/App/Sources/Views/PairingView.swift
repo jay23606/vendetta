@@ -23,74 +23,77 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    VStack(spacing: 12) {
-                        Image(systemName: "rectangle.connected.to.line.below")
-                            .font(.system(size: 48, weight: .light))
-                            .foregroundStyle(Quiet.ink2)
-                            .symbolEffect(.pulse, isActive: connecting)
-                        Text("Pair with Vendetta")
-                            .font(Quiet.Fonts.title)
-                            .foregroundStyle(Quiet.ink)
-                        // Most who pair were given a code; the command is for whoever set Vendetta up.
-                        Text("Ask whoever set up Vendetta for you for a pairing link or code.")
-                            .font(Quiet.Fonts.rowSecondary)
-                            .foregroundStyle(Quiet.muted)
-                            .multilineTextAlignment(.center)
-                        DisclosureGroup("Set it up yourself") {
-                            Text("On the computer running Vendetta, run `vendetta app pair`, then scan the code.")
-                                .font(Quiet.Fonts.meta)
-                                .foregroundStyle(Quiet.muted)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .font(Quiet.Fonts.rowSecondary)
-                        .accessibilityIdentifier("pair-yourself")
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                }
-                Section {
-                    Button {
-                        scanning = true
-                    } label: {
-                        Label("Scan pairing code", systemImage: "qrcode.viewfinder")
-                    }
-                    .disabled(!DataScannerViewController.isSupported)
-                    .accessibilityIdentifier("scan")
-                }
-                Section("Or enter it") {
-                    TextField("Pairing code or link", text: $code)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(.body.monospaced())
-                        .accessibilityIdentifier("code")
-                    DisclosureGroup(isExpanded: Binding(get: { showServer }, set: { otherServer = $0 })) {
-                        TextField("Server, e.g. vendetta.tailnet.ts.net", text: $server)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .accessibilityIdentifier("server")
-                    } label: {
-                        // On the label alone: on the group it would name the field inside too.
-                        Text(model.server.map { "Another server… (now \($0.host() ?? ""))" } ?? "Server")
-                            .foregroundStyle(Quiet.muted)
-                            .accessibilityIdentifier("another-server")
-                    }
-                    Button("Pair") { pair(entered) }
-                        .disabled(entered == nil || connecting)
-                        .accessibilityIdentifier("pair")
-                }
-                if let error = model.pairingError {
+                Group {
                     Section {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(Quiet.alarm)
+                        VStack(spacing: 12) {
+                            Image(systemName: "rectangle.connected.to.line.below")
+                                .font(.system(size: 40, weight: .light))
+                                .foregroundStyle(Quiet.ink2)
+                                .symbolEffect(.pulse, isActive: connecting)
+                            Text("Pair with Vendetta")
+                                .screenTitle()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            // Most who pair were given a code; the command is for whoever set Vendetta up.
+                            Text("Ask whoever set up Vendetta for you for a pairing link or code.")
+                                .secondLine()
+                                .multilineTextAlignment(.center)
+                            DisclosureGroup("Set it up yourself") {
+                                Text("On the computer running Vendetta, run `vendetta app pair`, then scan the code.")
+                                    .font(Quiet.Fonts.meta)
+                                    .foregroundStyle(Quiet.muted)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .secondFont()
+                            .accessibilityIdentifier("pair-yourself")
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .listRowBackground(Color.clear)
+                    }
+                    Section {
+                        Button {
+                            scanning = true
+                        } label: {
+                            Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                        }
+                        .disabled(!DataScannerViewController.isSupported)
+                        .accessibilityIdentifier("scan")
+                    }
+                    Section(label: "Or enter it") {
+                        TextField("Pairing code or link", text: $code)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .font(.body.monospaced())
+                            .accessibilityIdentifier("code")
+                        DisclosureGroup(isExpanded: Binding(get: { showServer }, set: { otherServer = $0 })) {
+                            TextField("Server, e.g. vendetta.tailnet.ts.net", text: $server)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .textContentType(.URL)
+                                .accessibilityIdentifier("server")
+                        } label: {
+                            // On the label alone: on the group it would name the field inside too.
+                            Text(model.server.map { "Another server… (now \($0.host() ?? ""))" } ?? "Server")
+                                .foregroundStyle(Quiet.muted)
+                                .accessibilityIdentifier("another-server")
+                        }
+                        Button("Pair") { pair(entered) }
+                            .disabled(entered == nil || connecting)
+                            .accessibilityIdentifier("pair")
+                    }
+                    if let error = model.pairingError {
+                        Section {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(Quiet.alarmInk)
+                        }
                     }
                 }
+                .quietFormRows()
             }
-            .navigationTitle("Vendetta")
-            .navigationBarTitleDisplayMode(.inline)
+            .quietForm()
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $scanning) {
                 ScannerSheet { text in
                     scanning = false

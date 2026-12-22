@@ -9,7 +9,7 @@ const SHOTS = process.env.KEYS_SHOTS;
 const field = (page: Page) => page.locator(".chat .composer__field");
 const badges = (page: Page) => page.locator(".sidebar__list [data-key-badge]");
 /** History shows in the chat list in place of the chats: its title and a way back. */
-const history = (page: Page) => page.locator(".sidebar .list-by__title");
+const history = (page: Page) => page.locator(".sidebar .list-head__title", { hasText: /^History$/ });
 
 /** Leaves the message box, as the owner does before moving on. */
 async function leaveBox(page: Page) {
@@ -50,7 +50,7 @@ test.describe("on a computer", () => {
     await expect(page).toHaveURL(/#\/settings$/);
     await page.keyboard.press("Escape");
     await expect(search).toHaveCount(0);
-    await expect(page.locator(".sidebar__search input")).not.toBeFocused();
+    await expect(page.locator(".sidebar__search input")).toHaveCount(0);
     // A plugin's screen takes the letter the palette shows beside it.
     const changes = await actionOption(page, "Changes");
     const letter = (await changes.locator(".switcher__keys").textContent())!.trim();
@@ -186,20 +186,21 @@ test.describe("on a computer", () => {
     await expect(page).toHaveURL(/#\/topic\//);
   });
 
-  test("the list's last row stays above the foot when its keys wrap at a 280px sidebar", async ({ page }) => {
+  test("the rail's keys show on its items, each within the rail and clear of the next, on a short window", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
     await open(page, "#/");
-    await page.addStyleTag({ content: ":root { --sidebar: 280px; }" });
     await page.keyboard.down("Alt");
     await expect(page.locator(".shows-keys")).toHaveCount(1);
-    const list = page.locator(".sidebar__list");
-    await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-    const foot = page.locator(".sidebar__foot");
-    expect((await page.locator(".sidebar").boundingBox())!.width).toBeLessThanOrEqual(281);
-    const screens = await page.locator(".sidebar__screens .foot-item").evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
-    expect(screens).toBeGreaterThan(1);
-    const last = await list.locator(".row").last().boundingBox();
-    const top = (await foot.boundingBox())!.y;
-    expect(last!.y + last!.height).toBeLessThanOrEqual(top + 0.5);
+    const rail = page.locator(".rail");
+    const chips = await rail.locator(".rail__item:has(.key-hint)").evaluateAll((els) =>
+      els.map((el) => {
+        const [item, chip, bar] = [el, el.querySelector(".key-hint")!, el.closest(".rail")!].map((e) => e.getBoundingClientRect());
+        return { key: el.querySelector(".key-hint")!.textContent, inside: chip.left >= bar.left - 0.5 && chip.right <= bar.right + 0.5 && chip.top >= item.top - 1 && chip.bottom <= item.bottom + 1 };
+      }),
+    );
+    expect(chips.length).toBeGreaterThan(5);
+    for (const chip of chips) expect(chip).toMatchObject({ key: expect.stringMatching(/^\S+$/), inside: true });
+    expect(new Set(chips.map((c) => c.key)).size).toBe(chips.length);
     await page.keyboard.up("Alt");
   });
 

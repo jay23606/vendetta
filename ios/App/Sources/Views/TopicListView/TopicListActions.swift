@@ -319,9 +319,9 @@ private struct ChatSwipes: View {
         ForEach(shown, id: \.action) { item in
             switch item.action {
             case .read:
-                Button { perform(.read) } label: { Label(item.title, systemImage: "envelope.open") }.tint(.blue)
+                Button { perform(.read) } label: { Label(item.title, systemImage: "envelope.open") }.tint(Quiet.ready)
             case .delete:
-                Button { perform(.delete) } label: { Label(item.title, systemImage: "trash") }.tint(.red)
+                Button { perform(.delete) } label: { Label(item.title, systemImage: "trash") }.tint(Quiet.alarm)
             case .stop, .pause:
                 Button { stop() } label: {
                     if let stopShown, stopShown.phase != "stop" {
@@ -330,14 +330,14 @@ private struct ChatSwipes: View {
                         Label(item.title, systemImage: item.action == .pause ? "pause.circle" : "stop.circle")
                     }
                 }
-                .tint(stopShown?.destructive == true ? .red : .gray)
+                .tint(stopShown?.destructive == true ? Quiet.alarm : Quiet.muted)
                 .disabled(stopShown?.acts == false)
             case .pin, .unpin:
-                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.orange)
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(Quiet.muted)
             case .snooze, .unsnooze:
-                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.indigo)
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(Quiet.muted)
             case .settle, .unsettle:
-                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.teal)
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(Quiet.muted)
             case .voiceNote:
                 Button {
                     Haptics.select()
@@ -345,14 +345,14 @@ private struct ChatSwipes: View {
                 } label: {
                     Label(item.title, systemImage: "mic.fill")
                 }
-                .tint(.app)
+                .tint(Quiet.ready)
             default:
                 EmptyView()
             }
         }
         if items.count > Self.fits {
             Button(action: more) { Label("More", systemImage: "ellipsis.circle") }
-                .tint(.gray)
+                .tint(Quiet.muted)
                 .accessibilityIdentifier("swipe-more")
         }
     }
@@ -497,7 +497,7 @@ struct UpdateLine: View {
     }
 }
 
-/// Gives a chat a picture every app shows in place of its initials: an
+/// Gives a chat a picture every app shows with it: an
 /// emoji, or a photo's middle square.
 struct ChatPictureSheet: View {
     @Environment(AppModel.self) private var model
@@ -544,10 +544,7 @@ struct ChatPictureSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    AgentAvatar(
-                        name: model.listing.displayName(topic), state: nil,
-                        symbol: info?.master == true ? "crown.fill" : nil, picture: info?.picture, size: 96
-                    )
+                    RowMark(symbol: info?.master == true ? "crown" : info?.picture == nil ? "person" : nil, picture: info?.picture, size: 96)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
                 }

@@ -38,25 +38,6 @@ final class ProjectFileInfoTests: XCTestCase {
         XCTAssertEqual(file("trusted", trusted: true, pending: 2).stateLine, "Trusted · 2 awaiting approval")
     }
 
-    /// Open while the file needs the owner, folded otherwise, until the owner toggles it; kept by folder.
-    func testFoldsDefaultAndRemembered() {
-        let waiting = file("untrusted", trusted: false, folder: "/w")
-        let trusted = file("trusted", trusted: true, folder: "/t")
-        var folds = FileFolds()
-        XCTAssertFalse(folds.folded(waiting))
-        XCTAssertTrue(folds.folded(trusted))
-        folds.toggle(waiting)
-        folds.toggle(trusted)
-        XCTAssertTrue(folds.folded(waiting))
-        XCTAssertFalse(folds.folded(trusted))
-        let kept = FileFolds(folds.raw)
-        XCTAssertEqual(kept, folds)
-        XCTAssertEqual(kept.raw, "+/t\n-/w")
-        // A choice wins over the file's need changing.
-        XCTAssertFalse(kept.folded(file("trusted", trusted: true, folder: "/t")))
-        XCTAssertEqual(FileFolds("junk\n-/x").choices, ["/x": true])
-    }
-
     /// The web client's words (web/src/kit/projectFiles.test.ts).
     func testCronInWords() {
         let cases = [

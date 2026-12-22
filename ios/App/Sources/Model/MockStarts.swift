@@ -260,7 +260,7 @@ extension MockSocket {
 
     static let worktree = (path: "/home/me/projects/vendetta-wt/places", name: "places")
     /// Chats in vendetta's worktree under `MUX_CHECKOUTS=1`.
-    static let inWorktree: Set<String> = ["t-question", "t-starting"]
+    static let inWorktree: Set<String> = ["t-crowded", "t-question", "t-starting"]
 
     /// Every project record, made on first use from the settings then (`MockFleet.on`,
     /// `MUX_FLEET_PLACES`); `resetRecords` makes them again for the next test in the process.

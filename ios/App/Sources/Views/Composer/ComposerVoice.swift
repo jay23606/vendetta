@@ -320,7 +320,7 @@ struct QuickVoiceNote: View {
         VStack(spacing: 18) {
             VStack(spacing: 2) {
                 Text("Voice Note").font(.headline)
-                Text(title).font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(1)
+                Text(title).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
             }
             HStack(spacing: 10) {
                 Circle().fill(Quiet.alarm).frame(width: 8, height: 8)

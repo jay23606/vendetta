@@ -137,7 +137,7 @@ export interface MenuItem {
   badge?: string;
   /** A quiet line under its label: why it cannot be picked, say. */
   detail?: string;
-  /** One of a set to choose from: shown as chosen or not, its own icon kept. */
+  /** One of a set to choose from: chosen or not. */
   selected?: boolean;
 }
 
@@ -227,13 +227,18 @@ export function Menu({ items, at, onClose, side, anchor, within, title }: { item
               item.onSelect?.();
             }}
           >
-            <span className="menu__icon">{item.checked ? <Check /> : item.icon}</span>
+            <span className="menu__icon">{item.icon}</span>
             <span className="menu__label">
               {item.label}
               {item.detail && <span className="menu__detail">{item.detail}</span>}
             </span>
             {item.badge && <span className="menu__badge more-badge" aria-hidden>{item.badge}</span>}
             {item.hint && <kbd className="menu__hint">{item.hint}</kbd>}
+            {(item.selected || item.checked) && (
+              <span className="menu__check">
+                <Check />
+              </span>
+            )}
             {item.items && <span className="menu__more" aria-hidden>{open === item.label ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}
           </button>
           {item.items && open === item.label && <div className="menu__sub">{render(item.items, depth + 1)}</div>}

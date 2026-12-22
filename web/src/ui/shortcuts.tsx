@@ -1,6 +1,6 @@
 // Keyboard shortcuts: the keys every screen listens for, the list's numbered rows, the chat switcher, the cheat sheet, and their Settings panel.
-import { Keyboard, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Keyboard } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import * as chat from "../kit/chatState";
 import { ACTIONS, type BindingId, FIXED, type Group, MAC, type NavEntry, type NavId, type Overrides, clash, conflicts, fromEvent, hint, label, match, refusal, resolve, rowIndex, rowKey, warning } from "../kit/keymap";
@@ -141,11 +141,11 @@ export function useHintsShown(): boolean {
 }
 
 /** An action's first binding as the keyboard names it, shown whether or not Alt is held; none on a touch screen or unbound. */
-export function useActionKey(id: BindingId): string | undefined {
+export function useActionKey(id: BindingId | undefined): string | undefined {
   const keyboard = useSyncExternalStore(onKeyboardChange, keyboardAtHand, () => false);
   const first = useApp((s) => {
     void s.shortcuts;
-    return currentKeys().get(id)?.[0];
+    return id ? currentKeys().get(id)?.[0] : undefined;
   });
   return keyboard && first ? hint(first, MAC) : undefined;
 }
@@ -260,7 +260,7 @@ function useAppShortcuts() {
 let escapeTaken = false;
 
 function overlayOpen(): boolean {
-  return !!store.voiceMode || !!store.voiceCall || !!store.selection || mediaOpen() || !!store.marks.editing || !!document.querySelector("dialog[open], .menu-layer, .find, .page-pins__list");
+  return !!store.voiceMode || !!store.voiceCall || !!store.selection || mediaOpen() || !!store.marks.editing || !!document.querySelector("dialog[open], .menu-layer, .about, .find, .page-pins__list");
 }
 
 /** Whether a binding holds a modifier other than Shift: only those reach a text field. */
@@ -528,50 +528,61 @@ function useKeys(): Map<BindingId, string[]> {
   return useMemo(() => currentKeys(), [overrides, navs]);
 }
 
+/** A combination, a cap for each of its keys. */
+export function Caps({ keys, className }: { keys: string; className?: string }) {
+  return (
+    <span className={cx("caps", className)}>
+      {keys.split(" ").map((key, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <kbd className="kbd">{key}</kbd>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 function Binding({ keys, id }: { keys: string[]; id?: BindingId }) {
-  if (!keys.length) return <span className="muted small">None</span>;
+  if (!keys.length) return <span className="muted">None</span>;
   // The list pages are letters, each before a digit: "A1–A9".
-  if (id === "listPages")
-    return (
-      <span className="list-pages">
-        {keys.map((k) => (
-          <kbd key={k} className="kbd">
-            {k}
-          </kbd>
-        ))}
-      </span>
-    );
+  if (id === "listPages") return <Caps keys={keys.join(" ")} />;
   return (
     <>
       {keys.map((k, i) => (
-        <span key={k}>
-          {i > 0 && <span className="muted small"> or </span>}
-          <kbd className="kbd">{label(k, MAC)}</kbd>
-        </span>
+        <Fragment key={k}>
+          {i > 0 && <span className="muted"> or </span>}
+          <Caps keys={label(k, MAC)} />
+        </Fragment>
       ))}
     </>
   );
 }
 
-/** How the list's rows are numbered, with the pages as bound. */
+/** The keys of a list's first nine rows, which are fixed. */
+const firstNine = (
+  <>
+    <Caps keys="1" />–<Caps keys="9" />
+  </>
+);
+
+/** How the list's rows are numbered, with the pages as bound, and where plain keys act. */
 function ListHelp({ pages }: { pages: string[] }) {
   const [first, second] = pages;
   return (
-    <p className="small muted list-help">
-      Every list numbers its rows the same way: <kbd className="kbd">1</kbd>–<kbd className="kbd">9</kbd> open the first nine
-      {first ? (
-        <>
-          , then <kbd className="kbd">{first}</kbd> and a digit the next nine ({first}1–{first}9)
-          {second ? (
-            <>
-              , <kbd className="kbd">{second}</kbd> and a digit the nine after
-            </>
-          ) : null}
-          , and so on
-        </>
-      ) : null}
-      . Keys without Ctrl, Alt, or {MAC ? "⌘" : "the Windows key"} act whenever no text box has the caret; <kbd className="kbd">Esc</kbd> leaves the message box.
-    </p>
+    <div className="list-help">
+      <p>
+        <Caps keys="1" />–<Caps keys="9" /> open a list’s first nine rows
+        {first && (
+          <>
+            , <Caps keys={first} /> and a digit the next nine ({first}1–{first}9){second && <>, <Caps keys={second} /> and a digit the nine after</>}
+          </>
+        )}
+        .
+      </p>
+      <p>
+        A key without Ctrl, Alt, or {MAC ? "⌘" : "the Windows key"} acts while no text box has the caret; <Caps keys="Esc" /> leaves the message box.
+      </p>
+    </div>
   );
 }
 
@@ -607,9 +618,7 @@ function CheatSheet({ onClose }: { onClose: () => void }) {
               {group === "Lists" && (
                 <div className="cheat-sheet__row">
                   <dt>The first nine rows</dt>
-                  <dd>
-                    <kbd className="kbd">1</kbd>–<kbd className="kbd">9</kbd>
-                  </dd>
+                  <dd>{firstNine}</dd>
                 </div>
               )}
               {entriesOf(group, navs).map((a) => (
@@ -701,33 +710,36 @@ export function ShortcutsPanel() {
     };
   }, [recording]);
   return (
-    <section className="panel shortcuts-panel" aria-label="Shortcuts">
+    <section className="shortcuts-panel" aria-label="Shortcuts">
       <SectionLabel title="Shortcuts">
-        <Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} disabled={!Object.keys(overrides).length} onClick={() => store.resetShortcuts()}>
-          Reset all
-        </Button>
+        {Object.keys(overrides).length > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => store.resetShortcuts()}>
+            Reset all
+          </Button>
+        )}
       </SectionLabel>
-      <div className="setting">
-        <Keyboard size={18} aria-hidden />
-        <div className="setting__text">
-          <strong>Show shortcut hints</strong>
-          <span className="small muted">Hold Alt to see the keys of the rows and controls, on a computer with a keyboard.</span>
+      <p className="settings__scope">Only this browser.</p>
+      <div className="rows">
+        <div className="item setting">
+          <div className="item__body">
+            <span className="item__title">Show shortcut hints</span>
+            <span className="item__sub is-prose">
+              Hold Alt to see the keys of rows and controls. <Caps keys="?" /> lists them all.
+            </span>
+          </div>
+          <div className="item__control">
+            <Switch checked={hintsOn} label="Show shortcut hints" onChange={(on) => store.setShortcutHints(on)} />
+          </div>
         </div>
-        <Switch checked={hintsOn} label="Show shortcut hints" onChange={(on) => store.setShortcutHints(on)} />
       </div>
-      <p className="muted small">
-        Press <kbd className="kbd">?</kbd> anywhere outside a text box to see them. Keys stay with this browser.
-      </p>
       <ListHelp pages={keys.get("listPages") ?? []} />
       {GROUPS.map((group) => (
         <div key={group} className="shortcut-group" role="group" aria-label={group}>
-          <h3 className="shortcut-group__title small muted">{group}</h3>
+          <h3 className="shortcut-group__title">{group}</h3>
           {group === "Lists" && (
             <div className="shortcut">
               <span className="shortcut__label">The first nine rows</span>
-              <span className="shortcut__keys">
-                <kbd className="kbd">1</kbd>–<kbd className="kbd">9</kbd>
-              </span>
+              <span className="shortcut__keys">{firstNine}</span>
             </div>
           )}
           {entriesOf(group, navs).map((a) => {
@@ -748,9 +760,6 @@ export function ShortcutsPanel() {
             return (
               <div key={a.id} className={cx("shortcut", isRecording && "is-recording")} data-action={a.id}>
                 <span className="shortcut__label">{a.label}</span>
-                <span className="shortcut__keys" aria-live="polite">
-                  {isRecording ? <span className="shortcut__prompt small">{prompt}</span> : <Binding keys={bound} id={a.id} />}
-                </span>
                 <span className="shortcut__actions">
                   <Button size="sm" variant="ghost" label={isRecording ? `Cancel changing ${a.label}` : `Change ${a.label}`} pressed={isRecording} onClick={() => setRecording(isRecording ? undefined : a.id)}>
                     {isRecording ? "Cancel" : "Change"}
@@ -766,8 +775,11 @@ export function ShortcutsPanel() {
                     </Button>
                   )}
                 </span>
+                <span className="shortcut__keys" aria-live="polite">
+                  {isRecording ? <span className="shortcut__prompt">{prompt}</span> : <Binding keys={bound} id={a.id} />}
+                </span>
                 {notes.map((n) => (
-                  <p key={n.text} className={cx("shortcut__note small", n.alarm ? "tone-alarm-text" : "muted")} role={n.alarm ? "alert" : undefined}>
+                  <p key={n.text} className={cx("shortcut__note", n.alarm ? "tone-alarm-text" : "muted")} role={n.alarm ? "alert" : undefined}>
                     {n.text}
                   </p>
                 ))}
@@ -777,7 +789,7 @@ export function ShortcutsPanel() {
         </div>
       ))}
       <div className="shortcut-group" role="group" aria-label="Message box">
-        <h3 className="shortcut-group__title small muted">Message box</h3>
+        <h3 className="shortcut-group__title">Message box</h3>
         {FIXED.map((f) => (
           <div key={f.label} className="shortcut">
             <span className="shortcut__label">{f.label}</span>

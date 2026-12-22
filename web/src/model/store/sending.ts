@@ -16,6 +16,11 @@ export class SendingSlice {
   send(this: AppStore, text: string, topic?: string, replyTo?: ReplyTarget, attachments: Outgoing[] = [], mentions: MentionRef[] = [], page?: PageOrigin, sameAs?: string): string | undefined {
     const trimmed = text.trim();
     if (!trimmed && !attachments.length) return undefined;
+    // What it brings has a view of its own and is never a message.
+    if (trimmed === "/read" && !attachments.length) {
+      this.inspect(topic);
+      return undefined;
+    }
     // Its photo references show as chips while it goes, as Vendetta's copy will.
     const clientId = this.stage(photoOutgoing(trimmed, mentions, attachments.length), topic, replyTo, attachments, page, sameAs);
     (async () => {

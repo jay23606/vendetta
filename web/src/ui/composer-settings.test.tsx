@@ -25,6 +25,88 @@ test("lists an agent once when its name is typed letter by letter", async () => 
   await waitFor(() => expect(options()).toHaveLength(1));
 });
 
+test("lists the open chat's project first after @, as its page does, then the rest", async () => {
+  // The server's order, which no sort of the client's would make: docs-site has a pinned agent, two in the
+  // owner's order, and a team whose member runs in another project.
+  const rows = (...ids: string[]) => ids.map((id) => ({ topic: id.trim(), depth: id.length - id.trimStart().length, band: id === "t15" ? "pinned" : "live" }));
+  const list = {
+    master: "master",
+    sections: [
+      { id: "g-chats", title: "Chats", rows: rows("t7") },
+      { id: "g-mux", title: "vendetta", rows: rows("t3", "t2", " t1") },
+      { id: "g-docs", title: "docs-site", rows: rows("t15", "t14", "t11", " t12", " t13") },
+      { id: "g-shop", title: "acme-art.shop", rows: rows("t5", "t12", "t4") },
+    ],
+  };
+  const { user } = await openApp("#/project/docs-site", { before: () => mock(`/list?set=${encodeURIComponent(JSON.stringify(list))}`) });
+  const own = ["Error codes table", "Endpoint examples", "Docs lead", "Changelog sweep", "API reference lead"];
+  await waitFor(() => expect(all(".project-page .row__title").map((el) => el.textContent)).toEqual(own));
+  /** What @ and `term` list in a chat, top to bottom. */
+  const listed = async (name: string, term = "") => {
+    await screen.findByRole("main", { name });
+    await fill(user, `@${term}`);
+    const options = within(await screen.findByRole("listbox", { name: "Mention" })).getAllByRole("option");
+    return options.map((el) => el.querySelector(".mention__name")!.textContent);
+  };
+  const rest = ["Master", "Training coach", "Release notes", "Fix the HUD resize", "Web client parity", "Product photos", "Checkout copy"];
+  go("#/topic/t13");
+  expect((await listed("API reference lead")).slice(0, 12)).toEqual([...own, ...rest]);
+  // A word typed keeps the project's matches first, though others' come before them in the list.
+  expect((await listed("API reference lead", "le")).slice(0, 5)).toEqual(["Error codes table", "Endpoint examples", "Docs lead", "API reference lead", "Release notes"]);
+  // The Master's chat is in no project's list: none goes ahead.
+  go("#/topic/master");
+  expect((await listed("Master")).slice(0, 5)).toEqual(rest.slice(0, 5));
+});
+
+test("keeps the @ list's highlight on the mention it was moved to as the rows move", async () => {
+  const list = (...ids: string[]) =>
+    mock(`/list?set=${encodeURIComponent(JSON.stringify({ master: "master", sections: [{ id: "g-docs", title: "docs-site", rows: ids.map((topic) => ({ topic, depth: 0, band: "live" })) }] }))}`);
+  const { user } = await openApp("#/topic/t11", { before: () => list("t15", "t14", "t11", "t13") });
+  const options = () => within(screen.getByRole("listbox", { name: "Mention" })).getAllByRole("option");
+  const name = (el?: Element | null) => el?.querySelector(".mention__name")?.textContent;
+  /** The first rows as they show now, the highlighted one, and the one the field tells a screen reader. */
+  const shows = (rows: string[], active: string) =>
+    waitFor(() => {
+      expect(options().slice(0, rows.length).map(name)).toEqual(rows);
+      expect(options().filter((el) => el.getAttribute("aria-selected") === "true").map(name)).toEqual([active]);
+      expect(name(document.getElementById(composer().getAttribute("aria-activedescendant")!))).toBe(active);
+    });
+  const [codes, examples, lead, reference] = ["Error codes table", "Endpoint examples", "Docs lead", "API reference lead"];
+
+  // Not moved: the first row, whichever agent comes to it.
+  await screen.findByRole("main", { name: lead });
+  await fill(user, "@");
+  await shows([codes, examples, lead, reference], codes);
+  await list("t14", "t15", "t11", "t13");
+  await shows([examples, codes, lead, reference], examples);
+
+  // Moved: the same agent wherever its row goes. A row that comes beneath a still pointer doesn't take it.
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  await shows([examples, codes, lead, reference], lead);
+  await list("t11", "t14", "t15", "t13");
+  await shows([lead, examples, codes, reference], lead);
+  fireEvent.pointerEnter(options()[2]);
+  await list("t14", "t15", "t13", "t11");
+  await shows([examples, codes, reference, lead], lead);
+
+  // Gone: the nearest row, and that agent from then on.
+  await list("t14", "t15", "t13");
+  await shows([examples, codes, reference, "Master"], "Master");
+  await user.keyboard("{ArrowUp}");
+  await list("t13", "t14", "t15");
+  await shows([reference, examples, codes, "Master"], reference);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(composer().textContent).toBe("@API reference lead "));
+
+  // Another word starts from its first row.
+  await fill(user, "@e");
+  await user.keyboard("{ArrowDown}");
+  await shows([reference, examples], examples);
+  await user.keyboard("n");
+  await user.keyboard("{Backspace}");
+  await shows([reference, examples], reference);
+});
+
 test("mentions agents and tasks with @ and sends their references", async () => {
   const { user } = await openApp("#/topic/t4");
   await user.type(composer(), "@");
@@ -184,7 +266,7 @@ test("lists exited agents with the live ones, read or not, and search finds them
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).toBeNull());
   expect(photos()).toHaveLength(1);
   // The search finds it too.
-  await user.click(screen.getByLabelText("Search chats"));
+  await user.click(screen.getByRole("button", { name: "Search chats" }));
   const search = within(await screen.findByRole("dialog", { name: "Search" }));
   await user.type(search.getByRole("combobox"), "product");
   await waitFor(() => expect(search.getAllByRole("option").filter((el) => el.textContent?.includes("Product photos"))).toHaveLength(1));
@@ -216,7 +298,7 @@ test("a project's chevron folds and unfolds it without opening; its menu opens t
   const agents = () => all(".row", page().getByRole("region", { name: "Agents" }));
   await waitFor(() => expect(agents()).toHaveLength(7));
   expect(agents().filter((el) => el.textContent?.includes("Changelog sweep"))).toHaveLength(1);
-  await waitFor(() => expect(page().getByRole("region", { name: "Resume" })).toHaveTextContent("Old pricing experiment"));
+  await waitFor(() => expect(page().getByRole("region", { name: "Ended" })).toHaveTextContent("Old pricing experiment"));
   expect(page().getByRole("link", { name: /Tasks 1/ })).toBeInTheDocument();
   await user.click(page().getByRole("button", { name: "Pin project" }));
   await page().findByRole("button", { name: "Unpin project" });
@@ -262,37 +344,17 @@ test("clicking a project header opens it and expands its rows; clicking the open
   await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });
 
-test("project chevron hit box is at least 32x32 on desktop and 44x44 at phone widths without shifting layout", async () => {
+test("a project header's badges and file-need label shrink before its name does", async () => {
   const { readFileSync } = await import("node:fs");
-  const css = readFileSync("src/styles/sidebar.css", "utf8");
   const style = document.createElement("style");
-  style.textContent = css;
+  style.textContent = readFileSync("src/styles/list.css", "utf8");
   document.head.appendChild(style);
   try {
-    await openApp("#/", { width: 1280, height: 800 });
-    await waitFor(() => expect(header("acme-art.shop")).toBeInTheDocument());
-    const desktop = getComputedStyle(fold("acme-art.shop"));
-    expect(parseFloat(desktop.width)).toBeGreaterThanOrEqual(32);
-    expect(parseFloat(desktop.height)).toBeGreaterThanOrEqual(32);
-    expect(parseFloat(desktop.marginTop)).toBeLessThan(0);
-    expect(parseFloat(desktop.marginBottom)).toBeLessThan(0);
-
     await openApp("#/", { width: 390, height: 844 });
-    await waitFor(() => expect(header("acme-art.shop")).toBeInTheDocument());
-    const phone = getComputedStyle(fold("acme-art.shop"));
-    expect(parseFloat(phone.width)).toBeGreaterThanOrEqual(44);
-    expect(parseFloat(phone.height)).toBeGreaterThanOrEqual(44);
-    expect(parseFloat(phone.marginTop)).toBeLessThan(0);
-    expect(parseFloat(phone.marginBottom)).toBeLessThan(0);
-
-    // Badges and file-need labels shrink before the project name does.
     await waitFor(() => expect(header("garden").querySelector(".file-need")).toBeInTheDocument());
-    const garden = header("garden");
-    const gardenName = getComputedStyle(garden.querySelector(".project__name")!);
-    const fileNeed = getComputedStyle(garden.querySelector(".file-need")!);
-    const sandbox = getComputedStyle(garden.querySelector(".project__sandbox")!);
-    expect(parseFloat(fileNeed.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
-    expect(parseFloat(sandbox.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
+    const shrink = (selector: string) => parseFloat(getComputedStyle(header("garden").querySelector(selector)!).flexShrink);
+    expect(shrink(".file-need")).toBeGreaterThan(shrink(".project__name"));
+    expect(shrink(".project__sandbox")).toBeGreaterThan(shrink(".project__name"));
   } finally {
     style.remove();
   }
@@ -366,7 +428,7 @@ test("sizes the chat list's rows from Settings and keeps the choice", async () =
 test("shows a task's notes and edits them", async () => {
   const { user } = await openApp("#/tasks");
   const trip = () => messages(".task", "Plan the trip")[0];
-  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights for 13–17 Mar\s+- Hotel near the venue/));
+  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/^Flights for 13–17 Mar$/));
   await user.click(trip().querySelector<HTMLElement>(".task__body")!);
   const dialog = within(await screen.findByRole("dialog"));
   const notes = dialog.getByLabelText("Notes");
@@ -374,7 +436,9 @@ test("shows a task's notes and edits them", async () => {
   await user.clear(notes);
   await user.type(notes, "- Flights booked\n- Hotel near the venue\n");
   await user.click(dialog.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights booked\s+- Hotel near the venue$/));
+  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/^Flights booked$/));
+  await user.click(trip().querySelector<HTMLElement>(".task__body")!);
+  expect(within(await screen.findByRole("dialog")).getByLabelText("Notes")).toHaveValue("- Flights booked\n- Hotel near the venue");
 });
 
 /** The conversation hash a notification names a chat by. */

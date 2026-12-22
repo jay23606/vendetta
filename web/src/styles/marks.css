@@ -57,11 +57,11 @@
   right: 5px;
   bottom: 5px;
   padding: 1px 6px;
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-tag);
   background: var(--photo-scrim);
   color: var(--photo-ink);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 500;
 }
 .marked__placeholder,
 .marked__retry {
@@ -150,20 +150,19 @@
   z-index: calc(var(--z-modal) + 1);
   display: flex;
   flex-direction: column;
-  /* Opaque: nothing of the chat shows through. */
-  background: oklch(7% 0.004 264);
-  color: var(--gallery-ink);
+  /* Opaque, so nothing of the chat shows through, and dark in either theme. */
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--ink);
   animation: fade var(--dur-short) var(--ease-out);
-}
-.mark-editor .btn--ghost {
-  color: var(--gallery-ink);
 }
 .mark-editor__bar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-md);
+  min-height: var(--bar);
+  padding: 0 var(--space-sm);
   border-bottom: 1px solid var(--line);
 }
 .mark-editor__bar > :last-child {
@@ -174,7 +173,7 @@
 }
 .mark-editor__title {
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-row);
   font-weight: 600;
 }
 .mark-editor__strip {
@@ -219,21 +218,6 @@
   font-size: var(--text-xs);
   font-weight: 700;
   line-height: 16px;
-}
-.strip-thumb__audio {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  padding: 2px;
-  color: var(--gallery-ink);
-}
-.strip-thumb__audio span {
-  max-width: 44px;
-  overflow: hidden;
-  font-size: 8px;
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .mark-editor__main {
   position: relative;
@@ -360,14 +344,17 @@
   height: 120px;
 }
 
-/* Under the stage: controls, tools, the note, and the list. */
+/* Under the stage: controls, tools, the note, and the list, in one column. */
+.mark-editor__panel,
+.send-panel {
+  padding-inline: max(var(--space-md), calc((100% - 960px) / 2)) !important;
+}
 .mark-editor__panel {
   display: grid;
-  gap: var(--space-2xs);
-  padding: var(--space-xs) var(--space-md) var(--space-sm);
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--line);
-  background: var(--ground);
-  color: var(--ink);
+  background: var(--panel);
   max-height: 52vh;
   overflow: auto;
 }
@@ -384,34 +371,42 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: var(--radius-round);
   background: var(--ink);
   color: var(--ground);
   cursor: pointer;
 }
+.mark-play svg {
+  fill: currentColor;
+}
 .mark-play:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.mark-editor__row,
 .mark-editor__tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: 6px;
+}
+.mark-editor__steps {
+  display: flex;
+  align-items: center;
+  margin-right: 6px;
 }
 .mark-editor__spacer {
   flex: 1;
 }
 .mark-editor__time {
-  min-width: 64px;
+  min-width: 52px;
   text-align: center;
   font-size: var(--text-sm);
 }
 .mark-editor__segment {
+  margin-left: auto;
   color: var(--ink-2);
   font-size: var(--text-xs);
 }
@@ -428,7 +423,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 48px;
+  height: 44px;
   border-radius: var(--radius-control);
   background: var(--fill);
   overflow: hidden;
@@ -579,17 +574,12 @@
   }
 }
 
+/* As tall as one mark before there is one, so the picture stays where it is while the first is drawn. */
 .mark-list {
+  min-height: 54px;
   margin: 0;
   padding: 0;
   list-style: none;
-  border-radius: var(--radius-card);
-  background: var(--rise);
-}
-.mark-list__empty {
-  padding: var(--space-md);
-  color: var(--ink-2);
-  font-size: var(--text-sm);
 }
 .mark-row {
   display: flex;
@@ -600,6 +590,7 @@
   border-bottom: 0;
 }
 .mark-row.is-selected {
+  border-radius: var(--radius-control);
   background: var(--fill);
 }
 .mark-row__main {
@@ -607,8 +598,8 @@
   min-width: 0;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
-  padding: 9px var(--space-sm);
+  gap: 10px;
+  padding: 9px 10px;
   border: 0;
   background: none;
   color: inherit;
@@ -644,8 +635,7 @@
   gap: var(--space-xs);
   padding: var(--space-sm) var(--space-md) var(--space-md);
   border-top: 1px solid var(--line);
-  background: var(--ground);
-  color: var(--ink);
+  background: var(--panel);
 }
 .send-panel__summary {
   margin: 0;
@@ -680,12 +670,6 @@
 }
 
 @media (max-width: 600px) {
-  .mark-editor__bar,
-  .mark-editor__strip,
-  .mark-editor__panel,
-  .send-panel {
-    padding-inline: var(--space-sm);
-  }
   .mark-editor__panel {
     max-height: 48vh;
   }

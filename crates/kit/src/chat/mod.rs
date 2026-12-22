@@ -98,6 +98,7 @@ impl Chat {
                 // A new connection: copies asked for on the last one never come.
                 self.state.awaiting.clear();
                 self.state.fetching.clear();
+                self.state.reached.clear();
                 let mut effects = vec![Effect::Connected, Effect::Resynced];
                 effects.extend(self.apply_snapshot(frame));
                 effects
@@ -110,6 +111,7 @@ impl Chat {
             "welcome" => {
                 self.state.awaiting.clear();
                 self.state.fetching.clear();
+                self.state.reached.clear();
                 if let Ok(welcome) = wire::Welcome::deserialize(frame) {
                     self.state.epoch = welcome.epoch;
                     self.state.device = Some(welcome.device);

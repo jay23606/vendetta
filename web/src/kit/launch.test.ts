@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
+import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, namingFrom, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
 
 const harness = (id: string, efforts: string[], capabilities: string[] = []) => ({ id, name: id, capabilities: ["launch", ...capabilities], efforts, launchable: true, running: true });
 const harnesses = [
@@ -46,6 +46,19 @@ describe("launch options", () => {
     expect(suggests(options.providers[0], "claude-fable-5-2[1m]")).toBe(true);
     expect(suggests(options.providers[0], "opus")).toBe(false);
     expect(parseLaunchOptions(undefined)).toEqual({ default_provider: "", ephemeral_after_ms: 30 * 60 * 1000, providers: [] });
+  });
+
+  it("keeps the name of a model a newer list drops, through later lists too", () => {
+    const listing = (id: string, name: string) => parseLaunchOptions({ default_provider: "claude", providers: [{ provider: "claude", models: [{ id, name }], team: {} }] }, harnesses);
+    const old = listing("claude-opus-5-5", "Opus 5.5");
+    const next = listing("claude-opus-5-6", "Opus 5.6");
+    for (const now of [namingFrom(next, old), namingFrom(next, namingFrom(next, old)), withHarnesses(namingFrom(next, old), harnesses)]) {
+      expect(suggests(now.providers[0], "claude-opus-5-5")).toBe(false);
+      expect(modelName(now.providers[0], "claude-opus-5-5")).toBe("Opus 5.5");
+      expect(modelName(now.providers[0], "typed-one")).toBe("typed-one");
+    }
+    expect(namingFrom(next, undefined)).toEqual(next);
+    expect(namingFrom(old, namingFrom(next, old)).providers[0].dropped?.map((m) => m.id)).toEqual(["claude-opus-5-6"]);
   });
 
   it("takes each provider's efforts and live changes from its harness, none for one no harness has", () => {

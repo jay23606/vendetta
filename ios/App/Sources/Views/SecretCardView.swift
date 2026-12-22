@@ -194,7 +194,7 @@ struct SecretCardView: View {
             ForEach(Array(words.changes.enumerated()), id: \.offset) { index, change in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(change.title)
-                        .font(.subheadline.weight(.medium))
+                        .secondFont(.medium)
                         .foregroundStyle(Quiet.ink)
                     if !change.detail.isEmpty {
                         Text(change.detail)

@@ -72,7 +72,7 @@ function agentInfo(topic: string, at: number): J {
   const info = recordedInfo(topic, at);
   const moved = agentChoices[topic];
   if (!moved || !info.model) return info;
-  return { ...info, model: { ...info.model, ...(moved.name ? { name: moved.name } : {}), ...(moved.effort ? { effort: moved.effort } : {}) } };
+  return { ...info, model: { ...info.model, ...(moved.id ? { id: moved.id } : {}), ...(moved.name ? { name: moved.name } : {}), ...(moved.effort ? { effort: moved.effort } : {}) } };
 }
 
 /** What each fixture agent's own records say, before any `set_choice`. */
@@ -204,6 +204,19 @@ function agentCommands(topic: string): J {
   return { live: list.live, commands: [...list.commands, ...vendettaCommands].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
 }
 
+/** Markdown as one plain paragraph, a table's cells apart, as the worker shortens a message. */
+function excerpt(text: string): string {
+  let row = false;
+  const lines = text.replace(/\*\*|`/g, "").split("\n").map((line) => {
+    const cells = line.trim().startsWith("|") ? line.split("|").map((cell) => cell.trim()).filter(Boolean) : undefined;
+    if (cells?.every((cell) => /^[-:]+$/.test(cell))) return "";
+    const said = cells ? `${row ? "· " : ""}${cells.join(" · ")}` : line.replace(/^#+ /, "");
+    row = !!cells;
+    return said;
+  });
+  return lines.join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
+}
+
 /** A live agent's newest prompts and replies, as one plain paragraph each. */
 export function peekOf(e: J): J[] {
   const said = messages
@@ -212,7 +225,7 @@ export function peekOf(e: J): J[] {
     // Never the agent's thinking.
     .map((m) => ({ ...m, text: m.responses ? (m.responses.filter((_: string, i: number) => !m.thinking?.includes(i)).at(-1) ?? "") : m.text }))
     .filter((m) => m.text)
-    .map((m) => ({ owner: m.from === "owner", response: false, text: String(m.text).replace(/[*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 400), ts_ms: m.ts }));
+    .map((m) => ({ owner: m.from === "owner", response: false, text: excerpt(String(m.text)), ts_ms: m.ts }));
   if (e.state === "running") said.push({ owner: false, response: true, text: custom.runningLine?.(e.topic) ?? "Wiring the ranking into the overview next.", ts_ms: Date.now() });
   return said.slice(-3);
 }
@@ -302,12 +315,12 @@ export function overview(): J {
     .filter(({ date }) => date && date <= today)
     .map(({ t, time, date }) => ({ id: t.id, title: t.title, project: t.project_ids?.[0], due_ms: time.instant ? Date.parse(time.instant) : Date.parse(`${date}T23:59:00Z`), all_day: !!time.date, deadline: !!t.deadline, overdue: !!t.deadline && date! < today }))
     .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.due_ms - b.due_ms);
-  const schedule = (r: J) => ({ id: r.schedule.id, provider: r.schedule.provider ?? "codex", project: r.schedule.tmux_session, prompt: r.schedule.prompt, reminder: false, ...(r.schedule.source ? { file: true } : {}) });
+  const schedule = (r: J) => ({ id: r.schedule.id, provider: r.schedule.provider ?? "codex", project: r.schedule.tmux_session, prompt: r.schedule.prompt, reminder: false, ...(r.schedule.source ? { file: true, name: r.schedule.source.id } : {}) });
   return {
     as_of_ms: Date.now(),
     attention: pick(["question", "approval"]),
     running: pick(["running", "starting", "team_working"]),
-    ready: pick(["idle", "unknown"]),
+    ready: pick(["limited", "idle", "unknown"]),
     // Those that exited in the last day: the fixtures' few, and any chat's agent that exited since.
     ended: sortByLastReply(
       entries
@@ -897,7 +910,7 @@ export function handleAgents(ws: any, frame: J) {
       agentChoiceSets.push(structuredClone(args));
       const names: Record<string, string> = Object.fromEntries(LAUNCH_OPTIONS.providers.flatMap((p) => p.models.map((m) => [m.id, m.name])));
       const moved = (agentChoices[topic.id] ??= {});
-      if (choice.model) moved.name = names[choice.model] ?? choice.model;
+      if (choice.model) (moved.id = choice.model), (moved.name = names[choice.model] ?? choice.model);
       if (choice.effort) moved.effort = choice.effort;
       return ok({ ...choice, queued, saved: true });
     }

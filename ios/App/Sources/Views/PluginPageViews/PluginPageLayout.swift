@@ -79,7 +79,7 @@ struct UiStack: View {
                 }
                 .font(Quiet.Fonts.meta)
                 .frame(height: 40)
-                .padding(.horizontal, Quiet.Metrics.gutter)
+                .padding(.horizontal, Quiet.Metrics.side)
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(node["title"].string ?? "")
@@ -131,7 +131,7 @@ struct UiLanes: View {
                             .frame(maxWidth: scope.node(key)["state"] == "exited" ? 260 : .infinity)
                     }
                 }
-                .padding(.horizontal, Quiet.Metrics.gutter)
+                .padding(.horizontal, Quiet.Metrics.side)
                 .padding(.top, 12)
             }
         } else {
@@ -225,11 +225,11 @@ struct UiLaneColumn: View {
                     }
                     if cards.isEmpty, let empty = node["empty"].string {
                         Text(empty)
-                            .font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint)
+                            .secondLine()
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 8)
                     }
-                    ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }
+                    ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }.environment(\.uiLane, true)
                 }
                 .padding(.bottom, 16)
             }
@@ -261,7 +261,7 @@ struct LaneTabs: View {
                     VStack(spacing: 6) {
                         HStack(spacing: 4) {
                             Text(node["tab_title"].string ?? node["title"].string ?? "")
-                                .font(Quiet.Fonts.label.weight(tab == lane ? .semibold : .regular))
+                                .secondFont(tab == lane ? .semibold : .medium)
                                 .lineLimit(1).fixedSize()
                             if counted {
                                 Text("\(count)")
@@ -309,11 +309,11 @@ struct UiLanePage: View {
                 }
                 if cards.isEmpty, let empty = node["empty"].string {
                     Text(empty)
-                        .font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint)
+                        .secondLine()
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 24)
                 }
-                ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }
+                ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }.environment(\.uiLane, true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -327,19 +327,25 @@ struct UiLanePage: View {
 // MARK: Lists, grids, sections, tabs
 
 struct UiList: View {
+    @Environment(\.uiLane) private var lane
+    @Environment(\.dynamicTypeSize) private var typeSize
     var node: JSON
     var scope: UiScope
 
     var body: some View {
         let keys = scope.shown(node)
+        // The largest text has no room for a column of times.
+        let when = lane && !typeSize.isAccessibilitySize ? UiWhen.column(keys.map(scope.node), now: scope.now) : nil
         if node["style"] == "notices" {
-            // Small items in one line, only when there are any.
-            if !keys.isEmpty {
+            // Small items, only when there are any: in one line, or on a phone a row each.
+            if !keys.isEmpty, !scope.wide {
+                UiNoticeRows(keys: keys, scope: scope)
+            } else if !keys.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(keys, id: \.self) { UiNodeView(key: $0, scope: scope) }
                     }
-                    .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                    .padding(.horizontal, Quiet.Metrics.side)
                 }
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
@@ -349,16 +355,19 @@ struct UiList: View {
         } else if !keys.isEmpty || node["empty"].string != nil {
             VStack(alignment: .leading, spacing: 0) {
                 if let title = node["title"].string {
-                    Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                        .padding(.top, 20).padding(.bottom, 6)
-                    Hairline()
+                    ListLabel(title).padding(.top, Quiet.Metrics.labelAbove)
                 }
                 if keys.isEmpty, let empty = node["empty"].string {
-                    Text(empty).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint).padding(.vertical, 10)
+                    Text(empty).secondLine().padding(.vertical, 10)
                 }
                 ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-                    if index > 0, scope.node(key)["kind"] == "row" { Hairline() }
-                    UiNodeView(key: key, scope: scope)
+                    let row = scope.node(key)
+                    if index > 0, row["kind"] == "row" { Hairline().padding(.trailing, scope.wide ? 0 : -Quiet.Metrics.side) }
+                    if let when, row["kind"] == "row" {
+                        UiRow(key: key, node: row, scope: scope, inline: false, when: when)
+                    } else {
+                        UiNodeView(key: key, scope: scope)
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -414,7 +423,7 @@ struct UiGrid: View {
                     let cards = keys.allSatisfy { scope.node($0)["style"] == "card" }
                     VStack(alignment: .leading, spacing: cards ? spacing : 0) {
                         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-                            if index > 0, !figures, !cards { Hairline() }
+                            if index > 0, !figures, !cards { Hairline().padding(.trailing, scope.wide ? 0 : -Quiet.Metrics.side) }
                             UiNodeView(key: key, scope: scope)
                         }
                     }
@@ -530,7 +539,7 @@ struct UiSections: View {
                         }
                     }
                     .accessibilityIdentifier("ui-section-\(title)")
-                    if depth == 0 { Hairline() }
+                    if depth == 0 { Hairline().padding(.trailing, scope.wide ? 0 : -Quiet.Metrics.side) }
                     if !collapsible || open {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(keys, id: \.self) { UiNodeView(key: $0, scope: scope) }
@@ -543,7 +552,7 @@ struct UiSections: View {
                 }
             }
             .environment(\.uiSectionDepth, node["kind"] == "section" ? depth + 1 : depth)
-            .padding(.horizontal, node["kind"] == "sections" ? Quiet.Metrics.gutter : 0)
+            .padding(.horizontal, node["kind"] == "sections" ? Quiet.Metrics.side : 0)
         }
     }
 
@@ -581,13 +590,14 @@ struct UiSections: View {
                         withAnimation(.quietMotion) { open.toggle() }
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .rotationEffect(.degrees(open ? 90 : 0))
                             if let provider, !provider.isEmpty {
                                 ProviderIcon(provider: provider)
                             }
                             Text(title)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Quiet.faint)
+                                .rotationEffect(.degrees(open ? 0 : -90))
                             Spacer(minLength: 0)
                         }
                         .font(depth > 0 ? Quiet.Fonts.meta : Quiet.Fonts.section)
@@ -596,7 +606,7 @@ struct UiSections: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, depth > 0 ? 4 : 16)
+                    .padding(.top, depth > 0 ? 4 : Quiet.Metrics.labelAbove)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityValue(open ? "Open" : "Closed")
                     .accessibilityIdentifier("ui-section-\(title)")
@@ -609,11 +619,11 @@ struct UiSections: View {
                     }
                     .font(depth > 0 ? Quiet.Fonts.meta : Quiet.Fonts.section)
                     .foregroundStyle(Quiet.muted)
-                    .padding(.top, depth > 0 ? 4 : 16)
+                    .frame(minHeight: 28)
+                    .padding(.top, depth > 0 ? 4 : Quiet.Metrics.labelAbove)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 }
-                if depth == 0 { Hairline() }
             }
             if !collapsible || open {
                 ForEach(keys, id: \.self) { UiNodeView(key: $0, scope: scope) }
@@ -635,7 +645,7 @@ struct UiTabs: View {
                 ForEach(tabs, id: \.self) { Text(scope.node($0)["title"].string ?? "").tag($0) }
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal, Quiet.Metrics.gutter)
+            .padding(.horizontal, Quiet.Metrics.side)
             if let current { UiNodeView(key: current, scope: scope) }
         }
     }

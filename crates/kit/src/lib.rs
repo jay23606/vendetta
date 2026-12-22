@@ -12,6 +12,7 @@ pub mod carry_switch;
 pub mod chat;
 pub mod chat_list;
 pub mod chat_menu;
+pub mod chat_notes;
 pub mod chat_queries;
 pub mod chat_row;
 pub mod clock;

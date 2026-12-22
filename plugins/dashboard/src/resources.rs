@@ -31,7 +31,6 @@ fn spans(host: &Value) -> Vec<Value> {
             .join(" · "),
         "measuring" => "Measuring…".into(),
         "unreachable" => "Unreachable".into(),
-        "unsupported" => "Not supported".into(),
         _ => "Off".into(),
     };
     let mut figures = json!({"text": figures, "mono": true});

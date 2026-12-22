@@ -18,6 +18,8 @@ struct ChatView: View {
     /// Where the bars below the list start and where the list ends, on screen: the list clears
     /// whatever of the bars it reaches into, however the safe area reports them.
     @State private var barsTop: CGFloat = .infinity
+    /// What the lists above the message box have between it and the title.
+    @State private var pickerSpace = PickerSpace()
     @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
@@ -191,6 +193,8 @@ struct ChatView: View {
                         unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
                 }
             }
+            .modifier(GivesWay(part: .titled, space: pickerSpace))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { pickerSpace.title = $0 }
             .background { Quiet.paper.ignoresSafeArea(edges: .top) }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -198,17 +202,21 @@ struct ChatView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                if let voice = model.voiceMode, voice.topic != topic {
-                    VoicePill(voice: voice).padding(.bottom, 8)
+                VStack(spacing: 0) {
+                    if let voice = model.voiceMode, voice.topic != topic {
+                        VoicePill(voice: voice).padding(.bottom, 8)
+                    }
+                    if let call = model.voiceCall, !model.callTalks(to: topic) {
+                        VoiceCallPill(call: call).padding(.bottom, 8)
+                    }
+                    if let current = model.speaker.current, current.topic == topic, model.voiceMode == nil {
+                        ListenBar(text: current.text)
+                            .transition(.opacity)
+                    }
+                    if let topic { NewlyQueued(topic: topic) }
                 }
-                if let call = model.voiceCall, !model.callTalks(to: topic) {
-                    VoiceCallPill(call: call).padding(.bottom, 8)
-                }
-                if let current = model.speaker.current, current.topic == topic, model.voiceMode == nil {
-                    ListenBar(text: current.text)
-                        .transition(.opacity)
-                }
-                if let topic { NewlyQueued(topic: topic) }
+                .padding(.bottom, MessageBox<EmptyView>.above)
+                .modifier(GivesWay(part: .bars, space: pickerSpace))
                 if let call = model.voiceCall, model.callTalks(to: topic) {
                     VoiceCallBar(call: call)
                         .transition(.opacity)
@@ -234,6 +242,7 @@ struct ChatView: View {
                     }
                 }
             }
+            .environment(\.pickerSpace, pickerSpace)
             .background { Quiet.paper.ignoresSafeArea(edges: .bottom) }
             .animation(.quietMotion, value: running)
             .animation(.quietMotion, value: starting)

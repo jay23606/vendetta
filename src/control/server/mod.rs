@@ -206,10 +206,12 @@ pub(crate) fn under_way() -> Vec<String> {
                  within,
                  ..
              }| {
-                let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+                let program = vendetta_protocol_rt::process::info(*pid)
+                    .map(|(_, name)| name)
+                    .unwrap_or_default();
                 format!(
                     "{method} from pid {pid} {}for {:.1} s{}",
-                    match program.trim() {
+                    match program.as_str() {
                         "" => String::new(),
                         program => format!("({program}) "),
                     },

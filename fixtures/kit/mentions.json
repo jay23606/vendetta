@@ -1,4 +1,258 @@
 {
+  "agents" : [
+    {
+      "cases" : [
+        {
+          "agents" : [
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "m",
+            "trip",
+            "gym",
+            "cart",
+            "loose"
+          ],
+          "group" : "g1",
+          "name" : "a project's chat: its rows as its page lists them, then the rest",
+          "topic" : "near"
+        },
+        {
+          "agents" : [
+            "cart",
+            "far",
+            "m",
+            "trip",
+            "gym",
+            "pinned",
+            "lead",
+            "near",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "loose"
+          ],
+          "group" : "g2",
+          "name" : "a member listed under another project's manager too, once",
+          "topic" : "cart"
+        },
+        {
+          "agents" : [
+            "trip",
+            "gym",
+            "m",
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "cart",
+            "loose"
+          ],
+          "group" : "chats",
+          "name" : "a chat of Chats",
+          "topic" : "gym"
+        },
+        {
+          "agents" : [
+            "m",
+            "trip",
+            "gym",
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "cart",
+            "loose"
+          ],
+          "group" : null,
+          "name" : "a chat in no project",
+          "topic" : "loose"
+        },
+        {
+          "agents" : [
+            "m",
+            "trip",
+            "gym",
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "cart",
+            "loose"
+          ],
+          "group" : "g1",
+          "name" : "the Master's chat, whatever its group",
+          "topic" : "m"
+        },
+        {
+          "agents" : [
+            "m",
+            "trip",
+            "gym",
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "cart",
+            "loose"
+          ],
+          "group" : null,
+          "name" : "no chat open",
+          "topic" : null
+        },
+        {
+          "agents" : [
+            "m",
+            "trip",
+            "gym",
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "cart",
+            "loose"
+          ],
+          "group" : "empty",
+          "name" : "a project with no rows",
+          "topic" : "new"
+        },
+        {
+          "agents" : [
+            "m",
+            "trip",
+            "gym",
+            "pinned",
+            "lead",
+            "near",
+            "far",
+            "moved-up",
+            "moved-down",
+            "ended",
+            "cart",
+            "loose"
+          ],
+          "group" : "g9",
+          "name" : "a project not listed yet",
+          "topic" : "new"
+        }
+      ],
+      "list" : {
+        "master" : "m",
+        "sections" : [
+          {
+            "id" : "chats",
+            "rows" : [
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "trip"
+              },
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "gym"
+              }
+            ],
+            "title" : "Chats"
+          },
+          {
+            "id" : "g1",
+            "rows" : [
+              {
+                "band" : "pinned",
+                "depth" : 0,
+                "topic" : "pinned"
+              },
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "lead"
+              },
+              {
+                "band" : "live",
+                "depth" : 1,
+                "topic" : "near"
+              },
+              {
+                "band" : "live",
+                "depth" : 1,
+                "elsewhere" : true,
+                "topic" : "far"
+              },
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "moved-up"
+              },
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "moved-down"
+              },
+              {
+                "band" : "exited",
+                "depth" : 0,
+                "topic" : "ended"
+              }
+            ],
+            "title" : "vendetta"
+          },
+          {
+            "id" : "g2",
+            "rows" : [
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "cart"
+              },
+              {
+                "band" : "live",
+                "depth" : 0,
+                "managed_by" : "lead",
+                "topic" : "far"
+              }
+            ],
+            "title" : "shop"
+          },
+          {
+            "id" : "empty",
+            "rows" : [],
+            "title" : "notes"
+          },
+          {
+            "id" : "ungrouped",
+            "rows" : [
+              {
+                "band" : "live",
+                "depth" : 0,
+                "topic" : "loose"
+              }
+            ],
+            "title" : "Other"
+          }
+        ]
+      }
+    }
+  ],
   "edited" : [
     {
       "edited" : "ask @plugins-h about @Ship v2 first",

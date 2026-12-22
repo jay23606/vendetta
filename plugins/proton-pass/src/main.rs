@@ -1,9 +1,12 @@
 //! Proton Pass for Vendetta's secrets, supervised by the worker: serves
 //! `secrets-pass` (docs/protocol.md, "Secrets") to the worker alone, over
-//! `pass-cli` signed in with the plugin's own token from the GNOME keyring.
+//! `pass-cli` signed in with the plugin's own token from the GNOME keyring
+//! or the macOS login keychain.
 //! Values travel only in a call's answer, through pipes, never argv; nothing
 //! pass-cli prints is logged or passed on.
 mod fault;
+#[cfg(target_os = "macos")]
+mod keychain;
 mod pass;
 mod run;
 mod session;
@@ -47,22 +50,37 @@ struct Settings {
     /// are trusted as shipped, and any other program waits for `vendetta secret confirm`.
     pass_cli: Option<String>,
     /// The attributes the plugin's Proton Pass token is stored under in the
-    /// GNOME keyring, as `secret-tool store` took them: one to eight.
+    /// GNOME keyring, as `secret-tool store` took them: one to eight. On macOS,
+    /// the login keychain item's `service` and `account`, by default `vendetta`
+    /// and `proton-pass`.
     #[schemars(extend("default" = {"application": "vendetta", "credential": "proton-pass"}))]
     keyring: Option<BTreeMap<String, String>>,
 }
 
-fn default_keyring() -> Vec<(String, String)> {
+fn default_keyring(keychain: bool) -> Vec<(String, String)> {
+    let names = if keychain {
+        ["service", "account"]
+    } else {
+        ["application", "credential"]
+    };
     vec![
-        ("application".into(), "vendetta".into()),
-        ("credential".into(), "proton-pass".into()),
+        (names[0].into(), "vendetta".into()),
+        (names[1].into(), "proton-pass".into()),
     ]
 }
 
-fn keyring(table: Option<BTreeMap<String, String>>) -> Result<Vec<(String, String)>> {
+/// The token's attributes; `keychain` for a macOS keychain item's.
+fn keyring(
+    table: Option<BTreeMap<String, String>>,
+    keychain: bool,
+) -> Result<Vec<(String, String)>> {
     let Some(table) = table else {
-        return Ok(default_keyring());
+        return Ok(default_keyring(keychain));
     };
+    ensure!(
+        !keychain || table.keys().eq(["account", "service"]),
+        "plugins.proton-pass.keyring names a service and an account on macOS"
+    );
     ensure!(
         (1..=8).contains(&table.len()),
         "plugins.proton-pass.keyring names one to eight attributes"
@@ -119,7 +137,7 @@ fn pass_cli(
 }
 
 fn build(settings: Settings) -> Result<pass::Provider> {
-    let keyring = keyring(settings.keyring)?;
+    let keyring = keyring(settings.keyring, cfg!(target_os = "macos"))?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let program = pass_cli(
         settings.pass_cli.as_deref(),

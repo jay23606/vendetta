@@ -278,7 +278,7 @@ struct UnderlinedTabs: View {
                             pick(tab.id)
                         } label: {
                             Text(tab.label)
-                                .font(.subheadline.weight(tab.selected ? .semibold : .regular))
+                                .secondFont(tab.selected ? .semibold : .regular)
                                 .foregroundStyle(tab.selected ? Quiet.ink : Quiet.ink2)
                                 .frame(minHeight: 44)
                                 .overlay(alignment: .bottom) {
@@ -442,7 +442,7 @@ private struct ChangesPager: View {
                                     move(drag.translation.width < 0 ? 1 : -1, count: all.count)
                                 } : nil)
                     } else {
-                        Text("Nothing changed here yet.").font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
+                        Text("Nothing changed here yet.").secondFont().foregroundStyle(Quiet.ink2)
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     if !files.isEmpty {

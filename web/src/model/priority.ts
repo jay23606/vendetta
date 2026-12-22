@@ -46,3 +46,8 @@ export function priorityCards(state: chat.ChatState): PriorityCard[] {
 export function priorityCardsJson(state: chat.ChatState): string {
   return cardsOf(state).json;
 }
+
+/** The cards of every agent, a team's members too: what the owner can answer where it shows. */
+export function openCards(state: chat.ChatState): PriorityCard[] {
+  return JSON.parse(chat.openCardsJson(state)) as PriorityCard[];
+}

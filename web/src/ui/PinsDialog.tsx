@@ -1,8 +1,9 @@
 // The owner's pins, the same on every device: pinned projects to reorder or unpin, and pinned chats to unpin.
-import { ChevronDown, ChevronUp, Folder, GripVertical, MessageSquare, X } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, X } from "lucide-react";
 import { projectMove } from "../kit/support";
 import { store, useApp } from "../model/store";
-import { Button, Dialog, cx } from "./common";
+import { Button, ChatPicture, Dialog, SectionLabel, cx, TopicGlyph } from "./common";
+import { ProjectSquare } from "./picks";
 import { useReorder } from "./touch";
 
 /** Moves one pinned project to where `next` lists it. */
@@ -27,18 +28,16 @@ export function PinsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Pins" onClose={onClose}>
       <section className="pins">
-        <h3>Projects</h3>
-        {projects.length === 0 && <p className="muted small">Pin a project from its menu.</p>}
-        <ol className={cx(drag.dragging !== undefined && "is-reordering")}>
+        <SectionLabel as="h3" title="Projects" />
+        {projects.length === 0 && <p className="field__help">Pin a project from its menu.</p>}
+        <ol className={cx("rows", drag.dragging !== undefined && "is-reordering")}>
           {projects.map((id, index) => (
-            <li key={id} className={cx("pins__item", drag.dragging === index && "is-lifted")} ref={drag.ref(index)} style={drag.style(index)}>
+            <li key={id} className={cx("item pins__item", drag.dragging === index && "is-lifted")} ref={drag.ref(index)} style={drag.style(index)}>
               <span className="reorder-grip" aria-hidden {...drag.grip(index)}>
                 <GripVertical size={15} />
               </span>
-              <Folder size={15} aria-hidden />
-              <span className="pins__who">
-                <span className="pins__name">{id}</span>
-              </span>
+              <ProjectSquare project={id} />
+              <span className="item__title pins__name">{id}</span>
               <Button variant="ghost" size="sm" label="Move up" icon={<ChevronUp size={15} />} disabled={index === 0} onClick={() => step(index, -1)} />
               <Button variant="ghost" size="sm" label="Move down" icon={<ChevronDown size={15} />} disabled={index === projects.length - 1} onClick={() => step(index, 1)} />
               <Button variant="ghost" size="sm" label="Unpin" icon={<X size={15} />} onClick={() => void store.pinProject(id, false)} />
@@ -47,15 +46,14 @@ export function PinsDialog({ onClose }: { onClose: () => void }) {
         </ol>
       </section>
       <section className="pins">
-        <h3>Chats</h3>
-        {chats.length === 0 && <p className="muted small">Pin a chat from its menu: it stays first in its project.</p>}
-        <ol>
+        <SectionLabel as="h3" title="Chats" />
+        {chats.length === 0 && <p className="field__help">Pin a chat from its menu: it stays first in its project.</p>}
+        <ol className="rows">
           {chats.map((topic) => (
-            <li key={topic.id} className="pins__item pins__chat">
-              <MessageSquare size={15} aria-hidden />
-              <span className="pins__who">
-                <span className="pins__name">{topic.title}</span>
-              </span>
+            <li key={topic.id} className="item pins__item">
+              <TopicGlyph topic={topic} />
+              <ChatPicture avatar={topic.avatar} />
+              <span className="item__title pins__name">{topic.title}</span>
               <Button variant="ghost" size="sm" label={`Unpin ${topic.title}`} icon={<X size={15} />} onClick={() => void store.pinAgent(topic.id, false)} />
             </li>
           ))}

@@ -63,9 +63,7 @@
         "summary": {
           "needs": 2,
           "working": 3,
-          "approvals": 1,
-          "ready": 2,
-          "machines": 2
+          "approvals": 1
         },
         "asks": [
           {
@@ -73,6 +71,7 @@
             "topic": "t-1",
             "message": "m1",
             "agent": "Add rate limiting",
+            "host": "atlas",
             "text": "Which limiter backend?",
             "since": 1799997360000,
             "options": [
@@ -91,6 +90,7 @@
             "topic": "t-2",
             "message": "m2",
             "agent": "Checkout redesign",
+            "host": "forge",
             "text": "git push origin checkout",
             "since": 1799999100000,
             "options": [
@@ -101,21 +101,17 @@
             ]
           }
         ],
-        "topic": "t-1",
-        "icon": "questionmark.bubble",
-        "tone": "ask"
+        "topic": "t-1"
       }
     },
     {
-      "name": "all quiet",
+      "name": "nothing running",
       "content": {
-        "title": "All quiet",
+        "title": "Nothing running",
         "summary": {
           "needs": 0,
           "working": 0
-        },
-        "icon": "checkmark.circle",
-        "tone": "ok"
+        }
       }
     },
     {
@@ -124,36 +120,25 @@
         "title": "3 working",
         "summary": {
           "needs": 0,
-          "working": 3,
-          "ready": 1,
-          "machines": 1
+          "working": 3
         },
-        "projects": [
-          {
-            "name": "atlas-api",
-            "count": 2
-          },
-          {
-            "name": "infra",
-            "count": 1
-          },
-          {
-            "name": "shop",
-            "count": 1
-          }
-        ],
-        "more": 2,
         "usage": [
           {
             "name": "Claude",
-            "left": 62,
-            "window": "wk",
+            "used": 38,
+            "window": "week",
             "resets": 1800259200000
           },
           {
             "name": "Codex",
-            "left": 8,
-            "window": "wk",
+            "used": 92,
+            "window": "week",
+            "resets": 1800259200000
+          },
+          {
+            "name": "Gemini",
+            "used": 1,
+            "window": "week",
             "resets": 1800259200000
           }
         ],
@@ -314,46 +299,6 @@
       "content": {
         "title": "x",
         "icon": "figure run"
-      }
-    },
-    {
-      "name": "five projects",
-      "content": {
-        "title": "x",
-        "projects": [
-          {
-            "name": "a",
-            "count": 1
-          },
-          {
-            "name": "b",
-            "count": 1
-          },
-          {
-            "name": "c",
-            "count": 1
-          },
-          {
-            "name": "d",
-            "count": 1
-          },
-          {
-            "name": "e",
-            "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "name": "project without a name",
-      "content": {
-        "title": "x",
-        "projects": [
-          {
-            "name": " ",
-            "count": 1
-          }
-        ]
       }
     },
     {
@@ -545,6 +490,29 @@
       }
     },
     {
+      "name": "long host",
+      "content": {
+        "title": "x",
+        "asks": [
+          {
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              }
+            ],
+            "host": "xxxxxxxxxxxxxxxxx"
+          }
+        ]
+      }
+    },
+    {
       "name": "long failure",
       "content": {
         "title": "x",
@@ -570,23 +538,28 @@
       }
     },
     {
-      "name": "three providers' usage",
+      "name": "four plans' usage",
       "content": {
         "title": "x",
         "usage": [
           {
             "name": "A",
-            "left": 1,
+            "used": 99,
             "window": "5h"
           },
           {
             "name": "A",
-            "left": 1,
+            "used": 99,
             "window": "5h"
           },
           {
             "name": "A",
-            "left": 1,
+            "used": 99,
+            "window": "5h"
+          },
+          {
+            "name": "A",
+            "used": 99,
             "window": "5h"
           }
         ]
@@ -599,7 +572,7 @@
         "usage": [
           {
             "name": "Claude",
-            "left": 101,
+            "used": 101,
             "window": "5h"
           }
         ]
@@ -612,7 +585,7 @@
         "usage": [
           {
             "name": "Claude",
-            "left": 50,
+            "used": 50,
             "window": ""
           }
         ]
@@ -704,13 +677,13 @@
       "usage": [
         {
           "name": "Claude",
-          "left": 79,
-          "window": "wk",
+          "used": 21,
+          "window": "week",
           "resets": 1800086400000
         },
         {
           "name": "Claude",
-          "left": 62,
+          "used": 38,
           "window": "5h",
           "resets": 1800003600000
         }
@@ -740,12 +713,12 @@
       "usage": [
         {
           "name": "Claude",
-          "left": 18,
-          "window": "wk"
+          "used": 82,
+          "window": "week"
         },
         {
           "name": "Claude",
-          "left": 60,
+          "used": 40,
           "window": "5h"
         }
       ]
@@ -773,12 +746,12 @@
       "usage": [
         {
           "name": "Codex",
-          "left": 50,
+          "used": 50,
           "window": "5h"
         },
         {
           "name": "Codex",
-          "left": 4,
+          "used": 96,
           "window": "day"
         }
       ]
@@ -795,7 +768,7 @@
       "usage": [
         {
           "name": "Claude",
-          "left": 90,
+          "used": 10,
           "window": "monthly"
         }
       ]

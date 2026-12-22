@@ -36,7 +36,14 @@ const OS: Record<string, string> = { [WORKER.id]: "linux", [VM.id]: "macos" };
 /** The coordinator's topics a late snapshot left without `fleet_key`. */
 let unnamed: object[] = [];
 
+/** The demo world's hosts: desk, and a Mac the app reaches through it. */
+export function demoHosts(mac: string) {
+  fleet.on = true;
+  VM.name = mac;
+}
+
 export function resetFleet() {
+  VM.name = "vm";
   unnamed = [];
   fleet.on = false;
   fleet.url = "";

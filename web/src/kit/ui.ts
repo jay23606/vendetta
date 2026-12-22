@@ -108,7 +108,7 @@ export interface PreviewNode {
 }
 
 /** The icons a contribution or button names, besides the providers' symbols; any other is drawn as `box`. */
-export const UI_SYMBOLS = ["code", "git", "cloud", "key", "mic", "sparkles", "server", "person", "crown", "box", "grid", "plus", "team", "list", "bell", "check", "image", "table", "form", "chart", "cards", "calendar", "columns", "utensils", "calculator", "pin", "undo"] as const;
+export const UI_SYMBOLS = ["code", "git", "cloud", "key", "mic", "sparkles", "server", "person", "crown", "box", "grid", "plus", "team", "list", "bell", "check", "image", "table", "form", "chart", "cards", "calendar", "columns", "utensils", "calculator", "pin", "undo", "refresh"] as const;
 export type UiSymbol = (typeof UI_SYMBOLS)[number];
 
 export function uiSymbol(symbol: unknown): UiSymbol {
@@ -482,12 +482,6 @@ export function todoShare(todo: { done: number; total: number }): number {
   return todo.total > 0 ? Math.min(1, Math.max(0, todo.done / todo.total)) : 0;
 }
 
-/** A team badge's words: a manager's team size, or a member's first manager. */
-export function teamBadge(manager: boolean, members: number, firstManager?: string): string | undefined {
-  if (manager) return `Manages ${members}`;
-  return firstManager ? `↳ ${firstManager}` : undefined;
-}
-
 // MARK: Diffs
 
 /** A line of a `diff_hunk`: its op (`" "`, `"+"`, `"-"`), its text, and its numbers on each side. */
@@ -542,9 +536,6 @@ export interface TreeFile {
   node?: string;
 }
 
-/** A `file_tree` drawn as rows: folders folded to their common path, then their files, each at its depth. */
-export type TreeRow = { kind: "folder"; key: string; name: string; depth: number } | { kind: "file"; key: string; name: string; depth: number; file: TreeFile };
-
 /**
  * A `file_tree`'s entries, with those of the `file_tree` nodes its `parts` name
  * after them, in order: one list, as big changes send it in parts.
@@ -567,11 +558,8 @@ export function treeEntries(page: UiPage, node: UiNode): unknown[] {
 /** A `diff_file` whose hunks are not on the page yet: they come when its first action is called. */
 export const isLazy = (node: UiNode) => node.lazy === true;
 
-/** A `file_tree`'s entries as rows, read by the kit: folders folded to their common path and sorted, then their files in order. */
-export function treeRows(entries: unknown[]): TreeRow[] {
-  const read = JSON.parse(kit.uiFileTree(JSON.stringify(entries))) as { files: TreeFile[]; rows: { key: string; name: string; depth: number; file?: number }[] };
-  return read.rows.map((row) => (row.file === undefined ? { kind: "folder", key: row.key, name: row.name, depth: row.depth } : { kind: "file", key: row.key, name: row.name, depth: row.depth, file: read.files[row.file] }));
-}
+/** A `file_tree`'s entries as the files they name, in order, read by the kit. */
+export const treeFiles = (entries: unknown[]): TreeFile[] => (JSON.parse(kit.uiFileTree(JSON.stringify(entries))) as { files: TreeFile[] }).files;
 
 // MARK: Marks on page nodes
 

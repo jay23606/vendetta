@@ -3,7 +3,7 @@
 // on this device; the page's nodes say which facets and texts they pass on.
 import { ChevronDown, Search, X } from "lucide-react";
 import { UiIcon } from "./icons";
-import { useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type UiFilter, NO_UI_FILTER } from "../../kit/ui";
 import { Menu, type MenuItem, ProviderIcon, cx, providerName, useMenu } from "../common";
 import { ProjectSquare } from "./AgentCard";
@@ -56,8 +56,8 @@ const toggle = (list: string[], value: string) => (list.includes(value) ? list.f
 
 export function SearchField({ query, onChange, field, label }: { query: string; onChange: (q: string) => void; field: React.RefObject<HTMLInputElement | null>; label: string }) {
   return (
-    <label className="dash-search">
-      <Search size={14} aria-hidden />
+    <label className="search">
+      <Search size={15} aria-hidden />
       <input
         ref={field}
         type="search"
@@ -74,19 +74,22 @@ export function SearchField({ query, onChange, field, label }: { query: string; 
         }}
       />
       {query && (
-        <button type="button" className="icon-button dash-search__clear" onClick={() => onChange("")} aria-label="Clear the search">
-          <X size={13} />
+        <button type="button" className="search__clear" onClick={() => onChange("")} aria-label="Clear the search">
+          <X size={14} aria-hidden />
         </button>
       )}
     </label>
   );
 }
 
+/** Past this many choices side by side, a facet is a menu. */
+const MOST_CHIPS = 8;
+
 function Chips({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; onChange: (values: string[]) => void }) {
   return (
-    <>
-      <button type="button" className={cx("dash-chip", !chosen.length && "is-on")} aria-pressed={!chosen.length} onClick={() => onChange([])}>
-        All {facet.label.toLowerCase()}s
+    <span className="dash-facet" role="group" aria-label={facet.label}>
+      <button type="button" className={cx("dash-chip", !chosen.length && "is-on")} aria-pressed={!chosen.length} aria-label={`All ${facet.label.toLowerCase()}s`} onClick={() => onChange([])}>
+        All
       </button>
       {facet.options.map((o) => {
         const on = chosen.includes(o.value);
@@ -97,7 +100,7 @@ function Chips({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; on
           </button>
         );
       })}
-    </>
+    </span>
   );
 }
 
@@ -154,11 +157,12 @@ function Toggle({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; o
   );
 }
 
-export function FacetControl({ facet, filter, onChange }: { facet: Facet; filter: UiFilter; onChange: (f: UiFilter) => void }) {
+/** `menu`: its choices side by side do not fit. */
+export function FacetControl({ facet, filter, onChange, menu = false }: { facet: Facet; filter: UiFilter; onChange: (f: UiFilter) => void; menu?: boolean }) {
   const chosen = filter.facets[facet.id] ?? [];
   const set = (values: string[]) => onChange({ ...filter, facets: { ...filter.facets, [facet.id]: values } });
   if (facet.style === "toggle") return <Toggle facet={facet} chosen={chosen} onChange={set} />;
-  return facet.style === "chips" ? <Chips facet={facet} chosen={chosen} onChange={set} /> : <FacetMenu facet={facet} chosen={chosen} onChange={set} />;
+  return facet.style === "chips" && facet.options.length <= MOST_CHIPS && !menu ? <Chips facet={facet} chosen={chosen} onChange={set} /> : <FacetMenu facet={facet} chosen={chosen} onChange={set} />;
 }
 
 const isToggle = (facets: readonly Facet[], id: string) => facets.some((f) => f.id === id && f.style === "toggle");
@@ -201,14 +205,53 @@ export function ActiveFilters({ facets, filter, onChange, sheet = false }: { fac
   );
 }
 
-/** The bar on a wide page: the chips' facets and the menus in one toolbar, then what narrows it. */
-export function FilterBar({ facets, filter, onChange }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void }) {
+/** Whether the bar's chips run past one line. They are tried again once the bar is wider, or its choices change. */
+function useTight(bar: React.RefObject<HTMLDivElement | null>, choices: string): boolean {
+  const [width, setWidth] = useState(0);
+  const [tight, setTight] = useState(-1);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [bar]);
+  useEffect(() => setTight(-1), [choices]);
+  useLayoutEffect(() => {
+    const chips = bar.current?.querySelector<HTMLElement>(".dash-facet:not(.is-menus)");
+    const first = chips?.firstElementChild as HTMLElement | null | undefined;
+    if (chips && first && chips.offsetHeight > first.offsetHeight * 1.5) setTight(bar.current!.clientWidth);
+  });
+  return width <= tight;
+}
+
+/** Whether a phone draws the bar on the page too: one whose choices stand side by side. One of menus alone waits behind the header's Filter button. */
+export const barOnPhone = (facets: readonly Facet[]): boolean => facets.some((f) => f.style === "chips");
+
+/** The bar: the chips' facets and the menus in one line, menus side by side as one group, then what narrows it. On a phone (`line`) the line scrolls sideways. */
+export function FilterBar({ facets, filter, onChange, line = false }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void; line?: boolean }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const tight = useTight(bar, facets.map((f) => f.options.map((o) => o.label).join("\n")).join("\n\n"));
+  const asMenu = (f: Facet) => f.style === "menu" || (f.style === "chips" && (tight || f.options.length > MOST_CHIPS));
+  const groups = facets.reduce<Facet[][]>((all, f) => {
+    const last = all.at(-1);
+    if (last && asMenu(f) && asMenu(last[0])) last.push(f);
+    else all.push([f]);
+    return all;
+  }, []);
   return (
     <>
-      <div className="dash-filters" role="toolbar" aria-label="Filters">
-        {facets.map((f) => (
-          <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} />
-        ))}
+      <div ref={bar} className={cx("dash-filters", line && "is-line")} role="toolbar" aria-label="Filters">
+        {groups.map((group) => {
+          const controls = group.map((f) => <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} menu={tight} />);
+          return asMenu(group[0]) ? (
+            <span key={group[0].id} className="dash-facet is-menus">
+              {controls}
+            </span>
+          ) : (
+            controls
+          );
+        })}
       </div>
       <ActiveFilters facets={facets} filter={filter} onChange={onChange} />
     </>

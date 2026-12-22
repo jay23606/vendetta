@@ -90,6 +90,15 @@ impl WebChatEngine {
         ))
     }
 
+    /// The same for every agent, a team's members too.
+    #[wasm_bindgen(js_name = openCards)]
+    pub fn open_cards(&self) -> String {
+        json(&command::open_cards(
+            &self.chat.state.topics,
+            &self.chat.state.messages,
+        ))
+    }
+
     /// A message's Markdown: its text, or a running turn's responses.
     #[wasm_bindgen(js_name = commandMarkdown)]
     pub fn command_markdown(&self, topic: Option<String>, id: &str) -> String {

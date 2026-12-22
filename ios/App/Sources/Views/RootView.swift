@@ -14,6 +14,8 @@ struct RootView: View {
     var body: some View {
         content
             .tint(Color.app)
+            // Every switch, whatever its screen's tint: green while on.
+            .toggleStyle(SwitchToggleStyle(tint: Quiet.live))
             .onChange(of: AccentStore.shared.choice, initial: true) { _, _ in AccentStore.shared.applyToWindows() }
             .onChange(of: AccentStore.shared.custom) { _, _ in AccentStore.shared.applyToWindows() }
             .onChange(of: AccentStore.shared.matchProjects) { _, _ in AccentStore.shared.applyToWindows() }
@@ -320,12 +322,12 @@ struct InspectionSheet: View {
                 Label(failed, systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { model.inspect(topic: current.topic) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(QuietButtonStyle())
             }
         } else {
             VStack(spacing: 12) {
                 ProgressView()
-                Text("Asking Vendetta…").font(.subheadline).foregroundStyle(.secondary)
+                Text("Asking Vendetta…").secondFont().foregroundStyle(Quiet.ink2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -345,8 +347,8 @@ struct TerminalView: View {
     var body: some View {
         VStack(spacing: 0) {
             Label("Read-only snapshot of the agent's screen", systemImage: "eye")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
@@ -384,14 +386,14 @@ struct ToastView: View {
         if let toast = model.toast {
             let warns = toast.isError || toast.isWarning
             Label(toast.text, systemImage: warns ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .font(.subheadline.weight(.medium))
+                .secondFont(.medium)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
                         .strokeBorder(Quiet.rule2, lineWidth: 1))
-                .foregroundStyle(toast.isError ? Quiet.alarm : toast.isWarning ? Quiet.ask : Quiet.ink)
+                .foregroundStyle(toast.isError ? Quiet.alarmInk : toast.isWarning ? Quiet.askInk : Quiet.ink)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -443,10 +445,11 @@ struct ConnectionBanner: View {
                     Button {
                         model.toast = .init(
                             text: "Vendetta was updated while the worker ran, so it still runs the old build. "
-                                + "Restart it on your computer: systemctl --user restart vendetta-notify", isWarning: true)
+                                + "Restart it on your computer, on Linux with systemctl --user restart vendetta-notify, "
+                                + "on a Mac with launchctl kickstart -k gui/$(id -u)/dev.vendetta.notify", isWarning: true)
                     } label: {
                         banner("Restart the worker: it runs the old build", icon: "arrow.clockwise",
-                               tint: Quiet.alarm, id: "worker-outdated-banner")
+                               tint: Quiet.alarmInk, id: "worker-outdated-banner")
                     }
                     .buttonStyle(.plain)
                 }
@@ -455,13 +458,14 @@ struct ConnectionBanner: View {
             EmptyView()
         case .connecting:
             if slow { banner("Connecting…", icon: nil) }
-        case .waiting(let seconds):
+        case .waiting:
             Button {
                 model.reconnectNow()
             } label: {
-                banner(seconds < 2 ? "Reconnecting…" : "Offline · tap to retry", icon: "wifi.slash")
+                banner("Offline · reconnecting", icon: "wifi.slash")
             }
             .buttonStyle(.plain)
+            .accessibilityHint("Tries again now")
         case .refused(_, let message):
             banner(message, icon: "lock.slash")
         }
@@ -472,11 +476,13 @@ struct ConnectionBanner: View {
             if let icon { Image(systemName: icon) } else { ProgressView().controlSize(.small) }
             Text(text)
         }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
-        .frame(maxWidth: .infinity)
+        .font(Quiet.Fonts.meta)
+        .foregroundStyle(tint ?? Quiet.ink2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Quiet.Metrics.side)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(Quiet.paper)
+        .contentShape(Rectangle())
         .accessibilityIdentifier(id)
     }
 }
@@ -505,8 +511,8 @@ struct VoicePill: View {
                 model.show(.topic(voice.topic))
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.listing.displayName(voice.topic)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.listing.displayName(voice.topic)).secondFont(.semibold).lineLimit(1)
+                    Text(title).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
@@ -522,10 +528,10 @@ struct VoicePill: View {
 
     private var color: Color {
         switch voice.phase {
-        case .listening: return voice.heard ? .red : .app
-        case .speaking: return .green
-        case .needsScreen: return .orange
-        default: return .gray
+        case .listening: return voice.heard ? Quiet.live : Quiet.ready
+        case .speaking: return Quiet.live
+        case .needsScreen: return Quiet.ask
+        default: return Quiet.muted
         }
     }
 

@@ -547,6 +547,9 @@ fn decode(
     }
     command
         .args([
+            // Each track costs tens of MiB, which nothing else bounds on macOS.
+            "-max_streams",
+            "8",
             "-fd",
             "0",
             "-i",
@@ -584,17 +587,23 @@ fn decode(
             unsafe extern "C" {
                 fn setrlimit(resource: i32, limit: *const Limit) -> i32;
             }
-            // Bound CPU, virtual address space and core dumps even for malformed
+            // Bound CPU, core dumps and, on Linux, address space even for malformed
             // codecs; the parent independently enforces wall time and output size.
-            // RLIMIT_CPU and RLIMIT_CORE are 0 and 4 on both; RLIMIT_AS differs.
-            const ADDRESS_SPACE: i32 = if cfg!(target_os = "macos") { 5 } else { 9 };
-            for (resource, value) in [(0, 60), (4, 0), (ADDRESS_SPACE, 2 * 1024 * 1024 * 1024)] {
+            // RLIMIT_CPU, RLIMIT_CORE and, on Linux, RLIMIT_AS.
+            const LIMITS: &[(i32, u64)] = if cfg!(target_os = "macos") {
+                // macOS refuses an address space below what is mapped already, and it
+                // reserves hundreds of GiB in every process.
+                &[(0, 60), (4, 0)]
+            } else {
+                &[(0, 60), (4, 0), (9, 2 * 1024 * 1024 * 1024)]
+            };
+            for &(resource, value) in LIMITS {
                 let limit = Limit {
                     current: value,
                     maximum: value,
                 };
                 if setrlimit(resource, &limit) != 0 {
-                    return Err(std::io::Error::other("Could not bound audio decoder"));
+                    return Err(std::io::Error::last_os_error());
                 }
             }
             Ok(())
@@ -814,16 +823,9 @@ pub(crate) mod tests {
         let mut read = Vec::new();
         input.read_to_end(&mut read).unwrap();
         assert_eq!(read, b"OggS audio");
-        let left = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .flatten()
-            .any(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(&format!(".vendetta-audio-{}-", std::process::id()))
-            });
-        assert!(!left);
+        // No name is left for it. Other tests of this process may be making theirs.
+        let links = std::os::unix::fs::MetadataExt::nlink(&input.metadata().unwrap());
+        assert_eq!(links, 0);
     }
 
     #[test]
@@ -905,6 +907,31 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    /// Every track costs the decoder memory, and macOS bounds none of it.
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[ignore = "requires local ffmpeg with fd protocol; synthetic audio only, no network"]
+    fn ffmpeg_refuses_audio_of_many_tracks() {
+        let decoded = |tracks: usize| {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("tracks.m4a");
+            let made = vendetta_instance::command("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
+                .arg("sine=frequency=300:duration=1")
+                .args(["-map", "0:a"].repeat(tracks))
+                .args(["-c:a", "aac", "-y"])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            Audio::from_bytes(std::fs::read(&path).unwrap())
+                .unwrap()
+                .seconds(&AtomicBool::new(false), Instant::now() + NORMALIZE_TIMEOUT)
+        };
+        assert!((decoded(1).unwrap() - 1.0).abs() < 0.2);
+        assert!(decoded(9).is_err());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // A browser fetches only the files of the scripts a page shows.
-import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/inter/opsz.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/cyrillic-400.css";
 import "@fontsource/jetbrains-mono/latin-600.css";
@@ -11,7 +11,6 @@ import "./styles/home.css";
 import "./styles/marks.css";
 import "./styles/photo-editor.css";
 import "./styles/sharing.css";
-import "./styles/people.css";
 import "./styles/quiet.css";
 import "./styles/phone.css";
 import { StrictMode } from "react";

@@ -145,17 +145,6 @@ public struct TreeFile: Equatable, Hashable, Sendable {
     }
 }
 
-/// A `file_tree` drawn as rows: folders folded to their common path, then their files, each at its depth.
-public struct FileTreeRow: Equatable, Hashable, Sendable, Identifiable {
-    public var key: String
-    public var name: String
-    public var depth: Int
-    /// A file's row; nil for a folder's.
-    public var file: TreeFile?
-
-    public var id: String { key }
-}
-
 public enum FileTree {
     /// A `file_tree`'s entries, with those of the `file_tree` nodes its `parts`
     /// name after them, in order: one list, as big changes send it in parts.
@@ -172,24 +161,8 @@ public enum FileTree {
     /// The files a tree lists, read by the kit, in order.
     public static func files(_ entries: [JSON]) -> [TreeFile] {
         guard let read = try? JSON.parse(uiFileTree(entries: JSON.array(entries).serialized())) else { return [] }
-        return files(read)
-    }
-
-    private static func files(_ read: JSON) -> [TreeFile] {
-        (read["files"].array ?? []).map { f in
+        return (read["files"].array ?? []).map { f in
             TreeFile(path: f["path"].string ?? "", status: f["status"].string ?? "modified", add: f["add"].int ?? 0, del: f["del"].int ?? 0, node: f["node"].string)
-        }
-    }
-
-    /// A tree's rows, read by the kit: folders folded to their common path and
-    /// sorted, then their files in order, each at its depth.
-    public static func rows(_ entries: [JSON]) -> [FileTreeRow] {
-        guard let read = try? JSON.parse(uiFileTree(entries: JSON.array(entries).serialized())) else { return [] }
-        let files = files(read)
-        return (read["rows"].array ?? []).map { row in
-            FileTreeRow(
-                key: row["key"].string ?? "", name: row["name"].string ?? "", depth: row["depth"].int ?? 0,
-                file: row["file"].int.flatMap { $0 < files.count ? files[$0] : nil })
         }
     }
 }

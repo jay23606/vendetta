@@ -727,8 +727,6 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
      */
     func referenceTopic(hash: String, linked: String?)  -> String?
     
-    func remove(topic: String?, ids: [String])  -> KitReport
-    
     /**
      * How many rows a chat's messages from `from` on draw.
      */
@@ -1161,15 +1159,6 @@ open func referenceTopic(hash: String, linked: String?) -> String?  {
     uniffi_vendetta_kit_fn_method_chatengine_reference_topic(self.uniffiClonePointer(),
         FfiConverterString.lower(hash),
         FfiConverterOptionString.lower(linked),$0
-    )
-})
-}
-    
-open func remove(topic: String?, ids: [String]) -> KitReport  {
-    return try!  FfiConverterTypeKitReport_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_method_chatengine_remove(self.uniffiClonePointer(),
-        FfiConverterOptionString.lower(topic),
-        FfiConverterSequenceString.lower(ids),$0
     )
 })
 }
@@ -5371,6 +5360,159 @@ public func FfiConverterTypeCardButton_lower(_ value: CardButton) -> RustBuffer 
 
 
 /**
+ * The chat as its window's notes read it.
+ */
+public struct ChatHolds {
+    public var muted: Bool
+    public var kept: Bool
+    public var ephemeral: Bool
+    /**
+     * When auto-delete removes it, only while it would.
+     */
+    public var deletesMs: Int64?
+    /**
+     * Who shares it with this person.
+     */
+    public var sharedBy: String?
+    /**
+     * Who this person shares it with.
+     */
+    public var shares: [String]
+    public var declared: HeldDeclared?
+    public var reloadPending: Bool
+    /**
+     * When its status was last reported, once that is too long ago.
+     */
+    public var staleMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(muted: Bool, kept: Bool, ephemeral: Bool, 
+        /**
+         * When auto-delete removes it, only while it would.
+         */deletesMs: Int64?, 
+        /**
+         * Who shares it with this person.
+         */sharedBy: String?, 
+        /**
+         * Who this person shares it with.
+         */shares: [String], declared: HeldDeclared?, reloadPending: Bool, 
+        /**
+         * When its status was last reported, once that is too long ago.
+         */staleMs: Int64?) {
+        self.muted = muted
+        self.kept = kept
+        self.ephemeral = ephemeral
+        self.deletesMs = deletesMs
+        self.sharedBy = sharedBy
+        self.shares = shares
+        self.declared = declared
+        self.reloadPending = reloadPending
+        self.staleMs = staleMs
+    }
+}
+
+#if compiler(>=6)
+extension ChatHolds: Sendable {}
+#endif
+
+
+extension ChatHolds: Equatable, Hashable {
+    public static func ==(lhs: ChatHolds, rhs: ChatHolds) -> Bool {
+        if lhs.muted != rhs.muted {
+            return false
+        }
+        if lhs.kept != rhs.kept {
+            return false
+        }
+        if lhs.ephemeral != rhs.ephemeral {
+            return false
+        }
+        if lhs.deletesMs != rhs.deletesMs {
+            return false
+        }
+        if lhs.sharedBy != rhs.sharedBy {
+            return false
+        }
+        if lhs.shares != rhs.shares {
+            return false
+        }
+        if lhs.declared != rhs.declared {
+            return false
+        }
+        if lhs.reloadPending != rhs.reloadPending {
+            return false
+        }
+        if lhs.staleMs != rhs.staleMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(muted)
+        hasher.combine(kept)
+        hasher.combine(ephemeral)
+        hasher.combine(deletesMs)
+        hasher.combine(sharedBy)
+        hasher.combine(shares)
+        hasher.combine(declared)
+        hasher.combine(reloadPending)
+        hasher.combine(staleMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChatHolds: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChatHolds {
+        return
+            try ChatHolds(
+                muted: FfiConverterBool.read(from: &buf), 
+                kept: FfiConverterBool.read(from: &buf), 
+                ephemeral: FfiConverterBool.read(from: &buf), 
+                deletesMs: FfiConverterOptionInt64.read(from: &buf), 
+                sharedBy: FfiConverterOptionString.read(from: &buf), 
+                shares: FfiConverterSequenceString.read(from: &buf), 
+                declared: FfiConverterOptionTypeHeldDeclared.read(from: &buf), 
+                reloadPending: FfiConverterBool.read(from: &buf), 
+                staleMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChatHolds, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.muted, into: &buf)
+        FfiConverterBool.write(value.kept, into: &buf)
+        FfiConverterBool.write(value.ephemeral, into: &buf)
+        FfiConverterOptionInt64.write(value.deletesMs, into: &buf)
+        FfiConverterOptionString.write(value.sharedBy, into: &buf)
+        FfiConverterSequenceString.write(value.shares, into: &buf)
+        FfiConverterOptionTypeHeldDeclared.write(value.declared, into: &buf)
+        FfiConverterBool.write(value.reloadPending, into: &buf)
+        FfiConverterOptionInt64.write(value.staleMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatHolds_lift(_ buf: RustBuffer) throws -> ChatHolds {
+    return try FfiConverterTypeChatHolds.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatHolds_lower(_ value: ChatHolds) -> RustBuffer {
+    return FfiConverterTypeChatHolds.lower(value)
+}
+
+
+/**
  * One run of code in one color.
  */
 public struct CodeToken {
@@ -6062,6 +6204,87 @@ public func FfiConverterTypeHeardWord_lift(_ buf: RustBuffer) throws -> HeardWor
 #endif
 public func FfiConverterTypeHeardWord_lower(_ value: HeardWord) -> RustBuffer {
     return FfiConverterTypeHeardWord.lower(value)
+}
+
+
+/**
+ * How a project file's agent stands.
+ */
+public struct HeldDeclared {
+    public var paused: Bool
+    public var idleStopped: Bool
+    public var failed: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(paused: Bool, idleStopped: Bool, failed: String?) {
+        self.paused = paused
+        self.idleStopped = idleStopped
+        self.failed = failed
+    }
+}
+
+#if compiler(>=6)
+extension HeldDeclared: Sendable {}
+#endif
+
+
+extension HeldDeclared: Equatable, Hashable {
+    public static func ==(lhs: HeldDeclared, rhs: HeldDeclared) -> Bool {
+        if lhs.paused != rhs.paused {
+            return false
+        }
+        if lhs.idleStopped != rhs.idleStopped {
+            return false
+        }
+        if lhs.failed != rhs.failed {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(paused)
+        hasher.combine(idleStopped)
+        hasher.combine(failed)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHeldDeclared: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HeldDeclared {
+        return
+            try HeldDeclared(
+                paused: FfiConverterBool.read(from: &buf), 
+                idleStopped: FfiConverterBool.read(from: &buf), 
+                failed: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HeldDeclared, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.paused, into: &buf)
+        FfiConverterBool.write(value.idleStopped, into: &buf)
+        FfiConverterOptionString.write(value.failed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldDeclared_lift(_ buf: RustBuffer) throws -> HeldDeclared {
+    return try FfiConverterTypeHeldDeclared.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldDeclared_lower(_ value: HeldDeclared) -> RustBuffer {
+    return FfiConverterTypeHeldDeclared.lower(value)
 }
 
 
@@ -23191,6 +23414,30 @@ fileprivate struct FfiConverterOptionTypeCardButton: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeHeldDeclared: FfiConverterRustBuffer {
+    typealias SwiftType = HeldDeclared?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeHeldDeclared.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeHeldDeclared.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeKitCarryMoves: FfiConverterRustBuffer {
     typealias SwiftType = KitCarryMoves?
 
@@ -26525,6 +26772,14 @@ public func chatMenu(kind: KitMenuKind, chat: KitMenuChat, context: KitMenuConte
     )
 })
 }
+public func chatNotes(chat: ChatHolds, nowMs: Int64) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_chat_notes(
+        FfiConverterTypeChatHolds_lower(chat),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
 /**
  * A code block's colored runs (`crate::highlight`).
  */
@@ -27384,6 +27639,19 @@ public func mediaWhole(bytes: Int64, size: Int64) -> Bool  {
 })
 }
 /**
+ * The agents @ lists in a chat, by topic (`mentions::agents`): the rows of
+ * the chat's project, `group`, first.
+ */
+public func mentionAgents(list: KitChatList, topic: String?, group: String?) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_mention_agents(
+        FfiConverterTypeKitChatList_lower(list),
+        FfiConverterOptionString.lower(topic),
+        FfiConverterOptionString.lower(group),$0
+    )
+})
+}
+/**
  * What the composer says while a message in a shared chat names a person.
  * A queued owner message with its shown text edited: the edit with the
  * references block's lines for the names it still has.
@@ -27540,6 +27808,16 @@ public func originTitle(kind: String, name: String?) -> String  {
     uniffi_vendetta_kit_fn_func_origin_title(
         FfiConverterString.lower(kind),
         FfiConverterOptionString.lower(name),$0
+    )
+})
+}
+/**
+ * An OS as people name it: `macos` is macOS; empty when it is not known.
+ */
+public func osName(os: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_os_name(
+        FfiConverterString.lower(os),$0
     )
 })
 }
@@ -28499,11 +28777,12 @@ public func taskPriorityLabel(priority: String) -> String  {
 /**
  * [`sections`] over JSON.
  */
-public func taskSections(tasks: String, nowMs: Double, byProject: Bool) -> String  {
+public func taskSections(tasks: String, nowMs: Double, tomorrowMs: Double, byProject: Bool) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_task_sections(
         FfiConverterString.lower(tasks),
         FfiConverterDouble.lower(nowMs),
+        FfiConverterDouble.lower(tomorrowMs),
         FfiConverterBool.lower(byProject),$0
     )
 })
@@ -29149,6 +29428,17 @@ public func wordsProviderName(harnesses: String, provider: String) -> String  {
     )
 })
 }
+/**
+ * How long ago something was recorded: "just now", "5 min ago", "3 hours ago", "1 day ago".
+ */
+public func wordsRecordedAgo(atMs: Int64, nowMs: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_words_recorded_ago(
+        FfiConverterInt64.lower(atMs),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
 public func wordsSpanShapes() -> SpanShapes  {
     return try!  FfiConverterTypeSpanShapes_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_words_span_shapes($0
@@ -29166,7 +29456,7 @@ public func wordsSubagentStatus(status: String) -> String  {
 })
 }
 /**
- * A count of tokens as 950, 12.3k, or 4.5M.
+ * A count of tokens as 950, 12.3k, 713k, or 4.5M: never more than there are.
  */
 public func wordsTokens(count: Int64) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -29265,6 +29555,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_chat_menu() != 10399) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_chat_notes() != 22785) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_code_tokens() != 15896) {
@@ -29537,6 +29830,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_media_whole() != 16278) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_mention_agents() != 63801) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_mention_edited() != 61362) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29583,6 +29879,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_origin_title() != 29060) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_os_name() != 16731) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_overview_task_due() != 20986) {
@@ -29864,7 +30163,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_task_priority_label() != 29117) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_task_sections() != 62597) {
+    if (uniffi_vendetta_kit_checksum_func_task_sections() != 46980) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_task_status_label() != 30359) {
@@ -30053,13 +30352,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_words_provider_name() != 34606) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_words_recorded_ago() != 61902) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_words_span_shapes() != 44682) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_subagent_status() != 37187) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_words_tokens() != 34967) {
+    if (uniffi_vendetta_kit_checksum_func_words_tokens() != 49248) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_worker_icon() != 53937) {
@@ -30147,9 +30449,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_reference_topic() != 59005) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_method_chatengine_remove() != 60155) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_row_count() != 49583) {

@@ -3,9 +3,9 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// The app's color: buttons, links, the owner's bubbles, and highlights.
+/// The app's color: buttons and highlights. The default is the ink of the text.
 enum AccentChoice: String, CaseIterable, Identifiable {
-    case teal, blue, indigo, purple, pink, red, orange, green, graphite, custom
+    case `default`, teal, blue, indigo, purple, pink, red, orange, green, graphite, custom
 
     var id: Self { self }
 
@@ -14,7 +14,8 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     /// The preset, or nil for the custom color.
     var preset: Color? {
         switch self {
-        case .teal: return Color("AccentColor")
+        case .default: return Quiet.ink
+        case .teal: return Self.tealPair
         case .blue: return .blue
         case .indigo: return .indigo
         case .purple: return .purple
@@ -26,6 +27,11 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         case .custom: return nil
         }
     }
+
+    private static let tealPair = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: 0.369, green: 0.851, blue: 0.831, alpha: 1) : UIColor(red: 0.051, green: 0.541, blue: 0.659, alpha: 1)
+    })
 }
 
 /// The chosen accent, read by every view that colors with it; changing it
@@ -88,12 +94,9 @@ final class AccentStore {
     }
 
     /// UIKit draws some controls itself, such as the back button; they follow
-    /// the window's tint. The default leaves the asset's light and dark pair.
+    /// the window's tint. The default leaves the asset's ink.
     func applyToWindows() {
-        let tint: UIColor? = contextColor ?? (choice == .teal ? nil : {
-            let resolved = color.resolve(in: EnvironmentValues())
-            return UIColor(red: CGFloat(resolved.red), green: CGFloat(resolved.green), blue: CGFloat(resolved.blue), alpha: 1)
-        }())
+        let tint: UIColor? = contextColor ?? (choice == .default ? nil : UIColor(color))
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.tintColor != tint {
                 window.tintColor = tint
@@ -103,10 +106,10 @@ final class AccentStore {
 
     private init() {
         matchProjects = UserDefaults.standard.object(forKey: Self.matchKey) as? Bool ?? true
-        choice = UserDefaults.standard.string(forKey: Self.choiceKey).flatMap(AccentChoice.init) ?? .teal
+        choice = UserDefaults.standard.string(forKey: Self.choiceKey).flatMap(AccentChoice.init) ?? .default
         let parts = (UserDefaults.standard.string(forKey: Self.customKey) ?? "")
             .split(separator: ",").compactMap { Double($0) }
-        custom = parts.count == 3 ? Color(.sRGB, red: parts[0], green: parts[1], blue: parts[2]) : Color("AccentColor")
+        custom = parts.count == 3 ? Color(.sRGB, red: parts[0], green: parts[1], blue: parts[2]) : AccentChoice.teal.preset ?? .teal
     }
 }
 
@@ -124,13 +127,13 @@ struct AccentPicker: View {
     @Bindable private var store = AccentStore.shared
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 12)], spacing: 12) {
+        HStack(spacing: 0) {
             ForEach(AccentChoice.allCases.filter { $0 != .custom }) { choice in
                 Button {
                     Haptics.select()
                     store.choice = choice
                 } label: {
-                    swatch(choice.preset ?? .gray, selected: store.choice == choice)
+                    swatch(choice.preset ?? .gray, check: choice == .default ? Quiet.paper : .white, selected: store.choice == choice)
                 }
                 // Several buttons share this row; each must take its own taps.
                 .buttonStyle(.borderless)
@@ -138,26 +141,29 @@ struct AccentPicker: View {
                 .accessibilityAddTraits(store.choice == choice ? .isSelected : [])
             }
         }
-        .padding(.vertical, 6)
+        // The first swatch on the rows' left edge.
+        .padding(.horizontal, -5)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Color")
         ColorPicker(
-            "Custom Color",
             selection: Binding(get: { store.custom }, set: { store.custom = $0; store.choice = .custom }),
-            supportsOpacity: false)
+            supportsOpacity: false
+        ) { SettingsLabel("Custom Color", symbol: "eyedropper") }
         .accessibilityIdentifier("accent-custom")
     }
 
-    private func swatch(_ color: Color, selected: Bool) -> some View {
+    private func swatch(_ color: Color, check: Color, selected: Bool) -> some View {
         Circle()
             .fill(color)
-            .frame(width: 36, height: 36)
+            .frame(width: 26, height: 26)
             .overlay {
                 if selected {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(check)
                 }
             }
             .padding(3)
             .overlay(Circle().strokeBorder(selected ? color : .clear, lineWidth: 2))
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Circle())
     }
 }

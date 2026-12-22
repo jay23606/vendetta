@@ -1,8 +1,10 @@
 // Expandable tool calls and ordered Message.parts: in-place order of text, tool lines, and edit cards,
 // on-demand tool_detail requests, loading state, status/input/output/truncation, absent detail,
-// in-memory open-chat cache (and refresh of running calls), and showToolCalls/showLiveDiffs settings.
+// in-memory open-chat cache (and refresh of running calls), showToolCalls/showLiveDiffs settings, and
+// no key or its marks in what the page shows.
 import { expect, test } from "vitest";
-import { all, go, mock, openApp, openRuns, sentFrames, waitFor, within } from "../test/app";
+import { createStore, entries, set } from "idb-keyval";
+import { all, go, mock, openApp, openRuns, reloadApp, sentFrames, waitFor, within } from "../test/app";
 
 test("renders Message.parts in order with tool lines and live-diff cards in place", async () => {
   await openApp("#/topic/t1");
@@ -24,14 +26,16 @@ test("renders Message.parts in order with tool lines and live-diff cards in plac
   expect(children[1]).toHaveClass("tool-call");
   expect(children[1]).toHaveAttribute("data-tool-key", "kr1");
   expect(children[1]).toHaveTextContent("Read");
-  expect(children[1]).toHaveTextContent("(src/a.rs)");
+  expect(children[1]).toHaveTextContent("src/a.rs");
 
   expect(children[2]).toHaveClass("md");
   expect(children[2]).toHaveTextContent("Found it, fixing.");
 
   // Normal folds the calls after it into one run line; the edit's card follows it.
   expect(children[3]).toHaveClass("tool-run");
-  expect(children[3]).toHaveTextContent("3 tools");
+  const line = within(children[3] as HTMLElement).getByRole("button");
+  expect(line).toHaveAccessibleName(/\d/);
+  expect(line.querySelector(".tool-run__work")).toHaveTextContent(/^\d+$/);
 
   expect(children[4]).toHaveClass("live-edits");
   expect(children[4].querySelector('.live-edit[data-edit="ka1"]')).not.toBeNull();
@@ -99,7 +103,7 @@ test("expands on demand, sends tool_detail, shows loading, input, output, status
   await user.click(within(missCall()!).getByRole("button"));
   await waitFor(() => expect(missCall()!).toHaveTextContent("Details unavailable"));
   expect(missCall()!).toHaveTextContent("Read");
-  expect(missCall()!).toHaveTextContent("(src/gone.rs)");
+  expect(missCall()!).toHaveTextContent("src/gone.rs");
 });
 
 test("refreshes a running tool call when re-expanded and clears cache when leaving the chat", async () => {
@@ -165,7 +169,7 @@ test("renders edit as an expandable tool line when showLiveDiffs is off", async 
   await openRuns(user, editTool);
   expect(all(".live-edit")).toHaveLength(0);
   expect(editTool()!).toHaveTextContent("Edit");
-  expect(editTool()!).toHaveTextContent("(src/a.rs)");
+  expect(editTool()!).toHaveTextContent("src/a.rs");
 
   await user.click(within(editTool()!).getByRole("button"));
   await waitFor(() => expect(editTool()!).toHaveAttribute("data-status", "ok"));
@@ -190,4 +194,69 @@ test("a long text part in a response with tool lines collapses and expands as pl
   expect(parts()!.querySelector('.tool-call[data-tool-key="kr1"]')).not.toBeNull();
   await user.click(more()!);
   await waitFor(() => expect(parts()!).toHaveTextContent("Line 79 of"));
+});
+
+const MARK = "\uFDD1";
+
+/** What the page says, to eyes and to a screen reader: its text, titles and labels. */
+function said(): string {
+  const labels = [...document.querySelectorAll("[title], [aria-label]")].flatMap((el) => [el.getAttribute("title"), el.getAttribute("aria-label")]);
+  return [document.body.textContent, ...labels].join("\n");
+}
+
+const KEYS = /\uFDD1|kr1|kb2|krun1|kfail1|ktrunc1|kmiss1/;
+
+test("no key or mark shows on a tool line, folded and open, running and finished", async () => {
+  const { user } = await openApp("#/topic/t1");
+  await mock("/tool-parts?topic=t1&extra=1");
+  const runCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="krun1"]');
+  await waitFor(() => expect(document.querySelector(".tool-run__line")).not.toBeNull());
+  expect(runCall()).toBeNull();
+  expect(said()).not.toMatch(KEYS);
+
+  await openRuns(user, runCall);
+  await user.click(within(runCall()!).getByRole("button"));
+  await waitFor(() => expect(runCall()!).toHaveAttribute("data-status", "running"));
+  expect(said()).toContain("cargo test --workspace");
+  expect(said()).not.toMatch(KEYS);
+
+  await mock("/state?topic=t1&state=idle");
+  await waitFor(() => expect([...document.querySelectorAll(".tool-run__line")].at(-1)).toHaveTextContent("Worked"));
+  expect(said()).toContain("cargo test --workspace");
+  expect(said()).not.toMatch(KEYS);
+});
+
+test("a chat this browser saved with marks in its text opens without them, its lines still opening", async () => {
+  await openApp("#/topic/t1");
+  await mock("/tool-parts?topic=t1&extra=1");
+  const store = createStore("vendetta-state", "kv");
+  const line = "Bash(cargo test --workspace)";
+  const saved = async () => (await entries<string, unknown>(store)).find(([, chat]) => typeof chat === "string" && chat.includes(line)) as [string, string] | undefined;
+  await waitFor(async () => expect(await saved()).toBeDefined(), { timeout: 8000 });
+
+  // As a build saved it whose kit did not know the marks; the reload is sent only what it missed.
+  const [key, chat] = (await saved())!;
+  await set(key, chat.replaceAll(line, `${line}${MARK}krun1${MARK}`), store);
+  const { user } = await reloadApp();
+  const runCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="krun1"]');
+  await openRuns(user, runCall);
+  expect(said()).toContain("cargo test --workspace");
+  expect(said()).not.toMatch(KEYS);
+  await user.click(within(runCall()!).getByRole("button"));
+  await waitFor(() => expect(runCall()!).toHaveTextContent("cargo test --workspace --no-fail-fast"));
+});
+
+test("tool lines still open after the page loads again, and again", async () => {
+  let { user } = await openApp("#/topic/t1");
+  await mock("/tool-parts?topic=t1&extra=1");
+  const store = createStore("vendetta-state", "kv");
+  const saved = async () => (await entries<string, unknown>(store)).some(([, chat]) => typeof chat === "string" && chat.includes("Bash(cargo test --workspace)"));
+  await waitFor(async () => expect(await saved()).toBe(true), { timeout: 8000 });
+  const runCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="krun1"]');
+  for (let opening = 0; opening < 2; opening++) {
+    ({ user } = await reloadApp());
+    await openRuns(user, runCall);
+    await user.click(within(runCall()!).getByRole("button"));
+    await waitFor(() => expect(runCall()!).toHaveTextContent("cargo test --workspace --no-fail-fast"));
+  }
 });

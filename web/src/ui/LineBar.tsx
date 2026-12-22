@@ -106,7 +106,7 @@ export function LineBar() {
     case "listening":
       state = "Listening";
       detail = heard ? (live ? `“${live}”` : "Hearing you…") : problem ?? (looking ? `looking at ${looking}` : "Say what you need.");
-      tone = heard ? "alarm" : "accent";
+      tone = "live";
       break;
     case "sending":
     case "waiting":
@@ -117,7 +117,7 @@ export function LineBar() {
     case "speaking":
       state = "Speaking";
       detail = spoken || "…";
-      tone = "live";
+      tone = "ready";
       break;
     case "muted":
       state = "Muted";

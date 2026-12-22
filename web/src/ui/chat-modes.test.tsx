@@ -1,9 +1,9 @@
 // The web chat's header switch, numbered question keys, queued cards and composer chips.
 import { expect, test } from "vitest";
-import { all, mock, openApp, screen, sentFrames, waitFor, within } from "../test/app";
+import { all, mock, openApp, screen, sentFrames, strip, waitFor, within } from "../test/app";
 
 const header = () => within(document.querySelector<HTMLElement>(".chat__head")!);
-const composerField = () => document.querySelector<HTMLElement>(".composer__row .composer__field")!;
+const composerField = () => document.querySelector<HTMLElement>(".composer .composer__field")!;
 
 test("the header's View switch moves between Reply, Normal and All, and the device keeps it", async () => {
   const { user } = await openApp("#/topic/t1");
@@ -17,9 +17,11 @@ test("the header's View switch moves between Reply, Normal and All, and the devi
   expect(localStorage.getItem("vendetta.chatMode")).toBe('"all"');
 });
 
-test("the header names the project, harness and model", async () => {
+test("the header names the project beside the harness's logo, and the message box the model", async () => {
   await openApp("#/topic/t2");
-  await waitFor(() => expect(document.querySelector(".chat__project")?.textContent).toMatch(/Claude/));
+  await waitFor(() => expect(document.querySelector(".chat__place")).toHaveTextContent(/^vendetta$/));
+  expect(document.querySelector<HTMLElement>(".chat__place .provider-icon")).toHaveAccessibleName(/\S/);
+  await waitFor(() => expect(document.querySelector(".composer__setting")).toHaveTextContent(/^GPT-5\.5 Codex · high/));
 });
 
 test("the newest question takes 1–9", async () => {
@@ -39,7 +41,7 @@ test("the newest question takes 1–9", async () => {
   expect(frames[0].data).toMatch(/:pick-\d+:1$/);
 });
 
-test("a running chat's queued messages show as cards above the composer, with a way to take one back", async () => {
+test("a running chat's queued message shows at once on the message box, with a way to take one back", async () => {
   const { user } = await openApp("#/topic/t1");
   await waitFor(() => expect(composerField()).toBeTruthy());
   await user.type(composerField(), "later, please");
@@ -56,7 +58,7 @@ test("a running chat's queued messages show as cards above the composer, with a 
 test("the composer shows the model as text and the context as a percent", async () => {
   await openApp("#/topic/t2");
   await waitFor(() => expect(document.querySelector(".composer__context")).not.toBeNull());
-  expect(all(".composer__context")[0]).toHaveTextContent(/%$/);
+  expect(all(".composer__context")[0]).toHaveTextContent(/^\d+% of context$/);
 });
 
 test("Ctrl+Enter answers the recommended option and opens the next chat that needs the owner", async () => {
@@ -157,36 +159,42 @@ test("Ctrl+Enter does nothing while the chat's menu is open", async () => {
 });
 
 const queueCards = () => within(screen.getByRole("list", { name: "Queued messages" }));
-/** Queues a message on the open running chat, as the composer's Queue button does. */
-async function queueMessage(user: Awaited<ReturnType<typeof openApp>>["user"], text: string, shown = true) {
+/** Queues a message on the open running chat, as the composer's Queue button does; the newest shows at once. */
+async function queueMessage(user: Awaited<ReturnType<typeof openApp>>["user"], text: string) {
   await user.type(composerField(), text);
   await user.click(screen.getByRole("button", { name: "Queue for after this turn" }));
-  await waitFor(() => expect(shown ? queueCards().getByText(text) : queueCards().getByRole("button", { name: "1 more queued" })).toBeInTheDocument());
+  await waitFor(() => expect(queueCards().getByText(text)).toBeInTheDocument());
 }
 
-test("an idle chat with a queue and a waiting prompt keeps the prompt's Cancel, and the queue stays in its bar", async () => {
+test("an idle chat with a queue and a waiting prompt lists both in its strip, each with what it can still do", async () => {
   const { user } = await openApp("#/topic/t1");
   await waitFor(() => expect(composerField()).toBeTruthy());
   await queueMessage(user, "later, please");
   await mock("/state?topic=t1&state=idle");
   await mock("/receipt?topic=t1&receipt=waiting&cancellable");
-  await waitFor(() => expect(within(screen.getByRole("main", { name: /./ })).getByTestId("cancel-waiting")).toBeInTheDocument());
-  // The queue item is the queue bar's, not a card.
-  expect(queueCards().queryByText("later, please")).toBeNull();
-  expect(queueCards().queryByRole("button", { name: "Remove queued message" })).toBeNull();
+  await waitFor(() => expect(strip()).toHaveTextContent("2 queued"));
+  await user.click(strip()!);
+  await waitFor(() => expect(screen.getByTestId("cancel-waiting")).toBeInTheDocument());
+  expect(queueCards().getAllByRole("listitem")).toHaveLength(2);
+  const later = queueCards().getByText("later, please").closest("li")!;
+  expect(within(later).getByRole("button", { name: "Remove queued message" })).toBeInTheDocument();
 });
 
-test("more than three cards open inline with Show fewer, never into an empty dialog", async () => {
+test("of several queued messages the newest shows, and the strip opens them all in place", async () => {
   const { user } = await openApp("#/topic/t1");
   await waitFor(() => expect(composerField()).toBeTruthy());
-  for (const text of ["one", "two", "three"]) await queueMessage(user, text);
-  await queueMessage(user, "four", false);
-  expect(queueCards().queryByText("four")).toBeNull();
-  await user.click(queueCards().getByRole("button", { name: "1 more queued" }));
-  expect(queueCards().getByText("four")).toBeInTheDocument();
+  for (const text of ["one", "two", "three", "four"]) await queueMessage(user, text);
+  const texts = () => queueCards().getAllByRole("listitem").map((el) => el.querySelector(".queued__text")?.textContent);
+  expect(texts()).toEqual(["four"]);
+  await waitFor(() => expect(strip()).toHaveTextContent("4 queued"));
+  await user.click(strip()!);
+  await waitFor(() => expect(texts()).toEqual(["one", "two", "three", "four"]));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(queueCards().getByRole("button", { name: "Show fewer" }));
-  expect(queueCards().queryByText("four")).toBeNull();
+  // Beside its name, the order and Clear.
+  await user.click(screen.getByRole("button", { name: "Reorder or clear…" }));
+  await user.click(within(await screen.findByRole("dialog", { name: "Queue" })).getByRole("button", { name: "Close" }));
+  await user.click(strip()!);
+  await waitFor(() => expect(texts()).toEqual(["four"]));
 });
 
 test("a waiting prompt's pressed Cancel frees again when the worker's state for it changes", async () => {

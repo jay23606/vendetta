@@ -79,7 +79,7 @@ interface Change {
   hidden?: boolean;
 }
 const h = (header: string | undefined, old_start: number, new_start: number, text: string): Hunk => ({
-  ...(header ? { header } : {}),
+  ...(header === undefined ? {} : { header }),
   old_start,
   new_start,
   lines: text
@@ -90,7 +90,7 @@ const h = (header: string | undefined, old_start: number, new_start: number, tex
 });
 
 const LINK_RS_1 = h(
-  "@@ -40,12 +40,21 @@ impl Link {",
+  "pub struct Link {",
   40,
   40,
   `
@@ -132,7 +132,7 @@ const LINK_RS_1B = h(
 `,
 );
 const LINK_RS_2 = h(
-  "@@ -118,7 +134,9 @@ mod tests {",
+  "mod tests {",
   118,
   134,
   `
@@ -149,7 +149,7 @@ const LINK_RS_2 = h(
 `,
 );
 const SESSION_TS = h(
-  "@@ -88,12 +88,16 @@ export class Session {",
+  "export class Session {",
   88,
   88,
   `
@@ -170,7 +170,7 @@ const SESSION_TS = h(
 `,
 );
 const BACKOFF_TS = h(
-  "@@ -1,15 +1,16 @@",
+  "",
   1,
   1,
   `
@@ -195,7 +195,7 @@ const BACKOFF_TS = h(
 `,
 );
 const CARGO_LOCK = h(
-  "@@ -88,6 +88,15 @@ dependencies = [",
+  "dependencies = [",
   88,
   88,
   `
@@ -217,7 +217,7 @@ const CARGO_LOCK = h(
 `,
 );
 const PROTOCOL_MD = h(
-  "@@ -31,6 +31,9 @@ The app keeps one WebSocket open.",
+  "The app keeps one WebSocket open.",
   31,
   31,
   `
@@ -233,7 +233,7 @@ const PROTOCOL_MD = h(
 
 // What the work tree holds that no commit has yet.
 const WORK_LINK = h(
-  "@@ -52,7 +52,8 @@ impl Link {",
+  "impl Link {",
   52,
   52,
   `
@@ -247,7 +247,7 @@ const WORK_LINK = h(
 `,
 );
 const WORK_SESSION = h(
-  "@@ -95,6 +95,9 @@ export class Session {",
+  "export class Session {",
   95,
   95,
   `
@@ -262,7 +262,7 @@ const WORK_SESSION = h(
 `,
 );
 const WORK_TEST = h(
-  "@@ -0,0 +1,13 @@",
+  "",
   0,
   1,
   `
@@ -451,7 +451,7 @@ function changes(): Change[] {
               status: "modified",
               hunks: [
                 h(
-                  "@@ -61,7 +61,9 @@ pub fn place(card: Size, monitor: Rect) -> Point {",
+                  "pub fn place(card: Size, monitor: Rect) -> Point {",
                   61,
                   61,
                   `
@@ -493,7 +493,7 @@ function changes(): Change[] {
               status: "modified",
               hunks: [
                 h(
-                  "@@ -24,6 +24,4 @@ export function Checkout() {",
+                  "export function Checkout() {",
                   24,
                   24,
                   `
@@ -536,7 +536,7 @@ function changes(): Change[] {
               status: "modified",
               hunks: [
                 h(
-                  "@@ -12,7 +12,7 @@ pub struct Invoice {",
+                  "pub struct Invoice {",
                   12,
                   12,
                   `
@@ -580,7 +580,7 @@ function changes(): Change[] {
               status: "added",
               hunks: [
                 h(
-                  "@@ -0,0 +1,8 @@",
+                  "",
                   0,
                   1,
                   `
@@ -664,7 +664,7 @@ export function demoChanges(): Change[] {
     status: "modified",
     hunks: [
       h(
-        "@@ -40,10 +40,12 @@ async fn session_expires() {",
+        "async fn session_expires() {",
         40,
         40,
         `
@@ -687,7 +687,7 @@ export function demoChanges(): Change[] {
     status: "modified",
     hunks: [
       h(
-        "@@ -12,6 +12,7 @@ impl Session {",
+        "impl Session {",
         12,
         12,
         `
@@ -702,14 +702,14 @@ export function demoChanges(): Change[] {
   const limiter: File = {
     path: "src/limit/bucket.rs",
     status: "added",
-    hunks: [h("@@ -0,0 +1,8 @@", 0, 1, "\n+pub struct Bucket {\n+    tokens: f64,\n+    rate: f64,\n+}\n+\n+impl Bucket {\n+    pub fn take(&mut self) -> bool {\n+        self.tokens >= 1.0\n+    }\n+}\n")],
+    hunks: [h("", 0, 1, "\n+pub struct Bucket {\n+    tokens: f64,\n+    rate: f64,\n+}\n+\n+impl Bucket {\n+    pub fn take(&mut self) -> bool {\n+        self.tokens >= 1.0\n+    }\n+}\n")],
   };
   const checkout: File = {
     path: "src/checkout/Summary.tsx",
     status: "modified",
     hunks: [
       h(
-        "@@ -18,5 +18,7 @@ export function Summary() {",
+        "export function Summary() {",
         18,
         18,
         `
@@ -723,7 +723,7 @@ export function demoChanges(): Change[] {
     ],
   };
   return [
-    make({ id: "c7f3a", title: "Make the session expiry test deterministic", project: "atlas-api", branch: "fix-flaky-auth", topic: "t1", ago: 12, pr: 412, commit: "9e14b07", files: [expiry, sessionRs], work: [{ ...sessionRs, tree: "staged" }, { ...expiry, tree: "unstaged" }, { path: "tests/clock.rs", status: "added", tree: "untracked", hunks: [h("@@ -0,0 +1,2 @@", 0, 1, "\n+mod clock;\n+pub use clock::Clock;\n")] }] }),
+    make({ id: "c7f3a", title: "Make the session expiry test deterministic", project: "atlas-api", branch: "fix-flaky-auth", topic: "t1", ago: 12, pr: 412, commit: "9e14b07", files: [expiry, sessionRs], work: [{ ...sessionRs, tree: "staged" }, { ...expiry, tree: "unstaged" }, { path: "tests/clock.rs", status: "added", tree: "untracked", hunks: [h("", 0, 1, "\n+mod clock;\n+pub use clock::Clock;\n")] }] }),
     make({ id: "c91be", title: "Rate limit the public API", project: "atlas-api", branch: "rate-limit", topic: "t2", ago: 55, commit: "51c0d2e", files: [limiter], work: [] }),
     make({ id: "c4d20", title: "Checkout redesign behind a flag", project: "atlas-web", branch: "checkout-v2", topic: "t3", ago: 16, commit: "a21cc90", files: [checkout], work: [] }),
   ];
@@ -784,7 +784,7 @@ const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** The nav badge: changes with open comments. */
 export const changesBadge = () => world.filter((c) => !c.hidden && c.state === "open" && openComments(c) > 0).length;
 
-/** A change's row: its title over branch, state, counts, open comments, and age, as the plugin's. */
+/** A change's row: its title and age over its state, open comments, agent, branch, and counts, as the plugin's. */
 function changeRow(c: Change): J {
   const [add, del] = sum(latest(c).files);
   const open = openComments(c);
@@ -792,7 +792,14 @@ function changeRow(c: Change): J {
     kind: "row",
     title: c.title,
     project: { name: c.project },
-    spans: [{ text: c.branch, faint: true }, STATE[c.state], { text: `+${add} −${del}`, mono: true }, ...(open ? [{ text: plural(open, "comment"), tone: "ask" }] : []), AGE(c.updated)],
+    spans: [
+      STATE[c.state],
+      ...(open ? [{ text: plural(open, "comment"), tone: "ask" }] : []),
+      ...(titleOf(c.topic) === c.title ? [] : [{ text: titleOf(c.topic), faint: true }]),
+      { text: c.branch, faint: true },
+      { text: `+${add} −${del}`, mono: true },
+      AGE(c.updated),
+    ],
     facets: { project: [c.project], agent: [c.topic], state: [c.state] },
     search: [c.title, c.branch, c.project, titleOf(c.topic)],
     on: { page: `change-${c.id}` },
@@ -811,9 +818,9 @@ function listPage(): J {
   nodes.filters = {
     kind: "filter_bar",
     facets: [
-      { id: "project", label: "Project", style: "chips", options: projects.map((p) => ({ value: p, label: p, project: { name: p } })) },
-      { id: "agent", label: "Agent", style: "menu", icon: { symbol: "person" }, options: agents.map((t) => ({ value: t, label: titleOf(t) })) },
       { id: "state", label: "State", style: "chips", options: ["open", "merged", "closed"].map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) })) },
+      { id: "project", label: "Project", style: "menu", options: projects.map((p) => ({ value: p, label: p, project: { name: p } })) },
+      { id: "agent", label: "Agent", style: "menu", options: agents.map((t) => ({ value: t, label: titleOf(t) })) },
     ],
   };
   nodes.rows = { kind: "list", empty: "No changes match", children: sorted.map((c) => `row:${c.id}`) };
@@ -916,6 +923,8 @@ const where = (c: Change) => `${c.branch} → ${c.base} · ${STATE[c.state].text
 
 /** The most a node may weigh: a tree's entries go on in parts past it. */
 const NODE_BUDGET = 15_500;
+/** How many files a stack of them holds. */
+const FILES_PART = 400;
 
 /**
  * Files as a page draws them: a tree (in parts when long), and each file with its
@@ -943,7 +952,7 @@ function filesInto(nodes: Record<string, J>, page: string, files: File[], thread
   nodes.tree = { kind: "file_tree", label: "Files", entries: parts[0], ...(partKeys.length ? { parts: partKeys } : {}) };
   partKeys.forEach((key, i) => (nodes[key] = { kind: "file_tree", entries: parts[i + 1] }));
 
-  const keys = ["tree"];
+  const keys: string[] = [];
   files.forEach((f, i) => {
     const [add, del] = counts(f);
     const fileKey = `f:${i}`;
@@ -956,7 +965,7 @@ function filesInto(nodes: Record<string, J>, page: string, files: File[], thread
       f.hunks.forEach((part, k) => {
         const key = `h:${i}:${k}`;
         // A part without a header goes on from where the one before it ended.
-        const hunk = part.header ? part : { ...part, old_start: next.old, new_start: next.new };
+        const hunk = part.header === undefined ? { ...part, old_start: next.old, new_start: next.new } : part;
         next = { old: hunk.old_start + hunk.lines.filter(([op]) => op !== "+").length, new: hunk.new_start + hunk.lines.filter(([op]) => op !== "-").length };
         nodes[key] = { kind: "diff_hunk", ...hunk, mark: { item: item(f.path), labels: labels(hunk) } };
         children.push(key);
@@ -989,7 +998,15 @@ function filesInto(nodes: Record<string, J>, page: string, files: File[], thread
     };
     keys.push(fileKey);
   });
-  return keys;
+  // In stacks of a bounded size, as the plugin sends them.
+  const stacks: string[] = [];
+  for (let i = 0; i < keys.length; i += FILES_PART) {
+    const key = `files:${stacks.length}`;
+    nodes[key] = { kind: "stack", axis: "column", children: keys.slice(i, i + FILES_PART) };
+    stacks.push(key);
+  }
+  nodes.files = { kind: "stack", axis: "column", children: stacks };
+  return ["tree", "files"];
 }
 
 function changePage(c: Change, n?: number): J | undefined {
@@ -1020,11 +1037,10 @@ function changePage(c: Change, n?: number): J | undefined {
     nodes.merged = { kind: "notice", kicker: "Merged", tone: "ok", text: `Merged into ${c.base}` };
     top.push("merged");
   }
-  nodes.top = { kind: "stack", chat: c.topic, children: [...top, "files"] };
   // A thread from a later revision is not on an earlier one; one outdated on the latest shows in place on its own.
   const threads = c.threads.map((t) => (frozen && rev.n !== latest(c).n && t.state !== "outdated" ? { ...t, file: -1 } : t));
   const files = filesInto(nodes, page, rev.files, threads, (path) => `change ${c.id} r${rev.n} · ${path}`);
-  nodes.files = { kind: "section", title: `${plural(rev.files.length, "file")} changed`, children: files };
+  nodes.top = { kind: "stack", chat: c.topic, children: [...top, ...files] };
   return { title: c.title, root: "top", nodes };
 }
 
@@ -1084,11 +1100,10 @@ function commitPage(c: Change, sha: string): J | undefined {
   const files = commitFiles(c, m);
   const [add, del] = bigStats.get(m.sha) ?? sum(files);
   const nodes: Record<string, J> = {};
-  nodes.top = { kind: "stack", chat: c.topic, children: ["head", "back", "files"] };
   nodes.head = { kind: "header", title: m.subject, subtitle: `${m.sha.slice(0, 8)} · ${m.author ?? "Agent"} · +${add} −${del}`, trailing: [] };
   nodes.back = { kind: "button", label: "Back to commits", style: "ghost", back: true, on: { page: `commits-${c.id}` } };
   const keys = filesInto(nodes, page, files, m.threads ?? [], (path) => `commit ${m.sha.slice(0, 7)} · ${path}`);
-  nodes.files = { kind: "section", title: `${plural(files.length, "file")} changed`, children: keys };
+  nodes.top = { kind: "stack", chat: c.topic, children: ["head", "back", ...keys] };
   return { title: m.subject, root: "top", nodes };
 }
 
@@ -1110,8 +1125,7 @@ function workPage(c: Change): J {
     return { title: `Uncommitted · ${c.title}`, root: "top", nodes };
   }
   const keys = filesInto(nodes, page, w.files, w.threads, (path) => `uncommitted ${c.id} · ${path}`);
-  nodes.files = { kind: "section", title: `${plural(w.files.length, "file")} not committed`, children: keys };
-  nodes.top.children.push("files");
+  nodes.top.children.push(...keys);
   return { title: `Uncommitted · ${c.title}`, root: "top", nodes };
 }
 
@@ -1139,8 +1153,7 @@ function turnPage(c: Change): J {
     return { title: `This turn · ${c.title}`, root: "top", nodes };
   }
   const keys = filesInto(nodes, page, files, [], (path) => `change ${c.id} this turn · ${path}`);
-  nodes.files = { kind: "section", title: `${plural(files.length, "file")} changed this turn`, children: keys };
-  nodes.top.children.push("files");
+  nodes.top.children.push(...keys);
   return { title: `This turn · ${c.title}`, root: "top", nodes };
 }
 

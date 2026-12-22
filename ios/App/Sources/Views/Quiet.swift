@@ -81,6 +81,8 @@ enum Quiet {
     static let limitInkUI = dynamicUI(0xb04e0a, 0xff9950)
     /// A sign cut into a filled tone.
     static let onTone = Color(uiColor: dynamicUI(0xffffff, 0x0b0c0e))
+    /// How much is used, as a bar: a colour of its own, as green says at work; amber and red as it runs out.
+    static let bar = Color(uiColor: dynamicUI(0x64778f, 0x8fa5c0))
 
     // MARK: A chat's own colours
 
@@ -175,14 +177,9 @@ enum Quiet {
         static let rowTitle = Font.callout.weight(.medium)
         /// A row that needs the owner, or holds something unread.
         static let rowTitleUnread = Font.callout.weight(.semibold)
-        static let rowSecondary = Font.subheadline
         /// Names about a thing: host, project, model, branch.
         static let meta = Font.footnote
-        /// A key and value table's label and its value.
-        static let label = Font.subheadline
-        static let value = Font.subheadline
-        /// Digits of one width for figures, times and counts; the code font is for code, commands and paths.
-        static let figure = Font.subheadline.monospacedDigit()
+        /// Digits of one width for times and counts; the code font is for code, commands and paths.
         static let time = Font.footnote.monospacedDigit()
         static let count = Font.footnote.weight(.semibold).monospacedDigit()
         static let code = Font.system(.footnote, design: .monospaced)
@@ -195,30 +192,27 @@ enum Quiet {
 
     enum Metrics {
         static let gutter: CGFloat = 20
+        /// The margin at both sides of every screen that is not a chat.
+        static let side: CGFloat = 16
+        /// A list row's leading icon, its state or what it is, and where its words start after it.
+        static let icon: CGFloat = 18
+        static let iconGap: CGFloat = 12
+        /// The room above a section's label.
+        static let labelAbove: CGFloat = 14
         static let rowPad: CGFloat = 10
         static let lineGap: CGFloat = 3
-        /// A row's leading mark: a monochrome circle with the state at its corner.
-        static let mark: CGFloat = 40
-        static let markNested: CGFloat = 32
-        static let markGap: CGFloat = 12
-        static let row1: CGFloat = 48
-        static let row2: CGFloat = 68
-        static let dockHeight: CGFloat = 54
         static let taskRow: CGFloat = 44
-        static let sectionAbove: CGFloat = 24
-        static let sectionBelow: CGFloat = 8
         static let hairline: CGFloat = 1
         static let ruledRow: CGFloat = 36
-        static let stepPitch: CGFloat = 36
         static let stepMarker: CGFloat = 16
         static let insetPad: CGFloat = 12
-        /// The small switch beside a title.
-        static let controlRadius: CGFloat = 6
         static let insetRadius: CGFloat = 8
         /// A chat's margin at each side, and its cards: the owner's, questions, files, code, media.
         static let chatEdge: CGFloat = 16
         static let cardRadius: CGFloat = 12
         static let chipRadius: CGFloat = 6
+        /// A chat's own picture is a square with corners this share of its side.
+        static let pictureCorner: CGFloat = 0.28
     }
 
     // MARK: Motion
@@ -374,94 +368,216 @@ struct QuietPulse: ViewModifier {
 
 // MARK: - Section label
 
-/// How many agents of a project are in a state, for a section label's counts.
-struct StateCount: Hashable {
-    var state: AgentState
-    var count: Int
-
-    /// How many of `states` are in each state, in the kit's order (what needs the owner first),
-    /// none for a state none is in.
-    static func of(_ states: [AgentState]) -> [StateCount] {
-        AgentState.counted.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
-            .filter { $0.count > 0 }
-    }
-}
-
-/// Numbers beside their glyphs, both in the state's tone; exited and unknown stay grey.
-struct GlyphCounts: View {
-    var counts: [StateCount]
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(counts.filter { $0.count > 0 }, id: \.self) { item in
-                HStack(spacing: 3) {
-                    Text("\(item.count)")
-                        .contentTransition(.numericText())
-                        .fixedSize()
-                    StateGlyph(state: item.state, size: 12)
-                }
-                .foregroundStyle(Quiet.toneInk(item.state))
-            }
-        }
-        .font(Quiet.Fonts.count)
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-    }
-}
-
-/// A quiet section heading: room above, a small semibold label, its counts and
-/// menu at the trailing edge, and a hairline beneath. Folding stays with the caller.
-struct SectionLabel<Trailing: View>: View {
-    var title: String
-    var counts: [StateCount] = []
-    /// The room above it: less for a screen's first section, right under its bar.
-    var above = Quiet.Metrics.sectionAbove
-    @ViewBuilder var trailing: Trailing
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Quiet.Metrics.sectionBelow) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(title)
-                    .font(Quiet.Fonts.section)
-                    .foregroundStyle(Quiet.muted)
-                    .lineLimit(1)
-                    .textCase(nil)
-                    .layoutPriority(1)
-                if !counts.isEmpty { GlyphCounts(counts: counts) }
-                Spacer(minLength: 4)
-                trailing
-            }
-            Hairline()
-        }
-        .padding(.top, above)
-    }
-}
-
-extension SectionLabel where Trailing == EmptyView {
-    init(title: String, counts: [StateCount] = []) {
-        self.init(title: title, counts: counts) { EmptyView() }
-    }
-}
-
-/// The `···` a section label's menu shows, with a full-size hit area.
-struct SectionMenuLabel: View {
-    var body: some View {
-        Image(systemName: "ellipsis")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Quiet.muted)
-            .frame(minWidth: 44, minHeight: 28)
-            .contentShape(Rectangle())
-            .accessibilityLabel("More")
-    }
-}
-
 /// A one-pixel-weight rule across the available width.
 struct Hairline: View {
     var color: Color = Quiet.rule
 
     var body: some View {
         Rectangle().fill(color).frame(height: Quiet.Metrics.hairline).accessibilityHidden(true)
+    }
+}
+
+/// A list section's name and count, in grey: "Needs you 3". `open` draws its fold; folding stays with the caller.
+struct ListLabel<Trailing: View>: View {
+    var title: String
+    var count: Int?
+    var open: Bool?
+    var tint = Quiet.muted
+    @ViewBuilder var trailing: Trailing
+
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, tint: Color = Quiet.muted, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.count = count
+        self.open = open
+        self.tint = tint
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(Quiet.Fonts.section).foregroundStyle(tint).lineLimit(1).layoutPriority(1)
+            if let count { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint) }
+            if let open {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Quiet.faint)
+                    .rotationEffect(.degrees(open ? 0 : -90))
+                    .accessibilityHidden(true)
+            }
+            Spacer(minLength: 4)
+            trailing
+        }
+        .textCase(nil)
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+    }
+}
+
+extension ListLabel where Trailing == EmptyView {
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, tint: Color = Quiet.muted) {
+        self.init(title, count: count, open: open, tint: tint) { EmptyView() }
+    }
+}
+
+extension Section where Parent == ListLabel<EmptyView>, Content: View, Footer == EmptyView {
+    /// A form's section under the app's own label.
+    init(label: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { ListLabel(label) })
+    }
+}
+
+/// A row that opens or sets something: an outline icon in the state column, its name, its value at the end.
+struct IconRow<Trailing: View>: View {
+    var title: String
+    var symbol: String
+    var rule: Bool
+    @ViewBuilder var trailing: Trailing
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    init(_ title: String, symbol: String, rule: Bool = true, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.symbol = symbol
+        self.rule = rule
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        let icon = Quiet.Metrics.icon * min(scale, 2)
+        HStack(spacing: Quiet.Metrics.iconGap) {
+            Image(systemName: symbol)
+                .font(.system(size: 16 * min(scale, 2)))
+                .foregroundStyle(Quiet.ink2)
+                .frame(width: icon)
+                .accessibilityHidden(true)
+            Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .frame(minHeight: 48)
+        .rowRule(rule, leading: icon + Quiet.Metrics.iconGap)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The chevron at the end of a row that opens a screen.
+struct RowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Quiet.faint)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A size between the text styles, growing with the reader's text size as `style` does.
+private struct SizedFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    var weight: Font.Weight
+
+    init(size: CGFloat, weight: Font.Weight, style: Font.TextStyle) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+    }
+
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight)) }
+}
+
+extension View {
+    /// A row's middle line, 14 pt: what it asks, its last words, a thing's detail.
+    func secondLine(_ ink: Color = Quiet.ink2, weight: Font.Weight = .regular) -> some View {
+        secondFont(weight).foregroundStyle(ink)
+    }
+
+    /// The middle line's size alone, for words that bring their own ink.
+    func secondFont(_ weight: Font.Weight = .regular) -> some View {
+        modifier(SizedFont(size: 14, weight: weight, style: .subheadline))
+    }
+
+    /// A form on the app's page, its controls in ink. Its rows take `quietFormRows`.
+    func quietForm() -> some View {
+        scrollContentBackground(.hidden).background(Quiet.paper).tint(Quiet.ink)
+    }
+
+    /// The raised ground of a form's rows.
+    func quietFormRows() -> some View {
+        listRowBackground(Quiet.paper2).listRowSeparatorTint(Quiet.rule)
+    }
+
+    /// A screen's own title, 30 pt.
+    func screenTitle() -> some View {
+        modifier(SizedFont(size: 30, weight: .bold, style: .title)).foregroundStyle(Quiet.ink)
+    }
+
+    /// A list's own separator run on to the screen's edge, as `rowRule`'s does.
+    func rowSeparatorToEdge() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).alignmentGuide(.listRowSeparatorTrailing) { $0.width + Quiet.Metrics.side }
+    }
+
+    /// The hairline under a list row, from where its words start to the screen's edge.
+    func rowRule(_ shown: Bool = true, leading: CGFloat = Quiet.Metrics.icon + Quiet.Metrics.iconGap) -> some View {
+        overlay(alignment: .bottom) {
+            if shown { Hairline().padding(.leading, leading).padding(.trailing, -Quiet.Metrics.side) }
+        }
+    }
+}
+
+/// A button in words: the one that goes on filled with ink, every other outlined.
+struct QuietButtonStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+        configuration.label
+            .secondFont(primary ? .semibold : .medium)
+            .lineLimit(1)
+            .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(primary ? Quiet.ink : Color.clear, in: shape)
+            .overlay(shape.strokeBorder(primary ? Color.clear : Quiet.rule2))
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+            // 44 pt to tap, 36 pt to see.
+            .contentShape(Rectangle().inset(by: -4))
+    }
+}
+
+/// A round button on a screen's own header, in the system's glass where it has it.
+struct RoundButton: View {
+    var label: String
+    var symbol: String
+    var action: () -> Void
+
+    init(_ label: String, symbol: String, action: @escaping () -> Void) {
+        self.label = label
+        self.symbol = symbol
+        self.action = action
+    }
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Quiet.ink)
+                .frame(width: 44, height: 44)
+                .modifier(RoundGlass())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct RoundGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content.background(Quiet.paper2, in: Circle()).overlay(Circle().strokeBorder(Quiet.rule2, lineWidth: 1))
+        }
     }
 }
 
@@ -484,33 +600,6 @@ struct MetaLine: View {
             .foregroundStyle(Quiet.muted)
             .lineLimit(1)
             .truncationMode(.tail)
-    }
-}
-
-/// A property shown, not a button: its icon and words, no outline or fill, so
-/// it never reads as one. Interactive chips use `Chip`.
-struct TagLabel: View {
-    var text: String
-    var symbol: String? = nil
-    /// A provider whose mark leads the label.
-    var provider: String? = nil
-
-    init(_ text: String, symbol: String? = nil, provider: String? = nil) {
-        self.text = text
-        self.symbol = symbol
-        self.provider = provider
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            if let provider { ProviderIcon(provider: provider).accessibilityHidden(true) }
-            Text(text).lineLimit(1)
-        }
-        .font(Quiet.Fonts.chip)
-        .foregroundStyle(Quiet.ink2)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -552,8 +641,8 @@ struct Chip: View {
 // MARK: - Key and value tables
 
 /// One key and value: the label in muted sans at the leading edge, the value
-/// in ink at the trailing edge, a hairline beneath. `mono` sets a figure, code,
-/// or path in mono. Stacked at accessibility text sizes.
+/// in ink at the trailing edge, a hairline beneath. `mono` sets code, a path or
+/// an ID in the code font. Stacked at accessibility text sizes.
 struct RuledRow<Value: View>: View {
     var label: String
     var mono = false
@@ -587,16 +676,17 @@ struct RuledRow<Value: View>: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func styled(_ value: Value) -> some View {
-        value
-            .font(mono ? Quiet.Fonts.figure : Quiet.Fonts.value)
-            .monospacedDigit()
-            .foregroundStyle(Quiet.ink)
+    @ViewBuilder private func styled(_ value: Value) -> some View {
+        if mono {
+            value.font(Quiet.Fonts.code).foregroundStyle(Quiet.ink)
+        } else {
+            value.secondFont().monospacedDigit().foregroundStyle(Quiet.ink)
+        }
     }
 
     private var labelText: some View {
         Text(label)
-            .font(Quiet.Fonts.label)
+            .secondFont()
             .foregroundStyle(Quiet.muted)
             .lineLimit(1)
     }
@@ -620,34 +710,10 @@ struct RuledTable<Content: View>: View {
     }
 }
 
-/// A usage limit as a thin bar, with when it resets where that is known.
-struct LimitBar: View {
-    /// How much is used, from 0 to 1.
-    var fraction: Double
-    var resets: String? = nil
-
-    var body: some View {
-        let used = min(max(fraction, 0), 1)
-        VStack(alignment: .trailing, spacing: 4) {
-            Capsule()
-                .fill(Quiet.rule)
-                .frame(height: 3)
-                .overlay(alignment: .leading) {
-                    GeometryReader { geometry in
-                        Capsule().fill(fill(used)).frame(width: geometry.size.width * used)
-                    }
-                }
-            if let resets {
-                Text(resets).font(Quiet.Fonts.meta).monospacedDigit().foregroundStyle(Quiet.muted)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(Int((used * 100).rounded()))% used\(resets.map { ", \($0)" } ?? "")")
-    }
-
-    private func fill(_ used: Double) -> Color {
-        used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.ink
-    }
+extension Quiet {
+    /// The room a time of day takes in a list's leading column: more where the clock says AM and PM.
+    static let timeColumn: CGFloat =
+        DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true ? 62 : 38
 }
 
 // MARK: - Status, unread, inset
@@ -664,46 +730,11 @@ struct TintedStatus: View {
         HStack(alignment: .center, spacing: 6) {
             if glyph { StateGlyph(state: state, size: 14) }
             Text(text)
-                .font(Quiet.Fonts.rowSecondary)
+                .secondFont()
                 .foregroundStyle(Quiet.toneInk(state))
                 .lineLimit(lineLimit)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Unread: a small dot before the title, in ink, grey for a muted chat.
-struct UnreadDot: View {
-    var muted = false
-
-    var body: some View {
-        Circle()
-            .fill(muted ? Quiet.muted : Quiet.ink)
-            .frame(width: 7, height: 7)
-            .accessibilityHidden(true)
-    }
-}
-
-/// How many are unread, as the kit words it (only from two): a small filled
-/// count in ink mono, so it reads as unread messages rather than a total.
-struct UnreadCount: View {
-    var count: String?
-    /// A muted chat's messages wait unannounced: grey figures.
-    var muted = false
-
-    var body: some View {
-        if let count {
-            Text(count)
-                .font(Quiet.Fonts.count)
-                .monospacedDigit()
-                .foregroundStyle(muted ? Quiet.muted : Quiet.ink)
-                .contentTransition(.numericText())
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-                .fixedSize()
-                .accessibilityLabel("\(count) unread")
-        }
     }
 }
 
@@ -733,7 +764,7 @@ struct BigNumerals: View {
                 .minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
             if let label {
-                Text(label).font(Quiet.Fonts.rowSecondary).foregroundStyle(finished ? Quiet.muted : Quiet.ink2)
+                Text(label).secondFont().foregroundStyle(finished ? Quiet.muted : Quiet.ink2)
             }
         }
         .accessibilityElement(children: .combine)
@@ -796,219 +827,38 @@ struct StepMarker: View {
 
 // MARK: - Rows
 
-/// A row's leading mark: a monochrome symbol (provider, Master, project) or
-/// the chat's picture in a neutral circle, with the state's glyph at its corner;
-/// a manager's team badge takes that corner, and the state the top one.
+/// A mark set large: a chat's picture, else a monochrome symbol on a neutral ground. The words beside it say the rest.
 struct RowMark: View {
-    var state: AgentState?
     var symbol: String? = nil
     var picture: ChatPicture? = nil
-    var size: CGFloat = Quiet.Metrics.mark
-    var dimmed = false
-    /// With no symbol or picture, the state's glyph alone, centred in the
-    /// mark's column, with no circle behind it.
-    var bare = false
-    /// A project's or manager's colour: the circle takes its tile tint and
-    /// the symbol its full colour. Nil keeps the neutral circle.
-    var tint: Color? = nil
-    var tile: Color? = nil
-    /// A manager's team badge at the bottom corner, in this colour.
-    var team: Color? = nil
-    /// What VoiceOver reads for it; nil hides it, as the row says the rest.
-    var label: String? = nil
+    var size: CGFloat
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         let size = size * min(scale, 1.6)
-        Group {
-            if bare && symbol == nil && picture == nil && team == nil {
-                Group {
-                    if let state { StateGlyph(state: state, size: size * 0.35) }
+        let shape = RoundedRectangle(cornerRadius: size * Quiet.Metrics.pictureCorner, style: .continuous)
+        shape.fill(Quiet.paper2)
+            .overlay {
+                switch picture {
+                case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.5))
+                case .image(let id), .generated(let id): PictureImage(id: id) { mark(size) }.clipShape(shape)
+                case nil: mark(size)
                 }
-                .frame(width: size, height: size)
-                .opacity(dimmed ? 0.7 : 1)
-            } else {
-                circled(size)
             }
-        }
-        .modifier(MarkLabel(label: label))
-    }
-
-    private func circled(_ size: CGFloat) -> some View {
-        let filled = symbol != nil || picture != nil
-        return ZStack(alignment: .bottomTrailing) {
-            Circle()
-                .fill(tile ?? Quiet.paper2)
-                .overlay {
-                    switch picture {
-                    case .emoji(let emoji):
-                        Text(emoji).font(.system(size: size * 0.5))
-                    case .image(let id), .generated(let id):
-                        PictureImage(id: id) { mark(size) }.clipShape(Circle())
-                    case nil:
-                        mark(size)
-                    }
-                }
-                .frame(width: size, height: size)
-                .opacity(dimmed ? 0.7 : 1)
-            if let team {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: size * 0.17, weight: .bold))
-                    .foregroundStyle(Quiet.paper)
-                    .frame(width: size * 0.42, height: size * 0.42)
-                    .background(Circle().fill(team))
-                    .overlay(Circle().stroke(Quiet.paper, lineWidth: max(1.5, size * 0.05)))
-                    .offset(x: size * 0.08, y: size * 0.08)
-            } else if let state, filled {
-                corner(state, size)
-                    .offset(x: size * 0.08, y: size * 0.08)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if team != nil, let state, filled {
-                corner(state, size)
-                    .offset(x: size * 0.08, y: -size * 0.08)
-            }
-        }
-    }
-
-    /// The state's glyph at a corner of the circle.
-    private func corner(_ state: AgentState, _ size: CGFloat) -> some View {
-        StateGlyph(state: state, size: size * 0.32)
-            .padding(size * 0.05)
-            // A capsule: round behind a dot, and around the team glyph's width.
-            .background(Capsule().fill(Quiet.paper))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private func mark(_ size: CGFloat) -> some View {
         if let symbol {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.4, weight: .medium))
-                .foregroundStyle(tint ?? Quiet.ink2)
-        } else if let state {
-            StateGlyph(state: state, size: size * 0.35)
+            Image(systemName: symbol).font(.system(size: size * 0.4, weight: .medium)).foregroundStyle(Quiet.ink2)
         }
     }
 }
 
-/// A mark VoiceOver reads by its label, or skips without one.
-private struct MarkLabel: ViewModifier {
-    var label: String?
+// MARK: - Counts and figures
 
-    func body(content: Content) -> some View {
-        if let label {
-            content.accessibilityElement(children: .ignore).accessibilityLabel(label)
-        } else {
-            content.accessibilityHidden(true)
-        }
-    }
-}
-
-/// An agent's avatar, the same in its row and its chat's header: its picture (the owner's,
-/// else the one Vendetta drew), else the Master's crown, else its state; a manager's on its
-/// colour's tile, with the team badge at the bottom corner, green while its team works.
-/// With `badges`, as a row draws it (`AvatarBadgesView`): its state as a ring, its harness
-/// as a chip, and no team badge.
-struct AgentMark: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    var state: AgentState?
-    var symbol: String? = nil
-    /// The picture to draw when its chat has none, such as its conversation's own.
-    var picture: ChatPicture? = nil
-    var size: CGFloat = Quiet.Metrics.mark
-    var dimmed = false
-    /// With nothing but its state to draw, that glyph alone, with no circle.
-    var bare = true
-    var badges: AvatarBadges? = nil
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
-
-    /// Whether it draws more than a bare state glyph: the header shows it only then.
-    static func drawn(_ topic: Topic, symbol: String?) -> Bool {
-        topic.manager || topic.picture != nil || symbol != nil
-    }
-
-    var body: some View {
-        let picture = topic.picture ?? picture
-        let manager = topic.manager
-        let teamWorking = manager && state == .teamWorking
-        let color = manager ? model.managerColor(topic) : nil
-        if let badges {
-            // The ring says the state: the middle keeps it only with nothing else to draw.
-            RowMark(
-                state: picture != nil || symbol != nil ? nil : state,
-                symbol: symbol, picture: picture, size: size, dimmed: dimmed || badges.muted, bare: false,
-                tile: color.map(Quiet.tile), label: manager ? "Manager" : nil)
-                .overlay { AvatarBadgesView(badges: badges, state: state, size: size * min(scale, 1.6)) }
-        } else {
-            RowMark(
-                // The badge's green says its team works; a picture's corner says nothing more.
-                state: teamWorking && (picture != nil || symbol != nil) ? nil : state,
-                symbol: symbol, picture: picture, size: size, dimmed: dimmed, bare: bare,
-                tile: color.map(Quiet.tile),
-                team: manager ? (teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project) ?? Quiet.muted) : nil,
-                label: manager ? (teamWorking ? "Manager, team working" : "Manager") : nil)
-        }
-    }
-}
-
-/// How a row's avatar shows its status; the one place that decides it: its state as a ring
-/// around it in the state's colour, and its harness as a small logo chip at the bottom
-/// trailing corner.
-struct AvatarBadgesView: View {
-    var badges: AvatarBadges
-    var state: AgentState?
-    /// The avatar's side, scaled.
-    var size: CGFloat
-
-    var body: some View {
-        let side = size * 0.42
-        let line = max(2, size * 0.065)
-        ZStack(alignment: .bottomTrailing) {
-            if let state, state != .unknown {
-                Circle()
-                    .strokeBorder(state.tone, lineWidth: line)
-                    .padding(-line - 1)
-            }
-            if !badges.provider.isEmpty {
-                ProviderIcon(provider: badges.provider, size: side * 0.68)
-                    .frame(width: side, height: side)
-                    .background(Circle().fill(Quiet.paper))
-                    .overlay(Circle().stroke(Quiet.rule2, lineWidth: 0.5))
-                    .offset(x: size * 0.12, y: size * 0.12)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
-/// What a row's avatar carries besides its picture: its harness's logo, and whether its
-/// chat is muted, which dims the picture.
-struct AvatarBadges: Equatable {
-    /// The harness's logo; empty for none.
-    var provider: String
-    var muted = false
-}
-
-// MARK: - Floating menu
-
-/// One thing a screen's floating menu offers: a place or an action.
-struct DockItem: Identifiable, Hashable {
-    var id: String
-    var symbol: String
-    var label: String
-    /// The button's accessibility identifier, where a screen keeps an older one; else `menu-<id>`.
-    var identifier: String? = nil
-    /// A count beside it, such as agents needing the owner; 0 shows none.
-    var badge = 0
-    /// The count is only how many, not something asking: grey, not amber.
-    var plainBadge = false
-    /// A plugin's short figure in the badge's place, such as the busiest host's CPU; its badge then counts for nothing.
-    var status: UiStatus? = nil
-}
-
-/// A place's status: its figure in mono, in its tone, a dot of that tone before it when it asks.
+/// A place's status: its figure, in its tone, a dot of that tone before it when it asks.
 struct DockStatus: View {
     var status: UiStatus
 
@@ -1026,158 +876,19 @@ struct DockStatus: View {
     }
 }
 
-/// A count: amber where it asks for the owner, grey where it only counts.
+/// How many of a place's agents need the owner, on its tab.
 struct DockBadge: View {
     var count: Int
-    var plain = false
 
     var body: some View {
         Text("\(count)")
-            .font(Quiet.Fonts.count.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(plain ? Quiet.ink2 : Quiet.paper)
+            .font(Quiet.Fonts.count).monospacedDigit()
+            .foregroundStyle(Quiet.paper)
             .padding(.horizontal, 4)
             .frame(minWidth: 16, minHeight: 16)
-            .background(plain ? Quiet.paper3 : Quiet.ask, in: Capsule())
+            .background(Quiet.ask, in: Capsule())
             .contentTransition(.numericText())
             .animation(.dashboardMove, value: count)
-    }
-}
-
-/// A screen's options behind one round button at the bottom trailing corner:
-/// pressed, they come out above it, each with its icon and name, the first
-/// nearest the button; a tap outside or on the button again puts them away.
-/// Closed, the button carries what the options count for the owner. The
-/// screen keeps room at its bottom for the button.
-struct FloatingMenu: ViewModifier {
-    var items: [DockItem]
-    /// The option that is the screen being shown, on a lighter ground.
-    var selected: String? = nil
-    /// Hidden while something else takes the bottom, such as choosing chats.
-    var shown = true
-    /// The button's accessibility identifier, one per screen, since a pushed screen's sits over the home screen's.
-    var identifier = "menu"
-    var select: (DockItem) -> Void
-    @State private var open = false
-    @ScaledMetric(relativeTo: .body) private var height = Quiet.Metrics.dockHeight
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if shown { Color.clear.frame(height: height + 6).allowsHitTesting(false) }
-            }
-            .overlay {
-                if shown && !items.isEmpty {
-                    ZStack(alignment: .bottomTrailing) {
-                        if open {
-                            Color.black.opacity(0.2)
-                                .ignoresSafeArea()
-                                .contentShape(Rectangle())
-                                .onTapGesture { toggle(false) }
-                                .accessibilityLabel("Close the menu")
-                                .accessibilityAddTraits(.isButton)
-                                .transition(.opacity)
-                        }
-                        VStack(alignment: .trailing, spacing: 10) {
-                            if open {
-                                ViewThatFits(in: .vertical) {
-                                    options
-                                    ScrollView { options }.scrollBounceBehavior(.basedOnSize).fixedSize(horizontal: true, vertical: false)
-                                }
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                            }
-                            button
-                        }
-                        .padding(.trailing, Quiet.Metrics.gutter)
-                        .padding(.bottom, 6)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                }
-            }
-            .onChange(of: shown) { _, now in if !now { open = false } }
-            .onDisappear { open = false }
-    }
-
-    private var options: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            ForEach(items.reversed()) { item in option(item) }
-        }
-        .padding(.top, 8)
-    }
-
-    private func option(_ item: DockItem) -> some View {
-        Button {
-            Haptics.select()
-            toggle(false)
-            select(item)
-        } label: {
-            HStack(spacing: 10) {
-                if let status = item.status {
-                    DockStatus(status: status)
-                } else if item.badge > 0 {
-                    DockBadge(count: item.badge, plain: item.plainBadge)
-                }
-                Text(item.label)
-                    .font(Quiet.Fonts.rowTitle)
-                    .foregroundStyle(Quiet.ink)
-                    .lineLimit(1)
-                QuietDockIcon(symbol: item.symbol).frame(width: 28)
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 13)
-            .frame(minHeight: height - 8)
-            .background(item.id == selected ? Quiet.paper3 : Quiet.paper2, in: Capsule())
-            .overlay(Capsule().stroke(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.label)
-        .accessibilityValue(item.status?.text ?? (item.badge > 0 ? "\(item.badge)" : ""))
-        .accessibilityIdentifier(item.identifier ?? "menu-\(item.id)")
-        .accessibilityAddTraits(item.id == selected ? .isSelected : [])
-    }
-
-    private var button: some View {
-        // Closed, the counts that ask for the owner, else the plain ones; a place showing a status counts for none.
-        let asking = items.filter { !$0.plainBadge && $0.status == nil }.map(\.badge).reduce(0, +)
-        let counted = items.filter(\.plainBadge).map(\.badge).reduce(0, +)
-        return Button {
-            Haptics.select()
-            toggle(!open)
-        } label: {
-            QuietDockIcon(symbol: "plus")
-                .rotationEffect(.degrees(open ? 45 : 0))
-                .frame(width: height, height: height)
-                .background(open ? Quiet.paper3 : Quiet.paper2, in: Circle())
-                .overlay(Circle().stroke(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
-                .overlay(alignment: .topTrailing) {
-                    if !open && asking > 0 {
-                        DockBadge(count: asking).offset(x: 2, y: -2)
-                    } else if !open && counted > 0 {
-                        DockBadge(count: counted, plain: true).offset(x: 2, y: -2)
-                    }
-                }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(open ? "Close the menu" : "Menu")
-        .accessibilityValue(!open && asking > 0 ? "\(asking)" : "")
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(open ? .isSelected : [])
-    }
-
-    private func toggle(_ to: Bool) {
-        withAnimation(.quietMotion) { open = to }
-    }
-}
-
-/// An icon in the floating menu, the size every bar button draws.
-struct QuietDockIcon: View {
-    var symbol: String
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 19, weight: .medium))
-            .foregroundStyle(Quiet.ink)
     }
 }
 
@@ -1194,19 +905,6 @@ extension Quiet {
 
     static func project(_ index: UInt32) -> Color {
         Color(uiColor: projectUI(index))
-    }
-
-    /// The ground of a project's or manager's tile: its colour at 8% over the
-    /// page by day and 16% at night, the most that keeps every one of the 12
-    /// glyphs at 3:1 on it (`COLOR-DECISIONS.md`).
-    static func tile(_ index: UInt32) -> Color {
-        Color(UIColor { trait in
-            let dark = trait.userInterfaceStyle == .dark
-            let rgb = ProjectColor.rgb(index, dark: dark)
-            return UIColor(
-                red: CGFloat(rgb.r) / 255, green: CGFloat(rgb.g) / 255, blue: CGFloat(rgb.b) / 255,
-                alpha: dark ? 0.16 : 0.08)
-        })
     }
 }
 
@@ -1233,21 +931,6 @@ enum ManagerColor {
     /// Each manager's colour as asked: every manager's avatar asks as it draws.
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: [Picked: UInt32] = [:]
-}
-
-/// A project's mark beside its name: a short bar in its colour, grey while
-/// the board has not given it one.
-struct ProjectBar: View {
-    var color: UInt32?
-    var height: CGFloat = 14
-    @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-            .fill(color.map(Quiet.project) ?? Quiet.rule2)
-            .frame(width: 3, height: height * min(scale, 1.6))
-            .accessibilityHidden(true)
-    }
 }
 
 /// A project's Color submenu for its menus: the 12 board colours as named
@@ -1353,30 +1036,6 @@ struct ProviderIcon: View {
             .accessibilityLabel(model.harnessName(provider))
             .accessibilityAddTraits(.isImage)
         }
-    }
-}
-
-/// A row's project and provider where rows from several projects mix: the
-/// project's bar, its name, and the provider's icon, then any other parts.
-struct ProjectMeta: View {
-    var project: String
-    var color: UInt32?
-    var provider: String = ""
-    var extra: [String] = []
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 5) {
-            if !project.isEmpty {
-                ProjectBar(color: color, height: 12)
-                Text(project).lineLimit(1)
-            }
-            ProviderIcon(provider: provider)
-            let rest = extra.filter { !$0.isEmpty }.joined(separator: " · ")
-            if !rest.isEmpty { Text("· " + rest).lineLimit(1) }
-        }
-        .font(Quiet.Fonts.meta)
-        .foregroundStyle(Quiet.muted)
-        .accessibilityElement(children: .combine)
     }
 }
 

@@ -43,6 +43,14 @@ public struct PlacePart: Decodable, Hashable, Sendable {
     public static func line(_ facts: Facts) -> [PlacePart] {
         RowWords.ask(facts) { placeLine(json: $0) } ?? []
     }
+
+    /// Where a conversation with no chat here ran: its sandbox and its project.
+    public static func of(sandbox: WireAgentSandbox?, project: String) -> [PlacePart] {
+        let sandbox = sandbox.map { box in
+            PlacePart(kind: .sandbox, text: [box.name, box.stateLabel].compactMap { $0 }.joined(separator: " "), down: box.dimmed)
+        }
+        return [sandbox, project.isEmpty ? nil : PlacePart(kind: .project, text: project)].compactMap { $0 }
+    }
 }
 
 /// What a chat's row says in words beneath its title (`chat_row::words`).
@@ -129,6 +137,8 @@ public struct StripLine: Equatable, Sendable {
         public var resetsMs: Int64?
         /// When the turn started, or when it began to wait.
         public var sinceMs: Int64?
+        /// An ended conversation that a message can't start again.
+        public var over = false
         public var nowMs: Int64 = 0
 
         public init(state: AgentState) { self.state = state.rawValue }

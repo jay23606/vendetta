@@ -41,8 +41,8 @@ test("shows tasks on a week calendar and opens them", async () => {
   await waitFor(() => expect(all(".calendar__head")).toHaveLength(7));
   await waitFor(() => expect($(".late-label")).toHaveTextContent(/^1 overdue$/));
   // The task is two to three hours ahead: late on a Sunday, that is next week.
-  await waitFor(() => expect($(".entry")).not.toBeNull());
-  const entry = () => all(".entry").find((el) => el.textContent?.includes("Coach check-in"));
+  await waitFor(() => expect($(".calendar__entry")).not.toBeNull());
+  const entry = () => all(".calendar__entry").find((el) => el.textContent?.includes("Coach check-in"));
   if (!entry()) await user.click(screen.getByRole("button", { name: "Next week" }));
   await user.click(await waitFor(() => { const e = entry(); if (!e) throw new Error("no entry"); return e; }));
   await waitFor(() => expect(all("dialog[open]").some((el) => /edit task/i.test(el.textContent ?? ""))).toBe(true));
@@ -85,12 +85,19 @@ test("files tasks under projects and opens a project's tasks", async () => {
   await user.click(dialog().getByRole("button", { name: "Add" }));
   await waitFor(() => find(".task", "Ship the web client"));
   await user.click(screen.getByRole("button", { name: "All tasks" }));
-  await waitFor(() => expect(all(".task-section__project").map((el) => el.textContent?.trim())).toEqual(["Personal", "acme-art.shop", "vendetta"]));
+  // Late and today's first, saying their project; then personal ones, and each project.
+  await waitFor(() => expect(all(".task-section .q-section__title").map((el) => el.textContent?.trim())).toEqual(["Overdue 1", "Today 2", "Personal 2", "vendetta 1", "Snoozed 1"]));
+  expect(find(".task-section", "Overdue")).toHaveTextContent("Renew the domain");
+  expect(find(".task", "Renew the domain")).toHaveTextContent("acme-art.shop");
   await user.click($(".task__body", find(".task", "Read the Bun 2 changelog"))!);
   await user.selectOptions(await waitFor(() => dialog().getByLabelText("Project")), "vendetta");
   await user.click(dialog().getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(find(".task-section", "vendetta")).toHaveTextContent("Read the Bun 2 changelog"));
-  await user.click(find(".task-section__project a", "acme-art.shop"));
+  await waitFor(() => expect(find(".task-section__project", "vendetta").closest(".task-section")).toHaveTextContent("Read the Bun 2 changelog"));
+  await user.click($("a", find(".task-section__project", "vendetta"))!);
+  await waitFor(() => expect(location.hash).toMatch(/#\/tasks\/vendetta$/));
+  await user.click(screen.getByRole("button", { name: "All tasks" }));
+  await user.click(await screen.findByRole("button", { name: "Actions for Renew the domain" }));
+  await user.click(await screen.findByRole("menuitem", { name: "All tasks in acme-art.shop" }));
   await waitFor(() => expect(location.hash).toMatch(/#\/tasks\/acme-art\.shop$/));
   await user.pointer({ keys: "[MouseRight]", target: find(".project", "acme-art.shop") });
   await screen.findByRole("menuitem", { name: "Project tasks" });

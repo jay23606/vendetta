@@ -69,9 +69,10 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
     }),
   );
   await open(page, "#/topic/t4", {}, { "agents.avatar": 800 });
-  const header = page.locator(".chat__head .chat-mark");
-  // No picture: initials on the avatar.
-  await expect(header).toHaveText("CC");
+  const header = page.locator(".chat__head .chat-picture");
+  // No picture: nothing stands in its place.
+  await expect(page.locator(".chat__about")).toHaveText("Checkout copy");
+  await expect(header).toHaveCount(0);
   // Typed or pasted, only the last emoji stays.
   await row(page, "Checkout copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
@@ -85,13 +86,12 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(field).toHaveValue("🚀");
   await field.pressSequentially("ab");
   await expect(field).toHaveValue("🚀");
-  await expect(dialog.locator(".picture__preview .avatar__emoji")).toHaveText("🚀");
+  await expect(dialog.locator(".picture__preview .chat-picture")).toHaveText("🚀");
   await dialog.getByRole("button", { name: "Use emoji" }).click();
   await expect(dialog.getByRole("button", { name: "Use emoji" })).toHaveAttribute("aria-busy", "true");
   await expect(dialog).toHaveCount(0);
-  await expect(header.locator(".avatar__emoji")).toHaveText("🚀");
-  await expect(header.locator(".avatar__emoji")).toHaveText("🚀");
-  await expect(page.locator(".inspector__card .avatar__emoji")).toHaveText("🚀");
+  await expect(header).toHaveText("🚀");
+  await expect(row(page, "Checkout copy").locator(".chat-picture")).toHaveText("🚀");
   // From the chat's own menu, a header emoji is the picture at once.
   await page.getByRole("main", { name: "Checkout copy" }).getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
@@ -101,8 +101,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await fox.click();
   await expect(fox).toHaveAttribute("aria-busy", "true");
   await expect(dialog).toHaveCount(0);
-  await expect(header.locator(".avatar__emoji")).toHaveText("🦊");
-  await expect(header.locator(".avatar__emoji")).toHaveText("🦊");
+  await expect(header).toHaveText("🦊");
   // A file that is no image is refused here.
   await row(page, "Checkout copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
@@ -147,14 +146,13 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await showChats(page);
   await page.reload();
   await expect(header.locator("img.avatar__image")).toBeVisible();
-  // Removing it brings back the initials.
+  // Removing it leaves the name alone.
   await row(page, "Checkout copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
   await expect(dialog.locator(".picture__preview img.avatar__image")).toBeVisible();
   await dialog.getByRole("button", { name: "Remove picture" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(header).toHaveText("CC");
-  await expect(header.locator("img.avatar__image")).toHaveCount(0);
+  await expect(header).toHaveCount(0);
   expect(pictures.at(-1)).toEqual({ topic: "t4" });
 });
 
@@ -165,8 +163,8 @@ test("gives Master's chat a picture, but not the root chat", async ({ page }) =>
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "🤖", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(row(page, "Master").locator(".chat-mark.is-master .avatar__emoji")).toHaveText("🤖");
-  await expect(page.locator(".chat__head .avatar__emoji")).toHaveText("🤖");
+  await expect(row(page, "Master").locator(".chat-picture")).toHaveText("🤖");
+  await expect(page.locator(".chat__head .chat-picture")).toHaveText("🤖");
   await page.goto("/#/root");
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Agents" })).toBeVisible();

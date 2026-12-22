@@ -1,19 +1,18 @@
 // The new agent and new manager dialog: project and its place, provider, model and effort, and a manager's team.
-import { isManager } from "../kit/teams";
-import { Check, ChevronDown, Folder, Search, X } from "lucide-react";
+import { ChevronDown, Search, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type Choice, type LaunchProject, choiceArgs, launchableProviders, sandboxOnlyWords, sandboxProvider, sandboxProviders, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_NOTE, modelProblem, providerChoices, rankProjects, shortPath, teamArg } from "../kit/launch";
+import { type Choice, type LaunchProject, choiceArgs, sandboxProvider, sandboxProviders, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, modelProblem, providerChoices, rankProjects, teamArg } from "../kit/launch";
 import { CHATS } from "../kit/constants";
 import { readLocal, writeLocal } from "../model/storage";
 import { store, useApp } from "../model/store";
-import { Avatar, Button, Dialog, Empty, ProviderIcon, Segmented, TeamTags, Spinner, cx, providerName } from "./common";
+import { Button, Dialog, Empty, Segmented, Spinner, cx, providerName } from "./common";
 import { finePointer } from "./viewport";
-import { ChoicePicker, teamDefaults } from "./TeamChoices";
-import { highlight } from "./TopicRow";
-import { PlaceLine, PlacePicker } from "./Places";
-import { HOST, offersPlaces, shownPlace, startsThere } from "../kit/places";
-import { harnessVerdict, loginValue, useAllowedPick, useLoginPick } from "./loginPick";
+import { ChoicePicker, PickField, teamDefaults } from "./TeamChoices";
+import { AgentPick, LoginMenu, ProjectOption, ProviderMenu } from "./picks";
+import { PlaceButton, PlacePicker } from "./Places";
+import { HOST, offersPlaces, placeNote, shownPlace, startsThere } from "../kit/places";
+import { harnessVerdict, useAllowedPick, useLoginPick } from "./loginPick";
 import { placementNotes } from "../kit/placement";
 
 type AgentKind = "agent" | "manager";
@@ -86,8 +85,9 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
     // keyboard would cover the choices, so the field waits for a tap, as on iOS.
     if (finePointer()) projectField.current?.focus();
   }, []);
+  // Asked on every opening, as on iOS: a new model may have come since.
   useEffect(() => {
-    if (online && !store.launchOptions) void store.refreshLaunchOptions();
+    if (online) void store.refreshLaunchOptions();
   }, [online]);
   const counts = useMemo(() => liveIn(live), [live]);
   const searching = query.trim() !== "";
@@ -120,13 +120,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const startsOn = shownPlace(chosenProject, placePick);
   const placeRefuses = !!startsOn && !startsThere(startsOn, !!chosenProject?.chats);
   const lone = !others && !searching && found.length === 1 && found[0].name === project;
-  const projectLabel = managing
-    ? `Project · ${chosenProject?.name ?? "choose one"}`
-    : lone || searching
-      ? "Project"
-      : picking && chosenProject
-        ? `Project · ${chosenProject.name}, or pick another`
-        : "Project · pick one to start";
+  const projectLabel = lone || searching || picking ? "Project" : "Project: pick one to start";
   // Where it starts, for saying so; a sandbox project runs only the harnesses with `sandboxes`.
   // A project another person shares is always a sandbox project, at their sandbox.
   const sandboxOnly = (p: LaunchProject) => !!p.group || store.launchPlace(p.name) === "sandbox";
@@ -140,7 +134,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const harness = inSandbox ? (inSandboxProvider() ?? "") : provider;
   // What the chosen place denies: placement rules name it by its place, this worker's own by `host`.
   const placeKey = startsOn?.place ?? HOST;
-  const deniedHarness = (p: string) => harnessVerdict(options, placeKey, p);
   const offered = providerChoices(options, harness);
   // The login it starts on, and the models offered: that login's.
   const { row, login, choices, pick: pickLogin, arg: loginArg, reset: resetLogin } = useLoginPick(options, placeKey, offered);
@@ -214,109 +207,43 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
         )
       }
     >
-      <div className="launch-choices">
-        {!members.length && (
-          <>
-            <span className="launch-choices__label" aria-hidden>
-              Type
-            </span>
-            <Segmented
-              label="Type"
-              value={kind}
-              onChange={setKind}
-              options={[
-                { value: "agent", label: "Agent" },
-                { value: "manager", label: "Manager", title: "An agent that runs a team of agents in a project" },
-              ]}
-            />
-          </>
-        )}
-        <span className="launch-choices__label" aria-hidden>
-          Provider
-        </span>
-        <div className="launch-choices__model">
+      {!members.length && (
         <Segmented
-          label="Provider"
-          value={harness}
-          onChange={changeProvider}
-          options={(inSandbox ? sandboxProviders(harnesses) : ["", ...launchableProviders(options, harnesses)]).map((p) => ({
-            value: p,
-            disabled: deniedHarness(p).denied,
-            label: p ? (
-              <>
-                <ProviderIcon provider={p} decorative /> {providerName(p)}
-              </>
-            ) : (
-              "Default"
-            ),
-            title: p ? undefined : options?.default_provider ? `The server’s default: ${providerName(options.default_provider)}` : "The server’s default",
-          }))}
+          label="Type"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "agent", label: "Agent" },
+            { value: "manager", label: "Manager", title: "An agent that runs a team of agents in a project" },
+          ]}
         />
-        </div>
-        {!inSandbox && row && row.length > 0 && (
-          <>
-            <span className="launch-choices__label" aria-hidden>
-              Login
-            </span>
-            <div className="launch-choices__model">
-              <Segmented
-                label="Login"
-                value={loginValue(login)}
-                onChange={pickLogin}
-                options={row.map((l) => ({
-                  value: loginValue(l),
-                  label: l.label,
-                  disabled: !l.allowed,
-                  title: l.selected ? "The default here" : undefined,
-                }))}
-              />
-            </div>
-          </>
-        )}
-        {choices && <ChoicePicker key={choices.provider} provider={choices} choice={choice} onChange={setChoice} onModelEnter={toProject} />}
-        {managing && choices && (
-          <ChoicePicker
-            key={`team-${choices.provider}`}
-            provider={choices}
-            choice={teamPick}
-            onChange={setTeamPick}
-            onModelEnter={toProject}
-            names={{ model: "Team model", effort: "Team effort" }}
-            defaults={teamDefaults(choices, options, target?.name)}
-          />
-        )}
-        {managing && (
-          <>
-            <span className="launch-choices__label" aria-hidden>
-              Team
-            </span>
+      )}
+      {managing && (
+        <>
+          <div className="field">
+            <span className="field__label">Team</span>
             {members.length ? (
-              <ul className="team-list" aria-label="Team">
+              <ul className="rows" aria-label="Team">
                 {members.map((id) => {
                   const topic = live.topics[id];
                   const name = chat.displayName(live, id);
-                  const where = topic?.group ? live.groups[topic.group]?.name : undefined;
                   return (
-                    <li key={id} className="team-list__item">
-                      <Avatar name={name} state={topic?.state} avatar={topic?.avatar} team={isManager(topic)} topic={topic?.id} size={22} />
-                      <span className="team-list__who">
-                        <span className="team-list__name">{name}</span>
-                        <TeamTags topic={id} />
+                    <li key={id} className="item">
+                      {topic ? <AgentPick topic={topic} title={name} /> : <span className="item__body item__title">{name}</span>}
+                      <span className="item__control">
+                        <Button variant="ghost" size="sm" label={`Remove ${name}`} icon={<X size={14} />} disabled={starting !== null} onClick={() => setMembers(members.filter((m) => m !== id))} />
                       </span>
-                      {where && <span className="team-list__project mono muted">{where}</span>}
-                      <Button variant="ghost" size="sm" label={`Remove ${name}`} icon={<X size={14} />} disabled={starting !== null} onClick={() => setMembers(members.filter((m) => m !== id))} />
                     </li>
                   );
                 })}
               </ul>
             ) : (
-              <p className="launch-choices__text muted small">No agents yet. It can start its own, or take some with Add to Manager.</p>
+              <p className="field__help">No agents yet. It can start its own, or take some with Add to Manager.</p>
             )}
-            <label className="launch-choices__label" htmlFor={`${listId}-request`}>
-              Request
-            </label>
+          </div>
+          <label className="field">
+            <span className="field__label">Request</span>
             <textarea
-              id={`${listId}-request`}
               value={request}
               onChange={(e) => setRequest(e.target.value)}
               rows={2}
@@ -329,9 +256,9 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
                 }
               }}
             />
-          </>
-        )}
-      </div>
+          </label>
+        </>
+      )}
       <label className="field">
         <span className="field__label">{projectLabel}</span>
         <span className="search">
@@ -354,7 +281,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
           />
         </span>
       </label>
-      <div className={cx("project-picker", lone && "is-lone")} id={listId} role="listbox" aria-label="Projects">
+      <div className={cx("project-picker", (lone || short) && "is-whole")} id={listId} role="listbox" aria-label="Projects">
         {!projects &&
           (projectsError && !projectsLoading ? (
             <Empty title="Projects unavailable" action={<Button onClick={() => store.refreshProjects()}>Try again</Button>}>
@@ -365,48 +292,39 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
               <Spinner label="Loading projects" />
             </div>
           ))}
-        {projects && !shown.length && searching && <p className="muted project-picker__none">No project matches “{query.trim()}”.</p>}
+        {projects && !shown.length && searching && <p className="project-picker__none">No project matches “{query.trim()}”.</p>}
         {projects && !projects.length && !searching && (
           <Empty title="No projects yet">An agent starts in a project.</Empty>
         )}
         {shown.map((p, i) => {
-          const isPlace = (managing || offersPlaces(p)) && place === p.name;
-          const running = counts.get(p.name);
           return (
-            <button
-              type="button"
-              role="option"
-              id={`${listId}-${i}`}
-              aria-selected={managing || offersPlaces(p) ? isPlace : i === highlighted}
-              tabIndex={-1}
+            <ProjectOption
               key={launchKey(p)}
-              className={cx("project-option", i === highlighted && "is-active", isPlace && "is-chosen")}
-              disabled={starting !== null || !runs(p)}
-              title={runs(p) ? undefined : `Its sandbox runs ${sandboxOnlyWords(harnesses)}`}
-              onMouseMove={() => i !== highlighted && setActive(i)}
-              onClick={() => pick(p)}
+              id={`${listId}-${i}`}
+              project={p}
+              query={query}
+              harnesses={harnesses}
+              runs={runs(p)}
+              live={counts.get(p.name)}
+              active={i === highlighted}
+              chosen={picking && place === p.name}
+              selected={managing || offersPlaces(p) ? place === p.name : i === highlighted}
+              disabled={starting !== null}
+              onPoint={() => i !== highlighted && setActive(i)}
+              onPick={() => pick(p)}
             >
-              <Folder size={16} aria-hidden />
-              <span className="project-option__text">
-                <span className="project-option__name">{highlight(p.name, query)}</span>
-                {p.chats ? <span className="muted small">{CHATS_NOTE}</span> : p.by ? <span className="muted small">Shared by {p.by}</span> : <span className="mono muted">{highlight(shortPath(p.cwd), query)}</span>}
-              </span>
-              {!!running && <span className="project-option__live muted small num">{running} live</span>}
-              {!runs(p) && <span className="project-option__live muted small">{sandboxOnlyWords(harnesses)}</span>}
               {!managing && starting === launchKey(p) ? (
                 <Spinner label={`Starting an agent in ${p.name}`} />
               ) : !managing && p.name === project && !offersPlaces(p) ? (
                 <span className="project-option__start">Start</span>
-              ) : picking && place === p.name ? (
-                <Check size={16} className="project-option__check" aria-hidden />
-              ) : null}
-            </button>
+              ) : undefined}
+            </ProjectOption>
           );
         })}
       </div>
       {projects && lone && (
         <button type="button" className="project-picker__more" disabled={starting !== null} onClick={() => setOthers(true)}>
-          <Folder size={15} aria-hidden /> Another Project…
+          <ChevronDown size={15} aria-hidden /> Another project…
         </button>
       )}
       {short && (
@@ -414,23 +332,56 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
           <ChevronDown size={15} aria-hidden /> Show all {found.length} projects
         </button>
       )}
-      {startsOn && chosenProject && picking && (
-        <div className="field">
-          <span className="field__label">Place</span>
-          <PlaceLine project={chosenProject} place={startsOn} onOpen={() => setPickingPlace(true)} />
+      <div className="picks">
+        {startsOn && chosenProject && picking && (
+          <div className="field is-wide">
+            <span className="field__label" aria-hidden>
+              Place
+            </span>
+            <PlaceButton field project={chosenProject} place={startsOn} onOpen={() => setPickingPlace(true)} />
+            <p className={cx("field__help", placeRefuses && "is-error")} role={placeRefuses ? "alert" : undefined}>
+              {placeNote(startsOn, chosenProject.name, !!chosenProject.chats)}
+            </p>
+            {notes.length > 0 && (
+              <div className="placement field__help" data-testid="new-agent-placement">
+                {notes.map((note) => (
+                  <p key={note}>{note}</p>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <PickField label="Provider" wide={inSandbox || !row?.length}>
+          <ProviderMenu field chosen={harness} options={options} harnesses={harnesses} sandbox={inSandbox} place={placeKey} onChange={changeProvider} />
+        </PickField>
+        {!inSandbox && row && row.length > 0 && (
+          <PickField label="Login">
+            <LoginMenu field row={row} login={login} onPick={pickLogin} />
+          </PickField>
+        )}
+      </div>
+      {choices && (
+        <div className="picks">
+          <ChoicePicker key={choices.provider} provider={choices} choice={choice} onChange={setChoice} onModelEnter={toProject} />
         </div>
       )}
-      {notes.length > 0 && (
-        <div className="new-chat__placement muted small" data-testid="new-agent-placement">
-          {notes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
+      {managing && choices && (
+        <div className="picks">
+          <ChoicePicker
+            key={`team-${choices.provider}`}
+            provider={choices}
+            choice={teamPick}
+            onChange={setTeamPick}
+            onModelEnter={toProject}
+            names={{ model: "Team model", effort: "Team effort" }}
+            defaults={teamDefaults(choices, options, target?.name)}
+          />
         </div>
       )}
       {pickingPlace && chosenProject && startsOn && (
         <PlacePicker project={chosenProject} chosen={startsOn.place} onPick={(picked) => setPlacePick(picked === chosenProject.defaultPlace ? undefined : picked)} onClose={() => setPickingPlace(false)} />
       )}
-      <p className="muted small">{launchNote(placeKind, managing)}</p>
+      <p className="field__help">{launchNote(placeKind, managing)}</p>
     </Dialog>
   );
 }

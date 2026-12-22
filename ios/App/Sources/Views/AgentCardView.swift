@@ -41,10 +41,10 @@ private func latestFullReply(messages: [Message], agent: WireOverviewAgent) -> (
 // MARK: The card
 
 /// One agent: its state, title, and time since it changed; what it asks,
-/// does, or last said; its project, provider, todo progress, team, and the
-/// schedule that started it. With `answers`, it answers questions and
-/// permission dialogs in place. A plugin's `actions` sit in its menu, the
-/// first also on a manager's team badge.
+/// does, or last said; where it runs, its todo progress, its team or
+/// subagents, and the schedule that started it. With `answers`, it answers
+/// questions and permission dialogs in place. A plugin's `actions` sit in its
+/// menu, the first also on a manager's team.
 struct DashboardCardView: View {
     @Environment(AppModel.self) private var model
     var agent: WireOverviewAgent
@@ -72,10 +72,15 @@ struct DashboardCardView: View {
         let replyInfo = ![WireTopicState.question, .approval, .limited, .running, .starting].contains(agent.state)
             ? latestFullReply(messages: feedMessages, agent: agent) : (text: "", fromMessagesOrPeek: false)
         let deletion = chat.map { AgentDeletion.chat($0.id, title: agent.title) } ?? model.endedEntry(agent).map(AgentDeletion.init)
+        let feed = chat.map { model.feed($0.id) }
         CardBody(
             agent: agent, ended: ended, now: now,
-            color: model.projectColor(agent.project),
-            badge: TeamBadge.of(agent.topic, in: model.listing.topics),
+            active: chat.map { model.listing.lastActive($0) } ?? agent.updated_ms,
+            place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project),
+            words: feed?.words ?? RowWords(),
+            doing: feed?.strip.flatMap { $0.state == .running && $0.text != AgentState.running.label ? $0.text : nil },
+            picture: chat?.picture,
+            unread: feed.flatMap { $0.look.unread ? $0.look.count ?? "1" : nil },
             answer: answers ? AnswerShown(answer) : nil,
             error: model.answerErrors[agent.cardKey],
             restarting: ended && model.resumingConversations.contains(agent.conversation_key),
@@ -210,13 +215,21 @@ enum AnswerShown: Equatable {
     }
 }
 
-/// The card as values, redrawn only when one of them changes.
+/// The card as values, redrawn only when one of them changes: the chat list's row opened up.
 struct CardBody: View, Equatable {
     var agent: WireOverviewAgent
     var ended: Bool
     var now: Date
-    var color: UInt32?
-    var badge: TeamBadge?
+    /// When it was last active, as the chat list counts it.
+    var active: Int64
+    /// Where it runs and on what, its manager last.
+    var place: [PlacePart]
+    /// What waits on the owner, its team, its subagents.
+    var words: RowWords
+    /// Its plan's step or its call while it works, as its message box says it.
+    var doing: String?
+    var picture: ChatPicture?
+    var unread: String?
     var answer: AnswerShown?
     var error: String?
     var restarting: Bool
@@ -227,48 +240,34 @@ struct CardBody: View, Equatable {
     var replyExpanded = false
     var onToggleReply: () -> Void = {}
     var answerWith: (Choice, Message) -> Void
-    /// The plugin's first action's accessible name, which a manager's team badge runs.
+    /// The plugin's first action's accessible name, which a manager's team runs.
     var team: String?
     /// Runs it: the dashboard's narrows the page to this manager's team.
     var showTeam: () -> Void = {}
+    @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
 
     static func == (a: CardBody, b: CardBody) -> Bool {
-        a.agent == b.agent && a.ended == b.ended && a.ago == b.ago && a.color == b.color && a.badge == b.badge
+        a.agent == b.agent && a.ended == b.ended && a.ago == b.ago && a.place == b.place && a.words == b.words
+            && a.doing == b.doing && a.picture == b.picture && a.unread == b.unread
             && a.answer == b.answer && a.error == b.error && a.restarting == b.restarting && a.pinned == b.pinned
             && a.muted == b.muted && a.fullReply == b.fullReply && a.hasReplyPeek == b.hasReplyPeek
             && a.replyExpanded == b.replyExpanded && a.team == b.team
     }
 
-    private var ago: String { Overview.ago(agent.updated_ms, now: now) }
+    private var ago: String { Overview.ago(active, now: now) }
     private var state: AgentState { restarting ? .starting : AgentState(agent.state) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                StateGlyph(state: state, size: 14)
-                Text(agent.title)
-                    .font(Quiet.Fonts.rowTitle).foregroundStyle(ended ? Quiet.muted : Quiet.ink)
-                    .lineLimit(1)
-                if pinned {
-                    Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(Quiet.muted)
-                        .accessibilityLabel("Pinned")
+        HStack(alignment: .top, spacing: 10) {
+            StateGlyph(state: state, size: Quiet.Metrics.icon).frame(minHeight: 21 * min(scale, 2))
+            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                head
+                if ended { if replyExpanded { reply.padding(.vertical, 4) } } else { line }
+                foot
+                if let answer { answerRow(answer).padding(.top, 7) }
+                if let error {
+                    Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
                 }
-                if muted {
-                    Image(systemName: "bell.slash").imageScale(.small).foregroundStyle(Quiet.muted)
-                        .accessibilityLabel("Muted")
-                }
-                Spacer(minLength: 8)
-                Text(ago).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
-            }
-            if !ended {
-                line
-                meta
-            } else if hasReplyPeek && !fullReply.isEmpty {
-                endedReply
-            }
-            if let answer { answerRow(answer) }
-            if let error {
-                Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
             }
         }
         .padding(12)
@@ -277,41 +276,49 @@ struct CardBody: View, Equatable {
         .opacity(ended ? 0.7 : 1)
     }
 
-    @ViewBuilder private var line: some View {
-        switch agent.state {
-        case .question:
-            kicked("Question", tone: Quiet.ask, mono: false)
-        case .approval:
-            kicked("Approval", tone: Quiet.alarm, mono: true)
-        case .teamWorking:
-            kicked(AgentState.teamWorking.label, tone: Quiet.live, mono: false, text: agent.cardLine)
-        case .limited:
-            // The worker's detail says it and when it resets.
-            Text(agent.detail.isEmpty ? AgentState.limited.label : agent.detail)
-                .font(Quiet.Fonts.rowSecondary)
-                .foregroundStyle(Quiet.limit)
+    private var head: some View {
+        HStack(spacing: 6) {
+            if let picture { OwnPicture(picture: picture, size: 20) }
+            Text(agent.title)
+                .font(state.waits || unread != nil ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                .foregroundStyle(ended ? Quiet.muted : Quiet.ink)
                 .lineLimit(1)
-        default:
+            if pinned { PinnedMark() }
+            if muted { MutedMark() }
+            Spacer(minLength: 4)
+            if let unread {
+                Text(unread).font(Quiet.Fonts.count).foregroundStyle(muted ? Quiet.muted : Quiet.readyInk).fixedSize()
+                    .accessibilityLabel("\(unread) unread")
+            }
+            Text(ago).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
+        }
+    }
+
+    /// What it asks, whole; what it is doing; or its last reply.
+    @ViewBuilder private var line: some View {
+        if state.waits {
+            Text(words.ask ?? agent.detail).secondLine(Quiet.ink).lineLimit(4)
+        } else if state == .running || state == .starting {
+            let text = doing ?? agent.detail
+            if !text.isEmpty { Text(text).secondLine().lineLimit(1) }
+        } else {
             let collapsed = agent.cardLine
-            let text = replyExpanded && !fullReply.isEmpty ? fullReply : (collapsed.isEmpty ? fullReply : collapsed)
-            if !text.isEmpty {
-                let expandable = replyExpanded || (!fullReply.isEmpty && fullReply != collapsed) || collapsed.count > 80 || collapsed.contains("\n")
-                if replyExpanded && !fullReply.isEmpty {
-                    reply
-                } else {
-                    Text(text)
-                        .font(agent.cardLineIsCall ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
-                        .foregroundStyle(Quiet.ink2)
-                        .lineLimit(replyExpanded ? nil : (agent.state == .idle ? 2 : 1))
-                }
-                if expandable {
-                    Button(replyExpanded ? "Show Less" : "Read More", action: onToggleReply)
-                        .font(Quiet.Fonts.meta)
-                        .foregroundStyle(Quiet.muted)
-                        .buttonStyle(.plain)
-                }
+            if replyExpanded && !fullReply.isEmpty {
+                reply
+            } else if !(collapsed.isEmpty && fullReply.isEmpty) {
+                Text(collapsed.isEmpty ? fullReply : collapsed).secondLine().lineLimit(2)
+            }
+            if replyExpanded || (!fullReply.isEmpty && fullReply != collapsed) || collapsed.count > 80 || collapsed.contains("\n") {
+                toggle("Read More", "Show Less")
             }
         }
+    }
+
+    private func toggle(_ closed: String, _ open: String) -> some View {
+        Button(replyExpanded ? open : closed, action: onToggleReply)
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(Quiet.muted)
+            .buttonStyle(.plain)
     }
 
     /// The whole reply, drawn as its chat draws it.
@@ -321,64 +328,43 @@ struct CardBody: View, Equatable {
             .accessibilityIdentifier("full-reply")
     }
 
-    @ViewBuilder private var endedReply: some View {
-        if replyExpanded { reply }
-        Button(replyExpanded ? "Hide Latest Reply" : "Read Latest Reply", action: onToggleReply)
-            .font(Quiet.Fonts.meta)
-            .foregroundStyle(Quiet.muted)
-            .buttonStyle(.plain)
-    }
-
-    private func kicked(_ kicker: String, tone: Color, mono: Bool, text: String? = nil) -> some View {
-        (Text(kicker + "  ").font(Quiet.Fonts.kicker).foregroundStyle(tone)
-            + Text(text ?? agent.detail).font(mono ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2))
-            .lineLimit(2)
-    }
-
-    /// Its parts wrap to a second line in a narrow column, each kept whole.
-    private var meta: some View {
-        FlowLayout(spacing: 6) {
-            HStack(spacing: 6) {
-                if !agent.project.isEmpty {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(color.map(Quiet.project) ?? Quiet.rule2)
-                        .frame(width: 8, height: 8)
-                    Text(agent.project).lineLimit(1)
-                }
-                ProviderIcon(provider: agent.provider)
-            }
-            if let todo = agent.todo, todo.total > 0 {
+    /// Where it runs, then who works with it and what started it; what doesn't fit beside takes a line of its own.
+    private var foot: some View {
+        FlowLayout(spacing: 10, lineSpacing: Quiet.Metrics.lineGap) {
+            PlaceLine(parts: place, provider: agent.provider, without: [.manager])
+            if let todo = agent.todo, todo.total > 0, !ended {
                 TodoBar(done: Int(todo.done), total: Int(todo.total)).fixedSize()
             }
-            if let badge {
-                if case .manages = badge, let team {
+            if let members = words.team {
+                if let team {
                     Button(action: showTeam) {
-                        HStack(spacing: 3) {
-                            Text(badge.text).lineLimit(1)
-                            Image(systemName: "line.3.horizontal.decrease").imageScale(.small)
+                        HStack(spacing: 4) {
+                            Text(members.text).foregroundStyle(members.tone.ink)
+                            Image(systemName: "line.3.horizontal.decrease").imageScale(.small).foregroundStyle(Quiet.faint)
                         }
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Quiet.rule2))
-                        .contentShape(Rectangle())
-                        .fixedSize()
+                        .contentShape(Rectangle().inset(by: -8))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(badge.text). \(team)")
+                    .accessibilityLabel("\(members.text). \(team)")
                     .accessibilityIdentifier("show-team-\(agent.cardKey)")
                 } else {
-                    Text(badge.text).lineLimit(1)
+                    Text(members.text).foregroundStyle(members.tone.ink)
                 }
+            } else if let subagents = words.subagents {
+                Text(subagents)
             }
+            if !ended, let manager = place.first(where: { $0.kind == .manager }) { AtMost(width: 200) { Text(manager.text) } }
             if let schedule = agent.schedule {
                 HStack(spacing: 3) {
-                    Image(systemName: "timer").imageScale(.small)
-                    Text(schedule).lineLimit(1)
+                    Image(systemName: "clock").imageScale(.small).accessibilityLabel("Started by the schedule")
+                    Text(schedule)
                 }
-                .fixedSize()
             }
+            if ended, hasReplyPeek, !fullReply.isEmpty { toggle("Read Latest Reply", "Hide Latest Reply") }
         }
-        .font(Quiet.Fonts.meta)
+        .font(Quiet.Fonts.time)
         .foregroundStyle(Quiet.muted)
+        .lineLimit(1)
     }
 
     @ViewBuilder private func answerRow(_ answer: AnswerShown) -> some View {
@@ -394,8 +380,8 @@ struct CardBody: View, Equatable {
             }
         case .approval(let message, let allow, let deny):
             HStack(spacing: 6) {
-                choice("Approve", filled: true, id: "approve-\(agent.cardKey)") { answerWith(allow, message) }
-                choice("Deny", filled: false, id: "deny-\(agent.cardKey)") { answerWith(deny, message) }
+                choice(allow.text, filled: true, id: "approve-\(agent.cardKey)") { answerWith(allow, message) }
+                choice(deny.text, filled: false, id: "deny-\(agent.cardKey)") { answerWith(deny, message) }
             }
         case .open:
             Text("Open")
@@ -452,6 +438,8 @@ struct TodoBar: View {
 /// Views in rows, wrapping to the next row where one would not fit.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    /// Between its rows, where that differs.
+    var lineSpacing: CGFloat? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -459,7 +447,7 @@ struct FlowLayout: Layout {
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if x > 0 && x + size.width > width {
-                y += row + spacing
+                y += row + (lineSpacing ?? spacing)
                 x = 0
                 row = 0
             }
@@ -475,7 +463,7 @@ struct FlowLayout: Layout {
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
             if x > bounds.minX && x + size.width > bounds.maxX {
-                y += row + spacing
+                y += row + (lineSpacing ?? spacing)
                 x = bounds.minX
                 row = 0
             }

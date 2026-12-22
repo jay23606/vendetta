@@ -2,110 +2,166 @@ import SwiftUI
 import UIKit
 import VendettaKit
 
-/// A chat's row: one line, as the web's. Its avatar, whose corner shows the state; its title,
-/// cut with "…"; and at the end its unread count, a bell when muted, and its harness and host
-/// as icons. Its menu and its chat hold the rest. While a row is dragged, every row is its
-/// avatar and title alone, smaller, so more of the list fits.
+/// A chat's row. Line 1: its state, its title, then what is unread and how long ago. A middle line only
+/// where it earns its place: what waits on the owner, or a finished chat's last words not read yet. The last
+/// line says where it runs, in words, then its team or subagents and its changes. A settled, snoozed or
+/// ended chat is line 1 alone. While a row is dragged, every row is its state and title.
 struct TopicRow: View, Equatable {
     static func == (lhs: TopicRow, rhs: TopicRow) -> Bool {
-        lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.icon == rhs.icon && lhs.depth == rhs.depth
-            && lhs.projectName == rhs.projectName
+        lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.depth == rhs.depth && lhs.inProject == rhs.inProject
+            && lhs.folded == rhs.folded && lhs.rule == rhs.rule
     }
     @Environment(AppModel.self) private var model
     @Environment(\.rowSize) private var size
     var topic: Topic
     var title: String
-    var icon: String?
-    /// Its project's name, faint before its second line, in the By State list.
-    var projectName: String? = nil
-    /// How deep beneath a top-level chat: a member is indented under its
-    /// manager, with a smaller mark, and a sub-manager's members further.
+    /// How deep beneath a top-level chat: a member is indented under its manager.
     var depth = 0
-    private var nested: Bool { depth > 0 }
-    /// The rows pad themselves (`RowSize.pad`); the list adds the gutter.
-    static let insets = EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter)
-
-    static func insets(depth: Int) -> EdgeInsets {
-        var insets = insets
-        // A member's avatar starts just past its manager's rail; each level deeper by as much.
-        if depth > 0 { insets.leading += 26 + 24 * CGFloat(min(depth, 4) - 1) }
-        return insets
+    /// Under its project's heading, which says the project.
+    var inProject = false
+    /// A manager whose team shows beneath it: whether it is folded away.
+    var folded: Bool? = nil
+    /// The hairline under it: none under a section's last row.
+    var rule = true
+    /// The rows pad themselves (`RowSize.pad`); the list adds the side margins.
+    static let insets = EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side)
+    /// A member's state sits under its manager's title.
+    static func indent(depth: Int) -> CGFloat {
+        depth == 0 ? 0 : Quiet.Metrics.icon + Quiet.Metrics.iconGap + 22 * CGFloat(min(depth, 4) - 1)
     }
+
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    /// The times line up in a column of their own.
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 30
+
+    /// Where a row's words start, past its icon.
+    private var words: CGFloat { Quiet.Metrics.icon * min(scale, 2) + Quiet.Metrics.iconGap }
 
     var body: some View {
         // Its chat's feed holds what it shows, worked out when it changed: the row
         // redraws when its own look changes, not when any chat's does.
         let feed = model.feed(topic.id)
         let look = feed.look
-        let lines = feed.lines
         let shrunk = model.rowDrag?.shown == true
-        HStack(alignment: shrunk ? .center : .top, spacing: shrunk ? 8 : size.gap) {
-            // An ordinary agent is its small state mark; the Master, a manager and an agent with its own
-            // picture keep an avatar, small, with the state at its corner.
-            AgentMark(
-                topic: topic, state: shrunk ? nil : look.state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
-                size: size.mark(nested: nested, shrunk: shrunk),
-                dimmed: look.dimmed || topic.muted,
-                bare: true,
-                badges: nil)
-            if shrunk {
-                Text(title)
-                    .font(Quiet.Fonts.rowSecondary)
-                    .foregroundStyle(look.unread ? Quiet.ink : Quiet.muted)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            } else {
-                VStack(alignment: .leading, spacing: size.lineGap) {
-                    HStack(spacing: 6) {
-                        // Bold only while unread.
-                        Text(title)
-                            .font(look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-                            .foregroundStyle(look.unread || look.state.asks ? Quiet.ink : Quiet.ink2)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        // Its unread count, small and faint, right after the title.
-                        if let count = look.count {
-                            Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).lineLimit(1).fixedSize()
+        VStack(alignment: .leading, spacing: size.lineGap) {
+            first(feed, look, shrunk: shrunk)
+            if !shrunk {
+                Group {
+                    if topic.master {
+                        if let said = said(feed) { Text(said).secondLine().lineLimit(1) }
+                    } else if !resting(look) {
+                        if let ask = feed.words.ask {
+                            Text(ask).secondLine(Quiet.ink).lineLimit(1)
+                        } else if look.unread, look.state == .idle || look.state == .unknown, let said = said(feed) {
+                            Text(said).secondLine().lineLimit(1)
                         }
-                        busy(look.mark)
-                        HostIcon(topic: topic)
-                    }
-                    if projectName != nil || !lines.subtitle.isEmpty {
-                        let tail = lines.subtitle.isEmpty ? "" : (projectName == nil ? "" : " · ") + lines.subtitle
-                        (Text(projectName ?? "").foregroundStyle(Quiet.faint) + Text(tail).foregroundStyle(Quiet.muted))
-                            .font(Quiet.Fonts.rowSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        last(feed)
                     }
                 }
+                .padding(.leading, words)
+            }
+        }
+        .padding(.vertical, size.pad(shrunk: shrunk))
+        .frame(maxWidth: .infinity, minHeight: shrunk ? 0 : size.minHeight, alignment: .leading)
+        .rowRule(rule, leading: words)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(spoken(feed, look))
+    }
+
+    /// Settled, snoozed or ended: nothing more to say than its name.
+    private func resting(_ look: RowLook) -> Bool {
+        look.state == .exited || topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    /// Its last words; nil while the line would only name its state.
+    private func said(_ feed: ChatFeed) -> String? {
+        let words = feed.lines.subtitle
+        return words.isEmpty || words == feed.look.state.label ? nil : words
+    }
+
+    private func first(_ feed: ChatFeed, _ look: RowLook, shrunk: Bool) -> some View {
+        HStack(spacing: Quiet.Metrics.iconGap) {
+            if topic.master {
+                Image(systemName: "crown")
+                    .font(.system(size: 15 * min(scale, 2), weight: .medium))
+                    .foregroundStyle(Quiet.ink2)
+                    .frame(width: Quiet.Metrics.icon * min(scale, 2))
+            } else {
+                StateGlyph(state: look.state, size: Quiet.Metrics.icon)
+            }
+            HStack(spacing: 6) {
+                if let picture = topic.picture { OwnPicture(picture: picture, size: 20) }
+                Text(title)
+                    .font(look.unread || look.state.waits ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                    .foregroundStyle(Quiet.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if topic.master, look.state != .idle, look.state != .exited { StateGlyph(state: look.state, size: 14) }
+                if topic.muted { MutedMark(topic: topic.id) }
+                if !shrunk { busy(look.mark) }
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: size.lineGap) {
-                    let right = feed.right
-                    if let waited = right.waited {
-                        Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                if !shrunk {
+                    if look.unread {
+                        Text(look.count ?? "1")
+                            .font(Quiet.Fonts.count)
+                            .foregroundStyle(topic.muted ? Quiet.muted : Quiet.readyInk)
+                            .contentTransition(.numericText())
+                            .fixedSize()
+                            .accessibilityHidden(true)
                     }
-                    // Its changes or pull request, faint, under the age.
-                    if let git = right.git {
-                        Text(git)
-                            .font(Quiet.Fonts.time)
-                            .foregroundStyle(Quiet.faint)
-                            .lineLimit(1)
+                    if let waited = feed.right.waited {
+                        Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
+                            .frame(minWidth: timeWidth, alignment: .trailing)
                     }
                 }
             }
         }
-        .padding(.vertical, size.pad(shrunk: shrunk))
-        .frame(minHeight: shrunk ? 0 : size.minHeight)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(look.spoken)
     }
 
-    /// Its harness, for its avatar's chip.
+    /// Where it runs, whole for its host; at the end who works with it, then what it changed. Its manager's
+    /// name stands where all of it fits, else not at all: the branch goes before it.
+    private func last(_ feed: ChatFeed) -> some View {
+        let alone = feed.words.team == nil && feed.words.subagents == nil && !inProject
+        let manager = alone ? feed.place.first { $0.kind == .manager }?.text : nil
+        return HStack(spacing: 8) {
+            PlaceLine(parts: feed.place, provider: provider, without: inProject ? [.project, .manager] : [.manager])
+                .layoutPriority(1)
+            ViewThatFits(in: .horizontal) {
+                if let manager { Text(manager).foregroundStyle(Quiet.muted).fixedSize() }
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            if let team = feed.words.team {
+                HStack(spacing: 4) {
+                    Text(team.text).foregroundStyle(team.tone.ink)
+                    if let folded {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Quiet.faint)
+                            .rotationEffect(.degrees(folded ? -90 : 0))
+                    }
+                }
+                .fixedSize()
+            } else if let subagents = feed.words.subagents {
+                Text(subagents).foregroundStyle(Quiet.ink2).fixedSize()
+            }
+            if let git = feed.right.git { Text(git).foregroundStyle(Quiet.muted).fixedSize() }
+        }
+        .font(Quiet.Fonts.time)
+        .lineLimit(1)
+    }
+
+    private func spoken(_ feed: ChatFeed, _ look: RowLook) -> String {
+        guard !resting(look) else { return look.spoken }
+        let place = feed.place.filter { !(inProject && $0.kind == .project) }.map(\.text).joined(separator: ", ")
+        return [look.spoken, feed.words.ask, place, feed.words.team?.text ?? feed.words.subagents, feed.right.git]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+
     private var provider: String {
         topic.provider ?? model.historyProvider(for: topic.id) ?? ""
     }
-
 
     /// After the title: a small spinner while its agent starts or the owner's change is on its way,
     /// a red warning once its start failed.
@@ -128,52 +184,93 @@ struct TopicRow: View, Equatable {
     }
 }
 
-/// Where a chat's agent runs, as an icon at the end of its row and its chat's title: its host;
-/// out of reach, its worker, dimmed; a sandbox that is down, dimmed. The name is VoiceOver's.
-struct HostIcon: View {
+/// An agent in any list that is not the chat list: its state, its name and what the list adds after it; beneath,
+/// where it runs and on what, then what else the list says of it.
+struct AgentRow<Trailing: View, Detail: View>: View {
     @Environment(AppModel.self) private var model
-    var topic: Topic
-
-    /// What the row's host mark draws: an icon (a symbol or an emoji), how dim, and what VoiceOver reads.
-    private struct Mark {
-        var icon: String?
-        var symbol: String
-        var dim: Bool
-        var label: String
-        var id: String
-    }
-
-    private var mark: Mark? {
-        if let away = model.unreachableWorker(topic) {
-            return Mark(
-                icon: model.listedWorkerIcon(away.id), symbol: "server.rack", dim: true,
-                label: "On \(away.name), unreachable", id: "worker-mark-\(away.name)-unreachable")
-        }
-        if let sandbox = topic.sandbox, sandbox.dimmed {
-            return Mark(icon: nil, symbol: "shippingbox", dim: true, label: sandbox.accessibilityLabel, id: "sandbox-mark")
-        }
-        if let place = model.place(of: topic) {
-            return Mark(
-                icon: place.sandbox ? nil : place.icon, symbol: place.symbol, dim: false,
-                label: "On \(place.full)", id: "place-\(place.short)")
-        }
-        return nil
-    }
+    var topic: Topic?
+    var title: String
+    var state: AgentState
+    /// For a conversation with no chat here: its picture, where it ran and its harness.
+    var picture: ChatPicture? = nil
+    var place: [PlacePart] = []
+    var provider: String? = nil
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var detail: Detail
 
     var body: some View {
-        if let mark {
+        HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
             Group {
-                if let icon = mark.icon { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: mark.symbol) }
+                if topic?.master == true {
+                    Image(systemName: "crown").font(.system(size: 15, weight: .medium)).foregroundStyle(Quiet.ink2)
+                        .frame(width: Quiet.Metrics.icon)
+                } else {
+                    StateGlyph(state: state, size: Quiet.Metrics.icon)
+                }
             }
-            .font(.system(size: 13))
-            .foregroundStyle(Quiet.muted)
-            .opacity(mark.dim ? 0.8 : 1)
-            .frame(width: 16, height: 16)
-            .clipped()
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(mark.label)
-            .accessibilityIdentifier(mark.id)
+            .frame(minHeight: 21)
+            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                HStack(spacing: 6) {
+                    if let picture = picture ?? topic?.picture { OwnPicture(picture: picture, size: 20) }
+                    Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
+                    Spacer(minLength: 4)
+                    trailing
+                }
+                HStack(spacing: 8) {
+                    PlaceLine(
+                        parts: topic.map { model.feed($0.id).place } ?? place,
+                        provider: provider ?? topic?.provider ?? topic.flatMap { model.historyProvider(for: $0.id) })
+                    Spacer(minLength: 0)
+                    detail
+                }
+                .font(Quiet.Fonts.time)
+                .foregroundStyle(Quiet.ink2)
+                .lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+extension AgentRow where Detail == EmptyView {
+    init(topic: Topic, title: String? = nil, state: AgentState? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.init(topic: topic, title: title ?? topic.title, state: state ?? topic.state, trailing: trailing) { EmptyView() }
+    }
+}
+
+/// The picture the owner gave a chat, small, before its title; nothing for one Vendetta drew.
+struct OwnPicture: View {
+    var picture: ChatPicture
+    var size: CGFloat
+
+    var body: some View {
+        switch picture {
+        case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.85)).accessibilityHidden(true)
+        case .image(let id):
+            PictureImage(id: id) { Quiet.paper3 }
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * Quiet.Metrics.pictureCorner, style: .continuous))
+                .accessibilityHidden(true)
+        case .generated: EmptyView()
+        }
+    }
+}
+
+extension AgentState {
+    /// Waiting on the owner or on its usage limit: "Needs you".
+    var waits: Bool { asks || self == .limited }
+}
+
+extension RowWords.Tone {
+    /// The tone as words take it.
+    var ink: Color {
+        switch self {
+        case .live: Quiet.liveInk
+        case .ready: Quiet.readyInk
+        case .ask: Quiet.askInk
+        case .alarm: Quiet.alarmInk
+        case .limit: Quiet.limitInk
+        case .quiet: Quiet.ink2
         }
     }
 }
@@ -205,24 +302,14 @@ struct TeamFold {
     var summary: String { words.summary }
 }
 
-/// A manager's team control: a thin strip directly under its row, across its title. A tap
-/// folds or unfolds the team. Folded, its members' states as counts at its end, as a
-/// project's header counts its agents.
-struct TeamStrip: View {
+/// Folds and unfolds a manager's team: a tap area over the end of its row's last line, where the team's words
+/// and chevron are drawn. It sits beside the row's own tap, never under it.
+struct TeamFoldButton: View {
     var team: TeamFold
 
     var body: some View {
         Button(action: team.toggle) {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Quiet.faint)
-                    .rotationEffect(.degrees(team.folded ? -90 : 0))
-                Spacer(minLength: 0)
-                if team.folded { GlyphCounts(counts: team.words.counts.map { StateCount(state: $0.state, count: $0.count) }) }
-            }
-            .frame(maxWidth: .infinity, minHeight: 18)
-            .contentShape(Rectangle())
+            Color.clear.frame(width: 132, height: 36).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(team.actionName)
@@ -272,25 +359,6 @@ struct TeamTagMark: View {
             TeamTagLabel(words: model.listing.words(tag), size: size, color: model.managerColor(id: others.first?.id))
                 .modifier(OpensManagers(managers: opens ? others : []))
             if followed { Text("·").foregroundStyle(Quiet.faint) }
-        }
-    }
-}
-
-/// A chat header's member tag, which opens its manager's chat.
-struct ManagerLink: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    /// After other text on its line, behind a dot.
-    var separated = false
-    /// The glyph in the manager's colour; off, muted like the words.
-    var tinted = true
-
-    var body: some View {
-        if let tag = TeamTag.of(topic, in: model.listing.topics) {
-            let others = TeamTag.others(of: topic, in: model.listing.topics)
-            if separated { Text("·") }
-            TeamTagLabel(words: model.listing.words(tag), color: tinted ? model.managerColor(id: others.first?.id) : nil, faintGlyph: !tinted)
-                .modifier(OpensManagers(managers: others))
         }
     }
 }

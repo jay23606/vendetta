@@ -33,12 +33,11 @@ export async function open(page: Page, route = "#/", prefs: Record<string, strin
 export const LINK_MS = Number(process.env.VENDETTA_TEST_LINK_MS) || 30_000;
 
 /** The app's link is up, after a load or a reconnect. The wait adds its bound to the test's
- * limit, so a slow load never takes the time the test's own steps have. Attached, not visible:
- * a phone hides the dot. */
+ * limit, so a slow load never takes the time the test's own steps have. */
 export async function online(page: Page) {
   const info = test.info();
   if (info.timeout > 0) info.setTimeout(info.timeout + LINK_MS);
-  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: LINK_MS });
+  await expect(page.locator('[data-link="online"]')).toBeAttached({ timeout: LINK_MS });
 }
 
 /**
@@ -93,6 +92,16 @@ export async function chatAtRest(page: Page) {
     return same;
   }, null, { polling: 100 });
 }
+
+/** Whether a press lands on a control `reach` pixels to the left, right, top and bottom of its middle, drawn that large or not. */
+export const pressed = (control: Locator, reach: number) =>
+  control.evaluate((el, reach) => {
+    const box = el.getBoundingClientRect();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    return [[-reach, 0], [reach, 0], [0, -reach], [0, reach]].map(([dx, dy]) => el.contains(document.elementFromPoint(x + dx, y + dy)));
+  }, reach);
+/** All four of `pressed`'s. */
+export const ALL_AROUND = [true, true, true, true];
 
 /** A sidebar row by its title, never by a preview that names another chat. */
 export const row = (page: Page, title: string) =>
@@ -288,11 +297,11 @@ export async function action(page: Page, name: string) {
 
 /** Shows History in the chat list, and back to the chats. */
 export const showHistory = (page: Page) => action(page, "History");
-export const showChats = (page: Page) => page.locator(".sidebar .list-by__back").click();
+export const showChats = (page: Page) => page.locator(".list-head").getByRole("button", { name: "Back to chats" }).click();
 
-/** Opens the new agent flow: the phone's tab bar button, else the palette's action. */
+/** Opens the new agent flow from the chat list's header, else, with a screen over the list, the palette's action. */
 export async function newAgent(page: Page) {
-  const compose = page.locator(".tabbar__compose");
+  const compose = page.locator(".list-head").getByRole("button", { name: "New agent" });
   if (await compose.isVisible()) await compose.click();
   else await action(page, "New agent");
 }

@@ -1,9 +1,10 @@
 /* MARK: Dialogs and menus */
 
 .dialog {
+  --ground: var(--panel);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-float);
   background: var(--ground);
   color: var(--ink);
   width: min(560px, calc(100% - 32px));
@@ -37,8 +38,14 @@
 .picture__preview {
   display: grid;
   justify-items: center;
-  gap: var(--space-xs);
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
   text-align: center;
+}
+.picture__preview strong {
+  color: var(--ink);
+  font-weight: 500;
 }
 .field input.picture__field:not(:placeholder-shown) {
   font-size: var(--text-lg);
@@ -59,11 +66,10 @@
   max-width: none;
   margin: 0;
   padding: var(--space-xs) 0 var(--space-2xs);
-  background: var(--rise);
+  background: var(--ground);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.4;
-  letter-spacing: 0;
   color: var(--ink-2);
 }
 .picture__grid {
@@ -168,7 +174,7 @@
   max-width: 300px;
   padding: 4px;
   border-radius: var(--radius-card);
-  background: var(--rise);
+  background: var(--float);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
   animation: rise var(--dur-micro) var(--ease-out);
@@ -190,6 +196,10 @@
   line-height: 1.2;
   text-align: left;
   cursor: pointer;
+}
+/* A second line keeps clear of the item under it. */
+.menu__item:has(.menu__detail) {
+  padding-block: 5px;
 }
 .menu__item:hover:not(:disabled),
 .menu__item:focus-visible {
@@ -225,6 +235,12 @@
   display: inline-flex;
   color: var(--ink-2);
 }
+/* The one of a set that is chosen: marked at its end, so names and icons stay in line. */
+.menu__check {
+  flex: none;
+  display: grid;
+  color: var(--ink);
+}
 .menu__detail {
   display: block;
   font-size: var(--text-xs);
@@ -235,8 +251,8 @@
   flex: none;
 }
 .menu__hint {
-  font-size: 0.7rem;
-  color: var(--ink-2);
+  font-size: var(--text-xs);
+  color: var(--ink-3);
 }
 .menu__title {
   padding: 6px 10px 4px;
@@ -263,8 +279,8 @@
   transform: translateX(-50%);
   max-width: min(560px, calc(100% - 32px));
   padding: 10px var(--space-md);
-  border-radius: var(--radius-control);
-  background: var(--rise);
+  border-radius: var(--radius-card);
+  background: var(--float);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
   font-size: var(--text-sm);

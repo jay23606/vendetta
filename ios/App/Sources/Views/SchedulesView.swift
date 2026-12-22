@@ -2,7 +2,7 @@ import VendettaKit
 import SwiftUI
 
 /// Vendetta's native schedules. Failed or uncertain runs block a schedule
-/// until the owner checks the agent and acknowledges; nothing is retried.
+/// until the owner checks the agent and starts it again; nothing is retried.
 /// Shown as a day agenda: what needs a check on top, then the coming runs by day.
 struct SchedulesView: View {
     @Environment(AppModel.self) private var model
@@ -16,10 +16,10 @@ struct SchedulesView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let status = model.schedules {
-                    worker(status)
+                    if !status.running { stopped }
                     let schedules = status.schedules.filter { project == nil || $0.tmuxSession == project }
-                    let attention = schedules.filter(\.recoveryNeeded)
-                    let active = schedules.filter { !$0.recoveryNeeded && $0.enabled && !$0.consumed }
+                    let paused = schedules.filter(\.recoveryNeeded)
+                    let active = schedules.filter(\.isOn)
                     let off = schedules.filter { !$0.recoveryNeeded && (!$0.enabled || $0.consumed) }
                     if schedules.isEmpty {
                         ContentUnavailableView {
@@ -27,30 +27,27 @@ struct SchedulesView: View {
                         } description: {
                             Text("Schedules start or resume an agent with a prompt at set times.")
                         } actions: {
-                            Button("New Schedule") { creating = true }.buttonStyle(.borderedProminent)
+                            Button("New Schedule") { creating = true }.buttonStyle(QuietButtonStyle(primary: true))
                         }
                         .padding(.top, 40)
                     }
-                    if !attention.isEmpty {
-                        SectionLabel(title: "Needs attention")
-                        ForEach(attention) { ScheduleLink(schedule: $0, showsTime: false) }
-                        Text("A run failed or its outcome is unknown. These stay paused until you check the agent and acknowledge.")
-                            .font(Quiet.Fonts.meta)
-                            .foregroundStyle(Quiet.muted)
-                            .padding(.top, 8)
+                    if !paused.isEmpty {
+                        ListLabel("Paused", count: paused.count, tint: Quiet.askInk).padding(.top, Quiet.Metrics.labelAbove)
+                        Text("Check the last run, then start it again.").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                        ForEach(paused) { ScheduleLink(schedule: $0) }
                     }
                     ForEach(ScheduleAgenda.days(active)) { day in
-                        AgendaDayHeader(date: day.date)
+                        ListLabel(ScheduleText.day(day.date)).padding(.top, Quiet.Metrics.labelAbove)
                         ForEach(day.schedules) { ScheduleLink(schedule: $0) }
                     }
                     let untimed = active.filter { $0.nextRun == nil }
                     if !untimed.isEmpty {
-                        SectionLabel(title: untimed.allSatisfy(\.onDemand) ? "On demand" : "No set time")
-                        ForEach(untimed) { ScheduleLink(schedule: $0, showsTime: false) }
+                        ListLabel(untimed.allSatisfy(\.onDemand) ? "On demand" : "No next run", count: untimed.count).padding(.top, Quiet.Metrics.labelAbove)
+                        ForEach(untimed) { ScheduleLink(schedule: $0) }
                     }
                     if !off.isEmpty {
-                        SectionLabel(title: "Off")
-                        ForEach(off) { ScheduleLink(schedule: $0, showsTime: false) }
+                        ListLabel("Off", count: off.count).padding(.top, Quiet.Metrics.labelAbove)
+                        ForEach(off) { ScheduleLink(schedule: $0) }
                     }
                 } else if let error = model.schedulesError {
                     ContentUnavailableView {
@@ -58,14 +55,14 @@ struct SchedulesView: View {
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Try Again") { model.refreshSchedules() }.buttonStyle(.borderedProminent)
+                        Button("Try Again") { model.refreshSchedules() }.buttonStyle(QuietButtonStyle(primary: true))
                     }
                     .padding(.top, 40)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
             }
-            .padding(.horizontal, Quiet.Metrics.gutter)
+            .padding(.horizontal, Quiet.Metrics.side)
             .padding(.bottom, 24)
         }
         .background(Quiet.paper)
@@ -97,23 +94,18 @@ struct SchedulesView: View {
         .accessibilityIdentifier("schedules-list")
     }
 
-    /// The scheduler's own state, one quiet line: running, or stopped with Start.
-    private func worker(_ status: SchedulerStatus) -> some View {
+    /// The scheduler does not run: nothing here will, until it starts.
+    private var stopped: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                TintedStatus(state: status.running ? .running : .exited,
-                             text: status.running ? "Scheduler running" : "Scheduler stopped")
-                if !status.running {
-                    Text("Nothing runs automatically until it starts.")
-                        .font(Quiet.Fonts.meta)
-                        .foregroundStyle(Quiet.muted)
-                }
+                TintedStatus(state: .exited, text: "Scheduler stopped")
+                Text("Nothing runs automatically until it starts.")
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.muted)
             }
             .accessibilityElement(children: .combine)
             Spacer()
-            if !status.running {
-                Button("Start") { confirmStart = true }.buttonStyle(.bordered)
-            }
+            Button("Start") { confirmStart = true }.buttonStyle(QuietButtonStyle())
         }
         .padding(.top, 8)
     }
@@ -143,150 +135,91 @@ enum ScheduleAgenda {
     }
 }
 
-/// A day's header, as Things sets it: the day's numeral large, the weekday muted beside it.
-struct AgendaDayHeader: View {
-    var date: Date
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Quiet.Metrics.sectionBelow) {
-            // Bottom-aligned with a nudge: isim places mixed-size baselines by their tops.
-            HStack(alignment: .bottom, spacing: 8) {
-                Text(date.formatted(.dateTime.day()))
-                    .font(.largeTitle.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Quiet.ink)
-                Text(weekday)
-                    .font(.title3)
-                    .foregroundStyle(Quiet.muted)
-                    .lineLimit(1)
-                    .padding(.bottom, 4)
-            }
-            Hairline()
-        }
-        .padding(.top, Quiet.Metrics.sectionAbove)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private var weekday: String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInTomorrow(date) { return "Tomorrow" }
-        let sameMonth = calendar.isDate(date, equalTo: .now, toGranularity: .month)
-        return sameMonth
-            ? date.formatted(.dateTime.weekday(.wide))
-            : date.formatted(.dateTime.weekday(.wide).month(.abbreviated))
-    }
-}
-
 struct ScheduleLink: View {
     let schedule: Schedule
-    /// In the agenda the row leads with its run's time; elsewhere the time is in its words.
-    var showsTime = true
 
     var body: some View {
         // Pushes within the current stack, so on wide screens the list stays behind it.
         NavigationLink(value: Route.schedule(schedule.id)) {
-            ScheduleRow(schedule: schedule, showsTime: showsTime)
+            ScheduleRow(schedule: schedule)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("schedule-\(schedule.id)")
     }
 }
 
-/// One schedule in the agenda: its run's time in mono, the name, and what it is
-/// about in one muted line; a last run that went wrong is tinted beneath.
+/// One schedule: when it runs next, its name and how its last run ended, then how it repeats and where.
 struct ScheduleRow: View {
     let schedule: Schedule
-    var showsTime = true
-    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = 68
+    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = Quiet.timeColumn
 
     private var off: Bool { !schedule.recoveryNeeded && (!schedule.enabled || schedule.consumed) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                if showsTime, let next = schedule.nextRun {
-                    Text(next.formatted(date: .omitted, time: .shortened))
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // Every name starts on one edge, whether or not a time stands before it.
+            Group {
+                if schedule.recoveryNeeded {
+                    OutcomeSign(status: schedule.lastOutcome?.status == .failed ? .failed : .uncertain)
+                } else {
+                    Text(schedule.nextRun?.formatted(.dateTime.hour().minute()) ?? "")
                         .font(Quiet.Fonts.time)
-                        .monospacedDigit()
                         .foregroundStyle(Quiet.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(width: timeColumn, alignment: .leading)
-                        .padding(.top, 2)
                 }
-                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                    HStack(alignment: .center, spacing: 6) {
-                        Text(schedule.title)
-                            .font(Quiet.Fonts.rowTitle)
-                            .foregroundStyle(off ? Quiet.muted : Quiet.ink)
-                            .lineLimit(1)
-                        FileMark(file: schedule.file)
-                    }
-                    MetaLine(meta)
-                    if let outcome = schedule.lastOutcome, schedule.recoveryNeeded || outcome.status.needsCheck {
-                        OutcomeLabel(status: outcome.status, date: outcome.at)
-                            .font(Quiet.Fonts.meta)
-                    }
-                }
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, Quiet.Metrics.rowPad)
-            .frame(minHeight: Quiet.Metrics.taskRow, alignment: .leading)
-            Hairline()
+            .frame(width: timeColumn, alignment: .leading)
+            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(schedule.title)
+                        .font(Quiet.Fonts.rowTitle)
+                        .foregroundStyle(off ? Quiet.muted : Quiet.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let outcome = schedule.lastOutcome {
+                        OutcomeLabel(status: outcome.status, sign: !schedule.recoveryNeeded)
+                            .font(Quiet.Fonts.meta)
+                            .fixedSize()
+                    }
+                }
+                MetaLine(facts)
+            }
         }
+        .padding(.vertical, Quiet.Metrics.rowPad)
+        .frame(maxWidth: .infinity, minHeight: Quiet.Metrics.taskRow, alignment: .leading)
+        .rowRule(leading: timeColumn + 12)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityHint(schedule.file == nil ? "" : "From vendetta.toml, read-only")
     }
 
-    /// The project, then its timing in words (with the next run when the time
-    /// column does not show it), then the last run when it went fine.
-    private var meta: [String?] {
-        var parts: [String?] = [schedule.tmuxSession, ScheduleText.timing(schedule)]
-        if !showsTime, let next = schedule.nextRun { parts.append("Next \(ScheduleText.when(next))") }
-        if schedule.target == .reuse { parts.append("Same agent") }
-        if let outcome = schedule.lastOutcome, !schedule.recoveryNeeded, !outcome.status.needsCheck {
-            parts.append("\(outcome.status.label) \(ScheduleText.when(outcome.at))")
-        }
-        return parts
+    private var facts: [String?] {
+        [ScheduleText.timing(schedule), schedule.target == .reuse ? "Same agent" : nil, schedule.tmuxSession,
+         schedule.file == nil ? nil : "vendetta.toml"]
     }
 }
 
-/// Marks a schedule a project's vendetta.toml keeps: read-only here.
-struct FileMark: View {
-    var file: ScheduleSource?
+/// How a run ended, as a sign: in colour only when it failed or nobody knows.
+struct OutcomeSign: View {
+    let status: RunStatus
 
     var body: some View {
-        if file != nil {
-            TagLabel("vendetta.toml")
-                .accessibilityLabel("From vendetta.toml, read-only")
-                .accessibilityIdentifier("file-mark")
-        }
-    }
-}
-
-extension RunStatus {
-    /// A run the owner should look at: it failed, or may not have arrived.
-    var needsCheck: Bool {
-        switch self {
-        case .failed, .uncertain: return true
-        default: return false
-        }
+        Image(systemName: ScheduleText.icon(status))
+            .font(.system(size: 14))
+            .foregroundStyle(status == .failed ? Quiet.alarm : status == .uncertain ? Quiet.ask : Quiet.muted)
+            .accessibilityHidden(true)
     }
 }
 
 struct OutcomeLabel: View {
     let status: RunStatus
-    var date: Date?
+    var sign = true
 
     var body: some View {
-        let text = date.map { "\(status.label) · \(ScheduleText.when($0))" } ?? status.label
         HStack(spacing: 5) {
-            if status.needsCheck {
-                Image(systemName: ScheduleText.icon(status)).imageScale(.small)
-            }
-            Text(text)
+            if sign { OutcomeSign(status: status) }
+            Text(status.label)
         }
         .foregroundStyle(ScheduleText.color(status))
         .accessibilityElement(children: .combine)
@@ -294,19 +227,30 @@ struct OutcomeLabel: View {
 }
 
 enum ScheduleText {
+    /// When it runs, in the server's words.
     static func timing(_ schedule: Schedule) -> String {
-        if let cron = schedule.cron {
-            let zone = schedule.timezone.map { " (\($0))" } ?? " (UTC)"
-            return (schedule.description ?? "Cron \(cron)") + zone
-        }
-        if let once = schedule.once { return "Once, \(when(once))" }
+        if let cron = schedule.cron { return schedule.description ?? "Cron \(cron)" }
+        if let once = schedule.once { return "Once, \(HubTimeText.within(when(once)))" }
         if schedule.onDemand { return "On demand" }
         return schedule.at ?? ""
     }
 
+    /// The zone a repeating schedule's hours are in.
+    static func zone(_ schedule: Schedule) -> String? {
+        schedule.cron == nil ? nil : schedule.timezone ?? "UTC"
+    }
+
+    /// A day's heading: "Today · Tue, 22 Dec".
+    static func day(_ date: Date) -> String {
+        let named = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        if Calendar.current.isDateInToday(date) { return "Today · \(named)" }
+        if Calendar.current.isDateInTomorrow(date) { return "Tomorrow · \(named)" }
+        return named
+    }
+
     static func when(_ date: Date) -> String {
         let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = date.formatted(.dateTime.hour().minute())
         if calendar.isDateInToday(date) { return "Today \(time)" }
         if calendar.isDateInTomorrow(date) { return "Tomorrow \(time)" }
         if calendar.isDateInYesterday(date) { return "Yesterday \(time)" }
@@ -315,10 +259,10 @@ enum ScheduleText {
 
     static func icon(_ status: RunStatus) -> String {
         switch status {
-        case .succeeded, .submitted: return "paperplane"
-        case .suppressed: return "forward"
-        case .failed: return "xmark.octagon"
-        case .uncertain: return "questionmark.circle"
+        case .succeeded, .submitted: return "checkmark.circle.fill"
+        case .suppressed: return "minus.circle.fill"
+        case .failed: return "xmark.circle.fill"
+        case .uncertain: return "questionmark.circle.fill"
         case .other: return "circle"
         }
     }
@@ -326,8 +270,8 @@ enum ScheduleText {
     /// Only a run that needs the owner is tinted: failure in the alarm tone, unknown in the ask tone.
     static func color(_ status: RunStatus) -> Color {
         switch status {
-        case .failed: return Quiet.alarm
-        case .uncertain: return Quiet.ask
+        case .failed: return Quiet.alarmInk
+        case .uncertain: return Quiet.askInk
         default: return Quiet.muted
         }
     }
@@ -344,13 +288,20 @@ struct ScheduleDetailView: View {
     @State private var confirm: Confirmation?
 
     enum Confirmation: String, Identifiable {
-        case run, delete, acknowledge
+        case run, delete, startAgain
         var id: String { rawValue }
     }
 
     private var schedule: Schedule? { model.schedules?.schedules.first { $0.id == id } }
     /// A file schedule by its id in the file.
     private var name: String { schedule?.title ?? id }
+    /// A one-time schedule that already ran: checking its run turns nothing on.
+    private var over: Bool { schedule?.consumed == true }
+    /// What starting it again does.
+    private var startsAgain: String {
+        if over { return "It already ran, so it stays off." }
+        return schedule?.onDemand == true ? "It runs again when you or a webhook run it." : "It runs again at its next time."
+    }
 
     var body: some View {
         Group {
@@ -395,9 +346,9 @@ struct ScheduleDetailView: View {
                 Button("Delete", role: .destructive) {
                     perform("delete", ["id": .string(id)], "Schedule deleted") { dismiss() }
                 }
-            case .acknowledge:
-                Button("Acknowledge and Enable") {
-                    perform("enable", ["id": .string(id), "acknowledge_uncertain": true], "Acknowledged")
+            case .startAgain:
+                Button(over ? "Mark as Checked" : "Start Again") {
+                    perform("enable", ["id": .string(id), "acknowledge_uncertain": true], over ? "Checked" : "Started again")
                 }
             case nil: EmptyView()
             }
@@ -407,8 +358,8 @@ struct ScheduleDetailView: View {
                 Text("Starts or resumes the agent and sends the prompt once now, even if the schedule is off. A sent prompt means the agent received it, not that the work is done.")
             case .delete:
                 Text("The schedule is removed. Its run history stays.")
-            case .acknowledge:
-                Text("Only do this after checking the agent: did the last prompt arrive? Acknowledging never sends the old prompt again, and the current minute is skipped. A one-time schedule that already ran stays off.")
+            case .startAgain:
+                Text("\(startsAgain) The last prompt is not sent again.")
             case nil: EmptyView()
             }
         }
@@ -422,7 +373,7 @@ struct ScheduleDetailView: View {
         switch kind {
         case .run: return "Run \(name) now?"
         case .delete: return "Delete \(name)?"
-        case .acknowledge: return "Did you check the last run?"
+        case .startAgain: return over ? "Mark \(name) as checked?" : "Start \(name) again?"
         case nil: return ""
         }
     }
@@ -432,15 +383,15 @@ struct ScheduleDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if schedule.recoveryNeeded {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Paused for your check", systemImage: "exclamationmark.triangle")
+                        Label("Paused: check the last run", systemImage: "exclamationmark.triangle")
                             .font(Quiet.Fonts.heading)
-                            .foregroundStyle(Quiet.ask)
+                            .foregroundStyle(Quiet.askInk)
                         Text(recoveryText(schedule))
-                            .font(Quiet.Fonts.rowSecondary)
+                            .secondFont()
                             .foregroundStyle(Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("I Checked. Acknowledge…") { confirm = .acknowledge }
-                            .buttonStyle(.bordered).tint(Quiet.ask)
+                        Button("I Checked It") { confirm = .startAgain }
+                            .buttonStyle(QuietButtonStyle())
                             .disabled(busy != nil)
                             .padding(.top, 2)
                     }
@@ -448,7 +399,7 @@ struct ScheduleDetailView: View {
                     .padding(.top, 12)
                 }
                 if let file = schedule.file {
-                    SectionLabel(title: "Project file")
+                    ListLabel("Project file").padding(.top, Quiet.Metrics.labelAbove)
                     RuledTable {
                         RuledRow("From", "vendetta.toml", mono: true)
                         RuledRow("Folder", file.folder, mono: true, divider: file.agent != nil)
@@ -456,10 +407,13 @@ struct ScheduleDetailView: View {
                     }
                     note("Kept in step with the file: edit the file to change or remove it. You can pause it and run it now here.\n\nInternal id: \(schedule.id)")
                 }
-                SectionLabel(title: "When")
+                ListLabel("When").padding(.top, Quiet.Metrics.labelAbove)
                 RuledTable {
-                    RuledRow("Timing", ScheduleText.timing(schedule))
-                    if let cron = schedule.cron { RuledRow("Cron", cron, mono: true) }
+                    RuledRow(label: "Runs") {
+                        Text(ScheduleText.timing(schedule))
+                            + Text(ScheduleText.zone(schedule).map { ", \($0)" } ?? "").foregroundStyle(Quiet.muted)
+                    }
+                    if let cron = schedule.cron { RuledRow(label: "Cron") { Text(cron).font(Quiet.Fonts.code) } }
                     if let next = schedule.nextRun {
                         RuledRow("Next run", ScheduleText.when(next))
                     } else if schedule.consumed {
@@ -468,16 +422,19 @@ struct ScheduleDetailView: View {
                         RuledRow("Next run", "When run by hand or a webhook")
                     }
                     RuledRow(label: "Enabled", divider: false) {
-                        Toggle("Enabled", isOn: enabledBinding(schedule))
-                            .labelsHidden()
-                            .disabled(busy != nil || schedule.recoveryNeeded || schedule.consumed)
+                        HStack(spacing: 8) {
+                            if schedule.recoveryNeeded { Text("Paused").foregroundStyle(Quiet.askInk) }
+                            Toggle("Enabled", isOn: enabledBinding(schedule))
+                                .labelsHidden()
+                                .disabled(busy != nil || (schedule.consumed && !schedule.recoveryNeeded))
+                        }
                     }
                 }
-                SectionLabel(title: "Agent")
+                ListLabel("Agent").padding(.top, Quiet.Metrics.labelAbove)
                 RuledTable {
                     RuledRow("Conversation", schedule.target == .session ? "Resumes one conversation" : schedule.target.label)
                     if schedule.target == .reuse { reused(schedule) }
-                    RuledRow(label: "Provider") {
+                    RuledRow(label: "Harness") {
                         if let provider = schedule.provider {
                             HStack(spacing: 5) {
                                 ProviderIcon(provider: provider).accessibilityHidden(true)
@@ -491,9 +448,9 @@ struct ScheduleDetailView: View {
                     RuledRow("Project", schedule.tmuxSession)
                     RuledRow("Folder", schedule.cwd, mono: true, divider: false)
                 }
-                SectionLabel(title: "Prompt")
+                ListLabel("Prompt").padding(.top, Quiet.Metrics.labelAbove)
                 Text(schedule.prompt)
-                    .font(Quiet.Fonts.rowSecondary)
+                    .secondFont()
                     .foregroundStyle(Quiet.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -516,13 +473,13 @@ struct ScheduleDetailView: View {
                     }
                     Spacer()
                 }
-                .font(Quiet.Fonts.label.weight(.medium))
+                .secondFont(.medium)
                 .padding(.top, 16)
-                if schedule.recoveryNeeded { note("Runs are blocked until the last one is acknowledged.") }
-                SectionLabel(title: "History")
+                if schedule.recoveryNeeded { note("It runs again once you have checked the last run.") }
+                ListLabel("History").padding(.top, Quiet.Metrics.labelAbove)
                 history
             }
-            .padding(.horizontal, Quiet.Metrics.gutter)
+            .padding(.horizontal, Quiet.Metrics.side)
             .padding(.bottom, 24)
         }
         .background(Quiet.paper)
@@ -532,7 +489,7 @@ struct ScheduleDetailView: View {
     private var history: some View {
         if let runs {
             if runs.isEmpty {
-                Text("No runs yet.").font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted).padding(.vertical, 10)
+                Text("No runs yet.").secondFont().foregroundStyle(Quiet.muted).padding(.vertical, 10)
             }
             ForEach(runs) { run in
                 VStack(spacing: 0) {
@@ -549,7 +506,7 @@ struct ScheduleDetailView: View {
                 }
             }
         } else if let historyError {
-            Text(historyError).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted).padding(.vertical, 10)
+            Text(historyError).secondFont().foregroundStyle(Quiet.muted).padding(.vertical, 10)
         } else {
             ProgressView().padding(.vertical, 10)
         }
@@ -594,19 +551,20 @@ struct ScheduleDetailView: View {
         guard let outcome = schedule.lastOutcome else {
             return "The last run did not finish cleanly. Check whether its prompt reached the agent."
         }
-        let when = ScheduleText.when(outcome.at)
+        let when = HubTimeText.within(ScheduleText.when(outcome.at))
         switch outcome.status {
         case .failed:
-            return "The last run (\(when)) failed. Check the agent before acknowledging."
+            return "The last run (\(when)) failed. Check the agent before you go on."
         default:
-            return "The last run (\(when)) may or may not have reached the agent. Check the agent's conversation before acknowledging."
+            return "The last run (\(when)) may or may not have reached the agent. Check the agent's conversation before you go on."
         }
     }
 
     private func enabledBinding(_ schedule: Schedule) -> Binding<Bool> {
         Binding(
-            get: { schedule.enabled },
+            get: { schedule.enabled && !schedule.recoveryNeeded },
             set: { on in
+                if schedule.recoveryNeeded { return confirm = .startAgain }
                 perform(on ? "enable" : "disable", ["id": .string(id)], on ? "Enabled" : "Disabled")
             })
     }
@@ -641,7 +599,7 @@ struct RunRow: View {
         VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
             HStack(alignment: .firstTextBaseline) {
                 if run.finished == nil && run.status == .uncertain {
-                    Text("Started, outcome unknown").foregroundStyle(Quiet.ask)
+                    Text("Started, outcome unknown").foregroundStyle(Quiet.askInk)
                 } else {
                     OutcomeLabel(status: run.status)
                 }
@@ -649,16 +607,16 @@ struct RunRow: View {
                 Text(ScheduleText.when(run.started))
                     .font(Quiet.Fonts.time)
                     .monospacedDigit()
-                    .foregroundStyle(Quiet.faint)
+                    .foregroundStyle(Quiet.muted)
             }
-            .font(Quiet.Fonts.rowSecondary)
+            .secondFont()
             MetaLine(run.manual ? "Run by hand" : nil, run.trigger.map { "Run by \($0)" }, run.tmuxSession)
             if let reason = run.replacedReason {
                 Text("Started a new agent: the last one was gone, as \(reason).")
-                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ask)
+                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.askInk)
             }
             if let error = run.error {
-                Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm).lineLimit(4)
+                Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk).lineLimit(4)
             }
         }
         .padding(.vertical, Quiet.Metrics.rowPad)
@@ -715,24 +673,28 @@ struct ScheduleEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                if original == nil {
-                    Section {
-                        TextField("Name", text: $id)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("schedule-id")
-                    } footer: {
-                        Text("A unique ID, such as daily-health-check.")
+                Group {
+                    if original == nil {
+                        Section {
+                            TextField("Name", text: $id)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityIdentifier("schedule-id")
+                        } footer: {
+                            Text("A unique ID, such as daily-health-check.")
+                        }
+                    }
+                    timing
+                    agent
+                    Section(label: "Prompt") {
+                        TextField("What the agent should do", text: $prompt, axis: .vertical)
+                            .lineLimit(4...12)
+                            .accessibilityIdentifier("schedule-prompt")
                     }
                 }
-                timing
-                agent
-                Section("Prompt") {
-                    TextField("What the agent should do", text: $prompt, axis: .vertical)
-                        .lineLimit(4...12)
-                        .accessibilityIdentifier("schedule-prompt")
-                }
+                .quietFormRows()
             }
+            .quietForm()
             .task(id: "\(when) \(builtCron) \(timezone)") { await checkTiming() }
             .navigationTitle(original == nil ? "New Schedule" : "Edit Schedule")
             .navigationBarTitleDisplayMode(.inline)
@@ -796,10 +758,10 @@ struct ScheduleEditor: View {
                     .autocorrectionDisabled()
             }
         } header: {
-            Text("When")
+            ListLabel("When")
         } footer: {
             if let problem = timingProblem {
-                Text(problem).foregroundStyle(Quiet.alarm)
+                Text(problem).foregroundStyle(Quiet.alarmInk)
             } else if when == .repeating, case .success(let preview) = preview, let next = preview.next {
                 Text("Next run: \(ScheduleText.when(next)). Missed runs while the scheduler is stopped are skipped.")
             } else if once {
@@ -816,7 +778,7 @@ struct ScheduleEditor: View {
                 ForEach(ScheduleTarget.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .accessibilityIdentifier("schedule-conversation")
-            Picker("Provider", selection: $provider) {
+            Picker("Harness", selection: $provider) {
                 if target == .new { Text("Default").tag("") }
                 ForEach(target.providers, id: \.self) { ProviderIcon.item($0, in: model).tag($0) }
             }
@@ -854,15 +816,15 @@ struct ScheduleEditor: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
         } header: {
-            Text("Agent")
+            ListLabel("Agent")
         } footer: {
             if pinned {
-                Text("The agent is locked until the uncertain run is acknowledged, so it stays with the original conversation.")
+                Text("The agent is locked until you check its last run, so it stays with the original conversation.")
             } else if target == .reuse {
                 // Panes and terminals only where the person has them.
                 let terminal = model.speaksTerminal(tmuxSession.isEmpty ? nil : tmuxSession)
                 Text(
-                    (forgetsAgent ? "Changing the provider or folder starts a new agent at the next run. " : "")
+                    (forgetsAgent ? "Changing the harness or folder starts a new agent at the next run. " : "")
                         + "The first run starts an agent; later runs prompt that same one, resuming it if it exited."
                         + (terminal ? " Approvals still need you at the terminal." : ""))
             } else if model.speaksTerminal(tmuxSession.isEmpty ? nil : tmuxSession) {
@@ -1074,7 +1036,7 @@ struct InfoRow: View {
     private var valueText: some View {
         Text(value)
             .font(monospaced ? .callout.monospaced() : .body)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Quiet.ink2)
             .textSelection(.enabled)
     }
 }

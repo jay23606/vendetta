@@ -46,7 +46,7 @@ struct StartBar: View {
             StartMark(view: view, size: 14)
             VStack(alignment: .leading, spacing: 2) {
                 Text(view.title)
-                    .font(.subheadline.weight(.medium))
+                    .secondFont(.medium)
                     .foregroundStyle(view.tone.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("start-title")
@@ -95,7 +95,7 @@ struct StartBar: View {
     private func chip(_ title: String, busy: Bool = false) -> some View {
         HStack(spacing: 6) {
             if busy { Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 12, height: 12) }
-            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize()
+            Text(title).secondFont(.medium).lineLimit(1).fixedSize()
         }
         .foregroundStyle(Quiet.ink)
         .padding(.horizontal, 14)

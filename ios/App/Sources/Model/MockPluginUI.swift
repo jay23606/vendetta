@@ -231,6 +231,7 @@ extension MockSocket {
         var laneKeys: [JSON] = []
         var needs = 0
         var projects: [(needs: Bool, name: String)] = []
+        var liveProjects: Set<String> = []
         var providers: Set<String> = []
         var leaders: [(key: String, title: String)] = []
         for lane in lanes {
@@ -239,6 +240,7 @@ extension MockSocket {
                 let card = key(agent)
                 let project = agent["project"].string ?? ""
                 let provider = agent["provider"].string ?? ""
+                if lane.id != "ended", !project.isEmpty { liveProjects.insert(project) }
                 if let at = projects.firstIndex(where: { $0.name == project }) {
                     projects[at].needs = projects[at].needs || lane.id == "needs"
                 } else {
@@ -309,9 +311,9 @@ extension MockSocket {
             "kind": "filter_bar",
             "facets": [
                 ["id": "muted", "label": "Hide muted", "style": "toggle", "options": [["value": "show", "label": "Show muted"]]],
-                ["id": "project", "label": "Project", "style": "chips",
+                ["id": "project", "label": "Project", "style": "menu",
                  "options": .array(projects.filter { !$0.name.isEmpty }.map { ["value": .string($0.name), "label": .string($0.name), "project": ["name": .string($0.name)]] })],
-                ["id": "provider", "label": "Provider", "style": "menu",
+                ["id": "provider", "label": "Harness", "style": "menu",
                  "options": .array(providers.sorted().map { ["value": .string($0), "label": .string($0), "provider": .string($0)] })],
                 ["id": "team", "label": "Team", "style": "menu", "icon": ["symbol": "team"],
                  "options": .array(leaders.map { ["value": .string($0.key), "label": .string($0.title)] })],
@@ -341,16 +343,19 @@ extension MockSocket {
             ]
             notices.append("notice:worker")
         }
-        let problems = ["failed": "Last run failed", "uncertain": "Last run uncertain", "recovery": "Needs recovery"]
         for schedule in overview["schedules"]["problems"].array ?? [] {
             let id = schedule["id"].string ?? ""
-            let prompt = schedule["prompt"].string ?? ""
-            var notice: [String: JSON] = [
-                "kind": "notice", "kicker": .string(problems[schedule["problem"].string ?? ""] ?? "Last run failed"), "tone": "alarm",
-                "text": .string(prompt.isEmpty ? id : prompt), "on": ["navigate": ["schedule": ["id": .string(id)]]],
+            let name = schedule["name"].string ?? id
+            let (kicker, text, tone) =
+                switch schedule["problem"].string {
+                case "recovery": ("Paused", "\(name): check the last run", "ask")
+                case "uncertain": ("Last run: outcome unknown", name, "ask")
+                default: ("Last run failed", name, "alarm")
+                }
+            nodes["notice:schedule:\(id)"] = [
+                "kind": "notice", "kicker": .string(kicker), "tone": .string(tone), "text": .string(text),
+                "on": ["navigate": ["schedule": ["id": .string(id)]]],
             ]
-            if let project = schedule["project"].string, !project.isEmpty { notice["project"] = ["name": .string(project)] }
-            nodes["notice:schedule:\(id)"] = .object(notice)
             notices.append(.string("notice:schedule:\(id)"))
         }
         for file in overview["project_files"].array ?? [] {
@@ -373,13 +378,13 @@ extension MockSocket {
         }
         nodes["notices"] = ["kind": "list", "style": "notices", "children": .array(notices)]
         let zone = overview["tasks"]["timezone"]
-        let next = Array((overview["schedules"]["next"].array ?? []).prefix(3))
+        let next = overview["schedules"]["next"].array ?? []
         let today = overview["tasks"]["items"].array ?? []
         var coming: [JSON] = []
-        for schedule in next {
+        for schedule in next.prefix(3) {
             let id = schedule["id"].string ?? ""
             var row: [String: JSON] = [
-                "kind": "row", "title": .string(id), "spans": [["time": schedule["next_ms"], "style": "run", "zone": zone]],
+                "kind": "row", "title": .string(schedule["name"].string ?? id), "spans": [["time": schedule["next_ms"], "style": "run"]],
                 "on": ["navigate": ["schedule": ["id": .string(id)]]],
             ]
             if let project = schedule["project"].string, !project.isEmpty { row["project"] = ["name": .string(project)] }
@@ -399,19 +404,20 @@ extension MockSocket {
             coming.append(.string("task:\(id)"))
         }
         let projectNames = Set(projects.map(\.name).filter { !$0.isEmpty } + Self.projects.values)
-        let activeCount = projects.filter { !$0.name.isEmpty }.count
+        let activeCount = liveProjects.count
         let projectsText = projectNames.isEmpty ? "No projects"
             : activeCount > 0 ? "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects") · \(activeCount) active"
             : "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects")"
         nodes["coming:projects"] = ["kind": "row", "title": "Projects", "spans": [["text": .string(projectsText), "faint": true]], "on": ["page": "projects"]]
         coming.append("coming:projects")
         nodes["coming"] = ["kind": "list", "title": "Coming up", "show": "narrow", "children": .array(coming)]
-        nodes["strip:projects"] = ["kind": "row", "kicker": "Projects", "label": "Projects", "spans": [["text": .string(projectsText), "faint": .bool(projectNames.isEmpty)]], "on": ["page": "projects"]]
+        nodes["strip:projects"] = ["kind": "row", "kicker": "Projects", "label": "Projects", "spans": [["text": .string(projectsText), "faint": .bool(projectNames.isEmpty), "mono": true]], "on": ["page": "projects"]]
         var nextSpans: [JSON] = []
-        for schedule in next {
-            nextSpans.append(["time": schedule["next_ms"], "style": "run", "zone": zone])
-            nextSpans.append(["text": schedule["id"]])
-            if let project = schedule["project"].string, !project.isEmpty { nextSpans.append(["text": .string(" · \(project)"), "faint": true]) }
+        let more = { (count: Int) -> [JSON] in count > 1 ? [["text": .string("+\(count - 1)"), "faint": true, "mono": true]] : [] }
+        if let schedule = next.first {
+            nextSpans.append(["time": schedule["next_ms"], "style": "run"])
+            nextSpans.append(["text": schedule["name"].string == nil ? schedule["id"] : schedule["name"]])
+            nextSpans += more(next.count)
         }
         if next.isEmpty { nextSpans.append(["text": "Nothing scheduled", "faint": true]) }
         nodes["strip:next"] = ["kind": "row", "kicker": "Next", "label": "Next runs", "spans": .array(nextSpans), "on": ["navigate": ["schedules": [:]]]]
@@ -419,12 +425,10 @@ extension MockSocket {
         if today.isEmpty {
             todaySpans.append(["text": "Nothing due", "faint": true])
         } else {
-            todaySpans.append(["text": .string("\(today.count)"), "mono": true])
             let overdue = today.filter { $0["overdue"] == true }.count
             if overdue > 0 { todaySpans.append(["text": .string("\(overdue) overdue"), "tone": "alarm"]) }
-            for task in today.prefix(2) {
-                todaySpans.append(task["overdue"] == true ? ["text": task["title"], "tone": "alarm"] : ["text": task["title"]])
-            }
+            todaySpans.append(["text": (today.first { $0["overdue"] == true } ?? today[0])["title"]])
+            todaySpans += more(today.count)
         }
         nodes["strip:today"] = ["kind": "row", "kicker": "Today", "label": "Today's tasks", "spans": .array(todaySpans), "on": ["navigate": ["tasks": [:]]]]
         nodes["usage"] = ["kind": "usage"]

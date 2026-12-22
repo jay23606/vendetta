@@ -17,8 +17,6 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--text-body);
-  /* Figures keep their width, so times and counts line up and never shift as they tick. */
-  font-variant-numeric: tabular-nums;
   font-feature-settings: "ss03", "cv11";
   letter-spacing: -0.006em;
   line-height: var(--leading);
@@ -98,6 +96,11 @@ kbd,
   font-feature-settings: normal;
   font-variant-ligatures: none;
   letter-spacing: 0;
+}
+/* Times, counts and percentages keep their width, so they line up and never shift as they tick. */
+.num,
+time {
+  font-variant-numeric: tabular-nums;
 }
 .visually-hidden {
   position: absolute;

@@ -1,12 +1,12 @@
 //! The code-change elements of plugin pages (docs/dev/plugin-ui-diffs.md) as
 //! both apps draw them, over JSON: a file's hunks numbered and paired side by
-//! side, a file tree's rows, the owner's marks in words, what a gesture on a
+//! side, a file tree's files, the owner's marks in words, what a gesture on a
 //! line does to the place being marked, and a note as it is kept. The reading
 //! itself is `crate::diffs`, which the chooser draws with too.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::diffs::{self, DiffLine, Draft, HunkStart, TreeRow};
+use crate::diffs::{self, DiffLine, Draft, HunkStart};
 use crate::page_marks::MAX_NOTE;
 
 /// A line of a hunk as the apps draw it.
@@ -100,49 +100,14 @@ pub struct File {
     pub node: Option<String>,
 }
 
-/// A file tree's row: a folder (its path so far, ending in `/`), or a file
-/// (its path, and its place in `files`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Row {
-    pub key: String,
-    pub name: String,
-    pub depth: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<usize>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Tree {
     pub files: Vec<File>,
-    pub rows: Vec<Row>,
 }
 
-/// A `file_tree`'s entries (its parts' after its own) as files and rows.
+/// A `file_tree`'s entries (its parts' after its own) as files.
 pub fn tree(entries: &Value) -> Tree {
     let files = diffs::tree_files(entries);
-    let mut folders: Vec<String> = Vec::new();
-    let rows = diffs::tree_rows(&files)
-        .into_iter()
-        .map(|row| match row {
-            TreeRow::Folder { name, depth } => {
-                folders.truncate(depth);
-                let key = format!("{}{name}/", folders.last().map_or("", String::as_str));
-                folders.push(key.clone());
-                Row {
-                    key,
-                    name,
-                    depth,
-                    file: None,
-                }
-            }
-            TreeRow::File { name, depth, index } => Row {
-                key: files[index].path.clone(),
-                name,
-                depth,
-                file: Some(index),
-            },
-        })
-        .collect();
     Tree {
         files: files
             .into_iter()
@@ -154,7 +119,6 @@ pub fn tree(entries: &Value) -> Tree {
                 node: file.node,
             })
             .collect(),
-        rows,
     }
 }
 

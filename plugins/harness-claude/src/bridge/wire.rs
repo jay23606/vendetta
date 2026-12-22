@@ -223,7 +223,10 @@ impl Listed {
             status: self.status,
             kind: self.kind,
             name: self.name,
-            model: self.model,
+            model: self
+                .model
+                .as_deref()
+                .map(vendetta_harness::usage::model_name),
             started_ms: self.started_ms,
             activity: self.activity,
             tools: self.tools.into_iter().map(Call::shown).collect(),

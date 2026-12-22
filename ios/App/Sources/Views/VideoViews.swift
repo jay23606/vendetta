@@ -652,7 +652,7 @@ struct VideoPage: View {
                     }
                 } label: {
                     Text(Self.speedLabel(playback.rate))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .secondFont(.semibold).monospacedDigit()
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Speed")

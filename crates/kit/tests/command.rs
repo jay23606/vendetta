@@ -198,6 +198,24 @@ fn the_feed_covers_top_level_questions_and_every_approval() {
     }
 }
 
+#[test]
+fn open_cards_take_in_a_teams_members_but_never_the_master_or_an_ended_agent() {
+    let cases = common::kit("command");
+    let mut chat = Chat::new();
+    chat.apply(&cases["feed"]["snapshot"]);
+    let state = &chat.state;
+    let of = |cards: Vec<command::PriorityCard>| -> Vec<String> {
+        cards.into_iter().map(|card| card.message).collect()
+    };
+    // t-2 asks its manager, so the feed leaves q-2 to that one; the owner can still answer it.
+    let feed = of(command::priority_cards(&state.topics, &state.messages));
+    let open = of(command::open_cards(&state.topics, &state.messages));
+    let has = |cards: &[String], id: &str| cards.iter().any(|card| card == id);
+    assert!(!has(&feed, "q-2") && has(&open, "q-2"), "{feed:?} {open:?}");
+    assert!(feed.iter().all(|id| has(&open, id)), "{feed:?} {open:?}");
+    assert!(!has(&open, "a-m") && !has(&open, "a-x"), "{open:?}");
+}
+
 fn said(actions: &[CommandAction]) -> Vec<String> {
     actions
         .iter()

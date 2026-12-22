@@ -281,6 +281,10 @@ extension MockSocket {
             topics.append(Self.topic("t-long", "Manage Team Agents and Their Changes", "running", group: "g-mux"))
             Self.holdLongChat()
         }
+        // A row with everything to say (MUX_CROWDED=1): a long title, a host, a sandbox, a project and a branch.
+        if ProcessInfo.processInfo.environment["MUX_CROWDED"] == "1" {
+            topics.append(Self.topic("t-crowded", "Reconnect the app link with a backoff that grows", "running", group: "g-mux"))
+        }
         topics += MockPerf.topics()
         topics.append(Self.topic("t-notes", "Wire the release notes into the docs site", "running", group: "g-mux"))
         topics.append(Self.topic("t-audit", "Audit the voice limit across every client", "idle", group: "g-mux"))

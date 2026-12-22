@@ -95,7 +95,7 @@ struct ProgressItemRow: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.text)
-                    .font(.subheadline)
+                    .secondFont()
                     .foregroundStyle(ink)
                     .strikethrough(item.status == .abandoned, color: Quiet.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -226,7 +226,7 @@ struct ProgressUpdateLine: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     ProgressChangeMark(kind: change.kind)
                     Text(change.item.text)
-                        .font(.subheadline)
+                        .secondFont()
                         .foregroundStyle(change.kind == .removed || change.kind == .abandoned ? Quiet.muted : Quiet.ink2)
                         .strikethrough(change.kind == .removed || change.kind == .abandoned, color: Quiet.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -351,7 +351,7 @@ struct SubagentRow: View {
             StateGlyph(state: subagent.status.state, size: 16).accessibilityLabel(subagent.status.label).padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(subagent.description).font(.subheadline).foregroundStyle(Quiet.ink).lineLimit(1)
+                    Text(subagent.description).secondFont().foregroundStyle(Quiet.ink).lineLimit(1)
                     Spacer(minLength: 4)
                     if let started = subagent.started { SubagentTime(started: started) }
                 }
@@ -418,7 +418,7 @@ struct SubagentDetail: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Doing now").font(Quiet.Fonts.section).foregroundStyle(Quiet.ink)
                             if let activity = subagent.activity {
-                                Text(activity).font(.subheadline).foregroundStyle(Quiet.ink2)
+                                Text(activity).secondFont().foregroundStyle(Quiet.ink2)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             ForEach(Array(subagent.tools.enumerated()), id: \.offset) { _, call in
@@ -433,25 +433,25 @@ struct SubagentDetail: View {
                         if let name = subagent.name { field("Name", name) }
                         if let model = subagent.model { field("Model", model) }
                         HStack {
-                            Text("Status").font(Quiet.Fonts.label).foregroundStyle(Quiet.muted)
+                            Text("Status").secondFont().foregroundStyle(Quiet.muted)
                             Spacer()
                             StateGlyph(state: subagent.status.state, size: 14).accessibilityHidden(true)
-                            Text(subagent.status.label).font(Quiet.Fonts.value).foregroundStyle(Quiet.ink)
+                            Text(subagent.status.label).secondFont().foregroundStyle(Quiet.ink)
                         }
                         .padding(.vertical, 10)
                         if let started = subagent.started {
                             Hairline()
                             HStack {
-                                Text("Running for").font(Quiet.Fonts.label).foregroundStyle(Quiet.muted)
+                                Text("Running for").secondFont().foregroundStyle(Quiet.muted)
                                 Spacer()
                                 SubagentTime(started: started)
                             }
                             .padding(.vertical, 10)
-                            field("Started", started.formatted(date: .omitted, time: .standard), mono: true)
+                            field("Started", started.formatted(date: .omitted, time: .standard))
                         }
                     }
                 } else {
-                    Text("This subagent finished.").font(.subheadline).foregroundStyle(Quiet.muted)
+                    Text("This subagent finished.").secondFont().foregroundStyle(Quiet.muted)
                         .accessibilityIdentifier("subagent-finished")
                 }
             }
@@ -464,12 +464,12 @@ struct SubagentDetail: View {
     }
 
     @ViewBuilder
-    private func field(_ label: String, _ value: String, mono: Bool = false) -> some View {
+    private func field(_ label: String, _ value: String) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(label).font(Quiet.Fonts.label).foregroundStyle(Quiet.muted)
+                Text(label).secondFont().foregroundStyle(Quiet.muted)
                 Spacer(minLength: 12)
-                Text(value).font(mono ? Quiet.Fonts.figure : Quiet.Fonts.value).foregroundStyle(Quiet.ink)
+                Text(value).secondFont().monospacedDigit().foregroundStyle(Quiet.ink)
                     .lineLimit(1).truncationMode(.middle)
             }
             .padding(.vertical, 10)

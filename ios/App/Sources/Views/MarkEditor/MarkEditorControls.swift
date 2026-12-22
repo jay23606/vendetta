@@ -78,7 +78,7 @@ extension MarkEditor {
                 NumberBadge(number: mark.number, selected: mark.id == selected)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New cue at \(MarkFormat.time(mark.time?.frameMs ?? 0))").font(.caption).foregroundStyle(.secondary)
-                    Text(mark.cue?.suggest ?? "").font(.subheadline).foregroundStyle(Color(uiColor: MarkDrawing.ink))
+                    Text(mark.cue?.suggest ?? "").secondFont().foregroundStyle(Color(uiColor: MarkDrawing.ink))
                 }
                 Spacer()
             }
@@ -192,7 +192,7 @@ extension MarkEditor {
                 RepeatButton(symbol: "backward.frame.fill", label: "Previous frame") { onFrame { step(-1) } }
                     .accessibilityIdentifier("marks-back")
                 Text(MarkFormat.time(timeMs))
-                    .font(.subheadline.monospacedDigit())
+                    .secondFont().monospacedDigit()
                     .frame(minWidth: 64)
                     .accessibilityIdentifier("marks-time")
                 RepeatButton(symbol: "forward.frame.fill", label: "Next frame") { onFrame { step(1) } }
@@ -403,7 +403,7 @@ extension MarkEditor {
                             isAudio
                                 ? "Add a time, or an In and Out segment, then its note."
                                 : isVideo ? "Draw on the frame, or add a frame or an In and Out segment." : "Draw a box or a highlight on the photo.")
-                            .font(.subheadline)
+                            .secondFont()
                             .foregroundStyle(.secondary)
                             .padding(16)
                     }

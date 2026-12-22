@@ -4,7 +4,7 @@
 //! socket and the coordinator's write their connections here.
 
 use anyhow::Result;
-use rustix::net::{SendFlags, send};
+use rustix::net::send;
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::{Event, Frame};
-use vendetta_protocol_rt::bounded::Within;
+use vendetta_protocol_rt::bounded::{SEND, Within};
 use vendetta_protocol_rt::poller::{Event as Interest, Events, PollMode, Poller};
 
 /// Events queued for one connection at most; past it, its reader gets one
@@ -262,13 +262,6 @@ enum Flushed {
     Ended,
 }
 
-/// Sends that never wait; on Linux nor raise SIGPIPE (elsewhere Rust
-/// ignores it).
-#[cfg(target_os = "linux")]
-const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
-#[cfg(not(target_os = "linux"))]
-const SEND: SendFlags = SendFlags::DONTWAIT;
-
 /// The events writer's list: connections with events to write.
 pub struct Outgoing {
     ready: Mutex<Vec<Arc<Conduit>>>,
@@ -485,12 +478,44 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
-        drop((conduit, left));
+        // Before the peer closes: macOS refuses it after.
         right
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
+        drop((conduit, left));
         let mut reader = BufReader::new(right);
         assert_eq!(vendetta_protocol::read_frame(&mut reader).unwrap(), None);
+    }
+
+    /// A reader that stops reading, its socket full, holds up no other's events.
+    #[test]
+    fn a_stuck_reader_keeps_no_event_from_another() {
+        let outgoing = Arc::new(Outgoing::default());
+        let writer = outgoing.start("control-subscriber").unwrap();
+        let (stuck_near, _stuck_far) = UnixStream::pair().unwrap();
+        let (quick_near, quick_far) = UnixStream::pair().unwrap();
+        let stuck = Conduit::new(&stuck_near, &outgoing).unwrap();
+        let quick = Conduit::new(&quick_near, &outgoing).unwrap();
+        // A writer that waits on the stuck one fails here rather than hangs.
+        quick_far
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(quick_far);
+        let event = Event::Ui {
+            plugin: "p".repeat(4096),
+        };
+        // Far past what a socket holds.
+        for round in 0..400 {
+            assert!(stuck.queue(&event) && quick.queue(&event));
+            let Some(Frame::Event { seq, .. }) =
+                vendetta_protocol::read_frame(&mut reader).unwrap()
+            else {
+                panic!("expected an event");
+            };
+            assert_eq!(seq, round + 1);
+        }
+        outgoing.stop();
+        writer.join().unwrap();
     }
 
     /// An answer past 16 KiB, kept as text or not, leaves the connection no

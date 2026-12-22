@@ -220,7 +220,7 @@ pub(crate) fn plan_prompt(
     (pushes, next)
 }
 
-/// Only usage changed, and no window crossed the low or critical mark:
+/// Only usage changed, and no plan crossed one of the kit's bands:
 /// usage alone never pushes, so the phone keeps the last figures until
 /// something else changes.
 fn only_usage_moved(last: &Content, now: &Content) -> bool {
@@ -229,7 +229,7 @@ fn only_usage_moved(last: &Content, now: &Content) -> bool {
             .usage
             .iter()
             .find(|usage| usage.name == shown.name && usage.window == shown.window)
-            .map_or(0, |usage| kit::usage_band(usage.left))
+            .map_or(0, |usage| kit::usage_band(usage.used))
     };
     let same_bands = last
         .usage
@@ -253,7 +253,7 @@ fn newly_asks(last: Option<&Content>, now: &Content) -> bool {
     needs(now) > 0 && last.is_none_or(|last| needs(now) > needs(last) || now.topic != last.topic)
 }
 
-/// The status activity: always on, "All quiet" when nothing happens, for
+/// The status activity: always on, "Nothing running" when nothing happens, for
 /// every device that has not turned it off.
 pub(crate) fn status_wanted(status: crate::app::live::StatusLive) -> Wanted {
     Wanted {

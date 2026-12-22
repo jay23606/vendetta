@@ -2,11 +2,11 @@
 // Rust kit: the cases are what the iOS kit did, so both apps and the server agree.
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { cardOf, groupPlaces } from "./approval";
+import { cardOf } from "./approval";
 import { type SlashCommand, matchCommands, slashQuery, sourceBadge } from "./commands";
 import { blocks } from "./markdown";
 import * as kit from "./rust";
-import { type Mention, insertMention, mentionMatches, mentionRefs, queuedEdited, queuedShown, typingMention } from "./mentions";
+import { type Mention, insertMention, mentionMatches, mentionRefs, mentionedAgents, queuedEdited, queuedShown, typingMention } from "./mentions";
 import { markSummary, markTime, simplified, strokeBounds } from "./marks";
 import { parseRuns } from "./schedules";
 import { type Message, elapsedText, kindOf, originLabel, parseToolLine, rowMessages } from "./models";
@@ -61,11 +61,10 @@ describe("the shared kit's cases", () => {
     }
   });
 
-  it("folds approval cards' commands and edits and groups them in runs", () => {
-    const { cards, groups } = fixture("approvals") as { cards: { approval: Wire.Approval; card: unknown }[]; groups: { approvals: boolean[]; places: string[] }[] };
+  it("folds approval cards' commands and edits", () => {
+    const { cards } = fixture("approvals") as { cards: { approval: Wire.Approval; card: unknown }[] };
     expect(cards.length).toBeGreaterThan(0);
     for (const { approval, card } of cards) expect(cardOf(approval), approval.tool).toEqual(card);
-    for (const { approvals, places } of groups) expect(groupPlaces(approvals.map((a) => (a ? { approval: { tool: "Bash" } } : {})))).toEqual(places);
   });
 
   it("splits Markdown into blocks", () => {
@@ -90,6 +89,11 @@ describe("the shared kit's cases", () => {
       const list = (mentions as { kind: Mention["kind"]; id: string; name: string }[]).map((m) => mention(m.name, [], m.kind, m.id));
       expect(mentionRefs(text, list)).toEqual(named);
     }
+  });
+
+  it("lists the open chat's project first after @, in its page's order", () => {
+    for (const { list, cases } of fixture("mentions").agents)
+      for (const { name, topic, group, agents } of cases) expect(mentionedAgents(list, topic ? { id: topic, group: group ?? undefined } : undefined), name).toEqual(agents);
   });
 
   it("shows an owner message without the references block, each name it lists a link", () => {
@@ -363,7 +367,7 @@ describe("a running turn's parts", () => {
 
 describe("what a chat shows of the agent's work", () => {
   const transcript = fixture("transcript") as {
-    cases: { name: string; mode: chat.ViewMode; running?: boolean; messages: Wire.Message[]; expected: { parts: { kind: string; text: string; run?: { label: string } }[] }[] }[];
+    cases: { name: string; mode: chat.ViewMode; running?: boolean; thinking?: boolean; messages: Wire.Message[]; expected: { parts: { kind: string; text: string; run?: { label: string } }[] }[] }[];
     questions: { name: string; question: Wire.Question; buttons?: boolean; options: unknown[]; submitsOnPick: boolean }[];
     plans: { name: string; progress: Wire.Progress; expected: unknown }[];
     queued: { name: string; running: boolean; deliversNow: boolean; messages: Wire.Message[]; queue?: Wire.Queue; expected: { cards: { id: string; actions: string[] }[]; paused: boolean } }[];
@@ -373,7 +377,7 @@ describe("what a chat shows of the agent's work", () => {
 
   it("folds tool calls into runs, by mode", () => {
     for (const c of transcript.cases) {
-      const drawn = chat.rows(snapshot(c.messages), undefined, { rows: 60, showThinking: false, showToolCalls: true, running: c.running ?? false, mode: c.mode });
+      const drawn = chat.rows(snapshot(c.messages), undefined, { rows: 60, showThinking: c.thinking ?? false, showToolCalls: true, running: c.running ?? false, mode: c.mode });
       const shown = drawn.shown.map((m) => (m.parts ?? []).map((p) => ({ kind: p.kind, text: p.text, label: p.run?.label })));
       const expected = c.expected.map((m) => m.parts.map((p) => ({ kind: p.kind, text: p.text, label: p.run?.label })));
       expect(shown, c.name).toEqual(expected);

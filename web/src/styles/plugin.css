@@ -1,4 +1,96 @@
-/* MARK: Plugin pages: the generic layouts and elements; the dashboard's look is dashboard.css's. */
+/* MARK: Plugin pages: their bar, column, sections, rows, and tiles. Lanes are dashboard.css's, figures figures.css's, changes diff.css's. */
+
+/* The bar: the page's name, then what it is about in grey for as long as there is room. */
+.page-head__words {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.page-head h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-head .screen__sub {
+  flex: 0 1000 auto;
+  margin: 0;
+}
+.page-head > .btn {
+  flex: none;
+}
+/* In a chat's side panel: the title whole, what it is about beneath, a link at that line's end. */
+.page-head.is-panel {
+  display: grid;
+  gap: 4px;
+  padding: 14px 18px 8px;
+}
+.page-head.is-panel h1 {
+  overflow: visible;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.page-head__line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.page-head__line > .screen__sub {
+  flex: 1 1 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* A web link: words and an arrow, no box. */
+.btn--link {
+  flex: none;
+  gap: 3px;
+  padding: 0 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.page-head__line > .btn--link {
+  min-height: 0;
+  padding: 0;
+}
+.btn--link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* MARK: The page scrolls as one under its bar */
+
+.ui-scroll {
+  --edge: 18px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-height: 0;
+  padding: var(--space-sm) var(--edge) var(--space-2xl);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* It keeps to the column every list and form has; tables and a change's files take it all. */
+.ui-scroll.is-column {
+  padding-inline: max(var(--edge), calc((100% - var(--measure)) / 2 + var(--space-lg)));
+}
+.ui-scroll > * {
+  flex: none;
+}
+.ui-scroll > :is(.btn, .ui-badge),
+.ui-section > .btn {
+  align-self: flex-start;
+}
 
 .ui-stack {
   display: flex;
@@ -9,34 +101,16 @@
   flex-direction: column;
 }
 .ui-stack.is-row {
-  flex-direction: row;
-  align-items: center;
   flex-wrap: wrap;
-}
-.ui-grid {
-  display: grid;
-  gap: var(--space-sm);
-  padding: 0 var(--space-md);
+  align-items: center;
+  gap: var(--space-xs);
 }
 .ui-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
-  padding: 0 var(--space-md);
-  overflow-y: auto;
+  gap: var(--space-xs);
+  min-width: 0;
 }
-.ui-section__title {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink-2);
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
-}
-.ui-section__count {
-  margin-left: var(--space-xs);
-  font-weight: 400;
-}
-/* A section of switches (`toggle_row`): ruled rows, as a picker's. */
 .ui-toggles {
   display: grid;
   min-width: 0;
@@ -44,84 +118,207 @@
 .ui-tabs__bar {
   margin-bottom: var(--space-sm);
 }
+
+/* MARK: Words */
+
 .ui-text {
   margin: 0;
-  color: var(--ink-2);
+  color: var(--ink);
+  font-size: var(--text-body);
+  line-height: var(--leading);
+  overflow-wrap: anywhere;
 }
 .ui-text.is-title {
   font-size: var(--text-lg);
   font-weight: 600;
-  color: var(--ink);
+  line-height: 1.3;
 }
-.ui-text.is-caption,
-.ui-text.is-kicker {
-  font-size: var(--text-xs);
+.ui-text.is-caption {
   color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .ui-text.is-kicker {
+  color: var(--ink-2);
+  font-size: var(--text-xs);
   font-weight: 600;
+}
+/* Groups in a section are named more quietly than the section. */
+.ui-section > .ui-text.is-kicker {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.ui-section > * + .ui-text.is-kicker {
+  margin-top: var(--space-sm);
+}
+.ui-text.is-mono {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--code);
+  font: 400 var(--text-xs) / 1.6 var(--font-mono);
+  white-space: pre-wrap;
 }
 .ui-badge {
   display: inline-flex;
   align-items: center;
+  min-height: 20px;
   padding: 0 6px;
   border-radius: var(--radius-tag);
-  background: var(--hover);
+  background: var(--fill);
   font-size: var(--text-xs);
+  font-weight: 500;
 }
 .ui-tone-accent {
-  color: var(--accent);
+  color: var(--ink);
 }
 .ui-faint {
+  color: inherit;
+}
+
+/* MARK: Sections: a name and its count over what they hold, as on every screen */
+
+.ui-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.ui-scroll > .ui-section:not(.is-card),
+.ui-scroll > .ui-list:has(> .ui-section__title) {
+  margin-top: var(--space-sm);
+}
+/* A row over words is who wrote them: its line sits on theirs, and the room is before it. */
+.dash .ui-stack > .ui-row:first-child:has(+ .ui-text) {
+  min-height: 0;
+  margin-top: 10px;
+  padding-block: 0;
+}
+.ui-stack > .ui-row:first-child + .ui-text {
+  margin-top: -9px;
+}
+.ui-section__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ui-section__count {
   color: var(--ink-3);
+  font-weight: 500;
+}
+/* A collapsed one: its title opens it, the chevron turning down. */
+.ui-section__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.ui-section__toggle:hover {
+  color: var(--ink);
+}
+.ui-section__chevron {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform var(--dur-short) var(--ease-out);
+}
+.ui-section.is-open > * .ui-section__chevron {
+  transform: rotate(90deg);
+}
+/* A framed one: a login's limits, say. */
+.ui-section.is-card {
+  gap: var(--space-sm);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.ui-section.is-card > .ui-section__title {
+  color: var(--ink);
+  font-size: var(--text-row);
+}
+
+/* MARK: Rows: a title with its time, then what it is of and how it stands, as in the chat list */
+
+.ui-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-list > .ui-section__title {
+  margin-bottom: 6px;
+}
+.ui-list__empty {
+  margin: 0;
+  padding: var(--space-xs) 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
 }
 .ui-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
-  width: 100%;
+  gap: 10px;
+  width: calc(100% + 20px);
   min-width: 0;
-  padding: 10px var(--space-xs);
+  margin-inline: -10px;
+  padding: 9px 10px;
   border: 0;
-  border-radius: var(--radius-tag);
+  border-radius: var(--radius-control);
   background: none;
-  color: var(--ink-2);
+  color: var(--ink);
   font: inherit;
-  font-size: var(--text-sm);
   text-align: left;
   text-decoration: none;
 }
-.ui-stack.is-column > .ui-row + .ui-row,
-.ui-section > .ui-row + .ui-row,
-.ui-list > .ui-row + .ui-row {
-  border-top: 1px solid var(--line);
-  border-radius: 0;
+:is(.ui-row + .ui-row, li + li > .ui-row)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 10px;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
 }
-button.ui-row,
-a.ui-row {
+/* A long list's rows are laid out and painted only near the screen. */
+.ui-list > .ui-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 54px;
+}
+:is(a, button):is(.ui-row, .ui-row__main) {
   cursor: pointer;
 }
-button.ui-row:hover,
-a.ui-row:hover {
+:is(a, button).ui-row:hover,
+.ui-row--actions:hover {
   background: var(--hover);
 }
-.ui-row:focus-visible {
+:is(.ui-row, .ui-row__main):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-/* A row with its own actions: the row's own part, then the button opening their menu. */
+/* A row with actions of its own: the row, then the button that opens their menu. */
 .ui-row--actions {
   align-items: center;
   gap: 0;
-  padding: 0;
+  padding: 0 6px 0 0;
 }
 .ui-row__main {
-  display: flex;
   flex: 1;
+  display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
+  gap: 10px;
   min-width: 0;
-  padding: 10px var(--space-xs);
+  padding: 9px 4px 9px 10px;
   border: 0;
   border-radius: inherit;
   background: none;
@@ -130,891 +327,70 @@ a.ui-row:hover {
   text-align: left;
   text-decoration: none;
 }
-button.ui-row__main,
-a.ui-row__main {
-  cursor: pointer;
-}
-.ui-row--actions:hover {
-  background: var(--hover);
-}
-.ui-row__main:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-.ui-row__main > .q-pbar {
-  align-self: stretch;
-}
 .ui-row__more {
   flex: none;
-  margin-inline-end: var(--space-2xs);
-  color: var(--ink-2);
-}
-.ui-row > .q-pbar {
-  align-self: stretch;
-}
-.ui-row__body {
-  display: grid;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.ui-row__kicker {
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ui-row__line {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-.ui-row__title {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-  font-size: var(--text-row);
-}
-.ui-row__spans {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-xs);
-  margin-left: auto;
-  flex: none;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
-.dash.is-phone .ui-row__line {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-.dash.is-phone .ui-row__title {
-  flex-basis: 100%;
-  white-space: normal;
-}
-.dash.is-phone .ui-row__spans {
-  margin-left: 0;
-  justify-content: flex-start;
-}
-button.dash-notice {
-  width: 100%;
-  border: 0;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* MARK: Pages that scroll as one: changes, files, and threads */
-
-.ui-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding-bottom: var(--space-xl);
-}
-.ui-scroll > :not(.dash-top, .dash-filters) {
-  margin-inline: var(--space-md);
-}
-.ui-scroll > .ui-stack.is-row {
-  gap: var(--space-xs);
-}
-.ui-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-/* A long list's rows are laid out and painted only near the screen. */
-.ui-list > .ui-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 48px;
-}
-.ui-list__empty {
-  margin: 0;
-  padding: var(--space-sm) var(--space-xs);
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-.ui-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-.ui-scroll .ui-section__title,
-.ui-list > .ui-section__title {
-  margin: var(--space-xs) 0 var(--space-2xs);
-}
-a.btn {
-  text-decoration: none;
-}
-
-/* A view switcher: the app's segmented control, at the width of its words; full width on a phone. */
-.ui-segmented {
-  display: flex;
-  min-width: 0;
-}
-.ui-segmented > .segmented {
-  padding: 0;
-  gap: var(--space-sm);
-  background: none;
-  box-shadow: none;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.ui-segmented .segmented__option {
-  min-height: 28px;
-  padding: 0;
-  font-size: var(--text-sm);
-}
-.ui-segmented .segmented__option[aria-current="page"] {
-  cursor: default;
-}
-/* Plain words; the chosen one in ink. */
-.ui-segmented .segmented__option,
-.ui-segmented .segmented__option.is-on {
-  background: none;
-  box-shadow: none;
-}
-.ui-segmented .segmented__option.is-on,
-.ui-segmented .segmented__option[aria-current="page"] {
-  color: var(--ink);
-}
-.segmented__count {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-.segmented__option.is-on .segmented__count {
-  color: var(--ink-2);
-}
-.ui-segmented.is-narrow > .segmented {
-  width: 100%;
-}
-.ui-segmented.is-narrow .segmented__option {
-  flex: 0 0 auto;
-  justify-content: flex-start;
-  padding: 0;
-}
-/* A narrow place, such as the inspector, takes the short labels. */
-.ui-segmented.is-narrow .segmented__full:has(+ .segmented__short) {
-  display: none;
-}
-.ui-segmented.is-narrow .segmented__short {
-  display: inline;
-}
-/* A button on its own in a page, such as a commit's way back: at the width of its words. */
-.ui-scroll > .btn {
-  align-self: flex-start;
-}
-/* An option's short label, where room is short; its full one otherwise. */
-.segmented__short {
-  display: none;
-}
-@media (max-width: 640px) {
-  .segmented__full:has(+ .segmented__short) {
-    display: none;
-  }
-  .segmented__short {
-    display: inline;
-  }
-  /* A finger's target. */
-  .ui-segmented .segmented__option,
-  .ui-scroll > .btn {
-    min-height: 44px;
-  }
-}
-
-/* A picker: the chosen option's label and a chevron; open, a list of whole rows under it. */
-.ui-picker {
-  position: relative;
-  display: flex;
-  min-width: 0;
-}
-.ui-picker__button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  max-width: 100%;
-  min-height: 32px;
-  padding: 0 10px 0 12px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--rise);
-  box-shadow: none;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.2;
-  text-align: left;
-  cursor: pointer;
-}
-.ui-picker__button:hover {
-  background: color-mix(in oklab, var(--rise), var(--ink) 4%);
-}
-.ui-picker__button:focus-visible,
-.ui-picker__option:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.ui-picker__chosen {
-  min-width: 0;
-}
-.ui-picker__chevron {
-  flex: none;
-  color: var(--ink-2);
-  transition: rotate var(--dur-micro) var(--ease-out);
-}
-.ui-picker.is-open .ui-picker__chevron {
-  rotate: 180deg;
-}
-.ui-picker__list {
-  position: absolute;
-  z-index: var(--z-menu);
-  top: calc(100% + 4px);
-  left: 0;
-  width: min(380px, 100%);
-  max-height: min(60vh, 420px);
-  overflow-y: auto;
-  padding: 4px;
-  border-radius: var(--radius-card);
-  background: var(--rise);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-card);
-  animation: rise var(--dur-micro) var(--ease-out);
-}
-.ui-picker:not(.is-narrow) .ui-picker__list {
-  min-width: 300px;
-  width: max-content;
-  max-width: min(420px, 100%);
-}
-.ui-picker__option {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-xs);
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 10px 8px 6px;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-.ui-picker__option:hover {
-  background: var(--hover);
-}
-.ui-picker__check {
-  flex: none;
-  width: 18px;
-  display: grid;
-  place-items: center;
-  padding-top: 1px;
-  color: var(--ink);
-}
-.ui-picker__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.ui-picker__label {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.3;
-}
-.ui-picker__option.is-on .ui-picker__label {
-  font-weight: 600;
-}
-.ui-picker__spans {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px var(--space-xs);
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-/* A phone: the control is a full-width row a finger hits, its list as wide. */
-.ui-picker.is-narrow .ui-picker__button {
-  width: 100%;
-  justify-content: space-between;
-  min-height: 44px;
-}
-.ui-picker.is-narrow .ui-picker__list {
-  width: 100%;
-}
-
-/* A notice on its own, not in a list of them: its words wrap. */
-.dash-notice.is-alone {
-  display: block;
-  padding: 10px 12px;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-}
-.dash-notice.is-alone .dash-notice__kicker {
-  margin-right: 6px;
-}
-.dash-notice.is-alone .dash-notice__text {
-  white-space: normal;
-  overflow: visible;
-  overflow-wrap: anywhere;
-}
-div.dash-notice.is-alone:hover {
-  background: var(--rise);
-}
-
-/* Counts of lines added and removed, and a file's status letter: the app's live and alarm tones. */
-.ui-stats {
-  display: inline-flex;
-  gap: 6px;
-  flex: none;
-  font-size: var(--text-xs);
-}
-.ui-stats .is-add,
-.ui-status.is-add {
-  color: var(--tone-live-ink);
-}
-.ui-stats .is-del,
-.ui-status.is-del {
-  color: var(--tone-alarm-ink);
-}
-.ui-status {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 16px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--ink-2);
-}
-.ui-status.is-moved {
-  color: var(--tone-ready-ink);
-}
-
-/* The file tree: folders folded to their common path. */
-.ui-tree ul {
-  margin: 0;
-  padding: var(--space-2xs) 0;
-  list-style: none;
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--rise);
-}
-/* A long tree scrolls in its own box, drawing only the rows around what it shows. */
-.ui-tree.is-long ul {
-  max-height: min(55vh, 520px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.ui-tree.is-long li {
-  height: 28px;
-  min-height: 0;
-}
-.ui-tree.is-long li.ui-tree__gap {
-  height: auto;
-  padding: 0;
-}
-.ui-tree li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding-right: var(--space-xs);
-}
-.ui-tree__folder {
-  min-height: 26px;
-  padding-left: var(--space-xs);
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-.ui-tree__folder > svg {
-  margin-left: var(--space-xs);
-  flex: none;
-}
-.ui-tree__file {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 var(--space-xs);
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-.ui-tree__file:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.ui-tree__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-}
-
-/* A file: its header sticks to the top of the page while its lines scroll under it. */
-.ui-file {
-  --diff-pick: color-mix(in oklab, var(--tone-ask) 24%, transparent);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--rise);
-  min-width: 0;
-}
-.ui-file + .ui-file {
-  margin-top: var(--space-xs);
-}
-.ui-file__head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-height: 40px;
-  padding: 0 var(--space-xs) 0 2px;
-  border-bottom: 0;
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
-  background: var(--rise);
-}
-.ui-file.is-collapsed .ui-file__head {
-  border-bottom-color: transparent;
-  border-radius: var(--radius-card);
-}
-.ui-file__toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.ui-file__toggle > svg {
-  flex: none;
-  color: var(--ink-2);
-}
-.ui-file__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  direction: rtl;
-  text-align: left;
-}
-.ui-file__path-text {
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-.ui-file__old {
-  color: var(--ink-2);
-}
-.ui-file__arrow {
   color: var(--ink-3);
 }
-.ui-reason {
-  flex: none;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-.ui-file__comment {
-  flex: none;
-}
-.ui-file__none {
-  margin: 0;
-  padding: var(--space-sm);
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-.ui-file__loading {
-  margin: 0;
-  padding: var(--space-sm);
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-.ui-file__more {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  padding: var(--space-xs);
-  border-top: 1px solid var(--line);
-}
-.ui-file > .ui-thread,
-.ui-file > .ui-note {
-  margin: var(--space-xs);
-}
-
-/* Hunks: plain monospace lines, numbered on each side; unified narrow, side by side wide. */
-.ui-hunk {
-  font: var(--text-xs) / 1.55 var(--font-mono);
-  font-variant-ligatures: none;
-  font-feature-settings: "calt" 0, "liga" 0;
-  color: var(--ink-2);
-}
-.ui-hunk__head {
-  padding: 4px var(--space-xs);
-  background: color-mix(in oklab, var(--tone-ready) 8%, transparent);
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* A long page's hunks: laid out and painted only near the screen, holding the room they last took. */
-.ui-hunk__lines.is-watched {
-  content-visibility: auto;
-}
-.ui-hunk + .ui-hunk:not(.is-continued) {
-  border-top: 1px solid var(--line);
-}
-.ui-line {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  min-width: 0;
-}
-.ui-line.is-pair {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-.ui-side {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  min-width: 0;
-}
-.ui-side + .ui-side {
-  border-left: 1px solid var(--line);
-}
-.ui-line.is-add,
-.ui-side.is-add {
-  background: var(--add-ground);
-}
-.ui-line.is-del,
-.ui-side.is-del {
-  background: var(--del-ground);
-}
-.ui-side.is-none {
-  background: color-mix(in oklab, var(--rise) 60%, transparent);
-}
-.ui-line__nums {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink-3);
-  font: inherit;
-  user-select: none;
-  touch-action: none;
-}
-.ui-line__n {
-  min-width: 5ch;
-  padding: 0 6px 0 4px;
-  text-align: right;
-}
-.ui-side .ui-line__n {
-  min-width: 4.5ch;
-}
-button.ui-line__nums {
-  cursor: pointer;
-}
-button.ui-line__nums:hover,
-button.ui-line__nums[aria-pressed="true"] {
-  background: var(--diff-pick);
-  color: var(--ink);
-}
-button.ui-line__nums:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-.ui-line.is-add .ui-line__nums,
-.ui-side.is-add .ui-line__nums {
-  background: var(--add-strong);
-}
-.ui-line.is-del .ui-line__nums,
-.ui-side.is-del .ui-line__nums {
-  background: var(--del-strong);
-}
-.ui-line.is-selected,
-.ui-side.is-selected,
-.ui-line.is-selected .ui-line__nums,
-.ui-side.is-selected .ui-line__nums {
-  background: var(--diff-pick);
-}
-.ui-line.is-marked {
-  box-shadow: inset 3px 0 0 var(--tone-ask);
-}
-.ui-line__code {
-  min-width: 0;
-  padding: 0 var(--space-xs) 0 2px;
-  color: var(--ink);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  tab-size: 4;
-}
-.ui-line__sign {
-  display: inline-block;
-  width: 2ch;
-  color: var(--ink-2);
-  user-select: none;
-}
-.ui-line.is-ctx .ui-line__code,
-.ui-side.is-ctx .ui-line__code {
-  color: var(--ink-2);
-}
-.ui-pin {
-  position: absolute;
-  left: 2px;
-  top: 1px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  font-size: 10px;
-  background: var(--tone-ask);
-  color: var(--ground);
-}
-.ui-file__head .ui-pin {
-  position: static;
-  border: 0;
-  cursor: pointer;
-}
-.ui-hunk__after {
-  padding: var(--space-xs);
-  border-block: 1px solid var(--line);
-  background: var(--ground);
-}
-.ui-hunk__after:empty {
-  display: none;
-}
-.ui-hunk__after > * + * {
-  margin-top: var(--space-xs);
-}
-
-/* A thread under its line: who said what; outdated ones dimmed. */
-.ui-thread {
-  display: grid;
-  gap: var(--space-xs);
-  max-width: 760px;
-  padding: var(--space-xs) var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--rise);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  white-space: normal;
-}
-.ui-thread.is-outdated,
-.ui-thread.is-addressed {
-  opacity: 0.6;
-}
-.ui-thread__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-.ui-thread__state {
-  font-weight: 600;
-}
-.ui-thread__item {
-  display: grid;
-  gap: 2px;
-}
-.ui-thread__item + .ui-thread__item {
-  padding-top: var(--space-xs);
-  border-top: 1px solid var(--line);
-}
-.ui-thread__who {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  color: var(--ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-.ui-thread__time {
-  color: var(--ink-3);
-  font-weight: 400;
-}
-.ui-thread__text {
-  margin: 0;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* A note being written for a mark, under what it marks. */
-.ui-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-xs);
-  max-width: 760px;
-  padding: var(--space-xs);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--rise);
-  font-size: var(--text-sm);
-}
-/* The field is a fill of its own; the ask tone is the mark's alone. */
-.ui-note .note-field__text {
-  border: 0;
-  background: var(--ground);
-}
-.ui-note .note-field__text:focus-visible {
-  outline: 0;
-}
-.ui-note > .mark-badge {
-  margin-top: 2px;
-}
-.ui-note__body {
-  display: grid;
-  gap: var(--space-2xs);
-  flex: 1;
-  min-width: 0;
-}
-.ui-note__where {
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-.ui-note__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-}
-.ui-note__spacer {
-  flex: 1;
-}
-
-/* The marks waiting to be sent: a tray at the bottom of the page. */
-.ui-marks {
-  flex: none;
-  display: grid;
-  gap: var(--space-xs);
-  max-height: 46%;
-  padding: var(--space-xs) var(--space-md) var(--space-sm);
-  border-top: 1px solid var(--line);
-  background: var(--ground);
-  overflow-y: auto;
-}
-.ui-marks.is-folded {
-  padding-bottom: var(--space-xs);
-}
-.ui-marks__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.ui-marks__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: auto;
-  min-height: 32px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ui-marks__send {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-xs);
-}
-.ui-marks__send textarea {
-  flex: 1;
-}
-.ui-marks__problem {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-
-/* Page marks as the owner's message shows them. */
-.marked.is-page .marked__where {
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-.marked__item {
-  overflow-wrap: anywhere;
-}
-
-/* A phone: file headers stick beside the shell's round back button. */
-.dash.is-phone .ui-file__head {
-  padding-left: 44px;
-}
-.dash.is-phone .ui-marks__send {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-/* MARK: Send to agent: the draft's first line, then the live chats to pick from. */
-.forward-dialog__draft {
-  margin: 0 0 var(--space-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.forward-dialog__project {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-/* A switch row's parts after its status, such as when a grant ends. */
-.entry__spans {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0 0.35em;
-}
-
-/* A row's `icon`: the symbol on a quiet tile before its words. */
 .ui-row__icon {
   flex: none;
   display: grid;
   place-items: center;
-  width: var(--mark);
-  height: var(--mark);
-  border-radius: var(--radius-control);
-  background: var(--rise);
+  width: var(--glyph);
+  height: var(--row-line);
   color: var(--ink-2);
 }
-.ui-row:has(> .ui-row__icon),
-.ui-row__main:has(> .ui-row__icon) {
-  align-items: center;
-  gap: var(--mark-gap);
+.ui-row__body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
-/* A row's `text`: a line beneath its title, wrapping to two at most. */
+.ui-row__line,
+.ui-row__under {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-row__line > .dash-square {
+  align-self: center;
+  margin-right: -2px;
+}
+.ui-row__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-row);
+  font-weight: 500;
+  line-height: var(--row-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-row__time {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  line-height: var(--row-line);
+}
+.ui-row__under {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: var(--row-line-2);
+}
+.ui-row__spans {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-row__dot {
+  color: var(--ink-3);
+}
+.ui-row__under > .ui-stats {
+  margin-left: auto;
+}
+/* A line beneath the title, two at most. */
 .ui-row__text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1024,138 +400,111 @@ button.ui-line__nums:focus-visible {
   font-size: var(--text-sm);
   line-height: 1.4;
 }
-/* Rows in a grid are tiles: each ruled on its own, the same height in a line. */
-.ui-grid {
-  padding: 0;
+/* A row without a title: who said it, and when. */
+.ui-row__body > .ui-row__under:first-child .ui-row__kicker {
+  color: var(--ink);
+  font-weight: 600;
 }
-.ui-grid > .ui-row,
-.ui-grid > .ui-row--actions {
-  height: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+
+/* MARK: Tiles: rows in a grid, each with an edge of its own */
+
+.ui-grid {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
 }
 .ui-grid > .ui-row {
-  padding: var(--inset-pad) var(--space-sm);
-  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.ui-grid > .ui-row--actions {
+  padding: 0 6px 0 0;
 }
 .ui-grid > .ui-row--actions > .ui-row__main {
-  padding: var(--inset-pad) var(--space-sm);
-  align-items: flex-start;
+  padding: 12px 4px 12px 14px;
 }
-.ui-grid > .ui-row > .ui-row__icon,
-.ui-grid > .ui-row--actions > .ui-row__main > .ui-row__icon {
-  margin-top: 2px;
-}
-/* A section inside a section: a quieter label, without its own rule. */
-.ui-section .ui-section > .ui-section__title {
-  margin-top: var(--space-xs);
-  padding-bottom: 0;
-  border-bottom: 0;
-  font-size: var(--text-xs);
-}
-/* A card section: one framed login card inside a grid or list, never a ruled tile row. */
-.ui-section.is-card {
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--ground);
-}
-.ui-scroll .ui-section.is-card > .ui-section__title,
-.ui-section.is-card > .ui-section__title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin: 0;
-  color: var(--ink);
+.ui-grid > .ui-row::before {
+  content: none;
 }
 .ui-grid:has(> .ui-section.is-card) {
   gap: var(--space-md);
   align-items: stretch;
 }
-.ui-grid:has(> .ui-section.is-card) > .ui-section.is-card {
+.ui-grid > .ui-section.is-card {
   height: 100%;
 }
-/* On a phone a grid has one column: its tiles join into a ruled list; cards keep their frame and gap. */
+/* On a phone a grid has one column: its tiles join into a ruled list; framed sections keep their frame. */
 .dash.is-phone .ui-grid {
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 .dash.is-phone .ui-grid:has(> .ui-section.is-card) {
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-sm);
 }
-.dash.is-phone .ui-grid > .ui-row,
-.dash.is-phone .ui-grid > .ui-row--actions {
+.dash.is-phone .ui-grid > .ui-row:not(.ui-row--card) {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-control);
 }
-.dash.is-phone .ui-grid > * + .ui-row,
-.dash.is-phone .ui-grid > * + .ui-row--actions {
-  border-top: 1px solid var(--line);
+.dash.is-phone .ui-grid > .ui-row:not(.ui-row--actions, .ui-row--card) {
+  padding: 9px 10px;
 }
-.dash.is-phone .ui-grid > .ui-row {
-  padding-inline: var(--space-xs);
-}
-/* A row straight in a page's column fills it inside the page's gutter, never past it. */
-.ui-scroll > .ui-row,
-.ui-scroll > .ui-row--actions {
-  width: auto;
-}
-/* An ask's text fields, under its words. */
-.dialog--confirm .field {
-  margin-top: var(--space-sm);
-}
-/* An ask with a multi-line field: wider, the text scrolling within its box so the choices stay in view. */
-@media (min-width: 641px) {
-  .dialog--confirm:has(.ask__multiline) {
-    width: min(640px, calc(100% - 32px));
-  }
-}
-.ask__multiline {
-  max-height: 45dvh;
-  overflow-y: auto;
-}
-/* An ask's switch: its words, the switch at the line's end. */
-.dialog--confirm .field--switch {
-  grid-template-columns: 1fr auto;
-  align-items: center;
-}
-.dialog--confirm .field--switch .field__label {
-  font-size: var(--text-sm);
-  color: var(--ink);
-}
-/* A button closing a section (Add source) is as wide as its words. */
-.ui-section > .btn {
-  align-self: flex-start;
-}
-/* A collapsed section: its title opens it, the chevron turning down. */
-.ui-section__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.ui-section__toggle:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.ui-section__chevron {
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.ui-section.is-open .ui-section__chevron {
-  transform: rotate(90deg);
-}
-.ui-section.is-collapsible:not(.is-open) > .ui-section__title {
-  padding-bottom: 0;
+.dash.is-phone .ui-grid > .ui-row + .ui-row:not(.ui-row--card)::before {
+  content: "";
 }
 
-/* MARK: Previews: a page as it looks (`page_preview`), small and inert. */
+/* Tiles that show themselves are a gallery of cards: three or four across, two on a phone. */
+.ui-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: var(--space-md);
+}
+.dash.is-phone .ui-gallery {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.ui-grid > .ui-row.ui-row--card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 10px 8px;
+  padding: 0 0 12px;
+  overflow: hidden;
+}
+/* The app as it looks, on the card's own edges, a hairline under it. */
+.ui-row--card > .ui-row__media {
+  grid-column: 1 / -1;
+  border-bottom: 1px solid var(--line);
+}
+.ui-row--card > .ui-row__icon {
+  margin-left: 14px;
+}
+.ui-row--card > .ui-row__body {
+  grid-column: 2;
+  padding-right: 14px;
+}
+.ui-row--card > .ui-row__body:nth-child(2) {
+  grid-column: 1 / -1;
+  padding-left: 14px;
+}
+/* Two to a line on a phone: its picture says what it is, and its words take the card's width. */
+.dash.is-phone .ui-row--card > .ui-row__icon {
+  display: none;
+}
+.dash.is-phone .ui-row--card > .ui-row__body {
+  grid-column: 1 / -1;
+  padding: 0 12px;
+}
+button.ui-row--card:hover .page-preview__frame {
+  filter: brightness(0.97);
+}
+
+/* MARK: A page as it looks (`page_preview`), small and inert */
+
 .page-preview {
   position: relative;
   width: 100%;
@@ -1168,8 +517,8 @@ button.ui-line__nums:focus-visible {
   top: 0;
   left: 0;
   border: 0;
-  pointer-events: none;
   background: var(--ground);
+  pointer-events: none;
 }
 .page-preview__skeleton {
   position: absolute;
@@ -1196,63 +545,12 @@ button.ui-line__nums:focus-visible {
   inset: 0;
   display: grid;
   place-items: center;
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 .ui-row__media-icon {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-control);
-  background: var(--ground);
 }
-
-/* Tiles that show themselves are a gallery of cards: three or four across, two on a phone. */
-.ui-gallery {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: var(--space-md);
-}
-.dash.is-phone .ui-gallery {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-.ui-grid > .ui-row.ui-row--card,
-.dash.is-phone .ui-grid > .ui-row.ui-row--card {
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: var(--space-xs) var(--mark-gap);
-  padding: 0 0 var(--inset-pad);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-}
-/* A picture of the app: inset in its card on a hairline frame, faded where the card cuts it. */
-.ui-row--card > .ui-row__media {
-  flex: 0 0 calc(100% - 2 * var(--space-sm));
-  margin: var(--space-sm) var(--space-sm) 0;
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius-control) - 2px);
-  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
-  mask-image: linear-gradient(to bottom, #000 72%, transparent);
-}
-.ui-row--card > .ui-row__icon {
-  margin: 0 0 0 var(--space-sm);
-}
-.ui-row--card > .ui-row__body {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-right: var(--space-sm);
-}
-.dash.is-phone .ui-row--card > .ui-row__icon {
-  display: none;
-}
-.dash.is-phone .ui-row--card > .ui-row__body {
-  padding-left: var(--space-sm);
-}
-button.ui-row--card:hover .page-preview__frame {
-  filter: brightness(0.97);
-}
-
 /* An app's page: the app itself, phone-shaped, beside what it does; above it on a phone. */
 .ui-stack.is-media {
   display: grid;
@@ -1272,19 +570,424 @@ button.ui-row--card:hover .page-preview__frame {
   width: min(64%, 240px);
   margin-inline: auto;
 }
-.dash.is-phone .ui-row--card .ui-row__title {
+
+/* MARK: Notices: what waits for the owner or went wrong, its first words in its tone */
+
+.dash-notices {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dash-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
   font-size: var(--text-sm);
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: none;
+}
+.dash-notice__kicker {
+  flex: none;
+  color: var(--ink);
   font-weight: 600;
 }
-.dash.is-phone .ui-row--card .ui-row__line {
-  row-gap: 0;
+.dash-notice__kicker.tone-ask-text {
+  color: var(--tone-ask-ink);
 }
-.dash.is-phone .ui-row--card .ui-row__text {
+.dash-notice__kicker.tone-alarm-text {
+  color: var(--tone-alarm-ink);
+}
+.dash-notice__kicker.muted {
+  color: var(--ink-2);
+}
+.dash-notice__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dash-notice__meta {
+  flex: none;
+  color: var(--ink-3);
   font-size: var(--text-xs);
 }
+:is(a, button).dash-notice {
+  cursor: pointer;
+}
+:is(a, button).dash-notice:hover .dash-notice__text {
+  color: var(--ink);
+}
+/* Above a board: a line each, the first few, and the rest behind a button at the last one's end. */
+.dash-notices-bar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-md);
+  padding: 6px 18px 2px;
+}
+.dash-notices-bar > .dash-notices {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.dash-notices.is-brief .dash-notice__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-notices__more {
+  flex: none;
+  height: 26px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dash-notices__more:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+/* One on its own is a card whose words wrap. */
+.dash-notice.is-alone {
+  display: block;
+  width: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.dash-notice.is-alone .dash-notice__kicker {
+  margin-right: 6px;
+}
+:is(a, button).dash-notice.is-alone:hover {
+  background: var(--hover);
+}
 
-/* A page's buttons beside its title carry no outline. */
-.dash-top .btn--secondary {
-  box-shadow: none;
-  background: var(--rise);
+/* MARK: Filters: words side by side, the chosen on a ground; a hairline between one choice and the next */
+
+.dash-filters {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-left: -15px;
+  /* The hairline of a group that starts a line. */
+  clip-path: inset(-4px -4px -4px 10px);
+}
+.dash-filters > * {
+  position: relative;
+  margin-left: 15px;
+}
+.dash-filters > * + *::before {
+  content: "";
+  position: absolute;
+  top: calc((var(--control-sm) - 16px) / 2);
+  left: -9px;
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+}
+.dash-filters:is(.is-sheet, .dash-actives) > * {
+  margin-left: 0;
+}
+.dash-filters:is(.is-sheet, .dash-actives) > ::before {
+  content: none;
+}
+.dash-filters.dash-actives {
+  margin-inline: -10px;
+  clip-path: none;
+}
+.dash-filters.is-sheet {
+  margin-inline: 0;
+  padding-bottom: var(--space-sm);
+  clip-path: none;
+}
+/* A phone's: one line that scrolls sideways, to the screen's edges. */
+.dash-filters.is-line {
+  flex-wrap: nowrap;
+  margin-inline: calc(-1 * var(--edge));
+  padding-inline: var(--edge);
+  overflow-x: auto;
+  scrollbar-width: none;
+  clip-path: none;
+}
+.dash-filters.is-line > :first-child {
+  margin-left: 0;
+}
+.dash-filters.is-line .dash-facet {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.dash-filters.is-line .dash-chip {
+  height: 36px;
+  font-size: var(--text-sm);
+}
+.dash-filters.is-line > * + *::before {
+  top: 10px;
+}
+/* Above a board: the choices wrap among themselves, the menus stay at the line's end. */
+.dash > .dash-filters {
+  margin-inline: 0;
+  padding: 8px 8px 2px;
+  clip-path: none;
+}
+.dash > .dash-filters:not(.dash-actives) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.dash > .dash-filters > *::before {
+  content: none;
+}
+.dash > .dash-filters > * {
+  margin-left: 0;
+}
+.dash > .dash-filters > .dash-toggle {
+  margin-left: 10px;
+}
+.dash > .dash-filters > .dash-facet {
+  margin-left: 12px;
+}
+.dash > .dash-filters > .dash-facet + .dash-facet.is-menus {
+  margin-left: auto;
+}
+.dash > .dash-filters > .dash-toggle + .dash-facet.is-menus {
+  margin-left: 6px;
+}
+.dash-facet {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.dash-toggle {
+  flex: none;
+}
+.dash-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-sm);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dash-chip:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.dash-chip.is-on {
+  background: var(--fill);
+  color: var(--ink);
+}
+.dash-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dash-chip:focus-visible {
+  outline-offset: -2px;
+}
+.dash-chip > .lucide-chevron-down {
+  margin: 0 -3px 0 -2px;
+  color: var(--ink-3);
+}
+/* What narrows the page, each with its way off, and Clear. */
+.dash-active {
+  gap: 4px;
+  padding-right: 4px;
+  cursor: default;
+}
+.dash-active__remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dash-active__remove:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.dash-clear {
+  flex: none;
+  height: var(--control-sm);
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dash-clear:hover {
+  color: var(--ink);
+}
+/* A project's colour, as a small square before its name. */
+.dash-square {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink-3);
+}
+.dash-square.has-pc {
+  background: var(--pc);
+}
+
+/* MARK: Dialogs a page opens */
+
+/* Send to agent: the draft's first line, then the live chats to pick from. */
+.forward-dialog__draft {
+  min-height: 1lh;
+  margin: 0 0 var(--space-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A switch row's parts after its status, such as when a grant ends. */
+.entry__spans {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.35em;
+}
+/* An ask's text fields, under its words. */
+.dialog--confirm .field {
+  margin-top: var(--space-sm);
+}
+/* One with a long text: wider, the text scrolling within its box so the choices stay in view. */
+@media (min-width: 641px) {
+  .dialog--confirm:has(.ask__multiline) {
+    width: min(640px, calc(100% - 32px));
+  }
+}
+.ask__multiline {
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+/* A switch: its words, then the switch at the line's end. */
+.dialog--confirm .field--switch {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.dialog--confirm .field--switch .field__label {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+/* MARK: In a chat's side panel the page runs on the panel's own columns, and the panel scrolls */
+
+.dash.is-embedded .ui-scroll {
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+.dash.is-embedded .ui-scroll > :not(.is-files, .ui-files) {
+  margin-inline: 18px;
+}
+.dash.is-embedded .is-files {
+  gap: 0;
+}
+.dash.is-embedded .ui-scroll > .ui-segmented + .dash-notice {
+  margin-top: var(--space-xs);
+}
+.dash.is-embedded .ui-scroll > :is(.dash-notice, .ui-text, .ui-list, .ui-section) {
+  margin-bottom: var(--space-sm);
+}
+
+/* MARK: A phone: the title whole beside the way back, what it is about under it, then the search; everything a finger's size */
+
+.dash.is-phone:not(.is-embedded) .page-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 6px;
+  padding-block: 6px;
+}
+.dash.is-phone:not(.is-embedded) .page-head__words {
+  flex: 1 1 0;
+  display: grid;
+  align-content: center;
+  gap: 0;
+  min-height: 44px;
+}
+.dash.is-phone:not(.is-embedded) .page-head__words > * {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.dash.is-phone .page-head > .screen__spacer {
+  display: none;
+}
+.dash.is-phone .page-head > .search {
+  order: 1;
+  flex: 1 0 calc(100% + 40px);
+  width: auto;
+  height: 40px;
+  margin: 0 4px 6px -44px;
+}
+.dash.is-phone .ui-scroll {
+  --edge: 16px;
+}
+.dash.is-phone .ui-row:not(.ui-row--card, .ui-row--actions),
+.dash.is-phone .ui-row__main:not(.ui-row--card) {
+  min-height: 52px;
+}
+.dash.is-phone .ui-row__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+.dash.is-phone .ui-row__more {
+  width: 44px;
+  height: 44px;
+  margin-right: -6px;
+}
+.dash.is-phone .ui-section__toggle {
+  min-height: 44px;
+}
+.dash-filter-sheet .dash-chip,
+.dash-filter-sheet .dash-clear {
+  height: 40px;
+  font-size: var(--text-sm);
+}
+/* What can be done with it fits one line: words without a box give up their room first. */
+.dash.is-phone .ui-stack.is-row:has(> .btn) {
+  gap: 4px;
+}
+.dash.is-phone .ui-stack.is-row > .btn {
+  padding-inline: 9px;
+}
+.dash.is-phone .ui-stack.is-row > .btn--ghost {
+  padding-inline: 5px;
 }

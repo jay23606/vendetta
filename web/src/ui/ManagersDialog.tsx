@@ -3,9 +3,10 @@ import { Check, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import type { Topic } from "../kit/models";
-import { above, managersOf, selectable, isManager } from "../kit/teams";
+import { above, count, managersOf, selectable, teamSize } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { Avatar, Button, Dialog, Spinner, TeamTags, cx } from "./common";
+import { Button, Dialog, SectionLabel, cx } from "./common";
+import { AgentPick } from "./picks";
 import { finePointer } from "./viewport";
 
 /**
@@ -44,41 +45,33 @@ export function ManagersDialog({ topic, onClose }: { topic: string; onClose: () 
   };
   const row = (t: Topic) => {
     const on = picked.includes(t.id);
-    const group = t.group ? state.groups[t.group]?.name : undefined;
     return (
-      <button type="button" role="checkbox" aria-checked={on} key={t.id} className={cx("project-option", "managers-option", on && "is-on")} disabled={saving} onClick={() => toggle(t.id)}>
+      <button type="button" role="checkbox" aria-checked={on} key={t.id} className="item" disabled={saving} onClick={() => toggle(t.id)}>
         <span className={cx("check", on && "is-on")} aria-hidden>
           {on && <Check size={12} strokeWidth={2.5} />}
         </span>
-        <Avatar name={t.title} state={t.state} avatar={t.avatar} team={isManager(t)} topic={t.id} size={28} />
-        <span className="project-option__text">
-          <span className="project-option__title">{chat.displayName(state, t.id)}</span>
-          <span className="mono muted">
-            <TeamTags topic={t.id} className="line-tag" />
-            {group ?? "Other"}
-          </span>
-        </span>
+        <AgentPick topic={t} title={chat.displayName(state, t.id)} end={t.manager ? `manages ${count(teamSize(state, t.id), "agent")}` : undefined} />
       </button>
     );
   };
   return (
     <Dialog
       title="Managers"
+      className="dialog--picker"
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" disabled={!changed || saving} onClick={() => void save()}>
-            {saving ? <Spinner size={14} label="Saving" /> : "Save"}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!changed} busy={saving} onClick={() => void save()}>
+            Save
           </Button>
         </>
       }
     >
+      <p className="dialog__lead">It shows beneath each of its managers, and each hears what it does.</p>
       <span className="search">
         <Search size={15} aria-hidden />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Agents" aria-label="Find an agent" autoFocus={finePointer()} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an agent" aria-label="Find an agent" autoFocus={finePointer()} />
       </span>
       {error && (
         <p className="field__help is-error" role="alert">
@@ -86,17 +79,16 @@ export function ManagersDialog({ topic, onClose }: { topic: string; onClose: () 
         </p>
       )}
       {theirs.length > 0 && (
-        <div className="project-picker" role="group" aria-label="Its Managers">
-          <h3 className="managers-dialog__head">Its Managers</h3>
-          {theirs.map(row)}
+        <div role="group" aria-label="Its Managers">
+          <SectionLabel as="h3" title="Its managers" />
+          <div className="rows">{theirs.map(row)}</div>
         </div>
       )}
-      <div className="project-picker" role="group" aria-label="Agents">
-        <h3 className="managers-dialog__head">Agents</h3>
-        {others.map(row)}
-        {!others.length && <p className="muted">{query.trim() ? "No agent matches." : "No other agent can manage it."}</p>}
+      <div role="group" aria-label="Agents">
+        <SectionLabel as="h3" title="Agents" />
+        <div className="rows">{others.map(row)}</div>
+        {!others.length && <p className="project-picker__none">{query.trim() ? "No agent matches." : "No other agent can manage it."}</p>}
       </div>
-      <p className="muted small">It shows beneath each of its managers, and each hears what it does. Vendetta tells the managers added and removed.</p>
     </Dialog>
   );
 }

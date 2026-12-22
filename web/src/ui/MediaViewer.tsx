@@ -259,7 +259,7 @@ function MediaViewer({ request }: { request: ViewerRequest }) {
   return createPortal(
     <div className="viewer" role="dialog" aria-modal="true" aria-label="Photos and videos" style={{ "--viewer-shade": shade } as CSSProperties}>
       <header className={cx("viewer__bar", !bars && "is-hidden")}>
-        <Button variant="ghost" label="Close" icon={<X size={20} />} onClick={closeMedia} />
+        <Button variant="ghost" label="Close" icon={<X size={18} />} onClick={closeMedia} />
         <span className="viewer__count num">{total > 1 ? `${index + 1} of ${total}` : isVideo(item.blob) ? "Video" : "Photo"}</span>
         <div className="viewer__actions">
           {!gone && extensions.map((e) => e.Toolbar && <e.Toolbar key={e.key} api={api} />)}
@@ -487,10 +487,6 @@ function Controls({ api, video, frames, markers, extensions, redraw }: { api: Vi
   const total = Math.round(api.duration * 1000);
   return (
     <div className="viewer__controls">
-      <div className="viewer__times num">
-        <span data-testid="video-time">{timeLabel(ms)}</span>
-        <span>-{timeLabel(Math.max(0, total - ms))}</span>
-      </div>
       <Scrubber
         duration={api.duration}
         time={api.time}
@@ -516,41 +512,49 @@ function Controls({ api, video, frames, markers, extensions, redraw }: { api: Vi
         }}
       />
       <div className="viewer__buttons">
-        <label className="viewer__speed" title="Speed">
-          <select aria-label="Speed" value={String(video.playbackRate)} onChange={(e) => (video.playbackRate = Number(e.target.value))}>
-            {SPEEDS.map((rate) => (
-              <option key={rate} value={String(rate)}>
-                {speedLabel(rate)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <RepeatButton label="Previous frame" onStep={() => api.step(-1)}>
-          <SkipBack size={20} />
-        </RepeatButton>
-        <button type="button" className="viewer__play" aria-label={api.playing ? "Pause" : "Play"} onClick={() => (api.playing ? api.pause() : api.play())}>
-          {api.playing ? <Pause size={28} /> : <Play size={28} />}
-        </button>
-        <RepeatButton label="Next frame" onStep={() => api.step(1)}>
-          <SkipForward size={20} />
-        </RepeatButton>
-        <button type="button" className="viewer__icon" aria-label={video.muted ? "Unmute" : "Mute"} title={video.muted ? "Unmute" : "Mute"} onClick={() => (video.muted = !video.muted)}>
-          {video.muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-        </button>
-        {pip && (
-          <button
-            type="button"
-            className="viewer__icon"
-            aria-label="Picture in Picture"
-            title="Picture in Picture"
-            onClick={() => {
-              if (document.pictureInPictureElement === video) void document.exitPictureInPicture();
-              else void video.requestPictureInPicture().catch(() => {});
-            }}
-          >
-            <PictureInPicture2 size={20} />
+        <div className="viewer__times num">
+          <span data-testid="video-time">{timeLabel(ms)}</span>
+          <span>/ {timeLabel(total)}</span>
+        </div>
+        <div>
+          <RepeatButton label="Previous frame" onStep={() => api.step(-1)}>
+            <SkipBack size={18} />
+          </RepeatButton>
+          <button type="button" className="viewer__play" aria-label={api.playing ? "Pause" : "Play"} onClick={() => (api.playing ? api.pause() : api.play())}>
+            {api.playing ? <Pause size={18} /> : <Play size={18} />}
           </button>
-        )}
+          <RepeatButton label="Next frame" onStep={() => api.step(1)}>
+            <SkipForward size={18} />
+          </RepeatButton>
+        </div>
+        <div>
+          <label className="viewer__speed" title="Speed">
+            <select aria-label="Speed" value={String(video.playbackRate)} onChange={(e) => (video.playbackRate = Number(e.target.value))}>
+              {SPEEDS.map((rate) => (
+                <option key={rate} value={String(rate)}>
+                  {speedLabel(rate)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="viewer__icon" aria-label={video.muted ? "Unmute" : "Mute"} title={video.muted ? "Unmute" : "Mute"} onClick={() => (video.muted = !video.muted)}>
+            {video.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+          {pip && (
+            <button
+              type="button"
+              className="viewer__icon"
+              aria-label="Picture in Picture"
+              title="Picture in Picture"
+              onClick={() => {
+                if (document.pictureInPictureElement === video) void document.exitPictureInPicture();
+                else void video.requestPictureInPicture().catch(() => {});
+              }}
+            >
+              <PictureInPicture2 size={18} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

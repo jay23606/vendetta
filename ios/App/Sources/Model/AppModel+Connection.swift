@@ -38,7 +38,6 @@ extension AppModel {
         // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
         Spans.warm()
         ProjectColor.warm()
-        _ = AgentState.counted
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
@@ -216,6 +215,15 @@ extension AppModel {
     func hostName(_ topic: Topic) -> String? {
         namedWorker(topic).map { Self.displayName($0, names: knownWorkerNames) }
     }
+
+    /// The OS of the host a chat's agent runs on, as people name it; nil while the workers list lacks it.
+    func hostSystem(_ topic: Topic) -> String? {
+        guard let worker = namedWorker(topic), let os = workers.first(where: { $0.id == worker.id })?.os, !os.isEmpty else { return nil }
+        return osName(os: os)
+    }
+
+    /// The icon that host is drawn with.
+    func hostIcon(_ topic: Topic) -> String? { namedWorker(topic).flatMap { listedWorkerIcon($0.id) } }
 
     /// A worker's name as a person reads it: never its id, which a server names a worker
     /// by when it has no name for it yet; the coordinator's list's name, else none known.
@@ -513,7 +521,6 @@ extension AppModel {
         }
         // Cards already held, read back or from before, name the new harnesses too.
         if reworded { change { $0.rewordSecrets() } }
-        applySuppression(events)
         if events.contains(where: { $0["type"] == "snapshot" }) {
             carryOver()
             openPendingPush()
@@ -716,33 +723,6 @@ extension AppModel {
         guard !changes.isEmpty || chat.seq != seq else { return }
         updateBadge()
         scheduleSave()
-    }
-
-    private func applySuppression(_ events: [JSON]) {
-        guard !suppressed.isEmpty else { return }
-        // Only chats a frame brought messages to can hold a hidden one again;
-        // a snapshot can bring any.
-        var chats: Set<String>? = []
-        for event in events {
-            switch event["type"].string {
-            case "message", "edit": chats?.insert(ChatState.key(event["message"]["topic"].string))
-            case "messages": (event["messages"].array ?? []).forEach { chats?.insert(ChatState.key($0["topic"].string)) }
-            case "snapshot": chats = nil
-            default: break
-            }
-        }
-        if chats?.isEmpty == true { return }
-        let hidden = suppressed
-        let matches = { (message: Message) in
-            hidden.contains(message.id) || (message.clientId.map(hidden.contains) ?? false)
-        }
-        // Mutate only topics that hold one, so other frames do not redraw every view.
-        for key in [nil] + Array(state.topics.keys)
-        where chats?.contains(ChatState.key(key)) ?? true
-            && state.messages[ChatState.key(key)]?.contains(where: matches) == true
-        {
-            change { $0.remove(key, where: matches) }
-        }
     }
 
     func scheduleSave() {

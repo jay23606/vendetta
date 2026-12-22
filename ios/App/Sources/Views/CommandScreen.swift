@@ -22,7 +22,7 @@ struct CommandScreen: View {
             CommandLineView(command: command)
             controls
         }
-        .padding(.horizontal, Quiet.Metrics.gutter)
+        .padding(.horizontal, Quiet.Metrics.side)
         .padding(.bottom, 8)
         .background(Quiet.paper.ignoresSafeArea())
         .offset(y: max(0, drag))
@@ -68,7 +68,7 @@ struct CommandScreen: View {
     }
 }
 
-/// A small text button in the app's tint.
+/// A small text button.
 struct CommandLink: View {
     let title: String
     let id: String
@@ -78,8 +78,8 @@ struct CommandLink: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(weight))
-                .foregroundStyle(Color.app)
+                .secondFont(weight)
+                .foregroundStyle(Quiet.ink)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
         }
@@ -94,6 +94,8 @@ struct CommandButton: View {
     let id: String
     var tone: Color = Quiet.paper2
     var ink: Color = Quiet.ink
+    /// Drawn as an answer that is not the first: a hairline on the page.
+    var outlined = false
     let action: () -> Void
 
     var body: some View {
@@ -102,10 +104,11 @@ struct CommandButton: View {
             action()
         } label: {
             Text(title)
-                .font(.headline)
+                .font(Quiet.Fonts.heading)
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(outlined ? Quiet.paper : tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(outlined ? Quiet.rule2 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -140,7 +143,7 @@ struct CommandCallView: View {
             }
             Spacer(minLength: 0)
             if let reply, !reply.rows.isEmpty {
-                VStack(spacing: 6) {
+                VStack(spacing: 0) {
                     ForEach(reply.rows) { row in CommandAgentRow(command: command, row: row) }
                     if reply.more > 0 {
                         Text("and \(reply.more) more")
@@ -168,21 +171,13 @@ struct CommandAgentRow: View {
             Haptics.select()
             command.look(at: .init(topic: row.topic, hash: row.hash))
         } label: {
-            HStack(spacing: 10) {
-                StateGlyph(state: state, size: 14)
-                Text(model.listing.displayName(row.topic))
-                    .font(Quiet.Fonts.rowTitle)
-                    .foregroundStyle(Quiet.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Quiet.muted)
+            AgentRow(topic: model.listing.topics[row.topic], title: model.listing.displayName(row.topic), state: state) {
+                RowChevron()
+            } detail: {
+                Text(state.label).foregroundStyle(Quiet.toneInk(state))
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            .padding(.vertical, Quiet.Metrics.rowPad)
+            .rowRule()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(model.listing.displayName(row.topic)), \(state.label)")
@@ -200,13 +195,13 @@ struct CommandLineView: View {
             switch command.line {
             case .listening(let words):
                 Circle().fill(Quiet.live).frame(width: 10, height: 10).modifier(QuietPulse())
-                Text("Listening").font(.subheadline.weight(.semibold))
+                Text("Listening").secondFont(.semibold)
                 if !words.isEmpty {
-                    Text("“\(words)”").font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(1).truncationMode(.head)
+                    Text("“\(words)”").secondFont().foregroundStyle(Quiet.ink2).lineLimit(1).truncationMode(.head)
                 }
             case .thinking(let since):
                 ProgressView().controlSize(.small)
-                Text("Thinking").font(.subheadline.weight(.semibold))
+                Text("Thinking").secondFont(.semibold)
                 if let since {
                     Text(since, style: .timer).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).monospacedDigit()
                 }
@@ -214,18 +209,18 @@ struct CommandLineView: View {
                 CommandLink(title: "Stop", id: "command-stop", weight: .semibold) { command.stopMaster() }
             case .speaking(let text):
                 Image(systemName: "waveform").foregroundStyle(Quiet.live)
-                Text("Speaking").font(.subheadline.weight(.semibold))
-                Text(text).font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(1)
+                Text("Speaking").secondFont(.semibold)
+                Text(text).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
             case .muted(let waiting):
                 Image(systemName: "mic.slash.fill").foregroundStyle(Quiet.muted)
-                Text("Muted").font(.subheadline.weight(.semibold)).foregroundStyle(Quiet.muted)
-                Text(waiting == 0 ? "nothing is heard or sent" : "\(waiting) waiting").font(.subheadline).foregroundStyle(Quiet.muted)
+                Text("Muted").secondFont(.semibold).foregroundStyle(Quiet.muted)
+                Text(waiting == 0 ? "nothing is heard or sent" : "\(waiting) waiting").secondFont().foregroundStyle(Quiet.muted)
             case .paused:
                 Image(systemName: "mic.slash").foregroundStyle(Quiet.alarm)
-                Text("Microphone off").font(.subheadline.weight(.semibold))
+                Text("Microphone off").secondFont(.semibold)
             case .needsYou:
                 StateGlyph(state: .approval, size: 14)
-                Text("The Master needs you in its chat").font(.subheadline.weight(.semibold))
+                Text("The Master needs you in its chat").secondFont(.semibold)
             }
             Spacer(minLength: 0)
         }
@@ -248,8 +243,8 @@ struct CommandCardView: View {
             HStack {
                 StateGlyph(state: card.kind == .approval ? .approval : .question, size: 14)
                 Text(card.kind == .approval ? "Approval" : "Question")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(card.kind == .approval ? Quiet.alarm : Quiet.ask)
+                    .secondFont(.semibold)
+                    .foregroundStyle(card.kind == .approval ? Quiet.alarmInk : Quiet.askInk)
                 if more > 0 {
                     Text("· \(more) more waiting").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                 }
@@ -269,7 +264,7 @@ struct CommandCardView: View {
             }
             if let code = card.code {
                 Text(code)
-                    .font(.system(.subheadline, design: .monospaced))
+                    .font(Quiet.Fonts.code)
                     .foregroundStyle(Quiet.ink2)
                     .lineLimit(3)
                     .padding(.horizontal, 10)
@@ -279,7 +274,7 @@ struct CommandCardView: View {
                     .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius).stroke(Quiet.rule2, lineWidth: 1))
             }
             Text(card.kind == .approval ? "Say allow or deny." : card.options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it.")
-                .font(.subheadline)
+                .secondFont()
                 .foregroundStyle(Quiet.muted)
             Spacer(minLength: 0)
             if let pending = command.pending {
@@ -298,18 +293,20 @@ struct CommandCardView: View {
         if card.kind == .approval {
             HStack(spacing: 8) {
                 if card.allow != nil {
-                    CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.live, ink: .white) {
+                    CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.ink, ink: Quiet.paper) {
                         command.answer(card, allow: true)
                     }
                 }
                 if card.deny != nil {
-                    CommandButton(title: "Deny", id: "command-deny") { command.answer(card, allow: false) }
+                    CommandButton(title: "Deny", id: "command-deny", outlined: true) { command.answer(card, allow: false) }
                 }
             }
         } else if !card.options.isEmpty {
             VStack(spacing: 8) {
                 ForEach(Array(card.options.prefix(4).enumerated()), id: \.offset) { index, option in
-                    CommandButton(title: option.text, id: "command-option-\(index)") { command.press(option, card) }
+                    CommandButton(
+                        title: option.text, id: "command-option-\(index)", tone: Quiet.ink, ink: index == 0 ? Quiet.paper : Quiet.ink, outlined: index > 0
+                    ) { command.press(option, card) }
                 }
             }
         } else {
@@ -329,7 +326,7 @@ struct CommandPendingView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("\(pending.allow ? "Allowing" : "Denying") for \(pending.card.title)")
-                    .font(.subheadline.weight(.semibold))
+                    .secondFont(.semibold)
                 Spacer()
                 Text(pending.reading ? "Reading back" : String(format: "%.0f s", (pending.leftMs / 1000).rounded(.up)))
                     .font(Quiet.Fonts.time)

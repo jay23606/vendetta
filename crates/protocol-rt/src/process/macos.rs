@@ -11,6 +11,7 @@ use std::{
     },
     path::{Path, PathBuf},
     ptr,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -20,6 +21,8 @@ use std::{
 pub struct Pinned {
     pid: libc::pid_t,
     queue: OwnedFd,
+    /// The queue tells the exit once, however often it is asked.
+    ended: AtomicBool,
 }
 
 impl Pinned {
@@ -56,10 +59,17 @@ impl Pinned {
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self { pid, queue })
+        Ok(Self {
+            pid,
+            queue,
+            ended: AtomicBool::new(false),
+        })
     }
 
     fn exited(&self, timeout: Duration) -> io::Result<bool> {
+        if self.ended.load(Ordering::Acquire) {
+            return Ok(true);
+        }
         let wait = libc::timespec {
             tv_sec: timeout.as_secs().min(i64::MAX as u64) as libc::time_t,
             tv_nsec: timeout.subsec_nanos() as libc::c_long,
@@ -72,7 +82,10 @@ impl Pinned {
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(result > 0 && event.fflags & libc::NOTE_EXIT != 0)
+        if result > 0 && event.fflags & libc::NOTE_EXIT != 0 {
+            self.ended.store(true, Ordering::Release);
+        }
+        Ok(self.ended.load(Ordering::Acquire))
     }
 
     pub fn terminate(&self) -> io::Result<()> {
@@ -125,7 +138,12 @@ struct VnodeWithPath {
 
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
 
+/// `proc_pidinfo`'s argument that has it find a process that ended and is not
+/// reaped yet; without it such a one reads as gone.
+const ENDED_TOO: u64 = 1;
+
 fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
+    super::opened();
     // SAFETY: an all-zero proc_bsdinfo is valid, and the kernel writes at
     // most `size` bytes into it.
     let mut info: libc::proc_bsdinfo = unsafe { mem::zeroed() };
@@ -134,7 +152,7 @@ fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
         libc::proc_pidinfo(
             pid as c_int,
             libc::PROC_PIDTBSDINFO,
-            0,
+            ENDED_TOO,
             (&mut info as *mut libc::proc_bsdinfo).cast(),
             size,
         )
@@ -162,10 +180,33 @@ pub fn started_ms(start: &str) -> Option<i64> {
 
 /// `SZOMB` from `<sys/proc.h>`.
 const ZOMBIE: u32 = 5;
+/// `PROC_FLAG_INEXIT` from `<sys/proc_info.h>`: exiting, its memory and files
+/// going, its status not yet [`ZOMBIE`].
+const EXITING: u32 = 4;
+
+/// Whether a process has ended, or is past running any more; none when there
+/// is none. Its short info answers for another user's, a setuid `ps` included.
+fn ended(pid: u32) -> Option<bool> {
+    bsd(pid)
+        .map(|info| past_running(&info))
+        .or_else(|| short_ended(pid))
+}
+
+/// [`ended`] by the short info alone.
+fn short_ended(pid: u32) -> Option<bool> {
+    short(pid).map(|info| info.pbsi_status == ZOMBIE || info.pbsi_flags & EXITING != 0)
+}
+
+fn past_running(info: &libc::proc_bsdinfo) -> bool {
+    info.pbi_status == ZOMBIE || info.pbi_flags & EXITING != 0
+}
 
 pub fn running_start(pid: u32) -> Option<String> {
-    let info = bsd(pid)?;
-    if info.pbi_status == ZOMBIE {
+    // One read: a pid reused between two would mix two processes.
+    let Some(info) = bsd(pid) else {
+        return short_ended(pid)?.then(String::new);
+    };
+    if past_running(&info) {
         return Some(String::new());
     }
     let micros = start_micros(&info)?;
@@ -177,7 +218,7 @@ pub fn running_start(pid: u32) -> Option<String> {
 }
 
 pub fn zombie(pid: u32) -> bool {
-    bsd(pid).is_some_and(|info| info.pbi_status == ZOMBIE)
+    ended(pid) == Some(true)
 }
 
 /// A process without a controlling terminal has `NODEV` as its terminal.
@@ -275,10 +316,18 @@ pub fn read_table(_table: &mut super::Table, _fresh: &[u32]) -> HashMap<u32, (u3
 }
 
 pub fn table() -> HashMap<u32, (u32, String)> {
+    pids()
+        .into_iter()
+        .filter_map(|pid| Some((pid, info(pid)?)))
+        .collect()
+}
+
+/// Every process of every user.
+pub fn pids() -> Vec<u32> {
     // SAFETY: a null buffer asks only for the count.
     let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
     if count <= 0 {
-        return HashMap::new();
+        return Vec::new();
     }
     // Room for processes that start meanwhile.
     let mut pids = vec![0 as c_int; count as usize + 64];
@@ -288,7 +337,7 @@ pub fn table() -> HashMap<u32, (u32, String)> {
     pids.truncate(count.max(0) as usize);
     pids.into_iter()
         .filter(|pid| *pid > 0)
-        .filter_map(|pid| Some((pid as u32, info(pid as u32)?)))
+        .map(|pid| pid as u32)
         .collect()
 }
 
@@ -323,7 +372,7 @@ fn short(pid: u32) -> Option<libc::proc_bsdshortinfo> {
         libc::proc_pidinfo(
             pid as c_int,
             libc::PROC_PIDT_SHORTBSDINFO,
-            0,
+            ENDED_TOO,
             (&mut info as *mut libc::proc_bsdshortinfo).cast(),
             size,
         )
@@ -332,7 +381,10 @@ fn short(pid: u32) -> Option<libc::proc_bsdshortinfo> {
 }
 
 pub fn owner(pid: u32) -> Option<u32> {
-    bsd(pid).map(|info| info.pbi_uid)
+    // Another user's process, such as one `sudo` runs, tells only the short form.
+    bsd(pid)
+        .map(|info| info.pbi_uid)
+        .or_else(|| short(pid).map(|info| info.pbsi_uid))
 }
 
 pub fn same_pid_namespace(_pid: u32) -> bool {
@@ -667,6 +719,13 @@ pub fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_users_process_names_its_owner() {
+        // launchd.
+        assert_eq!(owner(1), Some(0));
+        assert_eq!(owner(std::process::id()), Some(crate::process::uid()));
+    }
 
     #[test]
     fn process_arguments_split_into_arguments_and_environment() {

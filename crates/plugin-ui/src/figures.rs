@@ -118,7 +118,7 @@ pub const TABLE_ROWS: usize = 64;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Column {
     pub label: String,
-    /// `align: end`: figures, end-aligned in mono.
+    /// `align: end`: figures, end-aligned.
     pub end: bool,
 }
 

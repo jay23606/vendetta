@@ -103,7 +103,7 @@ test("a Cmd+K jump whose row the sidebar cannot find still marks the jump done s
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
   await showHistory(user);
-  const inHistory = () => document.querySelector(".list-by__title")?.textContent === "History";
+  const inHistory = () => document.querySelector(".list-head__title")?.textContent === "History";
   await waitFor(() => expect(inHistory()).toBe(true));
   // Give the effect a chance to run and snap back if the jump were still pending.
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

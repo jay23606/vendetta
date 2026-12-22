@@ -78,8 +78,8 @@ fn usage_is_the_weekly_window_then_five_hours_as_listed() {
 }
 
 #[test]
-fn usage_bands_turn_at_twenty_and_ten() {
-    let bands: Vec<u8> = [100, 20, 19, 10, 9, 0]
+fn usage_bands_turn_at_eighty_and_ninety_five() {
+    let bands: Vec<usize> = [0, 79, 80, 94, 95, 100]
         .into_iter()
         .map(live::usage_band)
         .collect();

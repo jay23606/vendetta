@@ -13,6 +13,7 @@ fn tasks_file_into_sections_as_both_apps_list_them() {
         let got = tasks::sections(
             &facts,
             fixture["now_ms"].as_i64().unwrap(),
+            fixture["tomorrow_ms"].as_i64().unwrap(),
             case["by_project"] == true,
         );
         let mut got = serde_json::to_value(got).unwrap();

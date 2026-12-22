@@ -18,7 +18,7 @@ struct ListenBar: View {
                     .frame(width: 24)
                     .symbolEffect(.variableColor.iterative, isActive: !speaker.paused && !speaker.loading)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(speaker.loading ? "Preparing the voice…" : "Reading aloud").font(.subheadline.weight(.semibold))
+                    Text(speaker.loading ? "Preparing the voice…" : "Reading aloud").secondFont(.semibold)
                     Text(text).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -126,7 +126,7 @@ struct VoiceModeBar: View {
             Capsule().fill(Quiet.rule2).frame(width: 36, height: 5)
                 .accessibilityHidden(true)
             if showsChat {
-                Text(model.listing.displayName(voice.topic)).font(.subheadline.weight(.semibold))
+                Text(model.listing.displayName(voice.topic)).secondFont(.semibold)
                     .foregroundStyle(Quiet.ink2)
             }
             ZStack {
@@ -256,7 +256,7 @@ struct EndedComposerNote: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Text(note)
-                .font(.subheadline)
+                .secondFont()
                 .foregroundStyle(Quiet.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -278,7 +278,7 @@ struct UnreachableComposerNote: View {
 
     var body: some View {
         Text(note)
-            .font(.subheadline)
+            .secondFont()
             .foregroundStyle(Quiet.ink2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)

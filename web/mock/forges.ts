@@ -130,14 +130,14 @@ function listPage(): { title: string; root: string; nodes: Record<string, J> } {
   const yours = forgesBadge();
   nodes.top = { kind: "stack", axis: "column", children: ["head", "filters", "notices", "open", "closed"] };
   nodes.head = { kind: "header", title: "Issues and pull requests", subtitle: open.length ? `${open.length} open${yours ? ` · ${yours} yours` : ""}` : "Nothing open", search: true, search_label: "Search issues and pull requests", trailing: ["refresh"] };
-  nodes.refresh = { kind: "button", label: "Refresh", style: "ghost", on: { action: "refresh" } };
+  nodes.refresh = { kind: "button", label: "Refresh", icon: { symbol: "refresh" }, style: "ghost", on: { action: "refresh" } };
   nodes.filters = {
     kind: "filter_bar",
     facets: [
-      { id: "project", label: "Project", style: "chips", options: projects.map((p) => ({ value: p, label: p, project: { name: p } })) },
-      { id: "kind", label: "Kind", style: "chips", options: [{ value: "issue", label: "Issues" }, { value: "pull", label: "Pull requests" }] },
       { id: "state", label: "State", style: "chips", options: [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }, { value: "merged", label: "Merged" }] },
-      { id: "mine", label: "Role", style: "chips", options: [{ value: "assigned", label: "Assigned to me" }, { value: "authored", label: "Opened by me" }] },
+      { id: "project", label: "Project", style: "menu", options: projects.map((p) => ({ value: p, label: p, project: { name: p } })) },
+      { id: "kind", label: "Kind", style: "menu", options: [{ value: "issue", label: "Issues" }, { value: "pull", label: "Pull requests" }] },
+      { id: "mine", label: "Role", style: "menu", options: [{ value: "assigned", label: "Assigned to me" }, { value: "authored", label: "Opened by me" }] },
     ],
   };
   const notices: string[] = [];

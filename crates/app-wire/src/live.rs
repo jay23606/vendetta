@@ -41,16 +41,9 @@ pub struct Content {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Summary>,
     /// The status activity's open questions and approvals, the longest wait
-    /// first: the longest-waiting question, and the longest-waiting approval.
+    /// first; an approval is always among them while one waits.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<Ask>,
-    /// The status activity's projects with agents that need the owner or
-    /// work, those needing the owner first, then the busiest: plain text.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub projects: Vec<ProjectCount>,
-    /// How many more such projects there are than `projects` lists.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub more: Option<u32>,
     /// A failure to answer from the lock screen, set by the phone's own
     /// update, never by the server: shown on the activity until the next push.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,15 +62,14 @@ pub struct Content {
     pub source: Option<String>,
 }
 
-/// How much of one provider's limit is left: `name` as the apps
-/// write the provider, `left` whole percent (100 less the apps' rounded used
-/// percent), `window` as the Overview's strip labels it ("5h", "wk"), and
-/// when that window resets.
+/// How much of one plan's limit is used: `name` as the apps write the
+/// provider, `used` the apps' rounded percent, `window` in a word ("week",
+/// "5h"), and when that window resets.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Usage {
     pub name: String,
-    pub left: u32,
+    pub used: u32,
     pub window: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets: Option<i64>,
@@ -115,8 +107,7 @@ pub struct Counter {
     pub value: String,
 }
 
-/// The fleet the status activity counts, as the Overview's lanes do: the
-/// ring has one segment per agent, approvals, then questions, working, ready.
+/// The fleet the status activity counts, as the Overview's lanes do.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -128,12 +119,6 @@ pub struct Summary {
     /// Of `needs`, those waiting on an approval.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub approvals: u32,
-    /// Agents with a reply to read or changes to review.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub ready: u32,
-    /// Machines the fleet runs on.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub machines: u32,
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -159,6 +144,9 @@ pub struct Ask {
     pub message: String,
     /// The agent, as its chat is titled.
     pub agent: String,
+    /// The machine the agent runs on, by its short name, where it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     /// The question, or the call an approval is for; absent without a preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -175,14 +163,6 @@ pub struct Ask {
 pub struct AskOption {
     pub label: String,
     pub data: String,
-}
-
-/// A project with agents that need the owner or work, and how many.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ProjectCount {
-    pub name: String,
-    pub count: u32,
 }
 
 /// The fields an update may change, and those it clears.

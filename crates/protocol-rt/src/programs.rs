@@ -8,6 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How the owner restarts the worker that runs at login.
+pub const RESTART_WORKER: &str = if cfg!(target_os = "macos") {
+    "launchctl kickstart -k gui/$(id -u)/dev.vendetta.notify"
+} else {
+    "systemctl --user restart vendetta-notify"
+};
+
 /// Why a program Vendetta runs is not usable here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {

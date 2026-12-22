@@ -8,7 +8,7 @@ for (const width of [1280, 1440, 1600, 1920, 2200]) {
     await page.setViewportSize({ width, height: 1000 });
     await open(page, "#/topic/t1");
     expect((await fetch(`${MOCK}/retitle?topic=t1&title=${encodeURIComponent("Identifying Code Suitable for Plugins across every package")}`)).ok).toBe(true);
-    const inspector = page.getByRole("complementary", { name: /^About / });
+    const inspector = page.getByRole("complementary", { name: /^Details of / });
     await expect(inspector).toBeVisible();
     const past = () =>
       inspector.evaluate((aside) => {
@@ -16,6 +16,8 @@ for (const width of [1280, 1440, 1600, 1920, 2200]) {
         const out: string[] = [];
         for (const el of Array.from(aside.querySelectorAll("*"))) {
           const r = el.getBoundingClientRect();
+          // A layer over the whole window, for cards on their way, is no part of the panel.
+          if (getComputedStyle(el).position === "fixed") continue;
           if (r.width && r.right > edge + 0.5) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")} ends at ${Math.round(r.right)} past ${Math.round(edge)}`);
         }
         return out;
@@ -25,10 +27,10 @@ for (const width of [1280, 1440, 1600, 1920, 2200]) {
     await expect(inspector.locator(".changes-pane .ui-file").first()).toBeVisible({ timeout: 10_000 });
     expect(await past()).toEqual([]);
     await inspector.getByRole("tab", { name: "Terminal" }).click();
-    await expect(inspector.getByRole("region", { name: "Terminal" })).toBeVisible();
+    await expect(inspector.getByRole("tabpanel", { name: "Terminal" })).toBeVisible();
     expect(await past()).toEqual([]);
     await inspector.getByRole("tab", { name: "Usage" }).click();
-    await expect(inspector.getByRole("heading", { name: "Usage & Context" })).toBeVisible();
+    await expect(inspector.getByRole("tabpanel", { name: "Usage" })).toBeVisible();
     await expect(inspector.getByRole("meter", { name: "Context used" })).toBeVisible({ timeout: 10_000 });
     expect(await past()).toEqual([]);
     expect(await inspector.evaluate((aside) => aside.scrollWidth <= aside.clientWidth)).toBe(true);
@@ -40,13 +42,15 @@ for (const width of [1280, 1440, 1600, 1920, 2200]) {
 test("from 1280 pixels the inspector shows beside a chat, hides and shows again from its header, and stays as left", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/topic/t1");
-  const inspector = page.getByRole("complementary", { name: /^About / });
+  const inspector = page.getByRole("complementary", { name: /^Details of / });
   const head = page.getByRole("main", { name: "Web client parity" }).locator(".chat__head");
   await expect(inspector).toBeVisible();
   await head.getByRole("button", { name: "Hide details" }).click();
   await expect(inspector).toHaveCount(0);
-  // Hidden, the header offers the terminal itself again.
-  await expect(head.getByRole("button", { name: "View terminal" })).toBeVisible();
+  // Hidden, the chat's menu still opens the terminal.
+  await head.getByRole("button", { name: /^More/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Terminal" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.reload();
   await online(page);
   await expect(head.getByRole("button", { name: "Show details" })).toBeVisible();

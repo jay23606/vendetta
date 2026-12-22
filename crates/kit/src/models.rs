@@ -69,7 +69,7 @@ impl AgentState {
             AgentState::TeamWorking => "Team working",
             AgentState::Limited => "Usage limit",
             AgentState::Unknown => "Unknown",
-            AgentState::Exited => "Exited",
+            AgentState::Exited => "Ended",
         }
     }
 
@@ -421,7 +421,9 @@ pub struct Message {
     pub parts: Vec<wire::Part>,
     /// A running turn's tool lines that carry a key, as `(response, line, key)`:
     /// its `responses` hold no marks. A response shown by `displayed` holds its own.
-    #[serde(skip)]
+    /// Saved with the chat, so its lines still open after the app does: a key is a
+    /// hash of the call's ID, never content.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_keys: Vec<(u32, u32, String)>,
     /// The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`.
     #[serde(skip)]
@@ -502,6 +504,9 @@ fn some_vec<T>(list: Vec<T>) -> Option<Vec<T>> {
 
 /// How long after an alert was due it may still sound, in milliseconds.
 pub const ALERT_WINDOW_MS: i64 = 60_000;
+
+/// How the answer to `/read` starts, the agent's screen after it.
+const TERMINAL_LOOK: &str = "Terminal snapshot (untrusted; read-only";
 
 impl Message {
     pub fn from_wire(message: wire::Message) -> Message {
@@ -587,14 +592,7 @@ impl Message {
             note: message.note,
             rev: message.rev,
         };
-        if let Some(responses) = &mut shown.responses {
-            shown.tool_keys = crate::live_edits::strip(responses, 0);
-        } else if shown.text.contains(vendetta_app_wire::EDIT_MARK) {
-            // A mark outside a response is never shown.
-            let mut text = vec![std::mem::take(&mut shown.text)];
-            crate::live_edits::strip(&mut text, 0);
-            shown.text = text.remove(0);
-        }
+        shown.take_marks();
         // The agent got the references block; the owner sees the names as links.
         if shown.from == Sender::Owner
             && let Some((text, links)) = crate::mentions::shown(&shown.text)
@@ -640,6 +638,19 @@ impl Message {
             });
         }
         shown
+    }
+
+    /// Takes the tool lines' key marks out of its text, into `tool_keys`: no
+    /// message the kit holds has any, whether from a frame or a saved chat. A
+    /// chat saved without marks keeps the `tool_keys` saved beside its text.
+    pub(crate) fn take_marks(&mut self) {
+        if let Some(responses) = &mut self.responses {
+            self.tool_keys
+                .extend(crate::live_edits::strip(responses, 0));
+        }
+        if self.text.contains(vendetta_app_wire::EDIT_MARK) {
+            self.text = crate::live_edits::split(&self.text).0.into_owned();
+        }
     }
 
     /// A message frame's payload, when it is one. An origin of a kind this
@@ -821,7 +832,7 @@ impl Message {
                     }
                     None => self.text.clone(),
                 };
-                plain_line(lines(&shown).next().unwrap_or(""))
+                opening(&shown)
             }
         }
     }
@@ -870,6 +881,16 @@ impl Message {
             && self.marks.as_ref().is_none_or(Vec::is_empty)
             && self.spoken.as_ref().is_none_or(Vec::is_empty)
             && self.page_marks.as_ref().is_none_or(Vec::is_empty)
+    }
+
+    /// Whether a chat has nothing to draw of it: it is blank, or belongs to a look at the
+    /// agent's terminal, the owner's `/read` and the screen it brings, which has its own view.
+    pub fn is_hidden(&self) -> bool {
+        let look = match self.from {
+            Sender::Owner => self.text.trim() == "/read",
+            Sender::Agent => self.format == Format::Plain && self.text.starts_with(TERMINAL_LOOK),
+        };
+        look || self.is_blank()
     }
 
     /// Its photos and videos, in order: what the gallery lists.
@@ -1177,6 +1198,24 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
         '\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}',
     ])
     .filter(|line| !line.is_empty())
+}
+
+/// A reply's first line as its row says it. One that only leads in to a list, as "Two things:"
+/// does, says nothing alone: the list's first item follows it.
+fn opening(text: &str) -> String {
+    let mut said = lines(text).map(plain_line).filter(|line| !line.is_empty());
+    let first = said.next().unwrap_or_default();
+    match said.next() {
+        Some(next) if first.ends_with(':') => {
+            let item = next.trim_start_matches(|c: char| c.is_ascii_digit());
+            let item = match item.strip_prefix(['.', ')']) {
+                Some(item) if item.len() + 1 < next.len() => item.trim_start_matches(is_space),
+                _ => &next,
+            };
+            format!("{first} {item}")
+        }
+        _ => first,
+    }
 }
 
 /// Tabs and space separators, which a preview trims.

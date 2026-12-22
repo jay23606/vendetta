@@ -21,68 +21,65 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            HStack(spacing: Quiet.Metrics.markGap) {
-                RowMark(state: nil, symbol: "server.rack", size: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(model.server?.host() ?? "Not paired")
-                        .font(Quiet.Fonts.heading)
-                        .foregroundStyle(Quiet.ink)
-                        .lineLimit(1)
-                    connection.font(Quiet.Fonts.rowSecondary)
-                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.server?.host() ?? "Not paired")
+                    .font(Quiet.Fonts.heading)
+                    .foregroundStyle(Quiet.ink)
+                    .lineLimit(1)
+                connection.labelStyle(InlineLabel()).secondFont()
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
             .quietSettingsRow(separator: false)
             if let device = model.state.device {
-                RuledRow("This device", device, mono: true, divider: false).quietSettingsRow()
+                RuledRow("This device", device, divider: false).quietSettingsRow()
             }
             Button {
                 Haptics.select()
                 model.reconnectNow()
             } label: {
-                SettingsLabel("Reconnect", symbol: "arrow.triangle.2.circlepath", color: .blue)
+                SettingsLabel("Reconnect", symbol: "arrow.triangle.2.circlepath")
             }
             .quietSettingsRow()
 
-            SectionLabel(title: "Look").quietSettingsRow(separator: false)
+            ListLabel("Look").padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
             Picker(selection: $appearance) {
                 ForEach(Appearance.allCases) { Text($0.title).tag($0) }
             } label: {
-                SettingsLabel("Appearance", symbol: "circle.lefthalf.filled", color: .indigo)
+                SettingsLabel("Appearance", symbol: "circle.lefthalf.filled")
             }
             .accessibilityIdentifier("appearance")
             .quietSettingsRow()
             Picker(selection: $rowSize) {
                 ForEach(RowSize.allCases) { Text($0.title).tag($0) }
             } label: {
-                SettingsLabel("Row Size", symbol: "list.bullet", color: .gray)
+                SettingsLabel("Row Size", symbol: "list.bullet")
             }
             .accessibilityIdentifier("row-size")
             .quietSettingsRow()
             AccentPicker().quietSettingsRow()
             Toggle(isOn: Binding(get: { AccentStore.shared.matchProjects }, set: { AccentStore.shared.matchProjects = $0 })) {
-                SettingsLabel("Match Project Colors", symbol: "paintpalette", color: .pink)
+                SettingsLabel("Match Project Colors", symbol: "paintpalette")
             }
             .accessibilityIdentifier("match-project-colors")
             .quietSettingsRow()
-            note("Color: buttons, links, your message bubbles, and highlights. With Match Project Colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
+            note("Buttons and highlights. Your own messages and links stay blue. With Match Project Colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
 
             chatSettings
 
-            SectionLabel(title: "Notifications").quietSettingsRow(separator: false)
+            ListLabel("Notifications").padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
             Group {
                 switch notifications {
                 case .authorized, .provisional, .ephemeral:
                     LabeledContent {
-                        Text("On").font(Quiet.Fonts.value).foregroundStyle(Quiet.ink)
+                        Text("On").secondFont().foregroundStyle(Quiet.ink)
                     } label: {
-                        SettingsLabel("Notifications", symbol: "bell.badge", color: .red)
+                        SettingsLabel("Notifications", symbol: "bell.badge")
                     }
                 case .denied:
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     } label: {
-                        SettingsLabel("Enable in Settings", symbol: "bell.slash", color: .red)
+                        SettingsLabel("Enable in Settings", symbol: "bell.slash")
                     }
                 default:
                     Button {
@@ -91,32 +88,32 @@ struct SettingsView: View {
                             await refresh()
                         }
                     } label: {
-                        SettingsLabel("Enable Notifications", symbol: "bell", color: .red)
+                        SettingsLabel("Enable Notifications", symbol: "bell")
                     }
                 }
             }
             .quietSettingsRow()
             Toggle(isOn: $alertSounds) {
-                SettingsLabel("Alert Sounds", symbol: "speaker.wave.3", color: .orange)
+                SettingsLabel("Alert Sounds", symbol: "speaker.wave.3")
             }
             .accessibilityIdentifier("alert-sounds")
             .quietSettingsRow()
             note("An agent's alert, such as the start of your next set, plays aloud while the app is open, even with the ring switch on silent.")
             Toggle(isOn: Binding(get: { teamUpdates ?? false }, set: { setTeamUpdates($0) })) {
-                SettingsLabel("Manager Updates", symbol: "person.2.badge.gearshape", color: .teal)
+                SettingsLabel("Manager Updates", symbol: "person.2.badge.gearshape")
             }
             .disabled(teamUpdates == nil)
             .accessibilityIdentifier("manager-updates")
             .quietSettingsRow()
             note("A manager's replies to its team's updates alert you too. Each manager can override this in its menu. While off, those replies fold in its chat.")
             Toggle(isOn: $bargeIn) {
-                SettingsLabel("Talk Over Replies", symbol: "waveform", color: .green)
+                SettingsLabel("Talk Over Replies", symbol: "waveform")
             }
             .accessibilityIdentifier("voice-barge-in")
             .quietSettingsRow()
             note("In command mode, speaking while a reply is read stops it and takes your turn; the iPhone's echo cancellation keeps its own voice out. On here, voice mode does it too.")
             Toggle(isOn: Binding(get: { model.liveStatusOn }, set: { model.setLiveStatus($0) })) {
-                SettingsLabel("Live Activities", symbol: "platter.filled.bottom.iphone", color: .blue)
+                SettingsLabel("Live Activities", symbol: "platter.filled.bottom.iphone")
             }
             .accessibilityIdentifier("live-activities")
             .quietSettingsRow()
@@ -127,14 +124,14 @@ struct SettingsView: View {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: {
-                    SettingsLabel("Allow in iOS Settings", symbol: "exclamationmark.triangle", color: .orange)
+                    SettingsLabel("Allow in iOS Settings", symbol: "exclamationmark.triangle")
                 }
                 .accessibilityIdentifier("live-activities-settings")
                 .quietSettingsRow()
             }
             note(liveNote)
 
-            SectionLabel(title: "This app").quietSettingsRow(separator: false)
+            ListLabel("This app").padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
             RuledRow("Version", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—", mono: true, divider: false)
                 .quietSettingsRow()
             RuledRow("Build", Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—", mono: true, divider: false)
@@ -146,9 +143,11 @@ struct SettingsView: View {
             note("Removes the device token and local history. Revoke it on the server with `vendetta app revoke`.")
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .background(Quiet.paper)
         .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }
         // The setting is the server's: read when the link is up, again when it comes back.
         .task(id: model.isOnline) {
@@ -166,28 +165,28 @@ struct SettingsView: View {
     /// How chats show on this device.
     @ViewBuilder
     private var chatSettings: some View {
-        SectionLabel(title: "Chats").quietSettingsRow(separator: false)
+        ListLabel("Chats").padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
         Picker(selection: $projectLimit) {
             ForEach(TopicListView.projectLimits, id: \.self) { limit in
                 Text(limit == 0 ? "All" : "\(limit)").tag(limit)
             }
         } label: {
-            SettingsLabel("Agents per Project", symbol: "rectangle.stack", color: .orange)
+            SettingsLabel("Agents per Project", symbol: "rectangle.stack")
         }
         .accessibilityIdentifier("project-limit")
         .quietSettingsRow()
         Toggle(isOn: $showThinking) {
-            SettingsLabel("Show Thinking", symbol: "brain", color: .purple)
+            SettingsLabel("Show Thinking", symbol: "brain")
         }
         .accessibilityIdentifier("show-thinking")
         .quietSettingsRow()
         Toggle(isOn: $showToolCalls) {
-            SettingsLabel("Show Tool Calls", symbol: "list.bullet.indent", color: .indigo)
+            SettingsLabel("Show Tool Calls", symbol: "list.bullet.indent")
         }
         .accessibilityIdentifier("show-tool-calls")
         .quietSettingsRow()
         Toggle(isOn: $showLiveDiffs) {
-            SettingsLabel("Show Live Diffs", symbol: "plus.forwardslash.minus", color: .green)
+            SettingsLabel("Show Live Diffs", symbol: "plus.forwardslash.minus")
         }
         .accessibilityIdentifier("show-live-diffs")
         .quietSettingsRow()
@@ -253,50 +252,56 @@ struct SettingsView: View {
         switch model.link {
         case .online:
             if let direct = model.direct {
-                Label("Direct to \(direct.name)", systemImage: "server.rack").foregroundStyle(Quiet.live)
+                Label("Direct to \(direct.name)", systemImage: "server.rack").foregroundStyle(Quiet.liveInk)
             } else {
-                Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Quiet.live)
+                Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Quiet.liveInk)
             }
         case .connecting: Label("Connecting…", systemImage: "ellipsis.circle").foregroundStyle(Quiet.muted)
-        case .waiting: Label("Reconnecting…", systemImage: "wifi.exclamationmark").foregroundStyle(Quiet.ask)
-        case .refused(_, let message): Label(message, systemImage: "lock.slash").foregroundStyle(Quiet.alarm)
+        case .waiting: Label("Reconnecting…", systemImage: "wifi.exclamationmark").foregroundStyle(Quiet.askInk)
+        case .refused(_, let message): Label(message, systemImage: "lock.slash").foregroundStyle(Quiet.alarmInk)
         case .idle: Label("Idle", systemImage: "pause.circle").foregroundStyle(Quiet.muted)
         }
     }
 }
 
-/// A settings row's label: a monochrome symbol in a fixed column, then the title.
-/// `color` is kept for callers; the quiet look draws every symbol in ink.
+/// An icon beside its words as one line of text.
+private struct InlineLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+/// A settings row's label: its symbol in the lists' icon column, then the title.
 struct SettingsLabel: View {
     var title: String
     var symbol: String
-    var color: Color
-    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 24
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = Quiet.Metrics.icon
 
-    init(_ title: String, symbol: String, color: Color) {
+    init(_ title: String, symbol: String) {
         self.title = title
         self.symbol = symbol
-        self.color = color
     }
 
     var body: some View {
-        Label {
+        HStack(spacing: Quiet.Metrics.iconGap) {
+            Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: column)
+                .accessibilityHidden(true)
             Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
-        } icon: {
-            Image(systemName: symbol).font(.system(size: 16, weight: .regular))
-            .foregroundStyle(Quiet.ink2)
-            .frame(width: column)
         }
     }
 }
 
 extension View {
-    /// A row of the quiet settings list: the gutter, the page's paper, a hairline under it.
+    /// A row of the quiet settings list: the side margin, the page's paper, a hairline under it.
     func quietSettingsRow(separator: Bool = true) -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter))
+        frame(minHeight: separator ? 48 : 0).listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
             .listRowBackground(Quiet.paper)
             .listRowSeparator(separator ? .visible : .hidden)
             .listRowSeparatorTint(Quiet.rule)
+            .rowSeparatorToEdge()
     }
 }
 
@@ -340,41 +345,22 @@ enum RowSize: String, CaseIterable, Identifiable {
         }
     }
 
-    /// A row's avatar: smaller beneath a manager, and smaller still, with no badges, while a row is dragged.
-    func mark(nested: Bool, shrunk: Bool = false) -> CGFloat {
-        if shrunk { return nested ? 18 : 22 }
-        switch self {
-        case .compact: return nested ? 20 : 22
-        case .regular: return nested ? 24 : 28
-        case .large: return nested ? 28 : 34
-        }
-    }
-
-    /// The room above and below a row's line.
+    /// The room above and below a row's lines.
     func pad(shrunk: Bool = false) -> CGFloat {
         if shrunk { return 3 }
         switch self {
-        case .compact: return 3
-        case .regular: return 8
-        case .large: return 11
+        case .compact: return 5
+        case .regular: return 9
+        case .large: return 13
         }
     }
 
-    /// Between a row's avatar and its title.
-    var gap: CGFloat {
-        switch self {
-        case .compact: return 9
-        case .regular: return 12
-        case .large: return 14
-        }
-    }
-
-    /// Between a row's title and its second line.
+    /// Between a row's lines.
     var lineGap: CGFloat {
         switch self {
-        case .compact: return 0
-        case .regular: return 2
-        case .large: return 3
+        case .compact: return 1
+        case .regular: return 3
+        case .large: return 5
         }
     }
 
@@ -382,17 +368,17 @@ enum RowSize: String, CaseIterable, Identifiable {
     var minHeight: CGFloat {
         switch self {
         case .compact: return 44
-        case .regular: return 52
-        case .large: return 60
+        case .regular: return 46
+        case .large: return 54
         }
     }
 
-    /// Above a project's header, past its section's own room.
+    /// Above a section's header.
     var headerAbove: CGFloat {
         switch self {
-        case .compact: return Quiet.Metrics.sectionAbove - 14
-        case .regular: return Quiet.Metrics.sectionAbove - 8
-        case .large: return Quiet.Metrics.sectionAbove - 4
+        case .compact: return 6
+        case .regular: return 10
+        case .large: return 16
         }
     }
 }

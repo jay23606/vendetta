@@ -5,7 +5,6 @@
 use crate::page_marks::{MAX_MARKS, MAX_NOTE, MAX_SPAN};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
 use vendetta_app_wire::PageMark;
 
 /// A line of a `diff_hunk`: its index in the node's `lines`, its op (`' '`,
@@ -99,69 +98,6 @@ pub fn tree_files(entries: &Value) -> Vec<TreeFile> {
             })
         })
         .collect()
-}
-
-/// A `file_tree` drawn as rows: a folder, or one of its files, at its depth.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TreeRow {
-    Folder {
-        name: String,
-        depth: usize,
-    },
-    File {
-        name: String,
-        depth: usize,
-        /// Its place among the tree's files.
-        index: usize,
-    },
-}
-
-#[derive(Default)]
-struct Folder {
-    folders: BTreeMap<String, Folder>,
-    files: Vec<(String, usize)>,
-}
-
-/// Folders folded to their common path (`src/kit` rather than `src`, then
-/// `kit`), sorted, then their files in order, each at its depth.
-pub fn tree_rows(files: &[TreeFile]) -> Vec<TreeRow> {
-    let mut root = Folder::default();
-    for (index, file) in files.iter().enumerate() {
-        let parts: Vec<&str> = file
-            .path
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .collect();
-        let mut at = &mut root;
-        for part in parts.iter().take(parts.len().saturating_sub(1)) {
-            at = at.folders.entry((*part).to_owned()).or_default();
-        }
-        let name = parts.last().map_or(file.path.as_str(), |name| name);
-        at.files.push((name.to_owned(), index));
-    }
-    fn walk(folder: &Folder, depth: usize, rows: &mut Vec<TreeRow>) {
-        for (name, child) in &folder.folders {
-            let mut label = name.clone();
-            let mut inner = child;
-            while inner.files.is_empty() && inner.folders.len() == 1 {
-                let (more, next) = inner.folders.iter().next().unwrap();
-                label = format!("{label}/{more}");
-                inner = next;
-            }
-            rows.push(TreeRow::Folder { name: label, depth });
-            walk(inner, depth + 1, rows);
-        }
-        for (name, index) in &folder.files {
-            rows.push(TreeRow::File {
-                name: name.clone(),
-                depth,
-                index: *index,
-            });
-        }
-    }
-    let mut rows = Vec::new();
-    walk(&root, 0, &mut rows);
-    rows
 }
 
 /// A node's `mark`: the item the plugin names it by, and a label per line.
@@ -313,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_folds_lone_folders_and_lists_files_under_theirs() {
+    fn a_tree_is_its_files_less_those_without_a_path() {
         let files = tree_files(&json!([
             {"path": "src/kit/a.rs", "status": "added", "add": 3, "node": "f:0"},
             {"path": "src/kit/b.rs", "del": 1},
@@ -322,30 +258,7 @@ mod tests {
         ]));
         assert_eq!(files.len(), 3);
         assert_eq!(files[1].status, "modified");
-        assert_eq!(
-            tree_rows(&files),
-            [
-                TreeRow::Folder {
-                    name: "src/kit".into(),
-                    depth: 0
-                },
-                TreeRow::File {
-                    name: "a.rs".into(),
-                    depth: 1,
-                    index: 0
-                },
-                TreeRow::File {
-                    name: "b.rs".into(),
-                    depth: 1,
-                    index: 1
-                },
-                TreeRow::File {
-                    name: "README.md".into(),
-                    depth: 0,
-                    index: 2
-                },
-            ]
-        );
+        assert_eq!(files[0].node.as_deref(), Some("f:0"));
     }
 
     #[test]

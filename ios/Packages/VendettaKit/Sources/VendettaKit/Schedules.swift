@@ -121,7 +121,7 @@ public struct Schedule: Equatable, Sendable, Identifiable {
     public var prompt: String
     public var enabled: Bool
     /// A failed or uncertain run blocks further runs until the owner checks
-    /// what happened and acknowledges it.
+    /// what happened and starts it again.
     public var recoveryNeeded: Bool
     public var lastOutcome: ScheduleOutcome?
     /// A one-time schedule that already ran (or started to) never runs again
@@ -135,6 +135,9 @@ public struct Schedule: Equatable, Sendable, Identifiable {
     public var conversation: ScheduleConversation?
     /// From a project's vendetta.toml: never edited or deleted here.
     public var file: ScheduleSource?
+
+    /// Whether it runs by itself or when asked: not switched off, not over, and not paused until its last run is checked.
+    public var isOn: Bool { enabled && !consumed && !recoveryNeeded }
 
     /// Edited and deleted only in its file.
     public var readOnly: Bool { file != nil }

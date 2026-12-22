@@ -5,6 +5,7 @@ import * as chat from "../kit/chatState";
 import { Endpoints, type WorkerAddress } from "../kit/connect";
 import { MAC, type Overrides, readOverrides } from "../kit/keymap";
 import { type LaunchOptions } from "../kit/launch";
+import type { SectionKind } from "../kit/lists";
 import { type OpenedPage, linkedPageName } from "../kit/pages";
 import { type ProjectFile } from "../kit/projectFiles";
 import { linkedReference } from "../kit/references";
@@ -260,8 +261,6 @@ export class AppStore {
   foldedTeams: string[] = readLocal("foldedTeams", []);
   /** When this device last showed each chat and project page, the newest few: the jump dialog's order. */
   visits: Record<string, number> = readVisits(readLocal("visits", {}));
-  /** Project files' sections the owner folded (true) or unfolded (false), by folder, on this device. */
-  foldedFiles: Record<string, boolean> = readLocal("foldedFiles", {});
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
   showThinking: boolean = readLocal("showThinking", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */
@@ -327,6 +326,8 @@ export class AppStore {
   pinsOpen = false;
   /** How this device groups the chat list: by what needs the owner, or by project. */
   listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
+  /** The list's sections the owner folded or opened by hand, by kind; the rest as the kit gives them. */
+  sectionFolds: Partial<Record<SectionKind, boolean>> = readLocal("sectionFolds", {});
   /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
   tasksCalendar = readLocal<boolean>("tasksCalendar", false);
   /** The newest draft put into a chat from outside its composer, which then shows it. */
@@ -393,7 +394,6 @@ export class AppStore {
   /** Callers waiting for the full state a refresh asked for. @internal */
   refreshing: ((ok: boolean) => void)[] = [];
   /** @internal */ refreshes = 0;
-  /** @internal */ suppressed = new Set<string>();
   /** @internal */ shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; moves: readonly ListMove[]; view: chat.ChatState };
   /** Reorders and pins waiting on their replies, shown over the server's list meanwhile. @internal */
   moves: readonly ListMove[] = [];

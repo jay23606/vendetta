@@ -2,7 +2,7 @@
 // Whether a row's or header's name fits beside its tag, how tags look, and where a press on a
 // member tag lands are layout: e2e/teams.spec.ts.
 import { expect, test } from "vitest";
-import { all, go, launched, mock, openApp, openProject, poll, recordId, reloadApp, screen, waitFor, within, type Opened, showHistory, doAction, newAgent, startSelecting } from "../test/app";
+import { all, go, launched, mock, openApp, openProject, poll, recordId, reloadApp, screen, waitFor, within, type Opened, showHistory, doAction, newAgent, openAbout, startSelecting, strip } from "../test/app";
 
 type User = Opened["user"];
 
@@ -35,9 +35,9 @@ const rightClick = (user: User, target: Element) => user.pointer({ keys: "[Mouse
 /** A manager's fold button under its title. */
 const managerTag = (el: Element) => el.querySelector(".team-fold");
 
-/** Opens the search from the chat list's box and types into it. */
+/** Opens the search from the chat list's button and types into it. */
 async function searchFor(user: User, text: string) {
-  await user.click(screen.getByLabelText("Search chats"));
+  await user.click(screen.getByRole("button", { name: "Search chats" }));
   const box = within(await screen.findByRole("dialog", { name: "Search" })).getByRole("combobox");
   await user.clear(box);
   await user.type(box, text);
@@ -106,13 +106,14 @@ test("New agent in team starts one in the manager's project and team, beneath it
   expect(created()[0]).toHaveClass("row--member");
 });
 
-test("tags managers wherever their names show, and members in History and their chats; a list row is its title alone", async () => {
+test("names a member's manager in History and its chat, never in the row beneath it, and tags no manager", async () => {
   const { user } = await openApp();
   await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveAccessibleName("Hide 4 agents"));
   // Beneath its manager, from another project, a member is nested and left out of its own project's sidebar list. Neither wears a tag.
   expect(one(group("docs-site"), "Changelog sweep")).toHaveClass("row--member");
   expect(titled(group("acme-art.shop"), "Changelog sweep")).toHaveLength(0);
   expect(all(".sidebar .row--chat .team-tag")).toHaveLength(0);
+  expect(one(group("docs-site"), "Changelog sweep").querySelector(".row__under")).toBeNull();
   // The search lists it once.
   await searchFor(user, "sweep");
   await waitFor(() => expect(found("Changelog sweep")).toHaveLength(1));
@@ -120,51 +121,52 @@ test("tags managers wherever their names show, and members in History and their 
   // History lists every agent away from its manager.
   await showHistory(user);
   const hist = (title: string) => all(".sidebar .row--history").find((r) => r.querySelector(".row__title")?.textContent === title)!;
-  await waitFor(() => expect(hist("Fix the HUD resize").querySelector(".q-mark__ring.tone-ask")).toHaveAccessibleName("Question waiting"));
-  // A member's manager goes on the metadata line, so its own name keeps the first.
+  await waitFor(() => expect(hist("Fix the HUD resize").querySelector(".state-dot.tone-ask")).toHaveAccessibleName("Question waiting"));
+  // A member's manager goes on the last line, so its own name keeps the first.
   const parity = hist("Web client parity");
-  expect(parity.querySelector(".row__subtitle .team-tag--member")).toHaveTextContent("Fix the HUD resize");
-  expect(parity.querySelector(".row__top .team-tag")).toBeNull();
-  expect(parity.querySelector(".row__subtitle")!.textContent).toBe("vendettaFix the HUD resizeManaged by Fix the HUD resize");
-  // Its provider is an icon on its avatar, named for assistive technology.
-  expect(within(parity.querySelector<HTMLElement>(".q-mark")!).getByRole("img", { name: "Claude" })).toBeInTheDocument();
+  expect([...parity.querySelector(".row__bottom")!.children].map((el) => el.textContent)).toEqual(["vendetta", "under Fix the HUD resize"]);
+  // Its harness's logo leads that line, named for assistive technology.
+  expect(within(parity.querySelector<HTMLElement>(".place")!).getByRole("img", { name: "Claude" })).toBeInTheDocument();
   // Its harness's own logo, not the generic icon.
   // (The browser shows one of its light and dark logos: count the light one.)
-  await waitFor(() => expect(all(".q-mark [data-provider=claude] img:not(.is-dark)", hist("Web client parity"))).toHaveLength(1));
-  expect(hist("Changelog sweep").querySelector(".row__subtitle .team-tag--member")).toHaveTextContent("Docs lead");
-  // A manager's mark is its state ring (and team strip in lists): no tag beside its name.
-  expect(hist("Fix the HUD resize").querySelector(".q-mark__ring.tone-ask")).toHaveAccessibleName("Question waiting");
-  expect(hist("Fix the HUD resize").querySelector(".row__top .team-tag")).toBeNull();
-  expect(hist("Release notes").querySelector(".team-tag")).toBeNull();
-  // A member's chat header names its manager, and opens its chat.
+  await waitFor(() => expect(all(".place [data-provider=claude] img:not(.is-dark)", hist("Web client parity"))).toHaveLength(1));
+  expect(hist("Changelog sweep").querySelector(".row__under")).toHaveTextContent("under Docs lead");
+  // A manager wears no tag beside its name.
+  expect(hist("Fix the HUD resize").querySelector(".state-dot.tone-ask")).toHaveAccessibleName("Question waiting");
+  expect(all(".team-tag", hist("Fix the HUD resize"))).toHaveLength(0);
+  expect(hist("Release notes").querySelector(".row__under")).toBeNull();
+  // A member's chat names its manager under its own name; its info window opens the manager's chat.
   go("#/topic/t1");
-  const header = () => within(screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head")!);
-  const managedBy = await waitFor(() => header().getByRole("button", { name: "Managed by Fix the HUD resize" }));
-  expect(header().queryAllByText("Manager", { exact: true })).toHaveLength(0);
-  expect(screen.getByRole("main", { name: "Web client parity" }).querySelector(".chat__head .q-mark__team")).toBeNull();
-  await user.click(managedBy);
+  await waitFor(() => expect(screen.getByRole("main", { name: "Web client parity" }).querySelector(".chat__place .is-manager")).toHaveTextContent(/under Fix the HUD resize$/));
+  const manager = within(await openAbout(user, "Web client parity")).getByRole("region", { name: "Manager" });
+  await user.click(within(manager).getByRole("button", { name: /Fix the HUD resize/ }));
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
-  await waitFor(() => expect(screen.getByRole("main", { name: "Fix the HUD resize" }).querySelector(".chat__head .q-mark__ring.tone-ask")).toHaveAccessibleName("Question waiting"));
-  // The overview's cards say so too: how many a manager manages, and a member's first manager.
+  await waitFor(() => expect(screen.getByRole("main", { name: "Fix the HUD resize" }).querySelector(".chat__head .state-dot.tone-ask")).toHaveAccessibleName("Question waiting"));
+  // A manager's own info window lists its team, and how it does.
+  const team = within(await openAbout(user, "Fix the HUD resize")).getByRole("region", { name: "Team" });
+  expect(team.querySelector(".about__title")).toHaveTextContent("Team2 of 2 working");
+  expect(within(team).getAllByRole("button").map((el) => el.querySelector(".about__mate-name")?.textContent)).toEqual(["Resumed audit", "Web client parity"]);
+  await user.keyboard("{Escape}");
+  // The overview's cards say so too: a manager's members under it, and a member's first manager.
   await doAction(user, "Overview");
   const overview = () => within(screen.getByRole("main", { name: "Overview" }));
   const card = (name: string) => overview().getByRole("group", { name });
-  await waitFor(() => expect(card("Fix the HUD resize").querySelector(".dash-team")).toHaveTextContent(/^Manages 2$/));
-  expect(card("Web client parity").querySelector(".dash-team")).toHaveTextContent(/^↳ Fix the HUD resize$/);
+  await waitFor(() => expect(overview().getByRole("button", { name: /^Team of Fix the HUD resize: 2 members/ })).toBeInTheDocument());
+  expect(card("Web client parity").querySelector(".dash-team")).toHaveTextContent(/^under Fix the HUD resize$/);
   expect(card("Checkout copy").querySelector(".dash-team")).toBeNull();
 });
 
-test("a member's tag clips a long manager name, and none shows once its manager is gone", async () => {
+test("a member's chat names its manager as it is called now, and none once its manager is gone", async () => {
   await openApp("#/topic/t12");
-  const header = () => screen.getByRole("main", { name: "Changelog sweep" }).querySelector(".chat__head")!;
-  await waitFor(() => expect(header().querySelector(".team-tag--member")).toHaveTextContent("Docs lead"));
+  const manager = () => screen.getByRole("main", { name: "Changelog sweep" }).querySelector(".chat__head .place__part.is-manager");
+  await waitFor(() => expect(manager()).toHaveTextContent(/under Docs lead$/));
   await mock(`/retitle?topic=t11&title=${encodeURIComponent("Review team agents and await requests")}`);
-  await waitFor(() => expect(header().querySelector(".team-tag--member")).toHaveTextContent("Review team agent…"));
+  await waitFor(() => expect(manager()).toHaveTextContent(/under Review team agents and await requests$/));
   await mock("/forget?topic=t11");
-  await waitFor(() => expect(header().querySelector(".team-tag")).toBeNull());
+  await waitFor(() => expect(manager()).toBeNull());
 });
 
-test("folds a manager's team from its strip below the title area, shows member states while collapsed, remembers it, and a search still finds its members", async () => {
+test("folds a manager's team from its row, which says how the team does either way, remembers it, and a search still finds its members", async () => {
   let { user } = await openApp();
   const manager = () => byTitle("Fix the HUD resize");
   const fold = () => within(manager()).getByRole("button", { name: "Hide 2 agents" });
@@ -172,30 +174,22 @@ test("folds a manager's team from its strip below the title area, shows member s
   const folded = () => manager().querySelector(".team-fold");
   const parityGone = () => expect(mentioning("Web client parity")).toHaveLength(0);
   await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
-  // Only a manager with members beneath it wears the toggle strip.
+  // Only a manager with members beneath it wears the fold button.
   expect(all(".team-fold", group("vendetta"))).toHaveLength(1);
   await user.click(fold());
   await waitFor(() => expect(unfold()).toHaveAttribute("aria-expanded", "false"));
   expect(memberRows(group("vendetta"))).toHaveLength(0);
   parityGone();
-  // The collapsed strip shows per-state counts at the end in project header order: Web client parity (running) then Resumed audit (starting).
+  // The manager's last line says how its team does, hidden or not: Web client parity runs, Resumed audit starts.
+  const team = () => manager().querySelector(".row__team");
+  expect(team()).toHaveTextContent(/^2 of 2 working$/);
+  expect(team()).toHaveClass("tone-live");
   expect(folded()).toHaveClass("is-collapsed");
   expect(folded()).toHaveAttribute("title", "Show 2 agents");
-  const countItems = () => [...folded()!.querySelectorAll(".q-counts__item")].map((el) => ({
-    tone: [...el.classList].find((c) => c.startsWith("tone-")),
-    count: el.textContent,
-  }));
-  expect(countItems()).toEqual([
-    { tone: "tone-live", count: "1" },
-    { tone: "tone-quiet", count: "1" },
-  ]);
-  // A hidden member asking turns its count to asking amber at the front of the counts.
+  // A hidden member asking says so on its manager's row, in the asking amber.
   await mock("/ask?topic=t1&question=release");
-  await waitFor(() => expect(folded()!.querySelector(".q-counts__item.tone-ask")).not.toBeNull());
-  expect(countItems()).toEqual([
-    { tone: "tone-ask", count: "1" },
-    { tone: "tone-quiet", count: "1" },
-  ]);
+  await waitFor(() => expect(team()).toHaveTextContent(/^1 needs you$/));
+  expect(team()).toHaveClass("tone-ask");
   expect(folded()).toHaveAttribute("aria-label", "Show 2 agents");
   // This device remembers it.
   ({ user } = await reloadApp());
@@ -243,15 +237,15 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   expect(sub.querySelector(".team-tag--member")).toBeNull();
   expect(within(sub).getByRole("button", { name: "Hide 2 agents" })).toBeInTheDocument();
   expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", "Hide 4 agents");
-  // The search tags a member with its direct manager.
+  // The search says a member's direct manager in its line.
   await searchFor(user, "error codes");
-  await waitFor(() => expect(found("Error codes table")[0]?.querySelector(".team-tag--member")).toHaveTextContent("API reference lead"));
-  // The sub-manager wears its state ring and its member tag in search.
+  await waitFor(() => expect(found("Error codes table")[0]?.querySelector(".place")).toHaveTextContent("under API reference lead"));
+  // The sub-manager shows its state and its manager in search.
   const box = within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox");
   await user.clear(box);
   await user.type(box, "API reference");
   await waitFor(() => expect(found("API reference lead")[0]?.querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working"));
-  expect(found("API reference lead")[0].querySelector(".team-tag--member")).toHaveTextContent("Docs lead");
+  expect(found("API reference lead")[0].querySelector(".place")).toHaveTextContent("under Docs lead");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
   // The project's own page nests them the same way, and its search keeps the chain above a match.
@@ -474,13 +468,29 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   const manager = all(".row", group("dot")).find((r) => r.textContent?.includes("New manager"))!;
-  expect(manager.querySelector(`.state-dot[aria-label="Exited"]`)).not.toBeNull();
+  expect(manager.querySelector(`.state-dot[aria-label="Ended"]`)).not.toBeNull();
 });
 
-/** A segmented choice's options and the one that is on. */
-function segments(dialog: HTMLElement, name: string) {
-  const group = within(within(dialog).getByRole("radiogroup", { name }));
-  return { options: group.getAllByRole("radio").map((r) => r.textContent), on: group.getByRole("radio", { checked: true }).textContent };
+type Scope = () => ReturnType<typeof within>;
+const openMenu = async (user: User, scope: Scope, name: string) => {
+  await user.click(await scope().findByRole("button", { name: new RegExp(`^${name}: `) }));
+  return screen.findAllByRole("menuitemradio");
+};
+
+/** What a choice's menu offers and the one that is on; the menu closes again. */
+async function offered(user: User, scope: Scope, name: string) {
+  const items = await openMenu(user, scope, name);
+  const read = { options: items.map((i) => i.textContent), on: items.find((i) => i.getAttribute("aria-checked") === "true")?.textContent };
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  return read;
+}
+
+/** Picks from a choice's menu. */
+async function choose(user: User, scope: Scope, name: string, option: string) {
+  await openMenu(user, scope, name);
+  await user.click(screen.getByRole("menuitemradio", { name: option }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
 
 /** On the new chat screen: picks a provider from its chip. */
@@ -488,17 +498,6 @@ async function pickProvider(user: User, name: string | RegExp) {
   await user.click(newChat().getByRole("button", { name: /^Provider: / }));
   await user.click(await screen.findByRole("menuitemradio", { name }));
 }
-
-/** On the new chat screen: opens the model and effort chip's dialog. */
-async function choices(user: User) {
-  await user.click(await newChat().findByRole("button", { name: /^Model and effort/ }));
-  return screen.findByRole("dialog", { name: "Model and effort" });
-}
-async function closeChoices(user: User) {
-  await user.click(within(screen.getByRole("dialog", { name: "Model and effort" })).getByRole("button", { name: "Done" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Model and effort" })).toBeNull());
-}
-const radioIn = (dialog: HTMLElement, group: string, name: string | RegExp) => within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { name });
 
 /** On the new chat screen: picks a project from its menu. */
 async function pickProject(user: User, name: string) {
@@ -512,57 +511,44 @@ test("starts an agent on a model and effort of its provider's, sending only what
   await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   // The server's default provider, Claude, suggests its models.
-  let dialog = await choices(user);
-  expect(segments(dialog, "Model")).toEqual({ options: ["Default", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default" });
-  expect(segments(dialog, "Effort")).toEqual({ options: ["Default", "low", "medium", "high", "xhigh", "max"], on: "Default" });
+  expect(await offered(user, newChat, "Model")).toEqual({ options: ["Default", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default" });
+  expect(await offered(user, newChat, "Effort")).toEqual({ options: ["Default", "low", "medium", "high", "xhigh", "max"], on: "Default" });
   // A provider keeps only what it has: an effort it takes, never another's model.
-  await user.click(radioIn(dialog, "Effort", "high"));
-  await user.click(within(dialog).getByRole("radio", { name: "Opus 5.5" }));
-  await closeChoices(user);
-  expect(newChat().getByRole("button", { name: /^Model and effort/ })).toHaveAccessibleName("Model and effort: Opus 5.5, high");
+  await choose(user, newChat, "Effort", "high");
+  await choose(user, newChat, "Model", "Opus 5.5");
+  expect(newChat().getByRole("button", { name: "Model: Opus 5.5" })).toBeInTheDocument();
+  expect(newChat().getByRole("button", { name: "Effort: high" })).toBeInTheDocument();
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  expect(segments(dialog, "Model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
-  expect(segments(dialog, "Effort")).toEqual({ options: ["Default", "minimal", "low", "medium", "high", "xhigh"], on: "high" });
-  await closeChoices(user);
+  expect(await offered(user, newChat, "Model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
+  expect(await offered(user, newChat, "Effort")).toEqual({ options: ["Default", "minimal", "low", "medium", "high", "xhigh"], on: "high" });
   await pickProvider(user, "OMP");
-  dialog = await choices(user);
-  expect(segments(dialog, "Effort").on).toBe("high");
-  await user.click(radioIn(dialog, "Effort", "max"));
-  await closeChoices(user);
+  expect((await offered(user, newChat, "Effort")).on).toBe("high");
+  await choose(user, newChat, "Effort", "max");
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  expect(segments(dialog, "Effort").on).toBe("Default");
-  await closeChoices(user);
+  expect((await offered(user, newChat, "Effort")).on).toBe("Default");
   // OpenCode takes no effort.
   await pickProvider(user, "OpenCode");
-  dialog = await choices(user);
-  expect(within(dialog).queryByRole("radiogroup", { name: "Effort" })).toBeNull();
-  await closeChoices(user);
+  expect(newChat().queryByRole("button", { name: /^Effort: / })).toBeNull();
   // Any other model can be typed, as one word.
   await pickProvider(user, "Claude");
-  dialog = await choices(user);
-  await user.click(within(dialog).getByRole("radio", { name: "Other…" }));
-  const model = await waitFor(() => within(dialog).getByLabelText("Model name"));
+  await user.type(newChat().getByRole("textbox", { name: "First message" }), "Sort the dotfiles");
+  await choose(user, newChat, "Model", "Other…");
+  const model = await waitFor(() => newChat().getByLabelText("Model name"));
   await waitFor(() => expect(model).toHaveFocus());
   await user.type(model, "two words");
-  await waitFor(() => expect(within(dialog).getByText("A model name is one word.")).toBeInTheDocument());
-  expect(within(dialog).getByRole("button", { name: "Done" })).toBeDisabled();
-  await user.click(radioIn(dialog, "Effort", "xhigh"));
+  await waitFor(() => expect(newChat().getByText("A model name is one word.")).toBeInTheDocument());
+  expect(newChat().getByRole("button", { name: /^Start in / })).toBeDisabled();
+  await choose(user, newChat, "Effort", "xhigh");
   await user.clear(model);
   await user.type(model, "claude-opus-4-1");
-  await closeChoices(user);
   await pickProject(user, "dot");
-  await user.type(newChat().getByRole("textbox", { name: "First message" }), "Sort the dotfiles");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
   await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-opus-4-1", effort: "xhigh", login: { provider: "claude", source: "own" }, prompt: "Sort the dotfiles" }]));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
   // Left on its defaults, it sends neither.
   await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
-  dialog = await choices(user);
-  expect(segments(dialog, "Model").on).toBe("Default");
-  await closeChoices(user);
+  expect((await offered(user, newChat, "Model")).on).toBe("Default");
   await pickProvider(user, /^Default/);
   await pickProject(user, "dot");
   await user.type(newChat().getByRole("textbox", { name: "First message" }), "Again");
@@ -575,36 +561,28 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   const { user } = await openApp();
   await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
-  let dialog = await choices(user);
-  expect(within(dialog).queryByRole("radiogroup", { name: "Team model" })).toBeNull();
-  await closeChoices(user);
+  expect(newChat().queryByRole("button", { name: /^Team model: / })).toBeNull();
   await asManager(user);
   // Default is the config's team choice, named where it has one.
-  dialog = await choices(user);
-  expect(segments(dialog, "Team model")).toEqual({ options: ["Default (sonnet)", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default (sonnet)" });
-  expect(segments(dialog, "Team effort")).toEqual({ options: ["Default (high)", "low", "medium", "high", "xhigh", "max"], on: "Default (high)" });
-  await closeChoices(user);
+  expect(await offered(user, newChat, "Team model")).toEqual({ options: ["Default (sonnet)", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default (sonnet)" });
+  expect(await offered(user, newChat, "Team effort")).toEqual({ options: ["Default (high)", "low", "medium", "high", "xhigh", "max"], on: "Default (high)" });
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  expect(segments(dialog, "Team model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
-  expect(segments(dialog, "Team effort").options[0]).toBe("Default");
-  await closeChoices(user);
+  expect(await offered(user, newChat, "Team model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
+  expect((await offered(user, newChat, "Team effort")).options[0]).toBe("Default");
   await pickProvider(user, "Claude");
-  dialog = await choices(user);
-  await user.click(radioIn(dialog, "Model", "Haiku 5.5"));
-  await user.click(radioIn(dialog, "Effort", "low"));
+  await choose(user, newChat, "Model", "Haiku 5.5");
+  await choose(user, newChat, "Effort", "low");
+  await user.type(newChat().getByRole("textbox", { name: "Request" }), "Tidy the dotfiles");
   // Its team runs on a typed model, checked as its own is, and the config's effort.
-  await user.click(radioIn(dialog, "Team model", "Other…"));
-  const teamModel = await waitFor(() => within(dialog).getByLabelText("Team model name"));
+  await choose(user, newChat, "Team model", "Other…");
+  const teamModel = await waitFor(() => newChat().getByLabelText("Team model name"));
   await waitFor(() => expect(teamModel).toHaveFocus());
   await user.type(teamModel, "two words");
-  await waitFor(() => expect(within(dialog).getByText("A model name is one word.")).toBeInTheDocument());
-  expect(within(dialog).getByRole("button", { name: "Done" })).toBeDisabled();
+  await waitFor(() => expect(newChat().getByText("A model name is one word.")).toBeInTheDocument());
+  expect(newChat().getByRole("button", { name: /^Start in / })).toBeDisabled();
   await user.clear(teamModel);
   await user.type(teamModel, "claude-opus-4-1");
-  await closeChoices(user);
   await pickProject(user, "dot");
-  await user.type(newChat().getByRole("textbox", { name: "Request" }), "Tidy the dotfiles");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
   await screen.findByRole("main", { name: "New claude manager" });
   expect(await launched()).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-haiku-5-5", effort: "low", login: { provider: "claude", source: "own" }, manager: true, task: "Tidy the dotfiles", team: { claude: { model: "claude-opus-4-1" } } }]);
@@ -615,7 +593,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await screen.findByRole("dialog", { name: "Team model & effort" });
   const teamDialog = () => screen.getByRole("dialog", { name: "Team model & effort" });
   await waitFor(() => expect(within(teamDialog()).getByLabelText("Claude model name")).toHaveValue("claude-opus-4-1"));
-  expect(segments(teamDialog(), "Claude effort").on).toBe("Default (high)");
+  expect((await offered(user, () => within(teamDialog()), "Claude effort")).on).toBe("Default (high)");
   await user.click(within(teamDialog()).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Team model & effort" })).toBeNull());
   // Left on the config's, it sends no team.
@@ -623,10 +601,8 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await screen.findByRole("dialog", { name: "New chat" });
   await asManager(user);
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  await user.click(radioIn(dialog, "Team effort", "high"));
-  await user.click(radioIn(dialog, "Team effort", "Default"));
-  await closeChoices(user);
+  await choose(user, newChat, "Team effort", "high");
+  await choose(user, newChat, "Team effort", "Default");
   await pickProject(user, "dot");
   await user.type(newChat().getByRole("textbox", { name: "Request" }), "Again");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
@@ -674,44 +650,41 @@ test("finds a project by name or folder from the keyboard, most recently used fi
   expect(await launched()).toEqual([]);
 });
 
-test("a sandbox agent carries its sandbox's badge in its project's header, chat, and history, on its row while down, dimmed with its state while the sandbox takes no input", async () => {
+test("a sandbox agent names its sandbox in its row, chat and history, and says why while the sandbox takes no input", async () => {
   const { user } = await openApp("#/");
-  const badge = (scope: HTMLElement, name: string) => within(scope).getByRole("img", { name });
+  const sandbox = (scope: ParentNode | undefined) => scope?.querySelector<HTMLElement>(".place__part.is-sandbox") ?? null;
   // Local agents have none.
-  expect(byTitle("Checkout copy").querySelector(".sandbox-mark")).toBeNull();
-  // Its project's header marks the sandbox; the row under it leaves the badge out while the sandbox runs, and shows it, dimmed, while it is down.
-  await waitFor(() => expect(badge(group("groceries").querySelector<HTMLElement>(".project")!, "Sandbox groceries")).toBeInTheDocument());
-  expect(byTitle("Pantry sync").querySelector(".sandbox-mark")).toBeNull();
+  expect(sandbox(byTitle("Checkout copy"))).toBeNull();
+  // Its project's header marks the sandbox, and its row names it; the row says so while it is down.
+  await waitFor(() => expect(within(group("groceries").querySelector<HTMLElement>(".project")!).getByRole("img", { name: "Sandbox groceries" })).toBeInTheDocument());
+  expect(sandbox(byTitle("Pantry sync"))).toHaveTextContent(/^groceries$/);
+  expect(within(sandbox(byTitle("Pantry sync"))!).getByLabelText("Sandbox")).toBeInTheDocument();
   await mock("/sandbox?name=groceries&state=unreachable");
-  await waitFor(() => expect(badge(byTitle("Pantry sync"), "Sandbox groceries, unreachable")).toHaveClass("is-down"));
+  await waitFor(() => expect(sandbox(byTitle("Pantry sync"))).toHaveTextContent(/^groceries unreachable$/));
+  expect(sandbox(byTitle("Pantry sync"))).toHaveClass("is-down");
   await mock("/sandbox?name=groceries&state=running");
-  await waitFor(() => expect(byTitle("Pantry sync").querySelector(".sandbox-mark")).toBeNull());
-  // A stopped sandbox's conversation is exited, its badge dimmed with the state.
+  await waitFor(() => expect(sandbox(byTitle("Pantry sync"))).toHaveTextContent(/^groceries$/));
+  expect(sandbox(byTitle("Pantry sync"))).not.toHaveClass("is-down");
+  // A stopped sandbox's conversation is exited, and says so.
   await showHistory(user);
-  const historyRow = (text: string) => all(".sidebar .row--history").find((r) => r.textContent?.includes(text))!;
-  await waitFor(() => expect(historyRow("Watering plan").querySelector(".row__subtitle .sandbox-mark")).toHaveClass("is-down"));
-  expect(historyRow("Watering plan").querySelector(".row__subtitle .sandbox-mark")).toHaveTextContent("stopped");
-  expect(historyRow("Watering plan").querySelector(".row__end .place-mark.is-down")).toHaveAccessibleName("Sandbox garden, stopped");
-  // Out of reach: its last state stays, dimmed.
+  const historyRow = (text: string) => all(".sidebar .row--history").find((r) => r.textContent?.includes(text));
+  await waitFor(() => expect(sandbox(historyRow("Watering plan"))).toHaveTextContent(/^garden stopped$/));
+  expect(sandbox(historyRow("Watering plan"))).toHaveClass("is-down");
   await mock("/sandbox?name=groceries&state=unreachable");
-  await waitFor(() => expect(historyRow("Pantry sync").querySelector(".row__end .place-mark.is-down")).toHaveAccessibleName("Sandbox groceries, unreachable"));
+  await waitFor(() => expect(sandbox(historyRow("Pantry sync"))).toHaveTextContent(/^groceries unreachable$/));
   go("#/topic/t9");
   const head = () => screen.getByRole("main", { name: "Pantry sync" }).querySelector<HTMLElement>(".chat__head")!;
-  await waitFor(() => expect(badge(head(), "Sandbox groceries, unreachable")).toBeInTheDocument());
+  await waitFor(() => expect(sandbox(head())).toHaveTextContent(/^groceries unreachable$/));
+  expect(strip()).toHaveTextContent("groceries is unreachable");
   await mock("/sandbox?name=groceries&state=running");
-  await waitFor(() => expect(badge(head(), "On sandbox groceries")).toBeInTheDocument());
-  // Its project's own page names the project already: the row leaves the badge out.
-  go("#/project/groceries");
-  const listed = () => all(".row", screen.getByRole("main", { name: "groceries" })).find((r) => r.textContent?.includes("Pantry sync"));
-  await waitFor(() => expect(listed()).toBeDefined());
-  expect(listed()!.querySelector(".sandbox-mark")).toBeNull();
+  await waitFor(() => expect(sandbox(head())).toHaveTextContent(/^groceries$/));
 });
 
 test("a sandbox refusal shows the worker's sentence where it was asked, never as something to retry", async () => {
   const { user } = await openApp("#/topic/t9");
   await mock("/sandbox?name=groceries&state=stopped");
   const chat = () => screen.getByRole("main", { name: "Pantry sync" });
-  await waitFor(() => expect(within(chat()).getByRole("img", { name: "Sandbox groceries, stopped" })).toBeInTheDocument());
+  await waitFor(() => expect(chat().querySelector(".chat__head .is-sandbox.is-down")).toHaveTextContent(/^groceries stopped$/));
   await user.type(screen.getByLabelText("Message", { exact: true }), "Restock the list");
   await user.keyboard("{Enter}");
   const mine = () => all(".message--owner", chat()).find((m) => m.textContent?.includes("Restock the list"));
@@ -750,7 +723,7 @@ test("Team model & effort says so when Vendetta lists no providers, and Try agai
 
 test("providers show as their own marks in the chat's header and the new chat's provider choice", async () => {
   const { user } = await openApp("#/topic/t1");
-  const header = screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .chat-mark")!;
+  const header = screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .place")!;
   await waitFor(() => expect(within(header).getByRole("img", { name: "Claude" })).toHaveAttribute("data-provider", "claude"));
   await newAgent(user);
   const chip = () => newChat().getByRole("button", { name: /^Provider: / });
@@ -774,7 +747,7 @@ test("a member's row menu opens its manager", async () => {
   await user.click(within(menu).getByRole("menuitem", { name: "Open manager" }));
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
   // A project page's own menu has it too, where the row is away from its manager: in its own project.
-  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to chats" }));
   await openProjectPage(user, "acme-art.shop");
   const alone = await waitFor(() => one(main("acme-art.shop").getByRole("region", { name: "Agents" }), "Changelog sweep"));
   await rightClick(user, alone);

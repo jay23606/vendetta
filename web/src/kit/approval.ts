@@ -1,6 +1,6 @@
 // A provider's permission dialog as the chat's card shows it, from the shared kit.
-import type { Message, ToolKind } from "./models";
-import { answerableNote as kitAnswerableNote, approvalCard, approvalGroupPlaces } from "./rust";
+import type { ToolKind } from "./models";
+import { answerableNote as kitAnswerableNote, approvalCard } from "./rust";
 import type * as Wire from "./wire";
 
 export interface DiffLine {
@@ -29,7 +29,6 @@ export interface ApprovalCard {
   note: string | null;
 }
 
-export type GroupPlace = "none" | "alone" | "first" | "middle" | "last";
 
 const cards = new WeakMap<Wire.Approval, ApprovalCard | undefined>();
 
@@ -46,9 +45,4 @@ export function cardOf(approval: Wire.Approval | undefined): ApprovalCard | unde
 /** How a question or approval can still be answered, or why not; undefined while it can be answered now. */
 export function answerableNote(answerable: Wire.Answerable | undefined): string | undefined {
   return answerable ? (kitAnswerableNote(JSON.stringify(answerable)) ?? undefined) : undefined;
-}
-
-/** Where each message sits among the approvals next to it. */
-export function groupPlaces(messages: Pick<Message, "approval">[]): GroupPlace[] {
-  return approvalGroupPlaces(Uint8Array.from(messages, (m) => (m.approval ? 1 : 0))) as GroupPlace[];
 }

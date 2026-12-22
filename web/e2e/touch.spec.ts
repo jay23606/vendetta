@@ -140,7 +140,7 @@ test("a history row swiped left shows Resume, Delete, and Keep for an ended conv
   await swipeOn(page, seed, -200);
   await expect(actionsOf(seed)).toHaveText(["Resume", "Delete", "Keep"]);
   await actionsOf(seed).filter({ hasText: "Keep" }).click();
-  await expect(seed.locator(".row__kept")).toBeVisible();
+  await expect(seed.getByRole("img", { name: "Kept" })).toBeVisible();
   await swipeOn(page, seed, -200);
   await expect(actionsOf(seed).last()).toHaveText("Don’t Keep");
   await actionsOf(seed).first().click();
@@ -197,7 +197,7 @@ test("pulling the lists, Tasks, Schedules, and History down from the top refresh
 
   await page.goto("/#/schedules");
   const column = page.locator(".schedules");
-  await expect(column.locator(".worker")).toBeVisible();
+  await expect(column.locator(".schedule-row").first()).toBeVisible();
   const lists = () => schedules.filter((f) => f.action === "list").length;
   await steady(lists);
   const listed = lists();
@@ -207,11 +207,11 @@ test("pulling the lists, Tasks, Schedules, and History down from the top refresh
 
 test("swiping the calendar left shows the next day, right the one before; a vertical swipe scrolls it", async ({ page }) => {
   await open(page, "#/tasks", { tasksCalendar: "true" });
-  const month = page.locator(".calendar__head .calendar__date");
+  const month = page.locator(".week-strip__day.is-on .week-strip__num");
   await expect(month).toHaveCount(1);
   const today = Number(await month.textContent());
   const calendar = page.locator(".calendar__timeline");
-  // Tomorrow in the tasks' zone, which the calendar shows, not this machine's.
+  // Tomorrow in the tasks' zone, which the calendar goes by, not this machine's.
   const zone = (await page.locator(".calendar__zone").textContent())!;
   const next = Number(new Intl.DateTimeFormat("en", { day: "numeric", timeZone: zone }).format(new Date(Date.now() + 86_400_000)));
   await swipeOn(page, calendar, -150, 10);

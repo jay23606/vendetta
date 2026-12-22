@@ -263,7 +263,7 @@ fn text_replies_quote_owner_and_agent_text_and_single_responses() {
     let progress = app
         .send_tracked(
             &destination,
-            &rendered(json!({"text":"First step\u{2029}Second step","format":"progress"})),
+            &rendered(json!({"text":"First step\u{2029}Second step\n\n⏺ Bash(ls)\u{FDD1}kone\u{FDD1}","format":"progress"})),
         )
         .unwrap();
     let update = submit(Some("Did you see this?"), &owner).unwrap();
@@ -278,7 +278,7 @@ fn text_replies_quote_owner_and_agent_text_and_single_responses() {
     );
     assert_eq!(
         quoted(&submit(Some("Why?"), &format!("{progress}~1")).unwrap()),
-        Some(("Second step".into(), false))
+        Some(("Second step\n\n⏺ Bash(ls)".into(), false))
     );
     // The status left once a turn's responses show alone has nothing to quote.
     assert!(

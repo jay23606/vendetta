@@ -44,7 +44,6 @@ export const placeTitle = (place: string): string => kit.launchPlaceTitle(place)
 export const isSandbox = (place: Wire.ProjectPlace): boolean => place.kind === "sandbox";
 
 export const placeName = (place: Wire.ProjectPlace, project: string): string => placeView(place, project).name;
-export const placeChip = (place: Wire.ProjectPlace, project: string): string => placeView(place, project).chip;
 export const placeDetail = (place: Wire.ProjectPlace): string => placeView(place).detail;
 
 /** The places as a picker groups them: hosts, then sandboxes, each in the order given. */

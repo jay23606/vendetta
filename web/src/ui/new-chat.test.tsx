@@ -1,8 +1,8 @@
-// The new chat screen: a big composer, its project and ephemeral at the top, chips for
+// The new chat screen: the message box on its own, Ephemeral in its head, menus for the project and
 // what the agent runs on, Send to start it, and To Master. Where its buttons sit, a voice
 // note, and a pasted photo: e2e/new-chat.spec.ts.
-import { describe, expect, test } from "vitest";
-import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
+import { describe, expect, test, vi } from "vitest";
+import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, startSelecting, waitFor, within } from "../test/app";
 
 const chat = () => newChatScreen();
 
@@ -34,11 +34,11 @@ for (const size of [
       await user.type(chat().getByRole("textbox", { name: "Find a project" }), "dot");
       await user.click(chat().getByRole("option", { name: /^dot/ }));
       await waitFor(() => expect(chat().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: dot"));
-      // Ephemeral: tinted, and the screen says when it goes.
-      const timer = chat().getByRole("button", { name: "Ephemeral" });
-      expect(timer).toHaveAttribute("aria-pressed", "false");
+      // Ephemeral is a switch, and the screen says when it goes.
+      const timer = chat().getByRole("switch", { name: "Ephemeral" });
+      expect(timer).toHaveAttribute("aria-checked", "false");
       await user.click(timer);
-      expect(timer).toHaveAttribute("aria-pressed", "true");
+      expect(timer).toHaveAttribute("aria-checked", "true");
       expect(chat().getByRole("status")).toHaveTextContent(/^Deletes after 30 min idle$/);
       await user.click(field);
       await user.paste("Summarize the ");
@@ -47,8 +47,8 @@ for (const size of [
       await user.keyboard("{Control>}b{/Control}");
       await user.paste(" issues");
       await waitFor(() => expect(chat().getByRole("button", { name: "To Master" })).toBeEnabled());
-      // The chips show what it runs on.
-      expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/Claude · This worker/), expect.stringMatching(/Default model · default effort/), expect.stringMatching(/Agent/)]);
+      // The menus show what it runs on.
+      expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/Claude · This worker/), "Default model", "Default effort"]);
       await user.click(chat().getByRole("button", { name: "Start in dot" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
       // happy-dom has no bold editing command: whether Ctrl+B made it bold is the browser's (e2e/rich-composer).
@@ -95,11 +95,9 @@ test("opened from a project, it starts there; a manager takes the text as its re
   const request = await chat().findByRole("textbox", { name: "Request" });
   // A manager's request starts a manager: To Master is for an agent's message.
   expect(chat().queryByRole("button", { name: "To Master" })).toBeNull();
-  // Its model and effort, and its team's, in the existing pickers.
-  await user.click(chat().getByRole("button", { name: /^Model and effort/ }));
-  const picker = within(await screen.findByRole("dialog", { name: "Model and effort" }));
-  expect(picker.getByRole("radiogroup", { name: "Team model" })).toBeInTheDocument();
-  await user.click(picker.getByRole("button", { name: "Done" }));
+  // Its model and effort, and beside them its team's.
+  expect(within(chat().getByRole("group", { name: "Agent" })).getByRole("button", { name: "Model: Default model" })).toBeInTheDocument();
+  expect(within(chat().getByRole("group", { name: "Its team" })).getByRole("button", { name: /^Team model: / })).toBeInTheDocument();
   // Shift+Enter is a new line; Enter starts it, as Enter sends in a chat.
   await user.click(request);
   await user.keyboard("{Shift>}{Enter}{/Shift}");
@@ -107,4 +105,74 @@ test("opened from a project, it starts there; a manager takes the text as its re
   expect(await launched()).toEqual([]);
   await user.keyboard("{Enter}");
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("homelab"), manager: true, task: "Upgrade the cluster\ntoday" })]), 15_000);
+});
+
+test("asks for the launch options on every opening, so a new model shows the next time", async () => {
+  const { user, store } = await openApp();
+  const options = store as unknown as { call: (tool: string, command: string) => Promise<unknown>; launchOptionsPending?: Promise<void> };
+  const call = vi.spyOn(options, "call");
+  // The request is answered before the dialog closes: an opening meanwhile shares it.
+  const asked = async (times: number) => {
+    await waitFor(() => expect(call.mock.calls.filter(([, command]) => command === "options")).toHaveLength(times));
+    await options.launchOptionsPending;
+  };
+  for (const opening of [1, 2]) {
+    await newChat(user);
+    await asked(opening);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  }
+  await startSelecting(user);
+  await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
+  for (const opening of [3, 4]) {
+    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+    const dialog = await screen.findByRole("dialog", { name: "New manager" });
+    await asked(opening);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New manager" })).toBeNull());
+  }
+});
+
+test.each(["New chat", "New manager"])("%s: a model picked before a newer list drops it stays picked, under Other…", async (screenName) => {
+  const { user, store } = await openApp();
+  type Answer = { kind: string; value: { providers: { models: { id: string; name: string }[] }[] } };
+  const options = store as unknown as { call: (tool: string, command: string, ...rest: unknown[]) => Promise<Answer>; launchOptionsPending?: Promise<void>; refreshLaunchOptions: () => Promise<void> };
+  await options.refreshLaunchOptions();
+  // The opening's request is held until `answer`, which lists Opus 5.6 where Opus 5.5 was.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  const call = options.call.bind(options);
+  vi.spyOn(options, "call").mockImplementation(async (tool, command, ...rest) => {
+    const outcome = await call(tool, command, ...rest);
+    if (command !== "options" || outcome.kind !== "done") return outcome;
+    await held;
+    const value = structuredClone(outcome.value);
+    for (const model of value.providers.flatMap((p) => p.models)) if (model.id === "claude-opus-5-5") Object.assign(model, { id: "claude-opus-5-6", name: "Opus 5.6" });
+    return { ...outcome, value };
+  });
+  if (screenName === "New chat") {
+    await newChat(user);
+    await user.click(chat().getByRole("button", { name: /^Model and effort/ }));
+  } else {
+    await startSelecting(user);
+    await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
+    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+  }
+  const dialog = within(await screen.findByRole("dialog", { name: screenName === "New chat" ? "Model and effort" : screenName }));
+  const models = within(dialog.getByRole("radiogroup", { name: "Model" }));
+  await user.click(models.getByRole("radio", { name: "Opus 5.5" }));
+  expect(models.getByRole("radio", { name: "Opus 5.5" })).toBeChecked();
+  answer();
+  await options.launchOptionsPending;
+  expect(await models.findByRole("radio", { name: "Opus 5.6" })).not.toBeChecked();
+  expect(models.queryByRole("radio", { name: "Opus 5.5" })).toBeNull();
+  expect(models.getByRole("radio", { name: "Other…" })).toBeChecked();
+  const typed = dialog.getByRole("textbox", { name: "Model name" });
+  expect(typed).toHaveValue("claude-opus-5-5");
+  // The chip keeps the name it was picked by.
+  if (screenName === "New chat") expect(chat().getByRole("button", { name: "Model and effort: Opus 5.5, default effort" })).toBeInTheDocument();
+  // Cleared to type another, the field stays.
+  await user.clear(typed);
+  expect(typed).toBeInTheDocument();
+  expect(models.getByRole("radio", { name: "Other…" })).toBeChecked();
 });

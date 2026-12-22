@@ -2013,7 +2013,12 @@ final class AppModelTests: XCTestCase {
         model.inspect(topic: id)
         let read = await wait { model.inspection?.reply?.text.contains("Do you trust the files") == true }
         XCTAssertTrue(read, "\(String(describing: model.inspection))")
-        XCTAssertFalse(model.state.messages[id]?.contains { $0.text == "/read" } ?? false)
+        // Typed, it does the same; neither it nor the screen is ever in the chat.
+        model.inspection = nil
+        model.send(text: " /read ", topic: id)
+        let again = await wait { model.inspection?.reply != nil }
+        XCTAssertTrue(again)
+        XCTAssertFalse(model.state.messages[id]?.contains { $0.text.contains("/read") || $0.text.hasPrefix(AppModel.terminalPrefix) } ?? false)
         model.inspection = nil
         let ready = await wait(10) { model.state.topics[id]?.start == nil && model.state.topics[id]?.state == .running }
         XCTAssertTrue(ready)
@@ -3277,7 +3282,7 @@ extension AppModelTests {
         let feed = model.feed("t-thinking")
         XCTAssertEqual(feed.subagents.map(\.id), ["a-totals", "a-tax", "a-review"])
         XCTAssertEqual(feed.subagents.first?.currentTool, ToolCall(name: "Read", detail: "src/cart/totals.ts"))
-        XCTAssertEqual(feed.subagents.first?.model, "claude-sonnet-5-5")
+        XCTAssertEqual(feed.subagents.first?.model, "Sonnet 5.5")
         XCTAssertEqual(feed.subagents[1].status, .waiting)
         XCTAssertEqual(feed.subagents.last?.currentTool?.done, true)
         XCTAssertNotNil(feed.subagents.first?.started)
@@ -3551,6 +3556,21 @@ extension AppModelTests {
         XCTAssertEqual(info.model?.name, "Fable 5.2 (1M context)")
     }
 
+    /// A model picked before a newer list drops it keeps its name once the app asks again.
+    func testAModelANewerListDropsKeepsItsNameInTheApp() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        model.launchOptions = LaunchOptions([
+            "default_provider": "claude", "ephemeral_after_ms": 1_800_000,
+            "providers": [["provider": "claude", "models": [["id": "claude-opus-5-0", "name": "Opus 5.0"]], "team": [:]]],
+        ])
+        await model.refreshLaunchOptions()
+        let choices = try XCTUnwrap(model.launchOptions?.choices(for: "claude"))
+        XCTAssertFalse(choices.suggests("claude-opus-5-0"))
+        XCTAssertEqual(choices.name("claude-opus-5-0"), "Opus 5.0")
+    }
+
     /// A press on a question or approval that can no longer be answered is refused: the card
     /// loses its buttons and says why, a message for an exited agent, none for a restarted one.
     func testAPressThatCanNoLongerBeAnsweredSaysWhyOnItsCard() async throws {
@@ -3708,15 +3728,15 @@ extension AppModelTests {
         XCTAssertNil(model.state.topics["t-running"]?.ended)
     }
 
-    /// The Apps page is in the home's places only where the worker runs the apps plugin, and
+    /// The Apps page is in More only where the worker runs the apps plugin, and
     /// lists the app in use and the marketplace's.
     func testTheAppsPageIsAPlaceWhereItsPluginRunsAndListsItsApps() async throws {
         let plain = model()
         plain.start()
         _ = await wait { plain.isOnline && plain.synced }
-        XCTAssertFalse(HomePlaces.items(plain).contains { $0.label == "Apps" })
+        XCTAssertFalse(plain.uiSlot("nav").contains { $0.label == "Apps" })
         let model = await appsModel()
-        let apps = await wait { HomePlaces.items(model).contains { $0.label == "Apps" } }
+        let apps = await wait { model.uiSlot("nav").contains { $0.label == "Apps" } }
         XCTAssertTrue(apps)
         model.openUiPage("apps", "apps")
         let key = AppModel.uiKey("apps", "apps")
@@ -3881,7 +3901,7 @@ extension AppModelTests {
         XCTAssertFalse(model.stateGroups.flatMap(\.topics).contains { model.listing.topics[$0]?.master == true })
     }
 
-    func testMoreKeepsItsOwnScreensAndSelectingClearsInboxsStack() {
+    func testMoreKeepsItsOwnScreensAndPinsOpensOnInboxsList() {
         let model = model()
         model.tab = .more
         model.push(.schedules)
@@ -3890,9 +3910,34 @@ extension AppModelTests {
         XCTAssertTrue(model.path.isEmpty)
         model.tab = .inbox
         model.path = [.history]
-        model.perform(.select)
+        model.perform(.editPins)
+        XCTAssertEqual(model.homeAction, .editPins)
         XCTAssertTrue(model.path.isEmpty)
         XCTAssertEqual(model.tab, .inbox)
+    }
+
+    func testASectionStaysAsTheOwnerFoldedIt() {
+        let review = StateGroup(id: "review", title: "Review", topics: ["a"], folds: false)
+        let settled = StateGroup(id: "settled", title: "Settled", topics: ["b"], folds: true)
+        var folds = SectionFolds("")
+        XCTAssertTrue(folds.open(review))
+        XCTAssertFalse(folds.open(settled))
+        folds.toggle(review)
+        folds.toggle(settled)
+        let kept = SectionFolds(folds.raw)
+        XCTAssertFalse(kept.open(review))
+        XCTAssertTrue(kept.open(settled))
+        folds.toggle(review)
+        XCTAssertTrue(folds.open(review))
+    }
+
+    func testMoreCountsWhatItsScreensHaveNewAndLeavesOutTheHomesAndFigures() {
+        func entry(_ name: String, badge: Int, status: UiStatus? = nil, home: Bool = false) -> UiContribution {
+            UiContribution(
+                plugin: "p", name: name, slot: "nav", label: name, badge: badge, status: status, home: home, on: .page(name))
+        }
+        XCTAssertEqual(MoreCount.of([]), 0)
+        XCTAssertEqual(MoreCount.of([entry("issues", badge: 3), entry("overview", badge: 5, home: true)]), 3)
     }
 
     func testTheKitSectionsFoldSnoozedAndSettledAndSnoozeOffersItsChoices() async throws {

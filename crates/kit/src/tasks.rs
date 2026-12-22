@@ -76,13 +76,22 @@ pub struct Section {
     pub tasks: Vec<usize>,
 }
 
-/// The list's sections at `now_ms`, each in [`order`]. Every task (`by_project`):
-/// personal first, then projects by name, snoozed ones apart at the end. One
-/// project's: Overdue, Upcoming (Later after overdue ones), Anytime, Snoozed.
-/// Empty sections go.
-pub fn sections(tasks: &[Facts], now_ms: i64, by_project: bool) -> Vec<Section> {
+/// The list's sections, each in [`order`]: Overdue, Today (due or starting
+/// before `tomorrow_ms`, when the day ends in the hub's zone), then the rest:
+/// every task (`by_project`) personal first and projects by name, one
+/// project's Upcoming and Anytime; Snoozed last, though an overdue task never
+/// rests. Empty sections go.
+pub fn sections(tasks: &[Facts], now_ms: i64, tomorrow_ms: i64, by_project: bool) -> Vec<Section> {
     let overdue = |t: &Facts| t.deadline_end_ms.is_some_and(|end| end <= now_ms);
-    let snoozed = |t: &Facts| t.snoozed_until_ms.is_some_and(|until| until > now_ms);
+    let snoozed = |t: &Facts| !overdue(t) && t.snoozed_until_ms.is_some_and(|until| until > now_ms);
+    let today = |t: &Facts| {
+        !overdue(t)
+            && !snoozed(t)
+            && (t.deadline_end_ms.is_some_and(|end| end <= tomorrow_ms)
+                || t.start_ms.is_some_and(|start| start < tomorrow_ms))
+    };
+    let rest = |t: &Facts| !overdue(t) && !snoozed(t) && !today(t);
+    let dated = |t: &Facts| t.deadline_end_ms.is_some() || t.start_ms.is_some();
     let keys: Vec<TaskKey> = tasks
         .iter()
         .map(|t| TaskKey {
@@ -93,61 +102,45 @@ pub fn sections(tasks: &[Facts], now_ms: i64, by_project: bool) -> Vec<Section> 
         })
         .collect();
     let ordered = order(&keys);
-    let pick = |keep: &dyn Fn(&Facts) -> bool| -> Vec<usize> {
-        ordered
+    let section = |title: &str,
+                   project: Option<&str>,
+                   personal: bool,
+                   keep: &dyn Fn(&Facts) -> bool| Section {
+        title: title.to_owned(),
+        project: project.map(str::to_owned),
+        personal,
+        tasks: ordered
             .iter()
             .copied()
             .filter(|&i| keep(&tasks[i]))
-            .collect()
+            .collect(),
     };
-    let section =
-        |title: &str, project: Option<String>, personal: bool, tasks: Vec<usize>| Section {
-            title: title.to_owned(),
-            project,
-            personal,
-            tasks,
-        };
-    let resting = pick(&|t| snoozed(t) && !overdue(t));
-    let mut out = Vec::new();
+    let mut out = vec![
+        section("Overdue", None, false, &overdue),
+        section("Today", None, false, &today),
+    ];
     if by_project {
-        let awake = pick(&|t| !snoozed(t) || overdue(t));
-        let mut projects: Vec<&str> = awake
+        let mut projects: Vec<&str> = tasks
             .iter()
-            .filter_map(|&i| tasks[i].project.as_deref())
+            .filter(|t| rest(t))
+            .filter_map(|t| t.project.as_deref())
             .collect();
         // By name ignoring case; names that differ only in case each once.
         projects.sort_by(|x, y| x.to_lowercase().cmp(&y.to_lowercase()).then(x.cmp(y)));
         projects.dedup();
-        out.push(section(
-            "Personal",
-            None,
-            true,
-            awake
-                .iter()
-                .copied()
-                .filter(|&i| tasks[i].project.is_none())
-                .collect(),
-        ));
+        out.push(section("Personal", None, true, &|t| {
+            rest(t) && t.project.is_none()
+        }));
         for name in projects {
-            let mine = awake
-                .iter()
-                .copied()
-                .filter(|&i| tasks[i].project.as_deref() == Some(name))
-                .collect();
-            out.push(section(name, Some(name.to_owned()), false, mine));
+            out.push(section(name, Some(name), false, &|t| {
+                rest(t) && t.project.as_deref() == Some(name)
+            }));
         }
     } else {
-        let late = pick(&|t| overdue(t));
-        let dated = pick(&|t| {
-            !overdue(t) && !snoozed(t) && (t.deadline_end_ms.is_some() || t.start_ms.is_some())
-        });
-        let anytime = pick(&|t| !snoozed(t) && t.deadline_end_ms.is_none() && t.start_ms.is_none());
-        let later = if late.is_empty() { "Upcoming" } else { "Later" };
-        out.push(section("Overdue", None, false, late));
-        out.push(section(later, None, false, dated));
-        out.push(section("Anytime", None, false, anytime));
+        out.push(section("Upcoming", None, false, &|t| rest(t) && dated(t)));
+        out.push(section("Anytime", None, false, &|t| rest(t) && !dated(t)));
     }
-    out.push(section("Snoozed", None, false, resting));
+    out.push(section("Snoozed", None, false, &snoozed));
     out.retain(|section| !section.tasks.is_empty());
     out
 }
@@ -155,8 +148,13 @@ pub fn sections(tasks: &[Facts], now_ms: i64, by_project: bool) -> Vec<Section> 
 /// [`sections`] over JSON.
 #[cfg_attr(feature = "ffi", uniffi::export)]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = taskSections))]
-pub fn task_sections(tasks: &str, now_ms: f64, by_project: bool) -> String {
+pub fn task_sections(tasks: &str, now_ms: f64, tomorrow_ms: f64, by_project: bool) -> String {
     let tasks: Vec<Facts> = serde_json::from_str(tasks).unwrap_or_default();
-    serde_json::to_string(&sections(&tasks, now_ms as i64, by_project))
-        .unwrap_or_else(|_| "[]".into())
+    serde_json::to_string(&sections(
+        &tasks,
+        now_ms as i64,
+        tomorrow_ms as i64,
+        by_project,
+    ))
+    .unwrap_or_else(|_| "[]".into())
 }

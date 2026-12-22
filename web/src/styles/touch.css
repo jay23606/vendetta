@@ -45,8 +45,6 @@
   color: var(--ink);
   background: var(--fill);
   transition: flex-grow var(--dur-short) var(--ease-out);
-}
-.swipe__action {
   container-type: inline-size;
 }
 .swipe__action span {

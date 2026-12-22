@@ -43,7 +43,7 @@ export function demoSubagents(at: number): J[] {
         { name: "Read", detail: "web/src/ui/Composer.tsx" },
       ],
     },
-    { id: "sa-tests", description: "Run the e2e suite for the working line", status: "waiting", kind: "general-purpose", model: "claude-sonnet-5-5", started_ms: at - 95_000, tools: [{ name: "Bash", detail: "bun run e2e --grep 'working line'" }] },
+    { id: "sa-tests", description: "Run the e2e suite for the working line", status: "waiting", kind: "general-purpose", model: "Sonnet 5.5", started_ms: at - 95_000, tools: [{ name: "Bash", detail: "bun run e2e --grep 'working line'" }] },
     { id: "sa-review", description: "Review the voice note diff", status: "pending", kind: "code-reviewer", started_ms: at - 4_000 },
   ];
 }
@@ -731,8 +731,8 @@ export const teamChoices: Record<string, Record<string, J>> = structuredClone(IN
 export const teamChoiceSets: J[] = [];
 /** The Manager updates setting: the global value, and the managers that override it. */
 export const teamUpdates = { global: false, overrides: new Set<string>() };
-/** The model name and effort each chat's agent was moved to by `set_choice`, as its records then read. */
-export const agentChoices: Record<string, { name?: string; effort?: string }> = {};
+/** The model and effort each chat's agent was moved to by `set_choice`, as its records then read. */
+export const agentChoices: Record<string, { id?: string; name?: string; effort?: string }> = {};
 /** The `set_choice` requests the mock took, in order, as `/agent-choices` lists them. */
 export const agentChoiceSets: J[] = [];
 /** Each `managers` request's arguments, in order. */
@@ -948,6 +948,7 @@ export function demoWorld() {
   topics.t2.managers = ["t8"];
   topics.t4.managers = ["t8"];
   Object.assign(providers, { master: "claude", t1: "claude", t2: "omp", t4: "codex", t3: "claude", t5: "codex", t6: "omp", t7: "claude", t8: "claude" });
+  for (const topic of Object.values(topics)) topic.provider = providers[topic.id];
   // Drawn pictures on most agents; the release lead keeps its team mark.
   drawPictures(topics, blobs, ["t1", "t2", "t3", "t5", "t6", "t7", "t8"]);
 

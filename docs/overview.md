@@ -9,12 +9,12 @@ launch agents). With the plugin off, the web client opens on the chat list and
 the chooser's overview says to turn it on.
 
 Each card shows the agent's title; its question, approval, tool call, or last reply
-(expandable inline in the apps, with inline reply); its
-project's colour, provider, and team (**Manages N**, or its manager); how far it is
-through its Progress; the schedule that started it; and how long ago it last changed.
+(expandable inline in the apps, with inline reply); its harness and where it runs; its team
+or its manager; how far it is through its Progress; the schedule that started it; and how
+long ago it last changed.
 The header counts what needs you and what works, and holds the search; the filters hide
 muted agents by default (**Hide muted** / **Show muted**) and narrow the lanes by project,
-provider, or team. Notices list what waits for you: **Restart the
+harness, or team. Notices list what waits for you: **Restart the
 worker** when an install replaced the binary the worker runs, schedules that failed, and
 project files that wait on you. The strip along the bottom opens **Projects**, the next
 scheduled runs, today's tasks, and usage.

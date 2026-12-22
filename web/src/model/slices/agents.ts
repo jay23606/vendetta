@@ -1,14 +1,13 @@
 // Agents: project files, projects and launch options, their colours, history, launches, and each agent's actions.
 
 import { KIT } from "../../kit/constants";
-import * as chat from "../../kit/chatState";
 import { displayName } from "../../kit/chatState";
 import type * as Wire from "../../kit/wire";
 import { obj, str } from "../../kit/models";
 import { type HistoryEntry, type ProjectSession, RESUME_WAIT, parseHistory, parseProjects, resumeKey, stillResuming, tagged } from "../../kit/support";
 import { type PictureChoice, avatarArgs } from "../../kit/avatar";
-import { type Mention, agentMention, taskMention } from "../../kit/mentions";
-import { type Choice as LaunchPick, type LaunchProvider, type Login, choiceArgs, choiceSummary, parseChoiceChange, parseLaunchOptions, parseTeamChoices, teamChoiceArgs } from "../../kit/launch";
+import { type Mention, agentMention, mentionedAgents, taskMention } from "../../kit/mentions";
+import { type Choice as LaunchPick, type LaunchProvider, type Login, choiceArgs, choiceSummary, namingFrom, parseChoiceChange, parseLaunchOptions, parseTeamChoices, teamChoiceArgs } from "../../kit/launch";
 import { selectable } from "../../kit/teams";
 import { parseColors, recolored } from "../../kit/colors";
 import { type ProjectFile, changedRefusal, parseProjectFiles } from "../../kit/projectFiles";
@@ -60,27 +59,19 @@ export class AgentsSlice {
 
   // MARK: Agents
 
-  /** Agents and open tasks the message box can @mention. History supplies each chat's provider. */
-  mentions(this: AppStore): Mention[] {
-    const tree = chat.tree(this.state);
+  /** Agents and open tasks the message box can @mention in a chat, its project's agents first. History supplies each chat's provider. */
+  mentions(this: AppStore, inChat?: string): Mention[] {
+    // The list as the project's page shows it, a move still on its way included.
+    const { list, topics, groups } = this.view;
     const entries = new Map<string, HistoryEntry>();
     for (const entry of this.history ?? []) if (entry.topic && !entries.has(entry.topic)) entries.set(entry.topic, entry);
     const found: Mention[] = [];
-    if (tree.master) {
-      const entry = entries.get(tree.master.id);
-      found.push(agentMention(tree.master.id, "Master", undefined, entry?.provider));
-    }
-    // A member beneath a manager in another project is listed there too; mention it once.
-    const seen = new Set(tree.master ? [tree.master.id] : []);
-    for (const section of tree.sections) {
-      for (const topic of section.topics) {
-        if (seen.has(topic.id)) continue;
-        seen.add(topic.id);
-        const entry = entries.get(topic.id);
-        // A member listed beneath its manager may run in another project.
-        const project = (topic.group && this.state.groups[topic.group]?.name) || section.title;
-        found.push(agentMention(topic.id, displayName(this.state, topic.id), project, entry?.provider));
-      }
+    for (const id of mentionedAgents(list, inChat ? topics[inChat] : undefined)) {
+      const topic = topics[id];
+      if (!topic) continue;
+      const master = id === list.master;
+      const project = master ? undefined : ((topic.group && groups[topic.group]?.name) || "Other");
+      found.push(agentMention(id, master ? "Master" : displayName(this.state, id), project, entries.get(id)?.provider));
     }
     for (const task of this.tasks?.tasks ?? []) if (task.status !== "done" && task.status !== "canceled") found.push(taskMention(task));
     return found;
@@ -139,7 +130,7 @@ export class AgentsSlice {
     this.launchOptionsPending = (async () => {
       const outcome = await this.call("agents", "options");
       // Without them, new agents start on their providers' defaults.
-      if (outcome.kind === "done") this.launchOptions = parseLaunchOptions(outcome.value, this.harnesses);
+      if (outcome.kind === "done") this.launchOptions = namingFrom(parseLaunchOptions(outcome.value, this.harnesses), this.launchOptions);
       this.launchOptionsPending = undefined;
       this.changed();
     })();

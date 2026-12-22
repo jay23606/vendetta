@@ -1,11 +1,17 @@
 // A chat's place in its teams, in the inspector: every manager above it, to the
 // top, and for a manager its members beneath, team by team, each opening its chat.
-import { ChevronUp, Users } from "lucide-react";
-import { displayName } from "../kit/chatState";
-import { type ChatState } from "../kit/chatState";
-import { isManager, managersOf } from "../kit/teams";
+import { ChevronUp } from "lucide-react";
+import { type ChatState, activity, displayName } from "../kit/chatState";
+import { unreachableWorker } from "../kit/models";
+import { managersOf } from "../kit/teams";
+import { ago } from "../kit/words";
 import { store, useApp } from "../model/store";
-import { StateGlyph, cx } from "./common";
+import { PlaceLine, cx, usePlace, ChatPicture, TopicGlyph } from "./common";
+import { useMinute } from "./minute";
+import { useRowWords } from "./rowWords";
+
+/** Its managers are the rows above it. */
+const NO_MANAGER = ["manager"] as const;
 
 /** How deep the view follows teams, up or down: past it, a loop the worker never makes. */
 const DEEPEST = 8;
@@ -37,21 +43,32 @@ function downward(state: Pick<ChatState, "topics">, id: string, seen: string[] =
     .map((t) => ({ id: t.id, members: downward(state, t.id, [...seen, id]) }));
 }
 
-/** One chat in the view: its state, name, and a manager's team glyph, opening it. */
+/** One chat in the view, as the list shows it: its state and name, where it runs, its own team; a tap opens it. */
 function Member({ id, current = false }: { id: string; current?: boolean }) {
   const topic = useApp((s) => s.state.topics[id]);
   const name = useApp((s) => displayName(s.state, id));
+  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
+  const waited = useApp((s) => (topic ? activity(s.state, topic) : 0));
+  const place = usePlace(topic, NO_MANAGER);
+  const words = useRowWords(topic);
+  useMinute();
   if (!topic) return null;
   const body = (
     <>
-      <StateGlyph state={topic.state} />
-      <span className="team-view__name">{name}</span>
-      {/* A manager by the team glyph, as its avatar's badge: never the word. */}
-      {isManager(topic) && (
-        <span className="team-view__tag" role="img" aria-label="Manager" title="Manager">
-          <Users size={12} fill="currentColor" strokeWidth={1.5} aria-hidden />
+      <span className="row__glyph"><TopicGlyph topic={topic} state={away ? "unknown" : topic.state} /></span>
+      <span className="row__body">
+        <span className="row__top">
+          <ChatPicture avatar={topic.avatar} />
+          <span className="team-view__name">{topic.master ? "Master" : name}</span>
+          {waited > 0 && <span className="row__time num">{ago(waited)}</span>}
         </span>
-      )}
+        {!topic.master && (
+          <span className="row__bottom">
+            <PlaceLine parts={place} provider={topic.provider} className="row__place" />
+            {words.team && <span className={cx("row__facts row__team", `tone-${words.team.tone}`)}>{words.team.text}</span>}
+          </span>
+        )}
+      </span>
     </>
   );
   return current ? (
@@ -72,12 +89,12 @@ function UpList({ ups }: { ups: Up[] }) {
         <li key={up.id}>
           <Member id={up.id} />
           {up.above.length > 0 && (
-            <div className="team-view__above">
+            <>
               <span className="team-view__by">
                 <ChevronUp size={12} aria-hidden /> managed by
               </span>
               <UpList ups={up.above} />
-            </div>
+            </>
           )}
         </li>
       ))}
@@ -104,20 +121,19 @@ export function TeamView({ topic }: { topic: string }) {
   const ups = upward(state, topic);
   const downs = downward(state, topic);
   return (
-    <div className="team-view">
+    <section className="team-view" aria-label="Team">
       <section aria-label="Managers">
         <h4 className="team-view__label">Managers</h4>
-        {ups.length ? <UpList ups={ups} /> : <p className="muted small">In no team.</p>}
+        {ups.length ? <UpList ups={ups} /> : <p className="team-view__none">In no team</p>}
       </section>
-      <div className={cx("team-view__self")}>
-        <Member id={topic} current />
-      </div>
+      <h4 className="team-view__label">This chat</h4>
+      <Member id={topic} current />
       {(downs.length > 0 || state.topics[topic]?.manager) && (
         <section aria-label="Its team">
           <h4 className="team-view__label">Its team</h4>
-          {downs.length ? <DownList downs={downs} /> : <p className="muted small">No members yet.</p>}
+          {downs.length ? <DownList downs={downs} /> : <p className="team-view__none">No members yet</p>}
         </section>
       )}
-    </div>
+    </section>
   );
 }

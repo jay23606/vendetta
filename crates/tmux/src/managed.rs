@@ -110,6 +110,10 @@ fn launch_environment(
     Ok(environment)
 }
 
+/// What tmux sets in each pane itself. The terminal the server was started from has its
+/// own, which this host's tmux, run by the pane's gate, may not know.
+const TERMINAL_KEYS: [&str; 4] = ["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"];
+
 /// What says a process runs in an SSH session. Agents run on this host, not
 /// in the session of the client that last attached (a phone over SSH): agy
 /// takes one for a host without a keyring and reads its login from a file.
@@ -278,6 +282,7 @@ fn inherit_environment(
                         .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
                     || key == b"TMUX"
                     || key == b"TMUX_PANE"
+                    || TERMINAL_KEYS.iter().any(|name| key == name.as_bytes())
                     || environment.iter().any(|(name, _)| name.as_bytes() == key)
                 {
                     continue;
@@ -301,6 +306,9 @@ fn environment_options(
     args: &mut Vec<std::ffi::OsString>,
 ) {
     for (key, value) in environment {
+        if TERMINAL_KEYS.iter().any(|name| key == name) {
+            continue;
+        }
         let mut assignment = key.clone();
         assignment.push("=");
         assignment.push(value);
@@ -832,6 +840,53 @@ mod tests {
         let error = format!("{error:#}");
         assert!(error.starts_with("Managed launch did not start"), "{error}");
         assert!(!error.contains("may have started"), "{error}");
+    }
+    #[test]
+    fn a_second_agent_starts_whatever_terminal_the_server_was_started_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_str().unwrap().to_owned();
+        let tmux = Tmux {
+            socket: dir.path().join("tmux-test").join("default"),
+        };
+        let told = dir.path().join("term");
+        let tell = format!(
+            "echo \"$TERM $TERM_PROGRAM\" > '{}'; sleep 30",
+            told.display()
+        );
+        let place = |command: &[&str]| {
+            launch(
+                &tmux,
+                &cwd,
+                "proj",
+                &LaunchDestination::New { name: "proj" },
+                command,
+            )
+        };
+        let first = place(&["sleep", "30"]);
+        let set = tmux.call(&[
+            "set-environment",
+            "-g",
+            "TERM",
+            "unknown-terminal",
+            ";",
+            "set-environment",
+            "-g",
+            "TERM_PROGRAM",
+            "unknown-program",
+        ]);
+        let second = place(&["sh", "-c", &tell]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut term = String::new();
+        while !term.ends_with('\n') && std::time::Instant::now() < deadline {
+            term = std::fs::read_to_string(&told).unwrap_or_default();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let own = tmux.call(&["show-options", "-gv", "default-terminal"]);
+        let _ = tmux.command().arg("kill-server").status();
+        first.unwrap();
+        set.unwrap();
+        second.unwrap();
+        assert_eq!(term, format!("{} tmux\n", own.unwrap().trim()));
     }
     #[test]
     fn a_second_agent_in_a_project_splits_its_agents_tab_and_both_are_listed() {

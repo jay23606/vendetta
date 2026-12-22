@@ -371,10 +371,10 @@ fn after_a_notice_a_status_change_goes_without_its_gap() {
 fn with_usage(mut content: Content, usage: &[(&str, u32)]) -> Content {
     content.usage = usage
         .iter()
-        .map(|(name, left)| kit::Usage {
+        .map(|(name, used)| kit::Usage {
             name: name.split(' ').next().unwrap().into(),
-            left: *left,
-            window: name.split(' ').nth(1).unwrap_or("wk").into(),
+            used: *used,
+            window: name.split(' ').nth(1).unwrap_or("week").into(),
             resets: Some(NOW + 3_600_000),
         })
         .collect();
@@ -382,53 +382,53 @@ fn with_usage(mut content: Content, usage: &[(&str, u32)]) -> Content {
 }
 
 #[test]
-fn usage_alone_pushes_only_when_it_crosses_twenty_or_ten_percent() {
+fn usage_alone_pushes_only_when_it_crosses_eighty_or_ninety_five_percent() {
     let key = format!("status@{NOW}");
     let tokens = showing(&key, NOW);
     let later = NOW + 10 * 60_000;
-    let last = sent(&key, with_usage(status(0, 1, "t1"), &[("Claude", 62)]), NOW);
+    let last = sent(&key, with_usage(status(0, 1, "t1"), &[("Claude", 38)]), NOW);
     let plan_for = |usage: &[(&str, u32)]| {
         let want = [wanted(STATUS, with_usage(status(0, 1, "t1"), usage), true)];
         plan(later, &want, &tokens, &last).0
     };
     // Drifting within a band, or a provider appearing with plenty left: nothing.
-    assert!(plan_for(&[("Claude", 41)]).is_empty());
-    // Each window is its own: the 5-hour one dropping low beside a full week pushes.
-    assert!(plan_for(&[("Claude", 62), ("Claude 5h", 50)]).is_empty());
-    assert_eq!(plan_for(&[("Claude", 62), ("Claude 5h", 12)]).len(), 1);
-    assert!(plan_for(&[("Claude", 20), ("Codex", 90)]).is_empty());
-    // Under 20%, under 10%, or a low provider coming in: one low-priority push.
+    assert!(plan_for(&[("Claude", 59)]).is_empty());
+    // Each window is its own: the 5-hour one filling up beside a fresh week pushes.
+    assert!(plan_for(&[("Claude", 38), ("Claude 5h", 50)]).is_empty());
+    assert_eq!(plan_for(&[("Claude", 38), ("Claude 5h", 88)]).len(), 1);
+    assert!(plan_for(&[("Claude", 79), ("Codex", 10)]).is_empty());
+    // From 80% or 95%, or a full provider coming in: one low-priority push.
     for crossed in [
-        &[("Claude", 19)][..],
-        &[("Claude", 9)],
-        &[("Claude", 62), ("Codex", 15)],
+        &[("Claude", 80)][..],
+        &[("Claude", 95)],
+        &[("Claude", 38), ("Codex", 85)],
     ] {
         let pushes = plan_for(crossed);
         assert_eq!((pushes.len(), pushes[0].priority), (1, 5), "{crossed:?}");
         assert_eq!(pushes[0].content.usage.len(), crossed.len());
     }
-    // From low back up, as a window resets: the colour clears.
-    let low = sent(&key, with_usage(status(0, 1, "t1"), &[("Claude", 12)]), NOW);
+    // Emptied again, as a window resets: the colour clears.
+    let high = sent(&key, with_usage(status(0, 1, "t1"), &[("Claude", 88)]), NOW);
     let reset = [wanted(
         STATUS,
-        with_usage(status(0, 1, "t1"), &[("Claude", 100)]),
+        with_usage(status(0, 1, "t1"), &[("Claude", 0)]),
         true,
     )];
-    assert_eq!(plan(later, &reset, &tokens, &low).0.len(), 1);
-    let lower = [wanted(
+    assert_eq!(plan(later, &reset, &tokens, &high).0.len(), 1);
+    let fuller = [wanted(
         STATUS,
-        with_usage(status(0, 1, "t1"), &[("Claude", 10)]),
+        with_usage(status(0, 1, "t1"), &[("Claude", 94)]),
         true,
     )];
-    assert!(plan(later, &lower, &tokens, &low).0.is_empty());
+    assert!(plan(later, &fuller, &tokens, &high).0.is_empty());
     // Anything else changing carries the newest figures, within its gap.
     let busier = [wanted(
         STATUS,
-        with_usage(status(0, 2, "t1"), &[("Claude", 41)]),
+        with_usage(status(0, 2, "t1"), &[("Claude", 59)]),
         true,
     )];
     let pushes = plan(later, &busier, &tokens, &last).0;
-    assert_eq!(pushes[0].content.usage[0].left, 41);
+    assert_eq!(pushes[0].content.usage[0].used, 59);
 }
 
 #[test]
@@ -441,16 +441,7 @@ fn a_full_status_with_usage_fits_apples_limit() {
         needs: 99,
         working: 99,
         approvals: 99,
-        ready: 99,
-        machines: 99,
     });
-    content.projects = (0..kit::MAX_PROJECTS)
-        .map(|n| kit::ProjectCount {
-            name: format!("{n}{}", "p".repeat(kit::MAX_PROJECT_NAME - 1)),
-            count: 99,
-        })
-        .collect();
-    content.more = Some(99);
     content.failure = Some("f".repeat(kit::MAX_FAILURE));
     content.asks = [kit::AskKind::Question, kit::AskKind::Approval]
         .into_iter()
@@ -459,6 +450,7 @@ fn a_full_status_with_usage_fits_apples_limit() {
             topic: "t".repeat(64),
             message: "m".repeat(64),
             agent: "a".repeat(kit::MAX_AGENT),
+            host: Some("h".repeat(kit::MAX_HOST)),
             text: Some("q".repeat(kit::MAX_ASK_TEXT)),
             since: Some(NOW),
             options: vec![
@@ -473,7 +465,7 @@ fn a_full_status_with_usage_fits_apples_limit() {
     content.usage = vec![
         kit::Usage {
             name: "c".repeat(kit::MAX_USAGE_NAME),
-            left: 100,
+            used: 100,
             window: "w".repeat(kit::MAX_USAGE_WINDOW),
             resets: Some(NOW + 7 * 86_400_000),
         };

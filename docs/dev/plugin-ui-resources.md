@@ -13,7 +13,8 @@ sandboxes as a [plugin page](plugin-ui.md). Worker side: `src/control/methods/re
 - Sandboxes: `sandbox_stats` every 10 s, disk every 10 min.
 - Fleet: other workers' `snapshot`s via `fleet_resources` every 10 s; an enrolled worker
   that doesn't answer is listed `unreachable`, even if never seen.
-- macOS: host listed as not supported; sandboxes still show.
+- macOS (`macos.rs`): kernel calls only, never a spawned tool; it gives CPU and memory
+  for this user's processes only, and an agent is its process tree, not a scope.
 - Every read is bounded (files ≤ 256 KiB, call deadlines). Sampling runs in the watched
   main loop with the service; worker calls run on a second connection in their own
   watched loop, so a slow answer never holds up the page.
@@ -36,7 +37,6 @@ sandboxes as a [plugin page](plugin-ui.md). Worker side: `src/control/methods/re
 
 - CPU is a percent of all the host's cores for hosts, agents, and processes alike, so an
   agent's figure is its share of the host; a sandbox's is of its CPU limit when set.
-- One unit scheme everywhere (`format.rs`), so an updating value keeps its shape.
 
 ## The Overview card
 
@@ -46,10 +46,10 @@ The dashboard's `strip:resources` and resource notices: [dashboard](plugin-ui-da
 
 How `meter`, `sparkline`, and `table` draw on every client:
 
-- Labels sans; figures (`text`, end-aligned and mono cells) mono with tabular digits, so
-  an updating value never shifts its neighbours.
-- Colour only carries meaning: no tone is neutral ink, `ask` a warning, `alarm` past it,
-  `muted` off or stopped.
+- Figures (`text`, end-aligned and mono cells) have digits of one width: an updating value
+  never shifts its neighbours.
+- Colour only carries meaning: no tone is the usage colour, `ask` a warning, `alarm` past
+  it, `muted` off or stopped.
 - `meter`: title, figure at the line's end, thin bar to `value`, `caption` beneath.
   `compact` (a section's `trailing`) is a fixed width so a row of them lines up.
 - `sparkline`: no axes, oldest first, scaled to `max` (else the largest point), faint fill,

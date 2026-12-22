@@ -4,7 +4,7 @@
 // Endpoint examples, beneath both (all muted), runs. How a card's meta, a tree's indent, and a
 // nested disclosure sit are layout: e2e/team-tree.spec.ts.
 import { describe, expect, test } from "vitest";
-import { all, mock, openApp, poll, reloadApp, screen, waitFor, within, doAction } from "../test/app";
+import { strip, all, mock, openApp, poll, reloadApp, screen, waitFor, within, doAction } from "../test/app";
 
 const dashEl = () => screen.getByRole("main", { name: "Overview" });
 const dash = () => within(dashEl());
@@ -76,7 +76,8 @@ describe("desktop", () => {
     await waitFor(() => expect(disclosure("Docs lead")).toBeInTheDocument());
 
     // Clear keeps Show muted.
-    await user.click(dash().getByRole("button", { name: "docs-site" }));
+    await user.click(dash().getByRole("button", { name: "Any project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await user.click(await waitFor(() => within(dash().getByRole("group", { name: "Active filters" })).getByRole("button", { name: "Clear" })));
     await waitFor(() => expect(dash().queryByRole("group", { name: "Active filters" })).toBeNull());
     expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true");
@@ -122,16 +123,17 @@ describe("desktop", () => {
     // Its state mark shows the team working.
     await waitFor(() => expect(lead().querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working"));
     await user.click(lead().querySelector<HTMLElement>(".row__link") ?? lead());
-    // The header draws the same avatar, its green ring standing for the state's words.
-    await waitFor(() => expect(document.querySelector(".chat__head .q-mark__ring.is-team-working")).not.toBeNull());
-    expect(document.querySelector(".chat__state")).toBeNull();
+    // The header draws the same mark, and the strip says it in words.
+    await waitFor(() => expect(document.querySelector(".chat__head .state-dot.is-team")).not.toBeNull());
+    expect(strip()).toHaveTextContent(/^Its team is working, \d of 4$/);
     // Sending stays open: the manager itself is idle.
     expect(screen.getByRole("textbox", { name: /Message/ })).toHaveAttribute("contenteditable", "true");
     // The last of the tree finishes: both leads are done.
     await mock("/state?topic=t14&state=idle");
-    await waitFor(() => expect(document.querySelector(".chat__state")).toHaveTextContent(/^Ready$/));
+    await waitFor(() => expect(document.querySelector(".chat__head .state-dot")).toHaveAccessibleName("Ready"));
     await waitFor(() => expect(lead().querySelector(".state-dot.is-team")).toBeNull());
     expect(lead().querySelector(".state-dot")).toHaveAccessibleName("Ready");
+    expect(strip()).toBeNull();
   });
 });
 

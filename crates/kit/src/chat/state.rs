@@ -78,6 +78,10 @@ pub struct State {
     /// Chats with an `older` request on its way on this connection.
     #[serde(skip)]
     pub fetching: BTreeSet<String>,
+    /// The oldest message a chat's `older` page brought, by its order, where the chat draws nothing of it
+    /// and so doesn't hold it: the next page goes on from there.
+    #[serde(skip)]
+    pub reached: HashMap<String, (u64, String)>,
     /// Chats a snapshot left a gap in, by the order of the newest message held
     /// before it: `older` pages fill it down to there.
     #[serde(default)]

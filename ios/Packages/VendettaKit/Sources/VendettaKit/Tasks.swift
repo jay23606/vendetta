@@ -175,6 +175,8 @@ public struct TaskSection: Equatable, Sendable, Identifiable {
     public var tasks: [PersonalTask]
 
     public var id: String { project.map { "project:\($0)" } ?? title }
+    /// What is past its deadline, rather than a project of that name.
+    public var overdue: Bool { project == nil && !personal && title == "Overdue" }
 }
 
 /// The Master's active personal tasks.
@@ -210,9 +212,9 @@ public struct TaskList: Equatable, Sendable {
     }
 
     /// The list's sections, read by the kit in one call: every task
-    /// (`byProject`) personal first, then projects by name, snoozed ones apart;
-    /// one project's Overdue, Upcoming (Later after overdue ones), Anytime,
-    /// Snoozed. Dates go as instants, read here in the hub's zones.
+    /// (`byProject`) as Overdue, Today, Personal, projects by name, Snoozed;
+    /// one project's as Overdue, Today, Upcoming, Anytime, Snoozed. Dates go
+    /// as instants, read here in the hub's zones.
     public func sections(byProject: Bool, at now: Date) -> [TaskSection] {
         let ms = { (d: Date?) -> JSON in d.map { .number(($0.timeIntervalSince1970 * 1000).rounded(.down)) } ?? .null }
         let facts = JSON.array(tasks.map { t in
@@ -221,7 +223,8 @@ public struct TaskList: Equatable, Sendable {
                 "priority": .string(t.priority.rawValue), "title": .string(t.title), "project": t.project.map(JSON.string) ?? .null,
             ]
         })
-        let read = (try? JSON.parse(taskSections(tasks: facts.serialized(), nowMs: now.timeIntervalSince1970 * 1000, byProject: byProject)))?.array ?? []
+        let read = (try? JSON.parse(taskSections(tasks: facts.serialized(), nowMs: now.timeIntervalSince1970 * 1000,
+            tomorrowMs: tomorrow(after: now).timeIntervalSince1970 * 1000, byProject: byProject)))?.array ?? []
         return read.map { s in
             TaskSection(
                 title: s["title"].string ?? "", project: s["project"].string, personal: s["personal"] == true,
@@ -229,10 +232,18 @@ public struct TaskList: Equatable, Sendable {
         }
     }
 
-    /// The next moment the sections change on their own: the first deadline
-    /// to pass or snooze to end after `now`.
+    /// When the day `now` falls on ends in the hub's zone.
+    private func tomorrow(after now: Date) -> Date {
+        let calendar = Calendar.gregorian(TimeZone(identifier: timezone) ?? .current)
+        return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+    }
+
+    /// The next moment the sections change on their own: the day's end, or
+    /// the first deadline to pass or snooze to end after `now`.
     public func nextBoundary(after now: Date) -> Date? {
-        tasks.flatMap { [$0.deadline?.end, $0.snoozedUntil].compactMap { $0 } }.filter { $0 > now }.min()
+        guard !tasks.isEmpty else { return nil }
+        let times = tasks.flatMap { [$0.deadline?.end, $0.snoozedUntil].compactMap { $0 } }.filter { $0 > now }
+        return (times + [tomorrow(after: now)]).min()
     }
 
     /// Open tasks filed under a project.

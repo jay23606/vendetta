@@ -1,24 +1,28 @@
 // An exited or live conversation in History, and the History list.
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
-import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
+import { useEffect } from "react";
+import { activity } from "../kit/chatState";
+import { stateLabel } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
 import { memberTags } from "../kit/teams";
 import { busyWords } from "../kit/rowLook";
 import { store, useApp } from "../model/store";
-import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateGlyph, cx, separator, useMenu, ChatMark, ProjectBar } from "./common";
+import { ChatPicture, type Confirmation, DeletesIn, Empty, EphemeralMark, KeptMark, Menu, type MenuItem, MutedMark, PlaceLine, SkeletonRows, Spinner, StateGlyph, cx, entryPlace, separator, useMenu, usePlace } from "./common";
 import { ago } from "../kit/words";
 import { useSwipeActions } from "./touch";
-import { SharedMark } from "./Sharing";
-import { groupTitle } from "../kit/sharing";
 import { highlight } from "./TopicRow";
 import { deleteConfirmation, withManagerItems } from "./chatActions";
+
+const MANAGER_APART = ["manager"] as const;
 
 export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
   const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
   const live = !!topicObj;
-  const awayOn = useApp((s) => unreachableWorker(topicObj, s.endpoints));
-  const place = useMemo(() => (awayOn || !topicObj ? undefined : topicPlace(topicObj)), [awayOn, topicObj]);
+  // Its age is its chat's, as the list counts it; without a chat, the one history gives.
+  const active = useApp((s) => (topicObj && activity(s.state, topicObj)) || entry.updatedMs);
+  const at = usePlace(topicObj, MANAGER_APART);
+  const place = topicObj ? at : entryPlace(entry);
+  const manager = useApp((s) => (topicObj && !topicObj.master ? s.managerNameOf(topicObj.id) : undefined));
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
   const avatar = topicObj ? topicObj.avatar : entry.avatar;
   // The Master's conversation is never the owner's to keep.
@@ -77,39 +81,27 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
     >
       {swipe.layer}
       <button type="button" className="row__link" onClick={open} disabled={!!deleting || (!entry.exited && !live)} title={entry.exited ? "Resume this conversation" : live ? "Open its chat" : "No chat in the app"}>
-        <ChatMark
-          state={entry.state}
-          name={entry.title}
-          avatar={avatar}
-          provider={entry.provider}
-          muted={entry.muted}
-          dim={entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
-        />
+        <span className="row__glyph">
+          <StateGlyph state={entry.state} size={16} />
+        </span>
         <span className="row__body">
           <span className="row__top">
+            <ChatPicture avatar={avatar} />
             <span className="row__title">{highlight(entry.title, query)}</span>
-            <span className="row__marks">
-              <SharedMark shared={entry.shared} className="row__shared" />
-              {entry.kept && <KeptMark className="row__kept" />}
-              {entry.ephemeral && <EphemeralMark className="row__kept" />}
-              {keeping && <Spinner size={12} label={entry.kept ? "No longer keeping" : "Keeping"} className="row__busy" />}
-            </span>
+            {entry.muted && <MutedMark />}
+            {entry.kept && <KeptMark />}
+            {entry.ephemeral && <EphemeralMark />}
+            {keeping && <Spinner size={13} label={entry.kept ? "No longer keeping" : "Keeping"} className="row__busy" />}
             <span className="row__end">
-              {entry.state === "starting" && <span className="row__state">{stateLabel.starting}</span>}
-              <RowHost place={place} away={awayOn} sandbox={topicObj?.sandbox ?? entry.sandbox} />
+              {entry.state === "starting" ? <span className="row__state">{stateLabel.starting}</span> : active > 0 && <span className="row__time num">{ago(active)}</span>}
             </span>
           </span>
           <span className="row__bottom">
-            <span className="row__subtitle row__meta">
-              {/* A sandbox is named after its project: its badge stands where the project would. */}
-              <ProjectBar project={entry.shared ? groupTitle({ name: entry.project, sharedBy: entry.shared.by }) : entry.project} small className="row__bar" />
-              {entry.sandbox ? <SandboxMark sandbox={entry.sandbox} /> : <span className="row__project">{highlight(entry.project, query)}</span>}
-              {/* Its manager on this line, so the name keeps the first. */}
-              <TeamTags topic={live ? entry.topic : undefined} opens className="row__lead" />
+            <PlaceLine parts={place} provider={entry.provider} className="row__place" />
+            <span className="row__facts">
+              {entry.exited ? <DeletesIn deletesMs={entry.deletesMs} className="row__deletes" /> : manager && <span className="row__under">under {manager}</span>}
+              {entry.exited && <Play size={13} className="row__resume" aria-label="Resume" />}
             </span>
-            {entry.exited && <DeletesIn deletesMs={entry.deletesMs} className="row__deletes" />}
-            {entry.exited ? <Play size={14} className="row__resume" aria-label="Resume" /> : <StateGlyph state={entry.state} />}
-            {entry.state !== "starting" && entry.updatedMs > 0 && <span className="row__time num">{ago(entry.updatedMs)}</span>}
           </span>
         </span>
       </button>
@@ -155,7 +147,7 @@ export function HistoryList({ query, onResume, onConfirm }: { query: string; onR
       {live.map((e) => (
         <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
       ))}
-      {exited.length > 0 && <div className="list__label">Exited</div>}
+      {exited.length > 0 && <div className="list__label">Ended</div>}
       {exited.map((e) => (
         <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
       ))}

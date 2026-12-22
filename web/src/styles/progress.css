@@ -1,6 +1,4 @@
-/* An agent's Progress, as iOS's ProgressViews: items on the step timeline
-   (quiet.css's `.q-steps`), the update lines, and the quote of a replied-to item.
-   Sans for words, mono for counts. */
+/* An agent's Progress: its items, the update lines, and the quote of a replied-to item. */
 
 .progress-mark {
   flex: none;
@@ -11,7 +9,7 @@
   width: var(--step-marker);
   height: var(--step-marker);
   border-radius: 50%;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid var(--ink-3);
   color: var(--ground);
   font-size: 9px;
   font-weight: 700;
@@ -33,10 +31,6 @@
 .progress-mark.is-abandoned {
   border-color: var(--ink-2);
   color: var(--ink-2);
-}
-.working__focus .progress-mark {
-  width: 12px;
-  height: 12px;
 }
 
 .progress-list {
@@ -202,48 +196,4 @@
 .progress-change:is(.is-removed, .is-abandoned) .progress-change__text {
   color: var(--ink-2);
   text-decoration: line-through;
-}
-
-/* The strip when the agent is not working: no dot, and the count follows the word. */
-.working.is-idle .working__label {
-  color: var(--ink-2);
-}
-.working.is-idle .working__count::before {
-  content: none;
-}
-.working__plan .progress-list {
-  padding-left: 2px;
-}
-
-/* Where room is short, "1 blocked" becomes ⚠1; the counts never truncate. */
-.working__blocked {
-  display: inline-flex;
-  align-items: center;
-}
-.working__blocked-short {
-  display: none;
-  align-items: center;
-  gap: 2px;
-}
-@container working (max-width: 520px) {
-  .working__blocked-full {
-    display: none;
-  }
-  .working__blocked-short {
-    display: inline-flex;
-  }
-  /* ⚠1 follows the count with no middot; "· 1 blocked" keeps its own. */
-  .working__toggle > .working__blocked::before {
-    content: none;
-  }
-}
-.working__elapsed,
-.working__count,
-.working__blocked {
-  flex: none;
-  white-space: nowrap;
-}
-/* The item takes the room left, ending in an ellipsis; with too little for a few characters, its mark alone. */
-.working__focus.is-mark-only .working__step {
-  display: none;
 }

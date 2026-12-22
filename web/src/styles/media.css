@@ -51,11 +51,11 @@ span.video-tile__glyph:has(> .spin) {
   right: var(--space-xs);
   bottom: var(--space-xs);
   padding: 1px 6px;
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-tag);
   background: var(--photo-scrim);
   color: var(--photo-ink);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 500;
   pointer-events: none;
 }
 /* A 32 px circle in a 44 px target, clear of the play glyph in the middle. */
@@ -132,6 +132,8 @@ span.video-tile__glyph:has(> .spin) {
   z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
+  /* Dark in either theme: a picture is read on black. */
+  color-scheme: dark;
   color: var(--gallery-ink);
   /* Solid black at rest, as on iOS; lighter only as a swipe down takes it away. */
   background: oklch(0% 0 0 / var(--viewer-shade, 1));
@@ -150,7 +152,8 @@ span.video-tile__glyph:has(> .spin) {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
+  min-height: var(--bar);
+  padding: 0 var(--space-sm);
   transition: opacity var(--dur-short) var(--ease-out);
 }
 .viewer__bar.is-hidden {
@@ -163,6 +166,7 @@ span.video-tile__glyph:has(> .spin) {
 }
 .viewer__actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-3xs);
 }
@@ -244,11 +248,19 @@ span.video-tile__glyph:has(> .spin) {
   position: relative;
   z-index: 1;
 }
-.viewer__nav {
+/* On the picture itself: on a ground of its own. */
+.viewer .btn.viewer__nav {
   position: absolute;
   top: 50%;
   z-index: 2;
-  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border-radius: 50%;
+  background: var(--photo-scrim);
+}
+.viewer .btn.viewer__nav:hover {
+  background: color-mix(in oklab, var(--photo-scrim), white 14%);
 }
 .viewer__nav--prev {
   left: var(--space-sm);
@@ -277,55 +289,68 @@ span.video-tile__glyph:has(> .spin) {
 }
 .viewer__controls {
   width: 100%;
-  max-width: 720px;
-  padding: var(--space-lg) var(--space-md) var(--space-sm);
-  background: linear-gradient(to bottom, transparent, oklch(0% 0 0 / 0.75) 30%);
+  max-width: 760px;
+  padding: var(--space-2xs) var(--space-md) var(--space-xs);
+  background: rgb(8 9 10 / 0.78);
   pointer-events: auto;
 }
 @media (min-width: 760px) {
   .viewer__controls {
     margin-bottom: var(--space-md);
-    border-radius: var(--radius-card);
-    background: var(--photo-scrim);
-    padding-top: var(--space-sm);
+    border-radius: var(--radius-float);
   }
 }
-.viewer__times {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--text-xs);
-  opacity: 0.85;
-}
+/* Where it is, then the frame and play controls in the middle, then speed and sound. */
 .viewer__buttons {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-top: 6px;
+}
+.viewer__buttons > * {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-2xs);
+  gap: 2px;
+}
+.viewer__buttons > :last-child {
+  justify-content: flex-end;
+}
+.viewer__times {
+  gap: 4px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.viewer__times span + span {
+  color: color-mix(in oklab, currentColor 70%, transparent);
 }
 .viewer__icon,
 .viewer__play {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-control);
   background: none;
   color: inherit;
   cursor: pointer;
   touch-action: none;
 }
 .viewer__play {
-  width: 56px;
-  height: 56px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background: var(--gallery-ink);
+  color: #08090a;
 }
 .viewer__play svg {
   fill: currentColor;
 }
-.viewer__icon:hover,
-.viewer__play:hover {
+.viewer__icon:hover {
   background: var(--gallery-hover);
+}
+.viewer__play:hover {
+  background: #fff;
 }
 .viewer__icon:focus-visible,
 .viewer__play:focus-visible,
@@ -333,28 +358,24 @@ span.video-tile__glyph:has(> .spin) {
   outline: 2px solid var(--focus);
 }
 .viewer__speed select {
-  appearance: none;
-  text-align: center;
-  height: 44px;
-  min-width: 56px;
-  padding: 0 var(--space-xs);
+  width: auto;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 6px;
   border: 0;
-  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
+  font-weight: 500;
+  text-align: center;
 }
-.viewer__speed select option {
-  color: var(--ink);
-  background: var(--rise);
+.viewer__speed select:hover {
+  background: var(--gallery-hover);
 }
 
 /* The scrubber: a filmstrip with marks' ticks and ranges, and the play head. */
 .scrubber {
   position: relative;
-  padding-top: 18px;
+  padding-top: 16px;
   touch-action: none;
   cursor: pointer;
   border-radius: var(--radius-control);
@@ -477,7 +498,7 @@ span.video-tile__glyph:has(> .spin) {
   gap: var(--space-sm);
   width: 100%;
   min-width: 220px;
-  max-width: 360px;
+  max-width: 420px;
   margin-top: var(--space-xs);
 }
 .upload-progress__bar {
@@ -496,7 +517,7 @@ span.video-tile__glyph:has(> .spin) {
   transition: transform 0.2s linear;
 }
 .upload-progress__label {
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-xs);
   color: var(--ink-2);
   white-space: nowrap;
 }

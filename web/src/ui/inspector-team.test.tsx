@@ -3,7 +3,7 @@
 import { expect, test } from "vitest";
 import { go, openApp, reloadApp, screen, waitFor, within } from "../test/app";
 
-const inspector = () => within(screen.getByRole("complementary", { name: /^About / }));
+const inspector = () => within(screen.getByRole("complementary", { name: /^Details of / }));
 const team = () => inspector().queryByRole("region", { name: "Team" });
 const names = (region: string) => [...(team() && within(team()!).queryByRole("region", { name: region })?.querySelectorAll(".team-view__name") || [])].map((el) => el.textContent);
 
@@ -22,7 +22,7 @@ test("a sub-manager shows its managers above and its members beneath; a member s
   expect(within(team()!).queryByRole("region", { name: "Its team" })).toBeNull();
   // An agent in no team says so.
   go("#/topic/t4");
-  await waitFor(() => expect(within(team()!).getByRole("region", { name: "Managers" })).toHaveTextContent("In no team."));
+  await waitFor(() => expect(within(team()!).getByRole("region", { name: "Managers" })).toHaveTextContent(/In no team$/));
 });
 
 test("the inspector's view stays as the owner moves between a manager and an agent, and after a reload", async () => {
@@ -36,9 +36,9 @@ test("the inspector's view stays as the owner moves between a manager and an age
   await waitFor(() => expect(names("Managers")).toEqual(["Fix the HUD resize"]), { timeout: 15_000 });
   // Terminal too: the chat now shown is read.
   await again.user.click(inspector().getByRole("tab", { name: "Terminal" }));
-  await waitFor(() => expect(inspector().getByRole("region", { name: "Terminal" })).toBeInTheDocument());
+  await waitFor(() => expect(inspector().getByRole("tabpanel", { name: "Terminal" })).toBeInTheDocument());
   go("#/topic/t2");
   await waitFor(() => expect(inspector().getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true"));
-  expect(inspector().getByRole("region", { name: "Terminal" })).toBeInTheDocument();
+  expect(inspector().getByRole("tabpanel", { name: "Terminal" })).toBeInTheDocument();
   expect(team()).toBeNull();
 });

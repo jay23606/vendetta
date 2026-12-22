@@ -2,7 +2,135 @@ import SwiftUI
 import UIKit
 import VendettaKit
 
-/// Agents and tasks matching the @ word being typed.
+/// The room a list above the message box has: from the chat's title down to the box. What stands
+/// between them keeps its place while a row still fits, then gives its room to the list, one part
+/// after another. The list takes what is left, so it never goes beneath the header.
+@MainActor @Observable
+final class PickerSpace {
+    /// What stands between the title and the list, in the order it gives way.
+    enum Part: Int, CaseIterable {
+        /// The chat's bars above the message box.
+        case bars
+        /// The message box's top edge: what its agent does.
+        case strip
+        /// The bars under the title, the pinned pages among them.
+        case titled
+        /// The reply quote and the attachments.
+        case attached
+    }
+
+    /// One row, the least a list shows before anything gives way to it.
+    static let row: CGFloat = 44
+
+    /// The bottom of the chat's title.
+    var title: CGFloat = 0
+    /// How tall each part stands, or would while it is out of the way.
+    private var heights: [Part: CGFloat] = [:]
+    /// The open list's bottom, which stands on the message box however tall the list is.
+    private var bottom: CGFloat?
+    @ObservationIgnored private var list: UUID?
+
+    func givesWay(_ part: Part) -> Bool {
+        // With every part before it out of the way.
+        room(from: part).map { $0 < Self.row } ?? false
+    }
+
+    /// How tall the list may be, at most `most`.
+    func height(most: CGFloat) -> CGFloat {
+        let first = Part.allCases.first { !givesWay($0) }
+        guard let room = room(from: first) else { return most }
+        return min(most, max(0, room))
+    }
+
+    /// What is left for the list by `part` and those that give way after it; by nothing without one.
+    private func room(from part: Part?) -> CGFloat? {
+        guard let bottom else { return nil }
+        let standing = Part.allCases.filter { part != nil && $0.rawValue >= part!.rawValue }
+        return bottom - title - standing.reduce(0) { $0 + (heights[$1] ?? 0) }
+    }
+
+    func measured(_ part: Part, _ height: CGFloat) {
+        if heights[part] != height { heights[part] = height }
+    }
+
+    func opened(_ list: UUID, bottom: CGFloat) {
+        self.list = list
+        self.bottom = bottom
+    }
+
+    /// The list closed, unless another has opened since.
+    func closed(_ list: UUID) {
+        guard self.list == list else { return }
+        self.list = nil
+        bottom = nil
+    }
+}
+
+private struct PickerSpaceKey: EnvironmentKey {
+    static let defaultValue: PickerSpace? = nil
+}
+
+extension EnvironmentValues {
+    /// The open chat's; nil outside one.
+    var pickerSpace: PickerSpace? {
+        get { self[PickerSpaceKey.self] }
+        set { self[PickerSpaceKey.self] = newValue }
+    }
+}
+
+/// Lays its content out at the content's own height and takes up no more than `most` of it.
+private struct OwnHeight: Layout {
+    var most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        return CGSize(width: own.map(\.width).max() ?? 0, height: min(most, own.map(\.height).max() ?? 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil)) }
+    }
+}
+
+/// Holds a list above the message box to the room there is, `most` tall at most; without one, a
+/// message, which stands at its own height.
+struct PickerRoom: ViewModifier {
+    @Environment(\.pickerSpace) private var space
+    var most: CGFloat?
+    @State private var list = UUID()
+
+    func body(content: Content) -> some View {
+        let room = space?.height(most: most ?? .infinity) ?? most ?? .infinity
+        VStack(spacing: 0) {
+            if most != nil {
+                content.frame(maxHeight: room)
+            } else {
+                OwnHeight(most: room) { content }.clipped()
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { space?.opened(list, bottom: $0) }
+        .onDisappear { space?.closed(list) }
+    }
+}
+
+/// Stands between the title and a list above the message box, out of the way when that has less than a row.
+struct GivesWay: ViewModifier {
+    var part: PickerSpace.Part
+    var space: PickerSpace?
+
+    func body(content: Content) -> some View {
+        let away = space?.givesWay(part) ?? false
+        // It keeps its own height out of the way, so what it reports is always that.
+        OwnHeight(most: away ? 0 : .infinity) {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
+        }
+        .opacity(away ? 0 : 1)
+        .allowsHitTesting(!away)
+        .accessibilityHidden(away)
+    }
+}
+
+/// Agents and tasks matching the @ word being typed, the chat's project's agents first.
 struct MentionPicker: View {
     @Environment(AppModel.self) private var model
     /// The chat it is typed in: a shared one lists its people first.
@@ -15,11 +143,12 @@ struct MentionPicker: View {
     var body: some View {
         let pictures = photos.filter { Mention.photo($0.number).matches(term) }
         let matches = model.mentionChoices(topic: topic, term: term)
-        Group {
-            if matches.isEmpty && pictures.isEmpty {
+        let none = matches.isEmpty && pictures.isEmpty
+        VStack(spacing: 0) {
+            if none {
                 Text(term.isEmpty ? "No one to mention" : "Nothing matches “\(term)”")
                     .font(.footnote).foregroundStyle(Quiet.ink2)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: PickerSpace.row)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -36,7 +165,7 @@ struct MentionPicker: View {
                                     }
                                     .frame(width: 28, height: 28)
                                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    Text(mention.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(mention.name).secondFont(.medium).lineLimit(1)
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.horizontal, 12)
@@ -55,7 +184,7 @@ struct MentionPicker: View {
                                         .foregroundStyle(mention.kind == .person ? AnyShapeStyle(Quiet.ink2) : AnyShapeStyle(Quiet.mine))
                                         .frame(width: 24)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(mention.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                        Text(mention.name).secondFont(.medium).lineLimit(1)
                                         if !mention.detail.isEmpty {
                                             Text(mention.detail).font(.caption).foregroundStyle(Quiet.ink2).lineLimit(1)
                                         }
@@ -72,9 +201,11 @@ struct MentionPicker: View {
                         }
                     }
                 }
-                .frame(maxHeight: 220)
+                // Another word's list opens at its first match, wherever this one was scrolled.
+                .id(term)
             }
         }
+        .modifier(PickerRoom(most: none ? nil : 220))
         .overlay(alignment: .bottom) { Hairline() }
         .task {
             // Chats' conversation keys come from history; tasks from the hub.
@@ -187,8 +318,9 @@ struct CommandPicker: View {
     }
 
     var body: some View {
-        Group {
-            if case .loaded(let all, _) = model.slashCommands(topic: topic) {
+        let loaded: [SlashCommand]? = if case .loaded(let all, _) = model.slashCommands(topic: topic) { all } else { nil }
+        VStack(spacing: 0) {
+            if let all = loaded {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(SlashCommand.matching(query, in: all)) { command in
@@ -200,15 +332,15 @@ struct CommandPicker: View {
                         }
                     }
                 }
-                .frame(maxHeight: 250)
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("Loading commands…").font(.footnote).foregroundStyle(Quiet.ink2)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: PickerSpace.row)
             }
         }
+        .modifier(PickerRoom(most: loaded == nil ? nil : 250))
         .overlay(alignment: .bottom) { Hairline() }
         .task(id: topic) { model.loadSlashCommands(topic: topic) }
         .accessibilityIdentifier("command-picker")
@@ -218,8 +350,8 @@ struct CommandPicker: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 // One line that takes what the badge leaves; a long hint gives way first.
-                (name(command).font(.subheadline)
-                    + Text(command.hint.map { "  " + $0 } ?? "").font(.caption).foregroundColor(Quiet.ink2))
+                (name(command) + Text(command.hint.map { "  " + $0 } ?? "").font(.caption).foregroundColor(Quiet.ink2))
+                    .secondFont()
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let label = command.sourceLabel {

@@ -618,7 +618,7 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(info.limits?.first?.usedPercent, 5)
         XCTAssertEqual(AgentInfo.tokens(950), "950")
         XCTAssertEqual(AgentInfo.tokens(12_340), "12.3k")
-        XCTAssertEqual(AgentInfo.tokens(713_695), "714k")
+        XCTAssertEqual(AgentInfo.tokens(713_695), "713k")
         XCTAssertEqual(AgentInfo.tokens(1_000_000), "1M")
         XCTAssertEqual(AgentInfo.tokens(4_500_000), "4.5M")
         let now = Date(timeIntervalSince1970: 0)
@@ -737,7 +737,7 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.rowPreview("t1", state: .running), "Thinking…")
         // Interrupted before a word: the row says the agent's state.
         XCTAssertEqual(state.rowPreview("t1", state: .idle), "Ready")
-        XCTAssertEqual(state.rowPreview("t1", state: .exited), "Exited")
+        XCTAssertEqual(state.rowPreview("t1", state: .exited), "Ended")
         _ = state.apply(messageEvent(7, [
             "id": "300", "topic": "t1", "from": "agent", "ts": 4000, "format": "progress",
             "responses": ["Weighing the options", "Second reply"], "thinking": [0], "rev": 1,

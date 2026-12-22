@@ -1,17 +1,38 @@
-//! What Claude Code's `/model` picker offers, read fresh from what it caches.
+//! What Claude Code's `/model` picker offers the login an agent starts on,
+//! and what keeps it current: on the coordinator's login, what its account
+//! lists (`GET /v1/models` through the socket its agents use); on this host's
+//! own, the catalog Claude Code caches, which Claude renews when asked for.
+//! An agent never does either for the proxied login: it runs without
+//! nonessential traffic, so its Claude fetches no catalog.
 
 use crate::usage::account_json;
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, path::Path};
-use vendetta_harness::{
-    usage::{label, read_json},
-    wire::OfferedModel as Model,
+use std::{
+    collections::HashSet,
+    fs,
+    io::{BufReader, Read, Write},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
+use vendetta_harness::{
+    listing::{self, Keeper, Listing, millis, now_ms},
+    probe,
+    usage::{label, read_json},
+    wire::{ModelsRequest, OfferedModel as Model},
+};
+use vendetta_socket_proxy::http::{Framing, LOGIN_AS_IS, framing, read_response_head, relay};
 
 const CATALOG_BYTES: u64 = 1024 * 1024;
+/// The largest model list read from the login's proxy, and its saved copy.
+const LIST_BYTES: u64 = 4 * 1024 * 1024;
+/// How long asking the login's proxy, or running Claude, may take.
+const ASK: Duration = Duration::from_secs(20);
+const RUN: Duration = Duration::from_secs(30);
 
 /// Claude Code's aliases, which always reach the newest model of each family;
-/// without a catalog (an API key, or one not fetched yet) these are what every
+/// without a list (an API key, or one not fetched yet) these are what every
 /// account takes.
 const CLAUDE_ALIASES: [(&str, &str); 3] = [
     ("opus", "Opus (latest)"),
@@ -19,25 +40,270 @@ const CLAUDE_ALIASES: [(&str, &str); 3] = [
     ("haiku", "Haiku (latest)"),
 ];
 
-/// What Claude Code's `/model` picker offers for configuration folder
-/// `config`: the main models of its account's catalog, each by its id and
-/// name, then the extra models the server offers the account
-/// (`additionalModelOptionsCache`, such as a model's 1M-context form) that are
-/// not already listed.
-pub fn offered(config: &Path) -> Vec<Model> {
+/// The families in the order Claude's own picker shows them; the API lists by
+/// age. Any other comes after, newest first.
+const LINES: [&str; 4] = ["opus", "fable", "sonnet", "haiku"];
+
+/// Claude started without a message: it settles its catalog, and no model runs.
+const CATALOG_ARGS: [&str; 10] = [
+    "-p",
+    "--safe-mode",
+    "--tools",
+    "",
+    "--no-session-persistence",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+];
+/// What gives Claude a login with no catalog, a key's or a gateway's, or
+/// keeps it from fetching one.
+const NO_CATALOG: [&str; 4] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+];
+const INITIALIZE: &str = "{\"type\":\"control_request\",\"request_id\":\"catalog\",\"request\":{\"subtype\":\"initialize\"}}\n";
+/// What a worker an agent started may hold of that agent's login.
+const UNSET: [&str; 3] = ["ANTHROPIC_", "CLAUDECODE", "CLAUDE_CODE_"];
+
+static KEEPER: Keeper<List> = Keeper::new();
+
+/// What an agent started as `request` says may pick.
+pub fn offered(request: &ModelsRequest) -> Vec<Model> {
+    let Some(list) = List::of(request, &vendetta_protocol_rt::state_directory()) else {
+        return Vec::new();
+    };
+    // Only the owner's own worker runs their Claude unasked.
+    let may = matches!(list, List::Shared { .. }) || vendetta_harness::real_home::owners_own();
+    if request.renewed && may {
+        KEEPER.renew(&list);
+    }
+    list.models()
+}
+
+/// Where the models of the login an agent starts on are listed.
+#[derive(Clone, Debug, PartialEq)]
+enum List {
+    /// A proxied login's, asked for on `socket` and kept in `kept`.
+    Shared { socket: PathBuf, kept: PathBuf },
+    /// The login of Claude's configuration folder `config`.
+    Own {
+        config: PathBuf,
+        request: ModelsRequest,
+    },
+}
+
+/// A proxied login's models as last read, by id and name.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    socket: PathBuf,
+    fetched_ms: i64,
+    models: Vec<(String, String)>,
+}
+
+impl List {
+    fn of(request: &ModelsRequest, state: &Path) -> Option<Self> {
+        if let Some(socket) = request.variable("ANTHROPIC_UNIX_SOCKET") {
+            return Some(Self::Shared {
+                socket: socket.into(),
+                kept: state.join("claude-models.json"),
+            });
+        }
+        Some(Self::Own {
+            config: vendetta_harness::config_folder(
+                &request.environment,
+                "CLAUDE_CONFIG_DIR",
+                ".claude",
+            )?,
+            request: request.clone(),
+        })
+    }
+
+    fn models(&self) -> Vec<Model> {
+        match self {
+            // Nothing of this host's own Claude account, which is another's.
+            Self::Shared { .. } => self.kept().map_or_else(aliases, |kept| {
+                kept.models
+                    .into_iter()
+                    .map(|(id, name)| model(id, name))
+                    .collect()
+            }),
+            Self::Own { config, .. } => cached(config),
+        }
+    }
+
+    /// What was last read of this proxied login.
+    fn kept(&self) -> Option<Kept> {
+        let Self::Shared { socket, kept } = self else {
+            return None;
+        };
+        let kept: Kept = serde_json::from_value(read_json(kept, LIST_BYTES)?).ok()?;
+        (kept.socket == *socket && !kept.models.is_empty()).then_some(kept)
+    }
+}
+
+impl Listing for List {
+    fn stale_ms(&self) -> Option<i64> {
+        let now = now_ms();
+        let (fetched, stale) = match self {
+            Self::Shared { .. } => {
+                let fetched = self.kept().map_or(0, |kept| kept.fetched_ms);
+                (fetched, fetched.saturating_add(millis(listing::fresh())))
+            }
+            Self::Own { config, request } => {
+                let settings = read_json(&config.join("settings.json"), LIST_BYTES);
+                let set = |name: &&str| {
+                    request.variable(name).is_some()
+                        || settings
+                            .as_ref()
+                            .is_some_and(|s| s["env"][name].is_string())
+                };
+                if NO_CATALOG.iter().any(set) {
+                    return None;
+                }
+                newest_catalog(config, &organization(&account_json(config)?)?)
+                    .map_or((0, 0), |catalog| catalog_times(&catalog))
+            }
+        };
+        // One from the future was written under a wrong clock.
+        Some(if fetched == 0 || fetched > now {
+            0
+        } else {
+            stale
+        })
+    }
+
+    fn renew(&self) -> Result<()> {
+        match self {
+            Self::Shared { socket, kept } => {
+                let models = newest_of_each_line(&ask(socket, Instant::now() + ASK)?);
+                ensure!(!models.is_empty(), "The login's model list names none");
+                let kept_now = Kept {
+                    socket: socket.clone(),
+                    fetched_ms: now_ms(),
+                    models,
+                };
+                vendetta_protocol_rt::write_private(kept, &serde_json::to_vec(&kept_now)?)
+            }
+            Self::Own { config, request } => {
+                let command = request.command("claude", &CATALOG_ARGS, &UNSET);
+                // Its account file is large, and names one account throughout.
+                let organization = account_json(config)
+                    .and_then(|account| organization(&account))
+                    .context("Claude is signed out")?;
+                let renewed = || {
+                    newest_catalog(config, &organization)
+                        .is_some_and(|catalog| catalog_times(&catalog).1 > now_ms())
+                };
+                ensure!(
+                    probe::until(command, "claude-models", RUN, INITIALIZE, renewed)?,
+                    "Claude did not renew its model catalog"
+                );
+                Ok(())
+            }
+        }
+    }
+}
+
+/// `GET /v1/models` on the login's `socket`, which adds the token: nothing
+/// here holds one. The login is used as it is, never refreshed for this, which
+/// takes a model turn.
+fn ask(socket: &Path, deadline: Instant) -> Result<Value> {
+    let stream = vendetta_protocol_rt::bounded::connect(socket, deadline)
+        .context("The login's socket does not answer")?;
+    let within = || vendetta_protocol_rt::bounded::Within::new(&stream, deadline);
+    write!(
+        within(),
+        "GET /v1/models?limit=1000 HTTP/1.1\r\nHost: localhost\r\nanthropic-version: 2023-06-01\r\n{LOGIN_AS_IS}: 1\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut answer = BufReader::new(within().take(LIST_BYTES));
+    let (status, _, headers) = read_response_head(&mut answer)?;
+    // Its body may name the account: only the status is told.
+    ensure!(status == 200, "The login's proxy answered {status}");
+    let mut body = Vec::new();
+    match framing(&headers, false)? {
+        Framing::None => bail!("The login's proxy answered nothing"),
+        framing => relay(
+            framing,
+            &mut answer,
+            &mut std::io::sink(),
+            Some(LIST_BYTES),
+            &mut |bytes| body.extend_from_slice(bytes),
+        )?,
+    };
+    serde_json::from_slice(&body).context("The login's model list is no JSON")
+}
+
+/// What Claude's picker shows of an account's models: the newest of each
+/// family that is not on its way out, by id and name.
+fn newest_of_each_line(answer: &Value) -> Vec<(String, String)> {
+    let mut listed: Vec<&Value> = answer["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|model| {
+            model["lifecycle"]
+                .as_str()
+                .is_none_or(|stage| stage == "active")
+        })
+        .collect();
+    let created = |model: &Value| {
+        model["created_at"]
+            .as_str()
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map_or(0, |at| at.timestamp_millis())
+    };
+    listed.sort_by_key(|model| std::cmp::Reverse(created(model)));
+    let mut lines = HashSet::new();
+    let mut newest: Vec<(usize, String, String)> = listed
+        .into_iter()
+        .filter_map(|model| {
+            let id = label(&model["id"]).filter(|id| vendetta_harness::valid_model(id))?;
+            let line = label(&model["line"]).unwrap_or_else(|| id.clone());
+            let place = LINES
+                .iter()
+                .position(|known| *known == line)
+                .unwrap_or(LINES.len());
+            let name = label(&model["display_name"]).unwrap_or_else(|| id.clone());
+            let name = name.strip_prefix("Claude ").unwrap_or(&name).to_owned();
+            lines.insert(line).then_some((place, id, name))
+        })
+        .collect();
+    newest.sort_by_key(|(place, ..)| *place);
+    newest.into_iter().map(|(_, id, name)| (id, name)).collect()
+}
+
+fn model(id: String, name: String) -> Model {
+    Model {
+        id,
+        name,
+        login: None,
+        source: None,
+    }
+}
+
+fn aliases() -> Vec<Model> {
+    CLAUDE_ALIASES
+        .map(|(id, name)| model(id.to_owned(), name.to_owned()))
+        .to_vec()
+}
+
+fn organization(account: &Value) -> Option<String> {
+    label(&account["oauthAccount"]["organizationUuid"])
+}
+
+/// What Claude Code cached for the account of configuration folder `config`:
+/// the main models of its catalog, each by its id and name, then the extra
+/// models the server offers the account (`additionalModelOptionsCache`, such
+/// as a model's 1M-context form) that are not already listed.
+fn cached(config: &Path) -> Vec<Model> {
     let account = account_json(config).unwrap_or(Value::Null);
-    let mut models = label(&account["oauthAccount"]["organizationUuid"])
+    let mut models = organization(&account)
         .and_then(|organization| claude_catalog(config, &organization))
-        .unwrap_or_else(|| {
-            CLAUDE_ALIASES
-                .map(|(id, name)| Model {
-                    id: id.to_owned(),
-                    name: name.to_owned(),
-                    login: None,
-                    source: None,
-                })
-                .to_vec()
-        });
+        .unwrap_or_else(aliases);
     for option in account["additionalModelOptionsCache"]
         .as_array()
         .into_iter()
@@ -50,12 +316,7 @@ pub fn offered(config: &Path) -> Vec<Model> {
             continue;
         }
         let name = extra_name(&id, option, &models);
-        models.push(Model {
-            id,
-            name,
-            login: None,
-            source: None,
-        });
+        models.push(model(id, name));
     }
     models
 }
@@ -84,11 +345,10 @@ fn extra_name(id: &str, option: &Value, listed: &[Model]) -> String {
     }
 }
 
-/// The main models of the newest catalog Claude Code fetched for
-/// `organization`, by id and name.
-fn claude_catalog(config: &Path, organization: &str) -> Option<Vec<Model>> {
+/// The newest catalog Claude Code fetched for `organization`.
+fn newest_catalog(config: &Path, organization: &str) -> Option<Value> {
     let prefix = format!("{organization}-");
-    let newest = fs::read_dir(config.join("cache/model-catalog"))
+    fs::read_dir(config.join("cache/model-catalog"))
         .ok()?
         .flatten()
         .take(32)
@@ -99,20 +359,28 @@ fn claude_catalog(config: &Path, organization: &str) -> Option<Vec<Model>> {
                 .is_some_and(|name| name.starts_with(&prefix) && name.ends_with("-cc.json"))
         })
         .filter_map(|entry| read_json(&entry.path(), CATALOG_BYTES))
-        .max_by_key(|value| value["fetchedAt"].as_i64().unwrap_or(0))?;
-    let main: Vec<_> = newest["catalog"]["config"]["models"]
+        .max_by_key(|value| value["fetchedAt"].as_i64().unwrap_or(0))
+}
+
+/// When that catalog was fetched and when it is stale (ms).
+fn catalog_times(catalog: &Value) -> (i64, i64) {
+    let fetched = catalog["fetchedAt"].as_i64().unwrap_or(0);
+    let stale = catalog["staleAt"]
+        .as_i64()
+        .unwrap_or_else(|| fetched.saturating_add(millis(listing::fresh())));
+    (fetched, stale)
+}
+
+/// The main models of that catalog, by id and name.
+fn claude_catalog(config: &Path, organization: &str) -> Option<Vec<Model>> {
+    let main: Vec<_> = newest_catalog(config, organization)?["catalog"]["config"]["models"]
         .as_array()?
         .iter()
-        .filter(|model| model["section"] == "main")
-        .filter_map(|model| {
-            let id = label(&model["id"])?;
-            let name = label(&model["name"]).unwrap_or_else(|| id.clone());
-            Some(Model {
-                id,
-                name,
-                login: None,
-                source: None,
-            })
+        .filter(|listed| listed["section"] == "main")
+        .filter_map(|listed| {
+            let id = label(&listed["id"])?;
+            let name = label(&listed["name"]).unwrap_or_else(|| id.clone());
+            Some(model(id, name))
         })
         .collect();
     (!main.is_empty()).then_some(main)
@@ -203,7 +471,7 @@ mod tests {
             json!([main("claude-other", "main")]),
         );
         assert_eq!(
-            shown(offered(config)),
+            shown(cached(config)),
             [
                 ("claude-opus-5-5", "Opus 5.5"),
                 ("claude-fable-5-2", "Fable 5.2"),
@@ -217,33 +485,231 @@ mod tests {
 
     #[test]
     fn claude_without_a_catalog_offers_its_aliases_and_extra_ones() {
-        let aliases = [
-            ("opus", "Opus (latest)"),
-            ("sonnet", "Sonnet (latest)"),
-            ("haiku", "Haiku (latest)"),
-        ];
+        let aliases = CLAUDE_ALIASES;
         let config = tempfile::tempdir().unwrap();
         let config = config.path();
-        assert_eq!(shown(offered(config)), aliases);
+        assert_eq!(shown(cached(config)), aliases);
         // Malformed account and catalog files read as missing.
         fs::write(config.join(".claude.json"), "{not json").unwrap();
         write(
             &config.join(format!("cache/model-catalog/{ORG}-0d72942d47fd-cc.json")),
             &json!({"catalog": {"config": {"models": "none"}}}),
         );
-        assert_eq!(shown(offered(config)), aliases);
+        assert_eq!(shown(cached(config)), aliases);
         // An empty catalog and no extra models.
         account(config, json!([]));
         catalog(config, &format!("{ORG}-0d72942d47fd-cc.json"), 1, json!([]));
-        assert_eq!(shown(offered(config)), aliases);
+        assert_eq!(shown(cached(config)), aliases);
         account(
             config,
             json!([{"value": "claude-fable-5-2[1m]", "label": "Fable", "description": "Fable 5.2 · Most capable"}]),
         );
         assert_eq!(
-            shown(offered(config)).last().unwrap(),
+            shown(cached(config)).last().unwrap(),
             &("claude-fable-5-2[1m]", "Fable 5.2 (1M context)")
         );
+    }
+
+    /// `GET /v1/models` as the API answered it on 2026-12-21, but for sizes:
+    /// `extra` before the older models.
+    fn answer(extra: &[(&str, &str)]) -> Value {
+        let older = [
+            ("claude-fable-5-2", "2026-11-09"),
+            ("claude-haiku-5-5", "2026-10-07"),
+            ("claude-sonnet-5-5", "2026-09-28"),
+            ("claude-opus-5-5", "2026-09-21"),
+            ("claude-haiku-4-5", "2025-10-15"),
+        ];
+        let rows = extra.iter().chain(&older).map(|(id, day)| {
+            let mut parts = id.splitn(3, '-').skip(1);
+            let (line, version) = (parts.next().unwrap(), parts.next().unwrap());
+            let name = format!("Claude {line} {}", version.replace('-', "."));
+            json!({"type": "model", "id": id, "display_name": name, "line": line,
+                "created_at": format!("{day}T18:00:00Z"), "lifecycle": "active"})
+        });
+        json!({"data": rows.collect::<Vec<_>>(), "has_more": false})
+    }
+
+    const NEW: [(&str, &str); 2] = [
+        ("claude-sonnet-5-6", "2026-12-21"),
+        ("claude-opus-5-6", "2026-12-21"),
+    ];
+    const OLD_LIST: [(&str, &str); 4] = [
+        ("claude-opus-5-5", "opus 5.5"),
+        ("claude-fable-5-2", "fable 5.2"),
+        ("claude-sonnet-5-5", "sonnet 5.5"),
+        ("claude-haiku-5-5", "haiku 5.5"),
+    ];
+    const NEW_LIST: [(&str, &str); 4] = [
+        ("claude-opus-5-6", "opus 5.6"),
+        ("claude-fable-5-2", "fable 5.2"),
+        ("claude-sonnet-5-6", "sonnet 5.6"),
+        ("claude-haiku-5-5", "haiku 5.5"),
+    ];
+
+    /// The login's proxy: answers each request with the next status and body
+    /// in chunks, as the API does, and gives back the requests' heads.
+    fn proxy(socket: &Path, answers: Vec<(u16, String)>) -> std::thread::JoinHandle<Vec<String>> {
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            let answered = answers.into_iter().map(|(status, body)| {
+                let (mut client, _) = listener.accept().unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    client.read_exact(&mut byte).unwrap();
+                    head.push(byte[0]);
+                }
+                // A refusal is left unread.
+                let _ = write!(
+                    client,
+                    "HTTP/1.1 {status} X\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                    body.len()
+                );
+                String::from_utf8(head).unwrap()
+            });
+            answered.collect()
+        })
+    }
+
+    #[test]
+    fn a_proxied_logins_list_is_renewed_and_any_failure_keeps_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let directory = directory.path();
+        let socket = directory.join("claude.sock");
+        let of = |socket: &Path| {
+            let request = ModelsRequest {
+                environment: vec![format!("ANTHROPIC_UNIX_SOCKET={}", socket.display())],
+                ..ModelsRequest::default()
+            };
+            List::of(&request, directory).unwrap()
+        };
+        let list = of(&socket);
+        // Nothing read yet, and no socket there at all, as while the worker is
+        // not linked: what every account takes.
+        assert!(list.renew().is_err());
+        assert_eq!(shown(list.models()), CLAUDE_ALIASES);
+        let refused = [
+            (503, "{}"),
+            (401, "{}"),
+            (200, "<html>"),
+            (200, "{\"data\":[]}"),
+        ];
+        let mut answers = vec![
+            (200, answer(&[]).to_string()),
+            (200, answer(&NEW).to_string()),
+        ];
+        answers.extend(refused.map(|(status, body)| (status, body.to_owned())));
+        let proxy = proxy(&socket, answers);
+        Keeper::new().renew(&list);
+        assert_eq!(shown(list.models()), OLD_LIST);
+        assert!(list.stale_ms().unwrap() > now_ms());
+        list.renew().unwrap();
+        assert_eq!(shown(list.models()), NEW_LIST);
+        for refusal in refused {
+            assert!(list.renew().is_err(), "{refusal:?}");
+            assert_eq!(shown(list.models()), NEW_LIST);
+        }
+        for head in proxy.join().unwrap() {
+            assert!(
+                head.starts_with("GET /v1/models?limit=1000 HTTP/1.1\r\n"),
+                "{head}"
+            );
+            assert!(head.contains(LOGIN_AS_IS), "{head}");
+            assert!(!head.to_lowercase().contains("authorization"), "{head}");
+        }
+        // One that never answers ends by its deadline, and another login's
+        // list is never this one's.
+        let silent = directory.join("silent.sock");
+        let _silent = std::os::unix::net::UnixListener::bind(&silent).unwrap();
+        assert!(ask(&silent, Instant::now() + Duration::from_millis(100)).is_err());
+        assert_eq!(shown(of(&silent).models()), CLAUDE_ALIASES);
+    }
+
+    #[test]
+    fn a_picker_lists_each_familys_newest_active_model() {
+        let mut models = answer(&NEW);
+        let data = models["data"].as_array_mut().unwrap();
+        // One on its way out never stands for its family, and a new family,
+        // or a model naming none, comes last.
+        data.extend([
+            json!({"id": "claude-opus-5-7", "line": "opus", "lifecycle": "deprecated",
+                "created_at": "2026-12-30T00:00:00Z"}),
+            json!({"id": "claude-mythos-1", "line": "mythos", "created_at": "2026-12-01T00:00:00Z"}),
+            json!({"id": "bare"}),
+            json!({"id": "--model", "line": "flag"}),
+        ]);
+        let ids: Vec<_> = newest_of_each_line(&models)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids[..4], NEW_LIST.map(|(id, _)| id));
+        assert_eq!(ids[4..], ["claude-mythos-1", "bare"]);
+    }
+
+    #[test]
+    fn this_hosts_own_catalog_is_renewed_by_claude_without_a_message() {
+        let directory = tempfile::tempdir().unwrap();
+        let directory = directory.path();
+        let config = directory.join("config");
+        let cached = format!("{ORG}-0d72942d47fd-cc.json");
+        let main = |id: &str| json!([{"id": id, "section": "main"}]);
+        account(&config, json!([]));
+        catalog(&config, &cached, 1, main("claude-opus-5-5"));
+        // A stand-in `claude`: with a new catalog there it fetches it, as Claude
+        // does at its start, and without one it ends, as offline.
+        let program = directory.join("claude");
+        fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\ncd '{}'\nenv > env\necho \"$@\" > args\nread line\necho \"$line\" > sent\n\
+                 mv next.json 'config/cache/model-catalog/{cached}' || exit 1\ncat >> sent\n",
+                directory.display()
+            ),
+        )
+        .unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&program, mode).unwrap();
+        let own = |set: &str| {
+            let request = ModelsRequest {
+                environment: vec![
+                    format!("CLAUDE_CONFIG_DIR={}", config.display()),
+                    set.to_owned(),
+                ],
+                program: vec![program.to_str().unwrap().to_owned(), "--lead".into()],
+                ..ModelsRequest::default()
+            };
+            List::of(&request, directory).unwrap()
+        };
+        // A key or a gateway has no catalog to renew, nor does a Claude told
+        // to fetch none, here or in its settings.
+        for name in NO_CATALOG {
+            assert_eq!(own(&format!("{name}=1")).stale_ms(), None, "{name}");
+            let settings = config.join("settings.json");
+            write(&settings, &json!({"env": {name: "1"}}));
+            assert_eq!(own("A=b").stale_ms(), None, "{name}");
+            fs::remove_file(settings).unwrap();
+        }
+        // Nothing else of Anthropic's changes the login.
+        let list = own("ANTHROPIC_MODEL=opus");
+        assert!(list.stale_ms().unwrap() < now_ms());
+        assert!(list.renew().is_err());
+        assert_eq!(list.models()[0].id, "claude-opus-5-5");
+
+        write(
+            &directory.join("next.json"),
+            &json!({"fetchedAt": now_ms(), "catalog": {"config": {"models": main("claude-opus-5-6")}}}),
+        );
+        Keeper::new().renew(&list);
+        assert_eq!(list.models()[0].id, "claude-opus-5-6");
+        assert!(list.stale_ms().unwrap() > now_ms());
+        let told = |name: &str| fs::read_to_string(directory.join(name)).unwrap();
+        assert_eq!(told("sent"), INITIALIZE, "no message, so no model turn");
+        assert!(told("args").starts_with("--lead -p --safe-mode "));
+        let environment = told("env");
+        let set = |line: &str| environment.lines().any(|set| set == line);
+        assert!(set("ANTHROPIC_MODEL=opus") && set("VENDETTA_INTERNAL=1"));
+        assert!(!environment.contains("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"));
     }
 
     fn shown(models: Vec<Model>) -> Vec<(&'static str, &'static str)> {

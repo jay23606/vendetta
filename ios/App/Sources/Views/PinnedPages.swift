@@ -1,8 +1,7 @@
 import VendettaKit
 import SwiftUI
 
-/// The pages pinned to a chat, under its header, as Telegram shows pinned
-/// messages: one opens at a tap; several show their count and the newest,
+/// The pages pinned to a chat, under its header: one opens at a tap; several show their count and the newest,
 /// and a tap lists them all. Its height never changes with what it shows, so
 /// the messages below stay where they are.
 struct PinnedPagesBar: View {
@@ -20,17 +19,17 @@ struct PinnedPagesBar: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pins.count == 1 ? "Pinned page" : "\(pins.count) pinned pages")
-                        .font(.caption.weight(.semibold))
+                        .font(Quiet.Fonts.kicker)
                         .foregroundStyle(Quiet.muted)
                         .lineLimit(1)
                     Text(newest.title)
-                        .font(.subheadline)
+                        .secondFont()
                         .foregroundStyle(Quiet.ink)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: pins.count == 1 ? "arrow.up.left.and.arrow.down.right" : "chevron.down")
-                    .font(.footnote.weight(.semibold))
+                    .font(Quiet.Fonts.section)
                     .foregroundStyle(Quiet.faint)
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
@@ -79,13 +78,13 @@ struct PinnedPagesList: View {
                             Haptics.select()
                             open(pin)
                         } label: {
-                            HStack(spacing: 12) {
+                            HStack(spacing: Quiet.Metrics.iconGap) {
                                 Image(systemName: "doc.richtext")
-                                    .foregroundStyle(.tint)
-                                    .frame(width: 28)
+                                    .foregroundStyle(Quiet.ink2)
+                                    .frame(width: Quiet.Metrics.icon)
                                 Text(pin.title)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
+                                    .font(Quiet.Fonts.rowTitle)
+                                    .foregroundStyle(Quiet.ink)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
@@ -103,7 +102,7 @@ struct PinnedPagesList: View {
                                     Task { await model.unpin(pin, topic: topic) }
                                 } label: {
                                     Image(systemName: "pin.slash")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Quiet.ink2)
                                         .frame(width: 52, height: 50)
                                         .contentShape(Rectangle())
                                 }
@@ -113,10 +112,10 @@ struct PinnedPagesList: View {
                             }
                         }
                     }
-                    if pin != pins.first { Divider().padding(.leading, 56) }
+                    if pin != pins.first { Hairline().padding(.leading, 46) }
                 }
             }
-            .background(Color(uiColor: .systemBackground))
+            .background(Quiet.paper)
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18, style: .continuous))
             .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
         }

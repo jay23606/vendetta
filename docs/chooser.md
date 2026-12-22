@@ -179,7 +179,7 @@ In the list:
 | F2 / Delete | Rename / delete |
 | Ctrl+o | The agent's terminal pane; another worker's or a sandbox's: its screen, read-only |
 | Alt+. | The chat's actions: snooze (an hour, tonight, tomorrow morning, or a time you type as `18:30` or `2026-12-24 09:00`), settle, and unsnooze or unsettle; pin, mute, keep, picture, managers, usage, team model and effort, restart, plugins' items |
-| g, then a letter | A plugin page, by the letter the web client's sidebar gives it |
+| g, then a letter | A plugin page, by the letter the web client gives it |
 | n | New agent in the selected project |
 
 In the message box:
@@ -189,7 +189,7 @@ In the message box:
 | Enter / Ctrl+Enter | Send / queue for after the turn |
 | Shift+Enter, Alt+Enter, Ctrl+J | New line |
 | Q | The chat's queue: edit, reorder, remove, resume, requeue what a restart dropped |
-| @ | Name another agent, an open task, an attachment (`@Photo 2`), or in a shared chat a person (a note only they see) |
+| @ | Name another agent (this project's first, in its order), an open task, an attachment (`@Photo 2`), or in a shared chat a person (a note only they see) |
 | Up | In an empty box, what you sent before |
 | Ctrl+V / Ctrl+F | Attach the clipboard's image or files / a file by path, Tab completing it |
 | Ctrl+z / Ctrl+c | Undo / clear the box; again when empty, quit |

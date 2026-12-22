@@ -86,9 +86,16 @@ env = { OPENCODE_PERMISSION = '"allow"' }
 - Efforts are Claude's `low` to `max`, Codex's `minimal` to `xhigh`, and omp's `off` to
   `max`; OpenCode takes none.
 - `models` replaces the models offered at creation and in a chat's model switch. Unset,
-  Claude offers its current models as its `/model` picker lists them for your account,
-  Codex what its `/model` lists, omp the models its last session started could run, and
-  OpenCode none. Any model may be typed.
+  Claude offers the newest model of each family on the login its agents start on (this
+  host's own, as its `/model` picker lists them, or the coordinator's), Codex what its
+  `/model` lists, omp the models its last session started could run, and OpenCode none.
+  Claude's and Codex's lists are renewed when something asks for them and they are an hour
+  old, without using a model: that ask gets the list as it was, and one after the renewal
+  the new list. The chooser asks every few seconds. The iPhone app and the web client ask
+  each time you open a new chat, and again when they reconnect, so after a quiet spell a new
+  model may show only the second time. Codex's list waits while its login is within an hour
+  of its expiry, until Codex refreshes it. Offline, the last lists stay. Any model may be
+  typed.
 - `command` is the program this host runs for the harness, then any arguments that lead
   every launch. A name is found on `PATH`. Launches, schedules, project agents, team
   members, and the Master use it. A harness whose program is missing is not offered.
@@ -228,8 +235,9 @@ conversation shows a bookmark.
 An ephemeral conversation is stopped and deleted once it has been idle for
 `ephemeral_after`, whether auto-delete is on or not: no turn running, no question or
 approval open, and no message sent or waiting for that long. The worker checks every
-minute. The apps' flame button makes a new chat ephemeral, and **Make Ephemeral** in a
-chat's menu an existing one; `vendetta agent create --ephemeral` and
+minute. **Ephemeral** on the new chat screen makes a new chat ephemeral (a switch on the
+web, the flame button on iPhone), and **Make Ephemeral** in a chat's menu an existing
+one; `vendetta agent create --ephemeral` and
 `vendetta agent ephemeral KEY` (`--off` to clear) do the same. Keeping a conversation
 ends its being ephemeral, and the reverse. The Master, a manager whose team has members,
 a member while a manager of it runs, a declared agent, and a schedule's conversation

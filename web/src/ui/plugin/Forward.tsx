@@ -1,11 +1,11 @@
 // What a page's `{copy}` and `{navigate: {forward: {draft}}}` do: the clipboard,
 // and a dialog of live chats, the chosen one opening with the draft in its composer.
-import { isManager } from "../../kit/teams";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { forwardChoices } from "../../kit/forward";
 import { store, useApp } from "../../model/store";
-import { Avatar, Dialog, ProjectBar } from "../common";
+import { Dialog } from "../common";
+import { AgentPick } from "../picks";
 import { finePointer } from "../viewport";
 
 /** Puts text on the clipboard and says so; a browser without the clipboard API copies through a hidden field. */
@@ -44,8 +44,8 @@ export function ForwardDialog({ draft, onClose }: { draft: string; onClose: () =
   };
   const first = draft.split("\n")[0];
   return (
-    <Dialog title="Send to agent" onClose={onClose} className="forward-dialog">
-      <p className="muted small forward-dialog__draft">{first}</p>
+    <Dialog title="Send to agent" onClose={onClose} className="forward-dialog dialog--picker">
+      <p className="dialog__lead forward-dialog__draft">{first}</p>
       <span className="search">
         <Search size={15} aria-hidden />
         <input
@@ -62,25 +62,13 @@ export function ForwardDialog({ draft, onClose }: { draft: string; onClose: () =
           autoFocus={finePointer()}
         />
       </span>
-      <div className="project-picker" role="list" aria-label="Live chats">
-        {!choices.length && <p className="muted">{query.trim() ? `No live chat matches “${query.trim()}”.` : "No agent is running."}</p>}
-        {choices.map(({ topic, project }) => {
-          const title = topic.master ? "Master" : topic.title;
-          return (
-            <button type="button" role="listitem" key={topic.id} className="project-option" onClick={() => pick(topic.id)}>
-              <Avatar name={title} state={topic.state} master={topic.master} avatar={topic.avatar} team={isManager(topic)} topic={topic.id} size={28} />
-              <span className="project-option__text">
-                <span className="project-option__title">{title}</span>
-                {project && (
-                  <span className="muted small forward-dialog__project">
-                    <ProjectBar project={project} small />
-                    {project}
-                  </span>
-                )}
-              </span>
-            </button>
-          );
-        })}
+      {!choices.length && <p className="project-picker__none">{query.trim() ? `No live chat matches “${query.trim()}”.` : "No agent is running."}</p>}
+      <div className="rows" role="list" aria-label="Live chats">
+        {choices.map(({ topic }) => (
+          <button type="button" role="listitem" key={topic.id} className="item project-option" onClick={() => pick(topic.id)}>
+            <AgentPick topic={topic} title={topic.master ? "Master" : topic.title} className="project-option__title" />
+          </button>
+        ))}
       </div>
     </Dialog>
   );

@@ -20,7 +20,13 @@ import { appsAction, appsContributions, appsPageOf, resetApps } from "./apps";
 import { resetResources, resourcesContributions, resourcesHooks, resourcesOverview, resourcesPage, resourcesRoute } from "./resources";
 import { resetUsage, usageAction, usageContributions, usageHooks, usagePage, usageRoute } from "./usage";
 
-const PROBLEM: Record<string, string> = { failed: "Last run failed", uncertain: "Last run uncertain", recovery: "Needs recovery" };
+/** A schedule's notice: what it says ahead of the name, the name with what to do, and its tone. */
+const problemOf = (s: J): { kicker: string; text: string; tone: string } => {
+  const name = s.name ?? s.id;
+  if (s.problem === "recovery") return { kicker: "Paused", text: `${name}: check the last run`, tone: "ask" };
+  if (s.problem === "uncertain") return { kicker: "Last run: outcome unknown", text: name, tone: "ask" };
+  return { kicker: "Last run failed", text: name, tone: "alarm" };
+};
 const LANES = [
   { key: "lane:needs", id: "needs", list: "attention", title: "Needs you", state: "question", tone: "ask", empty: "Nothing waiting" },
   { key: "lane:working", id: "working", list: "running", title: "Working", state: "running", empty: "Nothing working" },
@@ -65,15 +71,22 @@ function fileLine(file: J): string {
   return `${pending} added to vendetta.toml wait${pending === 1 ? "s" : ""} for your approval`;
 }
 
+/** One out of usage waits on the owner, as plugins/dashboard places it. */
+const placed = (o: J): J => ({ ...o, attention: [...o.attention, ...o.ready.filter((a: J) => a.state === "limited")], ready: o.ready.filter((a: J) => a.state !== "limited") });
+/** Left out until muted ones are shown: a muted agent, unless an approval waits. */
+const quiet = (a: J): boolean => a.muted === true && a.state !== "approval";
+const asking = (o: J): number => placed(o).attention.filter((a: J) => !quiet(a)).length;
+
 function verdict(o: J): string {
-  const needs = o.attention.length;
-  const working = o.running.length;
-  const parts = [needs ? `${needs} ${needs === 1 ? "agent needs" : "agents need"} you` : "", working ? `${working} working` : ""].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "all quiet";
+  const needs = o.attention.filter((a: J) => !quiet(a)).length;
+  const working = o.running.filter((a: J) => !quiet(a)).length;
+  const parts = [needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : "", working ? `${working} working` : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "All quiet";
 }
 
 /** The dashboard's page, from the overview, as plugins/dashboard builds it. */
-export function dashboardPage(o: J): { title: string; root: string; nodes: Record<string, J> } {
+export function dashboardPage(overview: J): { title: string; root: string; nodes: Record<string, J> } {
+  const o = placed(overview);
   const nodes: Record<string, J> = {};
   // Each chat's conversation, and the managers above each chat at any depth.
   const conversation: Record<string, string> = {};
@@ -107,7 +120,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
       // Its own conversation and every manager's above it: picking a team shows its manager too.
       const team = [key, ...(a.topic ? above(a.topic).map(keyOfChat) : [])];
       if (manages) managers.push({ key, title: a.title });
-      const muted = a.muted === true;
+      const muted = quiet(a);
       nodes[node] = {
         kind: "agent",
         style: "card",
@@ -115,7 +128,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
         facets: { project: [a.project], provider: [a.provider], team, muted: ["show"] },
         ...(muted ? { only: { muted: ["show"] } } : {}),
         search: [a.title, a.detail, a.project, a.provider],
-        ...(lane.id === "needs" ? { answers: true } : {}),
+        ...(lane.id === "needs" && a.state !== "limited" ? { answers: true } : {}),
         ...(manages ? { actions: [{ label: "Show team", aria: "Show the team of {title}", icon: { symbol: "team" }, on: { filter: { team: [key] } } }] } : {}),
       };
       lanes[lane.key].push(node);
@@ -169,7 +182,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
   }
   for (const s of o.schedules.problems) {
     const key = `notice:schedule:${s.id}`;
-    nodes[key] = { kind: "notice", kicker: PROBLEM[s.problem ?? "failed"], text: s.prompt || s.id, tone: "alarm", ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
+    nodes[key] = { kind: "notice", ...problemOf(s), on: { navigate: { schedule: { id: s.id } } } };
     notices.push(key);
   }
   for (const f of o.project_files ?? []) {
@@ -182,24 +195,24 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
     kind: "filter_bar",
     facets: [
       { id: "muted", label: "Hide muted", style: "toggle", options: [{ value: "show", label: "Show muted" }] },
-      { id: "project", label: "Project", style: "chips", options: projects.filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, project: { name: p.name } })) },
-      { id: "provider", label: "Provider", style: "menu", options: providers.map((p) => ({ value: p, label: p, provider: p })) },
+      { id: "project", label: "Project", style: "menu", options: projects.filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, project: { name: p.name } })) },
+      { id: "provider", label: "Harness", style: "menu", options: providers.map((p) => ({ value: p, label: p, provider: p })) },
       { id: "team", label: "Team", style: "menu", icon: { symbol: "team" }, options: managers.map((m) => ({ value: m.key, label: m.title })) },
     ],
   };
-  nodes.lanes = { kind: "lanes", open: lanes["lane:needs"].length ? "lane:needs" : "lane:working", animate: "move", children: LANES.map((l) => l.key) };
+  nodes.lanes = { kind: "lanes", open: asking(overview) ? "lane:needs" : "lane:working", animate: "move", children: LANES.map((l) => l.key) };
   for (const lane of LANES) {
     const { key, list: _, ...fields } = lane;
     nodes[key] = { kind: "lane", count: "visible", ...fields, ...(lane.id === "needs" ? { footer: ["coming"] } : {}), children: lanes[key] };
   }
 
   const zone = o.tasks.timezone || undefined;
-  const next = o.schedules.available ? o.schedules.next.slice(0, 3) : [];
+  const next = o.schedules.available ? o.schedules.next : [];
   const tasks = o.tasks.available ? o.tasks.items : [];
   const coming: string[] = [];
-  for (const s of next) {
+  for (const s of next.slice(0, 3)) {
     const key = `run:${s.id}`;
-    nodes[key] = { kind: "row", title: s.id, spans: s.next_ms !== undefined ? [{ time: s.next_ms, style: "run", zone }] : [], ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
+    nodes[key] = { kind: "row", title: s.name ?? s.id, spans: s.next_ms !== undefined ? [{ time: s.next_ms, style: "run" }] : [], ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
     coming.push(key);
   }
   for (const t of tasks) {
@@ -210,19 +223,20 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
   const knownProjects = new Set(projects.filter((p) => p.name).map((p) => p.name));
   for (const r of projectChoices(false).projects) if (r.name) knownProjects.add(r.name);
   const totalProjects = knownProjects.size;
-  const activeProjects = projects.filter((p) => p.name).length;
-  const projectsText = totalProjects === 0 ? "No projects" : activeProjects > 0 ? `${totalProjects} ${totalProjects === 1 ? "project" : "projects"} · ${activeProjects} active` : `${totalProjects} ${totalProjects === 1 ? "project" : "projects"}`;
+  const activeProjects = new Set([...o.attention, ...o.running, ...o.ready].map((a) => a.project).filter(Boolean)).size;
+  const projectsText = totalProjects === 0 ? "None yet" : activeProjects > 0 ? `${totalProjects} · ${activeProjects} active` : String(totalProjects);
   nodes["coming:projects"] = { kind: "row", title: "Projects", spans: [{ text: projectsText, faint: true }], on: { page: "projects" } };
   coming.push("coming:projects");
   nodes.coming = { kind: "list", title: "Coming up", show: "narrow", children: coming };
   nodes.strip = { kind: "stack", axis: "row", style: "strip", show: "wide", title: "Coming up", children: ["strip:projects", "strip:next", "strip:today", ...hosts.strip.map(([key]) => key), "usage"] };
-  nodes["strip:projects"] = { kind: "row", kicker: "Projects", label: "Projects", spans: [{ text: projectsText, faint: totalProjects === 0 }], on: { page: "projects" } };
+  nodes["strip:projects"] = { kind: "row", kicker: "Projects", label: "Projects", spans: [{ text: projectsText, faint: totalProjects === 0, mono: true }], on: { page: "projects" } };
   for (const [key, node] of hosts.strip) nodes[key] = node;
+  const more = (count: number) => (count > 1 ? [{ text: `+${count - 1}`, faint: true, mono: true }] : []);
   nodes["strip:next"] = {
     kind: "row",
     kicker: "Next",
     label: "Next runs",
-    spans: next.length ? next.flatMap((s: J) => [...(s.next_ms !== undefined ? [{ time: s.next_ms, style: "run", zone }] : []), { text: s.id }, ...(s.project ? [{ text: ` · ${s.project}`, faint: true }] : [])]) : [{ text: "Nothing scheduled", faint: true }],
+    spans: next.length ? [...(next[0].next_ms !== undefined ? [{ time: next[0].next_ms, style: "run" }] : []), { text: next[0].name ?? next[0].id }, ...more(next.length)] : [{ text: "Nothing scheduled", faint: true }],
     on: { navigate: { schedules: {} } },
   };
   const overdue = tasks.filter((t: J) => t.overdue).length;
@@ -231,7 +245,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
     kicker: "Today",
     label: "Today's tasks",
     spans: tasks.length
-      ? [{ text: String(tasks.length), mono: true }, ...(overdue ? [{ text: `${overdue} overdue`, tone: "alarm" }] : []), ...tasks.slice(0, 2).map((t: J) => ({ text: t.title, ...(t.overdue ? { tone: "alarm" } : {}) }))]
+      ? [...(overdue ? [{ text: `${overdue} overdue`, tone: "alarm" }] : []), { text: (tasks.find((t: J) => t.overdue) ?? tasks[0]).title }, ...more(tasks.length)]
       : [{ text: o.tasks.available ? "Nothing due" : "Tasks are off", faint: true }],
     on: { navigate: { tasks: {} } },
   };
@@ -257,8 +271,8 @@ export function contributions(): J[] {
 function listed(): J[] {
   const o = overview();
   return [
-    ...(uiWorld.dashboard ? [{ plugin: "dashboard", id: "overview", slot: "nav", label: "Overview", icon: { symbol: "grid" }, home: true, order: 0, badge: o.attention.length, on: { page: "overview" } }] : []),
-    { plugin: "notes", id: "note", slot: "chat_menu", label: "Add note", on: { action: "note" } },
+    ...(uiWorld.dashboard ? [{ plugin: "dashboard", id: "overview", slot: "nav", label: "Overview", icon: { symbol: "grid" }, home: true, order: 0, badge: asking(o), on: { page: "overview" } }] : []),
+    { plugin: "notes", id: "note", slot: "chat_menu", label: "Add note", icon: { symbol: "form" }, on: { action: "note" } },
     ...diffContributions(),
     ...forgesContributions(),
     ...appsContributions(),
@@ -299,7 +313,8 @@ function builtPage(plugin: string, page: string) {
 }
 
 /** The Projects management page (`projects`), matching plugins/dashboard/src/page.rs. */
-export function projectsPage(o: J): { title: string; root: string; nodes: Record<string, J> } {
+export function projectsPage(overview: J): { title: string; root: string; nodes: Record<string, J> } {
+  const o = placed(overview);
   const nodes: Record<string, J> = {};
   const byName = new Map<string, { needs: number; working: number; ready: number; ended: number; default_place: string }>();
   const ensure = (name: string) => {

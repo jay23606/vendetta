@@ -1,138 +1,218 @@
-/* Question cards: a kicker in the question's tone, the question as a heading, options as ruled rows. */
-.question {
+/* MARK: What waits for the owner in a chat is a card: its sign and words in its tone, then what it asks and the answers */
+
+.chat-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
   width: 100%;
-  max-width: 560px;
-  padding: var(--space-sm) var(--space-md) var(--space-xs);
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--rise);
+  background: var(--panel);
+  color: var(--ink);
 }
-.question__head {
+.ask-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-}
-.question__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--ink-2);
-}
-.question__step {
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--ink-2);
-}
-.question__prompt {
-  font-size: var(--text-lg);
+  gap: 7px;
+  min-width: 0;
+  color: var(--tone-ink);
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.4;
-  color: var(--ink);
+}
+.ask-head__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+/* The answer that goes on is ink whatever the project's color: amber, green or red here would say a state. */
+.chat-card__actions {
+  --accent: var(--ink);
+  --accent-ink: var(--panel);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+}
+/* Once it is over, one quiet line that opens to what it was, as the agent's work between its words is. */
+.quiet-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  margin: 0 0 0 -4px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  text-align: left;
+}
+button.quiet-line {
+  cursor: pointer;
+}
+button.quiet-line:hover {
+  background: var(--hover);
+}
+.quiet-line__mark {
+  flex: none;
+  color: var(--ink-3);
+}
+.quiet-line__mark.is-allowed {
+  color: var(--tone-live-ink);
+}
+.quiet-line__mark.is-denied {
+  color: var(--tone-alarm-ink);
+}
+.quiet-line__lead {
+  flex: none;
+  font-weight: 500;
+}
+.quiet-line__what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asked__chevron {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform var(--dur-short) var(--ease-out);
+}
+.asked__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* MARK: A question: what it asks, then each option as a button of its own */
+
+.question__prompt {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.45;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .question__prompt.is-review {
   font-weight: 400;
-  font-size: var(--text-body);
 }
 .question__hint,
 .question__extra {
-  font-size: var(--text-xs);
+  margin: 0;
   color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .question__options {
   display: grid;
-  margin: 0 calc(-1 * var(--space-md));
+  gap: 6px;
+  margin-top: var(--space-2xs);
 }
 .option {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
+  gap: 10px;
   width: 100%;
-  padding: 8px var(--space-md);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
   color: var(--ink);
-  text-align: left;
   font: inherit;
+  text-align: left;
   cursor: pointer;
-  transition: background-color var(--dur-short) var(--ease-out);
+  transition:
+    background-color var(--dur-short) var(--ease-out),
+    border-color var(--dur-short) var(--ease-out);
 }
-.option:hover:not(:disabled),
+.option:hover:not(:disabled) {
+  background: var(--hover);
+}
 .option.is-on {
+  border-color: var(--ink-2);
   background: var(--fill);
 }
 .option:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
   color: var(--ink-2);
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 .option__mark {
   flex: none;
+  display: grid;
+  place-items: center;
   width: 16px;
   height: 16px;
   margin-top: 2px;
-  border: 1.5px solid var(--line);
-  background: transparent;
-  transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
-}
-.option__mark.is-round {
-  border-radius: 50%;
-}
-.option__mark.is-box {
+  border: 1.5px solid var(--ink-3);
   border-radius: 4px;
 }
 .option.is-on .option__mark {
   border-color: var(--ink);
-  background: radial-gradient(circle, var(--ink) 45%, transparent 50%);
-}
-.option.is-on .option__mark.is-box {
   background: var(--ink);
-  box-shadow: inset 0 0 0 3px var(--ground);
+  color: var(--panel);
 }
 .option__text {
+  flex: 1;
   display: grid;
-  gap: 2px;
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .option__label {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-xs);
+  gap: 0 var(--space-xs);
+  font-size: var(--text-row);
   font-weight: 500;
-  font-size: var(--text-sm);
 }
 .option__recommended {
+  color: var(--ink-2);
   font-size: var(--text-xs);
   font-weight: 400;
-  color: var(--ink-2);
 }
 .option__detail {
-  font-size: var(--text-xs);
   color: var(--ink-2);
+  font-size: var(--text-sm);
   white-space: pre-wrap;
 }
-/* Other and Cancel are words; Done and Submit keep their weight. */
-.question__actions .question__text-button {
-  padding-inline: var(--space-xs);
-  color: var(--ink-2);
+.option__number {
+  flex: none;
+  margin-top: 1px;
 }
-.question__actions .question__text-button:hover:not(:disabled) {
-  color: var(--ink);
-}
-.question__actions {
-  margin: 0 calc(-1 * var(--space-xs));
-}
+/* Other and Cancel are words on the options' own edge; Done and Submit keep their weight. */
 .question__actions,
 .choices__row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+.question__actions {
+  margin-bottom: -4px;
+}
+.question__actions .question__text-button {
+  color: var(--ink-2);
+}
+.question__actions .question__text-button:first-child {
+  margin-left: -10px;
+}
+.question__actions .question__text-button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.question__keys {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 .choices {
   display: grid;
@@ -144,77 +224,20 @@
   flex: 1;
 }
 
-/* A question that takes no more answers: one quiet line, opened to what it asked. */
+/* A question that takes no more answers, opened to what it asked. */
 .asked {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
   width: 100%;
-  max-width: 560px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-}
-.asked.is-open {
-  border-color: var(--line);
-}
-.asked__line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  width: 100%;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.asked__line:hover {
-  background: var(--hover);
-}
-/* The question's diamond, hollow and uncolored: nothing waits on it now. */
-.asked__mark {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin: 0 2px;
-  border: 1.5px solid currentColor;
-  transform: rotate(45deg);
-}
-.asked__label {
-  flex: none;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.4;
-}
-.asked__title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
+  border-radius: var(--radius-tag);
 }
 .asked__count {
   flex: none;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-}
-.asked__chevron {
-  flex: none;
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.asked__chevron.is-open {
-  transform: rotate(180deg);
+  color: var(--ink-3);
 }
 .asked__pages {
-  display: grid;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-top: 1px solid var(--line);
+  margin-top: var(--space-2xs);
 }
 .asked__page {
   display: grid;
@@ -226,20 +249,19 @@
   border-top: 1px solid var(--line);
 }
 .asked__step {
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--ink-2);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
 }
 .asked__prompt {
+  margin: 0;
+  color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 500;
-  color: var(--ink-2);
   white-space: pre-wrap;
 }
 .asked__prompt.is-review {
-  font-weight: 400;
   color: var(--ink-2);
+  font-weight: 400;
 }
 .asked__options {
   display: grid;
@@ -251,15 +273,13 @@
 .asked__options li {
   display: flex;
   gap: var(--space-xs);
-  font-size: var(--text-sm);
   color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .asked__number {
   flex: none;
-  min-width: 1.4em;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.75;
+  min-width: 1.2em;
+  color: var(--ink-3);
 }
 .asked__option {
   display: grid;
@@ -267,53 +287,45 @@
 .asked__recommended,
 .asked__detail,
 .asked__extra {
-  font-size: var(--text-xs);
   color: var(--ink-2);
+  font-size: var(--text-xs);
   white-space: pre-wrap;
 }
 /* What the owner typed while it asked, as their prompts read. */
 .asked__reply {
-  position: relative;
-  padding: 2px var(--space-xs) 2px 22px;
+  margin: 0;
+  padding: 4px 10px;
   border-radius: var(--radius-control);
   background: var(--owner);
   color: var(--ink);
   font-size: var(--text-sm);
   white-space: pre-wrap;
 }
-.asked__reply::before {
-  content: "\203A";
-  position: absolute;
-  left: 9px;
-  top: 2px;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: var(--leading);
-  color: var(--ink-2);
-}
 
-/* The answer the agent took: the owner's words, in the band their prompts use. */
+/* MARK: The answer the agent took: a quiet line, opened to every question with its answer */
+
 .answered {
   display: grid;
-  gap: var(--space-xs);
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-2xs);
   width: 100%;
-  max-width: 560px;
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-card);
-  background: var(--owner);
-  color: var(--ink);
+  border-radius: var(--radius-tag);
 }
-.answered__label {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--ink-2);
+.answered__pick {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.answered__more {
+  flex: none;
 }
 .answered__items {
-  display: grid;
   gap: var(--space-sm);
   margin: 0;
-  padding: 0;
   list-style: none;
 }
 .answered__item {
@@ -322,194 +334,57 @@
 }
 .answered__item + .answered__item {
   padding-top: var(--space-sm);
-  border-top: 1px solid var(--owner-edge);
+  border-top: 1px solid var(--line);
 }
 .answered__header {
+  color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--ink-2);
 }
 .answered__question {
-  font-size: var(--text-sm);
+  margin: 0;
   color: var(--ink-2);
+  font-size: var(--text-sm);
   white-space: pre-wrap;
 }
 .answered__answer {
   display: grid;
   gap: 2px;
-  margin-top: 2px;
 }
 .answered__choice,
 .answered__custom {
-  position: relative;
   margin: 0;
-  padding-left: 16px;
-  font-weight: 500;
   color: var(--ink);
+  font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.answered__choice::before,
-.answered__custom::before {
-  content: "\203A";
-  position: absolute;
-  left: 1px;
-  top: 0;
-  font-size: var(--text-body);
-  font-weight: 600;
-  line-height: var(--leading);
-  line-height: inherit;
-  color: var(--ink-2);
 }
 .answered__custom q {
   quotes: "\201C" "\201D";
 }
 .answered__note,
 .answered__none {
-  padding-left: 16px;
-  font-size: var(--text-xs);
+  margin: 0;
   color: var(--ink-2);
+  font-size: var(--text-sm);
   white-space: pre-wrap;
 }
 .answered__note-label {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.4;
-}
-/* What it asked, on one line, when nothing was answered. */
-.answered__asked {
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-  white-space: pre-wrap;
+  color: var(--ink-3);
 }
 /* "Show what was asked": the menus the receipt stands for, read-only. */
 .answered__toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-xs);
-  padding: var(--space-xs) 0 2px;
+  gap: 5px;
+  padding: 2px 0;
   border: 0;
-  border-top: 1px solid var(--owner-edge);
-  border-radius: 0;
-  background: transparent;
+  background: none;
   color: var(--ink-2);
+  font: inherit;
   font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1.4;
-  text-align: left;
   cursor: pointer;
 }
 .answered__toggle:hover {
   color: var(--ink);
-}
-.answered.is-cancelled .answered__toggle {
-  border-top-color: var(--line);
-}
-.answered__asked-pages {
-  display: grid;
-  gap: var(--space-sm);
-}
-/* Cancelled: nothing went to the agent, so no band; the questions it asked, quiet. */
-.answered.is-cancelled {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.answered.is-cancelled .answered__question {
-  color: var(--ink-2);
-}
-.answered.is-cancelled .answered__item + .answered__item {
-  border-top-color: var(--line);
-}
-
-/* Options carry their digit: 1–9 answers the newest waiting question. A single choice shows it in place of the round mark. */
-.option__number {
-  flex: none;
-  width: 16px;
-  margin-top: 1px;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.5;
-  text-align: center;
-}
-.option__mark.is-round {
-  display: none;
-}
-.option.is-on .option__number {
-  color: var(--ink);
-}
-.question__keys {
-  margin: var(--space-xs) 0 0;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-}
-.question__keys .mono {
-  color: var(--ink-2);
-}
-
-/* An answered question is one quiet line, its answer after it; opened, the band shows each question. */
-.answered.is-receipt {
-  gap: 0;
-  padding: 0;
-  background: transparent;
-  max-width: none;
-}
-.answered.is-receipt.is-open {
-  padding-bottom: var(--space-xs);
-}
-.answered__line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
-}
-.answered__line:hover {
-  color: var(--ink);
-}
-.answered__tick {
-  flex: none;
-}
-.answered__lead {
-  flex: none;
-}
-.answered__what {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.answered__sep {
-  flex: none;
-}
-.answered__pick {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-2);
-}
-.answered__more {
-  flex: none;
-}
-.answered.is-receipt.is-open .answered__items {
-  padding: var(--space-xs) var(--space-md);
-  border-radius: var(--radius-card);
-  background: var(--owner);
 }

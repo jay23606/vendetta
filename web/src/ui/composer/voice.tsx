@@ -7,17 +7,11 @@ import { Recorder, type VoiceNote } from "../../model/recorder";
 import { store, useApp, voiceModeOn } from "../../model/store";
 import { Button, Dialog, cx } from "../common";
 
-/** Talk instead of typing: voice mode, beside the field. */
-export function ComposerModes({ topic, compact }: { topic?: string; compact?: boolean }) {
+/** Talk instead of typing: voice mode, beside the mic while nothing is typed. */
+export function VoiceModeButton({ topic }: { topic?: string }) {
   const voiceOn = useApp(voiceModeOn);
   if (!voiceOn) return null;
-  return (
-    <div className={cx("modes", compact && "modes--compact")}>
-      <Button size="sm" variant="ghost" icon={<AudioLines size={15} />} onClick={() => store.startVoiceMode(topic)} title="Talk with the agent and hear its replies" label={compact ? "Voice mode" : undefined}>
-        {compact ? undefined : "Voice"}
-      </Button>
-    </div>
-  );
+  return <Button size="sm" variant="ghost" className="composer__voice" icon={<AudioLines size={17} />} onClick={() => store.startVoiceMode(topic)} title="Voice mode: talk with the agent and hear its replies" label="Voice mode" />;
 }
 
 /** Hold to record and release to send; slide left to cancel, or up to lock and keep recording hands-free. */

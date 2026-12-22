@@ -853,25 +853,6 @@ fn a_turn_that_ends_with_background_work_alerts_its_managers_at_once_and_the_own
     );
 }
 
-#[test]
-fn a_worker_whose_binary_an_install_replaced_says_so() {
-    let install = tempfile::tempdir().unwrap();
-    let binary = install.path().join("sleeper");
-    std::fs::copy("/bin/sleep", &binary).unwrap();
-    let mut child = vendetta_instance::command(&binary)
-        .arg("30")
-        .spawn()
-        .unwrap();
-    assert_eq!(replaced_binary(child.id()), None);
-    // An install writes the new file beside it and renames it over.
-    let staged = install.path().join("sleeper.new");
-    std::fs::copy("/bin/sleep", &staged).unwrap();
-    std::fs::rename(&staged, &binary).unwrap();
-    assert_eq!(replaced_binary(child.id()), Some(binary));
-    child.kill().unwrap();
-    child.wait().unwrap();
-}
-
 /// #262: an owner's mute of a sandbox agent in no host team is the sandbox's, so the host's
 /// mutes never hold it. The host takes it from the listing (`listed`) for the sandbox's
 /// activity entries. A host agent's listing says nothing the host's mutes do not.

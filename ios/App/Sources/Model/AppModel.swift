@@ -598,8 +598,6 @@ final class AppModel {
     /// Timers being cancelled, by ID, until the server answers.
     var cancellingTimers: Set<String> = []
     var inspection: Inspection?
-    /// Commands and terminal snapshots shown in a sheet, kept out of the chat.
-    @ObservationIgnored var suppressed: Set<String> = []
 
     /// What each row was last drawn from, so only rows whose facts changed go to the kit.
     @ObservationIgnored var lookFacts: [String: RowLook.Facts] = [:]

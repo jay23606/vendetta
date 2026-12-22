@@ -5,29 +5,34 @@ import VendettaKit
 /// why nothing can be sent.
 struct MessageBox<Content: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.pickerSpace) private var pickerSpace
     let topic: String?
     @ViewBuilder var content: Content
 
     static var radius: CGFloat { 22 }
+    /// The room over it, which gives way to a list with what stands there.
+    static var above: CGFloat { 6 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         VStack(spacing: 0) {
-            if let topic, let info = model.feed(topic).topic {
-                if info.starting {
-                    StartBar(topic: info)
-                    Hairline()
-                } else {
-                    ChatStrip(topic: topic)
+            VStack(spacing: 0) {
+                if let topic, let info = model.feed(topic).topic {
+                    if info.starting {
+                        StartBar(topic: info)
+                        Hairline()
+                    } else {
+                        ChatStrip(topic: topic)
+                    }
                 }
             }
+            .modifier(GivesWay(part: .strip, space: pickerSpace))
             content
         }
         .frame(maxWidth: .infinity)
         .background(Quiet.paper2, in: shape)
         .overlay { shape.strokeBorder(Quiet.rule2, lineWidth: 1).allowsHitTesting(false) }
         .padding(.horizontal, 12)
-        .padding(.top, 6)
         .padding(.bottom, 8)
     }
 }
@@ -89,9 +94,6 @@ struct ChatStrip: View {
         if let strip = feed.strip { return strip }
         guard let info = feed.topic else { return nil }
         let state = model.shownState(info)
-        if state == .exited {
-            return StripLine(state: state, text: info.ended == nil ? "Ended, a message starts it again" : "Ended")
-        }
         if let plan = feed.plan { return StripLine(state: state, text: plan.step ?? "Plan done") }
         if feed.queued || feed.cards != nil { return StripLine(state: state, text: Self.queued(feed) ?? "Queued") }
         if let subagents = feed.words.subagents { return StripLine(state: state, text: "\(subagents) working") }
@@ -109,7 +111,7 @@ struct ChatStrip: View {
             HStack(spacing: 8) {
                 StateGlyph(state: head.state, size: 14)
                 HStack(spacing: 6) {
-                    Text(head.text).font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
+                    Text(head.text).secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
                     if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) ?? (head.state == .running ? start : nil) {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(Elapsed.text(max(0, context.date.timeIntervalSince(since))))
@@ -231,7 +233,7 @@ struct WorkSheet: View {
                     }
                 }
                 if feed.progress == nil, !feed.queued, feed.cards == nil, feed.subagents.isEmpty {
-                    Text("Nothing is planned or waiting now.").font(.subheadline).foregroundStyle(Quiet.ink2).modifier(WorkRow())
+                    Text("Nothing is planned or waiting now.").secondFont().foregroundStyle(Quiet.ink2).modifier(WorkRow())
                 }
             }
             .listStyle(.plain)
@@ -267,7 +269,7 @@ struct WorkSheet: View {
         Section {
             if feed.queue?.paused == true {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("A queued message was refused, so the queue stopped.").font(.subheadline).foregroundStyle(Quiet.askInk)
+                    Text("A queued message was refused, so the queue stopped.").secondFont().foregroundStyle(Quiet.askInk)
                     Button("Resume queue") { Task { await model.queue("resume", topic: topic) } }
                         .buttonStyle(QueueAction())
                 }
@@ -275,10 +277,10 @@ struct WorkSheet: View {
             }
             if feed.queue?.sending != nil {
                 Text("One queued message is with the agent; the next waits for its turn to end.")
-                    .font(.subheadline).foregroundStyle(Quiet.ink2).modifier(WorkRow())
+                    .secondFont().foregroundStyle(Quiet.ink2).modifier(WorkRow())
             }
             ForEach(cards) { card in
-                QueuedCardView(topic: topic, card: card, lines: 4) { editing = card }
+                QueuedCardView(topic: topic, card: card, lines: 4, headed: true) { editing = card }
                     .modifier(WorkRow())
                     .moveDisabled(!items.contains { $0.id == card.id } || items.count < 2)
             }
@@ -301,7 +303,7 @@ struct WorkSheet: View {
             if !dropped.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Lost when Vendetta restarted, never sent").font(.footnote).foregroundStyle(Quiet.askInk)
-                    ForEach(dropped) { Text($0.shown).font(.subheadline).foregroundStyle(Quiet.ink).lineLimit(3) }
+                    ForEach(dropped) { Text($0.shown).secondFont().foregroundStyle(Quiet.ink).lineLimit(3) }
                     HStack(spacing: 20) {
                         Button("Queue them again") { model.restoreDropped(topic, queue: true) }.buttonStyle(QueueAction())
                         Button("Discard", role: .destructive) { model.restoreDropped(topic, queue: false) }
@@ -332,7 +334,7 @@ struct QueueAction: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.medium))
+            .secondFont(.medium)
             .foregroundStyle(tone.opacity(configuration.isPressed ? 0.5 : 1))
             .fixedSize()
             .frame(minHeight: 36)
@@ -346,14 +348,18 @@ struct QueuedCardView: View {
     let topic: String
     let card: QueuedCard
     var lines = 2
+    /// Its list stands under its own "Queued".
+    var headed = false
     let edit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(card.text).font(.subheadline).foregroundStyle(Quiet.ink).lineLimit(lines)
+            Text(card.text).secondFont().foregroundStyle(Quiet.ink).lineLimit(lines)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 20) {
-                Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                if card.sending || !headed {
+                    Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                }
                 Spacer(minLength: 0)
                 ForEach(card.actions, id: \.self) { action in
                     Button(label(action)) { run(action) }
@@ -370,7 +376,8 @@ struct QueuedCardView: View {
         switch action {
         case .sendNow: "Send now"
         case .edit: "Edit"
-        case .remove: "Remove"
+        // A prompt its harness holds is cancelled, as its mark in the chat then says.
+        case .remove: card.waits == .harness ? "Cancel" : "Remove"
         }
     }
 

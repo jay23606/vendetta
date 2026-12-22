@@ -31,7 +31,7 @@ struct SendPanel: View {
                     spoken > 0 ? "\(spoken) spoken" : nil,
                 ].compactMap { $0 }.joined(separator: " · ")
             )
-            .font(.subheadline)
+            .secondFont()
             .foregroundStyle(.secondary)
             HStack(alignment: .bottom, spacing: 10) {
                 if recorder.active {
@@ -105,7 +105,7 @@ struct MarkRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(mark.note.isEmpty ? (mark.voice == nil ? "No note" : "Spoken note") : mark.note)
-                    .font(.subheadline)
+                    .secondFont()
                     .foregroundStyle(mark.note.isEmpty ? .secondary : .primary)
                     .lineLimit(3)
             }
@@ -319,12 +319,12 @@ struct CueRow: View {
         switch mark?.cue?.edit {
         case .change?:
             Text(cue.text).font(.caption).strikethrough().foregroundStyle(.secondary)
-            Text(mark?.cue?.suggest ?? "").font(.subheadline).foregroundStyle(Color(uiColor: MarkDrawing.ink))
+            Text(mark?.cue?.suggest ?? "").secondFont().foregroundStyle(Color(uiColor: MarkDrawing.ink))
         case .remove?:
-            Text(cue.text).font(.subheadline).strikethrough().foregroundStyle(.secondary)
+            Text(cue.text).secondFont().strikethrough().foregroundStyle(.secondary)
             Text("Remove").font(.caption.bold()).foregroundStyle(Color(uiColor: MarkDrawing.ink))
         default:
-            Text(cue.text).font(.subheadline)
+            Text(cue.text).secondFont()
         }
         if let mark, !mark.note.isEmpty {
             Label(mark.note, systemImage: "text.bubble").font(.caption).foregroundStyle(.secondary)

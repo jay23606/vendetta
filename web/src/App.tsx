@@ -1,9 +1,10 @@
-// The shell: the chat list, the open screen, and the agent beside it on wide screens.
+// The shell: the rail of screens and the chat list on the app's ground, then one panel with the open screen and,
+// on wide windows, the agent beside its chat.
 import { ContextAccent } from "./ui/ContextAccent";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { store, useApp } from "./model/store";
+import { routePath, store, useApp } from "./model/store";
 import { AlertBanner } from "./ui/AlertBanner";
 import { PluginScreen } from "./ui/plugin/PluginPage";
 import { Chat } from "./ui/Chat";
@@ -16,6 +17,7 @@ import { Project } from "./ui/Project";
 import { PageViewer } from "./ui/Pages";
 import { PageScreen } from "./ui/PageScreen";
 import { Pairing, Settings } from "./ui/Settings";
+import { Rail } from "./ui/Rail";
 import { Sidebar } from "./ui/Sidebar";
 import { Tasks } from "./ui/Tasks";
 import { VoicePanel } from "./ui/Voice";
@@ -83,11 +85,17 @@ export function App() {
   const inspectorRoom = width >= INSPECTOR_FROM && route.kind === "topic";
   const inspector = inspectorRoom && inspectorOpen;
   const narrow = width < 900;
-  const pageLabel = useApp((s) => (route.kind === "plugin" ? s.uiContributions().find((c) => c.plugin === route.plugin && "page" in c.on && c.on.page === route.page)?.label : undefined));
+  const link = useApp((s) => s.link.kind);
+  // Until a page comes with its title: its own in the menus, else what its plugin's page is called there.
+  const pageLabel = useApp((s) => {
+    if (route.kind !== "plugin") return undefined;
+    const pages = s.uiContributions().filter((c) => c.plugin === route.plugin && "page" in c.on);
+    return (pages.find((c) => "page" in c.on && c.on.page === route.page) ?? pages[0])?.label;
+  });
 
   // A page in the viewer goes back to where it was opened from.
   const pageViewFrom = useApp((s) => (route.kind === "page_view" ? s.pageViewFrom : undefined));
-  const back = route.kind === "page_view" && pageViewFrom ? { href: pageViewFrom, label: "Back" } : { href: "#/", label: "Chats" };
+  const back = route.kind === "page_view" && pageViewFrom ? { href: pageViewFrom, label: "Back" } : route.kind === "schedule" ? { href: `#/${routePath({ kind: "schedules", project: route.project })}`, label: "Schedules" } : { href: "#/", label: "Chats" };
   // Back, from the keyboard: the screen's own back button, then where the back link goes.
   useShortcut("back", () => {
     const seen = (el: Element | null) => !!el && el.getClientRects().length > 0;
@@ -123,7 +131,7 @@ export function App() {
       screen = <PageScreen key={`${route.preview ? "preview" : "view"}/${route.page}`} name={route.page} preview={route.preview} chatHint={route.topic} narrow={narrow} />;
       break;
     case "plugin":
-      screen = <PluginScreen key={`${route.plugin}/${route.page}`} plugin={route.plugin} page={route.page} narrow={narrow} label={pageLabel ?? route.page} />;
+      screen = <PluginScreen key={`${route.plugin}/${route.page}`} plugin={route.plugin} page={route.page} narrow={narrow} label={pageLabel ?? "Page"} />;
       break;
     default:
       // A phone's home is the chat list; a desktop's, a plugin's home page, else it waits for a chat.
@@ -146,29 +154,32 @@ export function App() {
       </>
     );
   return (
-    <div className={cx("shell", inspector && "has-inspector", narrow && "is-narrow", route.kind === "home" && "at-home")}>
+    <div className={cx("shell", inspector && "has-inspector", narrow && "is-narrow", route.kind === "home" && "at-home")} data-link={link}>
+      <Rail />
       <Recover part="sidebar">
         <Sidebar />
       </Recover>
       <ContextAccent />
-      <div className="shell__main">
-        {narrow && route.kind !== "home" && (
-          <a className="back-link" href={back.href}>
-            <ArrowLeft size={16} aria-hidden /> <span className="back-link__label">{back.label}</span>
-          </a>
-        )}
-        <Recover part="screen">{screen}</Recover>
-        {voiceTopic !== null && !showingVoiceChat && (
-          <div className="voice-dock">
-            <VoicePanel showsChat floating />
-          </div>
+      <div className="shell__panel">
+        <div className="shell__main">
+          {narrow && route.kind !== "home" && (
+            <a className="back-link" href={back.href}>
+              <ArrowLeft size={16} aria-hidden /> <span className="back-link__label">{back.label}</span>
+            </a>
+          )}
+          <Recover part="screen">{screen}</Recover>
+          {voiceTopic !== null && !showingVoiceChat && (
+            <div className="voice-dock">
+              <VoicePanel showsChat floating />
+            </div>
+          )}
+        </div>
+        {inspector && (
+          <Recover part="inspector">
+            <Inspector topic={route.kind === "topic" ? route.topic : undefined} />
+          </Recover>
         )}
       </div>
-      {inspector && (
-        <Recover part="inspector">
-          <Inspector topic={route.kind === "topic" ? route.topic : undefined} />
-        </Recover>
-      )}
       {inspection && !inspectionHere && <InspectionDialog />}
       {editingManagers && <ManagersDialog topic={editingManagers} onClose={() => store.editManagers()} />}
       {linkedPage && (

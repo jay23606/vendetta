@@ -338,3 +338,27 @@ fn answers_read_as_their_cards_show_them() {
         assert_eq!(json!(shown), case["shown"], "{}", case["name"]);
     }
 }
+
+#[test]
+fn a_reply_that_opens_with_a_list_previews_its_first_item() {
+    let preview = |text: &str| {
+        let wire = json!({"id": "1", "rev": 0, "ts": 1, "from": "agent", "kind": "text",
+            "format": "markdown", "text": text});
+        Message::from_wire(serde_json::from_value(wire).unwrap()).preview()
+    };
+    assert_eq!(
+        preview("**Two things:**\n\n1. The importer reads `XLSX`.\n2. It is fast."),
+        "Two things: The importer reads XLSX."
+    );
+    assert_eq!(
+        preview("What changed:\n- The export\n- The import"),
+        "What changed: The export"
+    );
+    // A year or a version opens a sentence, not a list.
+    assert_eq!(
+        preview("Numbers:\n2026 was better"),
+        "Numbers: 2026 was better"
+    );
+    assert_eq!(preview("Read this:"), "Read this:");
+    assert_eq!(preview("All done.\nMore below:"), "All done.");
+}

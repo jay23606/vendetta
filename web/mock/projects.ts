@@ -41,6 +41,8 @@ const IN_WORKTREE = new Set(["t1", "t3"]);
 
 let records: Record_[] = [];
 let worktreeChats = false;
+/** Branches chats work on in worktrees of their own, by chat: the demo world's. */
+let branches: Record<string, string> = {};
 
 /** The records `projects` lists, each project's folder its checkout on this host. */
 export function resetProjects(projects: { name: string; cwd: string; sandbox?: boolean }[]) {
@@ -87,6 +89,11 @@ export function fleetWorkers() {
 /** `/checkouts`: some of vendetta's chats work in its worktree. */
 export function setWorktreeChats(on: boolean) {
   worktreeChats = on;
+}
+
+/** Each of these chats works on its branch, in a worktree of its own. */
+export function setBranches(next: Record<string, string>) {
+  branches = next;
 }
 
 /** `agents projects`' answer; `empty`, a fresh Vendetta with only Chats. */
@@ -138,12 +145,13 @@ export function withProjectId(group: J): J {
   return record ? { ...group, project_id: record.id } : group;
 }
 
-/** A chat's checkout, as the plugin gives it: its project's folder on main, or vendetta's worktree on its branch; the agent's folder its root. */
+/** A chat's checkout, as the plugin gives it: its project's folder on main, or a worktree on its branch; the agent's folder its root. */
 export function checkoutOf(topic: J, group?: J): J {
   const record = !group || group.shared_by || group.name === "Chats" ? undefined : recordNamed(group.name);
   const home = record?.checkouts[0];
   if (!home) return {};
-  const checkout = worktreeChats && record.name === "vendetta" && IN_WORKTREE.has(topic.id) ? WORKTREE : home;
+  const own = branches[topic.id];
+  const checkout = own ? { ...home, path: `${home.path}-wt/${own}`, name: own, branch: own } : worktreeChats && record.name === "vendetta" && IN_WORKTREE.has(topic.id) ? WORKTREE : home;
   const branch = "branch" in checkout ? checkout.branch : "main";
   return { checkout: { place: checkout.place, path: checkout.path, name: checkout.name, branch, cwd: checkout.path.replace(/^\/home\/me(?=\/|$)/, "~") } };
 }

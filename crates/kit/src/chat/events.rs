@@ -164,15 +164,15 @@ impl Chat {
             .collect()
     }
 
-    /// The oldest message of chat `k` held after `boundary`, to ask before.
+    /// The oldest message of chat `k` read so far after `boundary`, to ask before.
     fn frontier(&self, k: &str, boundary: u64) -> Option<String> {
-        self.state
-            .messages
-            .get(k)?
-            .iter()
-            .filter(|m| sent(m) && sort_key(m) > boundary)
-            .min_by_key(|m| sort_key(m))
-            .map(|m| m.id.clone())
+        let held = self.state.messages.get(k).into_iter().flatten();
+        held.filter(|m| sent(m))
+            .map(|m| (sort_key(m), &m.id))
+            .chain(self.state.reached.get(k).map(|(at, id)| (*at, id)))
+            .filter(|(at, _)| *at > boundary)
+            .min()
+            .map(|(_, id)| id.clone())
     }
 
     /// Asks for the messages of a gap in chat `k` down to `boundary`.
@@ -207,7 +207,13 @@ impl Chat {
             .cloned()
             .filter_map(Message::from_json)
             .collect();
-        let oldest = messages.iter().map(sort_key).min();
+        let first = messages.iter().min_by_key(|m| sort_key(m));
+        let oldest = first.map(sort_key);
+        self.state.reached.remove(&k);
+        if let Some(hidden) = first.filter(|m| m.is_hidden()) {
+            let at = (sort_key(hidden), hidden.id.clone());
+            self.state.reached.insert(k.clone(), at);
+        }
         // The flags change what the chat draws above its messages.
         self.changes.chat(&k).reordered = true;
         self.upsert_all(messages);
@@ -236,15 +242,7 @@ impl Chat {
         if !self.state.older.contains(&k) || self.state.fetching.contains(&k) {
             return None;
         }
-        let before = self
-            .state
-            .messages
-            .get(&k)
-            .into_iter()
-            .flatten()
-            .filter(|m| sent(m))
-            .min_by_key(|m| sort_key(m))
-            .map_or_else(String::new, |m| m.id.clone());
+        let before = self.frontier(&k, 0).unwrap_or_default();
         self.state.fetching.insert(k.clone());
         self.changes.chat(&k).reordered = true;
         Some(before)
@@ -385,7 +383,7 @@ impl Chat {
                 let (topic, id) = (message.topic.clone(), message.id.clone());
                 let incoming = message.from == Sender::Agent
                     && previous.is_none()
-                    && !message.is_blank()
+                    && !message.is_hidden()
                     && !message.history;
                 let alerted = brings_alert(&message, previous.as_ref());
                 self.upsert_all(vec![message]);

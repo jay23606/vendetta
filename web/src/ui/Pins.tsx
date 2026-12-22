@@ -1,6 +1,6 @@
-// The pages pinned to a chat, in a strip beneath its header as Telegram pins
-// messages: one opens at a click, several list for picking.
-import { AppWindow, ChevronDown, PinOff } from "lucide-react";
+// The pages pinned to a chat, in one line beneath its header: one opens at a
+// click, several list for picking.
+import { ChevronDown, Pin as PinIcon, PinOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Pin } from "../kit/models";
 import { newestFirst } from "../kit/pages";
@@ -39,15 +39,9 @@ export function PinnedStrip({ topic, pins, onOpen }: { topic: string; pins: Pin[
           aria-label={several ? `${pins.length} pinned pages, newest ${newest.title}` : `Open ${newest.title}`}
           onClick={() => (several ? setOpen(!open) : onOpen(newest))}
         >
-          <span className="page-pins__marks" aria-hidden>
-            {pins.slice(-4).map((pin) => (
-              <span key={pin.page} />
-            ))}
-          </span>
-          <span className="page-pins__text">
-            <span className="page-pins__label">{several ? `${pins.length} pinned pages` : "Pinned page"}</span>
-            <span className="page-pins__title">{newest.title}</span>
-          </span>
+          <PinIcon size={14} className="page-pins__icon" aria-hidden />
+          <span className="page-pins__title">{newest.title}</span>
+          <span className="page-pins__label num">{several ? `${pins.length} pinned pages` : "Pinned page"}</span>
           {several && <ChevronDown size={16} className={cx("page-pins__chevron", open && "is-open")} aria-hidden />}
         </button>
         {!several && <Button variant="ghost" size="sm" label={`Unpin ${newest.title}`} icon={<PinOff size={15} />} onClick={() => void store.unpinPage(topic, newest.page)} />}
@@ -64,7 +58,6 @@ export function PinnedStrip({ topic, pins, onOpen }: { topic: string; pins: Pin[
                   onOpen(pin);
                 }}
               >
-                <AppWindow size={15} aria-hidden />
                 <span>{pin.title}</span>
               </button>
               <Button variant="ghost" size="sm" label={`Unpin ${pin.title}`} icon={<PinOff size={15} />} onClick={() => void store.unpinPage(topic, pin.page)} />

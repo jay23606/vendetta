@@ -34,7 +34,7 @@
     {
       "name": "a failed start warns",
       "facts": { "state": "exited", "failed": "crash_loop", "busy": { "deleting": true } },
-      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "failed", "label": "Failed to start: crash_loop" }, "spoken": "Exited" }
+      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "failed", "label": "Failed to start: crash_loop" }, "spoken": "Ended" }
     },
     {
       "name": "deleting before stopping before restarting",
@@ -99,7 +99,7 @@
   ],
   "teams": [
     { "name": "open, one member", "members": ["running"], "folded": false, "summary": "1 member", "action": "Collapse team", "counts": [], "spoken": "1 running" },
-    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 running, 1 ready, 1 exited" },
+    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 running, 1 ready, 1 ended" },
     { "name": "folded, one needs you", "members": ["idle", "question", "running"], "folded": true, "summary": "3 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 question", "1 running", "1 idle"], "spoken": "1 question waiting, 1 running, 1 ready" },
     { "name": "folded, every one needs you", "members": ["approval", "question", "approval"], "folded": true, "summary": "3 members hidden, 3 need you", "action": "Expand team", "counts": ["2 approval", "1 question"], "spoken": "2 approval required, 1 question waiting" },
     { "name": "a starting member reads without its ellipsis", "members": ["starting", "running"], "folded": true, "summary": "2 members hidden", "action": "Expand team", "counts": ["1 running", "1 starting"], "spoken": "1 running, 1 starting" }
@@ -114,7 +114,7 @@
       "counts": ["1 question", "1 running", "1 starting", "2 idle"],
       "exited": 3,
       "attention": "question",
-      "spoken": "1 question waiting, 1 running, 1 starting, 2 ready, 3 exited"
+      "spoken": "1 question waiting, 1 running, 1 starting, 2 ready, 3 ended"
     },
     {
       "name": "a conversation whose chat is held anywhere counts there, not here",
@@ -136,7 +136,7 @@
       "counts": ["1 running", "2 limited", "1 idle"],
       "exited": 1,
       "attention": null,
-      "spoken": "1 running, 2 usage limit, 1 ready, 1 exited"
+      "spoken": "1 running, 2 usage limit, 1 ready, 1 ended"
     },
     {
       "name": "nothing",
@@ -158,7 +158,7 @@
     {"name": "a command over several lines reads as one", "facts": {"state": "approval", "call": {"name": "Bash", "detail": "cd site &&\n  npm run build"}}, "words": {"ask": "Wants to run cd site && npm run build", "team": null, "subagents": null}},
     {"name": "an approval of an edit", "facts": {"state": "approval", "call": {"name": "Edit", "detail": "src/app.ts"}}, "words": {"ask": "Wants to edit src/app.ts", "team": null, "subagents": null}},
     {"name": "an approval of another tool", "facts": {"state": "approval", "call": {"name": "mcp__brave__click", "detail": "Save"}}, "words": {"ask": "Wants to use mcp__brave__click", "team": null, "subagents": null}},
-    {"name": "an approval with no call known", "facts": {"state": "approval", "preview": "Approval needed"}, "words": {"ask": "Approval needed", "team": null, "subagents": null}},
+    {"name": "an approval held only in its terminal never says the chat's last words", "facts": {"state": "approval", "preview": "The redesign is ready."}, "words": {"ask": "Waiting for your approval", "team": null, "subagents": null}},
     {"name": "a usage limit says when it resets", "facts": {"state": "limited", "preview": "Wiring the export", "resetsMs": 7800000, "nowMs": 0}, "words": {"ask": "Usage limit · resets in 2h 10m", "team": null, "subagents": null}},
     {"name": "a usage limit with no reset known", "facts": {"state": "limited"}, "words": {"ask": "Usage limit", "team": null, "subagents": null}},
     {"name": "a team counts who works", "facts": {"state": "team_working", "team": ["running", "idle", "team_working", "exited"]}, "words": {"ask": null, "team": {"text": "2 of 4 working", "tone": "live"}, "subagents": null}},
@@ -167,7 +167,8 @@
   ],
   "strips": [
     {"name": "a ready agent says nothing", "facts": {"state": "idle"}, "strip": null},
-    {"name": "an ended one neither", "facts": {"state": "exited", "step": "Tests"}, "strip": null},
+    {"name": "an ended one says how it goes on, whatever its plan held", "facts": {"state": "exited", "step": "Tests"}, "strip": {"state": "exited", "text": "Ended, a message starts it again"}},
+    {"name": "one that can't go on only that it ended", "facts": {"state": "exited", "over": true}, "strip": {"state": "exited", "text": "Ended"}},
     {"name": "the plan's step first", "facts": {"state": "running", "step": "Wire the limiter", "call": {"name": "Edit", "detail": "src/session.ts"}, "sinceMs": 5}, "strip": {"state": "running", "text": "Wire the limiter", "sinceMs": 5}},
     {"name": "else the call it is on, a file by its name", "facts": {"state": "running", "call": {"name": "Edit", "detail": "src/model/session.ts"}, "sinceMs": 5}, "strip": {"state": "running", "text": "Editing session.ts", "sinceMs": 5}},
     {"name": "a command as it runs", "facts": {"state": "running", "call": {"name": "Bash", "detail": "cargo test"}}, "strip": {"state": "running", "text": "Running cargo test"}},

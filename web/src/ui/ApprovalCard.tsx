@@ -1,20 +1,31 @@
 import { ChevronDown, ChevronUp, CircleCheck, CircleMinus, CircleX, File, Info } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { ApprovalCard as Card, DiffLine, GroupPlace } from "../kit/approval";
+import { type ReactNode, useEffect, useState } from "react";
+import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
 import type { Message } from "../kit/models";
 import { store } from "../model/store";
-import { Button, cx } from "./common";
+import { Button, StateGlyph, cx } from "./common";
 import { ToolIcon } from "./Markdown";
 
+/** The first line of a card that waits for the owner's word: the approval's sign, and what is of note at its end. */
+export function ApprovalHead({ children }: { children?: ReactNode }) {
+  return (
+    <header className="ask-head tone-alarm">
+      <StateGlyph state="approval" />
+      <span className="ask-head__words">Needs your approval</span>
+      <span className="ask-head__end">{children}</span>
+    </header>
+  );
+}
+
 /**
- * A provider's permission dialog as a card: the tool and what the call is for,
+ * A provider's permission dialog as a card: what the call is for and its tool,
  * its command or edit folded to a few lines, why the provider asks, and the
- * dialog's own buttons. Once answered it folds to one quiet line saying how it
+ * dialog's own buttons. Once answered it is one quiet line saying how it
  * ended, which opens on a click; one that can no longer be answered from here
- * says how it still can be, or why not. Approvals in a row share one panel.
+ * says how it still can be, or why not.
  * `buttons`: whether its buttons show (`showsButtons`); in another person's chat they stay the sharer's.
  */
-export function ApprovalCard({ card, message, place, buttons: shown }: { card: Card; message: Message; place: GroupPlace; buttons: boolean }) {
+export function ApprovalCard({ card, message, buttons: shown }: { card: Card; message: Message; buttons: boolean }) {
   const [opened, setOpened] = useState(false);
   const [pressed, setPressed] = useState<string | null>(null);
   useEffect(() => setPressed(null), [message.buttons]);
@@ -22,25 +33,22 @@ export function ApprovalCard({ card, message, place, buttons: shown }: { card: C
   const buttons = message.buttons.flat();
   const primary = buttons.find((b) => b.role !== "cancel");
   return (
-    <section className={cx("approval-card", `approval-card--${place === "none" ? "alone" : place}`, !card.open && "is-settled", full && "is-full")} data-testid={card.open ? "approval-card" : "approval-settled"} aria-label={card.open ? `Approval needed: ${card.tool}` : `${card.outcome}: ${card.tool}`}>
+    <section className={cx("approval-card", card.open ? "chat-card" : "is-settled", full && "is-full")} data-testid={card.open ? "approval-card" : "approval-settled"} aria-label={card.open ? `Approval needed: ${card.tool}` : `${card.outcome}: ${card.tool}`}>
       {card.open ? (
-        <div className="approval-card__head">
-          <ToolIcon name={card.tool} className="approval-card__icon" />
-          <span className="approval-card__tool">{card.tool}</span>
-          <span className="approval-card__dot" aria-hidden>·</span>
-          <span className="approval-card__ask">Needs approval</span>
-        </div>
+        <ApprovalHead>
+          <ToolIcon name={card.tool} />
+          {card.tool}
+        </ApprovalHead>
       ) : (
-        <button type="button" className="approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
+        <button type="button" className="quiet-line approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
           <Outcome outcome={card.outcome} />
-          <span className="approval-card__outcome">{card.outcome}</span>
-          <ToolIcon name={card.tool} className="approval-card__line-icon" />
-          <span className="approval-card__summary">{opened ? card.tool : `${card.tool} · ${card.title}`}</span>
-          {opened ? <ChevronUp size={14} aria-hidden className="approval-card__chevron" /> : <ChevronDown size={14} aria-hidden className="approval-card__chevron" />}
+          <span className="quiet-line__lead approval-card__outcome">{card.outcome}</span>
+          <span className="quiet-line__what approval-card__summary">{opened ? card.tool : `${card.tool} · ${card.title}`}</span>
+          <ChevronDown size={14} aria-hidden className={cx("asked__chevron", opened && "is-open")} />
         </button>
       )}
       {full && (
-        <div className="approval-card__body">
+        <div className={cx("approval-card__body", !card.open && "chat-card")}>
           <h3 className="approval-card__title">{card.title}</h3>
           {card.path && card.path !== card.title && (
             <div className="approval-card__path" title={card.path}>
@@ -52,7 +60,7 @@ export function ApprovalCard({ card, message, place, buttons: shown }: { card: C
           {card.diff.length > 0 && <Diff lines={card.diff} folded={card.diff_folded} />}
           {card.reason && <p className="approval-card__reason">{card.reason}</p>}
           {card.open && shown && buttons.length > 0 && (
-            <div className="approval-card__actions">
+            <div className="chat-card__actions">
               {buttons.map((button) => (
                 <Button
                   key={button.data}
@@ -87,9 +95,9 @@ export function AnswerableNote({ note }: { note: string }) {
 }
 
 function Outcome({ outcome }: { outcome: string | null }) {
-  if (outcome?.startsWith("Allowed")) return <CircleCheck size={15} className="approval-card__mark is-allowed" aria-hidden />;
-  if (outcome === "Denied") return <CircleX size={15} className="approval-card__mark is-denied" aria-hidden />;
-  return <CircleMinus size={15} className="approval-card__mark" aria-hidden />;
+  if (outcome?.startsWith("Allowed")) return <CircleCheck size={14} className="quiet-line__mark is-allowed" aria-hidden />;
+  if (outcome === "Denied") return <CircleX size={14} className="quiet-line__mark is-denied" aria-hidden />;
+  return <CircleMinus size={14} className="quiet-line__mark" aria-hidden />;
 }
 
 function lineCount(text: string) {

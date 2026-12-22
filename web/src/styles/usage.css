@@ -2,99 +2,39 @@
 
 .usage {
   display: grid;
-  gap: var(--space-md);
 }
 .usage__section {
   display: grid;
-  gap: var(--space-xs);
+  gap: 7px;
   min-width: 0;
+  padding: 13px 0 14px;
 }
 .usage__section + .usage__section {
-  padding-top: var(--space-md);
   border-top: 1px solid var(--line);
 }
 .usage__section h3 {
-  margin: 0;
+  color: var(--ink-2);
   font-size: var(--text-xs);
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ink-2);
+  line-height: 1.3;
 }
-.usage__model {
-  display: grid;
-  gap: var(--space-2xs);
-  justify-items: start;
-}
-.usage__model-name {
-  font-size: var(--text-lg);
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-.usage__model-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-.chip.usage__effort {
-  padding-inline: 9px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-  padding: 1px 6px;
-  border-radius: var(--radius-tag);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-}
-.usage__switch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-xs) var(--space-sm);
-  margin-top: var(--space-xs);
-  justify-self: stretch;
-}
-.usage__switch label {
-  display: grid;
-  gap: 2px;
-  font-size: var(--text-xs);
-  color: var(--ink-2);
-}
-.usage__switch select {
-  min-width: 8rem;
-  font-size: var(--text-sm);
-}
-.usage__typed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  flex-basis: 100%;
-}
-.usage__typed input {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-.usage__detail {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
+.usage__detail,
 .usage__line {
   margin: 0;
+  max-width: none;
   font-size: var(--text-sm);
+}
+.usage__detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
 }
 .usage__track {
   --bar-fill: var(--bar-low);
-  height: 4px;
-  border-radius: 1px;
-  background: color-mix(in oklab, var(--ink) 10%, transparent);
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--ink) 11%, transparent);
   overflow: hidden;
 }
 .usage__track[data-fill="mid"] {
@@ -107,73 +47,93 @@
   display: block;
   height: 100%;
   min-width: 2px;
-  border-radius: 1px;
+  border-radius: inherit;
   background: var(--bar-fill);
   transition: width var(--dur-long) var(--ease-out);
 }
+/* Figures of the session: the label, and its number at the column's end. */
 .usage__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: var(--space-sm) var(--space-md);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
   margin: 0;
+  font-size: var(--text-sm);
 }
 .usage__stat {
-  display: grid;
-  gap: var(--space-3xs);
-  align-content: start;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-xs);
   min-width: 0;
+  min-height: 26px;
+  align-items: baseline;
 }
 .usage__stat dt {
-  font-size: var(--text-xs);
   color: var(--ink-2);
 }
 .usage__stat dd {
   display: grid;
-  gap: var(--space-3xs);
+  justify-items: end;
   margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 500;
   overflow-wrap: anywhere;
-  font-size: var(--text-body);
-  font-weight: 500;
-  line-height: 1.3;
 }
 .usage__note {
+  color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 400;
-  color: var(--ink-2);
 }
-.usage__limits {
+
+/* MARK: A plan's limits: the name, how much is used as a bar and in figures, when it starts again */
+
+.limits {
   display: grid;
-  gap: var(--space-sm);
+  grid-template-columns: minmax(88px, max-content) minmax(40px, 1fr) auto auto;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.usage__limit {
-  display: grid;
-  gap: 6px;
-}
-.usage__limit-head,
-.usage__limit-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-.usage__limit-head {
   font-size: var(--text-sm);
 }
-.usage__limit-name {
-  font-weight: 500;
+.limits > li {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 25px;
 }
-.usage__limit-foot {
+.limits > .limits__head {
+  align-items: baseline;
+  min-height: 0;
+  padding-bottom: 3px;
+  color: var(--ink-3);
   font-size: var(--text-xs);
-  color: var(--ink-2);
+  line-height: 1.3;
 }
-.usage__grid--plan {
-  padding-top: var(--space-xs);
+.limits__title {
+  grid-column: span 2;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.limits__age {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.limits__name {
+  padding-right: 10px;
+  white-space: nowrap;
+}
+.limits__used,
+.limits__reset,
+.limits__head > :nth-child(n + 2) {
+  padding-left: 10px;
+  text-align: right;
+}
+.limits__reset {
+  color: var(--ink-3);
+}
+.limits__read {
+  grid-column: 1 / -1;
+  margin-top: -3px;
+  padding-bottom: 3px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 .usage__unsupported {
   margin: 0;
@@ -205,4 +165,11 @@
 }
 .usage__read {
   white-space: nowrap;
+}
+.usage__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }

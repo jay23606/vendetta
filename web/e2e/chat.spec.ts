@@ -166,7 +166,7 @@ test("a project's + opens the new chat screen on that project, and its menu find
 
 test("a project's page starts an agent there", async ({ page }) => {
   await open(page, "#/project/acme-art.shop");
-  await page.getByRole("navigation", { name: "Project shortcuts" }).getByRole("button", { name: "New agent" }).click();
+  await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
   const screen = page.getByRole("dialog", { name: "New chat" });
   await screen.getByRole("textbox", { name: "First message" }).fill("Check the cart");
   await screen.getByRole("button", { name: "Start in acme-art.shop" }).click();
@@ -180,7 +180,7 @@ test("a project's page searches its agents and earlier conversations by name", a
   const titles = screen.locator(".row__title");
   await expect(titles.first()).toBeVisible();
   await expect(screen.getByRole("status", { name: "Loading earlier conversations" })).toHaveCount(0);
-  const resume = screen.getByRole("region", { name: "Resume" });
+  const resume = screen.getByRole("region", { name: "Ended" });
   await expect(resume.locator(".row__title", { hasText: "Flaky test triage" })).toBeVisible();
   const before = await titles.count();
   // An earlier conversation is found by its name too, in any case.
@@ -211,7 +211,7 @@ test("an alert outside its chat shows a banner tinted by its sound that opens th
   await fireAlert("t7", "Start set 4", "alarm");
   // The page applies what it was just sent before this alert: on a busy host that takes a while.
   await expect(banner).toHaveAccessibleName("Alert from Training coach: Start set 4", { timeout: 15_000 });
-  await expect(banner).toHaveClass(/alert-banner--alarm/);
+  await expect(banner).toHaveClass(/alert-tint--alarm/);
   await expect(banner.locator(".alert-banner__chat")).toHaveText("Training coach");
   await expect(banner.locator(".alert-banner__body")).toHaveText("Start set 4");
   // Never the plain toast.
@@ -220,7 +220,7 @@ test("an alert outside its chat shows a banner tinted by its sound that opens th
   const tints: string[] = [];
   for (const sound of ["ping", "chime", "bell", "alarm"]) {
     await fireAlert("t7", `A ${sound}`, sound);
-    await expect(banner).toHaveClass(new RegExp(`alert-banner--${sound}`));
+    await expect(banner).toHaveClass(new RegExp(`alert-tint--${sound}`));
     tints.push(await banner.locator(".alert-banner__icon").evaluate((el) => getComputedStyle(el).color));
   }
   expect(new Set(tints).size).toBe(4);

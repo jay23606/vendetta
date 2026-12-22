@@ -1,37 +1,35 @@
-// The chat header: avatar, title, team/status metadata, action bar, and overflow menu.
-import { ArrowUpRight, AudioLines, ChevronDown, MoreHorizontal, PanelRightClose, PanelRightOpen, Play, RefreshCw, Search, SquareTerminal, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { type AgentPlace, type Topic, sandboxDown, startable, stateLabel } from "../../kit/models";
-import { type ChatAction as ShareAction, sharedWith } from "../../kit/sharing";
+// A chat's title bar. At its left the agent's state, name and where it runs: one button, which opens what there
+// is to know of the agent. At its right how much of the chat shows, search, the side panel and the chat's actions.
+import { ArrowUpRight, ChevronDown, MoreHorizontal, PanelRightClose, PanelRightOpen, Play, Search, TriangleAlert, X } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
+import { type Topic, sandboxDown, startable } from "../../kit/models";
+import { rowLook } from "../../kit/rowLook";
+import { type ChatAction as ShareAction } from "../../kit/sharing";
 import { type HistoryEntry } from "../../kit/support";
-import { isManager } from "../../kit/teams";
 import { type ChatMode, store } from "../../model/store";
-import { Button, ChatMark, Chip, DeclaredMark, DeletesIn, GlyphCounts, LimitedWords, Menu, type MenuItem, MutedMark, RELOAD_WORDS, RowHost, Segmented, Spinner, StaleFor, type StateCount, TeamTags, cx, type useMenu } from "../common";
-import { SharedMark } from "../Sharing";
-import { StartStatus } from "../Start";
+import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, type useMenu, usePlace, TopicGlyph } from "../common";
+import { AgentInfoWindow } from "./AgentInfo";
 
 export function ChatHeader({
   topic,
   info,
   name,
   provider,
-  place,
   away,
   busy,
   starting,
   stoppedEntry,
   can,
-  project,
-  harnessModel,
-  team,
   command,
   beside,
   inspector,
   inspectorRoom,
   chatMode,
-  voiceOn,
   finding,
   onToggleFinding,
+  onUsage,
+  onChanges,
+  onConfirm,
   menu,
   menuItems,
   barBadge,
@@ -41,102 +39,68 @@ export function ChatHeader({
   info?: Topic;
   name: string;
   provider?: string;
-  place?: AgentPlace;
-  away?: { id: string; name: string };
+  away: boolean;
   busy?: string;
   starting: boolean;
   stoppedEntry?: HistoryEntry;
   can: (action: ShareAction) => boolean;
-  project?: string;
-  harnessModel: string;
-  team?: { counts: StateCount[]; label: string };
   command?: "column";
   beside?: { onClose?: () => void };
   inspector: boolean;
   inspectorRoom: boolean;
   chatMode: ChatMode;
-  voiceOn: boolean;
   finding: string | null;
   onToggleFinding: () => void;
+  /** Every figure of its usage, beside the chat or in a dialog. */
+  onUsage: () => void;
+  /** Its changes, where there is room beside the chat. */
+  onChanges?: () => void;
+  onConfirm: (c: Confirmation) => void;
   menu: ReturnType<typeof useMenu>;
   menuItems: MenuItem[];
   barBadge: boolean;
   updateLabel?: string;
 }) {
-  const shared = info?.shared;
-  const nameRow = useRef<HTMLDivElement>(null);
-  const title = useRef<HTMLHeadingElement>(null);
-  /** The team tag goes beneath the name, into the subtitle, when beside it the whole name would not fit. */
-  const [tagBelow, setTagBelow] = useState(false);
-  useLayoutEffect(() => {
-    const row = nameRow.current;
-    const heading = title.current;
-    if (!row || !heading) return;
-    const measure = () => {
-      // The tag wherever it is now: the same width either way.
-      const tag = row.parentElement?.querySelector<HTMLElement>(".chat__tag");
-      if (!tag) return setTagBelow(false);
-      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-      const others = [...row.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== heading && el !== tag).reduce((sum, el) => sum + el.offsetWidth + gap, 0);
-      setTagBelow(heading.scrollWidth + gap + tag.offsetWidth + others > row.clientWidth + 0.5);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, [name, topic]);
+  const place = usePlace(info);
+  const look = info && rowLook({ state: info.start ? "starting" : info.state, away, sandbox_down: sandboxDown(info.sandbox), header: true });
+  const title = useRef<HTMLButtonElement>(null);
+  const block = useRef<HTMLDivElement>(null);
+  const [about, setAbout] = useState<string>();
+  const open = !!topic && about === topic;
+  const close = useCallback((refocus: boolean) => {
+    setAbout(undefined);
+    if (refocus) title.current?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <header className="chat__head">
-      {/* The avatar its row draws: state ring, picture/initials, bottom-right harness chip, muted picture dim. */}
-      <ChatMark
-        name={name}
-        master={info?.master}
-        state={info?.state}
-        avatar={info?.avatar}
-        provider={provider}
-        muted={info?.muted}
-        dim={!!away || sandboxDown(info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")}
-      />
-      <div className="chat__title">
-        <div className="chat__name" ref={nameRow}>
-          <h1 ref={title}>{name}</h1>
-          {!tagBelow && <TeamTags topic={topic} opens className="chat__tag" />}
-          <SharedMark shared={shared} />
-          <DeclaredMark declared={info?.declared} />
-          {info?.reloadPending && (
-            <span className="chat__chip" role="img" aria-label={RELOAD_WORDS.label} title={RELOAD_WORDS.title}>
-              <Chip icon={<RefreshCw size={12} aria-hidden />}>Updating tools</Chip>
-            </span>
-          )}
-          {busy && <Spinner size={13} label={busy} className="chat__busy" />}
-          <span className="chat__end">
-            {info?.muted && <MutedMark className="chat__muted" />}
-          </span>
+      <div className="chat__title" ref={block}>
+        {look && <span className="chat__glyph"><TopicGlyph topic={info} state={look.state} /></span>}
+        <div className="chat__lines">
+          <div className="chat__name">
+            {info ? (
+              <>
+                <ChatPicture avatar={info.avatar} />
+                <h1>
+                  {/* The button's own area is the whole block, its state and place included. */}
+                  <button ref={title} type="button" className="chat__about" aria-haspopup="dialog" aria-expanded={open} title={`${name}: host, model, usage, team`} onPointerEnter={() => void (store.launchOptions || store.refreshLaunchOptions())} onClick={() => (open ? close(false) : setAbout(topic))}>
+                    {name}
+                  </button>
+                </h1>
+                {info.muted && <MutedMark className="chat__muted" />}
+                {info.declared?.failed ? (
+                  <TriangleAlert size={14} className="chat__busy tone-alarm-text" aria-label={`Failed to start: ${info.declared.failed}`} />
+                ) : (
+                  busy && <Spinner size={13} label={busy} className="chat__busy" />
+                )}
+                <ChevronDown size={14} className="chat__chevron" aria-hidden />
+              </>
+            ) : (
+              <h1>{name}</h1>
+            )}
+          </div>
+          {info ? <PlaceLine parts={place} provider={provider} className="chat__place" /> : <span className="place chat__place">Vendetta commands</span>}
         </div>
-        <p>
-          <RowHost place={place} away={away} sandbox={info?.sandbox} />
-          {tagBelow && <TeamTags topic={topic} opens className="chat__tag line-tag" />}
-          {info ? (
-            <>
-              {/* For a manager whose team is working, its green ring and team counts say it. */}
-              {away ? (
-                <span className="chat__state">Unreachable</span>
-              ) : info.start ? (
-                <StartStatus start={info.start} className="chat__state" />
-              ) : !(isManager(info) && info.state === "team_working") && (
-                <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}</span>
-              )}
-              {(project || harnessModel) && <span className="chat__project">{[project, harnessModel].filter(Boolean).join(" · ")}</span>}
-              <StaleFor staleMs={info.staleMs} className="chat__stale" />
-              {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
-              {team && team.counts.length > 0 && <GlyphCounts counts={team.counts} label={team.label} />}
-              {shared ? <span className="chat__shared">Shared by {shared.by}</span> : sharedWith(info.shares) && <span className="chat__shared">{sharedWith(info.shares)}</span>}
-            </>
-          ) : (
-            <span>Vendetta commands</span>
-          )}
-        </p>
       </div>
       {command === "column" ? (
         <div className="chat__actions">
@@ -181,27 +145,28 @@ export function ChatHeader({
               ]}
             />
           )}
-          {voiceOn && can("send") && !info?.start && !away && <Button variant="ghost" label="Voice mode" icon={<AudioLines size={18} />} onClick={() => store.startVoiceMode(topic)} />}
-          <Button variant="ghost" label="Search in chat" icon={<Search size={18} />} onClick={onToggleFinding} pressed={finding !== null} />
-          {topic && !inspector && !away && <Button variant="ghost" label="View terminal" icon={<SquareTerminal size={18} />} onClick={() => store.inspect(topic)} />}
+          <Button variant="ghost" label="Search in chat" icon={<Search size={17} />} onClick={onToggleFinding} pressed={finding !== null} />
           {topic && inspectorRoom && (
             <Button
               variant="ghost"
               label={inspector ? "Hide details" : "Show details"}
-              icon={inspector ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+              icon={inspector ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
               pressed={inspector}
               onClick={() => store.toggleInspector()}
             />
           )}
           <span className="chat__more-wrap">
-            <Button variant="ghost" label={barBadge ? "More (1 update available)" : "More"} icon={<MoreHorizontal size={18} />} onClick={menu.fromButton} />
+            <Button variant="ghost" label={barBadge ? "More (1 update available)" : "More"} icon={<MoreHorizontal size={17} />} onClick={menu.fromButton} />
             {barBadge && (
-              <span className="more-badge" title={updateLabel} aria-hidden>1</span>
+              <span className="more-badge" title={updateLabel} aria-hidden>
+                1
+              </span>
             )}
           </span>
         </div>
       )}
       {menu.at && <Menu items={menuItems} at={menu.at} onClose={menu.close} />}
+      {open && info && <AgentInfoWindow topic={topic} info={info} name={name} provider={provider} away={away} under={block} onClose={close} onUsage={onUsage} onChanges={onChanges} onConfirm={onConfirm} />}
     </header>
   );
 }

@@ -6,17 +6,9 @@
 
 /* Safari zooms the page into a field whose text is under 16px when it takes the caret. */
 @media (pointer: coarse) {
-  /* The working line: its words and a little room, the 44 pixels a finger needs; Voice a bare icon that size. */
-  .working__line,
-  .working__toggle {
+  /* The strip on the message box, as tall as a finger needs. */
+  .strip {
     min-height: 44px;
-  }
-  .working .modes .btn {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
   }
   input:not([type="checkbox"]):not([type="range"]):not([type="radio"]),
   select,
@@ -109,36 +101,7 @@
 
 /* MARK: Phone screens */
 
-.dock {
-  display: none;
-}
-
 @media (max-width: 640px) {
-  /* The chat list: the actions in the corner, a large title, and a dock at the bottom. */
-  .sidebar {
-    position: relative;
-  }
-  .sidebar__search .key-hint {
-    display: none;
-  }
-  .sidebar__list {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
-  }
-  .dock {
-    position: fixed;
-    z-index: var(--z-sticky, 20);
-    inset-inline: max(var(--space-md), env(safe-area-inset-left)) max(var(--space-md), env(safe-area-inset-right));
-    bottom: max(var(--space-sm), env(safe-area-inset-bottom));
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-sm);
-    pointer-events: none;
-  }
-  html.has-keyboard .dock {
-    display: none;
-  }
-
   /* Pushed screens: a round back button where iOS puts it, beside the screen's own title. */
   .shell.is-narrow .back-link {
     position: absolute;
@@ -195,22 +158,10 @@
     display: none;
   }
 
-  /* Your messages on the right, as bubbles; the agent's answers on the page. */
-  .message--owner .message__stack {
-    align-items: flex-end;
-  }
-  .message--owner .bubble--owner {
-    max-width: 85%;
-    border-radius: 18px;
-    padding: 8px 14px;
-  }
-  .message--owner .message__meta {
-    justify-content: flex-end;
-  }
-  /* Why a message was refused opens leftward from its mark, on the right. */
-  .message--owner .refused__why {
-    left: auto;
-    right: 0;
+  /* A card's answers share its row, each as tall as a finger. */
+  .chat-card__actions > .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
   }
   /* A held message opens its menu; the hover buttons stay away. */
   :root.js .message__actions {
@@ -224,39 +175,97 @@
   .btn {
     min-height: 40px;
   }
+  /* A control whose words are hidden at this width centres its icon alone. */
   .btn--icon {
+    gap: 0;
     min-width: 40px;
   }
   .segmented__option {
     min-height: 36px;
   }
-  /* The composer's one line is as tall as its buttons, so the placeholder and every icon share a middle. */
-  .composer__row > .btn,
-  .composer__row > .send-button,
-  .composer__row > .stop-button,
-  .composer__row > .queue-button,
-  .composer__row > .voice-button,
-  .composer__row .modes .btn,
-  .composer .btn--icon,
-  .composer .icon-button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
+  /* The message box: every control in its row is a finger wide, and the row sits close under the text. */
+  .chat__bottom {
+    padding: 0 var(--space-xs) var(--space-xs);
   }
-  .composer .modes {
-    align-self: flex-end;
+  .box {
+    border-radius: 20px;
+  }
+  .strip:first-child {
+    border-radius: 19px 19px 0 0;
+  }
+  .composer {
+    padding: 6px 6px 4px;
   }
   .composer__field {
-    min-height: 44px;
-    max-height: min(40vh, calc(8 * 20px + 24px));
-    padding: 12px 6px;
+    min-height: 40px;
+    max-height: min(40vh, calc(8 * 22px + 18px));
+    padding: 9px 9px;
     font-size: 16px;
-    line-height: 20px;
+    line-height: 22px;
+  }
+  .composer__row {
+    gap: 0;
+    padding-top: 0;
+  }
+  .composer__row .btn,
+  .composer__row .voice-button {
+    width: 40px;
+    min-width: 40px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .composer__setting {
+    height: 44px;
+    padding: 0 6px;
+    font-size: var(--text-sm);
+  }
+  /* The model, its effort and how full the context is; the title's window has the permission mode. */
+  .composer__mode,
+  .composer__context-word {
+    display: none;
+  }
+  .composer__row :is(.send-button, .stop-button) {
+    width: 34px;
+    height: 34px;
+    margin: 0 2px 0 5px;
+  }
+  /* Drawn smaller than the finger that presses it. */
+  .composer__row :is(.send-button, .stop-button):not(.queue-button) {
+    position: relative;
+  }
+  .composer__row :is(.send-button, .stop-button):not(.queue-button)::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+  .composer__row .queue-button:not(.send-button) {
+    width: 40px;
+    height: 44px;
+    margin: 0;
   }
   .composer--expanded .composer__field {
     max-height: none;
+  }
+
+  /* A waiting message over two lines; beneath it that it waits, and what can be done with it. */
+  .queued__card {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .queued__text {
+    order: -1;
+    flex-basis: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .queued__actions {
+    margin-left: auto;
+  }
+  .queued__actions button {
+    min-height: 44px;
+    font-size: var(--text-sm);
   }
 
   /* Every icon in a control is a block centred by the control's box, never by a line of text. */
@@ -274,26 +283,6 @@
     display: block;
     flex: none;
   }
-  /* A control whose words are hidden at this width centres its icon alone. */
-  .btn--icon,
-  .composer .modes .btn {
-    gap: 0;
-  }
-
-  /* A project's header buttons keep their names for readers and show only their icons. */
-  .screen--project .screen__head .btn--ghost {
-    min-width: 44px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-    justify-content: center;
-  }
-
-  /* A list beside its detail shows the list alone until one is chosen. */
-  .screen__body--split .schedules__detail:has(> .empty:only-child) {
-    display: none;
-  }
-
   /* Toasts sit below the header and the notch, never over them. */
   :root {
     --toast-top: calc(env(safe-area-inset-top) + 60px);
@@ -307,7 +296,14 @@
   }
 }
 @media (max-width: 640px), (pointer: coarse) {
-  .question__keys {
+  .question__keys,
+  .option__number {
     display: none;
+  }
+}
+@media (pointer: coarse) {
+  .option {
+    align-items: center;
+    min-height: 44px;
   }
 }

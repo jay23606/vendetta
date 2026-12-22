@@ -10,6 +10,8 @@ struct TasksView: View {
     var project: String? = nil
     /// A task to open in its editor once the list has it, as the overview asks.
     var open: String? = nil
+    /// The phone's Tasks tab, whose own title holds the view switch; elsewhere the navigation bar does.
+    var tab = false
     @State private var editing: TaskEditor.Target?
     @State private var opened = false
     /// Tasks with a change on its way, shown with a spinner.
@@ -31,10 +33,24 @@ struct TasksView: View {
                 list
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { header }
-        .navigationTitle(project ?? "Tasks")
+        .safeAreaInset(edge: .top, spacing: 0) { if tab { header } }
+        .navigationTitle(project.map { "\($0) tasks" } ?? "Tasks")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(project == nil ? .hidden : .automatic, for: .navigationBar)
+        .toolbar(tab ? .hidden : .automatic, for: .navigationBar)
+        .toolbar {
+            if !tab, model.tasks?.available == true {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu { viewPicker } label: { Image(systemName: calendar ? "calendar" : "checklist") }
+                        .accessibilityLabel("View")
+                        .accessibilityValue(calendar ? "Calendar" : "List")
+                        .accessibilityIdentifier("tasks-view")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New Task", systemImage: "plus") { editing = .new(project) }
+                        .accessibilityIdentifier("task-new")
+                }
+            }
+        }
         // Both views edit through the same sheet and stay fresh.
         .sheet(item: $editing) { target in
             TaskEditor(target: target, zone: model.tasks?.timezone ?? TimeZone.current.identifier)
@@ -50,55 +66,40 @@ struct TasksView: View {
         }
     }
 
-    /// Title, a plain List/Calendar switch and a plain "+", as the Inbox header.
+    /// "Tasks", whose menu switches between the list and the calendar, and a new task.
     private var header: some View {
-        HStack(spacing: 8) {
-            if project == nil {
-                Text("Tasks")
-                    .font(Quiet.Fonts.title)
-                    .foregroundStyle(Quiet.ink)
-                    .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 10) {
+            Menu { viewPicker } label: {
+                HStack(spacing: 6) {
+                    Text(calendar ? "Calendar" : "Tasks").screenTitle()
+                    Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Quiet.muted)
+                        .padding(.top, 4)
+                }
+                .lineLimit(1)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .disabled(model.tasks?.available != true)
+            .accessibilityLabel("Tasks")
+            .accessibilityValue(calendar ? "Calendar" : "List")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("tasks-view")
+            Spacer(minLength: 0)
             if model.tasks?.available == true {
-                Menu {
-                    Picker("View", selection: $calendar) {
-                        Text("List").tag(false)
-                        Text("Calendar").tag(true)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(calendar ? "Calendar" : "List")
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                    }
-                    .font(Quiet.Fonts.meta)
-                    .foregroundStyle(Quiet.muted)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 28)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.controlRadius, style: .continuous))
-                }
-                .accessibilityLabel("View")
-                .accessibilityValue(calendar ? "Calendar" : "List")
-                .accessibilityIdentifier("tasks-view")
-                Spacer(minLength: 0)
-                Button {
-                    Haptics.select()
-                    editing = .new(project)
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .medium))
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .foregroundStyle(Quiet.ink)
-                .accessibilityLabel("New Task")
-                .accessibilityIdentifier("task-new")
-            } else {
-                Spacer(minLength: 0)
+                RoundButton("New Task", symbol: "plus") { editing = .new(project) }.accessibilityIdentifier("task-new")
             }
         }
-        .padding(.leading, Quiet.Metrics.gutter)
-        .padding(.trailing, Quiet.Metrics.gutter - 10)
-        .padding(.vertical, 2)
+        .padding(.horizontal, Quiet.Metrics.side)
+        .padding(.vertical, 4)
         .background(Quiet.paper)
+    }
+
+    private var viewPicker: some View {
+        Picker("View", selection: $calendar) {
+            Label("List", systemImage: "checklist").tag(false)
+            Label("Calendar", systemImage: "calendar").tag(true)
+        }
+        .pickerStyle(.inline)
     }
 
     private func openNamedTask() {
@@ -124,7 +125,7 @@ struct TasksView: View {
                         Text(tasks.message ?? "Try again later.")
                     } actions: {
                         Button("Try Again") { model.refreshTasks() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(QuietButtonStyle(primary: true))
                     }
                 } else {
                     content(tasks)
@@ -172,22 +173,17 @@ struct TasksView: View {
             } description: {
                 Text(project.map { "No active tasks in \($0)." } ?? "No active tasks.")
             } actions: {
-                Button("New Task") { editing = .new(project) }.buttonStyle(.borderedProminent)
+                Button("New Task") { editing = .new(project) }.buttonStyle(QuietButtonStyle(primary: true))
             }
         }
-        // Every task by project, personal first, snoozed ones apart; or one project's by when.
+        // What is late or due today, then personal tasks and each project's, snoozed ones last; or one project's by when.
         ForEach(sections) { section in
             if let name = section.project {
                 Section {
                     Button {
                         model.push(.projectTasks(name))
                     } label: {
-                        SectionLabel(title: name) {
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Quiet.faint)
-                        }
-                        .contentShape(Rectangle())
+                        ListLabel(name, count: section.tasks.count) { RowChevron() }
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows only this project's tasks")
@@ -195,16 +191,16 @@ struct TasksView: View {
                     rows(section.tasks)
                 }
             } else {
-                labelled(section.title, section.tasks)
+                labelled(section)
             }
         }
         if !finished.isEmpty {
             Section {
-                SectionLabel(title: "Done").quietLabelRow()
+                ListLabel("Done", count: finished.count).quietLabelRow()
                 ForEach(finished) { task in
-                    HStack(spacing: 12) {
+                    HStack(spacing: 0) {
                         TaskCheck(done: true)
-                            .frame(width: 44, height: 44)
+                            .frame(width: TaskRow.check, height: 44)
                         Text(task.title)
                             .font(Quiet.Fonts.rowTitle)
                             .strikethrough(color: Quiet.faint)
@@ -212,7 +208,7 @@ struct TasksView: View {
                         Spacer()
                         Button("Reopen") { reopen(task) }
                             .buttonStyle(.borderless)
-                            .font(Quiet.Fonts.label)
+                            .secondFont()
                             .disabled(working.contains(task.id))
                     }
                     .quietTaskRow()
@@ -221,26 +217,30 @@ struct TasksView: View {
         }
         if tasks.pending > 0 {
             Section {
-                Label(
-                    tasks.pending == 1 ? "1 capture is waiting for Master." : "\(tasks.pending) captures are waiting for Master.",
-                    systemImage: "tray")
-                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                    .padding(.top, Quiet.Metrics.sectionAbove)
+                HStack(spacing: Quiet.Metrics.iconGap) {
+                    Image(systemName: "tray").frame(width: Quiet.Metrics.icon).accessibilityHidden(true)
+                    Text(tasks.pending == 1
+                        ? "1 note is waiting for Master to make it a task."
+                        : "\(tasks.pending) notes are waiting for Master to make them tasks.")
+                }
+                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
+                    .padding(.top, Quiet.Metrics.labelAbove)
                     .quietLabelRow()
             }
         }
     }
 
-    private func labelled(_ title: String, _ tasks: [PersonalTask]) -> some View {
+    /// Overdue, Today and the like. Their rows name their project, which the label does not.
+    private func labelled(_ section: TaskSection) -> some View {
         Section {
-            SectionLabel(title: title).quietLabelRow()
-            rows(tasks)
+            ListLabel(section.title, count: section.tasks.count, tint: section.overdue ? Quiet.alarmInk : Quiet.muted).quietLabelRow()
+            rows(section.tasks, named: project == nil && !section.personal)
         }
     }
 
-    private func rows(_ tasks: [PersonalTask]) -> some View {
+    private func rows(_ tasks: [PersonalTask], named: Bool = false) -> some View {
         ForEach(tasks) { task in
-            TaskRow(task: task, busy: working.contains(task.id), complete: { complete(task) }, edit: { editing = .edit(task) })
+            TaskRow(task: task, named: named, busy: working.contains(task.id), complete: { complete(task) }, edit: { editing = .edit(task) })
                 .quietTaskRow()
                 .swipeActions(edge: .leading) {
                     Button { complete(task) } label: { Label("Done", systemImage: "checkmark") }
@@ -378,14 +378,18 @@ struct TaskMenu: View {
 
 struct TaskRow: View {
     let task: PersonalTask
+    /// Whether it says which project it is in: its section does not.
+    var named = false
     var busy = false
     let complete: () -> Void
     let edit: () -> Void
+    /// The checkbox's tap area: its circle stands in the lists' icon column, the words where theirs start.
+    static let check: CGFloat = 42
 
     var body: some View {
         let now = Date()
         let snoozed = task.snoozed(at: now) && !task.overdue(at: now)
-        HStack(alignment: .top, spacing: 2) {
+        HStack(alignment: .top, spacing: 0) {
             Button(action: complete) {
                 ZStack {
                     if busy {
@@ -394,7 +398,7 @@ struct TaskRow: View {
                         TaskCheck(done: false)
                     }
                 }
-                .frame(width: 44, height: Quiet.Metrics.taskRow)
+                .frame(width: Self.check, height: Quiet.Metrics.taskRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -403,16 +407,13 @@ struct TaskRow: View {
             .accessibilityIdentifier("task-done-\(task.id)")
             // Its own button, so a tap on the circle never opens the editor.
             Button(action: edit) {
-                VStack(alignment: .leading, spacing: 2) {
-                    // The title, then its due date, priority, and state as tinted words on the same line.
-                    TaskWords(task: task, now: now).line
+                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                    Text(task.title)
                         .font(Quiet.Fonts.rowTitle)
+                        .foregroundStyle(Quiet.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !task.details.isEmpty {
-                        Text(task.details)
-                            .font(Quiet.Fonts.rowSecondary)
-                            .foregroundStyle(Quiet.faint)
-                            .lineLimit(6)
+                    if let line = TaskWords(task: task, now: now, named: named).line {
+                        line.secondFont().lineLimit(2)
                     }
                 }
                 .padding(.vertical, 11)
@@ -428,7 +429,7 @@ struct TaskRow: View {
     }
 }
 
-/// Things' checkbox: a hollow circle, or a filled disc with a check once done.
+/// A task's checkbox: a hollow circle, or a filled disc with a check once done.
 struct TaskCheck: View {
     var done: Bool
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 20
@@ -449,53 +450,58 @@ struct TaskCheck: View {
     }
 }
 
-/// A task's title followed by what matters about it, each a word in its own
-/// tone: due (alarm once overdue, ask today), priority (ask, alarm when urgent),
-/// started or blocked, and when a start or snooze falls.
+/// A task's second line: until when it is snoozed, when it is due and starts, how urgent it is, how it
+/// stands, its project where its section does not say it, and the first line of its notes.
 struct TaskWords {
     let task: PersonalTask
     let now: Date
+    var named = false
 
-    var line: Text {
-        var text = Text(task.title).foregroundColor(Quiet.ink)
-        for (word, color) in words {
-            text = text + Text("  ") + Text(word).font(Quiet.Fonts.meta).foregroundColor(color)
+    var line: Text? {
+        let words = words
+        guard let first = words.first else { return nil }
+        return words.dropFirst().reduce(Text(first.0).foregroundStyle(first.1)) { text, word in
+            text + Text(" · ").foregroundStyle(Quiet.faint) + Text(word.0).foregroundStyle(word.1)
         }
-        return text
     }
 
     var words: [(String, Color)] {
         var words: [(String, Color)] = []
-        if let deadline = task.deadline {
-            let calendar = Calendar.gregorian(TimeZone(identifier: deadline.zone) ?? .current)
-            let today = deadline.start.map { calendar.isDateInToday($0) } ?? false
-            words.append(("Due \(HubTimeText.describe(deadline))",
-                          task.overdue(at: now) ? Quiet.alarm : today ? Quiet.ask : Quiet.muted))
-        }
-        if task.priority >= .high {
-            words.append((task.priority.label, task.priority == .urgent ? Quiet.alarm : Quiet.ask))
-        }
-        if task.status == .inProgress { words.append((task.status.label, Quiet.live)) }
-        if task.status == .blocked { words.append((task.status.label, Quiet.alarm)) }
-        if let scheduled = task.scheduled { words.append((HubTimeText.describe(scheduled), Quiet.muted)) }
         if let snoozed = task.snoozedUntil, snoozed > now {
-            words.append(("Until \(HubTimeText.moment(snoozed, zone: task.deadline?.zone ?? task.scheduled?.zone))", Quiet.muted))
+            let until = HubTimeText.moment(snoozed, zone: task.deadline?.zone ?? task.scheduled?.zone)
+            words.append(("Snoozed until \(HubTimeText.within(until))", Quiet.ink2))
         }
+        if let deadline = task.deadline {
+            words.append(("Due \(HubTimeText.within(HubTimeText.describe(deadline)))", task.overdue(at: now) ? Quiet.alarmInk : Quiet.ink2))
+        }
+        if let scheduled = task.scheduled {
+            let past = scheduled.start.map { $0 < Calendar.gregorian(scheduled.timeZone).startOfDay(for: now) } ?? false
+            words.append(("\(past ? "Planned" : "Starts") \(HubTimeText.within(HubTimeText.describe(scheduled)))", Quiet.ink2))
+        }
+        if task.priority >= .high { words.append((task.priority.label, Quiet.askInk)) }
+        if task.status == .inProgress { words.append(("In progress", Quiet.liveInk)) }
+        if task.status == .blocked { words.append((task.status.label, Quiet.askInk)) }
+        if named, let project = task.project { words.append((project, Quiet.ink2)) }
+        // Its first line, without a list's dash.
+        let notes = task.details.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isNewline }
+            .replacing(#/^[-*]\s+/#, with: "")
+        if !notes.isEmpty { words.append((String(notes), Quiet.muted)) }
         return words
     }
 }
 
 extension View {
-    /// A Things-style task row in the quiet list: the gutter, the page's paper, a hairline.
+    /// A task row in the list: the side margin, the page's paper, a hairline.
     func quietTaskRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 12, bottom: 0, trailing: Quiet.Metrics.gutter))
+        listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side - 12, bottom: 0, trailing: Quiet.Metrics.side))
             .listRowBackground(Quiet.paper)
             .listRowSeparatorTint(Quiet.rule)
+            .rowSeparatorToEdge()
     }
 
-    /// A section label set as a list row of its own: no separator, the label's own hairline.
+    /// A section label set as a list row of its own: no separator.
     func quietLabelRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter))
+        padding(.top, Quiet.Metrics.labelAbove).listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
             .listRowBackground(Quiet.paper)
             .listRowSeparator(.hidden)
     }
@@ -516,6 +522,12 @@ enum HubTimeText {
         let timeZone = zone.flatMap { TimeZone(identifier: $0) } ?? .current
         let time = date.formatted(Date.FormatStyle(timeZone: timeZone).hour().minute())
         return "\(day(date, zone: zone)) \(time)"
+    }
+
+    /// The words inside a sentence: "today 14:00".
+    static func within(_ words: String) -> String {
+        for day in ["Today", "Tomorrow", "Yesterday"] where words.hasPrefix(day) { return words.prefix(1).lowercased() + words.dropFirst() }
+        return words
     }
 
     static func day(_ date: Date, zone: String?) -> String {
@@ -594,46 +606,50 @@ struct TaskEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Title", text: $title, axis: .vertical)
-                        .lineLimit(1...5)
-                        .focused($titleFocused)
-                        .accessibilityIdentifier("task-title")
-                    Picker("Priority", selection: $priority) {
-                        ForEach(PersonalTask.Priority.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    Picker("Project", selection: $project) {
-                        Text("Personal").tag("")
-                        ForEach(projectChoices, id: \.self) { Text($0).tag($0) }
-                    }
-                    .accessibilityIdentifier("task-project")
-                    if target.task != nil {
-                        Picker("Status", selection: $status) {
-                            ForEach([PersonalTask.Status.open, .inProgress, .blocked], id: \.self) { Text($0.label).tag($0) }
-                        }
-                    }
-                }
-                Section("Notes") {
-                    TextField("Notes", text: $notes, axis: .vertical)
-                        .lineLimit(3...16)
-                        .accessibilityIdentifier("task-notes")
-                }
-                dateSection("Start", systemImage: "calendar", choice: $start)
-                dateSection("Deadline", systemImage: "flag", choice: $deadline)
-                if let task = target.task, let snoozed = task.snoozedUntil, snoozed > Date() {
+                Group {
                     Section {
-                        InfoRow("Snoozed Until", HubTimeText.moment(snoozed, zone: zone))
-                        Button("Stop Snoozing") {
-                            Task {
-                                await model.changeTask(.snooze(task, until: nil))
-                                dismiss()
+                        TextField("Title", text: $title, axis: .vertical)
+                            .lineLimit(1...5)
+                            .focused($titleFocused)
+                            .accessibilityIdentifier("task-title")
+                        Picker("Priority", selection: $priority) {
+                            ForEach(PersonalTask.Priority.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        Picker("Project", selection: $project) {
+                            Text("Personal").tag("")
+                            ForEach(projectChoices, id: \.self) { Text($0).tag($0) }
+                        }
+                        .accessibilityIdentifier("task-project")
+                        if target.task != nil {
+                            Picker("Status", selection: $status) {
+                                ForEach([PersonalTask.Status.open, .inProgress, .blocked], id: \.self) { Text($0.label).tag($0) }
                             }
                         }
-                    } footer: {
-                        Text("Snoozing only pauses reminders. It never moves the deadline.")
+                    }
+                    Section(label: "Notes") {
+                        TextField("Notes", text: $notes, axis: .vertical)
+                            .lineLimit(3...16)
+                            .accessibilityIdentifier("task-notes")
+                    }
+                    dateSection("Start", systemImage: "calendar", choice: $start)
+                    dateSection("Deadline", systemImage: "flag", choice: $deadline)
+                    if let task = target.task, let snoozed = task.snoozedUntil, snoozed > Date() {
+                        Section {
+                            InfoRow("Snoozed Until", HubTimeText.moment(snoozed, zone: zone))
+                            Button("Stop Snoozing") {
+                                Task {
+                                    await model.changeTask(.snooze(task, until: nil))
+                                    dismiss()
+                                }
+                            }
+                        } footer: {
+                            Text("Snoozing only pauses reminders. It never moves the deadline.")
+                        }
                     }
                 }
+                .quietFormRows()
             }
+            .quietForm()
             .environment(\.timeZone, TimeZone(identifier: zone) ?? .current)
             .navigationTitle(target.task == nil ? "New Task" : "Edit Task")
             .navigationBarTitleDisplayMode(.inline)
@@ -765,7 +781,7 @@ struct TaskCalendar: View {
                         if !overdue.isEmpty {
                             Label("\(overdue.count) overdue", systemImage: "exclamationmark.circle")
                                 .font(Quiet.Fonts.section)
-                                .foregroundStyle(Quiet.alarm)
+                                .foregroundStyle(Quiet.alarmInk)
                                 .padding(.top, 10)
                             ForEach(overdue) { task in
                                 EntryRow(entry: AgendaEntry(task: task, kind: .deadline, time: nil), zone: tasks.timezone,
@@ -782,7 +798,7 @@ struct TaskCalendar: View {
                             }
                         }
                     }
-                    .padding(.horizontal, Quiet.Metrics.gutter)
+                    .padding(.horizontal, Quiet.Metrics.side)
                     .padding(.bottom, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -851,7 +867,7 @@ struct TaskCalendar: View {
         }
         .frame(height: Self.hourHeight * 24)
         .padding(.leading, 8)
-        .padding(.trailing, Quiet.Metrics.gutter)
+        .padding(.trailing, Quiet.Metrics.side)
         .padding(.vertical, 12)
     }
 
@@ -895,7 +911,7 @@ struct EntryBlock: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.task.title)
-                    .font(Quiet.Fonts.rowSecondary.weight(.medium))
+                    .secondFont(.medium)
                     .foregroundStyle(Quiet.ink)
                     .lineLimit(2)
                 HStack(spacing: 4) {
@@ -939,7 +955,7 @@ struct WeekStrip: View {
                 Text(day.formatted(.dateTime.month(.wide).year())).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
                 Spacer()
                 if !calendar.isDateInToday(day) {
-                    Button("Today") { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } }.font(Quiet.Fonts.label)
+                    Button("Today") { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } }.secondFont()
                 }
                 Button { move(7) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next week")
             }
@@ -954,7 +970,7 @@ struct WeekStrip: View {
                         withAnimation(Quiet.motion(reduceMotion)) { day = date }
                     } label: {
                         VStack(spacing: 4) {
-                            Text(date.formatted(.dateTime.weekday(.narrow))).font(.caption2).foregroundStyle(Quiet.muted)
+                            Text(date.formatted(.dateTime.weekday(.narrow))).font(Quiet.Fonts.kicker.weight(.medium)).foregroundStyle(Quiet.muted)
                             Text(date.formatted(.dateTime.day()))
                                 .font(.body.weight(today || selected ? .semibold : .regular).monospacedDigit())
                                 .foregroundStyle(selected ? Quiet.paper : today ? Quiet.ink : Quiet.ink2)
@@ -993,7 +1009,7 @@ struct EntryRow: View {
     let zone: String
     var divider = true
     var action: () -> Void
-    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = 68
+    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = Quiet.timeColumn
 
     var body: some View {
         Button(action: action) {

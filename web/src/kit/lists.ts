@@ -1,5 +1,6 @@
-// The chat list in sections, Snooze's choices and a row's right column, as the kit decides them
-// (crates/kit/src/list_state.rs, snooze.rs, chat_row.rs). The apps draw what these return and never sort.
+// The chat list in sections, Snooze's choices, a row's right column and words, and where an agent runs, as the
+// kit decides them (crates/kit/src/list_state.rs, snooze.rs, chat_row.rs, place.rs). The apps draw what these
+// return and never sort.
 import type { AgentState } from "./models";
 import * as kit from "./rust";
 import type * as Wire from "./wire";
@@ -86,3 +87,101 @@ export function rowRight(sinceMs: number | undefined, nowMs: number, git: Wire.T
   const text = kit.rowRight(JSON.stringify({ sinceMs, nowMs, git }));
   return text ? (JSON.parse(text) as RowRight) : { waited: null, git: null, pull: null };
 }
+
+/** What asks the kit again only for facts not asked before: rows redraw often with the same ones. */
+function kept<Facts, Said>(ask: (json: string) => string | undefined, none: Said): (facts: Facts) => Said {
+  const said = new Map<string, Said>();
+  return (facts) => {
+    const key = JSON.stringify(facts);
+    let found = said.get(key);
+    if (found === undefined) {
+      if (said.size >= 1024) said.clear();
+      const text = ask(key);
+      found = text ? (JSON.parse(text) as Said) : none;
+      said.set(key, found);
+    }
+    return found;
+  };
+}
+
+/** A tool call as a row or the message box names it: its tool, and the command or file. */
+export interface CallFacts {
+  name: string;
+  detail?: string;
+}
+
+export interface WordFacts {
+  state?: AgentState;
+  /** The question it asks, or its last words. */
+  preview?: string;
+  call?: CallFacts;
+  resetsMs?: number;
+  nowMs: number;
+  /** The states of everyone in its team, at any depth. */
+  team?: AgentState[];
+  subagents?: number;
+}
+
+export interface RowWords {
+  /** What it waits for: "Where should the HUD anchor?", "Wants to run git push origin main". */
+  ask?: string | null;
+  /** "2 of 4 working", "1 needs you". */
+  team?: { text: string; tone: string } | null;
+  /** "3 subagents". */
+  subagents?: string | null;
+}
+
+/** What a row says beside its title. */
+export const rowWords = kept<WordFacts, RowWords>(kit.rowWords, {});
+
+export interface PlaceFacts {
+  host?: string;
+  /** The host can't be reached. */
+  away?: boolean;
+  sandbox?: string;
+  /** Why the sandbox is down: "stopped". */
+  sandboxDown?: string;
+  project?: string;
+  branch?: string;
+  manager?: string;
+}
+
+export interface PlacePart {
+  kind: "host" | "sandbox" | "project" | "branch" | "manager";
+  text: string;
+  /** It says something is wrong: an unreachable host, a stopped sandbox. */
+  down?: boolean;
+}
+
+/** Where an agent runs and on what: "arch · vendetta · fix-login". */
+export const placeLine = kept<PlaceFacts, PlacePart[]>(kit.placeLine, []);
+
+export interface StripFacts {
+  state?: AgentState;
+  /** Its host's name, when it can't be reached. */
+  away?: string;
+  sandbox?: string;
+  sandboxDown?: string;
+  /** The plan's step in hand. */
+  step?: string;
+  /** The newest call of a running turn. */
+  call?: CallFacts;
+  team?: AgentState[];
+  jobs?: number;
+  jobsSinceMs?: number;
+  resetsMs?: number;
+  sinceMs?: number;
+  /** An ended conversation that a message can't start again. */
+  over?: boolean;
+  nowMs: number;
+}
+
+export interface StripLine {
+  state: AgentState;
+  text: string;
+  /** Counted up from here beside the text; none where the text says the time. */
+  sinceMs?: number;
+}
+
+/** The line on a message box's top edge; none for an agent that is simply ready. */
+export const stripLine = kept<StripFacts, StripLine | null>(kit.stripLine, null);

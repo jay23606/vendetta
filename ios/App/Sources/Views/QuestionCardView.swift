@@ -276,7 +276,7 @@ struct ResolvedQuestionView: View {
     private func header(_ titles: [String], count: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: thread.ending.symbol)
-                .font(.subheadline)
+                .secondFont()
                 .foregroundStyle(thread.ending.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(count > 1 ? "\(count) questions · \(thread.ending.label)" : "Question · \(thread.ending.label)")
@@ -285,7 +285,7 @@ struct ResolvedQuestionView: View {
                 // Open, the questions below say it in full.
                 if !titles.isEmpty && !open {
                     Text(titles.joined(separator: " · "))
-                        .font(.subheadline)
+                        .secondFont()
                         .foregroundStyle(Quiet.ink)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -322,8 +322,8 @@ struct AskedQuestion: View {
             // A prompt of several lines leads with the question's header.
             let lines = card.prompt.split(separator: "\n", maxSplits: 1).map(String.init)
             VStack(alignment: .leading, spacing: 2) {
-                Text(lines.first ?? "").font(.subheadline.weight(.semibold))
-                if lines.count > 1 { Text(lines[1]).font(.subheadline) }
+                Text(lines.first ?? "").secondFont(.semibold)
+                if lines.count > 1 { Text(lines[1]).secondFont() }
             }
             .fixedSize(horizontal: false, vertical: true)
             ForEach(card.options, id: \.number) { option in
@@ -411,7 +411,7 @@ struct AnsweredCard: View {
             if cancelled {
                 // What it asked, on a line: nothing was answered.
                 Text(items.map { $0.header ?? $0.question }.joined(separator: " · "))
-                    .font(.subheadline)
+                    .secondFont()
                     .foregroundStyle(Quiet.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -466,7 +466,7 @@ struct AnsweredItem: View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.header ?? item.question)
-                    .font(.subheadline.weight(.semibold))
+                    .secondFont(.semibold)
                 if item.header != nil {
                     Text(item.question).font(.footnote).foregroundStyle(Quiet.ink2)
                 }
@@ -489,7 +489,7 @@ struct AnsweredItem: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             if item.isEmpty {
-                Text("Nothing picked").font(.subheadline).italic().foregroundStyle(Quiet.ink2)
+                Text("Nothing picked").secondFont().italic().foregroundStyle(Quiet.ink2)
             }
             if let note = item.note {
                 Label {

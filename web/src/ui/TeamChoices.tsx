@@ -1,21 +1,18 @@
-// What agents run on: the model and effort pickers a new agent and a manager's
+// What agents run on: the model and effort menus a new agent and a manager's
 // team share, and the dialog that changes what a manager's agents run with.
 import { useEffect, useRef, useState } from "react";
-import { type Choice, type LaunchOptions, type LaunchProvider, defaultLabel, modelProblem, projectTeam, sameChoice, suggests, teamChoice } from "../kit/launch";
+import { type Choice, type LaunchOptions, type LaunchProvider, defaultLabel, modelName, modelProblem, projectTeam, sameChoice, suggests, teamChoice } from "../kit/launch";
 import { providerName } from "../kit/usage";
 import type * as Wire from "../kit/wire";
 import { displayName } from "../kit/chatState";
 import { store, useApp } from "../model/store";
-import { Button, Dialog, Empty, ProviderIcon, Segmented, Spinner } from "./common";
-
-/** The model choice that reveals a field for typing any other model. */
-const OTHER_MODEL = "\u0000other";
+import { Button, Dialog, Empty, ProviderIcon, SectionLabel, Spinner, cx } from "./common";
+import { MenuButton } from "./picks";
 
 /**
- * A model and effort of one provider's: its suggested models, any other typed,
- * and its efforts, each on one line of a `.launch-choices` grid. Key it by
- * provider, so a typed model starts over with another. `how` says whether the
- * owner picked a choice or is typing a model.
+ * A model and effort of one provider's, each a menu: its suggested models, any other typed beneath them, and its
+ * efforts. Two labelled fields side by side, or with `quiet` two choices of a row. Key it by provider, so a typed
+ * model starts over with another. `how` says whether the owner picked a choice or is typing a model.
  */
 export function ChoicePicker({
   provider,
@@ -27,6 +24,7 @@ export function ChoicePicker({
   shown = names,
   defaults,
   disabled,
+  quiet,
 }: {
   provider: LaunchProvider;
   choice: Choice;
@@ -39,92 +37,99 @@ export function ChoicePicker({
   names?: { model: string; effort: string };
   /** Their labels on screen, where a heading already says whose they are. */
   shown?: { model: string; effort: string };
-  /** What Default is labelled and explained with. */
-  defaults?: { model?: string; effort?: string; title?: string };
+  /** What Default is labelled with. */
+  defaults?: { model?: string; effort?: string };
   disabled?: boolean;
+  quiet?: boolean;
 }) {
-  // A model it does not suggest was typed.
-  const [typing, setTyping] = useState(() => !!choice.model && !suggests(provider, choice.model));
+  /** Other… is picked, whatever its field holds. */
+  const [other, setOther] = useState(false);
+  // So is a model it does not suggest: typed before, or picked before a newer list dropped it.
+  const typing = other || (!!choice.model && !suggests(provider, choice.model));
   /** Other… was just picked: its field takes the focus. */
   const [asked, setAsked] = useState(false);
   const problem = typing ? modelProblem(choice.model) : undefined;
-  const title = defaults?.title ?? `${providerName(provider.provider)}’s own default`;
-  const pickModel = (value: string) => {
-    const other = value === OTHER_MODEL;
-    setTyping(other);
-    setAsked(other);
-    onChange({ ...choice, model: other ? "" : value }, other ? "type" : "pick");
+  const fallback = (part: "model" | "effort") => (quiet && !defaults?.[part] ? `Default ${part}` : defaultLabel(defaults?.[part]));
+  const pickModel = (value: string, typed = false) => {
+    setOther(typed);
+    setAsked(typed);
+    onChange({ ...choice, model: value }, typed ? "type" : "pick");
   };
+  const model = (
+    <MenuButton
+      label={names.model}
+      value={choice.model.trim() ? modelName(provider, choice.model.trim()) : typing ? "Other model" : fallback("model")}
+      field={!quiet}
+      disabled={disabled}
+      wrong={!!problem}
+      items={[
+        { label: defaultLabel(defaults?.model), selected: !typing && !choice.model, onSelect: () => pickModel("") },
+        ...provider.models.map((m) => ({ label: m.name, selected: !typing && choice.model === m.id, onSelect: () => pickModel(m.id) })),
+        { label: "Other…", selected: typing, onSelect: () => pickModel("", true) },
+      ]}
+    />
+  );
+  const effort = provider.efforts.length > 0 && (
+    <MenuButton
+      label={names.effort}
+      value={choice.effort || fallback("effort")}
+      field={!quiet}
+      disabled={disabled}
+      items={["", ...provider.efforts].map((e) => ({ label: e || defaultLabel(defaults?.effort), selected: choice.effort === e, onSelect: () => onChange({ ...choice, effort: e }, "pick") }))}
+    />
+  );
   return (
     <>
-      <span className="launch-choices__label" aria-hidden>
-        {shown.model}
-      </span>
-      <div className="launch-choices__model">
-        <Segmented
-          label={names.model}
-          value={typing ? OTHER_MODEL : choice.model}
-          onChange={pickModel}
-          disabled={disabled}
-          options={[
-            { value: "", label: defaultLabel(defaults?.model), title },
-            // A model shows by its name; one named only by its id, as an id.
-            ...provider.models.map((m) => ({ value: m.id, label: m.name === m.id ? <span className="mono">{m.id}</span> : m.name, title: m.id })),
-            { value: OTHER_MODEL, label: "Other…", title: "Type any model the provider takes" },
-          ]}
-        />
-        {typing && (
-          <div className="launch-choices__typed">
-            <input
-              className="mono"
-              value={choice.model}
-              onChange={(e) => onChange({ ...choice, model: e.target.value }, "type")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  onModelEnter?.();
-                }
-              }}
-              placeholder="Model name"
-              aria-label={`${names.model} name`}
-              aria-invalid={!!problem}
-              disabled={disabled}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoComplete="off"
-              autoFocus={asked}
-            />
-            {modelAction}
-          </div>
-        )}
-        {problem && <span className="field__help is-error">{problem}</span>}
-      </div>
-      {provider.efforts.length > 0 && (
-        <>
-          <span className="launch-choices__label" aria-hidden>
-            {shown.effort}
-          </span>
-          <Segmented
-            label={names.effort}
-            value={choice.effort}
-            onChange={(effort) => onChange({ ...choice, effort }, "pick")}
+      {quiet ? model : <PickField label={shown.model}>{model}</PickField>}
+      {effort && (quiet ? effort : <PickField label={shown.effort}>{effort}</PickField>)}
+      {typing && (
+        <div className="picks__typed">
+          <input
+            className="mono"
+            value={choice.model}
+            onChange={(e) => {
+              setOther(true);
+              onChange({ ...choice, model: e.target.value }, "type");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                onModelEnter?.();
+              }
+            }}
+            placeholder={`Model name for ${providerName(provider.provider)}`}
+            aria-label={`${names.model} name`}
+            aria-invalid={!!problem}
             disabled={disabled}
-            options={[{ value: "", label: defaultLabel(defaults?.effort), title }, ...provider.efforts.map((e) => ({ value: e, label: e }))]}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoFocus={asked}
           />
-        </>
+          {modelAction}
+          {problem && <span className="field__help is-error">{problem}</span>}
+        </div>
       )}
     </>
+  );
+}
+
+/** A menu under its label, as a dialog's field; the menu's own name says the label to assistive tech. */
+export function PickField({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <div className={cx("field", wide && "is-wide")}>
+      <span className="field__label" aria-hidden>
+        {label}
+      </span>
+      {children}
+    </div>
   );
 }
 
 /** Where Default comes from for a manager's team in `project`: its workflows' team settings, else the provider's own. */
 export function teamDefaults(provider: LaunchProvider, options?: LaunchOptions, project?: string) {
   const team = projectTeam(options, provider, project);
-  return {
-    model: team.model,
-    effort: team.effort,
-    title: team.model || team.effort ? "Your workflows’ team settings" : `${providerName(provider.provider)}’s own default`,
-  };
+  return { model: team.model, effort: team.effort };
 }
 
 /** One provider's line in the team dialog: its pickers, set on each pick or a typed model's Enter. */
@@ -167,12 +172,18 @@ function TeamProvider({ topic, provider, defaults, saved, onSaved }: { topic: st
   };
   return (
     <section className="team-choices__provider" aria-label={name} aria-busy={saving}>
-      <h3>
-        <ProviderIcon provider={provider.provider} size={13} decorative />
-        {name}
+      <SectionLabel
+        as="h3"
+        title={
+          <>
+            <ProviderIcon provider={provider.provider} size={13} decorative />
+            {name}
+          </>
+        }
+      >
         {saving && <Spinner size={12} label={`Saving ${name}`} />}
-      </h3>
-      <div className="launch-choices">
+      </SectionLabel>
+      <div className="picks">
         <ChoicePicker
           key={shown}
           provider={provider}
@@ -235,8 +246,8 @@ export function TeamChoicesDialog({ topic, onClose }: { topic: string; onClose: 
   const loaded = choices && options;
   return (
     <Dialog title="Team model & effort" className="dialog--team" onClose={onClose}>
-      <p className="muted small team-choices__intro">
-        What agents <strong>{name}</strong> starts run on, unless it names others. Default is your workflows’ team setting.
+      <p className="dialog__lead">
+        What the agents <strong>{name}</strong> starts run on, unless it names others. Default is your workflows’ team setting.
       </p>
       {error && !loaded ? (
         <Empty title="Team settings unavailable" action={<Button onClick={() => setReading((n) => n + 1)}>Try again</Button>}>

@@ -188,8 +188,6 @@ export class ConnectionSlice {
     writeLocal("draftMedia", null);
     this.collapsed = [];
     this.foldedTeams = [];
-    this.foldedFiles = {};
-    writeLocal("foldedFiles", null);
     writeLocal("drafts", null);
     writeLocal("collapsed", null);
     writeLocal("foldedTeams", null);
@@ -348,7 +346,6 @@ export class ConnectionSlice {
     }
     if (this.state.topics !== topicsBefore) this.openPendingPush();
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
-    this.applySuppression();
     for (const event of events) {
       if (this.takeUi(event)) continue;
       if (event.type === "page_state") {

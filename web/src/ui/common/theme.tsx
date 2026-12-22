@@ -92,19 +92,20 @@ export function colorStyle(color?: number): React.CSSProperties | undefined {
 /** A harness's declared name; an id no harness has as itself. */
 export { providerName };
 
-/** A harness's logo as an image: its dark variant on a dark page when it has one; none for an id no harness has or one without a logo. */
-function useHarnessLogo(provider: string): { light?: string; dark?: string } {
+/** A harness's logo as an image: its dark variant on a dark page when it has one; `coming` until the list of harnesses and the logo it names are here. */
+function useHarnessLogo(provider: string): { light?: string; dark?: string; coming: boolean } {
   const logo = useApp((s) => s.harnesses.find((h) => h.id === provider)?.logo);
-  const light = useBlobUrl(logo?.svg).url;
+  const unknown = useApp((s) => s.harnesses.length === 0);
+  const light = useBlobUrl(logo?.svg);
   const dark = useBlobUrl(logo?.svg_dark ?? undefined).url;
-  return { light, dark };
+  return { light: light.url, dark, coming: unknown || (!!logo?.svg && !light.done) };
 }
 
-/** A harness as its declared logo, drawn as an image from a blob URL; the generic agent icon for an id no harness has, one without a logo, or while it loads. Its name is the label. */
+/** A harness as its declared logo, drawn as an image from a blob URL, its place kept while it loads; the generic agent icon for an id no harness has or one without a logo. Its name is the label. */
 export function ProviderIcon({ provider, size = 12, className, decorative }: { provider: string; size?: number; className?: string; decorative?: boolean }) {
   // Read here so a new harness list renames it.
   useApp((s) => s.harnesses);
-  const { light, dark } = useHarnessLogo(provider);
+  const { light, dark, coming } = useHarnessLogo(provider);
   const name = providerName(provider);
   // Beside its name, it is the name's picture alone.
   const named = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": name, title: name };
@@ -115,6 +116,8 @@ export function ProviderIcon({ provider, size = 12, className, decorative }: { p
           <img src={light} width={size} height={size} alt="" draggable={false} className={cx("provider-icon__logo", dark && "is-light")} />
           {dark && <img src={dark} width={size} height={size} alt="" draggable={false} className="provider-icon__logo is-dark" />}
         </>
+      ) : coming ? (
+        <span style={{ width: size, height: size }} />
       ) : (
         <Cpu size={size} strokeWidth={2} aria-hidden className="provider-icon__generic" />
       )}

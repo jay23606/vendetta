@@ -411,6 +411,11 @@ pub fn declared_state_label(state: String) -> String {
         .to_owned()
 }
 
+#[uniffi::export]
+pub fn chat_notes(chat: crate::chat_notes::ChatHolds, now_ms: i64) -> Vec<String> {
+    crate::chat_notes::chat_notes(&chat, now_ms)
+}
+
 /// A declared agent's state with why the worker says.
 #[uniffi::export]
 pub fn declared_detail(state: String, reason: Option<String>) -> String {

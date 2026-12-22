@@ -12,8 +12,11 @@ import { CHATS } from "./constants";
 export type Login = Wire.AgentLogin;
 type LaunchModel = Wire.LaunchModel;
 
-/** A launchable provider's choices, with its harness's efforts and whether a running agent of it changes them (`live`). */
-export type LaunchProvider = Wire.LaunchProvider & { efforts: string[]; live?: true };
+/**
+ * A launchable provider's choices, with its harness's efforts and whether a running agent of it changes them (`live`).
+ * `dropped`: models an earlier list named and this one leaves out, for a pick made before.
+ */
+export type LaunchProvider = Wire.LaunchProvider & { efforts: string[]; live?: true; dropped?: LaunchModel[] };
 export type LaunchOptions = Omit<Wire.LaunchOptions, "providers"> & { providers: LaunchProvider[] };
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === "string" && x !== "") : []);
@@ -36,9 +39,21 @@ export function suggests(provider: LaunchProvider | undefined, id: string): bool
   return !!provider?.models.some((m) => m.id === id);
 }
 
-/** How `provider`'s picker names model `id`: its name when suggested, else the id as typed. */
+/** How `provider`'s picker names model `id`, one an earlier list named by that name; any other, as typed. */
 export function modelName(provider: LaunchProvider | undefined, id: string): string {
-  return provider?.models.find((m) => m.id === id)?.name ?? id;
+  return [...(provider?.models ?? []), ...(provider?.dropped ?? [])].find((m) => m.id === id)?.name ?? id;
+}
+
+/** `options`, still naming the models `before` named that they leave out. */
+export function namingFrom(options: LaunchOptions, before: LaunchOptions | undefined): LaunchOptions {
+  return {
+    ...options,
+    providers: options.providers.map((provider) => {
+      const old = before?.providers.find((p) => p.provider === provider.provider);
+      const dropped = [...(old?.models ?? []), ...(old?.dropped ?? [])].filter((m) => !suggests(provider, m.id));
+      return dropped.length ? { ...provider, dropped } : provider;
+    }),
+  };
 }
 
 const LOGIN_PROVIDERS: readonly string[] = ["claude", "codex", "google", "native"];
@@ -235,12 +250,14 @@ export function teamChoiceArgs(topic: string, provider: string, choice: Choice):
   return { topic, provider, ...choiceArgs(choice) };
 }
 
-/**
- * Whether a chat's agent takes another model or effort now: it runs here, not
- * on a sandbox or another person's share, and its provider changes them live.
- */
+/** Whether a chat's agent could take another model or effort: it runs here, not on a sandbox or another person's share. */
+export function choicePossible(topic: Pick<Topic, "state" | "shared" | "sandbox"> | undefined): boolean {
+  return !!topic && topic.state !== "exited" && !topic.shared && !topic.sandbox;
+}
+
+/** Whether it takes one now: its provider changes them live too. */
 export function choiceOffered(topic: Pick<Topic, "state" | "shared" | "sandbox"> | undefined, choices: LaunchProvider | undefined): boolean {
-  return !!topic && topic.state !== "exited" && !topic.shared && !topic.sandbox && choices?.live === true;
+  return choicePossible(topic) && choices?.live === true;
 }
 
 /** `agents set_choice`'s reply; nothing when it cannot be read. */

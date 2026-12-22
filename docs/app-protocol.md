@@ -476,8 +476,10 @@ Clients derive their views from the list, each keeping its order:
   that does not match stays while a row beneath it matches. On home a section with no
   matching row stays only when its name holds the query.
 - **A project's page**: its section's rows, its teams beneath their managers wherever they
-  run. The page splits them into live and ended teams by blocks, each block (a top-level row
-  and the rows beneath it) kept whole.
+  run.
+- **Mentions**: `@` in a chat lists the rows of that chat's project first, as its page has
+  them, then the Master, then the other sections' rows, each chat once. A chat in no project
+  and the Master's put none ahead: the Master, then the list. What is typed only filters.
 - **Resuming**: a chat this device resumes shows Starting in its row; the server's next
   `list` moves it once its agent runs.
 - **Mark as Read** covers the list's nesting, over the whole list whatever a view hides: on
@@ -556,8 +558,8 @@ heard from the coordinator: while its link is down, every other worker reads `un
 A `workers` event carries the whole list again whenever it changes, as a worker links or
 drops off or its icon changes.
 
-Clients show each chat's worker at a glance by its icon, at its row's right-most end and in its header, with
-the worker's name on hover (web) or long press (iOS).
+Clients name each chat's worker in words, first in the line that says where it runs, wherever the chat
+is listed and in its header; its icon goes with the name where a worker is picked.
 
 A device paired with the coordinator is paired with each worker too: while the coordinator
 does not answer, a client connects to a worker's `url` (never to one without) with the same
@@ -628,10 +630,11 @@ first pending one), `last_done` the last done one, in list order.
 - **The strip.** `snapshot.progress` and `agent_progress` carry `{topic, progress?}`,
   `progress` absent when the plan was cleared or its conversation changed. A client
   keeps the newest per chat: one whose `progress.id` is the held one's and whose
-  `rev` is not above it changes nothing. Clients show the strip above the composer
-  while the chat has a `progress`, whatever the agent's state: collapsed `done`/`total`,
-  `now` (else `next`, else `last_done`), and `blocked` when not 0; opened, every item
-  with its status, `link`, `change`, and a reply button. The strip shows no tool call.
+  `rev` is not above it changes nothing. Clients show the plan on the
+  message box's top edge while the chat has a `progress`, whatever the agent's state: its
+  `done`/`total` and `blocked` when not 0, with `now` (else `next`, else `last_done`) in
+  words unless the agent waits; opened, every item with its status, `link`, `change`, and a
+  reply button.
 - **The card.** An agent message, `kind: "text"`, `format: "progress_card"`, with
   `progress`: the plan as it was when created or replaced, never changed after. `text`
   is the plain list: `Progress 0/7`, then one `mark text` line per item. Each item has
@@ -706,7 +709,9 @@ come in the order of their tool lines, the lines themselves removed.
 Every tool line of a running turn (`⏺ Bash(cargo test)`) whose harness keys its calls
 ends with U+FDD1, a key, U+FDD1, as a [live edit](#live-edits)'s line does: the key
 is `k` and 12 hex digits of the call's ID. The kit strips the marks and ties each
-line to its key. A line with no key cannot be expanded.
+line to its key: only a mark, a key and a mark at a line's end is one, and any other
+U+FDD1 goes alone. A chat a client saves holds its lines' keys beside the text, so they
+still open after the app does. A line with no key cannot be expanded.
 
 Every connection gets the keys, whatever its live-diffs setting. A client asks for a call when the owner expands its line:
 `tool_detail {request, topic?, key}`, answered with `tool_detail_result {request, topic?, key, detail?}`
@@ -1805,7 +1810,8 @@ from the app, `source: "vendetta"`: `/help`, `/agents`, `/status`, `/usage` (`/c
 `/read`, `/photo <path>`, `/stop`, `/delete`, `/mute`,
 `/unmute`, `/keep`, `/unkeep`, `/queue <prompt>` when the chat's harness has `queues_prompts`, and `/new`
 when it has `resets_from_chat`. Nothing is kept;
-fetch it again after reconnecting.
+fetch it again after reconnecting. Clients list neither a `/read` nor its answer, which starts
+`Terminal snapshot (untrusted; read-only`, in the chat: they show the screen apart.
 
 `stop {topic}` ends the live agent behind a chat with the core's guarded
 shutdown (`close_agent`): one SIGTERM to its exact process, refused while a
@@ -2003,18 +2009,18 @@ for the status activity; `info` is what iOS says (`os`, `enabled`, `frequent`,
 `push_to_start`, `start_token`, `start_token_seen`, `request`, the outcome of the
 app's own start), which the server logs with the counts, never a token. The reply
 `live_registered {start, activities, status}` says what the server now holds. The status
-activity is always on for a device whose switch is on: "All quiet" when nothing
+activity is always on for a device whose switch is on: "Nothing running" when nothing
 happens. In the foreground the app starts it itself (`Activity.request`) when none runs
 and ends all but the newest; the server push-starts it otherwise. The server
 push-starts what should show and the device lacks, sends updates to each activity's token (the status one at
 most every 20 s at priority 5, at once at priority 10 when something newly needs the
 owner; an agent's at most every 5 s at priority 10) with a `stale-date` 30 minutes out
 on the status one, ends what should no longer show, and restarts one after 7 h 45 min.
-Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`, `ready`, `machines`) for its ring, and `asks` the longest-waiting question and approval with their `topic`, `message`, and up to two answers (`options`, each the `data` a `press` sends); with no ask waiting, `projects` (at most four, `more` for the rest) gives the plain per-project counts line; the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
-activity's `usage` is one account's weekly and 5-hour limits, or each account's weekly, from `agent_info`, as the apps'
+Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`), and `asks` the two longest waits, an approval always among them, with their `topic`, `message`, `host` (the machine's short name, where known), and up to two answers (`options`, each the `data` a `press` sends); the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
+activity's `usage` is the percent used of one account's weekly and 5-hour limits, or each account's weekly (at most three), from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone
-is sent only when an account crosses 20% or 10% left.
+is sent only when an account crosses 70%, 80% or 90% used.
 
 ## Web Push
 

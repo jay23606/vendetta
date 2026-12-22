@@ -13,7 +13,6 @@
 :root[data-accent] {
   --accent: oklch(from var(--accent-base) var(--accent-l) c h);
   --focus: var(--accent);
-  --mine: var(--accent);
 }
 
 /* Match project colors: the chat's team or project, or the project page's, set by ContextAccent.tsx
@@ -35,7 +34,6 @@
   --accent: var(--ctx-dark);
   --accent-ink: var(--ctx-on-dark);
   --focus: var(--accent);
-  --mine: var(--accent);
 }
 :root[data-context][data-mode="light"] {
   --accent: var(--ctx-light);
@@ -72,9 +70,6 @@ body,
 }
 .tone-alarm-text {
   color: var(--tone-alarm-ink);
-}
-.tone-limit-text {
-  color: var(--tone-limit-ink);
 }
 .tone-ask-text {
   color: var(--tone-ask-ink);

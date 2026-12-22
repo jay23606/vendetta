@@ -1,38 +1,47 @@
-// Home, with no chat open: one notice line, what needs the owner answered where it stands, what is ready to review,
-// then what runs next, what is due today, and the plan's usage.
-import { useMemo } from "react";
+// Home, with no chat open: what needs the owner, answered where it stands; the replies not read yet; what runs next,
+// what is due today, and the plan's usage.
+import { type ReactNode, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import { rowRight } from "../kit/lists";
-import { useMinute } from "./minute";
-import { sectionOf, useSections } from "./sections";
 import { when } from "../kit/overview";
-import { type FileNeed, fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
+import { fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
+import { questionCard } from "../kit/question";
+import { type Schedule, scheduleName } from "../kit/schedules";
 import { type PersonalTask, agenda, overdue, snoozed } from "../kit/tasks";
-import { shortLimit } from "../kit/usage";
+import { formatTime, validZone } from "../kit/time";
 import { ago } from "../kit/words";
-import { priorityCards } from "../model/priority";
-import { type PriorityCard } from "../model/priority";
+import { type PriorityCard, openCards } from "../model/priority";
 import { routePath, store, useApp } from "../model/store";
-import { Button, StateGlyph, cx, providerName } from "./common";
+import { AskCard, approvalSays } from "./AskCard";
+import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx } from "./common";
+import { useMinute } from "./minute";
 import { useMasterUsage } from "./plugin/UsagePart";
-import { Meter } from "./Usage";
+import { standing, useRowWords } from "./rowWords";
+import { sectionOf, useSections } from "./sections";
+import { TopicRow } from "./TopicRow";
+import { Limits, limitsTitle } from "./Usage";
 
-/** How many Review rows and column rows show before the rest are a click away. */
-const REVIEW = 6;
-const ROWS = 4;
+/** How many unread replies show before the rest are left to the list, and how many runs and tasks. */
+const UNREAD = 6;
+const ROWS = 5;
 
-function useProjectOf(topic: string): string | undefined {
-  return useApp((s) => {
-    const group = s.state.topics[topic]?.group;
-    return group ? s.state.groups[group]?.name : undefined;
-  });
+const hrefOfTopic = (topic: string) => `#/topic/${encodeURIComponent(topic)}`;
+
+/** A section, its name with its count over what it holds. */
+function Part({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <SectionLabel title={count ? <>{title} <span className="num">{count}</span></> : title} />
+      {children}
+    </section>
+  );
 }
 
-/** One line for what the owner must look at before anything else: trust requests, schedules to recover. */
-function Notice() {
+/** What waits outside the chats, a line each: project files that ask for the owner, schedules to look at. */
+function Notices() {
   const files = useApp((s) => s.projectFiles);
   const view = useApp((s) => s.view);
-  const schedules = useApp((s) => s.schedules?.schedules.filter((x) => x.recoveryNeeded).length ?? 0);
+  const schedules = useApp((s) => s.schedules?.schedules);
+  const paused = schedules?.filter((x) => x.recoveryNeeded) ?? [];
   const waiting = useMemo(() => {
     const projects = homeTree(view).sections.map((section) => section.title);
     return projects.flatMap((project) => {
@@ -40,105 +49,132 @@ function Notice() {
       return need ? [{ project, need }] : [];
     });
   }, [view, files]);
-  if (!waiting.length && !schedules) return null;
-  const first = waiting[0];
-  const parts = [
-    waiting.length === 1 ? `${first.project}: ${fileNeedSpoken(first.need as FileNeed)}` : waiting.length > 1 ? `${waiting.length} projects wait for you: ${waiting.map((w) => w.project).join(", ")}` : undefined,
-    schedules ? `${schedules} ${schedules === 1 ? "schedule needs" : "schedules need"} recovery` : undefined,
-  ].filter(Boolean);
-  const href = first ? `#/${routePath({ kind: "project", project: first.project })}` : `#/${routePath({ kind: "schedules" })}`;
+  if (!waiting.length && !paused.length) return null;
+  const link = (project: string) => (
+    <a key={project} href={`#/${routePath({ kind: "project", project })}`}>
+      {project}
+    </a>
+  );
   return (
-    <p className="home__notice" role="status">
-      <span className="home__notice-text">{parts.join(" · ")}</span>
-      <a className="home__link" href={href}>
-        Review
-      </a>
-    </p>
+    <ul className="dash-notices home__notices" role="status" aria-label="Notices">
+      {waiting.length > 0 && (
+        <li className="dash-notice">
+          <span className="dash-notice__kicker tone-ask-text">Project files</span>
+          <span className="dash-notice__text">
+            {waiting.length === 1 ? (
+              <>
+                {link(waiting[0].project)}: {fileNeedSpoken(waiting[0].need)}
+              </>
+            ) : (
+              <>
+                {waiting.length} wait for you: {waiting.map((w, i) => [i > 0 && ", ", link(w.project)])}
+              </>
+            )}
+          </span>
+        </li>
+      )}
+      {paused.length > 0 && (
+        <li className="dash-notice">
+          <span className="dash-notice__kicker tone-ask-text">Paused</span>
+          <span className="dash-notice__text">
+            {paused.map((x, i) => [
+              i > 0 && ", ",
+              <a key={x.id} href={`#/${routePath({ kind: "schedule", id: x.id })}`}>
+                {scheduleName(x)}
+              </a>,
+            ])}
+            : check {paused.length === 1 ? "the last run" : "their last runs"}
+          </span>
+        </li>
+      )}
+    </ul>
   );
 }
 
-function NeedCard({ card }: { card: PriorityCard }) {
-  const project = useProjectOf(card.topic);
+/** A question with its options, or a call with every button its dialog has. */
+function Asking({ card }: { card: PriorityCard }) {
+  useMinute();
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
-  // An approval offers every button its dialog has; a question its options.
   const buttons = approval ? (message()?.buttons.flat() ?? [card.allow, card.deny].flatMap((c) => (c ? [c] : []))) : card.options;
+  const asked = approval ? undefined : message();
+  // What the agent recommends is filled, as Allow is.
+  const first = approval ? card.allow?.data : asked && questionCard(asked)?.options.find((option) => option.recommended)?.button.data;
   return (
-    <article className="home-card" aria-label={`${card.title} ${approval ? "needs approval" : "asks"}`}>
-      <header className="home-card__head">
-        <StateGlyph state={approval ? "approval" : "question"} />
-        <a className="home-card__title" href={`#/topic/${encodeURIComponent(card.topic)}`}>
-          {card.title}
-        </a>
-        {project && (
-          <span className="home-card__project">{project}</span>
-        )}
-        <span className="home-card__age num">{ago(card.ts)}</span>
-      </header>
-      {approval && card.code ? <code className="home-card__code">{card.code}</code> : <p className="home-card__text">{card.text}</p>}
-      <div className="home-card__actions">
-        {buttons.map((button) => (
-          <Button
-            key={button.data}
-            size="sm"
-            variant={approval && button.data === card.allow?.data ? "primary" : "secondary"}
-            onClick={() => {
-              const m = message();
-              if (m) store.press(button, m);
-            }}
-          >
-            {button.text}
-          </Button>
-        ))}
-      </div>
-    </article>
+    <AskCard topic={card.topic} state={approval ? "approval" : "question"} href={hrefOfTopic(card.topic)} says={approval ? approvalSays(card) : card.text} code={approval ? card.code : undefined} end={<span className="num">{ago(card.ts)}</span>}>
+      {buttons.length > 0 && (
+        <div className="card__actions">
+          {buttons.map((button) => (
+            <Button
+              key={button.data}
+              size="sm"
+              variant={button.data === first ? "primary" : "secondary"}
+              onClick={() => {
+                const m = message();
+                if (m) store.press(button, m);
+              }}
+            >
+              {button.text}
+            </Button>
+          ))}
+        </div>
+      )}
+    </AskCard>
   );
 }
 
-function ReviewRow({ topic }: { topic: string }) {
-  const title = useApp((s) => chat.displayName(s.state, topic));
-  const line = useApp((s) => chat.rowPreview(s.state, topic, s.state.topics[topic]?.state ?? "idle"));
-  const unread = useApp((s) => chat.unread(s.state, topic) > 0);
-  const at = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
-  const git = useApp((s) => s.state.topics[topic]?.git);
-  const minute = useMinute();
-  const right = useMemo(() => rowRight(at || undefined, Date.now(), git), [at, git, minute]);
-  const project = useProjectOf(topic);
+/** One that waits with nothing to press here: out of usage, or a dialog only its chat or terminal answers. */
+function Waiting({ topic }: { topic: string }) {
+  const info = useApp((s) => s.state.topics[topic]);
+  const since = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
+  const words = useRowWords(info);
+  useMinute();
+  if (!info) return null;
   return (
-    <a className={cx("home-row", unread && "is-unread")} href={`#/topic/${encodeURIComponent(topic)}`}>
-      <StateGlyph state="idle" />
-      <span className="home-row__body">
-        <span className="home-row__title">
-          {title}
-        </span>
-        {(line || project) && <span className="home-row__line">{[project, line].filter(Boolean).join(" · ")}</span>}
-      </span>
-      <span className="home-row__age num">{right.waited ?? ago(at)}</span>
-      {right.git && <span className={"row__git num"}>{right.git}</span>}
+    <AskCard topic={topic} state={info.state} href={hrefOfTopic(topic)} says={words.ask ?? undefined} end={since ? <span className="num">{ago(since)}</span> : undefined}>
+      {info.state !== "limited" && (
+        <div className="card__actions">
+          <Button size="sm" onClick={() => store.show({ kind: "topic", topic })}>
+            Open
+          </Button>
+        </div>
+      )}
+    </AskCard>
+  );
+}
+
+/** A line of what comes up: when, what, and where it belongs. */
+function Line({ href, at, what, where, late = false }: { href: string; at: string; what: string; where?: string; late?: boolean }) {
+  return (
+    <a className="item when-line" href={href}>
+      <span className={cx("when-line__at num", late && "tone-alarm-text")}>{at}</span>
+      <span className="item__title">{what}</span>
+      <span className="item__end">{where}</span>
     </a>
   );
 }
 
-function Next() {
-  const schedules = useApp((s) => s.schedules?.schedules);
-  const next = useMemo(() => (schedules ?? []).filter((x) => x.enabled && x.nextRun && !x.consumed).sort((a, b) => a.nextRun!.getTime() - b.nextRun!.getTime()).slice(0, ROWS), [schedules]);
+function Next({ schedules }: { schedules: Schedule[] }) {
+  useMinute();
+  const next = schedules
+    .filter((x) => x.enabled && x.nextRun && !x.consumed && !x.recoveryNeeded)
+    .sort((a, b) => a.nextRun!.getTime() - b.nextRun!.getTime())
+    .slice(0, ROWS);
   return (
-    <section className="home-col" aria-label="Next">
-      <h2 className="home-col__head">Next</h2>
-      {next.length === 0 && <p className="home-col__none">Nothing scheduled.</p>}
-      {next.map((x) => (
-        <a key={x.id} className="home-col__row" href={`#/${routePath({ kind: "schedule", id: x.id })}`}>
-          <span className="home-col__when num">{when(x.nextRun!.getTime(), Date.now(), x.timezone)}</span>
-          <span className="home-col__what">{x.id}</span>
-          <span className="home-col__where">{x.tmuxSession}</span>
-        </a>
-      ))}
-    </section>
+    <Part title="Next">
+      {next.length === 0 && <p className="home__none">Nothing scheduled</p>}
+      <div className="rows when-lines">
+        {next.map((x) => (
+          <Line key={x.id} href={`#/${routePath({ kind: "schedule", id: x.id })}`} at={when(x.nextRun!.getTime()).split(" · ")[0]} what={scheduleName(x)} where={x.tmuxSession} />
+        ))}
+      </div>
+    </Part>
   );
 }
 
 function Today() {
   const list = useApp((s) => s.tasks);
+  useMinute();
   const rows = useMemo(() => {
     if (!list?.available) return [];
     const now = new Date();
@@ -149,93 +185,85 @@ function Today() {
       .map((e) => ({ id: e.id, task: e.task, late: false, time: e.time }));
     return [...late, ...today].slice(0, ROWS);
   }, [list]);
-  if (!list?.available) return <section className="home-col" aria-label="Today"><h2 className="home-col__head">Today</h2><p className="home-col__none">No tasks here.</p></section>;
+  // Without a task list, or before it is read, there is nothing to say of today.
+  if (!list?.available) return null;
+  const zone = validZone(list.timezone) ? list.timezone : undefined;
   return (
-    <section className="home-col" aria-label="Today">
-      <h2 className="home-col__head">Today</h2>
-      {rows.length === 0 && <p className="home-col__none">Nothing due.</p>}
-      {rows.map((row) => (
-        <a key={row.id} className="home-col__row" href={`#/${routePath({ kind: "tasks", task: row.task.id })}`}>
-          <span className={cx("home-col__when num", row.late && "is-late")}>{row.late ? "Overdue" : row.time ? row.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "Today"}</span>
-          <span className="home-col__what">{row.task.title}</span>
-        </a>
-      ))}
-    </section>
+    <Part title="Today">
+      {rows.length === 0 && <p className="home__none">Nothing due</p>}
+      <div className="rows when-lines">
+        {rows.map((row) => (
+          <Line
+            key={row.id}
+            href={`#/${routePath({ kind: "tasks", task: row.task.id })}`}
+            at={row.late ? "overdue" : row.time ? formatTime(row.time, zone) : "today"}
+            late={row.late}
+            what={row.task.title}
+            where={row.task.projectIds[0]}
+          />
+        ))}
+      </div>
+    </Part>
   );
 }
 
-function Usage() {
+/** The Master's plan: how much of each limit is used and when it starts again. */
+function PlanUsage() {
   const { info } = useMasterUsage();
+  useMinute();
+  if (!info?.limits.length) return null;
   return (
-    <section className="home-col" aria-label="Usage">
-      <h2 className="home-col__head">Usage</h2>
-      {!info && <p className="home-col__none">Not read yet.</p>}
-      {info && info.limits.length === 0 && <p className="home-col__none">{info.supported ? "No limits recorded." : "Usage is not readable."}</p>}
-      {info?.limits.slice(0, ROWS).map((limit, index) => {
-        const percent = Math.round(limit.usedPercent);
-        return (
-          <div key={`${limit.name}-${index}`} className="home-col__row">
-            <span className="home-col__what">
-              {providerName(info.provider)} {shortLimit(limit)}
-            </span>
-            <Meter percent={percent} label={limit.name} text={`${percent}% used`} />
-            <span className="home-col__when num">{percent}%</span>
-          </div>
-        );
-      })}
+    <section className="home__usage" aria-label="Usage">
+      <Limits title={limitsTitle(info.plan)} limits={info.limits} now={Date.now()} />
     </section>
   );
 }
 
 export function Home() {
   const state = useApp((s) => s.state);
+  const schedules = useApp((s) => s.schedules?.schedules);
   const sections = useSections();
-  // What waits on the owner now: a snoozed or settled chat's ask stays out.
+  const [confirm, setConfirm] = useState<Confirmation>();
+  // The list's own Needs you, in its order: a snoozed or settled chat's ask stays out.
   const needs = useMemo(() => {
-    const asking = new Set((sectionOf(sections, "needs_you")?.rows ?? []).map((r) => r.topic));
-    return [...priorityCards(state)].filter((card) => asking.has(card.topic)).sort((a, b) => a.ts - b.ts);
+    const cards = openCards(state).sort((a, b) => a.ts - b.ts);
+    return (sectionOf(sections, "needs_you")?.rows ?? []).map((row) => ({ topic: row.topic, cards: cards.filter((card) => card.topic === row.topic) }));
   }, [state, sections]);
-  const review = useMemo(
-    () =>
-      (sectionOf(sections, "review")?.rows ?? [])
-        .map((r) => r.topic)
-        .filter((id) => !state.topics[id]?.master && chat.unread(state, id) > 0),
-    [sections, state],
-  );
-  const caughtUp = needs.length === 0 && review.length === 0;
+  const unread = useMemo(() => (sectionOf(sections, "review")?.rows ?? []).flatMap((row) => (state.topics[row.topic] && !state.topics[row.topic].master && chat.unread(state, row.topic) > 0 ? [state.topics[row.topic]] : [])), [sections, state]);
+  const stands = standing(needs.length, sectionOf(sections, "working")?.count ?? 0);
   return (
-    <main className="screen home" aria-label="Home">
-      <div className="home__col">
-        <Notice />
-        {caughtUp && <h1 className="home__caught">All caught up</h1>}
-        {needs.length > 0 && (
-          <section className="home__section" aria-label="Needs you">
-            <h2 className="home__head">
-              Needs you <span className="home__count num">{needs.length}</span>
-              <span className="home__sub">oldest first</span>
-            </h2>
-            {needs.map((card) => (
-              <NeedCard key={card.message} card={card} />
-            ))}
-          </section>
-        )}
-        {review.length > 0 && (
-          <section className="home__section" aria-label="Review">
-            <h2 className="home__head">
-              Review <span className="home__count num">{review.length}</span>
-            </h2>
-            {review.slice(0, REVIEW).map((topic) => (
-              <ReviewRow key={topic} topic={topic} />
-            ))}
-            {review.length > REVIEW && <p className="home__more">{review.length - REVIEW} more in the list</p>}
-          </section>
-        )}
-        <div className="home__cols">
-          <Next />
-          <Today />
-          <Usage />
+    <main className="screen screen--home" aria-label="Home">
+      <header className="screen__head">
+        <h1>Home</h1>
+        {stands && <span className="screen__sub">{stands}</span>}
+      </header>
+      <div className="screen__body">
+        <div className="screen__col home">
+          <Notices />
+          {needs.length + unread.length === 0 && <h2 className="home__caught">All caught up</h2>}
+          {needs.length > 0 && (
+            <Part title="Needs you" count={needs.length}>
+              <div className="home__cards">{needs.map(({ topic, cards }) => (cards.length ? cards.map((card) => <Asking key={card.message} card={card} />) : <Waiting key={topic} topic={topic} />))}</div>
+            </Part>
+          )}
+          {unread.length > 0 && (
+            <Part title="Unread" count={unread.length}>
+              <div className="list home__unread">
+                {unread.slice(0, UNREAD).map((topic) => (
+                  <TopicRow key={topic.id} topic={topic} title={topic.title} selected={false} onConfirm={setConfirm} query="" />
+                ))}
+              </div>
+              {unread.length > UNREAD && <p className="home__none">{unread.length - UNREAD} more in the list</p>}
+            </Part>
+          )}
+          <div className="home__cols">
+            {schedules && <Next schedules={schedules} />}
+            <Today />
+          </div>
+          <PlanUsage />
         </div>
       </div>
+      {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </main>
   );
 }

@@ -32,6 +32,7 @@ enum UiSymbol {
         case "calculator": return "plus.forwardslash.minus"
         case "pin": return "pin"
         case "undo": return "arrow.uturn.backward"
+        case "refresh": return "arrow.clockwise"
         default: return ProviderSymbol(symbol ?? "box").systemName
         }
     }
@@ -77,6 +78,7 @@ private struct UiTileKey: EnvironmentKey { static let defaultValue = false }
 private struct UiSectionDepthKey: EnvironmentKey { static let defaultValue = 0 }
 private struct UiCardKey: EnvironmentKey { static let defaultValue = false }
 private struct UiNarrowCardsKey: EnvironmentKey { static let defaultValue = false }
+private struct UiLaneKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     /// Rows drawn as a grid's cells: tiles on a wide window, a ruled list on a phone.
@@ -92,6 +94,11 @@ extension EnvironmentValues {
     var uiNarrowCards: Bool {
         get { self[UiNarrowCardsKey.self] }
         set { self[UiNarrowCardsKey.self] = newValue }
+    }
+    /// In a lane, beside its cards: a list there is what comes up, a line each.
+    var uiLane: Bool {
+        get { self[UiLaneKey.self] }
+        set { self[UiLaneKey.self] = newValue }
     }
     /// How deep in sections a node is: a section in a section is a quieter label.
     var uiSectionDepth: Int {
@@ -213,13 +220,13 @@ struct PluginPageScreen: View {
                 }
             }
         }
-        if !wide, bar != nil {
+        if !wide, let bar, !UiFacet.barOnPhone((bar.node["facets"].array ?? []).map(UiFacet.init)) {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Haptics.select()
                     filtering = true
                 } label: {
-                    let toggles = (bar?.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
+                    let toggles = (bar.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
                     Image(
                         systemName: filter.wrappedValue.without(toggles).picks
                             ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
@@ -291,7 +298,7 @@ struct PhoneHeader: View {
     /// The page's query, where the header has a search field and the bar has none.
     var query: Binding<String>? = nil
     /// The page's margin.
-    var edge: CGFloat = Quiet.Metrics.gutter
+    var edge: CGFloat = Quiet.Metrics.side
 
     /// The header's trailing buttons meant for a phone: not the wide layout's alone, nor a way back.
     static func buttons(_ data: UiPage, _ header: JSON) -> [String] {
@@ -306,28 +313,37 @@ struct PhoneHeader: View {
         let subtitle = header["subtitle"].string ?? ""
         let buttons = Self.buttons(data, header)
         let search = header["search"] == true ? query : nil
+        // One quiet button, as Refresh, ends the subtitle's line; others take a row of their own.
+        let beside = !subtitle.isEmpty && buttons.count == 1 && data.nodes[buttons[0]]?["style"].string == "ghost"
         if !title.isEmpty || !subtitle.isEmpty || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if !title.isEmpty {
-                    Text(title)
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(Quiet.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // A page's name at the size of every screen's; a longer one, as a change's, over as many lines as it takes.
+                    ViewThatFits(in: .horizontal) {
+                        Text(title).screenTitle().lineLimit(1).fixedSize()
+                        Text(title).font(.title3.weight(.bold)).foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
+                    }
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("plugin-page-title")
                         .padding(.bottom, subtitle.isEmpty ? 0 : -6)
                 }
                 if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(Quiet.Fonts.rowSecondary)
-                        .foregroundStyle(Quiet.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("plugin-page-subtitle")
+                    HStack(spacing: 10) {
+                        Text(subtitle)
+                            .secondFont()
+                            .foregroundStyle(Quiet.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("plugin-page-subtitle")
+                        if beside {
+                            Spacer(minLength: 0)
+                            button(buttons[0]).padding(.trailing, -12).padding(.vertical, -8)
+                        }
+                    }
                 }
                 if let search {
                     SearchField(prompt: header["search_label"].string ?? "Search", query: search, fill: true)
                 }
-                if !buttons.isEmpty {
+                if !buttons.isEmpty, !beside {
                     HStack(spacing: 10) {
                         ForEach(buttons, id: \.self) { key in
                             if case .url = data.read(key).on {
@@ -340,8 +356,12 @@ struct PhoneHeader: View {
                 }
             }
             .padding(.horizontal, edge)
-            .padding(.top, 12)
+            .padding(.top, 4)
         }
+    }
+
+    private func button(_ key: String) -> some View {
+        UiButton(node: data.nodes[key] ?? .null, read: data.read(key), key: key, plugin: plugin, page: page)
     }
 }
 
@@ -358,7 +378,7 @@ private struct UiLink: View {
             Haptics.select()
             if let on { model.follow(on, plugin: plugin) }
         } label: {
-            Text("\(label) ↗").font(.subheadline).foregroundStyle(Quiet.mine)
+            Text("\(label) ↗").secondFont().foregroundStyle(Quiet.mine)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
         }
@@ -394,7 +414,7 @@ struct WideTitle: View {
             Text(header["title"].string ?? "").font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
             if !subtitle.isEmpty {
                 Text(subtitle.prefix(1).uppercased() + subtitle.dropFirst())
-                    .font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted)
+                    .secondFont().foregroundStyle(Quiet.muted)
                     .contentTransition(.numericText())
                     .animation(.dashboardMove, value: subtitle)
                     .accessibilityIdentifier("ui-verdict")
@@ -425,7 +445,7 @@ struct SearchField: View {
                     .accessibilityLabel("Clear Search")
             }
         }
-        .font(fill ? Quiet.Fonts.rowTitle.weight(.regular) : Quiet.Fonts.rowSecondary)
+        .font(Quiet.Fonts.rowTitle.weight(.regular))
         .padding(.horizontal, 10)
         .frame(width: fill ? nil : 240, height: fill ? 40 : 32)
         .frame(maxWidth: fill ? .infinity : nil)

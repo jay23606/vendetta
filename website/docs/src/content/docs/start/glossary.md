@@ -205,8 +205,8 @@ its subtitles.
 
 **Cue.** One timed line of a track. You can suggest new wording for a cue as a mark.
 
-**Working line.** The line above the message box while an agent works: how long the turn has run, the
-tool call running now, and the plan's current step.
+**Working line.** The message box's top edge while an agent isn't ready: the plan's step in hand or the
+tool call running now, or what it waits for, and for how long.
 
 **Plan.** An agent's own todo list, kept live. It shows on the working line, in the chat, and
 on the agent's overview card.

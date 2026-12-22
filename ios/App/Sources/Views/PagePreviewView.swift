@@ -311,7 +311,7 @@ struct PreviewGallery: View {
                                 icon: UiIcon(symbol: icon(id)))
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Quiet.rule2, lineWidth: 1))
-                            Text(name(id)).font(Quiet.Fonts.label.weight(.semibold)).foregroundStyle(Quiet.ink)
+                            Text(name(id)).secondFont(.semibold).foregroundStyle(Quiet.ink)
                         }
                     }
                 }
@@ -341,7 +341,7 @@ private struct PreviewIcon: View {
                 .clipShape(Circle())
                 .accessibilityHidden(true)
         } else {
-            RowMark(state: nil, symbol: icon.drawn.systemName, size: size)
+            RowMark(symbol: icon.drawn.systemName, size: size)
         }
     }
 }

@@ -109,6 +109,19 @@ pub fn list_view(json: &str) -> String {
     serde_json::to_string(&list_view::view(&input.list, &chats, &options)).unwrap_or_default()
 }
 
+/// The agents @ lists in a chat, by topic (`mentions::agents`): `list` the
+/// wire list's JSON, `group` the chat's project, whose rows come first.
+#[wasm_bindgen(js_name = mentionAgents)]
+pub fn mention_agents(list: &str, topic: Option<String>, group: Option<String>) -> Vec<String> {
+    let Ok(list) = serde_json::from_str::<vendetta_app_wire::ChatList>(list) else {
+        return Vec::new();
+    };
+    crate::mentions::agents(&list, topic.as_deref(), group.as_deref())
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Change {
@@ -283,13 +296,6 @@ pub fn place_declared(json: &str) -> String {
 pub fn row_look(json: &str) -> String {
     let facts: chat_row::RowFacts = serde_json::from_str(json).unwrap_or_default();
     serde_json::to_string(&chat_row::look(&facts)).unwrap_or_default()
-}
-
-/// A manager's team strip (`chat_row::team_fold`), its members' states each once.
-#[wasm_bindgen(js_name = teamFold)]
-pub fn team_fold(members: Vec<String>, folded: bool) -> String {
-    let members: Vec<AgentState> = members.iter().map(|s| AgentState::parse(s)).collect();
-    serde_json::to_string(&chat_row::team_fold(&members, folded)).unwrap_or_default()
 }
 
 #[derive(serde::Deserialize)]

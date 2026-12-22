@@ -44,8 +44,11 @@ struct UiFacet: Identifiable {
         }
     }
 
-    /// "All projects" for chips, "Any provider" for a menu.
-    var all: String { menu ? "Any \(label.lowercased())" : "All \(label.lowercased())s" }
+    /// The choice of none in particular: "All" beside the others, "Any harness" for a menu.
+    var all: String { menu ? "Any \(label.lowercased())" : "All" }
+
+    /// Whether a phone draws the bar on the page: one whose choices stand side by side. One of menus alone waits in the Filter sheet.
+    static func barOnPhone(_ facets: [UiFacet]) -> Bool { facets.contains { !$0.menu && !$0.toggle } }
 
     func option(_ value: String) -> Option { options.first { $0.value == value } ?? Option(value: value, label: value) }
 }
@@ -91,20 +94,19 @@ struct UiFilterBar: View {
 
     var body: some View {
         let all = (node["facets"].array ?? []).map(UiFacet.init)
-        // Switches lead, on every width; the rest are chips and menus.
+        // Switches lead in a wide window, then chips and menus in one line that scrolls sideways; menus alone wait in a phone's filter sheet.
         let toggles = all.filter { $0.toggle && $0.options.count == 1 }
         let facets = all.filter { !($0.toggle && $0.options.count == 1) }
         VStack(alignment: .leading, spacing: 0) {
-            if !toggles.isEmpty {
+            if scope.wide, !toggles.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(toggles) { FacetToggle(facet: $0, filter: scope.filter, set: scope.setFilter) }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.horizontal, Quiet.Metrics.side)
                 .padding(.top, 8)
-                .padding(.bottom, scope.wide ? 0 : 8)
             }
-            if scope.wide {
+            if scope.wide || UiFacet.barOnPhone(all) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
@@ -123,7 +125,7 @@ struct UiFilterBar: View {
                             }
                         }
                     }
-                    .padding(.horizontal, Quiet.Metrics.gutter)
+                    .padding(.horizontal, Quiet.Metrics.side)
                 }
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +134,7 @@ struct UiFilterBar: View {
             }
             let narrows = scope.filter.without(toggles).narrows
             ActiveFilters(facets: facets, filter: scope.filter, set: scope.setFilter, kept: Set(toggles.map(\.id)))
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.horizontal, scope.wide ? Quiet.Metrics.side : 16)
                 .padding(.bottom, narrows ? (scope.wide ? 10 : 8) : 0)
                 .padding(.top, narrows && !scope.wide ? 8 : 0)
         }
@@ -305,7 +307,7 @@ struct ActiveFilters: View {
     }
 }
 
-/// The phone's filters: each facet's options as chips, in a sheet.
+/// The phone's filters in a sheet: its switches, then each facet's options as chips.
 struct FilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     var facets: [JSON]
@@ -315,8 +317,11 @@ struct FilterSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // The bar's switches stay on the page itself.
-                    ForEach(facets.map(UiFacet.init).filter { !$0.toggle }) { facet in
+                    let all = facets.map(UiFacet.init)
+                    ForEach(all.filter { $0.toggle && $0.options.count == 1 }) { facet in
+                        FacetToggle(facet: facet, filter: filter) { filter = $0 }
+                    }
+                    ForEach(all.filter { !($0.toggle && $0.options.count == 1) }) { facet in
                         if !facet.options.isEmpty || !filter.picked(facet.id).isEmpty {
                             Text(facet.label).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
                             FlowLayout(spacing: 6) {
@@ -330,7 +335,7 @@ struct FilterSheet: View {
                         }
                     }
                 }
-                .padding(Quiet.Metrics.gutter)
+                .padding(Quiet.Metrics.side)
             }
             .navigationTitle("Filter")
             .navigationBarTitleDisplayMode(.inline)

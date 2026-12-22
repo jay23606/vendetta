@@ -65,8 +65,8 @@ Voice mode needs [transcription](/using/voice/#transcription) set up on the host
 
 | | Where |
 | --- | --- |
-| Web client | **Voice mode** in the chat's header or its menu, the **Voice** chip above the message box, or **Voice mode** in a chat's menu in the list. While a turn runs, the button is on the working line. |
-| iPhone | **Voice Mode** in the chat's menu, or **Voice** by the message box (on the working line while a turn runs) |
+| Web client | **Voice mode**, the waveform in the message box, or in the chat's menu |
+| iPhone | **Voice**, the waveform in the message box, or **Voice Mode** in the chat's menu |
 
 A panel replaces the message box: an orb that moves with your voice, a status line, and a hint.
 
@@ -138,8 +138,8 @@ In another chat the call shows as a small bar with its state, Mute, and End; tap
 
 | | Where |
 | --- | --- |
-| Web client | **Talk to Master** at the top of the sidebar; or <kbd>V</kbd> ([keys](/using/search-keyboard/#go-to)) |
-| iPhone | The waveform button on the home screen |
+| Web client | **Talk to Master** in <kbd>Ctrl</kbd>+<kbd>K</kbd>, or <kbd>V</kbd> ([keys](/using/search-keyboard/#go-to)); on a phone, **Voice** in the tab bar |
+| iPhone | **Voice** in the tab bar |
 
 It needs transcription, as voice mode does, and is hidden in Simple. See [Master, managers, teams](/using/master/) for what the Master can do.
 
@@ -149,8 +149,8 @@ Command mode is an open line to the Master: you talk, it answers aloud, and betw
 
 | | Where |
 | --- | --- |
-| Web client | **Command**, the headset at the top of the sidebar, or <kbd>K</kbd> |
-| iPhone | The headset beside Chats and History |
+| Web client | **Command mode** in <kbd>Ctrl</kbd>+<kbd>K</kbd>, or <kbd>K</kbd>; on a phone, in **More** |
+| iPhone | **Command Mode** in **More** |
 
 While any device is in command mode, the worker sends the Master the command feed: the questions, approvals, errors, finished turns, and exits of agents that would alert you, managers' own turns, and every agent's approvals. Questions, approvals, and errors arrive within seconds, finished turns about a minute later, grouped. The Master says what needs you, after a short tone and never over you; that device's other notifications stay silent meanwhile. Your words reach the Master marked as heard aloud, with the agent you have open, so "tell it…" means that one, and "what's new?" hears everything still pending.
 

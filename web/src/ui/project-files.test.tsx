@@ -1,6 +1,6 @@
 // The web client against the mock endpoint: project files.
 import { expect, test } from "vitest";
-import { agentsSent, all, mock, openApp, poll, reloadApp, screen, waitFor, within } from "../test/app";
+import { agentsSent, all, mock, openAbout, openApp, poll, screen, waitFor, within } from "../test/app";
 
 const open = (route = "#/", prefs: Record<string, string> = {}) => openApp(route, { prefs });
 
@@ -15,6 +15,13 @@ const texts = (selector: string, root: ParentNode = document) => all(selector, r
 
 /** A project's vendetta.toml on its page, by its folder. */
 const fileCard = (folder: string) => screen.getByRole("region", { name: `vendetta.toml in ${folder}` });
+
+/** The file's details, opened from its line. */
+const openFile = async (user: { click: (el: Element) => Promise<void> }, folder: string) => {
+  await user.click(await waitFor(() => within(fileCard(folder)).getByRole("button")));
+  return screen.findByRole("dialog", { name: `vendetta.toml in ${folder}` });
+};
+const pendingItems = (info: HTMLElement) => within(info).getByRole("region", { name: "Awaiting approval" });
 
 /** A declared agent's row, by its id in the file. */
 const declaredRow = (root: HTMLElement, id: string) => must(`.declared-row[data-declared="${id}"]`, root);
@@ -33,11 +40,11 @@ const projectHeader = (name: string) => {
   return found;
 };
 
-test("places a declared agent no chat shows among the project's agents, in its declared team, and approves it; the file card keeps what waits", async () => {
+test("places a declared agent no chat shows among the project's agents, in its declared team, and approves it; the file's details keep what waits", async () => {
   const approved = agentsSent("approve_project_item");
   const { user } = await open("#/project/billing");
   const card = () => fileCard("~/billing");
-  await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("Trusted"));
+  await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("trusted"));
   const main = () => screen.getByRole("main", { name: "billing" });
   const agents = () => within(main()).getByRole("region", { name: "Agents" });
   await waitFor(() =>
@@ -49,9 +56,9 @@ test("places a declared agent no chat shows among the project's agents, in its d
       "0Invoice export",
     ]),
   );
-  expect(within(main()).queryByRole("region", { name: "Exited" })).toBeNull();
+  await waitFor(() => expect(within(main()).queryByRole("region", { name: "Ended" })).toBeNull());
   expect($(".declared-row", card())).toBeNull();
-  expect(all(".project-file__pending", card())).toHaveLength(2);
+  expect(card()).toHaveTextContent("2 to approve");
   await user.click(within(declaredRow(agents(), "docs")).getByRole("button", { name: "Approve" }));
   const confirm = await screen.findByRole("dialog", { name: "Approve docs?" });
   await waitFor(() => expect(texts("li", confirm)).toEqual(["Agent API docs: omp · low · in Billing lead's team"]));
@@ -59,11 +66,12 @@ test("places a declared agent no chat shows among the project's agents, in its d
   await waitFor(() => expect(toast()).toHaveTextContent("Approved docs"));
   expect([...approved]).toEqual([{ folder: "/home/demo/billing", kind: "agent", id: "docs", hash: "billing-1" }]);
   await waitFor(() => expect(within(agents()).queryAllByRole("button", { name: "Approve" })).toHaveLength(0));
-  await user.click(within(rowWith(card(), "weekly-deps", ".project-file__pending")).getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(card()).toHaveTextContent("1 to approve"));
+  await user.click(within(rowWith(pendingItems(await openFile(user, "~/billing")), "weekly-deps", "li")).getByRole("button", { name: "Approve" }));
   const schedule = await screen.findByRole("dialog", { name: "Approve weekly-deps?" });
   await waitFor(() => expect(texts("li", schedule)).toEqual(["Schedule weekly-deps: cron 0 9 * * 1 (Europe/Athens) · same agent each run · codex · in /home/demo/billing/backend"]));
   await user.click(within(schedule).getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(all(".project-file__pending", card())).toHaveLength(0));
+  await waitFor(() => expect(card()).not.toHaveTextContent("to approve"));
   expect(approved.at(-1)).toEqual({ folder: "/home/demo/billing", kind: "schedule", id: "weekly-deps", hash: "billing-1" });
 });
 
@@ -71,13 +79,14 @@ test("trusts a project's file with the hash it showed, and rereads it when the f
   const trusts = agentsSent("trust_project");
   const { user, store } = await open("#/project/peak-coach");
   const card = () => fileCard("~/peak-coach");
-  await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("Waiting for trust"));
-  expect(card()).toHaveTextContent("Nothing in it runs until you trust this project.");
+  await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("Trust…"));
   const agents = () => within(screen.getByRole("main", { name: "peak-coach" })).getByRole("region", { name: "Agents" });
   await waitFor(() => expect(declaredRow(agents(), "meals")).toHaveAttribute("data-depth", "1"));
   expect(declaredRow(agents(), "coach")).toHaveTextContent("Not trusted");
   await mock("/project-file?folder=/home/demo/peak-coach&hash=coach-2");
-  await user.click(within(card()).getByRole("button", { name: "Trust" }));
+  const info = await openFile(user, "~/peak-coach");
+  expect(info).toHaveTextContent("Nothing in it runs until you trust this project.");
+  await user.click(within(info).getByRole("button", { name: "Trust" }));
   const dialog = await screen.findByRole("dialog", { name: "Trust peak-coach?" });
   await waitFor(() =>
     expect(texts("li", dialog)).toEqual([
@@ -88,23 +97,25 @@ test("trusts a project's file with the hash it showed, and rereads it when the f
   );
   await user.click(within(dialog).getByRole("button", { name: "Trust project" }));
   await waitFor(() => expect(toast()).toHaveTextContent("vendetta.toml changed since it was shown. Look at it again."));
-  expect(norm(must(".project-file__state", card()))).toBe("Waiting for trust");
+  expect(norm(must(".project-file__state", card()))).toBe("Trust…");
   await poll(() => trusts.length, (n) => expect(n).toBe(1));
   // The reread is in.
   await poll(() => store.projectFiles?.find((f) => f.folder === "/home/demo/peak-coach")?.hash, (hash) => expect(hash).toBe("coach-2"));
-  await waitFor(() => expect(within(card()).getByRole("button", { name: "Trust" })).toBeEnabled());
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Trust peak-coach?" })).toBeNull());
-  await user.click(within(card()).getByRole("button", { name: "Trust" }));
+  const reread = await openFile(user, "~/peak-coach");
+  await waitFor(() => expect(within(reread).getByRole("button", { name: "Trust" })).toBeEnabled());
+  await user.click(within(reread).getByRole("button", { name: "Trust" }));
   const again = await screen.findByRole("dialog", { name: "Trust peak-coach?" });
   await waitFor(() => expect(within(again).getByRole("button", { name: "Trust project" })).toBeEnabled());
   await user.click(within(again).getByRole("button", { name: "Trust project" }));
   await poll(() => trusts.length, (n) => expect(n).toBe(2));
-  await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("Trusted"));
+  await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("trusted"));
   expect(trusts.map((t) => t.hash)).toEqual(["coach-1", "coach-2"]);
   expect(trusts[1]).toEqual({ folder: "/home/demo/peak-coach", trusted: true, hash: "coach-2" });
   await waitFor(() => rowWith(agents(), "Coach"));
-  await waitFor(() => expect(within(card()).getByRole("button", { name: "Untrust" })).toBeEnabled());
-  await user.click(within(card()).getByRole("button", { name: "Untrust" }));
+  const trusted = await openFile(user, "~/peak-coach");
+  await waitFor(() => expect(within(trusted).getByRole("button", { name: "Untrust" })).toBeEnabled());
+  await user.click(within(trusted).getByRole("button", { name: "Untrust" }));
   await waitFor(() => expect(screen.getByRole("dialog", { name: "Stop trusting peak-coach?" })).toHaveTextContent("its agents keep running as ordinary agents"));
 });
 
@@ -115,13 +126,16 @@ test("says which projects' files need the owner, in the tree and the overview, a
   expect(norm(must(".file-need", projectHeader("recipes")))).toBe("toml invalid");
   expect(must(".file-need", projectHeader("recipes"))).toHaveClass("is-alarm");
   expect($(".file-need", projectHeader("vendetta"))).toBeNull();
-  await open("#/project/recipes");
+  ({ user } = await open("#/project/recipes"));
   const card = () => fileCard("~/recipes");
   await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("Invalid"));
-  expect(norm(must(".project-file__error", card()))).toBe("agents.cook: unknown key `nmae`");
-  expect(card()).toHaveTextContent("Nothing changed from it");
+  const info = await openFile(user, "~/recipes");
+  expect(within(info).getByRole("region", { name: "Error" })).toHaveTextContent("agents.cook: unknown key `nmae`");
+  expect(info).toHaveTextContent("Nothing changed from it");
   ({ user } = await open("#/p/dashboard/overview"));
   const files = () => all('a[href^="#/project/"]', within(screen.getByRole("main", { name: "Overview" })).getByRole("list", { name: "Notices" }));
+  // Two lines, then the rest at a press.
+  await user.click(await within(screen.getByRole("main", { name: "Overview" })).findByRole("button", { name: /^\d+ more$/ }));
   await waitFor(() => expect(files()).toHaveLength(6));
   const file = (name: string) => files().find((a) => a.textContent?.includes(name))!;
   expect(file("api")).toHaveTextContent("2 added to vendetta.toml wait for your approval");
@@ -157,15 +171,17 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
   const dialog = await screen.findByRole("dialog", { name: "Pause Billing lead?" });
   expect(dialog).toHaveTextContent("it stays stopped until you start it again");
   await user.click(within(dialog).getByRole("button", { name: "Pause agent" }));
-  // Its chat's header says so.
+  // Its chat's info window says so, and its header starts it again.
   await user.click(must(".row__link", lead()));
   const head = () => must(".chat__head");
-  await waitFor(() => expect(must(".declared-mark", head())).toHaveTextContent("paused"));
+  await within(await waitFor(head)).findByRole("button", { name: "Start" });
+  expect(await openAbout(user, "Billing lead")).toHaveTextContent("Paused: Start runs it again");
+  await user.keyboard("{Escape}");
   await user.click(within(head()).getByRole("button", { name: "Start" }));
   await waitFor(() => expect(toast()).toHaveTextContent("Starting Billing lead"));
   expect([...started]).toEqual([{ folder: "/home/demo/billing", id: "lead" }]);
-  await waitFor(() => expect(norm($(".declared-mark", head()))).toBe(""));
-  expect(within(head()).queryByRole("button", { name: "Start" })).toBeNull();
+  await waitFor(() => expect(within(head()).queryByRole("button", { name: "Start" })).toBeNull());
+  expect(await openAbout(user, "Billing lead")).toHaveTextContent("Always runs: its project’s vendetta.toml declares it");
 });
 
 test("a schedule from a project's file is marked and read-only: pause and run now, never edit or delete", async () => {
@@ -186,20 +202,22 @@ test("a schedule from a project's file is marked and read-only: pause and run no
 });
 
 test("offers Trust only for an untrusted folder whose file checks, and Untrust only for a trusted folder", async () => {
-  await open("#/project/garden");
-  const garden = () => fileCard("~/garden");
-  await waitFor(() => expect(norm(must(".project-file__state", garden()))).toBe("Untrusted, invalid"));
-  expect(must(".project-file__state", garden())).toHaveClass("is-alarm");
-  expect(norm(must(".project-file__error", garden()))).toBe("schedules.water: cron needs five fields");
-  expect(garden()).toHaveTextContent("Fix the file first: only then can you trust this project.");
-  expect(within(garden()).queryByRole("button", { name: "Trust" })).toBeNull();
-  expect(within(garden()).queryByRole("button", { name: "Untrust" })).toBeNull();
-  await open("#/project/recipes");
-  await waitFor(() => within(fileCard("~/recipes")).getByRole("button", { name: "Untrust" }));
-  expect(within(fileCard("~/recipes")).queryByRole("button", { name: "Trust" })).toBeNull();
-  await open("#/project/peak-coach");
-  await waitFor(() => within(fileCard("~/peak-coach")).getByRole("button", { name: "Trust" }));
-  expect(within(fileCard("~/peak-coach")).queryByRole("button", { name: "Untrust" })).toBeNull();
+  let { user } = await open("#/project/garden");
+  await waitFor(() => expect(norm(must(".project-file__state", fileCard("~/garden")))).toBe("Untrusted, invalid"));
+  expect(must(".project-file__state", fileCard("~/garden"))).toHaveClass("is-alarm");
+  const garden = await openFile(user, "~/garden");
+  expect(within(garden).getByRole("region", { name: "Error" })).toHaveTextContent("schedules.water: cron needs five fields");
+  expect(garden).toHaveTextContent("Fix the file first: only then can you trust this project.");
+  expect(within(garden).queryByRole("button", { name: "Trust" })).toBeNull();
+  expect(within(garden).queryByRole("button", { name: "Untrust" })).toBeNull();
+  ({ user } = await open("#/project/recipes"));
+  const recipes = await openFile(user, "~/recipes");
+  expect(within(recipes).getByRole("button", { name: "Untrust" })).toBeInTheDocument();
+  expect(within(recipes).queryByRole("button", { name: "Trust" })).toBeNull();
+  ({ user } = await open("#/project/peak-coach"));
+  const coach = await openFile(user, "~/peak-coach");
+  expect(within(coach).getByRole("button", { name: "Trust" })).toBeInTheDocument();
+  expect(within(coach).queryByRole("button", { name: "Untrust" })).toBeNull();
   await open();
   await waitFor(() => expect(norm(must(".file-need", projectHeader("garden")))).toBe("toml invalid"));
   expect(norm(must(".file-need", projectHeader("peak-coach")))).toBe("trust?");
@@ -217,49 +235,23 @@ test("marks a project whose vendetta.toml needs the owner beside its name in the
   await waitFor(() => expect(texts(".sidebar .project .project__name")).toEqual(["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "billing", "docs-site", "recipes", "shop", "api"]));
 });
 
-test("folds a project's vendetta.toml to one line, remembered for its folder, open by default only while it needs the owner", async () => {
-  let { user } = await open("#/project/shop");
-  const card = () => fileCard("~/shop");
-  const fold = () => must(".project-file__fold", card());
-  await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
-  expect(within(card()).getByRole("button", { name: "Trust" })).toBeInTheDocument();
-  await user.click(fold());
-  await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "false"));
-  expect($(".declared-row", card())).toBeNull();
-  expect($(".project-file__folder", card())).toBeNull();
-  expect(within(card()).queryByRole("button", { name: "Trust" })).toBeNull();
-  expect(must(".project-file__about", card()).textContent).toBe("vendetta.tomlWaiting for trust");
-  await reloadApp();
-  await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "false"));
-  expect($(".declared-row", card())).toBeNull();
-  await open("#/project/billing", { foldedFiles: JSON.stringify({ "/home/demo/shop": true }) });
-  await waitFor(() => expect(must(".project-file__fold", fileCard("~/billing"))).toHaveAttribute("aria-expanded", "true"));
-  expect(must(".project-file__about", fileCard("~/billing")).textContent).toContain("Trusted· 2 awaiting approval");
-  ({ user } = await open("#/project/shop", { foldedFiles: JSON.stringify({ "/home/demo/shop": true }) }));
-  await user.click(await waitFor(() => fold()));
-  await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
-  ({ user } = await reloadApp());
-  await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
-  expect(within(card()).getByRole("button", { name: "Trust" })).toBeInTheDocument();
-  ({ user } = await open("#/project/api"));
-  const api = () => fileCard("~/api");
-  await user.click(within(await waitFor(() => rowWith(api(), "Agent Docs", ".project-file__pending"))).getByRole("button", { name: "Approve" }));
-  await user.click(within(await screen.findByRole("dialog", { name: "Approve docs?" })).getByRole("button", { name: "Approve" }));
-  await user.click(within(await waitFor(() => rowWith(api(), "weekly-deps", ".project-file__pending"))).getByRole("button", { name: "Approve" }));
-  await user.click(within(await screen.findByRole("dialog", { name: "Approve weekly-deps?" })).getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(all(".project-file__pending", api())).toHaveLength(0));
-  expect(must(".project-file__fold", api())).toHaveAttribute("aria-expanded", "true");
-  await reloadApp();
-  await waitFor(() => expect(must(".project-file__fold", api())).toHaveAttribute("aria-expanded", "false"));
-  expect(must(".project-file__about", api()).textContent).toBe("vendetta.tomlTrusted");
+test("a project's vendetta.toml is one line: how many agents, whether it is trusted, and what waits for the owner", async () => {
+  await open("#/project/shop");
+  const line = (folder: string) => norm(within(fileCard(folder)).getByRole("button"));
+  await waitFor(() => expect(line("~/shop")).toMatch(/^vendetta\.toml ?\d+ agents? ?Trust…$/));
+  const { user } = await open("#/project/api");
+  await waitFor(() => expect(line("~/api")).toMatch(/· trusted ?2 to approve$/));
+  for (const [id, title] of [["Agent Docs", "Approve docs?"], ["weekly-deps", "Approve weekly-deps?"]]) {
+    await user.click(within(rowWith(pendingItems(await openFile(user, "~/api")), id!, "li")).getByRole("button", { name: "Approve" }));
+    await user.click(within(await screen.findByRole("dialog", { name: title })).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+  await waitFor(() => expect(line("~/api")).toMatch(/· trusted$/));
 });
 
-test("opens a project file's details from its header: state, agents, schedules in words, what awaits approval, and its actions", async () => {
+test("opens a project file's details from its line: state, agents, schedules in words, what awaits approval, and its actions", async () => {
   let { user } = await open("#/project/billing");
-  const card = () => fileCard("~/billing");
-  await user.click(await waitFor(() => must(".project-file__fold", card())));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(must(".project-file__about", card()));
+  await openFile(user, "~/billing");
   const info = () => screen.getByRole("dialog", { name: "vendetta.toml in ~/billing" });
   await waitFor(() => expect(must(".file-info__facts", info())).toHaveTextContent("/home/demo/billing"));
   expect(must(".file-info__facts", info())).toHaveTextContent("Trusted · 2 awaiting approval");

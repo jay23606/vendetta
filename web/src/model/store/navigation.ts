@@ -4,7 +4,7 @@ import { type CarryTopic } from "../../kit/connect";
 import { type Ref, type Reference, parseReference, withoutReferenceLink } from "../../kit/references";
 import { chatVisit, projectVisit, withVisit } from "../../kit/switcher";
 import { type HistoryEntry, conversationHash, parseHistory } from "../../kit/support";
-import { above } from "../../kit/teams";
+import { above, managersOf } from "../../kit/teams";
 import { workerIcon } from "../../kit/workers";
 import * as webPush from "../push";
 import { writeLocal } from "../storage";
@@ -154,6 +154,18 @@ export class NavigationSlice {
     writeLocal("visits", this.visits);
   }
 
+  /** The chats, from another screen: the one last open here, as the list beside it was left; on a narrow window the list alone. */
+  showInbox(this: AppStore) {
+    if (window.innerWidth < 900) return this.show({ kind: "home" });
+    if (this.route.kind === "topic") return;
+    const last = Object.entries(this.visits)
+      .filter(([key]) => key.startsWith(chatVisit("")) && this.state.topics[key.slice(chatVisit("").length)])
+      .sort((a, b) => b[1] - a[1])[0]?.[0]
+      .slice(chatVisit("").length);
+    const topic = last ?? this.masterTopic;
+    this.show(topic ? { kind: "topic", topic } : { kind: "home" });
+  }
+
   /** Opens a chat from the Cmd+K palette, unfolding its project/team and marking it for top-aligned scroll. */
   openFromSwitcher(this: AppStore, topic: string) {
     this.reveal(topic);
@@ -240,6 +252,19 @@ export class NavigationSlice {
   listedWorkerIconOf(this: AppStore, id: string): string | undefined {
     const listed = this.workerList.find((worker) => worker.id === id);
     return listed ? workerIcon(listed) : undefined;
+  }
+
+  /** A worker's name as a person reads it: never its id, which a server names a worker by when it has no name for it yet. */
+  workerNameOf(this: AppStore, worker: { id: string; name: string } | undefined): string | undefined {
+    if (!worker) return undefined;
+    if (worker.name && worker.name !== worker.id) return worker.name;
+    return this.workerList.find((listed) => listed.id === worker.id)?.name ?? "another host";
+  }
+
+  /** Who a chat works under, by its first manager's name; the Master manages everyone, so it goes unsaid. */
+  managerNameOf(this: AppStore, topic: string): string | undefined {
+    const first = managersOf(this.state, topic).find((id) => !this.state.topics[id].master);
+    return first ? this.state.topics[first].title : undefined;
   }
 
   carryTopics(this: AppStore): CarryTopic[] {

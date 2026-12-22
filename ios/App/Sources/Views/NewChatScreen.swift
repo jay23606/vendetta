@@ -122,7 +122,7 @@ struct NewChatScreen: View {
             topBar
             if let inTeam {
                 Text("Joins \(model.listing.displayName(inTeam))’s team")
-                    .font(.footnote)
+                    .font(Quiet.Fonts.meta)
                     .foregroundStyle(Quiet.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -135,7 +135,7 @@ struct NewChatScreen: View {
             placementLines
             if ephemeral {
                 Text("Deletes after \(model.ephemeralAfter) idle")
-                    .font(.footnote)
+                    .font(Quiet.Fonts.meta)
                     .foregroundStyle(Quiet.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -153,7 +153,7 @@ struct NewChatScreen: View {
                         ProgressView(value: uploading).progressViewStyle(.linear).tint(Color.app)
                     }
                     Button("Stop", action: stopUploading)
-                        .font(.footnote.weight(.medium))
+                        .font(Quiet.Fonts.chip)
                         .foregroundStyle(Quiet.ink2)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("new-chat-upload-cancel")
@@ -164,8 +164,8 @@ struct NewChatScreen: View {
             }
             if let failure {
                 Text(failure)
-                    .font(.footnote)
-                    .foregroundStyle(Quiet.alarm)
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.alarmInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -304,7 +304,7 @@ struct NewChatScreen: View {
             Text(session?.name ?? (model.projectsLoaded ? "No project" : "Projects…")).lineLimit(1).truncationMode(.middle)
             Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
         }
-        .font(.subheadline.weight(.medium))
+        .secondFont(.medium)
         .foregroundStyle(Quiet.ink)
         .padding(.horizontal, 10)
         .frame(height: 34)
@@ -349,7 +349,7 @@ struct NewChatScreen: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(notes, id: \.self) { Text($0) }
                 }
-                .font(.footnote)
+                .font(Quiet.Fonts.meta)
                 .foregroundStyle(Quiet.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
@@ -368,8 +368,8 @@ struct NewChatScreen: View {
         if !model.projectsLoaded, let error = model.projectsError {
             HStack(spacing: 6) {
                 Text("Places unavailable: \(error)")
-                    .font(.footnote)
-                    .foregroundStyle(Quiet.alarm)
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.alarmInk)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("new-chat-places-error")
@@ -384,7 +384,7 @@ struct NewChatScreen: View {
                             readingProjects = false
                         }
                     }
-                    .font(.footnote.weight(.medium))
+                    .font(Quiet.Fonts.chip)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("new-chat-places-retry")
                 }
@@ -406,7 +406,7 @@ struct NewChatScreen: View {
                         Text(shown.chip).lineLimit(1)
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
                     }
-                    .font(.footnote.weight(.medium))
+                    .font(Quiet.Fonts.chip)
                     .foregroundStyle(Quiet.ink)
                     .padding(.horizontal, 10)
                     .frame(height: 30)
@@ -419,8 +419,8 @@ struct NewChatScreen: View {
                 .accessibilityValue(shown.title)
                 .accessibilityIdentifier("new-chat-place")
                 Text(shown.note)
-                    .font(.footnote)
-                    .foregroundStyle(refused ? Quiet.alarm : Quiet.muted)
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(refused ? Quiet.alarmInk : Quiet.ink2)
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -475,7 +475,7 @@ struct NewChatScreen: View {
                         Picker("Model", selection: $pick.model) {
                             Text(LaunchPick.defaultLabel(nil)).tag(String?.none)
                             ForEach(current.models, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                            if let typed = pick.model, !current.suggests(typed) { Text(typed).tag(Optional(typed)) }
+                            if let typed = pick.model, !current.suggests(typed) { Text(current.name(typed)).tag(Optional(typed)) }
                         }
                         Button {
                             typedModel.text = pick.model.flatMap { current.suggests($0) ? nil : $0 } ?? ""
@@ -565,7 +565,7 @@ struct NewChatScreen: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "crown").font(.system(size: 13, weight: .semibold))
-                    Text("To Master").font(.subheadline.weight(.medium))
+                    Text("To Master").secondFont(.medium)
                 }
                 .foregroundStyle(canSend ? Quiet.ink : Quiet.muted)
                 .padding(.horizontal, 10)
@@ -608,7 +608,7 @@ struct ChoiceChip<Items: View>: View {
                 Text(value).foregroundStyle(Quiet.ink).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
             }
-            .font(.footnote.weight(.medium))
+            .font(Quiet.Fonts.chip)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius).strokeBorder(Quiet.rule2, lineWidth: 1))
@@ -636,7 +636,7 @@ struct ProjectPickerSheet: View {
             List {
                 let found = search.found
                 if found.isEmpty {
-                    Text("No project matches “\(query.trimmingCharacters(in: .whitespaces))”.").foregroundStyle(.secondary)
+                    Text("No project matches “\(query.trimmingCharacters(in: .whitespaces))”.").foregroundStyle(Quiet.ink2)
                 }
                 ForEach(found) { project in
                     Button {
@@ -645,16 +645,16 @@ struct ProjectPickerSheet: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "folder.fill").foregroundStyle(.tint).frame(width: 24)
+                            Image(systemName: "folder").foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(project.name).foregroundStyle(Color.primary).lineLimit(1)
+                                Text(project.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                                 if let by = project.sharedBy {
-                                    Text("Shared by \(by)").font(.caption).foregroundStyle(.secondary)
+                                    Text("Shared by \(by)").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
                                 }
                             }
                             Spacer(minLength: 4)
                             if project.name == chosen {
-                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
+                                Image(systemName: "checkmark").secondFont(.semibold).foregroundStyle(Quiet.ink)
                             }
                         }
                         .contentShape(Rectangle())
@@ -663,6 +663,7 @@ struct ProjectPickerSheet: View {
                     .accessibilityIdentifier("new-chat-project-\(project.id)")
                 }
             }
+            .quietForm()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Projects")
             .onChange(of: query, initial: true) { search.query = query }
             .onChange(of: projects, initial: true) { search.projects = projects }
@@ -688,7 +689,7 @@ struct PlacePickerSheet: View {
                 Section {
                     ForEach(groups.hosts, id: \.place) { row($0) }
                 } header: {
-                    if !groups.sandboxes.isEmpty { Text("Hosts") }
+                    if !groups.sandboxes.isEmpty { ListLabel("Hosts") }
                 } footer: {
                     if !project.isChats && groups.sandboxes.isEmpty { Text("Change the default in the project's settings.") }
                 }
@@ -696,12 +697,13 @@ struct PlacePickerSheet: View {
                     Section {
                         ForEach(groups.sandboxes, id: \.place) { row($0) }
                     } header: {
-                        Text("Sandboxes").accessibilityIdentifier("new-chat-places-sandboxes")
+                        ListLabel("Sandboxes").accessibilityIdentifier("new-chat-places-sandboxes")
                     } footer: {
                         if !project.isChats { Text("Change the default in the project's settings.") }
                     }
                 }
             }
+            .quietForm()
             .navigationTitle("Start \(project.name) on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -739,15 +741,15 @@ struct PlaceRow: View {
                 Image(systemName: ProjectPlace.symbol(view))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(starts ? Quiet.ink2 : Quiet.faint)
-                    .frame(width: 24)
+                    .frame(width: Quiet.Metrics.icon)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         // A long name truncates; the badge keeps its word whole.
-                        Text(view.name).foregroundStyle(starts ? Quiet.ink : Quiet.muted)
+                        Text(view.name).font(Quiet.Fonts.rowTitle).foregroundStyle(starts ? Quiet.ink : Quiet.muted)
                             .lineLimit(1).truncationMode(.middle)
                         if isDefault {
                             Text("Default")
-                                .font(.caption2.weight(.semibold))
+                                .font(Quiet.Fonts.chip)
                                 .foregroundStyle(Quiet.muted)
                                 .lineLimit(1)
                                 .fixedSize()
@@ -758,16 +760,16 @@ struct PlaceRow: View {
                         }
                     }
                     if !view.detail.isEmpty {
-                        Text(view.detail).font(.caption).foregroundStyle(Quiet.muted)
+                        Text(view.detail).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
                     }
                     // A place that cannot take it says why quietly: nothing there to fix.
-                    Text(view.status).font(.caption)
+                    Text(view.status).font(Quiet.Fonts.meta)
                         .foregroundStyle(Quiet.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 if chosen {
-                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.app)
+                    Image(systemName: "checkmark").secondFont(.semibold).foregroundStyle(Quiet.ink)
                 }
             }
             .contentShape(Rectangle())
@@ -794,16 +796,16 @@ struct PlaceButton: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: ProjectPlace.symbol(shown))
-                    .foregroundStyle(.tint).frame(width: 28)
+                    .foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(shown.chip).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                    Text(shown.chip).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
                     Text(shown.note)
-                        .font(.caption)
-                        .foregroundStyle(refused ? Quiet.alarm : .secondary)
+                        .font(Quiet.Fonts.meta)
+                        .foregroundStyle(refused ? Quiet.alarmInk : Quiet.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                RowChevron()
             }
             .contentShape(Rectangle())
         }

@@ -317,6 +317,8 @@ public struct LaunchChoices: Equatable, Sendable {
     public var provider: String
     /// Each by the id a launch takes and the name its picker shows.
     public var models: [WireLaunchModel]
+    /// Models an earlier list named and this one leaves out, for a pick made before.
+    var dropped: [WireLaunchModel] = []
     public var efforts: [String]
     public var live: Bool
     public var team: WireLaunchChoice
@@ -331,8 +333,8 @@ public struct LaunchChoices: Equatable, Sendable {
     /// Whether it suggests model `id`.
     public func suggests(_ id: String) -> Bool { models.contains { $0.id == id } }
 
-    /// How its picker names model `id`; one it does not suggest, as typed.
-    public func name(_ id: String) -> String { models.first { $0.id == id }?.name ?? id }
+    /// How its picker names model `id`, one an earlier list named by that name; any other, as typed.
+    public func name(_ id: String) -> String { (models + dropped).first { $0.id == id }?.name ?? id }
 
     /// As `harnesses` say of it; a provider no harness has takes no effort.
     public func with(harnesses: [WireHarness]) -> LaunchChoices {
@@ -455,6 +457,18 @@ public struct LaunchOptions: Equatable, Sendable {
         return options
     }
 
+    /// These options, still naming the models `before` named that they leave out.
+    public func naming(from before: LaunchOptions?) -> LaunchOptions {
+        var options = self
+        options.providers = providers.map { choices in
+            guard let old = before?.providers.first(where: { $0.provider == choices.provider }) else { return choices }
+            var choices = choices
+            choices.dropped = (old.models + old.dropped).filter { !choices.suggests($0.id) }
+            return choices
+        }
+        return options
+    }
+
     /// A provider's choices; the empty provider is the default one.
     public func choices(for provider: String) -> LaunchChoices? {
         let name = provider.isEmpty ? defaultProvider : provider
@@ -516,12 +530,16 @@ public struct LaunchPick: Equatable, Sendable {
 
 /// A running agent moved to another model, effort, or both: `agents set_choice`.
 public enum AgentChoice {
-    /// Whether the chat's agent takes a change: it runs here, not on a
-    /// sandbox or another person's share, and its provider changes model and
-    /// effort live.
+    /// Whether the chat's agent could take a change: it runs here, not on a
+    /// sandbox or another person's share.
+    public static func possible(_ topic: Topic?) -> Bool {
+        guard let topic else { return false }
+        return topic.state != .exited && topic.shared == nil && topic.sandbox == nil
+    }
+
+    /// Whether it takes one now: its provider changes model and effort live too.
     public static func offered(_ topic: Topic?, _ choices: LaunchChoices?) -> Bool {
-        guard let topic, topic.state != .exited, topic.shared == nil, topic.sandbox == nil else { return false }
-        return choices?.live == true
+        possible(topic) && choices?.live == true
     }
 
     /// `set_choice`'s arguments: only the part changed.

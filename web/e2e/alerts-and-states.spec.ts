@@ -132,7 +132,7 @@ test("a timer counts down live, keeping its size, and Cancel ends it without a s
   await expect(card).toContainText("Rings at");
   await card.getByRole("button", { name: "Cancel" }).click();
   // Once Vendetta answers the cancel.
-  await expect(readout).toHaveText("Cancelled", { timeout: 15_000 });
+  await expect(card).toContainText("Rest before set 3 cancelled", { timeout: 15_000 });
   await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   await steady(async () => (await alerts.seen()).tones.length);
   expect((await alerts.seen()).tones).toEqual([]);

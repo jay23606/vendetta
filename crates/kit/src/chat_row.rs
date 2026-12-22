@@ -282,7 +282,8 @@ pub fn words(facts: &WordFacts) -> Words {
         AgentState::Question => Some(said().unwrap_or_else(|| state.label().into())),
         AgentState::Approval => Some(match &facts.call {
             Some(call) => wants(call),
-            None => said().unwrap_or_else(|| state.label().into()),
+            // Its dialog is only in its terminal: the chat's last words don't say what it holds.
+            None => "Waiting for your approval".into(),
         }),
         AgentState::Limited => Some(
             match crate::words::limit_resets(facts.resets_ms, facts.now_ms) {
@@ -358,6 +359,8 @@ pub struct StripFacts {
     pub resets_ms: Option<i64>,
     /// When the turn started, or when it began to wait.
     pub since_ms: Option<i64>,
+    /// An ended conversation that a message can't start again.
+    pub over: bool,
     pub now_ms: i64,
 }
 
@@ -383,7 +386,7 @@ pub fn doing(call: &Call) -> String {
     }
 }
 
-/// None for an agent that is ready or gone: there is nothing to say.
+/// None for an agent that is ready: there is nothing to say.
 pub fn strip(facts: &StripFacts) -> Option<Strip> {
     let state = facts.state.unwrap_or(AgentState::Unknown);
     let say = |state, text: String, since_ms| {
@@ -439,7 +442,13 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
                 None,
             )
         }
-        AgentState::Idle | AgentState::Exited | AgentState::Unknown => None,
+        AgentState::Exited if facts.over => say(state, state.label().to_owned(), None),
+        AgentState::Exited => say(
+            state,
+            format!("{}, a message starts it again", state.label()),
+            None,
+        ),
+        AgentState::Idle | AgentState::Unknown => None,
     }
 }
 
@@ -481,7 +490,7 @@ pub fn counts(states: impl IntoIterator<Item = AgentState>) -> Vec<(AgentState, 
         .collect()
 }
 
-/// "2 running, 1 question waiting, 3 exited", or "No agents".
+/// "2 running, 1 question waiting, 3 ended", or "No agents".
 pub fn spoken(counts: &[(AgentState, u32)]) -> String {
     let parts: Vec<String> = counts
         .iter()

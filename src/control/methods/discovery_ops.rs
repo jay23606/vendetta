@@ -422,10 +422,18 @@ impl Control {
                     continue;
                 }
                 // Agents constantly start short-lived children. One that exited
-                // since the process listing cannot be an untracked live agent.
+                // since the process listing, reaped or not, cannot be an
+                // untracked live agent.
                 let command = match vendetta_protocol_rt::process::command_line(pid) {
                     Some(command) => command,
-                    None if !vendetta_protocol_rt::process::alive(pid) => continue,
+                    None if !vendetta_protocol_rt::process::alive(pid)
+                        || vendetta_protocol_rt::process::zombie(pid) =>
+                    {
+                        continue;
+                    }
+                    None if others_program(name, vendetta_protocol_rt::process::owner(pid)) => {
+                        continue;
+                    }
                     None => bail!("A pane process is unreadable during scheduling discovery"),
                 };
                 if let Some(harness) =
@@ -652,6 +660,15 @@ impl Control {
             receipt: Default::default(),
         })
     }
+}
+
+/// Whether the process `name`, whose command line cannot be read, is another user's and
+/// not an agent by its name: macOS shows none of another user's, such as `sudo` or `top`
+/// in a pane. An agent under `sudo` that runs as `node` or `python` passes for one too.
+pub(super) fn others_program(name: &str, owner: Option<u32>) -> bool {
+    owner.is_some_and(|owner| owner != vendetta_protocol_rt::process::uid())
+        && vendetta_agents::agents::harness::detect::named(name).is_none()
+        && !vendetta_harness::detect::versioned(name)
 }
 
 /// What a conversation key names, a live agent before a recorded

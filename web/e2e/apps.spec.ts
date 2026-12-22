@@ -128,7 +128,7 @@ for (const size of [
       // The link drops and stays down while the trainer writes a new session: no page_state reaches anyone.
       await fetch(`${MOCK}/link?refuse`);
       await fetch(`${MOCK}/link?drop`);
-      await expect(page.locator(".link-dot.link-online")).toHaveCount(0);
+      await expect(page.locator('[data-link="online"]')).toHaveCount(0);
       const session = { version: 1, session: "2026-01-07-legs", title: "Legs", date: "2026-01-07", exercises: [{ id: "lunge", name: "Walking lunge", sets: 2, reps: "10", kg: 20, target: 10, rest: 90 }], log: {} };
       expect((await fetch(`${MOCK}/page-state?page=gym-log-3f9a1c`, { method: "POST", body: JSON.stringify(session) })).ok).toBe(true);
       await expect(frame.getByRole("heading", { name: "Back squat" })).toBeVisible();

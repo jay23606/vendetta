@@ -5,11 +5,11 @@ import { CheckCheck, Home, Keyboard, MessageSquareText, Pin, Play, Plus, Search,
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import type { SearchHit } from "../kit/chatState";
-import { type BindingId, MAC, hint } from "../kit/keymap";
+import { type BindingId, MAC, label as keyLabel } from "../kit/keymap";
 import { snoozeChoices } from "../kit/lists";
 import { lifecycleIcons, runLifecycle } from "./lifecycle";
 import { sectionOf, useSections } from "./sections";
-import { needsAttention, stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
+import { needsAttention, topicPlace, type Topic } from "../kit/models";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
@@ -18,9 +18,11 @@ import { ago } from "../kit/words";
 import { relative } from "../kit/time";
 import { store, useApp, voiceModeOn } from "../model/store";
 import { resumeConfirmation } from "./chatActions";
-import { Dialog, type Confirmation, ProjectTile, RowHost, Segmented, StateGlyph, TeamTags, cx } from "./common";
+import { Dialog, type Confirmation, ChatPicture, Empty, PlaceLine, entryPlace, Segmented, StateGlyph, TopicGlyph, cx } from "./common";
+import { AgentPick, ProjectSquare } from "./picks";
+import { useRowWords } from "./rowWords";
 import { useScreens } from "./screens";
-import { currentKeys, focusComposerSoon, runAction } from "./shortcuts";
+import { Caps, currentKeys, focusComposerSoon, runAction } from "./shortcuts";
 import { highlight } from "./TopicRow";
 
 /** A chat or a project the palette lists. */
@@ -30,6 +32,8 @@ type Choice = ({ kind: "chat"; topic: Topic } | { kind: "project"; agents: numbe
 interface PaletteAction {
   key: string;
   label: string;
+  /** What it does, before a name that doesn't say. */
+  verb?: string;
   icon: ReactNode;
   /** Its keys, as the keyboard names them. */
   keys?: string;
@@ -40,7 +44,7 @@ interface PaletteAction {
   run: () => void;
 }
 
-type Section = "Needs you" | "Recent" | "Actions" | "Messages" | "Exited";
+type Section = "Needs you" | "Recent" | "Actions" | "Messages" | "Ended";
 
 /** What the palette offers: a chat or project by name, a message found, an ended conversation to resume, or an action. */
 type Option = { section?: Section } & (
@@ -76,27 +80,28 @@ function useActions(): PaletteAction[] {
     here && !here.master ? [here.settled ? { key: "unsettle", label: "Unsettle", icon: lifecycleIcons.unsettle, run: () => runLifecycle("unsettle", here.id) } : { key: "settle", label: "Settle", icon: lifecycleIcons.settle, run: () => runLifecycle("settle", here.id) }] : [];
   const keyOf = (id: BindingId) => {
     const first = currentKeys().get(id)?.[0];
-    return first ? hint(first, MAC) : undefined;
+    return first ? keyLabel(first, MAC) : undefined;
   };
   const act = (id: BindingId) => () => void runAction(id);
   const at = (id: BindingId, key: string, label: string, icon: ReactNode, run?: () => void, confirm?: string): PaletteAction => ({ key, label, icon, keys: keyOf(id), run: run ?? act(id), confirm });
+  const opens = (action: PaletteAction, verb = "Open"): PaletteAction => ({ ...action, verb });
   return [
     at("newAgent", "new-agent", "New agent", <Plus size={15} />),
     ...(unread > 0 ? [at("markAllRead", "mark-all-read", "Mark all as read", <CheckCheck size={15} />, () => void store.markAllRead(), unread === 1 ? "Mark 1 chat as read" : `Mark ${unread} chats as read`)] : []),
     at("selectAgents", "select", "Select agents", <SquareCheck size={15} />),
     ...(talk ? [at("talkToMaster", "talk", "Talk to Master", <AudioLines size={15} />, () => store.startVoiceMode(store.masterTopic))] : []),
-    ...(voice ? [at("command", "command", "Command mode", <Headset size={15} />, () => store.enterCommand())] : []),
+    ...(voice ? [opens(at("command", "command", "Command mode", <Headset size={15} />, () => store.enterCommand()), "Start")] : []),
     at("master", "master", "Open the Master", <MessageSquareText size={15} />),
-    at("history", "history", "History", <History size={15} />),
-    { key: "home", label: "Home", icon: <Home size={15} />, run: () => store.show({ kind: "home" }) },
+    opens(at("history", "history", "History", <History size={15} />)),
+    { key: "home", label: "Home", verb: "Open", icon: <Home size={15} />, run: () => store.show({ kind: "home" }) },
     ...screens.map((screen) => ({
-      ...at(screen.id, `screen:${screen.id}`, screen.label, screen.icon(15), screen.run),
+      ...opens(at(screen.id, `screen:${screen.id}`, screen.label, screen.icon(15), screen.run)),
       detail: screen.status ? { text: screen.status.text, tone: screen.status.tone } : screen.count ? { text: String(screen.count) } : undefined,
     })),
     by === "state" ? at("toggleListBy", "by-project", "Group by project", <ListTree size={15} />, () => store.setListBy("project")) : at("toggleListBy", "by-state", "Group by state", <Layers size={15} />, () => store.setListBy("state")),
     { key: "pins", label: "Edit pins", icon: <Pin size={15} />, run: () => store.editPins(true) },
-    at("settings", "settings", "Settings", <Settings size={15} />, () => store.show({ kind: "settings" })),
-    at("cheatSheet", "keys", "Keyboard shortcuts", <Keyboard size={15} />, () => store.openKeyboard("cheatSheet")),
+    opens(at("settings", "settings", "Settings", <Settings size={15} />, () => store.show({ kind: "settings" }))),
+    opens(at("cheatSheet", "keys", "Keyboard shortcuts", <Keyboard size={15} />, () => store.openKeyboard("cheatSheet")), "Show"),
     ...lifecycle,
     ...settling,
   ];
@@ -108,11 +113,16 @@ const NUMBERED = 9;
 /** How long a question in the palette waits for its second choice. */
 const ARMED_MS = 4000;
 
+/** What a chat waits for, as its row in the list says it. */
+function Asks({ topic }: { topic: Topic }) {
+  const { ask } = useRowWords(topic);
+  return ask ? <span className="item__sub is-said">{ask}</span> : null;
+}
+
 export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: Confirmation) => void }) {
   const state = useApp((s) => s.state);
   const starting = useApp((s) => s.resuming);
   const history = useApp((s) => s.history);
-  const endpoints = useApp((s) => s.endpoints);
   const visits = useApp((s) => s.visits);
   const route = useApp((s) => s.route);
   const online = useApp((s) => s.isOnline);
@@ -218,7 +228,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
     return [
       ...ranked.map((c) => choice(c)),
       ...hits.map((hit, i): Option => ({ kind: "hit", key: `hit:${hit.topic ?? ""}:${hit.message.id}`, hit, section: i === 0 ? "Messages" : undefined })),
-      ...exited.map((entry, i): Option => ({ kind: "resume", key: `resume:${entry.id}`, entry, section: i === 0 ? "Exited" : undefined })),
+      ...exited.map((entry, i): Option => ({ kind: "resume", key: `resume:${entry.id}`, entry, section: i === 0 ? "Ended" : undefined })),
     ];
   }, [doing, empty, sections, typed, actions, all, ranked, hits, exited]);
   // The first nine chats listed, numbered for Ctrl+1…9.
@@ -267,8 +277,8 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
   const busy = (scanning && found.query !== query) || loadingHistory;
   return (
     <Dialog title="Search" onClose={onClose} className="switcher">
-      <span className="search">
-        <Search size={15} aria-hidden />
+      <span className="switcher__field">
+        <Search size={16} aria-hidden />
         <input
           ref={input}
           value={query}
@@ -321,7 +331,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
         />
       )}
       <div className="switcher__list" role="listbox" id="switcher-list" aria-label="Chats, projects, and messages" aria-busy={busy} ref={list}>
-        {!options.length && !busy && <p className="muted switcher__none">{doing ? "No such action." : all.length || query ? "Nothing matches." : "No chats yet."}</p>}
+        {!options.length && !busy && <Empty title={doing ? "No such action." : all.length || query ? "Nothing matches." : "No chats yet."}>{doing ? "Try part of its name." : searching && scope === "titles" ? "Search All to look in messages too." : query ? "Try fewer letters, or > for actions." : undefined}</Empty>}
         {options.map((o, i) => {
           const number = numbered.get(i);
           const common = {
@@ -334,47 +344,59 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
           } as const;
           const keys = o.kind === "action" ? o.action.keys : number ? `${MAC ? "⌘" : "Ctrl"} ${number}` : undefined;
           const row = (() => {
+            const end = keys && <Caps keys={keys} className="switcher__keys" />;
+            const row = (kind?: string) => ({ ...common, className: cx("item switcher__option", kind, i === active && "is-active") });
             if (o.kind === "action") {
+              const { action } = o;
+              const asks = action.confirm && armed === action.key;
               return (
-                <div key={o.key} {...common} className={cx("switcher__option", "is-action", i === active && "is-active")}>
-                  <span className="switcher__glyph">{o.action.icon}</span>
-                  <span className="switcher__text">
-                    <span className="switcher__title">{o.action.confirm && armed === o.action.key ? o.action.confirm : o.action.label}</span>
+                <div key={o.key} {...row("is-action")}>
+                  <span className="item__lead">{action.icon}</span>
+                  <span className="item__body">
+                    <span className="item__line">
+                      <span className="switcher__action">
+                        {action.verb && !asks && <span aria-hidden>{action.verb} </span>}
+                        <span className="switcher__title">{asks ? action.confirm : action.label}</span>
+                      </span>
+                      {action.detail && <span className={cx("item__end", action.detail.tone && `is-${action.detail.tone}`)}>{action.detail.text}</span>}
+                    </span>
                   </span>
-                  {o.action.detail && <span className={cx("switcher__detail num", o.action.detail.tone && `is-${o.action.detail.tone}`)}>{o.action.detail.text}</span>}
-                  {keys && <kbd className="switcher__keys">{keys}</kbd>}
+                  {end}
                 </div>
               );
             }
             if (o.kind === "hit") {
               const hit = o.hit;
+              const topic = hit.topic ? state.topics[hit.topic] : undefined;
               return (
-                <div key={o.key} {...common} className={cx("switcher__option", "is-hit", i === active && "is-active")}>
-                  <MessageSquareText size={15} aria-hidden className="switcher__glyph" />
-                  <span className="switcher__text">
-                    <span className="switcher__title">{hit.topic && state.topics[hit.topic]?.master ? "Master" : chat.displayName(state, hit.topic)}</span>
-                    <span className="switcher__where small muted">
-                      <TeamTags topic={hit.topic} className="line-tag" />
-                      {highlight(hit.snippet, found.query)}
+                <div key={o.key} {...row("is-hit")}>
+                  <span className="item__lead">{topic ? <TopicGlyph topic={topic} /> : <MessageSquareText size={15} aria-hidden />}</span>
+                  <span className="item__body">
+                    <span className="item__line item__line--agent">
+                      <ChatPicture avatar={topic?.avatar} />
+                      <span className="item__title switcher__title">{topic?.master ? "Master" : chat.displayName(state, hit.topic)}</span>
+                      <span className="item__end num">{relative(hit.message.ts)}</span>
                     </span>
+                    <span className="item__sub">{highlight(hit.snippet, found.query)}</span>
                   </span>
-                  <span className="switcher__state small num">{relative(hit.message.ts)}</span>
                 </div>
               );
             }
             if (o.kind === "resume") {
               const entry = o.entry;
               return (
-                <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", entry.muted && "is-muted", i === active && "is-active")}>
-                  <span className="switcher__glyph">
-                    <StateGlyph state="exited" />
+                <div key={o.key} {...row("is-resume")}>
+                  <span className="item__lead">
+                    <StateGlyph state="exited" size={16} />
                   </span>
-                  <span className="switcher__text">
-                    <span className="switcher__title">{entry.title}</span>
-                    <span className="switcher__where small muted">{entry.project}</span>
-                  </span>
-                  <span className="switcher__state small">
-                    <Play size={12} aria-hidden /> Resume
+                  <span className="item__body">
+                    <span className="item__line">
+                      <span className="item__title switcher__title">{entry.title}</span>
+                      <span className="item__end switcher__resume">
+                        <Play size={12} aria-hidden /> Resume
+                      </span>
+                    </span>
+                    <PlaceLine parts={entryPlace(entry)} provider={entry.provider} className="item__sub" />
                   </span>
                 </div>
               );
@@ -382,44 +404,29 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
             const c = o.choice;
             if (c.kind === "project") {
               return (
-                <div key={o.key} {...common} className={cx("switcher__option", "is-project", i === active && "is-active")}>
-                  <ProjectTile project={c.title} />
-                  <span className="switcher__text">
-                    <span className="switcher__title">{c.title}</span>
-                    <span className="switcher__where small muted">Project</span>
+                <div key={o.key} {...row("is-project")}>
+                  <span className="item__lead">
+                    <ProjectSquare project={c.title} />
                   </span>
-                  <span className="switcher__state small">{c.agents === 1 ? "1 agent" : `${c.agents} agents`}</span>
+                  <span className="item__body">
+                    <span className="item__line">
+                      <span className="item__title switcher__title">{c.title}</span>
+                    </span>
+                    <span className="item__sub">Project · {c.agents === 1 ? "1 agent" : `${c.agents} agents`}</span>
+                  </span>
                 </div>
               );
             }
-            const topicState = c.topic.state;
-            const awayOn = unreachableWorker(c.topic, endpoints);
-            const place = awayOn ? undefined : topicPlace(c.topic);
-            const line = o.section === "Needs you" || (empty && topicState !== "exited") ? chat.rowPreview(state, c.topic.id, topicState) : undefined;
             return (
-              <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", c.topic.muted && "is-muted", topicState === "exited" && "is-exited")}>
-                <span className="switcher__glyph" title={stateLabel[topicState]}>
-                  <StateGlyph state={topicState} />
-                </span>
-                <span className="switcher__text">
-                  <span className="switcher__title">{c.title}</span>
-                  <span className="switcher__where small muted">
-                    {c.topic.master ? "Master" : c.project ?? "Other"}
-                    {line && <span className="switcher__line"> · {line}</span>}
-                    <TeamTags topic={c.topic.id} className="line-tag" />
-                  </span>
-                </span>
-                <span className="switcher__state small">
-                  {c.activity > 0 && <span className="num">{ago(c.activity)}</span>}
-                  <RowHost place={place} away={awayOn} sandbox={c.topic.sandbox} />
-                </span>
-                {keys && <kbd className="switcher__keys">{keys}</kbd>}
+              <div key={o.key} {...row()}>
+                <AgentPick topic={c.topic} title={c.title} className="switcher__title" says={empty && <Asks topic={c.topic} />} end={c.activity > 0 ? ago(c.activity) : undefined} />
+                {end}
               </div>
             );
           })();
           return o.section ? (
             <Fragment key={o.key}>
-              <div className="switcher__label small muted" role="presentation">
+              <div className="switcher__label" role="presentation">
                 {o.section}
               </div>
               {row}
@@ -428,7 +435,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
             row
           );
         })}
-        {busy && !options.length && <p className="muted switcher__none">Searching…</p>}
+        {busy && !options.length && <p className="switcher__none">Searching…</p>}
       </div>
     </Dialog>
   );

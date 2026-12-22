@@ -1,0 +1,68 @@
+// What an agent is at now, in a line of words: the strip on its message box and the info window say it.
+import { useEffect, useMemo, useState } from "react";
+import * as chat from "../../kit/chatState";
+import { type StripLine, stripLine } from "../../kit/lists";
+import { type AgentState, elapsedText, unreachableWorker } from "../../kit/models";
+import { teamStates } from "../../kit/teams";
+import { store, useApp } from "../../model/store";
+import { SANDBOX_DOWN } from "../common";
+import { useMinute } from "../minute";
+
+/**
+ * Nothing while its agent is simply ready. `doing` says a running turn's step in hand or its newest call;
+ * without it, only that it works.
+ */
+export function useStrip(topic: string | undefined, doing = false): StripLine | null {
+  const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
+  const away = useApp((s) => (unreachableWorker(info, s.endpoints) ? s.workerNameOf(info?.worker) : undefined));
+  const list = useApp((s) => (topic ? s.state.messages[topic] : undefined));
+  const team = useApp((s) => (topic && s.state.topics[topic]?.state === "team_working" ? teamStates(s.state, topic).join(",") : ""));
+  const progress = useApp((s) => (doing && topic ? s.state.progress[topic] : undefined));
+  const waited = useApp((s) => (info ? chat.activity(s.state, info) : 0));
+  const running = info?.state === "running";
+  // When this device first saw the turn run, for one whose start nobody else knows.
+  const [seen, setSeen] = useState(Date.now);
+  useEffect(() => {
+    if (running) setSeen(Date.now());
+  }, [running, topic]);
+  const started = info?.turnStartedMs;
+  const since = useMemo(
+    () => (running ? chat.turnStart(store.state, topic, seen, started) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list, topic, seen, started, running],
+  );
+  const step = useMemo(() => (progress ? chat.planBar(store.state, topic)?.step : undefined), [topic, progress]);
+  const minute = useMinute();
+  if (!info) return null;
+  const call = doing ? info.tools?.at(-1) : undefined;
+  const sandbox = info.sandbox && info.sandbox.state !== "running" ? info.sandbox : undefined;
+  return stripLine({
+    state: info.start ? "starting" : info.state,
+    away,
+    sandbox: sandbox?.name,
+    sandboxDown: sandbox && SANDBOX_DOWN[sandbox.state as keyof typeof SANDBOX_DOWN],
+    step,
+    call: call && { name: call.name, detail: call.detail },
+    team: team ? (team.split(",") as AgentState[]) : undefined,
+    jobs: info.backgroundJobs,
+    jobsSinceMs: info.backgroundSinceMs,
+    resetsMs: info.state === "limited" ? info.limitResetsMs : undefined,
+    sinceMs: running ? since : waited || undefined,
+    over: !!info.ended,
+    nowMs: info.state === "limited" ? minute * 60_000 : 0,
+  });
+}
+
+/** How long something has gone on, counting while it shows: "40s", then "12m", "1h 5m". */
+export function Since({ ms, className }: { ms: number; className?: string }) {
+  const [now, setNow] = useState(Date.now);
+  const early = now - ms < 60_000;
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = setInterval(tick, early ? 1000 : 15_000);
+    return () => clearInterval(timer);
+  }, [early, ms]);
+  const text = elapsedText(Math.max(0, now - ms));
+  return <span className={`num ${className ?? ""}`.trim()}>{early ? text : text.replace(/ \d+s$/, "")}</span>;
+}

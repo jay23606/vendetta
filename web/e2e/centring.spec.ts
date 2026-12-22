@@ -30,15 +30,16 @@ async function expectCentred(button: Locator, name: string) {
 }
 
 test("a chat's header buttons, composer buttons, and placeholder are centred", async ({ page }) => {
-  // An idle chat: Attach and the mic in the field (Voice is a chip above it).
+  // An idle chat: Attach, voice and the mic in a row beneath the field.
   await open(page, "#/topic/t2");
   await expectCentred(page.getByRole("link", { name: "Chats" }), "back");
   await expectCentred(page.locator(".chat__head").getByRole("button", { name: "More" }), "more");
   const row = page.locator(".composer__row");
   await expectCentred(row.getByRole("button", { name: "Attach" }), "attach");
+  await expectCentred(row.getByRole("button", { name: "Voice mode" }), "voice");
   await expectCentred(row.getByRole("button", { name: "Record a voice message" }), "mic");
-  // The one line of the empty field: its line box in the middle of the field, level with the buttons.
-  const field = row.locator(".composer__field");
+  // The one line of the empty field: its line box in the middle of the field.
+  const field = page.locator(".composer .composer__field");
   const line = await field.evaluate((el) => {
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
@@ -49,25 +50,23 @@ test("a chat's header buttons, composer buttons, and placeholder are centred", a
   expect(line.font, "16px or Safari zooms into it").toBeGreaterThanOrEqual(16);
   expect(Math.abs(line.content - line.line), "one line fills the field's content box").toBeLessThanOrEqual(1);
   expect(Math.abs(line.centre - line.box), "the line box is the field's middle").toBeLessThanOrEqual(1);
-  const attach = centre((await row.getByRole("button", { name: "Attach" }).boundingBox())!);
-  expect(Math.abs(line.centre - attach.y), "the placeholder level with the + button").toBeLessThanOrEqual(1);
   // With text, the send button takes the mic's place.
   await field.fill("hello");
   await expectCentred(row.getByRole("button", { name: "Send", exact: true }), "send");
 });
 
-test("a running chat's Stop and mic, then Send in the mic's place, are centred", async ({ page }) => {
+test("a running chat's Stop and mic, then Send in Stop's place, are centred", async ({ page }) => {
   await open(page, "#/topic/t1");
   const row = page.locator(".composer__row");
   await expectCentred(row.getByRole("button", { name: "Stop" }), "stop");
   const mic = row.getByRole("button", { name: "Record a voice message" });
   await expectCentred(mic, "mic");
-  // Send takes the place of the mic's wrapper, the slot the mic is centred in.
-  const before = (await row.locator(".voice-button").boundingBox())!;
-  await row.locator(".composer__field").fill("after this");
+  // What ends the turn or the message is at the row's end: Send takes Stop's place.
+  const before = (await row.getByRole("button", { name: "Stop" }).boundingBox())!;
+  await page.locator(".composer .composer__field").fill("after this");
   const send = row.getByRole("button", { name: "Send", exact: true });
   await expectCentred(send, "send");
-  expect(await send.boundingBox(), "Send takes the mic's place exactly").toEqual(before);
+  expect(await send.boundingBox(), "Send takes Stop's place exactly").toEqual(before);
 });
 
 test("the tab bar's buttons are centred", async ({ page }) => {
@@ -75,7 +74,7 @@ test("the tab bar's buttons are centred", async ({ page }) => {
   await open(page, "#/");
   const bar = page.locator(".tabbar");
   // Each button's icon is centred across it; its label sits beneath.
-  for (const name of ["Inbox", "Tasks", "Voice", "More", "New agent"]) {
+  for (const name of ["Inbox", "Tasks", "Voice", "More"]) {
     const button = bar.getByRole("button", { name: new RegExp(`^${name}`) });
     await expect(button, name).toBeVisible();
     const [outer, icon] = [(await button.boundingBox())!, (await button.locator("svg").first().boundingBox())!];

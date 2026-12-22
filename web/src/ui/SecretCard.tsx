@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronUp, CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Choice, Message } from "../kit/models";
 import { isolated, type SecretCardWords, secretWords, timeLeft } from "../kit/secrets";
 import type * as Wire from "../kit/wire";
 import { store } from "../model/store";
+import { ApprovalHead } from "./ApprovalCard";
 import { Button, type Confirmation, ConfirmDialog, cx } from "./common";
 import { useNow } from "./plugin/motion";
 
@@ -62,18 +63,21 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
   const outcome = words.outcome ?? "";
   return (
     <section
-      className={cx("approval-card approval-card--alone secret-card", !open && "is-settled", (open || opened) && "is-full")}
+      className={cx("approval-card secret-card", open ? "chat-card" : "is-settled", (open || opened) && "is-full")}
       data-testid={open ? "secret-card" : "secret-settled"}
       aria-label={open ? `Agent ${name} ${words.verb} ${what}` : `${outcome}: agent ${name}, ${what}`}
     >
       {open ? (
-        <Header card={card} words={words} />
+        <ApprovalHead>
+          <KeyRound size={13} aria-hidden />
+          {words.provider}
+          <TimeLeft until={card.expires_ms} />
+        </ApprovalHead>
       ) : (
-        <button type="button" className="approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
+        <button type="button" className="quiet-line approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
           <Outcome state={card.decision!.state} />
-          <span className="approval-card__outcome">{outcome}</span>
-          <KeyRound size={14} className="approval-card__line-icon" aria-hidden />
-          <span className="approval-card__summary">
+          <span className="quiet-line__lead approval-card__outcome">{outcome}</span>
+          <span className="quiet-line__what approval-card__summary">
             {opened ? (
               words.provider
             ) : (
@@ -82,11 +86,11 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
               </>
             )}
           </span>
-          {opened ? <ChevronUp size={14} aria-hidden className="approval-card__chevron" /> : <ChevronDown size={14} aria-hidden className="approval-card__chevron" />}
+          <ChevronDown size={14} aria-hidden className={cx("asked__chevron", opened && "is-open")} />
         </button>
       )}
       {(open || opened) && (
-        <div className="approval-card__body">
+        <div className={cx("approval-card__body", !open && "chat-card")}>
           <p className="secret-card__headline" data-testid="secret-title">
             <span className="secret-card__muted">Agent </span>
             <strong>
@@ -129,20 +133,13 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
   );
 }
 
-function Header({ card, words }: { card: Wire.SecretCard; words: SecretCardWords }) {
+/** How long the owner has to answer. */
+function TimeLeft({ until }: { until: number }) {
   const now = useNow();
   return (
-    <div className="approval-card__head">
-      <KeyRound size={14} className="approval-card__icon" aria-hidden />
-      <span className="approval-card__tool">{words.provider}</span>
-      <span className="approval-card__dot" aria-hidden>
-        ·
-      </span>
-      <span className="approval-card__ask">Needs approval</span>
-      <span className="secret-card__left num" data-testid="secret-left">
-        {timeLeft(card.expires_ms, now)}
-      </span>
-    </div>
+    <span className="secret-card__left num" data-testid="secret-left">
+      {timeLeft(until, now)}
+    </span>
   );
 }
 
@@ -255,22 +252,22 @@ function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card
   const [first, ...rest] = choices;
   return (
     <div className="secret-card__actions" role="group" aria-label="Answer">
-      <div className="secret-card__row">
+      <div className="chat-card__actions">
         {first && (
-          <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} onClick={() => onChoose(first.button, first.choice.scope)} className="secret-card__main">
+          <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} onClick={() => onChoose(first.button, first.choice.scope)}>
             {first.choice.label}
           </Button>
         )}
         {deny && (
-          <Button variant="secondary" disabled={pressed !== null} busy={pressed === deny.data} onClick={() => onDeny(deny)} className="secret-card__main">
+          <Button variant="secondary" disabled={pressed !== null} busy={pressed === deny.data} onClick={() => onDeny(deny)}>
             {deny.text}
           </Button>
         )}
       </div>
       {rest.length > 0 && (
-        <div className="secret-card__row secret-card__row--more">
+        <div className="secret-card__more">
           {rest.map((o) => (
-            <Button key={o.choice.data} size="sm" disabled={pressed !== null} busy={pressed === o.button.data} onClick={() => onChoose(o.button, o.choice.scope)}>
+            <Button key={o.choice.data} size="sm" variant="ghost" disabled={pressed !== null} busy={pressed === o.button.data} onClick={() => onChoose(o.button, o.choice.scope)}>
               {o.choice.label}
             </Button>
           ))}
@@ -281,8 +278,8 @@ function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card
 }
 
 function Outcome({ state }: { state: Wire.SecretState }) {
-  if (state === "allowed") return <CircleCheck size={15} className="approval-card__mark is-allowed" aria-hidden />;
-  if (state === "denied") return <CircleX size={15} className="approval-card__mark is-denied" aria-hidden />;
-  if (state === "expired") return <Clock size={15} className="approval-card__mark" aria-hidden />;
-  return <CircleMinus size={15} className="approval-card__mark" aria-hidden />;
+  if (state === "allowed") return <CircleCheck size={14} className="quiet-line__mark is-allowed" aria-hidden />;
+  if (state === "denied") return <CircleX size={14} className="quiet-line__mark is-denied" aria-hidden />;
+  if (state === "expired") return <Clock size={14} className="quiet-line__mark" aria-hidden />;
+  return <CircleMinus size={14} className="quiet-line__mark" aria-hidden />;
 }

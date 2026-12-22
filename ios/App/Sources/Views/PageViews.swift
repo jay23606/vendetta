@@ -19,10 +19,10 @@ struct PageCard: View {
             HStack(spacing: 8) {
                 Image(systemName: "doc.richtext").font(.system(size: 15)).foregroundStyle(Quiet.ink2)
                 Text(page.title)
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink).lineLimit(1)
+                    .secondFont(.semibold).foregroundStyle(Quiet.ink).lineLimit(1)
                 if pin != nil {
                     Image(systemName: "pin.fill")
-                        .font(.caption)
+                        .font(Quiet.Fonts.meta)
                         .foregroundStyle(Quiet.ink2)
                         .accessibilityLabel("Pinned")
                 }
@@ -36,7 +36,7 @@ struct PageCard: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Quiet.ink2)
+                        .secondFont(.semibold).foregroundStyle(Quiet.ink2)
                         .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Page actions")
@@ -56,7 +56,7 @@ struct PageCard: View {
                     Quiet.paper
                     if staticMessages {
                         // Shown, never used, as on the board: the chat opens it.
-                        Label("Interactive page", systemImage: "macwindow").font(.subheadline).foregroundStyle(Quiet.ink2)
+                        Label("Interactive page", systemImage: "macwindow").secondFont().foregroundStyle(Quiet.ink2)
                     } else if let url, let html = try? String(contentsOf: url, encoding: .utf8) {
                         PageWebView(html: html, topic: topic, page: page)
                     } else if finished {
@@ -229,14 +229,14 @@ struct PageSendPanel: View {
         let info = topic.flatMap { model.listing.topics[$0] }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "paperplane.fill").foregroundStyle(Quiet.mine).font(.caption)
+                Image(systemName: "paperplane.fill").foregroundStyle(Quiet.mine).font(Quiet.Fonts.meta)
                 Text("Sent to \(model.listing.displayName(topic))")
-                    .font(.footnote.weight(.semibold))
+                    .font(Quiet.Fonts.section)
                     .foregroundStyle(Quiet.ink2)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button("Open Chat", action: openChat)
-                    .font(.footnote.weight(.semibold))
+                    .font(Quiet.Fonts.section)
                     .accessibilityIdentifier("page-open-chat")
                 Button(action: close) {
                     Image(systemName: "xmark")
@@ -252,7 +252,7 @@ struct PageSendPanel: View {
                 HStack(alignment: .bottom, spacing: 4) {
                     Spacer(minLength: 40)
                     Text(sent.text)
-                        .font(.subheadline)
+                        .secondFont()
                         .lineLimit(3)
                         .foregroundStyle(Quiet.ink)
                         .padding(.horizontal, 12)
@@ -263,7 +263,7 @@ struct PageSendPanel: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("page-sent")
                 if let error = sent.error, sent.delivery == .failed {
-                    Text(error).font(.caption).foregroundStyle(Quiet.alarmInk).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk).frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             answer(reply, sent: sent, running: info?.state == .running, tool: info?.currentTool)
@@ -290,7 +290,7 @@ struct PageSendPanel: View {
         case .reply(let message):
             ScrollView {
                 MarkdownView(text: message.text)
-                    .font(.subheadline)
+                    .secondFont()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 160)
@@ -302,23 +302,23 @@ struct PageSendPanel: View {
         case .question:
             agentLine {
                 Image(systemName: "questionmark.bubble").foregroundStyle(Quiet.ask)
-                Text("The agent asked you a question").font(.subheadline)
+                Text("The agent asked you a question").secondFont()
                 Spacer(minLength: 0)
-                Button("Answer", action: openChat).font(.subheadline.weight(.semibold))
+                Button("Answer", action: openChat).secondFont(.semibold)
             }
         case .working(let line) where running:
             agentLine {
-                WorkingDots().foregroundStyle(Quiet.mine)
+                WorkingDots().foregroundStyle(Quiet.live)
                 if let tool {
                     CurrentToolLine(call: tool.call, others: tool.others)
                 } else {
-                    Text(line ?? "Working").font(.subheadline).foregroundStyle(line == nil ? Quiet.ink2 : Quiet.ink)
+                    Text(line ?? "Working").secondFont().foregroundStyle(line == nil ? Quiet.ink2 : Quiet.ink)
                         .lineLimit(2)
                 }
             }
         case .working(let line):
             agentLine {
-                Text(line ?? Kit.constants.noReply).font(.subheadline)
+                Text(line ?? Kit.constants.noReply).secondFont()
                     .foregroundStyle(line == nil ? Quiet.ink2 : Quiet.ink).lineLimit(2)
             }
         case .waiting:
@@ -326,7 +326,7 @@ struct PageSendPanel: View {
                 if running || sent?.delivery == .sending {
                     WorkingDots().foregroundStyle(Quiet.ink2)
                 }
-                Text(waiting(sent)).font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(3)
+                Text(waiting(sent)).secondFont().foregroundStyle(Quiet.ink2).lineLimit(3)
             }
         }
     }
@@ -666,7 +666,7 @@ struct CurrentToolLine: View {
         HStack(spacing: 6) {
             ToolIcon(name: call.name)
             Text(call.name)
-                .font(.subheadline.weight(.medium))
+                .secondFont(.medium)
                 .foregroundStyle(call.done ? Quiet.ink2 : Quiet.ink)
                 .lineLimit(1)
                 .fixedSize()

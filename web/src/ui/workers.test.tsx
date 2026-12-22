@@ -1,43 +1,48 @@
-// Workers (docs/app-protocol.md, "Workers"): every chat shows its worker's icon in its place on its
-// row and header, in the name's stead, named on hover and in its label; on a worker's own pairing other workers' chats stay listed and readable
+// Workers (docs/app-protocol.md, "Workers"): every chat names its worker on its row and header, and its
+// info window lists what else runs there; on a worker's own pairing other workers' chats stay listed and readable
 // but read-only.
 import { expect, test } from "vitest";
-import { all, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { all, mock, openAbout, openApp, row, screen, sentFrames, strip, waitFor, within } from "../test/app";
 
 const DESK = "00112233aabbccdd";
 
-const iconOf = (el: ParentNode) => el.querySelector<HTMLElement>(".place-mark[data-icon]");
+const host = (el: ParentNode) => el.querySelector<HTMLElement>(".place__part.is-host");
 
-test("on a fleet each chat's row and header show its worker's icon, its name on hover", async () => {
+test("on a fleet each chat's row and header name its worker, and its info window opens what runs there", async () => {
   const { user } = await openApp("#/", {
     before: async () => {
       await mock("/fleet?on");
       await mock("/on-workers");
     },
   });
-  // vm is a Mac: apple; desk runs Linux. The name is the label's and the hover's, never drawn.
-  await waitFor(() => expect(iconOf(row("Checkout copy"))?.dataset.icon).toBe("apple"));
-  expect(iconOf(row("Checkout copy"))).toHaveAccessibleName("On vm");
-  expect(iconOf(row("Checkout copy"))).toHaveAttribute("title", "Runs on vm");
-  expect(iconOf(row("Checkout copy"))?.textContent).toBe("");
-  expect(iconOf(row("Product photos"))?.dataset.icon).toBe("linux");
-  expect(iconOf(row("Product photos"))).toHaveAccessibleName("On desk");
-  // A sandbox's place on its avatar corner badge: its worker's icon, with its sandbox named for assistive tech and hover.
-  expect(iconOf(row("Pantry sync"))).toHaveAccessibleName("On desk · sandbox groceries");
-  expect(iconOf(row("Pantry sync"))?.textContent).toBe("");
-  // Project headers carry no host icons.
-  const project = all(".sidebar .project").find((el) => el.querySelector(".project__name")?.textContent === "vendetta")!;
-  expect(project.querySelector(".worker-mark")).toBeNull();
+  await waitFor(() => expect(host(row("Checkout copy"))).toHaveTextContent(/^vm$/));
+  expect(host(row("Product photos"))).toHaveTextContent(/^desk$/);
+  // A sandbox's place: its worker first, then the sandbox.
+  expect(row("Pantry sync").querySelector(".row__place")).toHaveTextContent(/^desk · groceries$/);
   await user.click(row("Checkout copy").querySelector<HTMLElement>(".row__link")!);
-  await waitFor(() => expect(document.querySelector(".chat__head .chat__title p .row__host")).toHaveAccessibleName("On vm"));
-  expect(document.querySelector<HTMLElement>(".chat__head .chat__title p .row__host")?.dataset.icon).toBe("apple");
-  expect(document.querySelector(".chat__head .chat__title p .row__host")?.textContent).toBe("");
+  await waitFor(() => expect(host(document.querySelector(".chat__head")!)).toHaveTextContent(/^vm$/));
+  // The host's menu: another agent of the project there, then the agents already on it, none of another host.
+  const about = within(await openAbout(user, "Checkout copy"));
+  const button = about.getByRole("button", { name: "vm" });
+  // vm is a Mac.
+  expect(button.closest("dd")).toHaveTextContent("macOS");
+  await user.click(button);
+  const items = () => screen.getAllByRole("menuitem").map((el) => el.textContent ?? "");
+  await waitFor(() => expect(items().length).toBeGreaterThan(0));
+  expect(items().some((t) => t.includes("Product photos"))).toBe(false);
+  await user.keyboard("{Escape}");
+  // Escape closes the menu alone, then the window, and the title has the focus again.
+  await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+  expect(screen.getByRole("dialog", { name: "About Checkout copy" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "About Checkout copy" })).toBeNull());
+  expect(document.querySelector(".chat__about")).toHaveFocus();
 });
 
-test("off a fleet no chat shows a worker icon", async () => {
+test("off a fleet no chat names a worker", async () => {
   await openApp("#/");
   await waitFor(() => row("Checkout copy"));
-  expect(all(".sidebar .place-mark[data-icon], .sidebar .worker-mark__icon")).toHaveLength(0);
+  expect(all(".sidebar .place__part.is-host")).toHaveLength(0);
 });
 
 test("on a worker's pairing another worker's chat is listed and reads, but takes no input: no composer, no answers, a read-only menu", async () => {
@@ -49,9 +54,10 @@ test("on a worker's pairing another worker's chat is listed and reads, but takes
       await mock("/on-workers?vm=t2,t3");
     },
   });
-  // Listed, its icon and an unreachable mark; desk's own chats take input.
-  await waitFor(() => expect(within(row("Checkout copy")).getByRole("img", { name: "On vm, unreachable" })).toBeInTheDocument());
-  expect(within(row("Product photos")).queryByRole("img", { name: /unreachable/ })).toBeNull();
+  // Listed, its host offline; desk's own chats take input.
+  await waitFor(() => expect(host(row("Checkout copy"))).toHaveTextContent(/^vm offline$/));
+  expect(host(row("Checkout copy"))).toHaveClass("is-down");
+  expect(host(row("Product photos"))).not.toHaveClass("is-down");
   // Its menu keeps opening, muting, marking read, and the owner's own Snooze and Settle; nothing that changes it.
   await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
   const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim().replace(/\+$/, ""));
@@ -64,7 +70,8 @@ test("on a worker's pairing another worker's chat is listed and reads, but takes
   await waitFor(() => expect(column().getByText(/Almost yours/)).toBeInTheDocument());
   expect(screen.getByText("vm can't be reached from here, so this chat is read-only.")).toBeInTheDocument();
   expect(document.querySelector(".chat__column .composer")).toBeNull();
-  expect(screen.queryByRole("button", { name: "View terminal" })).toBeNull();
+  expect(strip()).toHaveTextContent("vm is unreachable");
+  expect(screen.queryByRole("tab", { name: "Terminal" })).toBeNull();
   expect(column().queryAllByRole("button", { name: "Reply" })).toHaveLength(0);
   // A question on vm shows its options, which take no answer here.
   await user.click(row("Fix the HUD resize").querySelector<HTMLElement>(".row__link")!);

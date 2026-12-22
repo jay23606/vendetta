@@ -1,12 +1,14 @@
 // Spans, rows, row actions, notices, and lists for PluginPage.
 import { MoreHorizontal } from "lucide-react";
-import { memo, useContext, useState } from "react";
+import { Fragment, memo, useContext, useState } from "react";
 import { taskDue, when } from "../../../kit/overview";
 import { type NodeAction, type UiNode, type UiOn, nodeActions, readOf } from "../../../kit/ui";
 import { targetOf } from "../../../model/slices/ui";
 import { routePath } from "../../../model/store";
-import { Menu, type MenuItem, ProjectBar, cx, useMenu } from "../../common";
+import { Menu, type MenuItem, SectionLabel, cx, useMenu } from "../../common";
+import { ProjectSquare } from "../AgentCard";
 import { AskDialog } from "../Ask";
+import { Stats } from "../Diff";
 import { UiIcon } from "../icons";
 import { Age, useNow } from "../motion";
 import { PagePreview } from "../PagePreview";
@@ -25,9 +27,12 @@ function TimeSpan({ span }: { span: Record<string, unknown> }) {
   return <span className={cx("num", toneClass(span.tone))}>{words}</span>;
 }
 
+/** The strip's plain words are a name, which may end in an ellipsis; a time, a count, or what is said in a tone stays whole. */
+const isName = (span: Record<string, unknown>) => !span.tone && span.faint !== true && span.mono !== true;
+
 export function Span({ span, strip }: { span: Record<string, unknown>; strip: boolean }) {
   if (span.time !== undefined) return <TimeSpan span={span} />;
-  return <span className={cx(span.faint === true && (strip ? "dash-strip__faint" : "ui-faint"), span.mono === true && "num", toneClass(span.tone))}>{text(span.text)}</span>;
+  return <span className={cx(span.faint === true && (strip ? "dash-strip__faint" : "ui-faint"), strip && isName(span) && "dash-strip__name", span.mono === true && "num", toneClass(span.tone))}>{text(span.text)}</span>;
 }
 
 export const spansOf = (node: UiNode): Record<string, unknown>[] => (Array.isArray(node.spans) ? node.spans.filter((s): s is Record<string, unknown> => !!s && typeof s === "object") : []);
@@ -42,7 +47,7 @@ export function RowNode({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
   const place = useContext(Place);
   const media = mediaOf(c.page, node);
-  return <RowView k={k} node={node} media={media} rows={place.rows} plugin={c.plugin} follow={c.follow} />;
+  return <RowView k={k} node={node} media={media} rows={place.rows} tile={place.tile} plugin={c.plugin} follow={c.follow} />;
 }
 
 /** A row with its own `actions`: the row opens what it opens; a trailing button, or a right-click, opens the menu of its actions. */
@@ -64,7 +69,7 @@ function RowWithActions({ k, node, actions, follow, children }: { k: string; nod
 }
 
 /** A row draws again only when its node or where it is changes: a long list's patch redraws only what it touched. */
-const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: { k: string; node: UiNode; media?: UiNode; rows?: "strip" | "list" | "notices"; plugin: string; follow: PageContext["follow"] }) {
+const RowView = memo(function RowView({ k, node, media, rows, tile, plugin, follow }: { k: string; node: UiNode; media?: UiNode; rows?: "strip" | "list" | "notices"; tile?: boolean; plugin: string; follow: PageContext["follow"] }) {
   const on = readOf(node).on;
   const spans = spansOf(node);
   const project = node.project && typeof node.project === "object" ? text((node.project as Record<string, unknown>).name) : "";
@@ -87,37 +92,48 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
     );
   }
   if (place.rows === "list") {
-    // The first part leads in its own column, the row's tone on it; the title and the rest follow.
-    const [lead, ...rest] = spans;
-    const inner = (
+    // A time leads in its own column, the row's tone on it; the title follows, and its project ends the line.
+    // A row without one starts with its title and ends with its parts.
+    const timed = spans[0]?.time !== undefined;
+    const [lead, ...rest] = timed ? spans : [];
+    const inner = !timed ? (
       <>
-        <span className={cx("num dash-coming__when", toneClass(node.tone))}>{lead && <Span span={lead} strip={false} />}</span>
-        <span className="dash-coming__what">
-          {text(node.title)}
-          {rest.map((s, i) => (
+        <span className="item__title when-line__what">{text(node.title)}</span>
+        <span className="item__end">
+          {spans.map((s, i) => (
             <Span key={i} span={s} strip={false} />
           ))}
-          {project && <span className="dash-strip__faint"> · {project}</span>}
         </span>
+      </>
+    ) : (
+      <>
+        <span className={cx("when-line__at num", toneClass(node.tone))}>
+          <Span span={lead} strip={false} />
+        </span>
+        <span className="item__title">
+          {text(node.title)}
+          {rest.map((s, i) => (
+            <Fragment key={i}>
+              {" "}
+              <Span span={s} strip={false} />
+            </Fragment>
+          ))}
+        </span>
+        <span className="item__end">{project}</span>
       </>
     );
     const href = hrefOf(plugin, on);
-    return (
-      <li>
-        {href ? (
-          <a href={href}>{inner}</a>
-        ) : click ? (
-          <a href="#" onClick={(e) => (e.preventDefault(), click())}>
-            {inner}
-          </a>
-        ) : (
-          <a>{inner}</a>
-        )}
-      </li>
+    return href || click ? (
+      <a className="item when-line" href={href ?? "#"} onClick={href ? undefined : (e) => (e.preventDefault(), click!())}>
+        {inner}
+      </a>
+    ) : (
+      <div className="item when-line">{inner}</div>
     );
   }
   const icon = node.icon && typeof node.icon === "object" ? (node.icon as { symbol?: string }) : typeof node.icon === "string" ? node.icon : undefined;
   const preview = readPreview(media);
+  const title = text(node.title);
   const inner = (
     <>
       {/* The app as it looks, on top of its card; its icon if it cannot be drawn. */}
@@ -135,27 +151,13 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
           }
         />
       )}
-      {/* An icon leads the row in the project bar's place; the project's name stays on its line. */}
-      {project && !icon && <ProjectBar project={project} small />}
       {icon && (
         <span className={cx("ui-row__icon", toneClass(node.tone))}>
-          <UiIcon icon={icon} size={18} />
+          <UiIcon icon={icon} size={16} />
         </span>
       )}
       <span className="ui-row__body">
-        {text(node.kicker) && <span className={cx("ui-row__kicker", toneClass(node.tone))}>{text(node.kicker)}</span>}
-        <span className="ui-row__line">
-          {text(node.title) && <span className="ui-row__title">{text(node.title)}</span>}
-          {(spans.length > 0 || project) && (
-            <span className="ui-row__spans">
-              {/* The project's name leads the row's line, by its colour's mark. */}
-              {project && <Span span={{ text: project }} strip={false} />}
-              {spans.map((s, i) => (
-                <Span key={i} span={s} strip={false} />
-              ))}
-            </span>
-          )}
-        </span>
+        <RowWords title={title} kicker={text(node.kicker)} tone={node.tone} project={project} spans={spans} tile={tile} />
         {text(node.text) && <span className="ui-row__text">{text(node.text)}</span>}
       </span>
     </>
@@ -183,6 +185,56 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
   );
 });
 
+/** Lines added and removed, as a plugin words them. */
+const STATS = /^\+(\d+) −(\d+)$/;
+
+/**
+ * A row's words, as the chat list lays them out: its title with its time at the line's end; under it what it is of
+ * and how it stands, one after another in one grey, with its lines added and removed at that line's end.
+ * Without a title they are all one line. A tile's one plain fact, such as an app's version, stands by its title.
+ */
+export function RowWords({ title, kicker = "", tone, project = "", spans, tile = false }: { title: string; kicker?: string; tone?: unknown; project?: string; spans: Record<string, unknown>[]; tile?: boolean }) {
+  const parts = [...spans];
+  const time = title && (parts.at(-1)?.time !== undefined || (tile && !kicker && parts.length === 1 && !parts[0].tone)) ? parts.pop() : undefined;
+  const at = parts.findIndex((s) => STATS.test(text(s.text)));
+  const stats = at >= 0 ? STATS.exec(text(parts.splice(at, 1)[0].text)) : null;
+  // Its project, unless the row already says it: a project's own row, or an issue's repository.
+  const named = !project || title === project || kicker.split(/[/ ]/).includes(project);
+  const facts: React.ReactNode[] = [
+    kicker && <span className={cx("ui-row__kicker", toneClass(tone))}>{kicker}</span>,
+    !named && project,
+    ...parts.map((s, i) => <Span key={i} span={s} strip={false} />),
+  ].filter(Boolean);
+  return (
+    <>
+      {title && (
+        <span className="ui-row__line">
+          {title === project && <ProjectSquare project={project} />}
+          <span className="ui-row__title">{title}</span>
+          {time && (
+            <span className="ui-row__time">
+              <Span span={time} strip={false} />
+            </span>
+          )}
+        </span>
+      )}
+      {(facts.length > 0 || stats) && (
+        <span className="ui-row__under">
+          <span className="ui-row__spans">
+            {facts.map((fact, i) => (
+              <Fragment key={i}>
+                {i > 0 && <span className="ui-row__dot"> · </span>}
+                {fact}
+              </Fragment>
+            ))}
+          </span>
+          {stats && <Stats add={Number(stats[1])} del={Number(stats[2])} />}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
   const place = useContext(Place);
@@ -195,12 +247,7 @@ export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
     <>
       <span className={cx("dash-notice__kicker", toneClass(node.tone))}>{text(node.kicker)}</span>
       <span className="dash-notice__text">{text(node.text)}</span>
-      {project && (
-        <span className="dash-notice__meta">
-          <ProjectBar project={project} small />
-          {project}
-        </span>
-      )}
+      {project && <span className="dash-notice__meta">{project}</span>}
     </>
   );
   const className = cx("dash-notice", alone && "is-alone");
@@ -220,6 +267,35 @@ export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
   return alone ? item : <li>{item}</li>;
 }
 
+/** How many notices stand above a board before the rest wait behind a button. */
+const NOTICES = 2;
+
+/** What waits for the owner or went wrong. Above a board each takes one line, and only the first few show. */
+function Notices({ node, keys, title }: { node: UiNode; keys: string[]; title: string }) {
+  const c = usePage();
+  const place = useContext(Place);
+  const [open, setOpen] = useState(false);
+  const board = !!c.vis.lanes;
+  const list = (
+    <ul className={cx("dash-notices", board && !open && "is-brief")} aria-label={title || "Notices"}>
+      <Place.Provider value={{ ...place, rows: "notices" }}>
+        {board && !open ? keys.slice(0, NOTICES).map((k) => <Node key={k} k={k} />) : <Children node={node} />}
+      </Place.Provider>
+    </ul>
+  );
+  if (!board) return list;
+  return (
+    <div className="dash-notices-bar">
+      {list}
+      {keys.length > NOTICES && (
+        <button type="button" className="dash-notices__more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show fewer" : `${keys.length - NOTICES} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ListNode({ node }: { node: UiNode }) {
   const c = usePage();
   const place = useContext(Place);
@@ -227,16 +303,7 @@ export function ListNode({ node }: { node: UiNode }) {
   const title = text(node.title);
   if (!keys.length && !text(node.empty)) return null;
   // Notices are a list of their own, as the screens' notices are.
-  if (node.style === "notices" || (keys.length && keys.every((k) => c.page.nodes[k].kind === "notice"))) {
-    if (!keys.length) return null;
-    return (
-      <ul className="dash-notices" aria-label={title || "Notices"}>
-        <Place.Provider value={{ ...place, rows: "notices" }}>
-          <Children node={node} />
-        </Place.Provider>
-      </ul>
-    );
-  }
+  if (node.style === "notices" || (keys.length && keys.every((k) => c.page.nodes[k].kind === "notice"))) return keys.length ? <Notices node={node} keys={keys} title={title} /> : null;
   // Outside a lane, rows are full rows under the list's title.
   if (!place.lane) {
     return (
@@ -246,17 +313,18 @@ export function ListNode({ node }: { node: UiNode }) {
       </section>
     );
   }
+  // In a lane, what comes up: a line each, as Home's.
   return (
     <section className="dash-coming" aria-label={title || undefined}>
-      {title && <h2>{title}</h2>}
+      {title && <SectionLabel title={title} />}
       {keys.length ? (
-        <ul>
+        <div className="rows when-lines">
           <Place.Provider value={{ rows: "list" }}>
             {keys.map((k) => (
               <Node key={k} k={k} />
             ))}
           </Place.Provider>
-        </ul>
+        </div>
       ) : (
         <p className="dash-lane__empty">{text(node.empty)}</p>
       )}

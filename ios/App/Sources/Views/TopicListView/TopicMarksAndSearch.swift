@@ -11,7 +11,7 @@ struct FileNeedTag: View {
         // The colour goes on the words alone: the ask tone, or alarm when the file doesn't check.
         Text(need.tag)
             .font(Quiet.Fonts.chip)
-            .foregroundStyle(need == .invalid ? Quiet.alarm : Quiet.ask)
+            .foregroundStyle(need == .invalid ? Quiet.alarmInk : Quiet.askInk)
             .lineLimit(1)
             .fixedSize()
             .layoutPriority(2)
@@ -31,7 +31,7 @@ struct ProjectStatusTag: View {
             Text(status.label)
         }
         .font(Quiet.Fonts.chip)
-        .foregroundStyle(status == .unreachable || status == .unavailable ? Quiet.alarm : Quiet.muted)
+        .foregroundStyle(status == .unreachable || status == .unavailable ? Quiet.alarmInk : Quiet.muted)
         .lineLimit(1)
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -40,68 +40,47 @@ struct ProjectStatusTag: View {
     }
 }
 
-/// The mark of a kept conversation, which auto-delete never removes: a
-/// bookmark, as the pin already means pinned to the top of the list.
-/// A pinned chat's pin before its name, as a pinned project's header draws it.
-struct PinnedMark: View {
+/// A small mark beside a name: one size, weight and grey for every one of them.
+struct NameMark: View {
+    var symbol: String
+    var label: String
+    var id: String? = nil
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
     var body: some View {
-        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Quiet.faint)
-            .accessibilityLabel("Pinned")
+        Image(systemName: symbol)
+            .font(.system(size: 11 * min(scale, 2), weight: .medium))
+            .foregroundStyle(Quiet.muted)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(id ?? "\(label.lowercased())-mark")
     }
 }
 
+/// A pinned chat's or project's pin beside its name.
+struct PinnedMark: View {
+    var body: some View { NameMark(symbol: "pin", label: "Pinned") }
+}
+
+/// A kept conversation's bookmark: auto-delete never removes it, as the pin already means pinned to
+/// the top of the list. An ephemeral one, which goes once idle, has a flame.
 struct KeptMark: View {
     var kept: Bool
-    /// An ephemeral chat shows a timer instead: it goes once idle.
     var ephemeral = false
-    var size: CGFloat? = nil
 
     var body: some View {
-        if ephemeral && !kept {
-            Image(systemName: "flame")
-                .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Ephemeral")
-                .accessibilityIdentifier("ephemeral-mark")
-        } else if kept {
-            Image(systemName: "bookmark.fill")
-                .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Kept")
-                .accessibilityIdentifier("kept-mark")
+        if kept {
+            NameMark(symbol: "bookmark", label: "Kept")
+        } else if ephemeral {
+            NameMark(symbol: "flame", label: "Ephemeral")
         }
     }
 }
 
-/// The sandbox an agent runs in: a shipping box and its name, dimmed with its
-/// state when the sandbox is not running. Nothing for the host's own agents.
-struct SandboxMark: View {
-    @Environment(AppModel.self) private var model
-    var sandbox: WireAgentSandbox?
-    var size: CGFloat? = nil
-    /// Where a header shows the name and the state apart, each says one.
-    var name = true
-    var state = true
+/// The mark after a muted agent's name, whose chat notifies no one but for its alerts.
+struct MutedMark: View {
+    var topic: String? = nil
 
-    var body: some View {
-        if let sandbox {
-            let dimmed = sandbox.dimmed
-            HStack(spacing: 2) {
-                Image(systemName: dimmed ? "shippingbox" : "shippingbox.fill")
-                if name { Text(sandbox.name).lineLimit(1) }
-                // The name gives way first: the state always shows.
-                if state, let label = sandbox.stateLabel { Text(name ? "· \(label)" : label).lineLimit(1).fixedSize() }
-            }
-            .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-            .foregroundStyle(.secondary)
-            .opacity(dimmed ? 0.7 : 1)
-            // The title keeps its room first.
-            .layoutPriority(-1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(sandbox.accessibilityLabel)
-            .accessibilityIdentifier("sandbox-mark")
-        }
-    }
+    var body: some View { NameMark(symbol: "bell.slash", label: "Muted", id: topic.map { "muted-\($0)" }) }
 }
 
 /// A worker's icon, as the kit names it (`workerIcon`): a built-in one as its symbol, or
@@ -160,73 +139,13 @@ struct DeletesIn: View {
                 if let text = VendettaKit.deletesIn(deletesMs, now: context.date) {
                     Text(text)
                         .font(font.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Quiet.muted)
                         .lineLimit(1)
                         .fixedSize()
                         .accessibilityLabel("\(text). Keep it to stop that.")
                         .accessibilityIdentifier("deletes-in")
                 }
             }
-        }
-    }
-}
-
-/// How long an agent's status has gone unreported, such as "Status stale for
-/// 3h", counting up each minute; nothing while it is reported.
-struct StaleFor: View {
-    var staleMs: Int64?
-    var font: Font = .caption
-
-    var body: some View {
-        if let staleMs {
-            TimelineView(.everyMinute) { context in
-                if let text = VendettaKit.staleFor(staleMs, now: context.date) {
-                    Text(text)
-                        .font(font.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .accessibilityIdentifier("stale-for")
-                }
-            }
-        }
-    }
-}
-
-/// The mark of a muted agent, whose chat notifies no one but for its alerts.
-struct MutedMark: View {
-    var topic: Topic
-    var size: CGFloat? = nil
-
-    var body: some View {
-        if topic.muted {
-            Image(systemName: "bell.slash.fill")
-                .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Muted")
-                .accessibilityIdentifier("muted-\(topic.id)")
-        }
-    }
-}
-
-/// The mark of an agent whose session reloads for new tools the admin shared
-/// once it is idle: a small glyph beside the muted and kept ones, never its
-/// state.
-struct ReloadMark: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    var size: CGFloat? = nil
-
-    var body: some View {
-        if topic.reloadPending {
-            HStack(spacing: 2) {
-                Image(systemName: "wrench.and.screwdriver.fill")
-            }
-            .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-            .foregroundStyle(.secondary)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Updating tools when idle")
-            .accessibilityIdentifier("reload-\(topic.id)")
         }
     }
 }
@@ -261,13 +180,13 @@ struct SearchHitRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(model.listing.displayName(hit.topic)).font(.caption.weight(.semibold)).lineLimit(1)
+                Text(model.listing.displayName(hit.topic)).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                 Spacer()
-                Text(hit.message.date, style: .date).font(.caption2).foregroundStyle(.secondary)
+                Text(hit.message.date, format: .dateTime.day().month(.abbreviated)).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                TeamTagMark(topic: hit.topic.flatMap { model.listing.topics[$0] }, size: 10, followed: true, opens: false)
-                Text(highlighted).font(.subheadline).lineLimit(3)
+                TeamTagMark(topic: hit.topic.flatMap { model.listing.topics[$0] }, followed: true, opens: false)
+                Text(highlighted).secondLine().lineLimit(3)
             }
         }
     }
@@ -275,47 +194,10 @@ struct SearchHitRow: View {
     var highlighted: AttributedString {
         var value = AttributedString(hit.snippet)
         if let range = value.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
-            value[range].backgroundColor = .yellow.opacity(0.4)
-            value[range].font = .subheadline.bold()
+            value[range].backgroundColor = Quiet.ask.opacity(0.28)
+            value[range].foregroundColor = Quiet.ink
         }
         return value
-    }
-}
-
-/// Where an agent runs, quietly: its worker's icon, with a box and its sandbox's name in one, as
-/// a row shows it before its folder and a header below its name. A worker the workers list
-/// lacks is named instead (`arch`, `arch/home`) after a rack or a box. The worker's name is
-/// VoiceOver's.
-struct PlaceMark: View {
-    var place: AgentPlace
-    /// Before a folder on the same line: a separator follows.
-    var separated = false
-    /// A named worker's rack; a sandbox's box always shows.
-    var symbol = true
-    var ink = Quiet.faint
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if let icon = place.icon {
-                WorkerGlyph(icon: icon, size: separated ? 11 : 12)
-                if let sandbox = place.sandboxName {
-                    Image(systemName: "shippingbox").padding(.leading, 2)
-                    Text(sandbox).lineLimit(1)
-                }
-            } else {
-                if symbol || place.sandbox { Image(systemName: place.symbol) }
-                Text(place.short).lineLimit(1)
-            }
-            if separated { Text("·").padding(.leading, 2) }
-        }
-        .font(separated ? Quiet.Fonts.meta : .caption)
-        .foregroundStyle(ink)
-        // Before a folder it stays whole; beside a name, the name keeps its room first.
-        .fixedSize(horizontal: separated, vertical: false)
-        .layoutPriority(separated ? 0 : -1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("On \(place.full)")
-        .accessibilityIdentifier("place-\(place.short)")
     }
 }
 
@@ -336,7 +218,7 @@ struct SharedMark: View {
                 if name { Text(shared.by).lineLimit(1) }
             }
             .font(.caption2.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Quiet.muted)
             .opacity(shared.state == .linked ? 1 : 0.55)
             .fixedSize()
             .accessibilityElement(children: .ignore)
@@ -352,7 +234,7 @@ struct SharedComposerNote: View {
 
     var body: some View {
         Text(note)
-            .font(.subheadline)
+            .secondFont()
             .foregroundStyle(Quiet.ink2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)

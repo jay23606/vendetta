@@ -154,21 +154,6 @@ export function parseHistory(value: unknown): HistoryEntry[] {
   });
 }
 
-/** How long an agent's status has gone unreported, as its chat says it: "Status stale for 3h". */
-export function staleFor(staleMs: number | undefined, now = Date.now()): string | undefined {
-  return staleMs === undefined ? undefined : kit.wordsStaleFor(staleMs, now);
-}
-
-/** When a limited agent's usage limit resets, as its chat says it: "Resets in 2h 10m"; nothing without a time. */
-export function limitResets(resetsMs: number | undefined, now = Date.now()): string | undefined {
-  return resetsMs === undefined ? undefined : kit.wordsLimitResets(BigInt(Math.trunc(resetsMs)), BigInt(Math.trunc(now))) || undefined;
-}
-
-/** Background work keeping an ended turn running, as its chat says it: "Background · 2 jobs · 12m", since the turn ended. */
-export function backgroundWords(jobs: number, sinceMs: number | undefined, now = Date.now()): string {
-  return kit.wordsBackground(jobs, sinceMs, now);
-}
-
 /**
  * When auto-delete removes a stopped conversation, as its row says it: in days,
  * in hours under a day, in minutes under an hour; nothing without a time.
@@ -321,12 +306,6 @@ export function fnv(text: string): number {
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return hash;
-}
-
-export function initials(name: string): string {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const letters = words.slice(0, 2).map((w) => Array.from(w)[0].toUpperCase());
-  return letters.length ? letters.join("") : "?";
 }
 
 /** A notification's name for a conversation: the first 32 hex digits of SHA-256 over its key. */

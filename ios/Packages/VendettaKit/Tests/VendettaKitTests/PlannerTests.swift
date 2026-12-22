@@ -114,6 +114,21 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(list.count(in: "dot"), 0)
     }
 
+    /// Today ends with the day in the hub's zone, and the sections are read again then.
+    func testTasksDueTodayLeadUntilTheHubsDayEnds() {
+        let list = TaskList(available: true, tasks: [
+            PersonalTask(id: "late", hash: "h", title: "Late", deadline: .moment(date("2026-10-24T08:00:00Z"), zone: athens), projectIds: ["shop"]),
+            PersonalTask(id: "today", hash: "h", title: "Today's", deadline: .day("2026-10-24", zone: athens), projectIds: ["shop"]),
+            PersonalTask(id: "next", hash: "h", title: "Next", deadline: .day("2026-10-26", zone: athens), projectIds: ["shop"]),
+        ], timezone: athens)
+        let noon = date("2026-10-24T09:00:00Z")
+        XCTAssertEqual(list.sections(byProject: true, at: noon).map(\.title), ["Overdue", "Today", "shop"])
+        XCTAssertEqual(list.sections(byProject: true, at: noon).map(\.overdue), [true, false, false])
+        XCTAssertEqual(list.sections(byProject: false, at: noon).map(\.title), ["Overdue", "Today", "Upcoming"])
+        XCTAssertEqual(list.nextBoundary(after: noon), date("2026-10-24T21:00:00Z"))
+        XCTAssertNil(TaskList(available: true).nextBoundary(after: noon))
+    }
+
     func testHubTimesParseFractionsAndDays() {
         XCTAssertEqual(HubTime.parse("2026-10-24T06:08:03.047733Z"), HubTime.parse("2026-10-24T06:08:03Z"))
         XCTAssertEqual(HubTime.parse("2026-10-24T09:08:03+03:00"), HubTime.parse("2026-10-24T06:08:03Z"))
@@ -151,6 +166,7 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(status.schedules.map(\.id), ["daily", "launch"])
         let daily = status.schedules[0]
         XCTAssertTrue(daily.recoveryNeeded)
+        XCTAssertFalse(daily.isOn, "paused until its last run is checked, so not counted as on")
         XCTAssertEqual(daily.lastOutcome?.status, .uncertain)
         XCTAssertTrue(daily.lastOutcome!.status.troubled)
         XCTAssertNil(daily.nextRun, "blocked until acknowledged")

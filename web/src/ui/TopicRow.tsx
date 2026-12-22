@@ -2,13 +2,14 @@
 import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker } from "../kit/models";
-import { rowLook, teamWords } from "../kit/rowLook";
+import { type Topic, sandboxDown, unreachableWorker } from "../kit/models";
+import { rowLook } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph } from "./common";
+import { ChatPicture, type Confirmation, MutedMark, PlaceLine, Spinner, UnreadBadge, cx, usePlace, TopicGlyph } from "./common";
 import { rowRight } from "../kit/lists";
 import { useMinute } from "./minute";
+import { useRowWords, useSays } from "./rowWords";
 import { groupTitle } from "../kit/sharing";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
@@ -32,8 +33,6 @@ export function highlight(text: string, query: string) {
 export interface TeamProps {
   /** Members listed beneath the manager; only a manager with some can fold them. */
   team?: number;
-  /** Comma-separated states of all members in the team, in display order. */
-  states?: string;
   /** Its members are hidden beneath it. */
   folded?: boolean;
   /** Folding is off while a search shows every match. */
@@ -47,30 +46,15 @@ export function siblingsOf(list: readonly chat.TreeRow[], at: number): string[] 
 
 /** A manager row's team props from its fold; none for other rows. */
 export function teamProps(fold: TeamFold | undefined, foldable: boolean): TeamProps {
-  return fold ? { team: fold.members, states: fold.states.join(","), folded: fold.folded, foldable } : {};
+  return fold ? { team: fold.members, folded: fold.folded, foldable } : {};
 }
 
-/**
- * A manager's fold button beneath its title: a chevron like a project header's, with the members'
- * per-state counts beside it while they are hidden.
- */
-function TeamFoldButton({ topic, count, states = "", folded, foldable }: { topic: string; count: number; states?: string; folded: boolean; foldable: boolean }) {
-  const members = states ? (states.split(",") as AgentState[]) : [];
-  const words = teamWords(members, folded);
-  const counts = words.counts.map(([state, n]) => ({ state, count: n }));
+/** A manager's fold button, beneath its state: its members are listed under it, or hidden. */
+function TeamFoldButton({ topic, count, folded, foldable }: { topic: string; count: number; folded: boolean; foldable: boolean }) {
   const label = `${folded ? "Show" : "Hide"} ${count} ${count === 1 ? "agent" : "agents"}`;
   return (
-    <button
-      type="button"
-      className={cx("team-fold", folded && "is-collapsed")}
-      aria-expanded={!folded}
-      aria-label={label}
-      title={foldable ? label : "A search shows every match"}
-      disabled={!foldable}
-      onClick={() => store.toggleTeam(topic)}
-    >
+    <button type="button" className={cx("team-fold", folded && "is-collapsed")} aria-expanded={!folded} aria-label={label} title={foldable ? label : "A search shows every match"} disabled={!foldable} onClick={() => store.toggleTeam(topic)}>
       <ChevronDown size={14} className={cx("team-fold__chevron", folded && "is-folded")} aria-hidden />
-      {folded && counts.length > 0 && <GlyphCounts counts={counts} label={words.summary} />}
     </button>
   );
 }
@@ -91,10 +75,9 @@ export function droppedOrder(siblings: readonly string[], dragged: string, targe
   return next.every((id, i) => id === siblings[i]) ? undefined : next;
 }
 
-/** A manager's second line: how many it manages, then what it says. */
-function teamLine(team: number, line?: string): string {
-  return [`Manages ${team}`, line].filter(Boolean).join(" · ");
-}
+/** Parts of a row's line said elsewhere: its manager at the line's end, its project by the heading above it. */
+const ELSEWHERE = ["manager"] as const;
+const UNDER_HEADING = ["manager", "project"] as const;
 
 export const TopicRow = memo(function TopicRow({
   topic,
@@ -105,19 +88,15 @@ export const TopicRow = memo(function TopicRow({
   depth = 0,
   onPick,
   team,
-  states,
   folded = false,
   foldable = true,
   onOpen,
   above = "",
   siblings,
-  by = "project",
-  lead,
+  heading,
 }: TeamProps & {
-  /** The list it is in: By state names each row's project; By project has the project's header. */
-  by?: "state" | "project";
-  /** By state: what line 2 starts with, faint: its project, then its manager's name, as the kit's list names them. */
-  lead?: string;
+  /** The project named above it: its own line then leaves that out. */
+  heading?: string;
   /** Sibling topic IDs at this level (project top-level or inside a team), enabling drag reorder. */
   siblings?: string[];
   /** The managers it is listed beneath, outermost first, one per line: the last is this row's. */
@@ -135,9 +114,7 @@ export const TopicRow = memo(function TopicRow({
   onPick?: (topic: string, event: React.MouseEvent) => void;
 }) {
   // Another worker's, out of reach: its last state is no longer known, and it is read-only.
-  const awayOn = useApp((s) => unreachableWorker(topic, s.endpoints));
-  const away = !!awayOn;
-  const place = useMemo(() => (away ? undefined : topicPlace(topic)), [away, topic]);
+  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
   const historyProvider = useApp((s) => (!topic.provider ? s.history?.find((e) => e.topic === topic.id)?.provider : undefined));
   const provider = topic.provider ?? historyProvider;
   const unreadCount = useApp((s) => chat.unread(s.state, topic.id));
@@ -173,13 +150,18 @@ export const TopicRow = memo(function TopicRow({
   const canDrag = !selecting && !topic.master && !!siblings && siblings.length > 1;
   // A drop lands only among the dragged row's own siblings: a manager never among its members.
   const takes = () => !!store.dragging && store.dragging !== topic.id && !!siblings?.includes(store.dragging);
-  // Two lines: the state mark and title with its age; what it needs or does, and its git.
-  const line = useApp((s) => (topic.master || topic.start ? undefined : chat.rowPreview(s.state, topic.id, topic.state)));
   const waited = useApp((s) => chat.activity(s.state, topic));
-  // The right column: how long it has waited; its changes or pull request.
+  // How long it has waited; its changes or pull request.
   const minute = useMinute();
   const right = useMemo(() => rowRight(waited || undefined, Date.now(), topic.git), [waited, topic.git, minute]);
   const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
+  const place = usePlace(topic, heading !== undefined && heading === project ? UNDER_HEADING : ELSEWHERE);
+  const words = useRowWords(topic, look.state);
+  const says = useSays(topic, words, look.unread);
+  const manager = useApp((s) => (depth === 0 && !topic.master ? s.managerNameOf(topic.id) : undefined));
+  const over = !query.trim() && (topic.state === "exited" || !!topic.settled || (topic.snoozedUntilMs ?? 0) > Date.now()) && !topic.start && !topic.master;
+  // Put away or over, its title is enough, but where a search found it, or it folds its team on its second line.
+  const brief = over && team === undefined;
   const body = (
     <>
       {selecting && (
@@ -187,43 +169,49 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      {topic.master ? (
-        <ChatMark state={look.ring ? look.state : undefined} tone={look.tone} name={title} master avatar={topic.avatar} provider={provider} muted={topic.muted} dim={look.dimmed} />
-      ) : (
-        <span className="row__glyph">
-          <StateGlyph state={look.state} />
-        </span>
-      )}
+      <span className="row__glyph"><TopicGlyph topic={topic} state={look.state} /></span>
       <span className="row__body">
         <span className="row__top">
-          <span className="row__title" title={title}>{highlight(title, query)}</span>
+          <ChatPicture avatar={topic.avatar} />
+          <span className="row__title" title={title}>
+            {highlight(title, query)}
+          </span>
+          {topic.muted && <MutedMark />}
           {look.mark?.kind === "start" && topic.start ? (
             <StartIcon start={topic.start} className="row__busy" />
           ) : look.mark?.kind === "failed" ? (
-            <TriangleAlert size={12} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
+            <TriangleAlert size={14} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
           ) : (
-            look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
+            look.mark?.kind === "busy" && <Spinner size={13} label={look.mark.label} className="row__busy" />
           )}
-          {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
           <span className="row__end">
-            <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
+            <UnreadBadge count={unreadCount} muted={topic.muted} />
+            {!topic.start && right.waited && <span className="row__time num">{right.waited}</span>}
           </span>
-          {!topic.start && right.waited && <span className="row__time num">{right.waited}</span>}
         </span>
-        <span className="row__bottom">
-          <span className="row__subtitle">
-            {by === "state" && (lead ?? project) && <span className="row__project-name">{lead ?? project}{(team || line) && " · "}</span>}
-            {team ? teamLine(team, line) : line}
+        {says && !brief && <span className={cx("row__says", words.ask && "is-ask")}>{says}</span>}
+        {!brief && !topic.master && (
+          <span className="row__bottom">
+            <PlaceLine parts={place} provider={provider} className="row__place" />
+            <span className="row__facts">
+              {words.team ? (
+                <span className={cx("row__team", `tone-${words.team.tone}`)}>{words.team.text}</span>
+              ) : words.subagents ? (
+                <span className="row__team">{words.subagents}</span>
+              ) : (
+                manager && <span className="row__under">under {manager}</span>
+              )}
+              {right.git && <span className="row__git num">{right.git}</span>}
+            </span>
           </span>
-          {!topic.master && right.git && <span className={"row__git num"}>{right.git}</span>}
-        </span>
+        )}
       </span>
     </>
   );
   return (
     <div
       // While choosing, only the chosen rows stand out.
-      className={cx("row", "row--chat", selected && !selecting && "is-selected", look.unread && "is-unread", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
+      className={cx("row", "row--chat", selected && !selecting && "is-selected", look.unread && "is-unread", words.ask && "is-asking", over && "is-over", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
       ref={swipe.ref}
       style={depth > 0 ? { ...swipe.style, "--depth": depth } as React.CSSProperties : swipe.style}
       data-depth={depth || undefined}
@@ -289,7 +277,7 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
-      {team !== undefined && <TeamFoldButton topic={topic.id} count={team} states={states} folded={folded} foldable={foldable} />}
+      {team !== undefined && <TeamFoldButton topic={topic.id} count={team} folded={folded} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}
       {actions.layers}

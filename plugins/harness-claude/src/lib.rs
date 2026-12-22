@@ -11,7 +11,6 @@ mod titles;
 mod tools;
 mod usage;
 
-pub use models::offered as offered_models;
 pub use usage::{cached_account, config_root, live_limits, merge_limits};
 
 use anyhow::{Context, Result, ensure};
@@ -321,10 +320,11 @@ impl Plugin for Claude {
         blocker::blocker(screen)
     }
 
-    fn models(&self, environment: &[String]) -> Vec<vendetta_harness::wire::OfferedModel> {
-        vendetta_harness::config_folder(environment, "CLAUDE_CONFIG_DIR", ".claude")
-            .map(|config| models::offered(&config))
-            .unwrap_or_default()
+    fn models(
+        &self,
+        request: &vendetta_harness::wire::ModelsRequest,
+    ) -> Vec<vendetta_harness::wire::OfferedModel> {
+        models::offered(request)
     }
 
     /// Its launcher, `claude-master`, written to Vendetta's state directory,

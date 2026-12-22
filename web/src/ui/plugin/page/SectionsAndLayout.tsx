@@ -1,5 +1,5 @@
 // Stacks, text, tabs, headers, buttons, and collapsible sections for PluginPage.
-import { ArrowLeft, ChevronRight, ListFilter } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, ListFilter } from "lucide-react";
 import { useId, useState } from "react";
 import { type UiAsk, type UiNode, type UiPage, childrenOf, readOf } from "../../../kit/ui";
 import { readLocal, writeLocal } from "../../../model/storage";
@@ -7,12 +7,13 @@ import { pageKey, uiBusyKey } from "../../../model/slices/ui";
 import { store, useApp } from "../../../model/store";
 import { Button, ProviderIcon, cx } from "../../common";
 import { AskDialog } from "../Ask";
-import { SearchField, narrowsMore } from "../filters";
+import { SearchField, barOnPhone, narrowsMore } from "../filters";
 import { UiIcon } from "../icons";
 import { type PageContext, Place, cameFrom, shownChildren, text, toneClass, usePage } from "./context";
 import { Children, Node } from "./Node";
 
 export function StackNode({ node }: { node: UiNode }) {
+  const c = usePage();
   if (node.style === "strip") {
     return (
       <section className="dash-strip" aria-label={text(node.title) || undefined}>
@@ -23,10 +24,16 @@ export function StackNode({ node }: { node: UiNode }) {
     );
   }
   return (
-    <div className={cx("ui-stack", node.axis === "row" ? "is-row" : "is-column", node.style === "media" && "is-media")}>
+    <div className={cx("ui-stack", node.axis === "row" ? "is-row" : "is-column", node.style === "media" && "is-media", holdsFiles(c.page, node) && "is-files")}>
       <ToggleRuns node={node} />
     </div>
   );
+}
+
+/** Whether a stack is a change's files, or the parts they come in. */
+function holdsFiles(page: UiPage, node: UiNode): boolean {
+  const first = page.nodes[childrenOf(page, node)[0]];
+  return first?.kind === "diff_file" || (first?.kind === "stack" && page.nodes[childrenOf(page, first)[0]]?.kind === "diff_file");
 }
 
 /** A row's `media`: the `page_preview` node it names, drawn atop its tile. */
@@ -101,17 +108,47 @@ export function HeaderNode({ node }: { node: UiNode }) {
   const fromTitle = useApp((s) => (from ? s.uiPages.get(pageKey(c.plugin, from))?.data?.title : undefined));
   const back = !c.narrow && from && fromTitle && !Object.values(c.page.nodes).some((n) => n.back === true);
   return (
-    <header className="dash-top">
-      {back && (
-        <Button size="sm" variant="ghost" className="page-back" icon={<ArrowLeft size={15} aria-hidden />} label={`Back to ${fromTitle}`} onClick={() => store.show({ kind: "plugin", plugin: c.plugin, page: from })}>
-          {fromTitle}
-        </Button>
-      )}
-      <h1>{text(node.title)}</h1>
-      {subtitle && <p className="dash-verdict">{text(node.subtitle)}</p>}
+    <PageHead
+      title={text(node.title)}
+      subtitle={subtitle ? text(node.subtitle) : undefined}
+      panel={c.embedded}
+      back={
+        back && (
+          <Button size="sm" variant="ghost" className="page-back" icon={<ArrowLeft size={15} aria-hidden />} label={`Back to ${fromTitle}`} onClick={() => store.show({ kind: "plugin", plugin: c.plugin, page: from })}>
+            {fromTitle}
+          </Button>
+        )
+      }
+    >
       {node.search === true && <SearchField query={c.filter.query} onChange={(query) => c.setFilter({ ...c.filter, query })} field={c.search} label={text(node.search_label) || "Search"} />}
       <Children node={node} field="trailing" />
-      {c.narrow && c.facets.length > 0 && <Button size="sm" variant="ghost" icon={<ListFilter size={16} />} label="Filter" pressed={picked} onClick={c.openFilters} />}
+      {c.narrow && c.facets.length > 0 && !barOnPhone(c.facets) && <Button size="sm" variant="ghost" icon={<ListFilter size={16} />} label="Filter" pressed={picked} onClick={c.openFilters} />}
+    </PageHead>
+  );
+}
+
+/** A page's title bar, as every screen's; in the side panel its title whole over what it is about. */
+export function PageHead({ title, subtitle, panel, back, children }: { title: string; subtitle?: string; panel?: boolean; back?: React.ReactNode; children?: React.ReactNode }) {
+  if (panel) {
+    return (
+      <header className="page-head is-panel">
+        <h1>{title}</h1>
+        <div className="page-head__line">
+          {subtitle && <p className="screen__sub">{subtitle}</p>}
+          {children}
+        </div>
+      </header>
+    );
+  }
+  return (
+    <header className="screen__head page-head">
+      {back}
+      <div className="page-head__words">
+        <h1 title={title}>{title}</h1>
+        {subtitle && <p className="screen__sub">{subtitle}</p>}
+      </div>
+      <span className="screen__spacer" />
+      {children}
     </header>
   );
 }
@@ -122,19 +159,22 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
   const label = text(node.label);
   const style = node.style === "primary" || node.style === "ghost" ? node.style : "secondary";
   if (on && "url" in on) {
-    // A web link: a real link, opened outside the app.
+    // A web link: a real link, opened outside the app, as its arrow says.
     return (
-      <a className={cx("btn", `btn--${style}`, "btn--sm")} href={on.url} target="_blank" rel="noopener noreferrer">
-        {node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : null}
+      <a className={cx("btn", `btn--${style}`, "btn--sm", "btn--link")} href={on.url} target="_blank" rel="noopener noreferrer">
         {label}
+        <ArrowUpRight size={14} aria-hidden />
       </a>
     );
   }
   const ask = readOf(node).ask;
-  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow.
+  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow. A phone has one.
   const icon = node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : node.back === true ? <ArrowLeft size={15} aria-hidden /> : undefined;
   const busy = useApp((s) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId })));
   const [asking, setAsking] = useState<UiAsk>();
+  if (node.back === true && c.narrow && !c.embedded) return null;
+  // A quiet one with an icon is its icon alone.
+  const alone = style === "ghost" && !!node.icon;
   const run = () => {
     if (ask) return setAsking(ask);
     if (!on) return;
@@ -143,8 +183,8 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
   };
   return (
     <>
-      <Button size="sm" variant={style} busy={busy} icon={icon} onClick={run} className={node.back === true ? "page-back" : undefined}>
-        {label}
+      <Button size="sm" variant={style} busy={busy} icon={icon} label={alone ? label : undefined} onClick={run} className={node.back === true ? "page-back" : undefined}>
+        {alone ? undefined : label}
       </Button>
       {asking && <AskDialog ask={asking} title={label} onClose={() => setAsking(undefined)} onChoose={(choice, fields) => c.follow(choice.on!, k, undefined, choice.index, false, fields)} />}
     </>

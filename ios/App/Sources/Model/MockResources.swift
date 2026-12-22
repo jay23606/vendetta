@@ -10,7 +10,7 @@ import VendettaKit
 /// with the figures moving every `MUX_RESOURCES_TICK` seconds (2; 0 keeps
 /// them still) so a check can see nothing beside a figure moves; and the
 /// Overview's Hosts row and warnings. Off unless `MUX_RESOURCES` names a variant:
-///   MUX_RESOURCES=1          four hosts: arch with warnings, edge fine, mac unsupported, studio unreachable
+///   MUX_RESOURCES=1          four hosts: arch with warnings, edge and mac fine, studio unreachable
 ///   MUX_RESOURCES=single     arch alone, open, as a page of one host is
 ///   MUX_RESOURCES=measuring  one host before its first sample
 enum MockResources {

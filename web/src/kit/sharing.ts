@@ -62,6 +62,9 @@ export function inputBlocked(shared: SharedFrom | undefined): string | undefined
   return shared && kit.sharingComposerNote(shared.by, shared.state === "linked");
 }
 
+/** Who it is shared with, as `sharedWith` names them: "Ana and Ben". */
+export const sharedNames = (shares: ShareTo[] | undefined): string | undefined => sharedWith(shares)?.replace(/^Shared with /, "");
+
 /** "Shared with Ana", "Shared with Ana and Ben", "Shared with Ana, Ben, and Cy", "Shared with Ana, Ben, and 2 others". */
 export function sharedWith(shares: ShareTo[] | undefined): string | undefined {
   return kit.sharedWith((shares ?? []).map((s) => s.name));

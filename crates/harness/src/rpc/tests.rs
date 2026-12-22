@@ -205,8 +205,12 @@ impl Harness for Echo {
             .map(|e| format!("/effort {e}"))
             .collect())
     }
-    fn models(&self, environment: &[String]) -> Result<Vec<crate::wire::OfferedModel>> {
-        Ok(environment
+    fn models(
+        &self,
+        request: &crate::wire::ModelsRequest,
+    ) -> Result<Vec<crate::wire::OfferedModel>> {
+        Ok(request
+            .environment
             .iter()
             .map(|id| crate::wire::OfferedModel {
                 id: id.clone(),
@@ -470,7 +474,12 @@ fn every_call_answers_over_the_socket_as_in_process() {
             harness.live_commands(&launch.choice).unwrap(),
             ["/effort high"]
         );
-        let models = harness.models(&environment).unwrap();
+        let models = harness
+            .models(&crate::wire::ModelsRequest {
+                environment: environment.to_vec(),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(
             models.iter().map(|m| m.id.clone()).collect::<Vec<_>>(),
             environment

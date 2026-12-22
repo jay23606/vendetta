@@ -2,7 +2,7 @@
 // is ready, played by the mock from fixtures/kit/fast_create.json: each phase, Retry, the
 // composer queuing meanwhile, leaving and coming back, and Delete while it starts.
 import { describe, expect, test } from "vitest";
-import { type Opened, newAgent, agentsSent, all, mock, newChatScreen, openApp, poll, screen, sentFrames, startNewChat, waitFor, within } from "../test/app";
+import { type Opened, newAgent, agentsSent, all, mock, newChatScreen, openAbout, openApp, poll, screen, sentFrames, startNewChat, waitFor, within } from "../test/app";
 
 /** The next starts' script: a fixture scenario, ms between its frames, a phase it stays in, and how long ago each phase began. */
 const script = (params: Record<string, string | number>) => mock(`/start?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`);
@@ -36,7 +36,7 @@ for (const size of [
       await waitFor(() => expect(lastOwner()).toHaveTextContent(/^Fix the failing test$/));
       await phase("launching");
       expect(within(card()!).getByRole("status")).toHaveTextContent(/^Starting the agent…$/);
-      expect(chatEl().querySelector(".chat__head .chat__state")).toHaveTextContent(/^Starting the agent…$/);
+      expect(within(chatEl().querySelector<HTMLElement>(".chat__head")!).getByRole("img", { name: "Starting…" })).toBeInTheDocument();
       await script({ step: 200, hold: "waiting", go: 1 });
       await phase("waiting");
       expect(within(card()!).getByRole("status")).toHaveTextContent(/^Waiting for the agent to take input…$/);
@@ -48,7 +48,7 @@ for (const size of [
       await script({ step: 200, go: 1 });
       await waitFor(() => expect(card()).toBeNull(), { timeout: 10_000 });
       await waitFor(() => expect(lastAgent()).toHaveTextContent("On it."));
-      expect(chatEl().querySelector(".chat__head .chat__state")).not.toHaveTextContent(/Starting/);
+      expect(within(chatEl().querySelector<HTMLElement>(".chat__head")!).queryByRole("img", { name: "Starting…" })).toBeNull();
     });
 
     test(`needs you in the terminal, with its reason and its terminal a click away (${size.name})`, async () => {
@@ -84,8 +84,10 @@ for (const size of [
       await phase("failed");
       expect(card()!.querySelector(".start__title")).toHaveTextContent(/^The agent didn't start$/);
       expect(card()!.querySelector(".start__detail")).toHaveTextContent(/^The agent exited before it took input\.$/);
-      // No auto-delete countdown while it offers Retry, in its header or its row.
-      expect(chatEl().querySelector(".chat__deletes")).toBeNull();
+      // No auto-delete countdown while it offers Retry, in its info window or its row.
+      expect((await openAbout(user, chatEl().getAttribute("aria-label")!)).querySelector(".deletes-in")).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(document.querySelector(".about, dialog[open]")).toBeNull());
       expect(all(".row").filter((el) => /New claude/i.test(el.textContent ?? "")).every((el) => !el.querySelector(".row__deletes"))).toBe(true);
       // The first message still waits for the retry.
       expect(lastOwner()).toHaveTextContent(/^Fix the failing test$/);
@@ -116,10 +118,13 @@ test("the composer queues while the agent starts, and the queue goes after its f
   expect(chat().queryByRole("button", { name: "Attach" })).toBeNull();
   expect(chat().getByRole("button", { name: "Queue" })).toBeEnabled();
   await user.keyboard("{Enter}");
-  await chat().findByRole("button", { name: /^1 queued Then run the linter/ });
+  const queued = () => within(chat().getByRole("list", { name: "Queued messages" })).getAllByRole("listitem").map((el) => el.querySelector(".queued__text")?.textContent);
+  await waitFor(() => expect(queued()).toEqual(["Then run the linter"]));
   await user.paste("And the formatter");
   await user.click(chat().getByRole("button", { name: "Queue" }));
-  await chat().findByRole("button", { name: /^2 queued/ });
+  // The newest shows, and the strip counts and opens them all.
+  await user.click(await chat().findByRole("button", { name: /: 2 queued$/ }));
+  await waitFor(() => expect(queued()).toEqual(["Then run the linter", "And the formatter"]));
   // Nothing was sent: the queue holds both, and goes on once the agent's first turn is done.
   expect([...sends]).toEqual([]);
   await script({ step: 300, go: 1 });

@@ -1,7 +1,7 @@
 // The Master's personal tasks: a list, a week calendar, and the editor. Every
 // change goes through the hub's own mutation, so Telegram shows the same thing.
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Circle, Flag, Folder, User, Inbox, List, Moon, MoreHorizontal, Plus, RotateCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronLeft, ChevronRight, Circle, Flag, List, ListChecks, Moon, MoreHorizontal, Plus, RotateCw } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AgendaEntry,
   type HubTime,
@@ -26,6 +26,7 @@ import {
   priorityRank,
   sameHubTime,
   snoozeDate,
+  snoozed,
   statusLabel,
   taskSections,
   nextBoundary,
@@ -33,16 +34,22 @@ import {
 import { addDays, dayString, formatDay, formatMoment, formatTime, localZone, sameDay, startOfDay, startOfWeek, validZone, zonedInstant, zonedParts } from "../kit/time";
 import * as chat from "../kit/chatState";
 import { routePath, store, useApp } from "../model/store";
-import { Button, Dialog, Empty, Menu, type MenuItem, Segmented, Spinner, Switch, cx, separator, useMenu } from "./common";
+import { Button, Dialog, Empty, Menu, type MenuItem, SectionLabel, Segmented, SkeletonRows, Spinner, Switch, cx, separator, useMenu } from "./common";
+import { ProjectSquare } from "./plugin/AgentCard";
 import { useDaySwipe, usePullToRefresh, useSwipeActions } from "./touch";
+import { usePhone } from "./viewport";
+
+/** A day in the middle of a sentence: "today", "Fri 30 Oct". */
+const within = (words: string) => words.replace(/^(Today|Tomorrow|Yesterday)/, (day) => day.toLowerCase());
 
 function describe(time: HubTime): string {
-  return time.kind === "day" ? formatDay(hubStart(time) ?? new Date(), time.zone) : formatMoment(time.at, time.zone);
+  return within(time.kind === "day" ? formatDay(hubStart(time) ?? new Date(), time.zone) : formatMoment(time.at, time.zone));
 }
 
 const capital = (p: TaskPriority) => p[0].toUpperCase() + p.slice(1);
 
-function taskMenu(task: PersonalTask, zone: string, apply: (c: TaskChange) => void, edit: () => void): MenuItem[] {
+/** `showProject` narrows the list to the task's project, where it is not narrowed already. */
+function taskMenu(task: PersonalTask, zone: string, apply: (c: TaskChange) => void, edit: () => void, showProject?: () => void): MenuItem[] {
   return [
     { label: "Done", icon: <Check size={15} />, onSelect: () => apply(changeStatus(task, "done")) },
     { label: "Edit", icon: <List size={15} />, onSelect: edit },
@@ -56,15 +63,31 @@ function taskMenu(task: PersonalTask, zone: string, apply: (c: TaskChange) => vo
     },
     { label: "Priority", icon: <Flag size={15} />, items: [...PRIORITIES].reverse().map((p) => ({ label: capital(p), checked: p === task.priority, onSelect: () => apply(changePriority(task, p)) })) },
     { label: "Status", icon: <Circle size={15} />, items: (["open", "in_progress", "blocked"] as TaskStatus[]).map((s) => ({ label: statusLabel[s], checked: s === task.status, onSelect: () => apply(changeStatus(task, s)) })) },
+    ...(showProject ? [{ label: `All tasks in ${task.projectIds[0]}`, icon: <ListChecks size={15} />, onSelect: showProject }] : []),
     separator,
     { label: "Cancel task", danger: true, onSelect: () => apply(changeStatus(task, "canceled")) },
   ];
 }
 
-function TaskRow({ task, zone, busy, complete, edit, apply }: { task: PersonalTask; zone: string; busy: boolean; complete: () => void; edit: () => void; apply: (c: TaskChange) => void }) {
+/** What a task's row says under its title, most pressing first. */
+function taskFacts(task: PersonalTask, zone: string, now: Date, project: boolean): { key: string; text: ReactNode; tone?: "late" | "high" | "active" }[] {
+  const start = task.scheduled && hubStart(task.scheduled);
+  // The first line of the notes, without a list's dash.
+  const notes = task.details.trim().split("\n")[0].replace(/^[-*]\s+/, "");
+  return [
+    ...(snoozed(task, now) ? [{ key: "snoozed", text: `Snoozed until ${within(formatMoment(task.snoozedUntil!, task.deadline?.zone ?? task.scheduled?.zone ?? zone))}` }] : []),
+    ...(task.deadline ? [{ key: "due", text: `Due ${describe(task.deadline)}`, tone: overdue(task, now) ? ("late" as const) : undefined }] : []),
+    ...(task.scheduled ? [{ key: "start", text: `${start && start < startOfDay(now, zone) ? "Planned" : "Starts"} ${describe(task.scheduled)}` }] : []),
+    ...(priorityRank(task.priority) >= 2 ? [{ key: "priority", text: capital(task.priority), tone: "high" as const }] : []),
+    ...(task.status === "in_progress" ? [{ key: "status", text: "In progress", tone: "active" as const }] : task.status === "blocked" ? [{ key: "status", text: statusLabel.blocked, tone: "high" as const }] : []),
+    ...(project && task.projectIds[0] ? [{ key: "project", text: task.projectIds[0] }] : []),
+    ...(notes ? [{ key: "notes", text: <span className="task__notes">{notes}</span> }] : []),
+  ];
+}
+
+function TaskRow({ task, zone, busy, project, complete, edit, apply, showProject }: { task: PersonalTask; zone: string; busy: boolean; /** Its section does not say which project it is in. */ project: boolean; complete: () => void; edit: () => void; apply: (c: TaskChange) => void; showProject?: () => void }) {
   const menu = useMenu();
   const now = new Date();
-  const late = overdue(task, now);
   // A finger's swipe, as the iOS task list: right marks it done, left snoozes it to tomorrow morning.
   const swipe = useSwipeActions(
     busy
@@ -74,39 +97,30 @@ function TaskRow({ task, zone, busy, complete, edit, apply }: { task: PersonalTa
           trailing: [{ label: "Tomorrow", icon: <Moon size={18} />, onSelect: () => apply(changeSnooze(task, snoozeDate("tomorrow", zone))) }],
         },
   );
-  const resting = !!task.snoozedUntil && task.snoozedUntil > now;
+  const facts = taskFacts(task, zone, now, project);
   return (
-    <li className={cx("task", resting && "is-snoozed", swipe.className)} ref={swipe.ref} style={swipe.style} onPointerDown={swipe.onPointerDown} onContextMenu={menu.fromContext}>
+    <li className={cx("item", "task", snoozed(task, now) && "is-snoozed", swipe.className)} ref={swipe.ref} style={swipe.style} onPointerDown={swipe.onPointerDown} onContextMenu={menu.fromContext}>
       {swipe.layer}
-      <button type="button" className={cx("task__check", priorityRank(task.priority) >= 2 && "is-high")} onClick={complete} disabled={busy} aria-label={`Mark ${task.title} done`}>
-        {busy ? <Spinner size={14} /> : <Check size={13} className="task__tick" aria-hidden />}
+      <button type="button" className="task__check" onClick={complete} disabled={busy} aria-label={`Mark ${task.title} done`} title="Mark as done">
+        {busy ? <Spinner size={14} /> : <span className="task__box"><Check size={12} strokeWidth={2.5} aria-hidden /></span>}
       </button>
-      <button type="button" className="task__body" onClick={edit}>
-        <span className="task__line">
-          <span className="task__title">{task.title}</span>
-          {/* Due, priority, and status as tinted words after the title, as Things writes them. */}
-          <span className="task__details">
-            {task.deadline && <span className={cx("detail", late && "is-late")}>Due {describe(task.deadline)}</span>}
-            {priorityRank(task.priority) >= 2 && <span className="detail is-high">{capital(task.priority)}</span>}
-            {(task.status === "in_progress" || task.status === "blocked") && (
-              <span className={cx("detail", task.status === "blocked" ? "is-blocked" : "is-active")}>{statusLabel[task.status]}</span>
-            )}
-            {task.scheduled && (
-              <span className="detail">
-                <CalendarDays size={12} aria-hidden /> {describe(task.scheduled)}
+      <button type="button" className="item__body task__body" onClick={edit}>
+        <span className="item__title">{task.title}</span>
+        {facts.length > 0 && (
+          <span className="item__sub">
+            {facts.map((fact, i) => (
+              <span key={fact.key}>
+                {i > 0 && " · "}
+                <span className={cx(fact.tone && `is-${fact.tone}`)}>{fact.text}</span>
               </span>
-            )}
-            {resting && (
-              <span className="detail is-snoozed">
-                <Moon size={12} aria-hidden /> Until {formatMoment(task.snoozedUntil!, task.deadline?.zone ?? task.scheduled?.zone ?? zone)}
-              </span>
-            )}
+            ))}
           </span>
-        </span>
-        {task.details && <span className="task__notes">{task.details}</span>}
+        )}
       </button>
-      <Button variant="ghost" size="sm" label={`Actions for ${task.title}`} icon={<MoreHorizontal size={16} />} onClick={menu.fromButton} className="task__more" />
-      {menu.at && <Menu at={menu.at} onClose={menu.close} items={taskMenu(task, zone, apply, edit)} />}
+      <span className="item__control">
+        <Button variant="ghost" size="sm" label={`Actions for ${task.title}`} icon={<MoreHorizontal size={16} />} onClick={menu.fromButton} className="task__more" />
+      </span>
+      {menu.at && <Menu at={menu.at} onClose={menu.close} items={taskMenu(task, zone, apply, edit, showProject)} />}
     </li>
   );
 }
@@ -134,28 +148,30 @@ function value(c: DateChoice, zone: string): HubTime | undefined {
   return { kind: "moment", at: zonedInstant(y, m, d, h || 0, mi || 0, zone), zone };
 }
 
+/** A date as a switch row: on, its day and time open in place. */
 function DateField({ label, c, set, footer }: { label: string; c: DateChoice; set: (c: DateChoice) => void; footer?: string }) {
   return (
-    <fieldset className="date-field">
-      <div className="date-field__row">
-        <legend>{label}</legend>
+    <div className="item date-field" role="group" aria-label={label}>
+      <span className="item__body">
+        <span className="item__title">{label}</span>
+        {c.on && footer && !c.timed && <span className="item__sub">{footer}</span>}
+        {c.on && (
+          <span className="date-field__inputs">
+            <input type="date" value={c.day} onChange={(e) => set({ ...c, day: e.target.value })} aria-label={`${label} day`} />
+            <label className="inline-check">
+              <input type="checkbox" checked={c.timed} onChange={(e) => set({ ...c, timed: e.target.checked })} /> At a time
+            </label>
+            {c.timed && <input type="time" value={c.time} onChange={(e) => set({ ...c, time: e.target.value })} aria-label={`${label} time`} />}
+          </span>
+        )}
+      </span>
+      <span className="item__control">
         <Switch checked={c.on} onChange={(on) => set({ ...c, on })} label={label} />
-      </div>
-      {c.on && (
-        <div className="date-field__inputs">
-          <input type="date" value={c.day} onChange={(e) => set({ ...c, day: e.target.value })} aria-label={`${label} day`} />
-          <label className="inline-check">
-            <input type="checkbox" checked={c.timed} onChange={(e) => set({ ...c, timed: e.target.checked })} /> At a time
-          </label>
-          {c.timed && <input type="time" value={c.time} onChange={(e) => set({ ...c, time: e.target.value })} aria-label={`${label} time`} />}
-        </div>
-      )}
-      {footer && c.on && !c.timed && <p className="muted small">{footer}</p>}
-    </fieldset>
+      </span>
+    </div>
   );
 }
 
-/** Creates a task or edits one's title, dates, priority, and status. */
 /** Projects with agents or sessions, and any a task already names. */
 function projectChoices(current: string): string[] {
   const names = [...chat.tree(store.state).sections.map((s) => s.title), ...(store.projects ?? []).map((p) => p.name), ...(store.tasks?.tasks ?? []).flatMap((t) => t.projectIds), current];
@@ -195,6 +211,7 @@ export function TaskEditor({ task, project: filed, zone, onClose }: { task?: Per
     setSaving(false);
     if (applied) onClose();
   };
+  const resting = !!task && snoozed(task);
   return (
     <Dialog
       title={task ? "Edit task" : "New task"}
@@ -212,7 +229,7 @@ export function TaskEditor({ task, project: filed, zone, onClose }: { task?: Per
       }
     >
       <form
-        className="form"
+        className="form task-editor"
         onSubmit={(e) => {
           e.preventDefault();
           save();
@@ -220,7 +237,19 @@ export function TaskEditor({ task, project: filed, zone, onClose }: { task?: Per
       >
         <label className="field">
           <span className="field__label">Title</span>
-          <textarea value={title} onChange={(e) => setTitle(e.target.value)} rows={2} autoFocus={!task} name="title" />
+          <textarea
+            className="task-editor__title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void save();
+            }}
+            rows={1}
+            autoFocus={!task}
+            name="title"
+          />
         </label>
         <label className="field">
           <span className="field__label">Notes</span>
@@ -238,7 +267,7 @@ export function TaskEditor({ task, project: filed, zone, onClose }: { task?: Per
               ))}
             </select>
           </label>
-          <label className="field">
+          <label className="field task-editor__project">
             <span className="field__label">Project</span>
             <select value={project} onChange={(e) => setProject(e.target.value)}>
               <option value="">Personal</option>
@@ -262,40 +291,48 @@ export function TaskEditor({ task, project: filed, zone, onClose }: { task?: Per
             </label>
           )}
         </div>
-        <DateField label="Start" c={start} set={setStart} />
-        <DateField label="Deadline" c={deadline} set={setDeadline} footer="Due by the end of the day." />
-        {task?.snoozedUntil && task.snoozedUntil > new Date() && (
-          <div className="notice">
-            <p>Snoozed until {formatMoment(task.snoozedUntil, zone)}. Snoozing only pauses reminders; it never moves the deadline.</p>
-            <Button
-              size="sm"
-              busy={waking}
-              disabled={saving}
-              onClick={async () => {
-                setWaking(true);
-                await store.changeTask(changeSnooze(task));
-                setWaking(false);
-                onClose();
-              }}
-            >
-              Stop snoozing
-            </Button>
-          </div>
-        )}
-        <p className="muted small">Times are in {zone}.</p>
+        <div className="rows">
+          <DateField label="Start" c={start} set={setStart} />
+          <DateField label="Deadline" c={deadline} set={setDeadline} footer="Due by the end of the day" />
+          {resting && (
+            <div className="item">
+              <span className="item__body">
+                <span className="item__title">Snoozed until {within(formatMoment(task.snoozedUntil!, zone))}</span>
+                <span className="item__sub is-prose">Only its reminders wait. The deadline stays.</span>
+              </span>
+              <span className="item__control">
+                <Button
+                  size="sm"
+                  busy={waking}
+                  disabled={saving}
+                  onClick={async () => {
+                    setWaking(true);
+                    await store.changeTask(changeSnooze(task));
+                    setWaking(false);
+                    onClose();
+                  }}
+                >
+                  Stop snoozing
+                </Button>
+              </span>
+            </div>
+          )}
+        </div>
+        {(start.on || deadline.on) && <p className="field__help">Times are in {zone}.</p>}
       </form>
     </Dialog>
   );
 }
 
-function EntryChip({ entry, zone, compact, onOpen, style }: { entry: AgendaEntry; zone: string; compact?: boolean; onOpen: () => void; style?: React.CSSProperties }) {
+/** A task on the calendar: its title, then when, or what the day means for it. */
+function EntryChip({ entry, zone, late, onOpen, style }: { entry: AgendaEntry; zone: string; late?: boolean; onOpen: () => void; style?: React.CSSProperties }) {
+  const what = late && entry.task.deadline ? `Due ${describe(entry.task.deadline)}` : entry.carriedFrom ? `Planned ${describe(entry.carriedFrom)}` : entry.kind === "deadline" ? "Due" : "Starts";
   return (
-    <button type="button" className={cx("entry", `entry--${entry.kind}`, compact && "is-compact")} onClick={onOpen} style={style}>
-      <span className="entry__title">{entry.task.title}</span>
-      <span className="entry__meta">
-        {entry.kind === "deadline" ? <Flag size={11} aria-hidden /> : <CalendarDays size={11} aria-hidden />}
-        {entry.time && <span className="num">{formatTime(entry.time, zone)}</span>}
-        {entry.carriedFrom ? <span>Planned {describe(entry.carriedFrom)}</span> : <span>{entry.kind === "deadline" ? "Due" : "Start"}</span>}
+    <button type="button" className={cx("calendar__entry", entry.time && "is-timed", late && "is-late")} onClick={onOpen} style={style} title={entry.task.title}>
+      <span className="calendar__title">{entry.task.title}</span>
+      <span className="calendar__meta">
+        {what}
+        {entry.time && <span className="num"> {formatTime(entry.time, zone)}</span>}
       </span>
     </button>
   );
@@ -321,7 +358,7 @@ function offset(time: Date, zone: string): number {
   return (p.hour + p.minute / 60) * HOUR;
 }
 
-/** To-dos across the week and through each day's hours, in the hub's zone. Starts in brass, deadlines in rose. */
+/** To-dos across the week and through each day's hours, in the hub's zone. */
 function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask) => void }) {
   const zone = validZone(tasks.timezone) ? tasks.timezone : localZone();
   const [day, setDay] = useState(() => new Date());
@@ -364,15 +401,15 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
       }}
     >
       <div className="calendar__bar">
-        <Button variant="ghost" size="sm" label={wide ? "Previous week" : "Previous day"} icon={<ChevronLeft size={16} />} onClick={() => step(wide ? -7 : -1)} />
         <h2 className="calendar__month">{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: zone }).format(day)}</h2>
+        <Button variant="ghost" size="sm" label={wide ? "Previous week" : "Previous day"} icon={<ChevronLeft size={16} />} onClick={() => step(wide ? -7 : -1)} />
         <Button variant="ghost" size="sm" label={wide ? "Next week" : "Next day"} icon={<ChevronRight size={16} />} onClick={() => step(wide ? 7 : 1)} />
-        {!sameDay(day, now, zone) && (
-          <Button size="sm" onClick={() => setDay(new Date())}>
-            Today
-          </Button>
-        )}
-        <span className="muted small calendar__zone">{zone}</span>
+        <Button size="sm" disabled={showsToday} onClick={() => setDay(new Date())}>
+          Today
+        </Button>
+        {lateList.length > 0 && <span className="late-label">{lateList.length} overdue</span>}
+        <span className="screen__spacer" />
+        <span className="calendar__zone">{zone}</span>
       </div>
       {!wide && (
         <div className="week-strip" role="tablist" aria-label="Week">
@@ -398,33 +435,26 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
         </div>
       )}
       <div className="calendar__grid" style={{ "--days": days.length } as React.CSSProperties}>
-        <div className="calendar__heads">
-          <span className="calendar__corner" />
-          {days.map((d, i) => (
-            <button type="button" key={i} className={cx("calendar__head", sameDay(d, now, zone) && "is-today")} onClick={() => setDay(d)}>
-              <span>{new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: zone }).format(d)}</span>
-              <span className="num calendar__date">{zonedParts(d, zone).day}</span>
-              {/* The week strip's dots: how full each day is, up to three. */}
-              {wide && (
-                <span className="week-strip__load calendar__load" aria-hidden>
-                  {Array.from({ length: Math.min(weekLoad[i], 3) }, (_, j) => (
-                    <span key={j} />
-                  ))}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        {wide && (
+          <div className="calendar__heads">
+            <span className="calendar__corner" />
+            {days.map((d, i) => (
+              <button type="button" key={i} className={cx("calendar__head", sameDay(d, now, zone) && "is-today")} onClick={() => setDay(d)}>
+                {new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: zone }).format(d)}
+                <span className="num calendar__date">{zonedParts(d, zone).day}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="calendar__allday">
-          <span className="calendar__corner muted small">all day</span>
+          <span className="calendar__corner">All day</span>
           {days.map((d, i) => {
             const entries = agenda(tasks, d, now).filter((e) => !e.time);
             const late = sameDay(d, now, zone) ? lateList : [];
             return (
-              <div key={i} className="calendar__cell">
-                {late.length > 0 && <span className="late-label">{late.length} overdue</span>}
+              <div key={i} className={cx("calendar__cell", wide && sameDay(d, now, zone) && "is-today")}>
                 {late.map((t) => (
-                  <EntryChip key={`late-${t.id}`} entry={{ id: `late-${t.id}`, task: t, kind: "deadline" }} zone={zone} onOpen={() => edit(t)} />
+                  <EntryChip key={`late-${t.id}`} entry={{ id: `late-${t.id}`, task: t, kind: "deadline" }} zone={zone} late onOpen={() => edit(t)} />
                 ))}
                 {entries.map((e) => (
                   <EntryChip key={e.id} entry={e} zone={zone} onOpen={() => edit(e.task)} />
@@ -445,7 +475,8 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
                 const timed = agenda(tasks, d, now).filter((e) => e.time);
                 const cols = columns(timed);
                 return (
-                  <div key={i} className={cx("calendar__day", sameDay(d, now, zone) && "is-today")}>
+                  <div key={i} className={cx("calendar__day", wide && sameDay(d, now, zone) && "is-today")}>
+                    <div className="calendar__items">
                     {sameDay(d, now, zone) && <span className="now-line" style={{ top: offset(now, zone) }} aria-hidden />}
                     {timed.map((e) => {
                       const [col, count] = cols.get(e.id) ?? [0, 1];
@@ -454,12 +485,12 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
                           key={e.id}
                           entry={e}
                           zone={zone}
-                          compact
                           onOpen={() => edit(e.task)}
-                          style={{ top: offset(e.time!, zone), height: HOUR * 0.85, left: `calc(${(100 / count) * col}% + 2px)`, width: `calc(${100 / count}% - 4px)` }}
+                          style={{ top: offset(e.time!, zone), height: HOUR - 6, left: `calc(${(100 / count) * col}% + 2px)`, width: `calc(${100 / count}% - 4px)` }}
                         />
                       );
                     })}
+                    </div>
                   </div>
                 );
               })}
@@ -467,7 +498,6 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
           </div>
         </div>
       </div>
-      {!showsToday && lateList.length > 0 && <p className="muted small calendar__late">{lateList.length} overdue on today.</p>}
     </div>
   );
 }
@@ -479,6 +509,7 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
   const loading = useApp((s) => s.tasksLoading);
   const online = useApp((s) => s.link.kind === "online");
   const calendar = useApp((s) => s.tasksCalendar);
+  const phone = usePhone();
   const [editing, setEditing] = useState<{ task?: PersonalTask } | null>(null);
   // A task named in the address opens once the list has it.
   const [opened, setOpened] = useState<string>();
@@ -523,11 +554,11 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     if (await store.changeTask(changeStatus(task, "open"))) setFinished((f) => f.filter((t) => t.id !== task.id));
     busy(task.id, false);
   };
-  // Read again when a deadline passes or a snooze ends.
+  // Read again when a deadline passes, a snooze ends, or the day does.
   const [tick, setTick] = useState(0);
   const { sections, boundary } = useMemo(() => {
     if (!tasks?.available) return { sections: [] as TaskSection[], boundary: undefined };
-    const open = tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id));
+    const open = { ...tasks, tasks: tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id)) };
     const now = new Date();
     return { sections: taskSections(open, project === undefined, now), boundary: nextBoundary(open, now) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -538,43 +569,46 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     return () => clearTimeout(timer);
   }, [boundary]);
 
+  const count = tasks?.available ? tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id)).length : 0;
   return (
     <main className="screen screen--tasks" aria-label="Tasks">
       <header className="screen__head">
-        <h1>{project ?? "Tasks"}</h1>
-        {project !== undefined && (
+        {project !== undefined && <ProjectSquare project={project} />}
+        <h1>{project ?? (calendar ? "Calendar" : "Tasks")}</h1>
+        {count > 0 && <span className="screen__sub">{project !== undefined ? `${count} ${count === 1 ? "task" : "tasks"}` : `${count} open`}</span>}
+        {project !== undefined && !phone && (
           <Button variant="ghost" size="sm" onClick={() => store.show({ kind: "tasks" })}>
             All tasks
           </Button>
         )}
+        <span className="screen__spacer" />
         {tasks?.available && (
           <Segmented
             label="View"
             value={calendar ? "calendar" : "list"}
-            onChange={(v) => {
-              store.setTasksCalendar(v === "calendar");
-            }}
+            onChange={(v) => store.setTasksCalendar(v === "calendar")}
             options={[
-              { value: "list", label: <List size={15} aria-label="List" />, title: "List" },
-              { value: "calendar", label: <CalendarDays size={15} aria-label="Calendar" />, title: "Calendar" },
+              { value: "list", label: "List" },
+              { value: "calendar", label: "Calendar" },
             ]}
           />
         )}
-        <span className="screen__spacer" />
         <Button variant="ghost" label="Refresh" icon={loading ? <Spinner /> : <RotateCw size={16} />} onClick={() => store.refreshTasks()} />
         {tasks?.available && (
-          <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing({})}>
+          <Button variant="secondary" className="screen__add" icon={<Plus size={16} />} onClick={() => setEditing({})}>
             New task
           </Button>
         )}
       </header>
       {!tasks ? (
-        <div className="screen__body center">
-          <Spinner size={20} label="Loading tasks" />
+        <div className="screen__body">
+          <div className="screen__col">
+            <SkeletonRows count={5} label="Loading tasks" />
+          </div>
         </div>
       ) : !tasks.available ? (
         <div className="screen__body">
-          <Empty title="Tasks unavailable" action={<Button variant="primary" onClick={() => store.refreshTasks()}>Try again</Button>}>
+          <Empty title="Tasks unavailable" action={<Button onClick={() => store.refreshTasks()}>Try again</Button>}>
             {tasks.message ?? "Try again later."}
           </Empty>
         </div>
@@ -585,62 +619,79 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
       ) : (
         <div className="screen__body" ref={pull.ref}>
           {pull.indicator}
-          <div className="tasks">
-            {!sections.length && !finished.length && (
-              <Empty title="All clear" action={<Button variant="primary" onClick={() => setEditing({})}>New task</Button>}>
-                {project !== undefined ? `No active tasks in ${project}.` : "No active tasks."}
-              </Empty>
-            )}
+          <div className="screen__col tasks">
+            {!sections.length && !finished.length && <Empty title="No tasks">{project !== undefined ? `Nothing to do in ${project}. New task adds one.` : "Nothing to do. New task adds one, or tell Master."}</Empty>}
             {sections.map((section) => (
-              <section key={section.title} className="task-section">
-                {section.project ? (
-                  <h2 className="task-section__project">
-                    <a href={`#/${routePath({ kind: "tasks", project: section.project })}`} title="Show only this project's tasks">
-                      <Folder size={15} aria-hidden /> {section.project}
-                      <ChevronRight size={14} aria-hidden />
-                    </a>
-                  </h2>
-                ) : section.personal ? (
-                  <h2 className="task-section__project">
-                    <span>
-                      <User size={15} aria-hidden /> Personal
-                    </span>
-                  </h2>
-                ) : (
-                  <h2 className={cx(section.title === "Overdue" && "is-late")}>{section.title}</h2>
-                )}
-                <ul>
+              <section key={section.project ?? `@${section.title}`} className="task-section">
+                <SectionLabel
+                  className={cx(section.project && "task-section__project", section.title === "Overdue" && "is-late")}
+                  title={
+                    <>
+                      {section.project ? (
+                        <a href={`#/${routePath({ kind: "tasks", project: section.project })}`} title="Show only this project's tasks">
+                          <ProjectSquare project={section.project} />
+                          {section.project}
+                        </a>
+                      ) : (
+                        section.title
+                      )}{" "}
+                      <span className="num">{section.tasks.length}</span>
+                    </>
+                  }
+                />
+                <ul className="rows">
                   {section.tasks.map((task) => (
-                    <TaskRow key={task.id} task={task} zone={zone} busy={working.has(task.id)} complete={() => complete(task)} edit={() => setEditing({ task })} apply={apply} />
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      zone={zone}
+                      busy={working.has(task.id)}
+                      project={project === undefined && !section.project}
+                      complete={() => complete(task)}
+                      edit={() => setEditing({ task })}
+                      apply={apply}
+                      showProject={project === undefined && task.projectIds[0] ? () => store.show({ kind: "tasks", project: task.projectIds[0] }) : undefined}
+                    />
                   ))}
                 </ul>
               </section>
             ))}
             {finished.length > 0 && (
               <section className="task-section">
-                <h2>Done</h2>
-                <ul>
+                <SectionLabel
+                  title={
+                    <>
+                      Done <span className="num">{finished.length}</span>
+                    </>
+                  }
+                />
+                <ul className="rows">
                   {finished.map((task) => (
-                    <li key={task.id} className="task is-done">
-                      <span className="task__check is-done" aria-hidden>
-                        <Check size={13} />
+                    <li key={task.id} className="item task is-done">
+                      <span className="task__check" aria-hidden>
+                        <span className="task__box is-on">
+                          <Check size={12} strokeWidth={2.5} />
+                        </span>
                       </span>
-                      <span className="task__body">
-                        <span className="task__title">{task.title}</span>
+                      <span className="item__body">
+                        <span className="item__title">{task.title}</span>
                       </span>
-                      <Button size="sm" onClick={() => reopen(task)} busy={working.has(task.id)}>
-                        Reopen
-                      </Button>
+                      <span className="item__control">
+                        <Button size="sm" onClick={() => reopen(task)} busy={working.has(task.id)}>
+                          Reopen
+                        </Button>
+                      </span>
                     </li>
                   ))}
                 </ul>
               </section>
             )}
-            {tasks.pending > 0 && (
-              <p className="muted small pending">
-                <Inbox size={14} aria-hidden /> {tasks.pending === 1 ? "1 capture is waiting for Master." : `${tasks.pending} captures are waiting for Master.`}
-              </p>
+            {project !== undefined && phone && (
+              <Button className="tasks__all" onClick={() => store.show({ kind: "tasks" })}>
+                All tasks
+              </Button>
             )}
+            {tasks.pending > 0 && <p className="tasks__pending">{tasks.pending === 1 ? "1 note is waiting for Master to make it a task." : `${tasks.pending} notes are waiting for Master to make them tasks.`}</p>}
           </div>
         </div>
       )}
@@ -648,5 +699,3 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     </main>
   );
 }
-
-export { dayString };

@@ -161,23 +161,9 @@ function parseLogins(value: unknown): { logins: AgentLogin[] } | undefined {
 
 // MARK: Formatting
 
-const SCALES: [number, string][] = [
-  [1e9, "B"],
-  [1e6, "M"],
-  [1e3, "k"],
-];
-
 /** A token count, briefly: 340, 12.3k, 713k, 4.5M. Never rounds up past what was used. */
 export function tokens(n: number): string {
-  const whole = Math.max(0, Math.floor(n));
-  for (const [scale, unit] of SCALES) {
-    if (whole < scale) continue;
-    // Tenths below 100 of a unit, whole units above; integer arithmetic keeps 2.3M from reading 2.2M.
-    const tenths = Math.floor((whole * 10) / scale);
-    if (tenths >= 1000) return `${Math.floor(whole / scale)}${unit}`;
-    return `${Math.floor(tenths / 10)}${tenths % 10 ? `.${tenths % 10}` : ""}${unit}`;
-  }
-  return String(whole);
+  return kit.wordsTokens(n);
 }
 
 /** Whole percent of `used` in `window`. */
@@ -187,9 +173,9 @@ export function percentOf(used: number, window: number): number {
 
 export type Fill = "low" | "mid" | "high";
 
-/** How full a gauge reads: under 60% low, under 85% mid, else high. */
+/** How full a gauge reads, a limit's or a context window's: amber from 80%, red from 95%. */
 export function fill(percent: number): Fill {
-  return percent < 60 ? "low" : percent < 85 ? "mid" : "high";
+  return percent < 80 ? "low" : percent < 95 ? "mid" : "high";
 }
 
 /** The context gauge's line: "713k of 1M tokens · 71%", or what is known of it. */
@@ -207,13 +193,7 @@ export function resetsIn(atMs: number, now = Date.now()): string {
 
 /** How long ago something was recorded: "just now", "5 min ago", "3 hours ago", "2 days ago". */
 export function recordedAgo(atMs: number, now = Date.now()): string {
-  const minutes = Math.floor(Math.max(0, now - atMs) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
-  const days = Math.floor(hours / 24);
-  return days === 1 ? "1 day ago" : `${days} days ago`;
+  return kit.wordsRecordedAgo(atMs, now);
 }
 
 /** When the client read the figures it shows, to the second: "14:32:05". */

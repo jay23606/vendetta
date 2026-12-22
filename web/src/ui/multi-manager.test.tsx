@@ -1,7 +1,7 @@
 // An agent with several managers: listed beneath each, the others named there; Managers… adds
 // and removes them; leaving one manager's team keeps the others; a cycle is refused with its reason.
 import { expect, test } from "vitest";
-import { all, mock, openApp, poll, screen, waitFor, within, type Opened } from "../test/app";
+import { all, mock, openAbout, openApp, poll, screen, waitFor, within, type Opened } from "../test/app";
 
 const managerSets = async () => JSON.parse(await mock("/managers")) as Record<string, unknown>[];
 const dialog = () => screen.queryByRole("dialog", { name: "Managers" });
@@ -16,10 +16,9 @@ async function addSecond(user: Opened["user"]) {
   await user.click(await screen.findByRole("menuitem", { name: "Managers…" }));
   await waitFor(() => expect(its().map((el) => el.textContent)).toEqual([expect.stringMatching(/Fix the HUD resize/)]));
   expect(its()[0]).toHaveAttribute("aria-checked", "true");
-  // Its manager's avatar wears the team badge coloured by its state, its hover naming the team's size and state, as in the list.
-  const badge = its()[0].querySelector(".q-mark__team");
-  expect(badge).toHaveClass("tone-ask");
-  expect(badge).toHaveAttribute("title", expect.stringMatching(/^Manager of 2 agents/));
+  // Its manager shows its state and how many it manages.
+  expect(its()[0].querySelector(".state-dot")).toHaveClass("tone-ask");
+  expect(its()[0]).toHaveTextContent(/manages 2 agents/);
   await user.type(within(dialog()!).getByRole("textbox", { name: "Find an agent" }), "release");
   await user.click(await waitFor(() => within(within(dialog()!).getByRole("group", { name: "Agents" })).getByRole("checkbox", { name: /Release notes/ })));
   await user.click(within(dialog()!).getByRole("button", { name: "Save" }));
@@ -47,23 +46,20 @@ for (const size of [
     // Beneath each manager, one line each.
     expect(beneath("Fix the HUD resize")).toHaveAttribute("data-depth", "1");
     expect(beneath("Release notes")).toHaveAttribute("data-depth", "1");
-    // Its chat names both; the mark opens either one's chat from a short list.
+    // Its chat's info window names both, and opens either one's chat.
     location.hash = "#/topic/t1";
-    const mark = () => screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .team-tag--member")!;
-    await waitFor(() => expect(mark()).toHaveAccessibleName("Managed by Fix the HUD resize and Release notes"));
-    expect(mark()).not.toHaveAttribute("title");
-    expect(mark().querySelector(".team-tag__names")).toHaveTextContent(/^Fix the HUD r…, Release notes$/);
-    await user.click(mark());
-    const choose = within(await screen.findByRole("menu", { name: "Open a Manager's Chat" }));
-    // One layer: its managers, then Managers… to change them; Save's toast no longer over it.
-    expect(choose.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Fix the HUD resize", "Release notes", "Managers…"]);
-    expect(document.querySelector(".toast")).toBeNull();
-    await user.click(choose.getByRole("menuitem", { name: "Managers…" }));
+    await screen.findByRole("main", { name: "Web client parity" });
+    const managers = async () => within(await openAbout(user, "Web client parity")).getByRole("region", { name: "Managers" });
+    const listed = await managers();
+    expect(within(listed).getAllByRole("button").map((el) => el.querySelector(".about__mate-name")?.textContent)).toEqual(["Fix the HUD resize", "Release notes"]);
+    await user.keyboard("{Escape}");
+    // Managers… in its menu changes them.
+    await user.click(within(document.querySelector<HTMLElement>(".chat__head")!).getByRole("button", { name: /^More/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Managers…" }));
     await waitFor(() => expect(its().map((el) => el.textContent)).toEqual([expect.stringMatching(/Fix the HUD resize/), expect.stringMatching(/Release notes/)]));
     await user.click(within(dialog()!).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(dialog()).toBeNull());
-    await user.click(mark());
-    await user.click(within(await screen.findByRole("menu", { name: "Open a Manager's Chat" })).getByRole("menuitem", { name: "Release notes" }));
+    await user.click(within(await managers()).getByRole("button", { name: /Release notes/ }));
     await waitFor(() => expect(location.hash).toBe("#/topic/t3"));
   });
 }

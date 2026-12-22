@@ -18,7 +18,7 @@ An app skips a contribution for a slot it doesn't know.
 
 | Slot | Where | Click context |
 |---|---|---|
-| `nav` | Web sidebar, iOS tab bar or sidebar, chooser tabs | none |
+| `nav` | Web rail, iOS More or sidebar, chooser tabs | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; messaging adds `conversation_key` |
 | `connections`, `new_project`, `people` | [providers](plugin-ui-providers.md) (CLI only) | as there |
 
@@ -26,10 +26,10 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 
 - `icon {symbol}`: a provider symbol or `grid`, `plus`, `team`, `list`, `bell`, `check`,
   `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`,
-  `calculator`, `pin`, `undo`; anything else draws as `box`.
+  `calculator`, `pin`, `undo`, `refresh`; anything else draws as `box`.
 - `home: true` (`nav`): the desktop's main area when no chat is open; first wins; none
   means the chat list.
-- `status` (`nav`): `{text, tone?}`, ≤ 12 chars, mono, in the badge's place; `ask`/`alarm`
+- `status` (`nav`): `{text, tone?}`, ≤ 12 chars, in the badge's place; `ask`/`alarm`
   add a dot. With `status`, `badge` is left out of the total.
 - `key` (`nav`): the wanted letter. The worker assigns `letter` (`src/plugins/page_letters.rs`),
   never one the web binds (`ui_page_keys`).
@@ -60,7 +60,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 | `header` | `title`, `subtitle` (wide only), `search: true`, `search_label?`, `trailing` (keys); narrow with a `filter_bar`, a Filter button opens the bar in a sheet |
 | `text` | `text`, `style` (`title`, `body`, `caption`, `mono`, `kicker`), `tone` |
 | `badge` | `text` or `count`, `tone` |
-| `button` | `label`, `icon`, `style` (`primary`, `secondary`, `ghost`), `on`, `confirm?`, `ask?` |
+| `button` | `label`, `icon`, `style` (`primary`, `secondary`, or `ghost`: its `icon` alone), `on`, `confirm?`, `ask?` |
 | `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (≤ 2 lines), `project?`, `tone?`, `on?`, `actions?: [{label, icon?, on, aria?}]`, `media?` (a `page_preview` key, drawn on the tile; not a child) |
 | `page_preview` | `page` (pages-folder name), `aspect?` (0.25–4; default 390/844), `label` |
 | `notice` | `kicker`, `text`, `tone`, `project?`, `on` |

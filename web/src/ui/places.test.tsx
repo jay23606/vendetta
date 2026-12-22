@@ -16,11 +16,11 @@ async function project(name: string, before?: () => Promise<unknown>) {
   return app;
 }
 
-const placeNote = () => document.querySelector(".place-line__note");
+const placeNote = () => document.querySelector(".new-chat__where");
 
 test("a new agent starts on its project's default place, or another picked from its places", async () => {
   const { user } = await project("acme-art.shop");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   // Its default, gpu-rig, has no checkout yet: it clones there first.
   await user.click(await chat.findByRole("button", { name: "Place: gpu-rig" }));
@@ -48,7 +48,7 @@ test("a new agent starts on its project's default place, or another picked from 
 
 test("a project whose default place refuses says why and waits for another", async () => {
   const { user } = await project("kernel-notes");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Place: mac-mini" });
   expect(chat.getByRole("alert")).toHaveTextContent("Can't start here: forge.example does not answer from mac-mini");
@@ -110,8 +110,8 @@ test("a new manager for chosen chats offers its project's places, its refusing d
   const { user } = await openApp("#/", PHONE);
   // After open, which resets the mock; the dialog reads the projects as it opens.
   await mock("/default-place?project=peak-coach&place=mac-mini");
-  await user.click(screen.getAllByRole("button", { name: "More" })[0]);
-  await user.click(await screen.findByRole("menuitem", { name: "Select agents" }));
+  await user.click(document.querySelector<HTMLElement>(".list-head__menu")!);
+  await user.click(await screen.findByRole("menuitem", { name: /^Select agents/ }));
   await user.click(await screen.findByRole("checkbox", { name: "Select Training coach" }));
   await user.click(screen.getByRole("button", { name: "New Manager" }));
   const dialog = within(await screen.findByRole("dialog", { name: "New manager" }));
@@ -138,7 +138,7 @@ test("a project's actions on a phone are in one menu beside its pin", async () =
 test("hosts first, then the project's sandbox: one with no checkout clones there first, one not linked says why quietly", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await user.click(await chat.findByRole("button", { name: "Place: gpu-rig" }));
   const sheetEl = await screen.findByRole("dialog", { name: "Start acme-art.shop on" });
@@ -173,7 +173,7 @@ test("hosts first, then the project's sandbox: one with no checkout clones there
 
 test("Chats offers each place of the fleet that does not refuse, and starts there by its id", async () => {
   const { user } = await project("Chats", () => mock("/chats-places"));
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await user.click(await chat.findByRole("button", { name: "Place: This host" }));
   const sheet = within(await screen.findByRole("dialog", { name: "Start Chats on" }));
@@ -194,7 +194,7 @@ test("Chats offers each place of the fleet that does not refuse, and starts ther
 
 test("Chats on this host names no place", async () => {
   const { user } = await project("Chats", () => mock("/chats-places"));
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Place: This host" });
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Hello here");
@@ -209,7 +209,7 @@ test("Chats on this host names no place", async () => {
 test("a place's rules gray a denied harness and login with the reason, and a place change re-grays and moves the pick", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   // gpu-rig allows everything: omp offers each login it runs on, its default picked; the models are that login's.
   await user.click(await chat.findByRole("button", { name: /^Provider: / }));
@@ -219,10 +219,9 @@ test("a place's rules gray a denied harness and login with the reason, and a pla
   expect(logins.map((l) => l.textContent)).toEqual(["Claude · This worker", "Claude · Coordinator", "Codex · This worker", "Codex · Coordinator", "omp's own login"]);
   expect(logins.every((l) => !(l as HTMLButtonElement).disabled)).toBe(true);
   await user.click(screen.getByRole("menuitemradio", { name: "Codex · This worker" }));
-  await user.click(chat.getByRole("button", { name: /^Model and effort: / }));
-  const models = within(await screen.findByRole("dialog", { name: "Model and effort" }));
-  expect(within(models.getByRole("radiogroup", { name: "Model" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Default", "openai-codex/gpt-5.5", "Other…"]);
-  await user.click(models.getByRole("button", { name: "Done" }));
+  await user.click(chat.getByRole("button", { name: /^Model: / }));
+  expect((await screen.findAllByRole("menuitemradio")).map((r) => r.textContent)).toEqual(["Default", "openai-codex/gpt-5.5", "Other…"]);
+  await user.keyboard("{Escape}");
   await user.click(chat.getByRole("button", { name: "Login: Codex · This worker" }));
   await user.click(await screen.findByRole("menuitemradio", { name: "Claude · This worker" }));
   // The Mac denies omp Claude from this worker: the pick moves to its default there, the denied login grayed with why.
@@ -257,7 +256,7 @@ test("a place's rules gray a denied harness and login with the reason, and a pla
 test("a place that denies the chosen harness moves it to one it allows", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Provider: Claude" });
   await user.click(await chat.findByRole("button", { name: "Place: gpu-rig" }));
@@ -269,7 +268,7 @@ test("a place that denies the chosen harness moves it to one it allows", async (
 test("a login the new place refuses gives way to the preselected one, and stays given up back on the old place", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await user.click(await chat.findByRole("button", { name: /^Provider: / }));
   await user.click(await screen.findByRole("menuitemradio", { name: "OMP" }));
