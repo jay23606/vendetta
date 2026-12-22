@@ -425,6 +425,11 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
         ask["text"],
         "Branch gone: 2 changes. Branch still there: 1 change, which may hold work that is not merged."
     );
+    let note = ask["note"].as_str().unwrap();
+    assert!(
+        note.contains("A closed change can't be opened again"),
+        "{note}"
+    );
     let labels: Vec<&Value> = ask["choices"]
         .as_array()
         .unwrap()
@@ -464,7 +469,7 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     );
     assert_eq!(rig.state(&there), "open");
 
-    // The rest, whose branch and commits stay; its branch opens a change again.
+    // The rest, whose branch and commits stay; its branch opens a new change.
     let (next, button) = rig.close_button().unwrap();
     assert_ne!(next, key);
     assert_eq!(button["ask"]["choices"].as_array().unwrap().len(), 1);
@@ -473,5 +478,5 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     assert!(rig.close_button().is_none());
     assert_eq!(git(&repo, &["for-each-ref"]), refs);
     let again = rig.change(&repo, OTHER, "there");
-    assert_eq!(rig.state(&again), "open");
+    assert_eq!([&again, &there].map(|id| rig.state(id)), ["open", "closed"]);
 }

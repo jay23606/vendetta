@@ -805,7 +805,7 @@ function deletedNodes(gone: number, there: number): { list: J; close: J } {
       ask: {
         title: `Close ${plural(all, "change")} from deleted chats?`,
         text: text.join(" "),
-        note: "This counts every project. No branch, work tree or commit is deleted, and closed changes stay listed under Closed.",
+        note: "This counts every project. No branch, work tree or commit is deleted. A closed change can't be opened again; it stays listed under Closed.",
         cancel: "Cancel",
         choices: [...(gone && there ? [choice(`Close the ${gone} with no branch`, "gone")] : []), choice(all === 1 ? "Close it" : `Close all ${all}`, "all")],
       },

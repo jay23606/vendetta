@@ -180,7 +180,7 @@ impl<'a> OfDeleted<'a> {
             "style": "secondary", "only": {(CHAT): [GONE, THERE]},
             "ask": {"title": format!("Close {} from deleted chats?", changes(all)),
                 "text": text.join(" "),
-                "note": "This counts every project. No branch, work tree or commit is deleted, and closed changes stay listed under Closed.",
+                "note": "This counts every project. No branch, work tree or commit is deleted. A closed change can't be opened again; it stays listed under Closed.",
                 "cancel": "Cancel", "choices": choices}});
         // Keyed by what it closes: another set is another button.
         let (list_key, close_key) = ("deleted-list", format!("close:{set}"));

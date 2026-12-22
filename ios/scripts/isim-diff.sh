@@ -107,6 +107,7 @@ check not has deleted ui-button-close:2
 check not has deleted-listed ui-row-open-row:b21e0
 check has deleted-listed ui-row-open-row:d1
 check says deleted-ask "Branch gone: 1 change"
+check says deleted-ask "can't be opened again"
 check says deleted-ask "Close all 2"
 check not has deleted-closed ui-row-open-row:d1
 check has deleted-closed ui-row-open-row:d2
