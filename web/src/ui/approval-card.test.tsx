@@ -92,9 +92,8 @@ test("a call that can be answered here has the edge of what waits; one that can'
   const open = await waitFor(() => screen.getByTestId("approval-card"));
   expect(open).toHaveClass("is-asking", "tone-alarm");
   await app.user.click(within(open).getByRole("button", { name: "Deny" }));
-  const settled = await waitFor(() => all('[data-testid="approval-settled"]').at(-1)!);
   await waitFor(() => expect(screen.queryByTestId("approval-card")).toBeNull());
-  expect(settled).not.toHaveClass("is-asking");
+  for (const settled of await waitFor(() => screen.getAllByTestId("approval-settled"))) expect(settled).not.toHaveClass("is-asking");
 });
 
 test("Deny asks nothing first", async () => {
