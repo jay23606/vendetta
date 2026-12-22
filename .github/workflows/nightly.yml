@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/fedora
         with:
-          cache: nightly-rust
+          cache: gate-rust  # ci.yml's, which main keeps filled
       - name: Checks
         run: python3 tests/run.py --tier nightly --hosted --group lint --group rust --run
 
@@ -191,6 +191,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-itest
+          cache-on-failure: true
           save-if: ${{ matrix.group == 'other' && matrix.shard == '1/4' }}
       - name: Checks
         env:
@@ -221,6 +222,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-ios
+          cache-on-failure: true
       - name: Simulator
         run: scripts/ci-simulator.sh
       - name: Tests
