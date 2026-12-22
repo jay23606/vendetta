@@ -21,6 +21,7 @@ import { Markdown } from "../Markdown";
 import { useRowWords } from "../rowWords";
 import { Age } from "./motion";
 import { UiIcon } from "./icons";
+import { usePlaceInLane } from "./page/context";
 
 const COLLAPSE_MS = 250;
 /** The gap between cards, which a collapsing card takes with it. */
@@ -128,28 +129,30 @@ function askedOf(state: chat.ChatState, topic: string | undefined, at: AgentStat
 }
 
 /** One answer on a card; `answer` is what the keyboard presses it by. */
-function AnswerButton({ answer, filled, title, onClick, children }: { answer: string; filled?: boolean; title?: string; onClick: () => void; children: React.ReactNode }) {
+function AnswerButton({ answer, filled, held, title, onClick, children }: { answer: string; filled?: boolean; held: boolean; title?: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" className={cx("btn btn--sm dash-answer", filled ? "btn--primary" : "btn--secondary")} data-answer={answer} title={title} onClick={onClick}>
+    <button type="button" className={cx("btn btn--sm dash-answer", filled ? "btn--primary" : "btn--secondary")} data-answer={answer} title={title} aria-disabled={held || undefined} onClick={held ? undefined : onClick}>
       {children}
     </button>
   );
 }
 
 /** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more
- * opens the chat. `held`: its answers take no press yet. */
-function Answers({ topic, asked, held, onPressed }: { topic?: string; asked?: Message; held: (message: string) => boolean; onPressed: () => void }) {
+ * opens the chat. */
+function Answers({ topic, asked, cardKey, onPressed }: { topic?: string; asked?: Message; cardKey: string; onPressed: () => void }) {
+  const place = usePlaceInLane(cardKey);
+  const held = useAnswerGuard(asked && `${place}/${asked.id}`);
   const press = (button: Choice, message: Message) => {
-    if (!held(message.id) && store.press(button, message)) onPressed();
+    if (store.press(button, message)) onPressed();
   };
   const [allow, deny] = asked?.approval ? [buttonOf(asked, "allow"), buttonOf(asked, "deny")] : [];
   if (asked && allow && deny) {
     return (
       <div key={asked.id} className="card__actions dash-card__answers">
-        <AnswerButton answer="approve" filled onClick={() => press(allow, asked)}>
+        <AnswerButton answer="approve" filled held={held} onClick={() => press(allow, asked)}>
           {allow.text}
         </AnswerButton>
-        <AnswerButton answer="deny" onClick={() => press(deny, asked)}>
+        <AnswerButton answer="deny" held={held} onClick={() => press(deny, asked)}>
           {deny.text}
         </AnswerButton>
       </div>
@@ -163,7 +166,7 @@ function Answers({ topic, asked, held, onPressed }: { topic?: string; asked?: Me
     return (
       <div key={question.id} className="card__actions dash-card__answers">
         {options.map((option, index) => (
-          <AnswerButton key={option.button.data} answer={String(index + 1)} filled={option.recommended} title={option.detail} onClick={() => press(option.button, question)}>
+          <AnswerButton key={option.button.data} answer={String(index + 1)} filled={option.recommended} held={held} title={option.detail} onClick={() => press(option.button, question)}>
             {option.label}
           </AnswerButton>
         ))}
@@ -246,7 +249,6 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const state: AgentState = resuming ? "starting" : topic ? shown.state : agent.state;
   const words = useRowWords(topic, state);
   const asked = useApp((s) => (answers ? askedOf(s.state, agent.topic, state) : undefined));
-  const held = useAnswerGuard([{ topic: agent.topic, message: asked?.id }]);
   const runsAt = usePlace(topic, UNDER);
   const place = topic ? runsAt : entryPlace(agent);
   const ended = agent.state === "exited";
@@ -472,7 +474,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
             </button>
           </form>
         )}
-        {answers && <Answers topic={agent.topic} asked={asked} held={held} onPressed={collapse} />}
+        {answers && <Answers topic={agent.topic} asked={asked} cardKey={cardKey} onPressed={collapse} />}
       </div>
       {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}

@@ -5,6 +5,7 @@
 import { Check, CircleSlash, CornerUpLeft, Diff, MessageCircle, Minus, Play, Plus, Circle, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import * as chat from "../kit/chatState";
+import { outOfReach } from "../kit/rowLook";
 import type { PlanStatus, Progress as ProgressPlan, ProgressChangeKind, ProgressItem, ProgressUpdate, Ref } from "../kit/wire";
 import { appLink, store, useApp } from "../model/store";
 import { cx } from "./common";
@@ -63,8 +64,9 @@ function ItemRow({ item, topic, plan, replyable }: { item: ProgressItem; topic: 
   );
 }
 
-/** The plan by phase, a phase named only when there are several. `replyable` says which items take a reply; the strip's all do. */
+/** The plan by phase, a phase named only when there are several. `replyable` says which items take a reply, the strip's all; none does while the chat is out of reach. */
 export function ProgressList({ progress, topic, replyable }: { progress: ProgressPlan; topic: string; replyable: (item: ProgressItem) => boolean }) {
+  const away = useApp((s) => outOfReach(s.state.topics[topic], s.endpoints));
   const named = progress.phases.length > 1;
   return (
     <div className="progress-list">
@@ -73,7 +75,7 @@ export function ProgressList({ progress, topic, replyable }: { progress: Progres
           {named && phase.name && <h4 className="progress-list__phase">{phase.name}</h4>}
           <ol className="progress-list__items">
             {phase.items.map((item) => (
-              <ItemRow key={item.id} item={item} topic={topic} plan={progress.id} replyable={replyable(item)} />
+              <ItemRow key={item.id} item={item} topic={topic} plan={progress.id} replyable={!away && replyable(item)} />
             ))}
           </ol>
         </section>

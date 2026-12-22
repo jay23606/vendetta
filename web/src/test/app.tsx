@@ -30,13 +30,15 @@ export interface OpenOptions {
   height?: number;
   /** Before the app loads, after the mock's reset: a mock control such as `/checkouts`. */
   before?: () => Promise<unknown>;
+  /** How long a request's answers hold still (`KIT.answerGuardMs`), in ms: they take a press at once unless given. */
+  answersHold?: number;
 }
 
 /**
  * Opens the app at `route` on fresh fixtures, as `options` say, and waits for the link and the
  * open chat's first page.
  */
-export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1600, height = 1000, before }: OpenOptions = {}) {
+export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1600, height = 1000, before, answersHold = 0 }: OpenOptions = {}) {
   // The last test's page goes, link and all, and with it what the browser kept.
   cleanup();
   (last as { session?: { stop(): void } } | undefined)?.session?.stop();
@@ -53,7 +55,7 @@ export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1
   // Tests open with the manual project folding; the follow-the-screen option is set where it is tested.
   for (const [name, value] of Object.entries({ followProjects: "false", ...prefs })) localStorage.setItem(`vendetta.${name}`, value);
   history.replaceState(null, "", `/${route}`);
-  return load();
+  return load(answersHold);
 }
 
 /** Loads the page again, as a reload does: a new store, with what the browser kept (localStorage, IndexedDB). */
@@ -82,7 +84,7 @@ async function recordingListeners<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function load() {
+async function load(answersHold = 0) {
   // A fresh document root, as a page load has: what the last page set on <html> goes.
   for (const attribute of [...document.documentElement.attributes]) document.documentElement.removeAttribute(attribute.name);
   document.title = "";
@@ -90,7 +92,8 @@ async function load() {
   // with its page: its listeners on the window and document (a route change, visibility) too.
   for (const [target, type, listener, options] of pageListeners.splice(0)) target.removeEventListener(type, listener, options);
   vi.resetModules();
-  const [{ App }, model] = await recordingListeners(() => Promise.all([import("../App"), import("../model/store")]));
+  const [{ App }, model, { KIT }] = await recordingListeners(() => Promise.all([import("../App"), import("../model/store"), import("../kit/constants")]));
+  KIT.answerGuardMs = answersHold;
   const user = userEvent.setup({ delay: null });
   last = model.store;
   const view = render(<App />);

@@ -1,7 +1,7 @@
-// The overview's dashboard where motion matters: cards travelling between lanes, and frame times
-// with many cards. The rest: src/ui/dashboard.test.tsx.
+// The overview's dashboard where motion matters: cards travelling between lanes, presses while they move, and frame
+// times with many cards. The rest: src/ui/dashboard.test.tsx.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, test } from "./helpers";
+import { MOCK, open, sentFrames, test } from "./helpers";
 
 const SHOTS = process.env.SHOTS;
 
@@ -60,6 +60,18 @@ test.describe("desktop", () => {
     // An agent that exits leaves for Ended today.
     await fetch(`${MOCK}/exit?topic=t4`);
     await expect(lane(page, "Ended today").getByRole("group", { name: "Checkout copy" })).toBeVisible();
+  });
+
+  test("a double click on a card's answer answers that card alone", async ({ page }) => {
+    const presses = sentFrames(page, ["press"]);
+    await open(page, "#/p/dashboard/overview");
+    const waiting = lane(page, "Needs you").locator(".dash-card:has(.dash-answer)");
+    const before = await waiting.count();
+    expect(before).toBeGreaterThan(1);
+    await waiting.first().locator(".dash-answer").first().dblclick();
+    await expect(waiting).toHaveCount(before - 1);
+    await settled(page);
+    expect(presses).toHaveLength(1);
   });
 
   test("sorts by last reply newest first, defaults to Hide muted, manages inline, and opens Projects", async ({ page }) => {

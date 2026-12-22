@@ -9,6 +9,7 @@ import type { AnswerReceipt, MessageLook } from "../kit/chatState";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
+import { useAnswerGuard } from "./answerGuard";
 import { Button, QuietLine, StateGlyph, cx } from "./common";
 import { takeDigits } from "./questionKeys";
 import { stepWaiting } from "./shortcuts";
@@ -25,6 +26,8 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     : shown;
   const [pending, setPending] = useState<string | null>(null);
   const note = buttons ? undefined : answerableNote(message.question?.answerable);
+  // Each page of it is a request of its own.
+  const held = useAnswerGuard(buttons ? `${message.id}/${card.step}/${card.prompt}` : undefined);
   // Multi-select ticks the router acknowledges only with a toast; keep the card live.
   const [toggled, setToggled] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -57,14 +60,14 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
   // The newest waiting question takes 1–9 and Ctrl+Enter: the digit's option answers, Ctrl+Enter the focused,
   // else the recommended, else the first, and the owner goes on to the next chat that needs them.
   const keys = buttons && latest && pending === null && card.options.length > 0;
-  const live = useRef({ pick, card, tap });
-  live.current = { pick, card, tap };
+  const live = useRef({ pick, card, tap, held });
+  live.current = { pick, card, tap, held };
   useEffect(() => {
     if (!keys) return;
     return takeDigits((number) => {
       const option = live.current.card.options.find((o) => o.number === number && o.key !== undefined);
       if (!option) return false;
-      live.current.pick(option);
+      if (!live.current.held) live.current.pick(option);
       return true;
     });
   }, [keys]);
@@ -73,8 +76,8 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || store.recordingShortcut) return;
       if (covered()) return;
-      // Held down, it would answer the next chat's question too.
-      if (event.repeat) return event.preventDefault();
+      // Held down, or pressed as the question came, it may be meant for the one before.
+      if (event.repeat || live.current.held) return event.preventDefault();
       // From the message box or no field at all: a note, a search or another field keeps its own Ctrl+Enter.
       const at = document.activeElement;
       if (isTextField(at) && !at?.closest(".composer__field")) return;
@@ -126,8 +129,9 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
                 aria-checked={ticked}
                 className={cx("option", ticked && "is-on")}
                 disabled={!buttons || pending !== null}
+                aria-disabled={held || undefined}
                 data-number={option.number}
-                onClick={() => pick(option)}
+                onClick={() => !held && pick(option)}
               >
                 {card.multi && <span className="option__mark" aria-hidden>{ticked && <Check size={12} strokeWidth={3} />}</span>}
                 <span className="option__text">
@@ -157,7 +161,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
           {buttons && card.actions.map((button) => {
             const primary = button.text === "Submit" || button.text === "Done";
             return (
-              <Button key={button.data} size="sm" variant={primary ? "primary" : "ghost"} className={primary ? undefined : "question__text-button"} disabled={pending !== null} busy={pending === button.data} onClick={() => tap(button)}>
+              <Button key={button.data} size="sm" variant={primary ? "primary" : "ghost"} className={primary ? undefined : "question__text-button"} disabled={pending !== null} busy={pending === button.data} held={held} onClick={() => tap(button)}>
                 {button.text}
               </Button>
             );
@@ -178,6 +182,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
 export function ChoiceButtons({ message }: { message: Message }) {
   const [pressed, setPressed] = useState<string | null>(null);
   useEffect(() => setPressed(null), [message.buttons]);
+  const held = useAnswerGuard(message.id);
   return (
     <div className="choices">
       {message.buttons.map((row, r) => (
@@ -189,6 +194,7 @@ export function ChoiceButtons({ message }: { message: Message }) {
                 variant={button.role === "destructive" ? "danger" : "secondary"}
                 disabled={pressed !== null}
                 busy={pressed === button.data}
+                held={held}
                 onClick={() => {
                   setPressed(button.data);
                   store.press(button, message);

@@ -177,7 +177,7 @@ export interface StripFacts {
   sandboxDown?: string;
   /** The plan's step in hand. */
   step?: string;
-  /** The newest call of a running turn. */
+  /** The call in flight of a running turn. */
   call?: CallFacts;
   team?: AgentState[];
   jobs?: number;

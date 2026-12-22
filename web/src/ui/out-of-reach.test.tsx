@@ -40,6 +40,25 @@ test("a chat whose sandbox is down takes no answer, reply or message, and says w
   expect(sentFrames(["press", "send"])).toHaveLength(0);
 });
 
+test("while its sandbox is down a chat's plan takes no reply and its secret request no answer", async () => {
+  const { user } = await openApp("#/topic/t9");
+  const chat = () => document.querySelector<HTMLElement>(".chat__column")!;
+  const plan = () => within(chat()).queryAllByRole("button", { name: /^Reply to / });
+  await mock("/progress?topic=t9&plan=1");
+  await mock("/progress?topic=t9&step=0");
+  await mock("/secret?kind=ask&topic=t9");
+  const card = await screen.findByTestId("secret-card");
+  expect(within(card).getByRole("group", { name: "Answer" })).toBeInTheDocument();
+  expect(within(card).getByTestId("secret-ask-input")).toBeInTheDocument();
+  await user.click(strip()!);
+  await waitFor(() => expect(plan()).not.toHaveLength(0));
+  await mock("/sandbox?name=groceries&state=stopped");
+  await waitFor(() => expect(within(card).queryByRole("group", { name: "Answer" })).toBeNull());
+  expect(within(card).queryByTestId("secret-ask-input")).toBeNull();
+  expect(within(card).getByTestId("secret-title")).toBeInTheDocument();
+  expect(plan()).toHaveLength(0);
+});
+
 test("while its sandbox is down a chat's menus and window offer nothing its agent would have to do", async () => {
   const { user } = await openApp("#/topic/t9");
   const main = () => screen.getByRole("main", { name: "Pantry sync" });

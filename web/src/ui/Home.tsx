@@ -101,9 +101,10 @@ const OpenChat = ({ topic }: { topic: string }) => (
   </div>
 );
 
-/** A question with its options, or a call with every button its dialog has. `held`: its answers take no press yet. */
-function Asking({ card, held }: { card: PriorityCard; held: (message: string) => boolean }) {
+/** A question with its options, or a call with every button its dialog has. `place`: its place among the cards. */
+function Asking({ card, place }: { card: PriorityCard; place: number }) {
   useMinute();
+  const held = useAnswerGuard(`${place}/${card.message}`);
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
   const buttons = approval ? (message()?.buttons.flat() ?? [card.allow, card.deny].flatMap((c) => (c ? [c] : []))) : card.options;
@@ -121,9 +122,10 @@ function Asking({ card, held }: { card: PriorityCard; held: (message: string) =>
               key={button.data}
               size="sm"
               variant={button.data === first ? "primary" : "secondary"}
+              held={held}
               onClick={() => {
                 const m = message();
-                if (m && !held(card.message)) store.press(button, m);
+                if (m) store.press(button, m);
               }}
             >
               {button.text}
@@ -248,7 +250,8 @@ export function Home() {
     const cards = openCards(state, away).sort((a, b) => a.ts - b.ts);
     return (sectionOf(sections, "needs_you")?.rows ?? []).map((row) => ({ topic: row.topic, cards: cards.filter((card) => card.topic === row.topic) }));
   }, [state, away, sections]);
-  const held = useAnswerGuard(needs.flatMap(({ cards }) => cards));
+  /** What each card is of, as they stand. */
+  const order = needs.flatMap(({ topic, cards }) => (cards.length ? cards.map((card) => card.message) : [topic]));
   const unread = useMemo(() => (sectionOf(sections, "review")?.rows ?? []).flatMap((row) => (state.topics[row.topic] && !state.topics[row.topic].master && chat.unread(state, row.topic) > 0 ? [state.topics[row.topic]] : [])), [sections, state]);
   const stands = standing(needs.length, sectionOf(sections, "working")?.count ?? 0);
   return (
@@ -263,7 +266,7 @@ export function Home() {
           {needs.length + unread.length === 0 && <h2 className="home__caught">All caught up</h2>}
           {needs.length > 0 && (
             <Part title="Needs you" count={needs.length}>
-              <div className="home__cards">{needs.map(({ topic, cards }) => (cards.length ? cards.map((card) => <Asking key={card.message} card={card} held={held} />) : <Waiting key={topic} topic={topic} />))}</div>
+              <div className="home__cards">{needs.map(({ topic, cards }) => (cards.length ? cards.map((card) => <Asking key={card.message} card={card} place={order.indexOf(card.message)} />) : <Waiting key={topic} topic={topic} />))}</div>
             </Part>
           )}
           {unread.length > 0 && (
