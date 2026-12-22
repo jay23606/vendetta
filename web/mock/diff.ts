@@ -812,9 +812,9 @@ function listPage(): J {
   for (const c of sorted) nodes[`row:${c.id}`] = changeRow(c);
   const projects = [...new Set(sorted.map((c) => c.project))].sort();
   const agents = [...new Set(sorted.map((c) => c.topic))];
-  const open = changesBadge();
+  const commented = changesBadge();
   nodes.top = { kind: "stack", children: ["head", "filters", "rows"] };
-  nodes.head = { kind: "header", title: "Changes", subtitle: `${plural(sorted.length, "change")} · ${open} with open comments`, search: true, search_label: "Search changes" };
+  nodes.head = { kind: "header", title: "Changes", subtitle: `${plural(sorted.filter((c) => c.state === "open").length, "open change")}${commented ? ` · ${commented} with open comments` : ""}`, search: true, search_label: "Search changes" };
   nodes.filters = {
     kind: "filter_bar",
     facets: [

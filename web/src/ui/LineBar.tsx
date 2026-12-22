@@ -25,7 +25,7 @@ export function CommandSince() {
   const now = useNow(30_000, !!since);
   if (!since) return null;
   const minutes = Math.floor((now - since) / 60_000);
-  return <span className="num">{minutes < 1 ? "· on just now" : `· on for ${minutes} min`}</span>;
+  return <span className="num">{minutes < 1 ? "· just started" : `· on for ${minutes} min`}</span>;
 }
 
 /** The words being read: what was read last of the text, up to where the reading is. */

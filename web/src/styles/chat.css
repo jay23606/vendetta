@@ -848,7 +848,7 @@ button.thinking__label {
 .receipt {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3xs);
+  gap: var(--space-2xs);
 }
 .receipt--dropped {
   color: var(--tone-alarm-ink);

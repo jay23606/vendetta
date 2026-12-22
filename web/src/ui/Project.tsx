@@ -183,7 +183,7 @@ export function Project({ project }: { project: string }) {
               <SectionLabel title={<>Ended <span className="num">{resumable.length}</span></>} />
               <div className="list">
                 {resumable.map((e) => (
-                  <HistoryRow key={e.id} entry={e} onResume={(entry) => setConfirm(resumeConfirmation(entry))} onConfirm={setConfirm} query={query} />
+                  <HistoryRow key={e.id} entry={e} onResume={(entry) => setConfirm(resumeConfirmation(entry))} onConfirm={setConfirm} query={query} inProject />
                 ))}
               </div>
             </section>

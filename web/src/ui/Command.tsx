@@ -46,7 +46,7 @@ export function CommandScreen({ narrow }: { narrow: boolean }) {
         <header className="screen__head command-screen__head">
           <h1>Command</h1>
           <span className="screen__sub">
-            Master <CommandSince />
+            Master {!narrow && <CommandSince />}
           </span>
           <span className="screen__spacer" />
           {master && (

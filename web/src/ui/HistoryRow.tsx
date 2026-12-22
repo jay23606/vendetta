@@ -15,6 +15,7 @@ import { highlight } from "./TopicRow";
 import { deleteConfirmation, withManagerItems } from "./chatActions";
 
 const MANAGER_APART = ["manager"] as const;
+const PROJECT_APART = ["manager", "project"] as const;
 
 /** When it last did something: its chat's time, as the list counts it; without a chat, the one history gives. */
 function lastActive(state: ChatState, entry: HistoryEntry): number {
@@ -22,12 +23,13 @@ function lastActive(state: ChatState, entry: HistoryEntry): number {
   return (topic && activity(state, topic)) || entry.updatedMs;
 }
 
-export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
+/** `inProject`: on its project's own page, which names it. */
+export function HistoryRow({ entry, onResume, onConfirm, query, inProject }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string; inProject?: boolean }) {
   const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
   const live = !!topicObj;
   const active = useApp((s) => lastActive(s.state, entry));
-  const at = usePlace(topicObj, MANAGER_APART);
-  const place = topicObj ? at : entryPlace(entry);
+  const at = usePlace(topicObj, inProject ? PROJECT_APART : MANAGER_APART);
+  const place = topicObj ? at : entryPlace(entry).filter((part) => !inProject || part.kind !== "project");
   const shown = useShown(topicObj, entry.state);
   const manager = useApp((s) => (topicObj && !topicObj.master ? s.managerNameOf(topicObj.id) : undefined));
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
