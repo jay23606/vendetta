@@ -23,9 +23,9 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 
 | Command | What it does |
 | --- | --- |
-| [`vendetta status`](#vendetta-status) | This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is |
-| [`vendetta config`](#vendetta-config) | Your settings: with nothing after it, pick and change the everyday ones; or show, set, and check any key of config.toml |
-| [`vendetta plugin`](#vendetta-plugin) | Plugins: with nothing after it, pick one to turn on or off or set up; or list, install, update, and remove them |
+| [`vendetta status`](#vendetta-status) | This host at a glance, and what to run for each thing wrong |
+| [`vendetta config`](#vendetta-config) | Your settings: alone, pick and change the everyday ones |
+| [`vendetta plugin`](#vendetta-plugin) | Plugins: alone, pick one to turn on or off, or set up |
 | [`vendetta notify`](#vendetta-notify) | Start, stop, and test the worker, which every other command asks |
 | [`vendetta install`](#vendetta-install) | Add Vendetta's hooks to a coding agent, as `vendetta install claude` |
 | [`vendetta uninstall`](#vendetta-uninstall) | Take Vendetta's hooks out of a coding agent again |
@@ -67,7 +67,9 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 
 ## `vendetta status`
 
-This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is
+This host at a glance, and what to run for each thing wrong.
+
+The worker, config, plugins, agents, and coordinator. Exits 1 when something is wrong.
 
 ```text
 vendetta status [OPTIONS]
@@ -75,15 +77,34 @@ vendetta status [OPTIONS]
 
 ```text
 Options:
-      --json             Print it as JSON
+      --json
+          Print it as JSON
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `vendetta config`
 
-Your settings: with nothing after it, pick and change the everyday ones; or show, set, and check any key of config.toml
+Your settings: alone, pick and change the everyday ones.
+
+Or show, set, and check any key of config.toml.
 
 ```text
 vendetta config [OPTIONS] [COMMAND]
+```
+
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta config show`
@@ -160,10 +181,22 @@ vendetta config reload [OPTIONS]
 
 ## `vendetta plugin`
 
-Plugins: with nothing after it, pick one to turn on or off or set up; or list, install, update, and remove them
+Plugins: alone, pick one to turn on or off, or set up.
+
+Or list, install, update, and remove them.
 
 ```text
 vendetta plugin [OPTIONS] [COMMAND]
+```
+
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta plugin install`
