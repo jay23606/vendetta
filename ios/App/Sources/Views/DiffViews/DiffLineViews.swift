@@ -234,8 +234,8 @@ struct IndentedCode: View {
     var indent: String
     var rest: String
     var wraps = true
-    /// Their font, where the words' own is no text style.
-    var blanks: Font?
+    /// The blanks' font: the words' own, unless in large letters that would grow with them.
+    var blanks: Font
 
     var body: some View {
         let words = Text(rest).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
@@ -321,7 +321,7 @@ struct Code: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.add : line?.op == .removed ? Quiet.remove : Quiet.faint)
                 .padding(.trailing, 5)
-            IndentedCode(indent: indent, rest: rest, wraps: wraps, blanks: wraps ? scale.blanks : nil).foregroundStyle(Quiet.ink)
+            IndentedCode(indent: indent, rest: rest, wraps: wraps, blanks: wraps ? scale.blanks : scale.font).foregroundStyle(Quiet.ink)
         }
         .font(scale.font)
         // Lines stand 21 points apart, wrapped or not.

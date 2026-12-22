@@ -376,7 +376,7 @@ private struct ApprovalLine: View {
     var body: some View {
         let blank = line.prefix { $0 == " " || $0 == "\t" }, rest = line.dropFirst(blank.count)
         // An empty line is as tall as another.
-        IndentedCode(indent: Code.split(String(blank)).indent, rest: rest.isEmpty ? " " : String(rest))
+        IndentedCode(indent: Code.split(String(blank)).indent, rest: rest.isEmpty ? " " : String(rest), blanks: Quiet.Fonts.code)
     }
 }
 

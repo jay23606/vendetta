@@ -855,7 +855,7 @@ final class ScreenRowTests: XCTestCase {
     }
 
     /// In the largest letters a wrapped line's indentation is as wide as in the standard ones, in a change and on an
-    /// approval: the words wrap as they do in a row that much narrower.
+    /// approval: the words wrap as they do in a row that much narrower. Of a line that runs on it grows with the words.
     func testAnIndentationTakesNoMoreRoomInTheLargestLetters() {
         let blanks = String(repeating: " ", count: 8), words = "self.serve(connection).await.unwrap_or_default();"
         func room(_ size: CGFloat) -> CGFloat {
@@ -869,6 +869,10 @@ final class ScreenRowTests: XCTestCase {
         }
         XCTAssertEqual(code(blanks + words, 300), code(words, 300 - room(12)), accuracy: 1)
         XCTAssertEqual(approval(blanks + words, 320), approval(words, 320 - room(13)), accuracy: 1)
+        func long(_ text: String) -> CGFloat {
+            asked(Code(line: HunkLine(index: 0, op: .added, text: text)).environment(\.codeWraps, false).fixedSize(), .accessibility5, width: 4000).width
+        }
+        XCTAssertEqual(long(blanks + words), long("12345678" + words), accuracy: 1)
     }
 
     /// In the largest letters a setting's value stands under its name, not cut beside it.
