@@ -66,7 +66,7 @@ Voice mode needs [transcription](/using/voice/#transcription) set up on the host
 | | Where |
 | --- | --- |
 | Web client | **Voice mode**, the waveform in the message box, or in the chat's menu |
-| iPhone | **Voice**, the waveform in the message box, or **Voice Mode** in the chat's menu |
+| iPhone | **Voice**, the waveform in the message box, or **Voice mode** in the chat's menu |
 
 A panel replaces the message box: an orb that moves with your voice, a status line, and a hint.
 
@@ -150,7 +150,7 @@ Command mode is an open line to the Master: you talk, it answers aloud, and betw
 | | Where |
 | --- | --- |
 | Web client | **Command mode** in <kbd>Ctrl</kbd>+<kbd>K</kbd>, or <kbd>K</kbd>; on a phone, in **More** |
-| iPhone | **Command Mode** in **More** |
+| iPhone | **Command mode** in **More** |
 
 While any device is in command mode, the worker sends the Master the command feed: the questions, approvals, errors, finished turns, and exits of agents that would alert you, managers' own turns, and every agent's approvals. Questions, approvals, and errors arrive within seconds, finished turns about a minute later, grouped. The Master says what needs you, after a short tone and never over you; that device's other notifications stay silent meanwhile. Your words reach the Master marked as heard aloud, with the agent you have open, so "tell it…" means that one, and "what's new?" hears everything still pending.
 

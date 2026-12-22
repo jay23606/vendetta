@@ -249,7 +249,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Mark as Read in a chat's or project's menu; swipe a chat right; several chosen at once"
+       "how": "Mark as read in a chat's or project's menu; swipe a chat right; several chosen at once"
       },
       "web": {
        "level": "full",
@@ -309,11 +309,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Provider badge on each chat; New Agent picks the provider"
+       "how": "The harness's logo on each row; New agent picks the harness"
       },
       "web": {
        "level": "full",
-       "how": "Provider badge on each chat; New agent (N) picks the provider"
+       "how": "The harness's logo on each row; New agent (N) picks the harness"
       },
       "tui": {
        "level": "full",
@@ -1374,11 +1374,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Usage & Context in the chat's menu; usage rows on the status Live Activity (no overview strip)"
+       "how": "The chat's title, then Usage details; usage rows on the status Live Activity"
       },
       "web": {
        "level": "full",
-       "how": "Usage & Context; limits strip on the overview on wide screens"
+       "how": "The chat's title, or its Usage tab; your plan's limits at the rail's foot"
       },
       "tui": {
        "level": "full",
@@ -1524,7 +1524,7 @@
      "clients": {
       "ios": {
        "level": "partial",
-       "how": "No column; Usage & Context, View terminal, and the plan from the chat's menu and working line"
+       "how": "No column; the chat's title opens what there is to know, the message box's top line the plan, the queue and the subagents"
       },
       "web": {
        "level": "full",
@@ -1559,7 +1559,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "New Agent full-screen composer: project menu, chips for Agent/Manager, provider, model, effort"
+       "how": "New agent, a full-screen composer: project, host, harness, login, model and effort in one line of choices"
       },
       "web": {
        "level": "full",
@@ -1589,11 +1589,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Place under the project in New Agent"
+       "how": "Host, beside the project in New agent"
       },
       "web": {
        "level": "full",
-       "how": "Place under the project in New Agent"
+       "how": "Host, beside the project in New agent"
       },
       "tui": {
        "level": "full",
@@ -1619,7 +1619,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Flame beside the project menu; Make Ephemeral / Not Ephemeral in the menu"
+       "how": "The flame in New agent; Make ephemeral / Not ephemeral in the chat's menu"
       },
       "web": {
        "level": "full",
@@ -1829,11 +1829,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Usage & Context in the chat"
+       "how": "Model and effort in the window the chat's title opens"
       },
       "web": {
        "level": "full",
-       "how": "Usage & Context in the chat"
+       "how": "Model and effort in the window the chat's title opens"
       },
       "tui": {
        "level": "full",
@@ -1954,7 +1954,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Master row first; To Master in New Agent"
+       "how": "Master row first; To Master in New agent"
       },
       "web": {
        "level": "full",
@@ -2014,11 +2014,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Choose chats, then New Manager; the Manager chip in New Agent; New Agent in Team in a manager's menu"
+       "how": "Select agents, then New manager; New agent's title; New agent in team… in a manager's menu"
       },
       "web": {
        "level": "full",
-       "how": "Select agents (X), then New Manager; New Agent in Team in a manager's menu"
+       "how": "Select agents (X), then New manager; New agent in team… in a manager's menu"
       },
       "tui": {
        "level": "full",
@@ -2074,11 +2074,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Managers… in the chat's menu; Remove from Manager"
+       "how": "Managers… in the chat's menu; Remove from manager"
       },
       "web": {
        "level": "full",
-       "how": "Managers… and Remove from Manager"
+       "how": "Managers… and Remove from manager"
       },
       "tui": {
        "level": "full",
@@ -2259,7 +2259,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "On-device speech recognition; sends under a second after you stop; Send Now"
+       "how": "On-device speech recognition; sends under a second after you stop; Send now"
       },
       "web": {
        "level": "full",
@@ -2289,7 +2289,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Voice mode starts a call; Talk To picks agent or Master; Mute, End; a small bar in other chats"
+       "how": "Voice mode starts a call; Talk to picks agent or Master; Mute, End; a small bar in other chats"
       },
       "web": {
        "level": "full",
@@ -2319,7 +2319,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Settings → Talk Over Replies"
+       "how": "Settings → Talk over replies"
       },
       "web": {
        "level": "full",
@@ -5064,11 +5064,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Advanced switch, first row of Settings; Simple keeps Make Ephemeral"
+       "how": "Advanced switch, first row of Settings; Simple keeps Make ephemeral"
       },
       "web": {
        "level": "full",
-       "how": "Advanced switch, first row of Settings; Simple hides Make Ephemeral"
+       "how": "Advanced switch, first row of Settings; Simple hides Make ephemeral"
       },
       "tui": {
        "level": "no",

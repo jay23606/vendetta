@@ -79,8 +79,8 @@ For a screen recording or a render, see
 ## Put a manager over them
 
 To follow three agents on one release through one chat, give them a
-:term[manager]. In the app, choose **Select Agents**, tick the three, and tap **New
-Manager**. Write the **Request**,
+:term[manager]. In the app, choose **Select agents**, tick the three, and tap **New
+manager**. Write the **Request**,
 such as "Finish the 2.4 release", and start it.
 
 The three fold under the manager in the chat list. They are :term[muted] from then on:
