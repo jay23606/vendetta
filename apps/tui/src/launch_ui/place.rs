@@ -264,8 +264,12 @@ impl Dialog {
                     self.error = refused(now).unwrap_or_else(|| CHANGED.into());
                 }
             }
-            None if self.error.is_empty() || self.error == CHANGED => {}
-            None => self.error = refused(self.arguments()).unwrap_or_default(),
+            None if self.error.is_empty() => {}
+            None => match refused(self.arguments()) {
+                Some(refused) => self.error = refused,
+                None if self.error == CHANGED => {}
+                None => self.error.clear(),
+            },
         }
     }
 

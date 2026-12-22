@@ -21,11 +21,11 @@ The owner's rules: change only when asked; add new ones here.
 
 - Place shows for the record named as Project, else the one whose checkout here holds the folder, never Chats: `default_place` first, each with os, tags, and checkout, clone, or refusal. A refused place never reaches confirmation.
 - A place launches by `project_id`, `place`, and `subdir`. `host` with a folder outside every checkout here launches by folder, unless the record has no checkout here and the untyped folder is not here (another worker's): then by `project_id`, cloning first. A cloning launch follows the job (`create_after_clone`); Esc closes the dialog and the launch continues, opening nothing.
-- A folder launch by a sandbox project's name would start in its sandbox. On `host`, an untyped folder outside the checkout here (a sandbox pane's) gives way to that checkout.
+- A launch by folder sends `place: host`, which keeps it here though a sandbox has the project's name. On `host`, an untyped folder outside the checkout here (a sandbox pane's) gives way to that checkout.
 - The place decides, never the project's name: a sandbox has no Login row and only the harnesses it runs, a host the harness the owner had. A focused field keeps the focus as rows come and go.
 - The open dialog follows the lists (`relist`): a picked place, or the project, no longer listed stays, says why, and starts nothing until it is back; a review whose start changed returns to the form.
 - Denied choices stay listed, grayed with the reason ("None allowed here" when nothing is), and refuse at review. Opening, changing place or project, and rereading options move a denied harness or login to the allowed default. A refused start shows the worker's message without its code.
-- A Folder pre-filled from another checkout of the record (a worktree) is the host place's `checkout`: the main checkout, else the worktree seen last, at the same subfolder; a manager's starts where its first member runs. A folder the owner types inside such a worktree launches by `cwd` alone, never `project_id` (which would take the main checkout).
+- A Folder pre-filled from another checkout of the record (a worktree) is the host place's `checkout`: the main checkout, else the worktree seen last, at the same subfolder; a manager's starts where its first member runs. A folder the owner types inside such a worktree launches by `cwd` and `place: host`, never `project_id` (which would take the main checkout).
 
 ## Validation
 

@@ -1719,6 +1719,10 @@ fn a_review_whose_start_changed_goes_back_to_the_form() {
     dialog.relist(&placed_logins(), None);
     assert!(!dialog.confirming());
     assert_eq!(dialog.error, CHANGED);
+    // Then it went away, which is said instead, and came back.
+    dialog.relist(&placed_projects()[..1], None);
+    assert_eq!(dialog.error, "repo is no longer listed");
+    dialog.relist(&placed_logins(), None);
     press(&mut dialog, KeyCode::Enter);
     assert!(dialog.confirming() && dialog.error.is_empty());
     // Something else changed: the review stays.
