@@ -641,4 +641,66 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(ScheduleAgenda.untimed([never, timed]).map(\.title), ["No next run"])
         XCTAssertTrue(ScheduleAgenda.untimed([timed]).isEmpty)
     }
+
+    /// A day's hours: at the default size each 56 points, what starts at a time at its line. A taller item moves the
+    /// hours after it down, and never reaches the line an hour on.
+    func testADaysHoursGrowWhereWhatStartsInThemNeedsTheRoom() {
+        let plain = DayHours(beside: [540, 560, 690].map { .init(minute: $0, height: 44.8) }, hour: 56)
+        for (hour, y) in plain.hours.enumerated() { XCTAssertEqual(y, CGFloat(hour) * 56, accuracy: 0.01) }
+        for (minute, y) in zip([540, 560, 690], plain.tops) { XCTAssertEqual(y, CGFloat(minute) / 60 * 56, accuracy: 0.01) }
+        XCTAssertEqual(plain.place(1005), 938, accuracy: 0.01, "16:45")
+        XCTAssertEqual(plain.height, 1344, accuracy: 0.01)
+
+        let tall = DayHours(beside: [540, 560, 690].map { .init(minute: $0, height: 200) }, hour: 80)
+        XCTAssertEqual(tall.hours[9], 720, accuracy: 0.01, "nothing before it")
+        XCTAssertGreaterThanOrEqual(tall.hours[10], tall.tops[0] + 200)
+        XCTAssertGreaterThanOrEqual(tall.place(620), tall.tops[1] + 200)
+        XCTAssertGreaterThanOrEqual(tall.tops[2], tall.hours[11])
+        XCTAssertEqual(tall.hours[16] - tall.hours[15], 80, accuracy: 0.01)
+
+        let late = DayHours(beside: [.init(minute: 1410, height: 44.8)], hour: 56)
+        XCTAssertGreaterThanOrEqual(late.height, late.tops[0] + 44.8, "23:30 ends inside the grid")
+    }
+
+    /// Between the hours: no item over another, over an hour, or under the time now.
+    func testADaysItemsBetweenItsHoursCoverNothing() {
+        let minutes = [0, 540, 540, 560, 599, 690, 1439]
+        let day = DayHours(between: minutes.map { .init(minute: $0, height: 200) }, hour: 100, label: 50)
+        let hours = day.hours.enumerated().map { (minute: $0.offset * 60, top: $0.element, bottom: $0.element + 50) }
+        let items = zip(minutes, day.tops).map { (minute: $0, top: $1, bottom: $1 + 200) }
+        let all = (hours + items).sorted { $0.top < $1.top }
+        XCTAssertEqual(all.map(\.minute), all.map(\.minute).sorted())
+        for (above, below) in zip(all, all.dropFirst()) { XCTAssertGreaterThanOrEqual(below.top, above.bottom) }
+        XCTAssertGreaterThanOrEqual(day.height, all.last?.bottom ?? .infinity)
+        for minute in 0..<1440 {
+            let now = day.place(minute)
+            XCTAssertFalse(items.contains { $0.top < now + 1 && now < $0.bottom }, "\(minute)")
+            XCTAssertLessThanOrEqual(now, day.place(minute + 1))
+        }
+    }
+
+    /// On the task calendar the hours grow with the text, and one with a long title further.
+    func testTheTaskCalendarGrowsWithTheText() throws {
+        let zone = "Europe/Athens"
+        let calendar = Calendar.gregorian(try XCTUnwrap(TimeZone(identifier: zone)))
+        let start = calendar.startOfDay(for: Date())
+        func entry(_ title: String, _ minute: Int) -> AgendaEntry {
+            let time = start.addingTimeInterval(Double(minute * 60))
+            return AgendaEntry(
+                task: PersonalTask(id: title, hash: "", title: title, deadline: .moment(time, zone: zone)), kind: .deadline, time: time)
+        }
+        let long = "Read the new office contract and write down what is still open before the meeting on Thursday"
+        func height(_ entries: [AgendaEntry], _ size: DynamicTypeSize) -> CGFloat {
+            let view = TaskTimeline(entries: entries, calendar: calendar, zone: zone, day: start.addingTimeInterval(-86_400)) { _ in }
+            return show(view.environment(\.dynamicTypeSize, size), width: 402).height
+        }
+        let hours = height([], .large)
+        XCTAssertEqual(height([entry(long, 540), entry("b", 560)], .large), hours, accuracy: 1, "the default keeps its hours")
+        XCTAssertGreaterThan(height([], .xxxLarge), hours * 1.2)
+        for size in [DynamicTypeSize.xxxLarge, .accessibility1, .accessibility5] {
+            let short = height([entry("b", 540)], size), whole = height([entry(long, 540)], size)
+            XCTAssertGreaterThan(whole, short, "\(size): the hour grows for a long title")
+            XCTAssertGreaterThan(height([entry(long, 540), entry(long + "!", 560)], size), whole, "\(size): two within an hour")
+        }
+    }
 }

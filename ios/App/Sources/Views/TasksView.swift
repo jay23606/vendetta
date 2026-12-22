@@ -748,7 +748,7 @@ struct TaskCalendar: View {
     var edit: (PersonalTask) -> Void
     @State private var day = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    static let hourHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
 
     /// The shown tasks overdue now, in the order the model read once.
     private var overdueTasks: [PersonalTask] {
@@ -794,13 +794,13 @@ struct TaskCalendar: View {
                     .padding(.bottom, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 180)
+                .frame(maxHeight: 180 * min(max(1, scale), 1.3))
                 .fixedSize(horizontal: false, vertical: true)
                 Hairline()
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    timeline(timed, calendar: calendar)
+                    TaskTimeline(entries: timed, calendar: calendar, zone: tasks.timezone, day: day, edit: edit)
                 }
                 .onAppear { scroll(proxy, timed, calendar) }
                 .onChange(of: day) { _, _ in scroll(proxy, tasks.agenda(on: day).filter { $0.time != nil }, calendar) }
@@ -817,55 +817,65 @@ struct TaskCalendar: View {
             })
     }
 
-    private func timeline(_ entries: [AgendaEntry], calendar: Calendar) -> some View {
+    private func scroll(_ proxy: ScrollViewProxy, _ timed: [AgendaEntry], _ calendar: Calendar) {
+        let hour = timed.first?.time.map { calendar.component(.hour, from: $0) }
+            ?? (calendar.isDateInToday(day) ? calendar.component(.hour, from: Date()) : 8)
+        proxy.scrollTo(max(0, hour - 1), anchor: .top)
+    }
+}
+
+/// The hours with the timed items beside them. Larger text makes both taller, so each title is whole; at the
+/// accessibility sizes, or with three side by side at a larger one, items stand between the hours instead.
+struct TaskTimeline: View {
+    let entries: [AgendaEntry]
+    let calendar: Calendar
+    let zone: String
+    let day: Date
+    var edit: (PersonalTask) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+
+    var body: some View {
         let columns = Self.columns(entries, calendar: calendar)
-        return ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                ForEach(0..<24, id: \.self) { hour in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(String(format: "%02d:00", hour))
-                            .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
-                            .frame(width: 42, alignment: .trailing)
-                            .offset(y: -7)
-                        Hairline(color: Quiet.rule2)
-                    }
-                    .frame(height: Self.hourHeight, alignment: .top)
-                    .id(hour)
+        let larger = typeSize > .large
+        let scale = max(1, scale)
+        let between = typeSize.isAccessibilitySize || larger && columns.values.contains { $0.1 > 2 }
+        let hour = 56 * scale
+        // "23:00" takes 36 pt at the default size.
+        let label = max(42, 36 * scale)
+        let rise = 7 * scale
+        DayGrid(hour: hour, lead: label + 8, rise: between ? 0 : rise, itemHeight: larger ? nil : hour * 0.8, between: between) {
+            ForEach(0..<24, id: \.self) { hour in
+                HStack(alignment: between ? .center : .top, spacing: 8) {
+                    Text(String(format: "%02d:00", hour))
+                        .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
+                        .fixedSize()
+                        .frame(width: between ? nil : label, alignment: .trailing)
+                    Hairline(color: Quiet.rule2).padding(.top, between ? 0 : rise)
                 }
+                .id(hour)
             }
             if calendar.isDateInToday(day) {
-                let now = Date()
                 // Now, across the hours: the only colour on the grid.
                 Rectangle().fill(Quiet.alarm).frame(height: 1)
-                    .padding(.leading, 50)
-                    .offset(y: Self.offset(now, calendar))
                     .accessibilityHidden(true)
+                    .layoutValue(key: DayGrid.Part.self, value: .now(Self.minute(Date(), calendar)))
             }
-            // Every block placed from the grid's top by its own time, never after the one before it.
-            GeometryReader { geometry in
-                let width = geometry.size.width - 58
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                    ForEach(entries) { entry in
-                        let (column, count) = columns[entry.id] ?? (0, 1)
-                        EntryBlock(entry: entry, zone: tasks.timezone) { edit(entry.task) }
-                            .frame(width: width / CGFloat(count) - 4, height: Self.hourHeight * 0.8)
-                            .padding(.leading, 54 + width / CGFloat(count) * CGFloat(column))
-                            .padding(.top, Self.offset(entry.time!, calendar))
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            ForEach(entries) { entry in
+                let (column, count) = columns[entry.id] ?? (0, 1)
+                EntryBlock(entry: entry, zone: zone, whole: larger) { edit(entry.task) }
+                    .layoutValue(key: DayGrid.Part.self, value: .item(minute: Self.minute(entry.time!, calendar), column: column, of: count))
             }
         }
-        .frame(height: Self.hourHeight * 24)
-        .padding(.leading, 8)
+        .padding(.leading, between ? Quiet.Metrics.side : 8)
         .padding(.trailing, Quiet.Metrics.side)
-        .padding(.vertical, 12)
+        .padding(.top, 5 + rise)
+        .padding(.bottom, 12)
     }
 
-    static func offset(_ time: Date, _ calendar: Calendar) -> CGFloat {
+    static func minute(_ time: Date, _ calendar: Calendar) -> Int {
         let parts = calendar.dateComponents([.hour, .minute], from: time)
-        return (CGFloat(parts.hour ?? 0) + CGFloat(parts.minute ?? 0) / 60) * hourHeight
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
     }
 
     /// Side-by-side columns for entries less than an hour apart.
@@ -884,18 +894,14 @@ struct TaskCalendar: View {
         }
         return result
     }
-
-    private func scroll(_ proxy: ScrollViewProxy, _ timed: [AgendaEntry], _ calendar: Calendar) {
-        let hour = timed.first?.time.map { calendar.component(.hour, from: $0) }
-            ?? (calendar.isDateInToday(day) ? calendar.component(.hour, from: Date()) : 8)
-        proxy.scrollTo(max(0, hour - 1), anchor: .top)
-    }
 }
 
 /// A timed item on the hours: a soft block with its title, and its time with what kind of date it is (due in the alarm tone once overdue).
 struct EntryBlock: View {
     let entry: AgendaEntry
     let zone: String
+    /// Its whole title, however many lines, in a block as tall as that takes.
+    var whole = false
     var action: () -> Void
 
     var body: some View {
@@ -904,19 +910,15 @@ struct EntryBlock: View {
                 Text(entry.task.title)
                     .secondFont(.medium)
                     .foregroundStyle(Quiet.ink)
-                    .lineLimit(2)
-                HStack(spacing: 4) {
-                    if let time = entry.time {
-                        Text(time.formatted(Date.FormatStyle(timeZone: TimeZone(identifier: zone) ?? .current).hour().minute()))
-                            .font(Quiet.Fonts.time)
-                            .monospacedDigit()
-                            .foregroundStyle(Quiet.ink2)
+                    .lineLimit(whole ? nil : 2)
+                if whole {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { when }
+                        VStack(alignment: .leading, spacing: 0) { when }
                     }
-                    Text(entry.kind == .deadline ? "Due" : "Starts")
-                        .font(Quiet.Fonts.meta)
-                        .foregroundStyle(entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarmInk : Quiet.muted)
+                } else {
+                    HStack(spacing: 4) { when }.lineLimit(1)
                 }
-                .lineLimit(1)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -927,6 +929,17 @@ struct EntryBlock: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
     }
+
+    @ViewBuilder private var when: some View {
+        if let time = entry.time {
+            Text(time.formatted(Date.FormatStyle(timeZone: TimeZone(identifier: zone) ?? .current).hour().minute()))
+                .font(Quiet.Fonts.time)
+                .foregroundStyle(Quiet.ink2)
+        }
+        Text(entry.kind == .deadline ? "Due" : "Starts")
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarmInk : Quiet.muted)
+    }
 }
 
 /// Seven days, each with dots for how much it holds; arrows and swipes move by week.
@@ -934,20 +947,26 @@ struct WeekStrip: View {
     let tasks: TaskList
     @Binding var day: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
-    var body: some View {
+    /// A seventh of a phone's width holds two digits up to `accessibility1`.
+    var body: some View { strip.dynamicTypeSize(...DynamicTypeSize.accessibility1) }
+
+    @ViewBuilder private var strip: some View {
         let calendar = tasks.calendar
         let week = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? calendar.startOfDay(for: day)
         let load = tasks.load(from: week, days: 7)
+        let circle = 36 * min(max(1, scale), 1.25)
         VStack(spacing: 8) {
             HStack {
                 Button { move(-7) } label: { arrow("chevron.left") }.accessibilityLabel("Previous week")
                 Spacer()
                 Text(day.formatted(.dateTime.month(.wide).year())).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 if !calendar.isDateInToday(day) {
                     Button { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } } label: {
-                        Text("Today").secondFont().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        Text("Today").secondFont().fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
                 }
                 Button { move(7) } label: { arrow("chevron.right") }.accessibilityLabel("Next week")
@@ -967,7 +986,8 @@ struct WeekStrip: View {
                             Text(date.formatted(.dateTime.day()))
                                 .font(.body.weight(today || selected ? .semibold : .regular).monospacedDigit())
                                 .foregroundStyle(selected ? Quiet.paper : today ? Quiet.ink : Quiet.ink2)
-                                .frame(width: 36, height: 36)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(width: circle, height: circle)
                                 .background(selected ? Quiet.ink : Color.clear, in: Circle())
                             HStack(spacing: 2) {
                                 ForEach(0..<min(load[offset], 3), id: \.self) { _ in
