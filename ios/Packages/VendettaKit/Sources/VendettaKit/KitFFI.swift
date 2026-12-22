@@ -6979,7 +6979,8 @@ public func FfiConverterTypeKitCarryTopic_lower(_ value: KitCarryTopic) -> RustB
  * One chat's messages as they changed: gone; or in a new `order`, with the
  * messages that are new or changed in `changed`; or else changed in place
  * (`updated`, at their indexes) and added at the end (`appended`).
- * `changed` holds them packed, in order (`Pack`).
+ * `changed` holds them packed, in order (`Pack`); `active` is when the chat was
+ * last active by its messages (`chat::last_active`).
  */
 public struct KitChatChange {
     public var key: String
@@ -6988,16 +6989,18 @@ public struct KitChatChange {
     public var changed: Data
     public var updated: [UInt32]
     public var appended: UInt32
+    public var active: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(key: String, gone: Bool, order: [String]?, changed: Data, updated: [UInt32], appended: UInt32) {
+    public init(key: String, gone: Bool, order: [String]?, changed: Data, updated: [UInt32], appended: UInt32, active: Int64?) {
         self.key = key
         self.gone = gone
         self.order = order
         self.changed = changed
         self.updated = updated
         self.appended = appended
+        self.active = active
     }
 }
 
@@ -7026,6 +7029,9 @@ extension KitChatChange: Equatable, Hashable {
         if lhs.appended != rhs.appended {
             return false
         }
+        if lhs.active != rhs.active {
+            return false
+        }
         return true
     }
 
@@ -7036,6 +7042,7 @@ extension KitChatChange: Equatable, Hashable {
         hasher.combine(changed)
         hasher.combine(updated)
         hasher.combine(appended)
+        hasher.combine(active)
     }
 }
 
@@ -7053,7 +7060,8 @@ public struct FfiConverterTypeKitChatChange: FfiConverterRustBuffer {
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
                 changed: FfiConverterData.read(from: &buf), 
                 updated: FfiConverterSequenceUInt32.read(from: &buf), 
-                appended: FfiConverterUInt32.read(from: &buf)
+                appended: FfiConverterUInt32.read(from: &buf), 
+                active: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -7064,6 +7072,7 @@ public struct FfiConverterTypeKitChatChange: FfiConverterRustBuffer {
         FfiConverterData.write(value.changed, into: &buf)
         FfiConverterSequenceUInt32.write(value.updated, into: &buf)
         FfiConverterUInt32.write(value.appended, into: &buf)
+        FfiConverterOptionInt64.write(value.active, into: &buf)
     }
 }
 

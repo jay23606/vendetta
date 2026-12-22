@@ -5,7 +5,7 @@ use super::state::{
     Changes, FORMAT, MAX_MESSAGES, State, UNCONFIRMED, delivery, key, later, reason, same_content,
     sort_key,
 };
-use crate::models::{AgentState, Delivery, Message, Sender, Topic};
+use crate::models::{AgentState, Delivery, Message, Sender};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use vendetta_app_wire as wire;
@@ -18,6 +18,24 @@ fn counts(message: &Message, muted: bool) -> bool {
     } else {
         message.counts_unread()
     }
+}
+
+/// The newest of a chat's messages that no folded routine run holds: the card, its
+/// work and its routine replies leave the row as they were.
+fn latest(list: &[Message]) -> Option<&Message> {
+    let spans = crate::rows::routine_spans(list);
+    list.iter().enumerate().rev().find_map(|(at, m)| {
+        let held = spans
+            .iter()
+            .any(|&(first, end, _)| (first..end).contains(&at));
+        (!held && !m.routine).then_some(m)
+    })
+}
+
+/// When a chat holding `list` was last active: its newest message's time outside a folded
+/// routine run. One holding routine runs alone was last active before the oldest of them.
+pub fn last_active(list: &[Message]) -> Option<i64> {
+    latest(list).or(list.first()).map(|m| m.ts)
 }
 
 /// What a chat waits on the owner for.
@@ -83,10 +101,11 @@ impl Chat {
             .collect()
     }
 
-    /// When a chat was last active, as the list orders it: its newest
-    /// message's time outside a folded routine run, else when it was made.
-    pub fn activity(&self, topic: &Topic) -> i64 {
-        self.latest(&topic.id).map_or(topic.created_ms, |m| m.ts)
+    /// When a chat was last active, as every screen says it: by its messages (`last_active`),
+    /// else when it was made. None for a chat not held.
+    pub fn activity(&self, topic: Option<&str>) -> Option<i64> {
+        last_active(self.list(&key(topic)))
+            .or_else(|| Some(self.state.topics.get(topic?)?.created_ms))
     }
 
     /// What a chat waits on the owner for while its agent is in `state`: its newest open
@@ -134,22 +153,7 @@ impl Chat {
     /// newest at all when it holds only those); none while it has none.
     pub fn row_preview(&self, topic: Option<&str>, state: AgentState) -> Option<String> {
         let list = self.list(&key(topic));
-        self.latest(&key(topic))
-            .or(list.last())
-            .map(|m| m.row_preview(state))
-    }
-
-    /// A chat's newest message that no folded routine run holds: the card, its
-    /// work and its routine replies leave the row as they were.
-    fn latest(&self, k: &str) -> Option<&Message> {
-        let list = self.list(k);
-        let spans = crate::rows::routine_spans(list);
-        list.iter().enumerate().rev().find_map(|(at, m)| {
-            let held = spans
-                .iter()
-                .any(|&(first, end, _)| (first..end).contains(&at));
-            (!held && !m.routine).then_some(m)
-        })
+        latest(list).or(list.last()).map(|m| m.row_preview(state))
     }
 
     /// The cards above a chat's composer for messages sent while its agent works (`queued`). While

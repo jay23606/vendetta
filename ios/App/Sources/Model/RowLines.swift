@@ -9,13 +9,13 @@ struct RowLines: Equatable {
     var said: String?
     /// What it is doing, else its latest words on one line, for the strip under a page.
     var subtitle = ""
-    /// When the newest message came.
+    /// When it was last active (`ChatState.activity`).
     var sinceMs: Int64?
 
     init() {}
 
-    init(latest message: Message?, state: AgentState, tool: CurrentTool?, preview: String? = nil) {
-        sinceMs = message?.ts
+    init(active: Int64?, state: AgentState, tool: CurrentTool?, preview: String? = nil) {
+        sinceMs = active
         said = preview
         subtitle = Self.line(state: state, tool: tool, preview: preview)
     }
