@@ -1,6 +1,6 @@
 // The web client against the mock endpoint: photos, interactive pages, pins, and page links.
 import { readFileSync } from "node:fs";
-import { type Page, expect } from "@playwright/test";
+import { type Frame, type Page, expect } from "@playwright/test";
 import { MOCK, chatAtRest, open, pageShown, sentFrames, settled, test } from "./helpers";
 
 test("opens photos in the viewer and steps through them", async ({ page }) => {
@@ -306,13 +306,13 @@ test("a link in a message opens the page the reply carries, or the one Vendetta'
 
 /** A page longer than its card, what it brings into view far down it. */
 const SCROLL_TEST = `<!doctype html><html><head><title>Scroll test</title><style>body{margin:0}</style></head><body>
-<a id="link" href="#low">Down</a> <button id="press">Bring it up</button> <button id="late">Later</button>
+<a id="link" href="#low">Down</a> <button id="press">Bring it up</button> <button id="late">Later</button> <button id="down" onmousedown="low.scrollIntoView()">Held</button>
 <div style="height:1200px"></div>
 <h2 id="low" tabindex="-1">Low words</h2><svg id="svg" tabindex="0" width="20" height="20"></svg>
 <form id="form"><label id="label">Name <input id="must" required></label></form>
 <button id="opener" popovertarget="pop">Open</button><div id="pop" popover style="inset:auto;position:absolute;top:1400px"><input id="popped" autofocus></div>
 <dialog id="dialog" style="position:absolute;top:1300px"><button hidden>No</button><button id="ok">OK</button></dialog>
-<iframe id="nested" srcdoc="<p>In a frame</p><div style='height:400px'></div><b id='deep'>Deep</b><script>onmessage=()=>document.getElementById('deep').scrollIntoView()</script>"></iframe>
+<iframe id="nested" srcdoc="<button id='up' onclick='deep.scrollIntoView()'>Up</button><div style='height:400px'></div><b id='deep'>Deep</b><script>onmessage=()=>document.getElementById('deep').scrollIntoView()</script>"></iframe>
 <div style="height:900px"></div>
 <script>
 const low = document.getElementById("low");
@@ -414,33 +414,104 @@ test("a chat at its end stays there as a page jumps, also while a message arrive
   await expect(card).toHaveCount(1);
 });
 
-test("the owner scrolls the chat past a page that keeps asking to move it", async ({ page }) => {
-  const { inside, box, place, rest, drawn } = await scrollTest(page);
-  const stood = await rest();
-  await inside.evaluate(() => {
-    let n = 0;
-    setInterval(() => {
-      location.hash = `nowhere-${n++}`;
-      document.getElementById("low")!.focus({ preventScroll: true });
-    }, 30);
+/** The page asks to move the chat all the time, to where it already is inside. */
+const busy = (inside: Frame) =>
+  inside.evaluate(() => {
+    const low = document.getElementById("low")!;
+    low.scrollIntoView({ behavior: "instant" });
+    setInterval(() => low.click(), 30);
   });
+
+test("the owner scrolls the chat past a page that keeps asking to move it", async ({ page }) => {
+  const { inside, box, place, fromEnd, rest, drawn } = await scrollTest(page);
+  await rest();
+  await busy(inside);
+  await drawn();
+  const stood = await place();
   await box.hover({ position: { x: 40, y: 40 } });
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
   await expect.poll(place).toBeLessThan(stood - 300);
   const there = await place();
   await drawn();
   expect(Math.abs((await place()) - there)).toBeLessThan(120);
+
+  // By key, by Tab to what is out of sight, by the scrollbar, and by the app's own button.
+  const at = async (top: number) => {
+    await page.waitForTimeout(400);
+    await box.evaluate((el, to) => el.scrollTo({ top: to, behavior: "instant" }), top);
+    await box.focus();
+    await page.waitForTimeout(400);
+  };
+  await at(stood);
+  await box.press("Home");
+  await expect.poll(place, "Home").toBeLessThan(2);
+  await page.waitForTimeout(400);
+  await box.press("End");
+  await expect.poll(fromEnd, "End").toBeLessThan(2);
+  await page.waitForTimeout(400);
+  await box.press("PageUp");
+  await expect.poll(fromEnd, "Page Up").toBeGreaterThan(300);
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "Jump to latest" }).click();
+  await expect.poll(fromEnd, "Jump to latest").toBeLessThan(2);
+  // From a control far above, Tab brings the next one there into sight.
+  await page.waitForTimeout(400);
+  await box.evaluate((el) => el.querySelector<HTMLElement>("a, button")!.focus({ preventScroll: true }));
+  await page.keyboard.press("Tab");
+  const inSight = () =>
+    box.evaluate((el) => {
+      const [on, chat] = [document.activeElement!.getBoundingClientRect(), el.getBoundingClientRect()];
+      return el.contains(document.activeElement) && on.bottom > chat.top && on.top < chat.bottom;
+    });
+  await expect.poll(inSight, "Tab").toBe(true);
+});
+
+test("two pages in one chat jump at once and the chat stays", async ({ page }) => {
+  const { inside, place, rest, drawn } = await scrollTest(page);
+  await postPage(SCROLL_TEST.replace("Scroll test", "Second page"), "t4", "2026-10-31-second-page.html");
+  const other = page.locator(".page-card", { hasText: "Second page" });
+  await expect(other.locator(".page-frame__loading")).toHaveCount(0);
+  const second = (await (await other.locator("iframe").elementHandle())!.contentFrame())!;
+  const stood = await rest();
+  await Promise.all([inside.evaluate("low.scrollIntoView()"), second.evaluate("low.scrollIntoView()")]);
+  await drawn();
+  expect(await place()).toBe(stood);
+  await busy(second);
+  await inside.evaluate("scrollTo(0, 0); low.scrollIntoView()");
+  await drawn();
+  expect(await place()).toBe(stood);
+});
+
+test("a chat close to its end stays as close when a page jumps, and a smooth jump does not ride on the owner's wheel", async ({ page }) => {
+  const { inside, box, place, fromEnd, drawn } = await scrollTest(page);
+  await box.evaluate((el) => el.scrollTo({ top: el.scrollHeight - el.clientHeight - 60, behavior: "instant" }));
+  await drawn();
+  await inside.evaluate("low.scrollIntoView()");
+  await drawn();
+  expect(Math.abs((await fromEnd()) - 60)).toBeLessThan(2);
+  const stood = await place();
+  await box.hover({ position: { x: 40, y: 40 } });
+  await page.mouse.wheel(0, 20);
+  await inside.evaluate("scrollTo(0, 0); void low.scrollIntoView({ behavior: 'smooth' })");
+  // sleep-ok: nothing carries the chat on for as long as the page's glide lasts
+  await page.waitForTimeout(1200);
+  expect(Math.abs((await place()) - stood)).toBeLessThan(150);
 });
 
 test("the owner's press on a page, a #id link or a button, brings what it opens to them, and a second later the page is on its own", async ({ page }) => {
   const { card, inside, place, rest, drawn } = await scrollTest(page);
   const frame = card.frameLocator("iframe");
-  for (const id of ["link", "press"]) {
+  for (const id of ["link", "press", "down"]) {
     const stood = await rest();
     await frame.locator(`#${id}`).click();
     await expect.poll(place, id).toBeGreaterThan(stood + 100);
     expect(await inside.evaluate(() => Math.abs(document.getElementById("low")!.getBoundingClientRect().top)), id).toBeLessThan(2);
   }
+  // In a frame of the page's own too.
+  const before = await rest();
+  await inside.evaluate(() => scrollTo({ top: document.getElementById("nested")!.offsetTop, behavior: "instant" }));
+  await frame.frameLocator("#nested").locator("#up").click();
+  await expect.poll(place, "in a frame").not.toBe(before);
   await rest();
   await frame.locator("#late").click();
   const stood = await place();
@@ -451,12 +522,15 @@ test("the owner's press on a page, a #id link or a button, brings what it opens 
 
 test("a form in a page submits to the page's own code and goes nowhere", async ({ page }) => {
   await open(page, "#/topic/t4");
-  await postPage(`<!doctype html><title>Form test</title><form id="add" action="https://example.com/"><input id="what"><button>Add</button></form><p id="out"></p>
+  await postPage(`<!doctype html><title>Form test</title><form id="add" action="https://example.com/"><input id="what"><button>Add</button></form><dialog id="ask" open><form method="dialog"><button value="yes">Yes</button></form></dialog><p id="out"></p>
 <script>document.addEventListener("submit", (e) => (document.getElementById("out").textContent = "Added " + document.getElementById("what").value))</script>`);
   const frame = page.locator(".page-card", { hasText: "Form test" }).frameLocator("iframe");
   await frame.locator("#what").fill("milk");
   await frame.locator("#what").press("Enter");
   await expect(frame.locator("#out")).toHaveText("Added milk");
+  // A dialog's own form closes it.
+  await frame.getByRole("button", { name: "Yes" }).click();
+  expect(await frame.locator("#ask").evaluate((dialog) => [(dialog as HTMLDialogElement).open, (dialog as HTMLDialogElement).returnValue])).toEqual([false, "yes"]);
   await frame.locator("#add").evaluate((form) => (form as HTMLFormElement).submit());
   await expect(frame.locator("#out")).toHaveText("Added milk");
 });

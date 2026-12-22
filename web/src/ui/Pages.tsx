@@ -121,6 +121,7 @@ export function PageFrame({ html, page, topic, full, mode, preview, onSent }: { 
         }
         case "moves":
         case "held":
+        case "swiped":
           return pageStays(data.method);
         case "send": {
           if (preview) return answer(from, data.id, { kind: "failed", message: "This is a preview: sending is off" });

@@ -48,6 +48,9 @@ export function scrolledItself(el: Element, by: number) {
 /** How far `el` has moved so far without the reader. */
 export const movedOurselves = (el: Element): number => moves.get(el) ?? 0;
 
+/** Whether the app is gliding `el` now. */
+export const glides = (el: Element): boolean => gliding.has(el);
+
 /** Scrolls `el` by `run`, as the app's own move and not the reader's. */
 export function scrollOurselves(el: Element, run: () => void, smooth = false) {
   const before = el.scrollTop;

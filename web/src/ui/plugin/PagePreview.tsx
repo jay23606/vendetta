@@ -150,10 +150,15 @@ function Drawn({ blob, aspect, width, fallback }: { blob: string; aspect: number
   );
 }
 
-/** Holds the page still, and what is around it: a page's own `scrollIntoView` or `focus` would scroll and focus the gallery it is drawn in. */
+/**
+ * Holds the page still, and what is around it: what a page brings into view or focuses would scroll the gallery it is
+ * drawn in and take the focus from it. A dialog opens as a picture of itself.
+ */
 const STILL =
   "<style>html,body{overflow:hidden!important;scrollbar-width:none}*{animation-play-state:paused!important;caret-color:transparent}</style>" +
-  "<script>Element.prototype.scrollIntoView=HTMLElement.prototype.focus=function(){}</script>";
+  "<script>(function(E,D){E.scrollIntoView=E.scrollIntoViewIfNeeded=HTMLElement.prototype.focus=SVGElement.prototype.focus=function(){};" +
+  "D.show=D.showModal=function(){this.setAttribute('open','')}" +
+  "})(Element.prototype,HTMLDialogElement.prototype)</script>";
 
 /** The page in a sandboxed frame that only reads its starting state. */
 function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blob: string; mode: "light" | "dark"; scale: number; height: number; onShown: () => void }) {
@@ -174,7 +179,7 @@ function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blo
         if (data.method === "load") {
           const outcome = await store.loadPageState(blob);
           reply(outcome.kind === "done" ? { ok: true, value: outcome.value ?? null } : { ok: false, message: outcome.message });
-        } else if (data.method === "moves" || data.method === "held") {
+        } else if (data.method === "moves" || data.method === "held" || data.method === "swiped") {
           pageStays(data.method);
         } else if (data.method === "send" || data.method === "save") {
           reply({ ok: false, message: "This is a preview" });
@@ -194,6 +199,8 @@ function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blo
       title="Preview"
       tabIndex={-1}
       aria-hidden
+      // Nothing in it takes the focus, whatever its code opens.
+      inert
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       loading="lazy"

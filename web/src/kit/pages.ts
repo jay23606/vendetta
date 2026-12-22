@@ -138,8 +138,8 @@ const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src '
  * seconds of the owner's own click or key press on the page. It reports the
  * page's height once the frame has a width: a frame not yet laid out is 0 px
  * wide, and the page would measure every word on a line of its own. It
- * says when the page's code may scroll the chat around it (`PAGE_SCROLL`), which
- * only the owner's press lets it do, as on a `#id` link.
+ * says when the page's code may have scrolled the chat around it without the owner's
+ * press (`PAGE_SCROLL`), so the host can put it back.
  */
 export function pageScript(token: string): string {
   return `(function(){
@@ -165,7 +165,7 @@ window.webkit=window.webkit||{};window.webkit.messageHandlers=window.webkit.mess
 window.webkit.messageHandlers.vendetta=handler;
 function size(){if(!innerWidth)return;port.postMessage({method:"height",height:Math.ceil(document.documentElement.getBoundingClientRect().height)})}
 document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href");if(/^(https?|mailto|tel):/i.test(h)){a.target="_blank";a.rel="noopener noreferrer";return}e.preventDefault();if(h.charAt(0)==="#"){var t=h.length>1&&document.getElementById(decodeURIComponent(h.slice(1)));if(t)t.scrollIntoView()}},true);
-document.addEventListener("submit",function(e){e.preventDefault()},true);
+document.addEventListener("submit",function(e){var b=e.submitter,m=b&&b.getAttribute("formmethod")||Element.prototype.getAttribute.call(e.target,"method")||"";if(m.toLowerCase()!=="dialog")e.preventDefault()},true);
 addEventListener("load",function(){size();new ResizeObserver(size).observe(document.documentElement)});
 })();`;
 }
