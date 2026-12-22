@@ -1403,8 +1403,8 @@ def main():
                 asker.until(lambda text: 'Esc leave' in text, 'Enter did not open the message box')
                 asker.type(words)
                 asker.keys('Enter')
-                asker.until(lambda text: words in chat_of(text) and '◷ Waiting' in chat_of(text),
-                            f'{words!r} did not show as waiting')
+                asker.until(lambda text: words in chat_of(text) and '◷ Queued' in chat_of(text),
+                            f'{words!r} did not show as queued')
                 asker.keys('Escape')
                 asker.keys('Up')
                 asker.until(lambda text: any('▌' in line and words in line for line in text.splitlines()),
@@ -1417,7 +1417,7 @@ def main():
             asker.keys(number(menu, 'Cancel'))
             wait(lambda: stand_in.called('cancel_prompt'),
                  lambda: f'No cancel reached the worker: {stand_in.errors[-10:]}')
-            asker.until(lambda text: 'Cancelled' in chat_of(text) and '◷ Waiting' not in chat_of(text),
+            asker.until(lambda text: 'Cancelled' in chat_of(text) and '◷ Queued' not in chat_of(text),
                         'The cancelled message did not read Cancelled')
             asker.keys('Escape')
             asker.until(lambda text: 'Water the seedlings' not in chat_of(text), 'Esc did not close the chat')
@@ -1426,7 +1426,7 @@ def main():
             asker.keys(number(menu, 'Send now'))
             wait(lambda: len(stand_in.called('interrupt_agent')) == 2,
                  lambda: f'Send now did not interrupt the turn: {stand_in.errors[-10:]}')
-            asker.until(lambda text: re.search(r'Runner\s+Ready', text) and '◷ Waiting' not in chat_of(text)
+            asker.until(lambda text: re.search(r'Runner\s+Ready', text) and '◷ Queued' not in chat_of(text)
                         and 'Read' in chat_of(text), 'The message Send now sent did not read Read')
             print('PASS . on a waiting message offers Send now and Cancel: Cancel withdraws it, '
                   'Send now stops the turn and it is read')
