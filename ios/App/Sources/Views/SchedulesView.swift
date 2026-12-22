@@ -1057,12 +1057,13 @@ struct ScheduleEditor: View {
     private func save() {
         saving = true
         let config = draft.config
+        let going = model.forms.send(draftName)
         Task {
             let outcome = await model.changeSchedule(
                 original == nil ? "create" : "update", config, success: original == nil ? "Schedule added" : "Saved")
             saving = false
-            guard case .done = outcome else { return }
-            model.forms.drop(draftName)
+            guard case .done = outcome else { return model.forms.settle(going, taken: false) }
+            model.forms.settle(going, taken: true)
             dismiss()
         }
     }

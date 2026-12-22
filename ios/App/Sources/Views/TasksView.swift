@@ -761,11 +761,12 @@ struct TaskEditor: View {
         let change = TaskChange.details(
             target.task, title: trimmed, notes: notes, scheduled: start.value(zone: zone), deadline: deadline.value(zone: zone),
             priority: priority, status: target.task == nil ? nil : status, projects: projects)
+        let going = model.forms.send(draftName)
         Task {
             let applied = await model.changeTask(change, success: target.task == nil ? "Task added" : nil)
+            model.forms.settle(going, taken: applied != nil)
             saving = false
             guard applied != nil else { return }
-            model.forms.drop(draftName)
             dismiss()
         }
     }

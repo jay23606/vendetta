@@ -102,14 +102,15 @@ struct PhotoEditor: View {
     }
 
     /// What was drawn and typed, kept as a link closes the editor.
-    private struct Draft {
+    struct Draft {
         var edit: PhotoEditState
         var history, undone: [PhotoEditState]
         var typing: MarkPoint?
         var typed: String
     }
 
-    private var draftName: String { "photo \(photo)" }
+    private var draftName: String { Self.draftName(photo) }
+    static func draftName(_ photo: String) -> String { "photo \(photo)" }
 
     private var typingShown: Binding<Bool> {
         Binding(get: { typing != nil }, set: { if !$0 { typing = nil } })

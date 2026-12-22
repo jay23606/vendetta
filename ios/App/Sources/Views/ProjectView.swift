@@ -733,12 +733,13 @@ struct ProjectSettingsSheet: View {
         saving = true
         let old = project.name
         let new = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let going = model.forms.send(draftName)
         Task {
             let ok = await model.setProject(
                 project, name: project.isChats ? nil : new, color: color, defaultPlace: place)
+            model.forms.settle(going, taken: ok)
             saving = false
             guard ok else { return }
-            model.forms.drop(draftName)
             if !project.isChats && new != old { model.renamedProject(from: old, to: new) }
             dismiss()
         }

@@ -240,7 +240,7 @@ final class CoversTests: XCTestCase {
         let screen = try XCTUnwrap(window?.rootViewController)
         for leaves in ["stays", "screen", "sheet"] {
             model.path = []
-            model.opening = ("t-coach", AppModel.PushFrom(place: model.place))
+            model.opening = ("t-coach", model.here())
             if leaves == "screen" { model.path = [.settings] }
             if leaves == "sheet" { screen.present(UIViewController(), animated: false, completion: nil) }
             model.openCreated()
@@ -341,6 +341,96 @@ final class CoversTests: XCTestCase {
         XCTAssertTrue(back)
     }
 
+    /// A form opened anew while the first is still being sent is a form of its own.
+    func testAFormOpenedWhileAnotherIsSentKeepsItsOwn() {
+        let forms = FormDrafts()
+        let (first, second) = (UUID(), UUID())
+        forms.opened(first, "new agent") { "one" }
+        let going = forms.send("new agent")
+        forms.keep()
+        forms.closed(first)
+        XCTAssertFalse(forms.stands(going))
+        forms.opened(second, "new agent") { "two" }
+        forms.settle(going, taken: true)
+        XCTAssertNil(forms.take("new agent", as: String.self))
+        forms.keep()
+        XCTAssertEqual(forms.take("new agent"), "two")
+    }
+
+    /// Where the owner was moves along with the app's own moves, whatever waits on it.
+    func testWhatWaitsOutlastsTheAppsOwnMoves() async throws {
+        let model = await synced()
+        try show(Text("Screen"), model)
+        let from = model.here()
+        model.movingScreens { model.path = [.topic("t-lead")] }
+        XCTAssertTrue(model.stayed(from))
+        model.path = [.settings]
+        XCTAssertFalse(model.stayed(from))
+        let refs = try XCTUnwrap(model.state.messages["t-lead"]?.first { $0.refs != nil && $0.from == .agent }?.refs)
+        // Not known by this message: asked of the server, as the owner goes elsewhere.
+        model.path = [.topic("t-lead")]
+        async let opened: Void = model.openReference(try XCTUnwrap(Reference(link: refs[0].link)), from: "t-lead")
+        await Task.yield()
+        model.path = [.settings]
+        try await opened
+        XCTAssertEqual(model.path, [.settings])
+    }
+
+    /// A quick voice note a link closed waits unsent in its chat.
+    func testAVoiceNoteALinkClosedWaitsInItsChat() async throws {
+        VoiceRecorder.scripted = true
+        defer { VoiceRecorder.scripted = false }
+        let model = await synced()
+        try show(Text("Screen").sheet(isPresented: .constant(true)) { QuickVoiceNote(topic: "t-coach", title: "Coach").environment(model) }, model)
+        let up = await wait { self.cover?.isBeingPresented == false }
+        XCTAssertTrue(up)
+        try? await Task.sleep(for: .milliseconds(300))
+        model.show(.topic("t-lead"))
+        let note = model.state.messages["t-coach"]?.last
+        XCTAssertEqual(note?.kind, .voice)
+        XCTAssertEqual(note?.outcome, .failed)
+    }
+
+    /// The photo editor has its drawing and a text being typed again, and keeps them again.
+    func testThePhotoEditorKeepsItsDrawing() async throws {
+        let model = await synced()
+        let nest = Nest()
+        try show(NestView(nest: nest), model)
+        try await needsStateReset(nest)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        let edit = PhotoEditState(base: image, shapes: [])
+        model.forms.keep(
+            PhotoEditor.Draft(edit: edit, history: [edit], undone: [], typing: MarkPoint(x: 0.5, y: 0.5), typed: "Here"),
+            for: PhotoEditor.draftName("p"))
+        nest.form = AnyView(PhotoEditor(image: image, photo: "p") { _ in }.environment(model))
+        nest.first = true
+        let up = await wait { self.words == "Here" }
+        XCTAssertTrue(up)
+        model.show(.topic("t-coach"))
+        let closed = await wait { self.cover == nil }
+        XCTAssertTrue(closed)
+        let kept = model.forms.take(PhotoEditor.draftName("p"), as: PhotoEditor.Draft.self)
+        XCTAssertEqual(kept?.typed, "Here")
+        XCTAssertEqual(kept?.history.count, 1)
+    }
+
+    /// A link's address half typed is there when it is asked for again.
+    func testALinksAddressIsKept() async throws {
+        let model = await synced()
+        try show(Text("Screen"), model)
+        let text = PastingTextView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        window?.rootViewController?.view.addSubview(text)
+        defer { PastingTextView.typedAddress = nil }
+        text.askLink()
+        try await type("example.org", after: words ?? "")
+        model.show(.topic("t-coach"))
+        let closed = await wait { self.cover == nil }
+        XCTAssertTrue(closed)
+        text.askLink()
+        let back = await wait { self.words?.hasSuffix("example.org") == true }
+        XCTAssertTrue(back)
+    }
+
     /// Every form that takes words has them again when opened after a link closed it, and not after Cancel.
     func testAFormALinkClosedKeepsWhatWasTyped() async throws {
         let model = await synced()
@@ -404,7 +494,13 @@ final class CoversTests: XCTestCase {
         XCTAssertEqual(forms.take("a"), "one")
         XCTAssertNil(forms.take("a", as: String.self))
         forms.keep()
-        forms.drop("a")
+        // Closed by a link while it is sent: given to no other form until it is refused, or not at all.
+        let going = forms.send("a")
+        forms.keep()
+        XCTAssertNil(forms.take("a", as: String.self))
+        forms.settle(going, taken: false)
+        XCTAssertEqual(forms.take("a"), "one")
+        forms.settle(forms.send("a"), taken: true)
         XCTAssertNil(forms.take("a", as: String.self))
         // Sent, it goes from the screen and keeps nothing more, though it is drawn again meanwhile.
         forms.opened(a, "a") { "one" }

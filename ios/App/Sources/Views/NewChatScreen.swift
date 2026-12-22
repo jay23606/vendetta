@@ -19,7 +19,8 @@ struct NewChatScreen: View {
     private let opened: [String?]
 
     @State private var text = ""
-    @State private var attachments: [OutgoingAttachment] = []
+    /// Its photos and files; one still being prepared as a link closes the form joins those kept.
+    @State private var carried = Carried()
     /// Where it starts and what it runs on, as picked.
     @State private var form: NewAgentForm
     /// A voice note whose start was refused, kept to be sent once one can.
@@ -58,6 +59,16 @@ struct NewChatScreen: View {
     private var session: ProjectSession? { form.project }
 
     /// A manager's request takes no photos or files.
+    @MainActor @Observable
+    fileprivate final class Carried {
+        var attachments: [OutgoingAttachment] = []
+    }
+
+    private var attachments: [OutgoingAttachment] {
+        get { carried.attachments }
+        nonmutating set { carried.attachments = newValue }
+    }
+
     private var filesRefused: Bool { managing && !attachments.isEmpty }
 
     /// Why nothing starts there as picked, typed or spoken; nil when it can.
@@ -79,7 +90,7 @@ struct NewChatScreen: View {
 
     var body: some View {
         FullEditor(
-            text: $text, attachments: $attachments,
+            text: $text, attachments: Bindable(carried).attachments,
             placeholder: managing ? "What should the team get done?" : "What should it do?",
             attaches: !managing,
             voice: { spoken in
@@ -198,8 +209,8 @@ struct NewChatScreen: View {
         .onAppear(perform: load)
         .keepsDraft(Draft.form) {
             // What a page wrote is not the owner's until they change it.
-            note != nil || !attachments.isEmpty || typed && text != draft
-                ? Draft(text: text, attachments: attachments, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
+            note != nil || !attachments.isEmpty || model.preparing > 0 || typed && text != draft
+                ? Draft(text: text, carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
         }
         // Files shared from another app join the first message.
         .onChange(of: model.shared != nil, initial: true) { _, shared in
@@ -233,7 +244,7 @@ struct NewChatScreen: View {
         /// The voice note being recorded then.
         static let spoken = "new agent voice"
         var text: String
-        var attachments: [OutgoingAttachment]
+        var carried: Carried
         var note: OutgoingAttachment?
         var ephemeral: Bool
         var kind: NewAgentSheet.Kind
@@ -247,7 +258,7 @@ struct NewChatScreen: View {
         let kept = model.forms.take(Draft.form, as: Draft.self)
         text = Self.opening(draft, kept: kept?.text ?? "")
         guard let kept else { return }
-        attachments = kept.attachments
+        carried = kept.carried
         note = note ?? kept.note
         // Opened with a page's words, or from elsewhere, it starts as that says.
         if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
@@ -521,36 +532,37 @@ struct NewChatScreen: View {
         let launch = form.create
         let manager = managing
         let files = manager ? [] : sent.filter(\.uploads)
+        let (from, going) = (model.here(), model.forms.send(Draft.form))
+        // Said in a toast where a link closed the form meanwhile.
+        func refused(_ why: String?) {
+            starting = false
+            failure = why
+            model.forms.settle(going, taken: false)
+            if let why, !model.forms.stands(going) { model.toast = .init(text: why, isError: true) }
+        }
         work = Task {
             // Videos and large files go first, in pieces, while this screen shows how far.
             if !files.isEmpty {
                 uploading = 0
                 let failed = await model.upload(files) { uploading = $0 }
                 uploading = nil
-                if Task.isCancelled {
-                    starting = false
-                    return
-                }
-                if let failed {
-                    starting = false
-                    failure = failed
-                    return
-                }
+                if Task.isCancelled { return refused(nil) }
+                if let failed { return refused(failed) }
             }
             // Vendetta answers at once with the new chat, which opens and shows the start.
             let ok = await model.startAgent(
                 launch, manager: manager, task: manager ? first : "", prompt: manager ? "" : first, ephemeral: ephemeral,
-                attachments: manager ? spoken : sent, inTeam: inTeam)
-            starting = false
+                attachments: manager ? spoken : sent, inTeam: inTeam, from: from)
             if ok {
-                model.forms.drop(Draft.form)
+                starting = false
+                model.forms.settle(going, taken: true)
                 // Vendetta holds what it was given now.
                 model.cancelUploads(files.compactMap(\.upload))
                 files.forEach { Staging.remove($0.file) }
                 started()
                 dismiss()
-            } else if let toast = model.toast, toast.isError {
-                failure = toast.text
+            } else {
+                refused(model.toast.flatMap { $0.isError ? $0.text : nil })
             }
         }
     }
@@ -590,9 +602,9 @@ struct NewChatScreen: View {
 
     private func toMaster(_ master: Topic) {
         model.send(text: text, topic: master.id, attachments: attachments + (note.map { [$0] } ?? []))
+        model.forms.settle(model.forms.send(Draft.form), taken: true)
         dismiss()
         model.push(.topic(master.id))
-        model.forms.drop(Draft.form)
     }
 }
 

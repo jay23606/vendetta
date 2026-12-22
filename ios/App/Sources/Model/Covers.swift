@@ -15,8 +15,22 @@ final class FormDrafts {
         var sent = false
     }
 
+    private struct Kept {
+        /// The form on screen that held it.
+        var id = UUID()
+        var form: String
+        var draft: Any
+    }
+
+    /// A send under way: what these forms held is given to no other until it is known whether it went.
+    struct Sending {
+        fileprivate var ids: Set<UUID>
+    }
+
     private var open: [UUID: Open] = [:]
-    private var kept: [String: Any] = [:]
+    /// The newest last.
+    private var kept: [Kept] = []
+    private var sending: Set<UUID> = []
 
     func opened(_ id: UUID, _ form: String, closing: @escaping () -> Bool = { false }, _ draft: @escaping () -> Any?) {
         let sent = open[id].map { $0.form == form && $0.sent } ?? false
@@ -27,21 +41,38 @@ final class FormDrafts {
 
     /// Keeps what the open forms hold.
     func keep() {
-        for form in open.values where !form.sent && !form.closing() {
-            if let draft = form.draft() { kept[form.form] = draft }
+        for (id, form) in open where !form.sent && !form.closing() {
+            guard let draft = form.draft() else { continue }
+            kept.removeAll { $0.id == id }
+            kept.append(Kept(id: id, form: form.form, draft: draft))
         }
     }
 
-    func keep(_ draft: Any, for form: String) { kept[form] = draft }
+    func keep(_ draft: Any, for form: String) { kept.append(Kept(form: form, draft: draft)) }
 
-    /// What `form` kept, given once.
-    func take<Draft>(_ form: String, as: Draft.Type = Draft.self) -> Draft? { kept.removeValue(forKey: form) as? Draft }
-
-    /// `form` was sent.
-    func drop(_ form: String) {
-        kept[form] = nil
-        for (id, held) in open where held.form == form { open[id]?.sent = true }
+    /// What `form` kept last, given once.
+    func take<Draft>(_ form: String, as: Draft.Type = Draft.self) -> Draft? {
+        guard let at = kept.lastIndex(where: { $0.form == form && !sending.contains($0.id) }) else { return nil }
+        return kept.remove(at: at).draft as? Draft
     }
+
+    /// The open `form` is being sent; `settle` says how it ended.
+    func send(_ form: String) -> Sending {
+        let ids = Set(open.filter { $0.value.form == form && !$0.value.sent }.keys)
+        sending.formUnion(ids)
+        return Sending(ids: ids)
+    }
+
+    /// What was sent went, or it was refused and is given again.
+    func settle(_ send: Sending, taken: Bool) {
+        sending.subtract(send.ids)
+        guard taken else { return }
+        kept.removeAll { send.ids.contains($0.id) }
+        for id in send.ids { open[id]?.sent = true }
+    }
+
+    /// The form of a send is still on screen, to say how it ended.
+    func stands(_ send: Sending) -> Bool { send.ids.contains { open[$0] != nil } }
 }
 
 /// Stands behind a form while it is on screen, so a link that closes it knows what it holds and
@@ -102,7 +133,7 @@ private struct KeepsDraft: ViewModifier {
 
 extension View {
     /// A form whose `draft`, nil with nothing typed, is kept when a link closes it. It takes it back
-    /// as it opens (`FormDrafts.take`), and drops it once sent. An alert's form `stands` while it asks.
+    /// as it opens (`FormDrafts.take`), and brackets its send with `send` and `settle`. An alert's form `stands` while it asks.
     func keepsDraft<Draft>(_ form: String, stands: Bool = true, _ draft: @escaping () -> Draft?) -> some View {
         modifier(KeepsDraft(form: form, stands: stands, draft: draft))
     }

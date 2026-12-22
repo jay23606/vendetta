@@ -101,18 +101,16 @@ struct DashboardCardView: View {
         .onTapGesture { open(chat: chat) }
         .contextMenu { menu(chat: chat, canExpand: replyInfo.fromMessagesOrPeek || replyInfo.text.count > 80 || replyInfo.text.contains("\n"), deletion: deletion) }
         .modifier(CardChatActions(chat: chat, title: agent.title, stop: actions.stop, request: $request))
-        .keepsDraft(replyName, stands: replying) { replyDraft.isEmpty ? nil : replyDraft }
-        .alert("Reply to \(agent.title)", isPresented: $replying) {
+        .modifier(AsksWords(title: "Reply to \(agent.title)", form: "reply \(agent.cardKey)", start: "", text: $replyDraft, isPresented: $replying) {
             TextField("Message", text: $replyDraft)
             Button("Send") {
                 let text = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                replyDraft = ""
                 if !text.isEmpty, let topic = chat?.id {
                     model.send(text: text, topic: topic)
                 }
             }
-            Button("Cancel", role: .cancel) { replyDraft = "" }
-        }
+            Button("Cancel", role: .cancel) {}
+        } message: {})
         .confirmationDialog(
             deletion.map { AgentDeletion.question([$0]) } ?? "",
             isPresented: $confirmDelete,
@@ -126,8 +124,6 @@ struct DashboardCardView: View {
         }
         .accessibilityIdentifier("card-\(agent.cardKey)")
     }
-
-    private var replyName: String { "reply \(agent.cardKey)" }
 
     /// Opens its chat; an ended one without a chat here asks to resume.
     private func open(chat: Topic?) {
@@ -146,10 +142,7 @@ struct DashboardCardView: View {
             let state = model.headState(chat)
             // Nothing reaches one out of reach.
             if chat.state != .exited && chat.access.drives && state != .unknown {
-                Button {
-                    if let kept = model.forms.take(replyName, as: String.self) { replyDraft = kept }
-                    replying = true
-                } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
+                Button { replying = true } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
             }
             // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
             if state == .running && chat.access.drives {

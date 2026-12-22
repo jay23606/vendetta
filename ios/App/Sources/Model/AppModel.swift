@@ -306,8 +306,8 @@ final class AppModel {
 
     var place: Place { Place(tab: tab, path: path, more: morePath, selection: selection) }
 
-    /// Where a push was tapped: the screens open then, and what stood over them.
-    struct PushFrom {
+    /// Where a push was tapped: the screens open then, and what stood over them (`here`).
+    final class PushFrom {
         private struct Cover {
             weak var shown: UIViewController?
         }
@@ -326,6 +326,11 @@ final class AppModel {
             covers = UIApplication.shared.covers.map { Cover(shown: $0) }
         }
     }
+
+    /// Those that something still waits on, which `movingScreens` moves along.
+    @ObservationIgnored let tapped = NSHashTable<PushFrom>.weakObjects()
+    /// Where the owner was as the share extension opened the app, until its files are in their chat.
+    @ObservationIgnored var sharedFrom: PushFrom?
 
     /// What was typed in forms a link closed.
     @ObservationIgnored let forms = FormDrafts()

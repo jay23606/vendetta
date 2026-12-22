@@ -343,7 +343,7 @@ extension AppModel {
         let wire = PageMarks.wire(plugin: plugin, page: pageID, drafts.marks)
         let client = postPageMarks(wire, shown: PageMarks.shown(page, wire), text: drafts.text, topic: topic)
         uiMarksSending.insert(key)
-        let from = PushFrom(place: place)
+        let from = here()
         Task {
             let outcome = await outcome(of: client)
             uiMarksSending.remove(key)

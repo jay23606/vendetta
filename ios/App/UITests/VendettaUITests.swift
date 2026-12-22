@@ -483,6 +483,28 @@ final class VendettaUITests: XCTestCase {
         XCTAssertFalse(discard.exists)
     }
 
+    /// A voice note being recorded for a new agent as a link closes its form waits there, unsent.
+    func testALinkKeepsAVoiceNoteBeingRecorded() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_VOICE_NOTE"] = "1"
+        app.launch()
+        startNewAgent(app)
+        let mic = app.buttons["Record a voice message"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        let at = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
+        XCTAssertTrue(app.buttons["Send voice message"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-coach")!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if ask.waitForExistence(timeout: 2) { ask.tap() }
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
+        screenshot(app, "link-voice-note-back")
+    }
+
     /// A link opened from outside closes what stands over the chats; the form it closed has its words again.
     func testALinkClosesWhatStandsOverTheChatsAndKeepsADraft() {
         let app = launch()

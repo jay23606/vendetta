@@ -631,13 +631,14 @@ struct NewAgentSheet: View {
         guard starting == nil, form.shown.refused == nil else { return }
         starting = session.id
         let managing = kind == .manager
+        let (from, going) = (model.here(), model.forms.send(Draft.form))
         Task {
             let started = await model.startAgent(
-                form.create, manager: managing, members: managing ? team : [], task: managing ? request : "")
+                form.create, manager: managing, members: managing ? team : [], task: managing ? request : "", from: from)
+            model.forms.settle(going, taken: started)
             guard starting == session.id else { return }
             starting = nil
             if started {
-                model.forms.drop(Draft.form)
                 self.started()
                 dismiss()
             }
@@ -852,7 +853,7 @@ struct TeamChoicesSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .modifier(TypesModel(
-                title: "Other team model", harness: model.harnessName(typingFor), typed: $typedModel, isPresented: $typingModel
+                title: "Other team model", harness: model.harnessName(typingFor), topic: topic, typed: $typedModel, isPresented: $typingModel
             ) { typed in
                 change(typingFor, LaunchPick(model: typed, effort: editor.shown(typingFor).effort))
             })

@@ -344,6 +344,7 @@ struct SendArrow: View {
 /// The chat composer's text in full screen: the same
 /// send, attachments, and voice, with the format bar; collapse returns.
 struct ExpandedComposer: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Binding var text: String
     @Binding var attachments: [OutgoingAttachment]
@@ -358,6 +359,9 @@ struct ExpandedComposer: View {
                 voice(note)
                 dismiss()
             }
+        }, keptVoice: { note in
+            // It covers its own chat.
+            if case .topic(let topic)? = model.current { model.send(text: "", topic: topic, attachments: [note], held: true) }
         }) {
             HStack(spacing: 8) {
                 Text(title).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)

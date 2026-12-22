@@ -365,7 +365,7 @@ extension AppModel {
             show(.topic(topic))
             return
         }
-        let from = PushFrom(place: place)
+        let from = here()
         let expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
             guard !Task.isCancelled, let self, self.pendingPush?.target == target else { return }
@@ -453,16 +453,22 @@ extension AppModel {
         if stayed(pending.from) { show(.topic(topic)) }
     }
 
+    /// Where the owner is now, for what opens a screen only later (`stayed`).
+    func here() -> PushFrom {
+        let from = PushFrom(place: place)
+        tapped.add(from)
+        return from
+    }
+
     /// The owner opened no other screen, sheet or dialog since a push was tapped.
     func stayed(_ from: PushFrom) -> Bool { place == from.place && from.uncovered }
 
     /// Moves what is open for the app's own reasons, as another layout or another endpoint's names for the same chats:
-    /// the owner went nowhere, and a push or a new agent that waits still opens its chat.
+    /// the owner went nowhere, and what waits to open a screen still does.
     func movingScreens(_ move: () -> Void) {
-        let (push, created) = (pendingPush?.from.place == place, opening?.from.place == place)
+        let stayed = tapped.allObjects.filter { $0.place == place }
         move()
-        if push { pendingPush?.from.place = place }
-        if created { opening?.from.place = place }
+        for from in stayed { from.place = place }
     }
 
     /// Opens a route in whichever layout is active, closing what stands over it; unknown topics are ignored.
