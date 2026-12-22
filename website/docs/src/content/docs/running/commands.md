@@ -2169,7 +2169,7 @@ Options:
 
 ```text
 Prints the `close_agent` answer as JSON:
-{id, reason, rejected, stopping, terminated}
+{continues, id, reason, rejected, stopping, terminated}
 ```
 
 ### `vendetta agent restart`
@@ -2229,7 +2229,7 @@ Options:
 
 ```text
 Prints the `delete_agent` answer as JSON:
-{agent, deleted, reason, rejected, topics}
+{agent, continues, deleted, reason, rejected, topics}
 ```
 
 ### `vendetta agent info`

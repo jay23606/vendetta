@@ -346,7 +346,7 @@ the shape of what that command prints, generated from Vendetta's protocol, as do
 - `agent transcript` (`read_agent_history`): `{messages: [{anchor, hidden, key, origin: {conversation_key, kind, name, via: {kind, name}}, owner, response, text, thinking, ts_ms}], supported}`
 - `agent wait` (`wait_for_agent`): `{agent: {auth_failed: {login_renewed}, background: {jobs, since_ms}, branch, bridge_stale_ms, checkout: {path, place}, conversation_key, created_ms, cwd, detail, id, launch_token, limit_resets_ms, managed, pane, pane_index, permission_mode, pid, process_key, project, project_id, project_name, provider, question_pending, server_key, session_id, source, stale_build: {installed, running}, starting, state, stopping_ms, title, tmux_session_id, tmux_session_name, turn_started_ms, updated_ms, window, window_index, window_name}, changed, detail, id, timed_out, unavailable}`
 - `agent info` (`agent_info`): `{as_of_ms, context: {used, window}, conversation_key, credits: {balance, unlimited}, id, limits: [{as_of_ms, name, resets_at_ms, scope, used_percent, window_minutes}], login: {provider, source}, logins: [{provider, source}], model: {detail, effort, id, name, provider, provider_name}, plan, provider, session: {cache_read, cache_write, cost_usd, input, output, reasoning, responses}, supported}`
-- `agent delete` (`delete_agent`): `{agent, deleted, reason, rejected, topics}`
+- `agent delete` (`delete_agent`): `{agent, continues, deleted, reason, rejected, topics}`
 <!-- /generated -->
 
 ### Links to agents and replies
