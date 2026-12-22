@@ -509,7 +509,6 @@ struct FilterChip: View {
             .frame(minHeight: 28)
             .foregroundStyle(on ? Quiet.ink : Quiet.ink2)
             .background(on ? Quiet.paper3 : Color.clear, in: shape)
-            .overlay(shape.strokeBorder(on ? Color.clear : Quiet.rule2, lineWidth: 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)

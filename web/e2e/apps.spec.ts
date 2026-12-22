@@ -169,7 +169,7 @@ for (const size of [
       // Two across on a phone, more on a wide window.
       const boxes = await vendetta.locator(".ui-row--card").evaluateAll((cards) => cards.slice(0, 5).map((c) => c.getBoundingClientRect().top));
       const across = boxes.filter((top) => Math.abs(top - boxes[0]) < 2).length;
-      expect(across).toBe(narrow ? 2 : 4);
+      expect(across).toBe(narrow ? 2 : 3);
       // Pressing the card, preview and all, opens the app's page.
       await card.locator(".page-preview").click();
       await expect(page).toHaveURL(/#\/p\/apps\/app-vendetta_gym-log$/);

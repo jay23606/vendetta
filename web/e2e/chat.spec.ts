@@ -302,7 +302,7 @@ test("an on-demand schedule's next run says when it runs, and a reusing one says
   await dialog.getByPlaceholder("daily-health-check").fill("standup");
   await dialog.getByRole("radio", { name: "On demand" }).click();
   await dialog.getByRole("radio", { name: "Same agent each time" }).click();
-  await dialog.getByLabel("Provider").selectOption("codex");
+  await dialog.getByLabel("Harness").selectOption("codex");
   await dialog.getByLabel("Folder").fill("/home/me/projects/vendetta");
   await dialog.getByPlaceholder("What the agent should do").fill("Summarize what changed.");
   await dialog.getByRole("button", { name: "Add" }).click();
