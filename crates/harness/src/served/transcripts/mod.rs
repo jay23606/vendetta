@@ -336,10 +336,11 @@ pub(crate) fn read(
     })();
     let (path, mut file) = match source {
         Ok(source) => source,
+        // Not written yet, or gone with nothing left that would write it.
         Err(error)
             if supplied
                 .as_ref()
-                .is_some_and(|cursor| cursor.awaiting_user_since_ms.is_some())
+                .is_some_and(|cursor| ended || cursor.awaiting_user_since_ms.is_some())
                 && missing_file(&error) =>
         {
             return Ok(ReadResult {

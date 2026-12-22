@@ -150,12 +150,7 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         // In a sandbox, its own images go out as bytes: the host
         // never opens a path of the sandbox's. So do they for a reader away
         // from this disk (another worker, the coordinator's app).
-        let cwd = control
-            .resolve_recent(&args.id)
-            .map(|(_, agent)| agent.cwd)
-            // Exited: where its history last had it.
-            .or_else(|_| history::cwd_of(&provider, &session_id).context("No recorded folder"))
-            .unwrap_or_default();
+        let cwd = control.folder_of(&args.id).unwrap_or_default();
         for (shown, message) in messages.iter_mut().zip(&result.messages) {
             if message.image_refs.is_empty() {
                 continue;

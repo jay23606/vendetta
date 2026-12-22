@@ -635,7 +635,7 @@ fn named_elsewhere(args: &Value) -> Vec<String> {
 /// worker, which finds one of any age while its transcript is kept, where the
 /// fleet's listings hold only each worker's newest journals of the week. A
 /// worker that cannot be asked fails the call: its conversation is unknown,
-/// never gone.
+/// never gone, unless the worker left the fleet.
 fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Result<Value> {
     let mut listing = control.call_inner("list_history", args.clone())?;
     let names: std::collections::HashMap<String, String> = enrolled().into_iter().collect();
@@ -646,7 +646,9 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
     }
     let mut added = Vec::new();
     for (id, keys) in by_worker {
-        let name = names.get(&id).cloned().unwrap_or_default();
+        let Some(name) = names.get(&id).cloned() else {
+            continue;
+        };
         for keys in keys.chunks(256) {
             // Sent as that worker's own keys; the first routes the call.
             let inner: Vec<&str> = keys

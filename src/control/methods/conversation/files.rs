@@ -18,8 +18,7 @@ pub(super) fn read_agent_file(
             control.require_owner(name)?;
         }
         let args: wire::ReadAgentFileImage = serde_json::from_value(arguments)?;
-        control.resolve_recent(&args.id)?;
-        control.still(&args.id)?;
+        control.folder_of(&args.id)?;
         let image = vendetta_people::people::sandboxes::inside::file_image(&args.path)?;
         Ok(serde_json::to_value(wire::AgentFileImage {
             id: args.id,
@@ -28,8 +27,7 @@ pub(super) fn read_agent_file(
     } else {
         ensure!(inside, "{name} is for a sandbox agent");
         let args: wire::ReadAgentPage = serde_json::from_value(arguments)?;
-        control.resolve_recent(&args.id)?;
-        control.still(&args.id)?;
+        control.folder_of(&args.id)?;
         let data = vendetta_people::people::sandboxes::inside::page(&args.page)?;
         Ok(serde_json::to_value(wire::AgentPage {
             id: args.id,
@@ -68,8 +66,7 @@ pub(super) fn read_agent_file_piece(
         control.sandbox_handles().get(&args.id).is_none(),
         "sandbox_unsupported: A sandbox agent's files stay in the project sandbox"
     );
-    let (_, agent) = control.resolve_recent(&args.id)?;
-    control.still(&args.id)?;
+    let cwd = control.folder_of(&args.id)?;
     ensure!(!args.anchor.is_empty(), "Name the reply by its anchor");
     let path = std::path::Path::new(&args.path);
     ensure!(path.is_absolute(), "Name the file by its absolute path");
@@ -84,7 +81,7 @@ pub(super) fn read_agent_file_piece(
     let kind = resolve_reply_link_kind(
         control,
         &args.id,
-        &agent.cwd,
+        &cwd,
         &args.anchor,
         args.message_id.as_deref(),
         args.cursor.as_deref(),

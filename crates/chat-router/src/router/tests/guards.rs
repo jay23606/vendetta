@@ -250,6 +250,31 @@ fn an_exited_agents_chat_ends_with_the_reply_that_was_held_back() {
     assert!(router.state.topics[0].closed);
 }
 
+/// Its handle finds only a listed agent where it ran elsewhere.
+#[test]
+fn an_exited_agents_chat_reads_on_by_its_history_entry() {
+    let (_directory, harness, mut router) = fixture("running");
+    router.tick().unwrap();
+    {
+        let mut harness = harness.lock();
+        let mut entry = harness.agents.remove(0);
+        entry["id"] = json!("archive-a");
+        entry["exited"] = json!(true);
+        harness.history = vec![entry];
+        harness.calls.clear();
+    }
+    router.tick().unwrap();
+    assert!(router.state.topics[0].closed);
+    let harness = harness.lock();
+    let mut reads = harness
+        .calls
+        .iter()
+        .filter(|(name, _)| name == "read_agent_messages")
+        .peekable();
+    assert!(reads.peek().is_some());
+    assert!(reads.all(|(_, args)| args["id"] == "archive-a"));
+}
+
 /// Its handle went with the router that listed it: the history names it.
 #[test]
 fn an_agent_that_exited_while_the_router_was_down_leaves_its_last_reply() {
@@ -261,6 +286,8 @@ fn an_agent_that_exited_while_the_router_was_down_leaves_its_last_reply() {
         let mut entry = harness.agents.remove(0);
         entry["id"] = json!("archive-a");
         entry["exited"] = json!(true);
+        // Another process went on with the conversation, and exited too.
+        entry["process_key"] = json!("process-resumed");
         harness.history = vec![entry];
         harness.batches.insert(
             Some("baseline".into()),

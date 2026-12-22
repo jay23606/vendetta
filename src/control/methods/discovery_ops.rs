@@ -63,6 +63,18 @@ impl Control {
         super::process_gone(&process).is_ok_and(|(gone, _)| gone)
     }
 
+    /// The folder of the agent `id` names, listed and still running, or as its
+    /// history last had it once it has exited: what a read of its files needs.
+    pub(super) fn folder_of(&mut self, id: &str) -> Result<String> {
+        if self.agent_ended(id) {
+            let (provider, session, ..) = self.message_target(id)?;
+            return history::cwd_of(&provider, &session).context("No recorded folder");
+        }
+        let (_, agent) = self.resolve_recent(id)?;
+        self.still(id)?;
+        Ok(agent.cwd)
+    }
+
     pub(super) fn message_target(
         &self,
         id: &str,

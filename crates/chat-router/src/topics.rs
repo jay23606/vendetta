@@ -1355,21 +1355,21 @@ impl Router {
         }
     }
 
-    /// Topic `index`'s agent as the worker's history has it. Handles are not
-    /// persisted: one that exited while this router was down has none here.
+    /// Topic `index`'s agent as the worker's history has it once it exited. A
+    /// live handle finds only a listed agent on another worker or in a sandbox,
+    /// and one that exited while this router was down has none here.
     fn exited_agent(&mut self, index: usize) -> Result<Option<Agent>> {
         let topic = &self.state.topics[index];
         if topic.cursor.is_none() || !topic.session_known {
             return Ok(None);
         }
-        let (key, process) = (topic.conversation_key.clone(), topic.process_key.clone());
+        let key = topic.conversation_key.clone();
         let mut listed = self.call("list_history", json!({"conversation_key": key}))?;
         let entry = listed["entries"]
             .as_array_mut()
             .and_then(|entries| {
                 entries.iter_mut().find(|entry| {
-                    entry["conversation_key"] == key.as_str()
-                        && entry["process_key"] == process.as_str()
+                    entry["conversation_key"] == key.as_str() && entry["exited"] == true
                 })
             })
             .map(Value::take);
@@ -1418,9 +1418,9 @@ impl Router {
             crate::app_wire::Answerable::message(crate::app_wire::UnanswerableReason::Exited),
         )?;
         let key = self.state.topics[index].conversation_key.clone();
-        let agent = match self.handles.get(&key).cloned() {
+        let agent = match self.exited_agent(index)? {
             Some(agent) => Some(agent),
-            None => self.exited_agent(index)?,
+            None => self.handles.get(&key).cloned(),
         };
         if let Some(agent) = agent {
             match self.drain_replies(index, &agent) {
