@@ -363,7 +363,7 @@ pub fn subagent_status(status: &str) -> String {
     match status {
         "pending" => "Starting",
         "waiting" => "Waiting",
-        _ => "Running",
+        _ => "Working",
     }
     .to_owned()
 }

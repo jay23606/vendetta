@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("./tokens.css");
 const swift = read("../../../ios/App/Sources/Views/Quiet.swift");
+const live = read("../../../ios/Packages/VendettaKit/Sources/LiveActivity/LivePalette.swift");
 
 /** Red, green, blue, and how opaque, 0 to 255 and 0 to 1. */
 type Colour = [number, number, number, number];
@@ -105,6 +106,9 @@ function mixed(a: Colour, b: Colour, share: number): Colour {
   ];
 }
 
+/** The same, a mixed colour rounded either way. */
+const near = (want: Colour, got: readonly number[]) => want.every((value, at) => Math.abs(value - (got[at] ?? -9)) <= (at < 3 ? 1 : 0.001));
+
 describe("the apps' colours", () => {
   it("names every colour of iOS's", () => {
     expect([...ios.keys()].sort()).toEqual([...Object.keys(PAIRS), ...IOS_ONLY].sort());
@@ -114,9 +118,23 @@ describe("the apps' colours", () => {
     for (const mode of ["light", "dark"] as const) {
       const want = web(`var(--${token})`, mode);
       const got = ios.get(name)?.[mode] ?? [];
-      // A mixed colour may round either way.
-      const near = want.every((value, at) => Math.abs(value - (got[at] ?? -9)) <= (at < 3 ? 1 : 0.001));
-      expect(near, `${name} in ${mode}: iOS ${got}, web ${want}`).toBe(true);
+      expect(near(want, got), `${name} in ${mode}: iOS ${got}, web ${want}`).toBe(true);
+    }
+  });
+
+  // The lock screen's widget can't read the app's: `fill` and `words` hold copies.
+  it.each([
+    ["fill", "ask", "tone-ask"], ["fill", "alarm", "tone-alarm"], ["fill", "live", "tone-live"], ["fill", "limit", "tone-limit"],
+    ["fill", "muted", "ink-3"], ["fill", "bar", "bar-low"], ["fill", "default", "tone-ready"],
+    ["words", "ask", "tone-ask-ink"], ["words", "alarm", "tone-alarm-ink"], ["words", "live", "tone-live-ink"],
+    ["words", "limit", "tone-limit-ink"], ["words", "default", "tone-ready-ink"],
+  ])("the lock screen's %s of %s is the web's --%s", (kind, tone, token) => {
+    const body = live.split(`func ${kind}(`)[1]?.split("\n    }\n")[0] ?? "";
+    const line = body.split("\n").find((text) => (tone === "default" ? /^\s*default:/ : new RegExp(`^\\s*case .*"${tone}"`)).test(text));
+    const [, light = "", dark = ""] = line?.match(/\(0x(\w{6}), 0x(\w{6})\)/) ?? [];
+    for (const [mode, digits] of [["light", light], ["dark", dark]] as const) {
+      const want = web(`var(--${token})`, mode);
+      expect(near(want, hex(digits)), `${tone} in ${mode}: the lock screen's ${digits}, web ${want}`).toBe(true);
     }
   });
 });

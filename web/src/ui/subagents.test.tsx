@@ -45,7 +45,7 @@ test("an idle chat counts and lists its working subagents, ticking, and each ope
   expect(within(sheet()!).getAllByRole("term").map((el) => el.textContent)).toEqual(["Type", "Model", "Status", "Running for", "Started", "Doing now"]);
   expect(facts[0]).toHaveTextContent(/^Explore$/);
   expect(facts[1]).toHaveTextContent(/^claude-haiku-5-5$/);
-  expect(facts[2]).toHaveTextContent(/^Running$/);
+  expect(facts[2]).toHaveTextContent(/^Working$/);
   expect(facts[3].textContent).toMatch(/^6m \d+s$/);
   expect(facts[5]).toHaveTextContent(/^Reading the composer's send path$/);
   const calls = within(within(sheet()!).getByRole("list", { name: "Tool calls" })).getAllByRole("listitem");
@@ -70,5 +70,5 @@ test("a working agent's strip counts them beside what it does, and its info wind
   await user.click(within(list).getByRole("button", { name: /Check the docs/ }));
   const sheet = within(await screen.findByRole("dialog", { name: "Check the docs" }));
   expect(sheet.getAllByRole("term").map((el) => el.textContent)).toEqual(["Status"]);
-  expect(sheet.getByRole("definition")).toHaveTextContent(/^Running$/);
+  expect(sheet.getByRole("definition")).toHaveTextContent(/^Working$/);
 });

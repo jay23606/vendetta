@@ -1,4 +1,7 @@
 /* MARK: Settings: a section's name, then a row for each: what it is, and its control at the end */
+.settings > section {
+  scroll-margin-top: var(--space-lg);
+}
 .settings > section + section {
   margin-top: 32px;
 }

@@ -61,7 +61,7 @@ impl AgentState {
 
     pub fn label(self) -> &'static str {
         match self {
-            AgentState::Running => "Running",
+            AgentState::Running => "Working",
             AgentState::Idle => "Ready",
             AgentState::Question => "Question waiting",
             AgentState::Approval => "Approval required",

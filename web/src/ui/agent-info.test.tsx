@@ -124,7 +124,7 @@ test("with its sandbox stopped, neither the title nor the window says it works",
   const inside = Object.values(store.state.topics).find((t) => t.sandbox?.state === "running" && !t.shared)!;
   await mock(`/state?topic=${inside.id}&state=running`);
   store.show({ kind: "topic", topic: inside.id });
-  await waitFor(() => expect(headGlyph()).toBe("Running"));
+  await waitFor(() => expect(headGlyph()).toBe("Working"));
   await mock(`/sandbox?name=${inside.sandbox!.name}&state=stopped`);
   await waitFor(() => expect(headGlyph()).toBe("Unknown"));
   await openAbout(user, inside.title);
@@ -137,7 +137,7 @@ test("with its sharer out of reach, the title and the window both say so", async
   const { user } = await openApp("#/topic/ts1", { before: () => mock("/sharing?on") });
   try {
     await mock("/state?topic=ts1&state=running");
-    await waitFor(() => expect(headGlyph()).toBe("Running"));
+    await waitFor(() => expect(headGlyph()).toBe("Working"));
     await mock("/sharing/peer?name=ana&state=unreachable");
     await waitFor(() => expect(headGlyph()).toBe("Unknown"));
     expect(document.querySelector(".chat__place .is-down")).toHaveTextContent("Ana offline");

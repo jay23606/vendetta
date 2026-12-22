@@ -9,7 +9,7 @@
     {
       "name": "one unread is the dot alone; muted is read out",
       "facts": { "state": "running", "unread": 1, "muted": true },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": true, "count": null, "mark": null, "spoken": "Running, muted, 1 unread" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": true, "count": null, "mark": null, "spoken": "Working, muted, 1 unread" }
     },
     {
       "name": "from two unread the count shows, past 99 as 99+",
@@ -22,9 +22,19 @@
       "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": true, "count": "2", "mark": null, "spoken": "Unknown, 2 unread" }
     },
     {
-      "name": "a sandbox down or a share not linked dims the picture",
-      "facts": { "state": "limited", "sandbox_down": true, "unlinked": true },
-      "look": { "state": "limited", "tone": "limit", "ring": true, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Usage limit" }
+      "name": "a sandbox down: its state is unknown, dimmed",
+      "facts": { "state": "running", "sandbox_down": true },
+      "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Unknown" }
+    },
+    {
+      "name": "a share not linked reads the same",
+      "facts": { "state": "question", "unlinked": true },
+      "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Unknown" }
+    },
+    {
+      "name": "one that ended stays ended, whatever became of its sandbox",
+      "facts": { "state": "exited", "sandbox_down": true },
+      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Ended" }
     },
     {
       "name": "starting shows the start mark before anything on its way",
@@ -39,32 +49,32 @@
     {
       "name": "deleting before stopping before restarting",
       "facts": { "state": "running", "busy": { "deleting": true, "stopping": true, "restarting": true } },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Deleting" }, "spoken": "Running" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Deleting" }, "spoken": "Working" }
     },
     {
       "name": "stopping",
       "facts": { "state": "running", "busy": { "stopping": true, "renaming": true } },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Running" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Working" }
     },
     {
       "name": "a row's force stop reads as stopping",
       "facts": { "state": "running", "busy": { "force_stopping": true, "restarting": true } },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Running" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Working" }
     },
     {
       "name": "a header's force stop",
       "facts": { "state": "running", "header": true, "busy": { "force_stopping": true, "restarting": true } },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Force stopping" }, "spoken": "Running" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Force stopping" }, "spoken": "Working" }
     },
     {
       "name": "a row leaves interrupting out",
       "facts": { "state": "running", "busy": { "interrupting": true, "renaming": true } },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Renaming" }, "spoken": "Running" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Renaming" }, "spoken": "Working" }
     },
     {
       "name": "a header's interrupt",
       "facts": { "state": "running", "header": true, "busy": { "interrupting": true, "renaming": true } },
-      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Interrupting" }, "spoken": "Running" }
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Interrupting" }, "spoken": "Working" }
     },
     {
       "name": "renaming before muting",
@@ -98,12 +108,12 @@
     }
   ],
   "teams": [
-    { "name": "open, one member", "members": ["running"], "folded": false, "summary": "1 member", "action": "Collapse team", "counts": [], "spoken": "1 running" },
-    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 running, 1 ready, 1 ended" },
-    { "name": "folded, one needs you", "members": ["idle", "question", "running"], "folded": true, "summary": "3 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 question", "1 running", "1 idle"], "spoken": "1 question waiting, 1 running, 1 ready" },
-    { "name": "folded, one out of usage", "members": ["limited", "running"], "folded": true, "summary": "2 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 running", "1 limited"], "spoken": "1 running, 1 usage limit" },
+    { "name": "open, one member", "members": ["running"], "folded": false, "summary": "1 member", "action": "Collapse team", "counts": [], "spoken": "1 working" },
+    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 working, 1 ready, 1 ended" },
+    { "name": "folded, one needs you", "members": ["idle", "question", "running"], "folded": true, "summary": "3 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 question", "1 running", "1 idle"], "spoken": "1 question waiting, 1 working, 1 ready" },
+    { "name": "folded, one out of usage", "members": ["limited", "running"], "folded": true, "summary": "2 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 running", "1 limited"], "spoken": "1 working, 1 usage limit" },
     { "name": "folded, every one needs you", "members": ["approval", "question", "approval"], "folded": true, "summary": "3 members hidden, 3 need you", "action": "Expand team", "counts": ["2 approval", "1 question"], "spoken": "2 approval required, 1 question waiting" },
-    { "name": "a starting member reads without its ellipsis", "members": ["starting", "running"], "folded": true, "summary": "2 members hidden", "action": "Expand team", "counts": ["1 running", "1 starting"], "spoken": "1 running, 1 starting" }
+    { "name": "a starting member reads without its ellipsis", "members": ["starting", "running"], "folded": true, "summary": "2 members hidden", "action": "Expand team", "counts": ["1 running", "1 starting"], "spoken": "1 working, 1 starting" }
   ],
   "summaries": [
     {
@@ -115,7 +125,7 @@
       "counts": ["1 question", "1 running", "1 starting", "2 idle"],
       "exited": 3,
       "attention": "question",
-      "spoken": "1 question waiting, 1 running, 1 starting, 2 ready, 3 ended"
+      "spoken": "1 question waiting, 1 working, 1 starting, 2 ready, 3 ended"
     },
     {
       "name": "a conversation whose chat is held anywhere counts there, not here",
@@ -137,7 +147,7 @@
       "counts": ["1 running", "2 limited", "1 idle"],
       "exited": 1,
       "attention": null,
-      "spoken": "1 running, 2 usage limit, 1 ready, 1 ended"
+      "spoken": "1 working, 2 usage limit, 1 ready, 1 ended"
     },
     {
       "name": "nothing",
