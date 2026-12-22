@@ -1313,6 +1313,10 @@ for (const behind of [false, true]) {
       assert.deepEqual(await hooks, { permissionDecision: 'allow' });
       await c.beat(60);
       assert.equal(c.bridge.snapshot().unseen.id, named);
+      // One a turn started ahead of asks nothing yet: what the screen shows is the conversation's.
+      c.bridge.currentTurn = 'typed';
+      assert.equal(c.bridge.snapshot().unseen, undefined);
+      c.bridge.currentTurn = null;
       await waitsAndGoes(c, behind);
       assert.equal(c.bridge.snapshot().unseen, undefined);
     }

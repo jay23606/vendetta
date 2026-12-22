@@ -19,31 +19,50 @@ const PANELS: &[(&str, &str)] = &[
 /// The most a screen's text says in a chat, in characters.
 const MAX_TEXT: usize = 1800;
 
+/// What Esc does in a dialog's or panel's own last line; in Claude's status
+/// line, below its prompt, it interrupts.
+const FOOTERS: &[&str] = &[
+    "esc to cancel",
+    "esc to close",
+    "esc to go back",
+    "esc to skip",
+    "esc to exit",
+    "esc to dismiss",
+];
+
 /// What holds Claude's terminal on `screen` (plain text, as its host
 /// captures it); `None` when its prompt shows. Claude draws a panel or dialog
-/// under a `▔` rule, in place of its prompt between two `─` rules.
+/// under a `▔` rule, in place of its prompt between two `─` rules. A reply can
+/// quote either: neither counts with the prompt drawn below it, and only one
+/// that ends the screen with its own footer is a panel or a choice.
 pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let rule = |line: &str, c: char| {
         let line = line.trim();
         line.chars().count() >= 8 && line.chars().all(|x| x == c)
     };
+    // The prompt's upper rule can end in the session's name: `──── name ─`.
+    let upper = |line: &str| {
+        let line = line.trim();
+        line.starts_with("──") && line.ends_with('─') && line.chars().count() >= 8
+    };
     let top = lines.iter().rposition(|line| rule(line, '\u{2594}'));
+    let prompt = (1..lines.len()).rev().find(|&index| {
+        lines[index].trim_start().starts_with('\u{276f}') && upper(lines[index - 1])
+    });
+    if prompt.is_some_and(|index| {
+        top.is_none_or(|top| top < index) && lines[index + 1..].iter().any(|line| rule(line, '─'))
+    }) {
+        return None;
+    }
     let region: Vec<&str> = match top {
         Some(top) => lines[top + 1..].to_vec(),
         None => {
-            // The prompt between its rules, with no panel drawn under a rule.
-            let prompt = (1..lines.len()).rev().find(|&index| {
-                lines[index].trim_start().starts_with('\u{276f}') && rule(lines[index - 1], '─')
-            });
-            if prompt.is_some_and(|index| lines[index + 1..].iter().any(|line| rule(line, '─'))) {
-                return None;
-            }
             // A dialog Claude draws in the prompt's place, under its rule.
             let start = match prompt {
                 None => lines
                     .iter()
-                    .rposition(|line| rule(line, '─'))
+                    .rposition(|line| upper(line))
                     .map_or(0, |i| i + 1),
                 Some(_) => 0,
             };
@@ -59,16 +78,37 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     if region.is_empty() {
         return None;
     }
-    let title = region[0].trim();
-    if let Some((_, name)) = PANELS.iter().find(|(start, _)| title.starts_with(start)) {
-        return Some(Blocker::Panel {
-            name: (*name).into(),
-        });
+    if footed(&region) {
+        let title = region[0].trim();
+        if let Some((_, name)) = PANELS.iter().find(|(start, _)| title.starts_with(start)) {
+            return Some(Blocker::Panel {
+                name: (*name).into(),
+            });
+        }
+        if let Some(choice) = choice(&region) {
+            return Some(choice);
+        }
     }
-    choice(&region).or_else(|| {
-        Some(Blocker::Unknown {
-            text: text(&region),
-        })
+    Some(Blocker::Unknown {
+        text: text(&region),
+    })
+}
+
+/// Whether the region's last line is a dialog's footer, or, in a narrow
+/// terminal, the end of one wrapped over its last two.
+fn footed(region: &[&str]) -> bool {
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let last = words(region[region.len() - 1]).to_lowercase();
+    let before = region
+        .iter()
+        .rev()
+        .nth(1)
+        .map_or(String::new(), |line| words(line));
+    let both = format!("{} {last}", before.to_lowercase());
+    let ends = both.len() - last.len();
+    FOOTERS.iter().any(|footer| {
+        both.rfind(footer)
+            .is_some_and(|at| at + footer.len() > ends)
     })
 }
 
@@ -250,21 +290,68 @@ mod tests {
         assert!(matches!(blocker(&screen), Some(Blocker::Unknown { .. })));
     }
 
+    /// A reply quoting a capture of a dialog, as a session at work on
+    /// Vendetta shows one, over whatever Claude draws below it.
     #[test]
-    fn claudes_refusal_dialog_is_its_own_text_and_choices() {
-        let screen = "❯ PROMPT\n● earlier words\n────────────────────────────\n  Session paused\n\n  Fable 5.2's safeguards flagged this message.\n\n  ❯ 1. Switch to Opus 4.8\n    2. Edit prompt and retry with Fable 5.2\n\n  enter to confirm · esc to cancel\n";
-        let Some(Blocker::Choice { question, options }) = blocker(screen) else {
+    fn a_dialog_quoted_in_the_conversation_never_asks() {
+        let quoted = format!(
+            "● Here is the capture:\n\n  {RULE}\n    Switch model?\n    Your next response will be slower\n\n    ❯ 1. Yes, switch to Haiku 5.5\n      2. No, go back\n\n    enter to confirm · esc to cancel"
+        );
+        let named = "──────────────────────── ok-humming-willow ─\n❯ \n────────────────────────────────────────────\n  ⏸ manual mode on · esc to interrupt";
+        for prompt in [
+            PROMPT.to_owned(),
+            named.to_owned(),
+            named.replace("❯ ", "❯ typed\n  on two lines"),
+        ] {
+            for after in ["", "\n\n  That is all.\n\n❯ SECOND\n\n✻ Baking… (3s)"] {
+                assert_eq!(blocker(&format!("{quoted}{after}\n\n{prompt}\n")), None);
+            }
+        }
+        // Its prompt in a form not known here, or none on the screen: the
+        // last line is no dialog's.
+        for below in [
+            "────────────────────────────\n! ls\n────────────────────────────\n  ! for bash mode",
+            "✻ Baking… (3s · esc to interrupt)",
+            "  That is all.",
+        ] {
+            assert!(
+                !matches!(
+                    blocker(&format!("{quoted}\n\n{below}\n")),
+                    Some(Blocker::Choice { .. } | Blocker::Panel { .. })
+                ),
+                "{below}"
+            );
+        }
+        // The real one under such a quote is still read, its own words alone.
+        let ask = "  Switch model?\n  Real\n\n  ❯ 1. Yes, switch to Opus 5.6\n    2. No, go back\n\n  enter to confirm · esc\n  to cancel";
+        let real = format!("{quoted}\n\n{named}\n{RULE}\n{ask}\n");
+        let Some(Blocker::Choice { question, options }) = blocker(&real) else {
             panic!("not a choice");
         };
-        assert_eq!(
-            question.as_deref(),
-            Some("Session paused\nFable 5.2's safeguards flagged this message.")
-        );
-        let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            ["Switch to Opus 4.8", "Edit prompt and retry with Fable 5.2"]
-        );
+        assert_eq!(question.as_deref(), Some("Switch model?\nReal"));
+        assert_eq!(options[0].label, "Yes, switch to Opus 5.6");
+    }
+
+    #[test]
+    fn claudes_refusal_dialog_is_its_own_text_and_choices() {
+        for rule in [
+            "────────────────────────────",
+            "────────────────── ok-wild-naur ─",
+        ] {
+            let screen = "❯ PROMPT\n● earlier words\nRULE\n  Session paused\n\n  Fable 5.2's safeguards flagged this message.\n\n  ❯ 1. Switch to Opus 4.8\n    2. Edit prompt and retry with Fable 5.2\n\n  enter to confirm · esc to cancel\n".replace("RULE", rule);
+            let Some(Blocker::Choice { question, options }) = blocker(&screen) else {
+                panic!("not a choice");
+            };
+            assert_eq!(
+                question.as_deref(),
+                Some("Session paused\nFable 5.2's safeguards flagged this message.")
+            );
+            let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
+            assert_eq!(
+                labels,
+                ["Switch to Opus 4.8", "Edit prompt and retry with Fable 5.2"]
+            );
+        }
     }
 
     #[test]

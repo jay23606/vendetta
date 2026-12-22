@@ -874,7 +874,8 @@ export class NativeBridge {
       ...(approval ? { approval } : {}),
       ...(this.dialog ? { dialog: { id: this.dialog.id, ...this.dialog.shown } } : {}),
       // What a model switch may ask with no hook of the Mod's called: the worker reads whether it does off the screen.
-      ...(this.command && this.command.model !== null && !this.dialog && !this.suspended
+      // It opens none while a turn runs.
+      ...(this.command && this.command.model !== null && !this.dialog && !this.suspended && this.currentTurn === null
         ? { unseen: { ...commandDialog(this.command), id: this.command.dialog, question: SWITCH_QUESTION } } : {}),
       background: this.suspended ? [] : this.background(),
       ...(this.limit && !this.suspended ? { limit: this.limit } : {}),
