@@ -398,6 +398,52 @@ fn plugin_control(supervised: bool) -> (tempfile::TempDir, Control) {
     (dir, Control::new(host).supervised(move || supervised))
 }
 
+/// What changes the library is the owner's decision, skips included: a supervised
+/// plugin is refused, and one relaying the owner's decision from the app gets past
+/// the check (to the library, absent here).
+#[test]
+fn a_library_change_is_the_owners_decision() {
+    vendetta_layers_testing::serve();
+    // Each call, and what it reaches past the owner's check: the library, which
+    // no plugin runs here, or for an install the source it fetches first.
+    let library = "The tools plugin is not running";
+    let calls = [
+        (
+            "skill_install",
+            json!({"source": "/x"}),
+            "Fetching file:///x",
+        ),
+        ("skill_update", json!({"name": "x", "commit": "0"}), library),
+        ("skill_remove", json!({"name": "x"}), library),
+        (
+            "mcp_add",
+            json!({"name": "x", "url": "https://x.example/mcp"}),
+            library,
+        ),
+        ("mcp_remove", json!({"name": "x"}), library),
+        (
+            "mcp_login_begin",
+            json!({"name": "x", "redirect": "http://127.0.0.1:1/"}),
+            library,
+        ),
+        (
+            "mcp_login_finish",
+            json!({"session": "s", "code": "c", "state": "t"}),
+            library,
+        ),
+        ("skip_set", json!({"add": ["mcp:x"]}), library),
+    ];
+    let (_dir, mut plugin) = plugin_control(true);
+    let (_dir, control) = plugin_control(true);
+    let mut relay = control.relays_owner(|| true);
+    for (method, params, past) in &calls {
+        let refused = plugin.call(method, params.clone()).unwrap_err().to_string();
+        assert!(refused.starts_with("owner_only:"), "{method}: {refused}");
+        let relayed = format!("{:#}", relay.call(method, params.clone()).unwrap_err());
+        assert!(relayed.starts_with(past), "{method}: {relayed}");
+    }
+}
+
 /// What the harnesses hold, and taking it into the library, are the owner's
 /// at their terminal alone: no supervised plugin, one that relays the owner's
 /// decisions neither, lists or removes, and the owner gets past the check.

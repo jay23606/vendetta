@@ -177,7 +177,7 @@ pub fn description(text: &str) -> String {
     String::new()
 }
 
-/// What `remove_skill` did with one name.
+/// What a removal did with one name.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Removal {
     Removed,
@@ -218,8 +218,9 @@ fn work_tree(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// [`remove_skill`], only when `folder/name` is one of `paths`, the entries the
-/// owner confirmed: a copy of the same name that was not listed stays.
+/// Takes skill `name` out of `folder` as `remove_skill` does, only when
+/// `folder/name` is one of `paths`, the entries the owner confirmed: a copy of
+/// the same name that was not listed stays.
 pub fn remove_listed(folder: &Path, name: &str, paths: &[PathBuf]) -> Result<Removal> {
     if fs::symlink_metadata(folder.join(name)).is_err() {
         return Ok(Removal::Missing);
@@ -235,8 +236,9 @@ pub fn remove_listed(folder: &Path, name: &str, paths: &[PathBuf]) -> Result<Rem
 /// shared `~/.agents/skills`. Not found is `Missing`, and a name that is a
 /// path is refused. An entry (link or folder) that sits inside a git work
 /// tree stays (`Kept`): it is the owner's to move there. A link outside a
-/// tree that points into one is only a link, and goes.
-pub fn remove_skill(folder: &Path, name: &str) -> Result<Removal> {
+/// tree that points into one is only a link, and goes. Private: a harness
+/// removes only what the owner listed, by path ([`remove_listed`]).
+fn remove_skill(folder: &Path, name: &str) -> Result<Removal> {
     anyhow::ensure!(
         !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..",
         "{name} is no skill name"

@@ -1,13 +1,13 @@
 //! `vendetta mcp-bridge SOCKET` (its code here, run by the `vendetta` binary
-//! every sandbox carries): the MCP server Claude starts for a server
-//! the admin shares. It relays JSON-RPC lines between Claude (stdio) and the
-//! admin's proxy (`SOCKET`), which runs the server as the admin.
+//! every sandbox carries): the MCP server a harness starts from its target's
+//! `.mcp.json`. It relays JSON-RPC lines between the harness (stdio) and the
+//! target's socket (`SOCKET`), which the tools plugin relays to the gateway.
 //!
-//! The admin's change to the server ends its connection: the bridge connects
-//! again, replays Claude's `initialize`, and tells Claude its tools changed
+//! A change to what the target gets ends its connection: the bridge connects
+//! again, replays the harness's `initialize`, and tells it its tools changed
 //! (`notifications/tools/list_changed`), so the session lists them again
 //! without a restart. Calls in flight then get an error and are never sent
-//! again. While the server is gone (no longer shared), lists are empty and
+//! again. While the server is gone (no longer the target's), lists are empty and
 //! calls are refused, until it comes back.
 //!
 //! It names the agent it runs under to the gateway on each connection with
