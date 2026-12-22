@@ -19,7 +19,7 @@ pub(super) fn stop_agents(
             // Record restorable metadata before any process exits.
             control.call("list_history", serde_json::json!({}))?;
             let (mut stopped, mut skipped, mut uncertain) = (0, Vec::new(), Vec::new());
-            let (mut forced, mut still) = (0, Vec::new());
+            let (mut forced, mut still, mut continues) = (0, Vec::new(), Vec::new());
             for target in &targets {
                 let name = if target.title.is_empty() {
                     target.provider.clone()
@@ -43,8 +43,16 @@ pub(super) fn stop_agents(
                     "close_agent",
                     serde_json::json!({"id": id, "guard_state": true}),
                 ) {
-                    Ok(receipt) if receipt["terminated"] == true => stopped += 1,
-                    Ok(receipt) if receipt["stopping"] == true => still.push(name),
+                    Ok(receipt) if receipt["terminated"] == true || receipt["stopping"] == true => {
+                        if let Some(why) = receipt["continues"].as_str() {
+                            continues.push(format!("{name}: {why}"));
+                        }
+                        if receipt["terminated"] == true {
+                            stopped += 1;
+                        } else {
+                            still.push(name);
+                        }
+                    }
                     Ok(_) => skipped.push(name),
                     Err(_) => uncertain.push(name),
                 }
@@ -67,6 +75,9 @@ pub(super) fn stop_agents(
                     still.join(", "),
                     vendetta_kit::stop::FORCE_STOP_AFTER_MS / 1000
                 ));
+            }
+            for why in &continues {
+                message.push_str(&format!(" {why}"));
             }
             if !skipped.is_empty() {
                 message.push_str(&format!(
@@ -247,6 +258,7 @@ pub(super) fn delete_elsewhere(
     let socket = socket.to_path_buf();
     crate::background(move || {
         let server = crate::server::shared(&socket).map_err(|error| format!("{error:#}"))?;
+        let mut continues = String::new();
         for agent in &agents {
             let reply = server
                 .call("delete_agent", serde_json::json!({"agent": agent.key}))
@@ -260,11 +272,14 @@ pub(super) fn delete_elsewhere(
                 let reason = reply["reason"].as_str().unwrap_or("it was refused");
                 return Err(format!("{} was not deleted: {reason}.", agent.name));
             }
+            if let Some(why) = reply["continues"].as_str() {
+                continues.push_str(&format!(" {}: {why}", agent.name));
+            }
         }
         let n = agents.len();
         Ok((
             format!(
-                "Deleted {n} agent{} on its worker.",
+                "Deleted {n} agent{} on its worker.{continues}",
                 if n == 1 { "" } else { "s" }
             ),
             None,

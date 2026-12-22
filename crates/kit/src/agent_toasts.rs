@@ -30,7 +30,7 @@ pub struct ToastSubject {
     /// set-choice, that the agent is still switching.
     #[serde(default)]
     pub on: bool,
-    /// More words: an ephemeral chat's idle time, a team's summary, a
+    /// More words: why a stopped agent's work goes on, an ephemeral chat's idle time, a team's summary, a
     /// set-choice summary, where a kept chat shows, a release's dismissals.
     #[serde(default)]
     pub detail: String,
@@ -113,6 +113,7 @@ fn done(action: &str, s: &ToastSubject) -> Option<AgentToast> {
     let name = &s.name;
     match action {
         "restart" => toast(format!("Restarted {name}"), "done"),
+        "stop" if !s.detail.is_empty() => toast(s.detail.clone(), "warning"),
         "mute" => toast(
             format!("{} {name}", if s.on { "Muted" } else { "Unmuted" }),
             "done",

@@ -495,6 +495,8 @@ extension AppModel {
         case .done(let value):
             // Still running: the chat's `stopping_ms` shows it stopping, then Force stop.
             if value["stopping"].bool != true { Haptics.success() }
+            // Why what it was doing goes on without it.
+            if let why = value["continues"].string { toast = Toast(text: why, isWarning: true) }
         case .failed(let message), .uncertain(let message):
             Haptics.error()
             toast = Toast(text: message, isError: true)

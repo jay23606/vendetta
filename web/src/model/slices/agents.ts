@@ -571,7 +571,8 @@ export class AgentsSlice {
     const stopping = new Set(this.stopping);
     stopping.delete(topic);
     this.stopping = stopping;
-    this.sayAgent("stop", outcome);
+    // Why what it was doing goes on without it.
+    this.sayAgent("stop", outcome, { detail: outcome.kind === "done" ? str(obj(outcome.value).continues) : undefined });
     this.changed();
     return outcome;
   }

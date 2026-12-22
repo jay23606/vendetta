@@ -266,11 +266,14 @@ pub(super) fn handle_mode(
                             crate::server::shared(terminals.socket())?.call(method, arguments)
                         },
                     ) {
-                        Ok(_) => {
+                        Ok(reply) => {
                             for (entry, _) in &deletion.entries {
                                 app.remove_history(entry);
                             }
                             app.notice = deletion_done(&deletion);
+                            if let Some(why) = reply["continues"].as_str() {
+                                app.notice += &format!(". {why}");
+                            }
                         }
                         Err(error) => app.error = format!("{error:#}"),
                     }
