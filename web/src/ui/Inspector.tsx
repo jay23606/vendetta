@@ -1,22 +1,18 @@
-// The agent beside its chat on wide screens: its state, and tabs for Changes, Plan, Terminal, Team and
-// Usage. Narrow screens show status and terminal in a dialog.
-import { AudioLines, Eye, OctagonX, RefreshCw, RotateCw, StopCircle } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+// What is behind a chat's agent, beside its chat on wide screens: tabs for its changes, plan, terminal, team and
+// usage. Its state, host and model are in its info window. Narrow screens show the terminal in a dialog.
+import { Eye, RotateCw } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { displayName } from "../kit/chatState";
-import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
-import { StartStatus } from "./Start";
-import { formatMoment } from "../kit/time";
-import { type Inspection, type InspectorView, TERMINAL_PREFIX, store, useApp, voiceModeOn } from "../model/store";
-import { Avatar, Button, ChatMark, RuledRow, RuledTable, StateGlyph, type Confirmation, ConfirmDialog, DeletesIn, Dialog, EphemeralMark, KeptMark, LimitedWords, SandboxMark, MutedMark, Spinner, TeamTags, cx } from "./common";
+import { unreachableWorker } from "../kit/models";
+import { type Inspection, type InspectorView, TERMINAL_PREFIX, store, useApp } from "../model/store";
+import { Button, Dialog, Spinner, cx } from "./common";
 import { ProgressList } from "./Progress";
 import { TeamView } from "./TeamView";
 import { UsagePanel } from "./Usage";
 import { ChangesPane, useChangeRows } from "./InspectorChanges";
-import { forceStopConfirmation, restartAgent, useStopControl } from "./chatActions";
-import { restartOffered } from "../kit/chatMenu";
 
 /** A read-only copy of an agent's terminal screen. */
-export function TerminalView({ text }: { text: string }) {
+export function TerminalView({ text, action }: { text: string; action?: ReactNode }) {
   const screen = text.startsWith(TERMINAL_PREFIX) && text.includes("\n") ? text.slice(text.indexOf("\n") + 1) : text;
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -26,6 +22,7 @@ export function TerminalView({ text }: { text: string }) {
     <div className="terminal">
       <p className="terminal__note">
         <Eye size={13} aria-hidden /> Read-only snapshot of the agent’s screen
+        {action}
       </p>
       <pre ref={ref} tabIndex={0} aria-label="Terminal snapshot">
         {screen}
@@ -34,8 +31,8 @@ export function TerminalView({ text }: { text: string }) {
   );
 }
 
-function InspectionBody({ inspection }: { inspection: Inspection }) {
-  if (inspection.reply) return <TerminalView text={inspection.reply.text} />;
+function InspectionBody({ inspection, action }: { inspection: Inspection; action?: ReactNode }) {
+  if (inspection.reply) return <TerminalView text={inspection.reply.text} action={action} />;
   if (inspection.failed) {
     return (
       <div className="inspection-state">
@@ -74,21 +71,10 @@ export function InspectionDialog() {
 
 export function Inspector({ topic }: { topic?: string }) {
   const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
-  const list = useApp((s) => s.state.messages[topic ?? ""]);
-  const project = useApp((s) => (info?.group ? s.state.groups[info.group]?.name : undefined));
   const name = useApp((s) => (info?.master ? "Master" : displayName(s.state, topic)));
-  const voiceOn = useApp(voiceModeOn);
   const inspection = useApp((s) => s.inspection);
-  const queue = useApp((s) => (topic ? s.state.queues[topic] : undefined));
-  const stopping = useApp((s) => !!topic && s.stopping.has(topic));
-  const forcing = useApp((s) => !!topic && s.forceStopping.has(topic));
-  const stopControl = useStopControl(info?.stoppingMs);
-  const restarting = useApp((s) => !!topic && s.restarting.has(topic));
-  // Another worker's out of reach: its last state is no longer known, and it is read-only.
+  // Another worker's out of reach: it is read-only, and its terminal cannot be read.
   const away = useApp((s) => !!unreachableWorker(info, s.endpoints));
-  const restarts = useMemo(() => !!info && restartOffered(info, away), [info, away]);
-  const place = info ? topicPlace(info) : undefined;
-  const [confirm, setConfirm] = useState<Confirmation>();
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const mine = inspection && inspection.topic === topic ? inspection : undefined;
   const chosen = useApp((s) => s.inspectorView);
@@ -104,27 +90,20 @@ export function Inspector({ topic }: { topic?: string }) {
     if (!topic || view !== "terminal") return;
     if (store.inspection?.topic !== topic) store.inspect(topic);
   }, [topic, view]);
-  const latest = list?.[list.length - 1];
 
   if (!topic || !info) {
     return (
       <aside className="inspector" aria-label="Details">
-        <div className="inspector__card">
-          <Avatar name="Vendetta" size={36} />
-          <div>
-            <h2>Vendetta</h2>
-            <p className="muted small">The root chat takes Vendetta’s own commands.</p>
-          </div>
-        </div>
+        <p className="inspector__root muted">This chat takes Vendetta’s own commands: type / to see them.</p>
       </aside>
     );
   }
   return (
-    <aside className="inspector" aria-label={`About ${name}`}>
+    <aside className="inspector" aria-label={`Details of ${name}`}>
       <div className="inspector__tabs" role="tablist" aria-label="Details">
         {(
           [
-            ["changes", "Changes", changes.length || undefined],
+            ["changes", "Changes", changes.length > 1 ? changes.length : undefined],
             ["plan", "Plan", progress ? `${progress.summary.done}/${progress.summary.total}` : undefined],
             ["terminal", "Terminal", undefined],
             ["team", "Team", undefined],
@@ -139,121 +118,20 @@ export function Inspector({ topic }: { topic?: string }) {
             </button>
           ))}
       </div>
-      <div className="inspector__pane" role="tabpanel">
+      <div className={cx("inspector__pane", `inspector__pane--${view}`)} role="tabpanel" aria-label={view[0].toUpperCase() + view.slice(1)}>
         {view === "changes" && <ChangesPane rows={changes} />}
-        {view === "plan" && progress && (
-          <section aria-label="Plan">
-            <ProgressList progress={progress} topic={topic} replyable={() => true} />
-          </section>
-        )}
+        {view === "plan" && progress && <ProgressList progress={progress} topic={topic} replyable={() => true} />}
         {view === "terminal" &&
           (mine ? (
-            <section aria-label="Terminal">
-              <div className="inspector__pane-actions">
-                <Button variant="ghost" size="sm" label="Refresh" icon={<RotateCw size={14} />} onClick={() => store.inspect(topic)} disabled={!mine.reply && !mine.failed} />
-              </div>
-              <InspectionBody inspection={mine} />
-            </section>
+            <InspectionBody inspection={mine} action={<Button variant="ghost" size="sm" label="Refresh" icon={<RotateCw size={14} />} onClick={() => store.inspect(topic)} />} />
           ) : (
             <div className="inspection-state" role="status">
               <Spinner /> Asking Vendetta
             </div>
           ))}
-        {view === "team" && !info.master && (
-          <section aria-label="Team">
-            <TeamView topic={topic} />
-          </section>
-        )}
+        {view === "team" && !info.master && <TeamView topic={topic} />}
         {view === "usage" && <UsagePanel topic={topic} />}
       </div>
-      <div className="inspector__card inspector__about">
-        <ChatMark name={name} master={info.master} state={info.state} avatar={info.avatar} dim={sandboxDown(info.sandbox)} />
-        <div className="inspector__who">
-          <h2>
-            {name}
-            <SandboxMark sandbox={info.sandbox} />
-            {info.muted && <MutedMark />}
-            {info.kept && <KeptMark />}
-            {info.ephemeral && <EphemeralMark />}
-          </h2>
-          <p className="muted small">
-            <TeamTags topic={topic} opens className="line-tag" />
-            {project ?? (info.master ? "Your personal agent" : "No project")}
-          </p>
-        </div>
-      </div>
-      <RuledTable className="inspector__facts">
-        <RuledRow label="State">
-          <span className="state-text">
-            {away ? (
-              "Unreachable"
-            ) : info.start ? (
-              <StartStatus start={info.start} />
-            ) : (
-              <>
-                <StateGlyph state={info.state} /> {info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}
-              </>
-            )}
-            {!info.start && <DeletesIn deletesMs={info.deletesMs} />}
-          </span>
-        </RuledRow>
-        {place && (
-          <RuledRow label="Runs on">
-            <span data-testid="inspector-place">{place.full}</span>
-          </RuledRow>
-        )}
-        {latest && (
-          <RuledRow label="Last message" mono>
-            {formatMoment(new Date(latest.ts))}
-          </RuledRow>
-        )}
-        {queue && (
-          <RuledRow label="Queued" mono>
-            {queue.items.length}
-          </RuledRow>
-        )}
-      </RuledTable>
-      <div className="inspector__actions">
-        {voiceOn && !info.start && !away && (
-          <Button size="sm" icon={<AudioLines size={15} />} onClick={() => store.startVoiceMode(topic)}>
-            Voice
-          </Button>
-        )}
-        {restarts && (
-          <Button size="sm" icon={<RefreshCw size={15} />} busy={restarting} onClick={() => void restartAgent(topic!, setConfirm)}>
-            Restart
-          </Button>
-        )}
-        {info.state !== "exited" && !info.start && !away && stopControl.phase === "stopping" && (
-          <Button size="sm" icon={<StopCircle size={15} />} disabled>
-            {stopControl.label}
-          </Button>
-        )}
-        {info.state !== "exited" && !info.start && !away && stopControl.phase === "force_stop" && (
-          <Button size="sm" variant="danger" icon={<OctagonX size={15} />} busy={forcing} onClick={() => setConfirm(forceStopConfirmation(topic!))}>
-            {stopControl.label}
-          </Button>
-        )}
-        {info.state !== "exited" && !info.start && !away && stopControl.phase === "stop" && (
-          <Button
-            size="sm"
-            icon={<StopCircle size={15} />}
-            busy={stopping}
-            onClick={() =>
-              setConfirm({
-                title: "Stop this agent?",
-                message: "The agent process exits; its conversation is kept and resumes with your next prompt or from History.",
-                confirm: "Stop agent",
-                danger: true,
-                onConfirm: () => void store.stopAgent(topic),
-              })
-            }
-          >
-            Stop
-          </Button>
-        )}
-      </div>
-      {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </aside>
   );
 }

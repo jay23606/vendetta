@@ -1,11 +1,11 @@
 // One message in a chat: its bubble, media, question card, and actions.
-import { AlertCircle, ChevronDown, AppWindow, Highlighter, BellRing, Bot, Brain, CalendarClock, Clock, Mic, UsersRound, Link, Loader2, Check, CheckCheck, CircleCheck, CircleX, Copy, CornerUpLeft, History, MoreHorizontal, RotateCw, ScrollText, Share, Trash2, User, Volume2, Puzzle, Terminal } from "lucide-react";
+import { AlertCircle, ChevronRight, AppWindow, FilePen, FileText, Globe, Highlighter, BellRing, Bot, Brain, CalendarClock, Clock, Mic, UsersRound, Link, Loader2, Check, CheckCheck, CircleCheck, CircleX, Copy, CornerUpLeft, History, MoreHorizontal, RotateCw, ScrollText, Share, Trash2, User, Volume2, Puzzle, SquareTerminal, Terminal, Wrench } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type AlertSound, alertLabel } from "../kit/alerts";
 import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, sourceLabel, takesInput, unreachableWorker } from "../kit/models";
 import { isVideo, isVisual } from "../kit/media";
 import { noteForMe, noteHeading, photoLink } from "../kit/mentions";
-import type { Note, Part, SharedFrom, ToolRun } from "../kit/wire";
+import type { LiveEdit, Note, Part, SharedFrom, ToolRun, WorkKind } from "../kit/wire";
 import { type ViewerItem, openMedia } from "../model/viewer";
 import { pageLinkTarget, pageName } from "../kit/pages";
 import { isReference, linkedReference } from "../kit/references";
@@ -273,16 +273,36 @@ export function ReplyQuote({ text, from, onClick }: { text: string; from?: strin
   );
 }
 
-/** Tool calls between two pieces of agent text as one line ("Worked 9m · 17 tools · +14 −2"); opened, each call as its own line. */
-function RunLine({ run, topic }: { run: ToolRun; topic?: string }) {
+const WORK_ICONS: Record<WorkKind, typeof Bot> = { read: FileText, edit: FilePen, run: SquareTerminal, web: Globe, agent: UsersRound, other: Wrench, think: Brain };
+
+/** The agent's work between two pieces of its text, as one line: how long, then how much of each kind, then its lines. Opened, each call and thought. */
+function RunLine({ run, topic, onLink }: { run: ToolRun; topic?: string; onLink?: LinkHandler }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={cx("tool-run", open && "is-open", run.working && "is-working")}>
-      <button type="button" className="tool-run__line" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="tool-run__line" aria-expanded={open} aria-label={run.spoken} title={run.spoken} onClick={() => setOpen(!open)}>
+        <ChevronRight size={14} className={cx("tool-run__chevron", open && "is-open")} aria-hidden />
         <span className="tool-run__label">{run.label}</span>
-        <ChevronDown size={14} className={cx("tool-run__chevron", open && "is-open")} aria-hidden />
+        {run.work.map(({ kind, count }) => {
+          const Icon = WORK_ICONS[kind];
+          return (
+            <span key={kind} className="tool-run__work num">
+              <Icon size={14} className="kind" data-kind={kind} aria-hidden />
+              {count}
+            </span>
+          );
+        })}
+        {(run.added > 0 || run.removed > 0) && (
+          <span className="tool-run__lines num">
+            <span className="is-add">+{run.added}</span> <span className="is-del">−{run.removed}</span>
+          </span>
+        )}
       </button>
-      {open && run.parts.map((part, i) => <ToolCallPart key={`${part.key ?? ""}-${i}`} text={part.text} toolKey={part.key} topic={topic} />)}
+      {open && (
+        <div className="tool-run__parts">
+          {run.parts.map((part, i) => (part.kind === "thinking" ? <Thinking key={`t-${i}`} text={part.text} onLink={onLink} /> : <ToolCallPart key={`${part.key ?? ""}-${i}`} text={part.text} toolKey={part.key} topic={topic} />))}
+        </div>
+      )}
     </div>
   );
 }
@@ -292,8 +312,8 @@ export function RoutineRunRow({ run, open, onToggle, children }: { run: { title:
   return (
     <div className={cx("tool-run", "routine-run", open && "is-open")}>
       <button type="button" className="tool-run__line" aria-expanded={open} onClick={onToggle}>
+        <ChevronRight size={14} className={cx("tool-run__chevron", open && "is-open")} aria-hidden />
         <span className="tool-run__label">{run.title}</span>
-        <ChevronDown size={14} className={cx("tool-run__chevron", open && "is-open")} aria-hidden />
       </button>
       {open && children}
     </div>
@@ -322,6 +342,11 @@ function MessageParts({
 }) {
   const showToolCalls = useApp((s) => s.toolCallsShown);
   const hasEdit = parts.some((p) => p.kind === "edit" && p.edit);
+  /** The files of edits made one after another, as one list: at the first of them. */
+  const editsAt = (at: number): LiveEdit[] => {
+    const end = parts.findIndex((p, i) => i > at && p.kind !== "edit");
+    return parts.slice(at, end < 0 ? undefined : end).flatMap((p) => p.edit ?? []);
+  };
   return (
     <div className="message-parts">
       {parts.map((part, i) => {
@@ -343,9 +368,11 @@ function MessageParts({
               <ToolCallPart key={`tool-${part.key ?? ""}-${i}`} text={part.text} toolKey={part.key} topic={topic} />
             ) : null;
           case "run":
-            return part.run ? <RunLine key={`run-${i}`} run={part.run} topic={topic} /> : null;
+            return part.run ? <RunLine key={`run-${i}`} run={part.run} topic={topic} onLink={onLink} /> : null;
+          case "thinking":
+            return <Thinking key={`thinking-${i}`} text={part.text} onLink={onLink} />;
           case "edit":
-            return part.edit ? <LiveEdits key={`edit-${part.key ?? ""}-${i}`} edits={[part.edit]} /> : null;
+            return parts[i - 1]?.kind === "edit" ? null : <LiveEdits key={`edit-${part.key ?? ""}-${i}`} edits={editsAt(i)} />;
         }
       })}
       {hasEdit && <UncommittedDiffLink link={editsLink} />}
@@ -354,10 +381,9 @@ function MessageParts({
 }
 
 /** A running turn's live commentary and reasoning, its Activity; the agent's Progress shows above the composer and as its own messages. */
-function ProgressContent({ message, active, collapsed, cut, onToggle, onLink }: { message: Message; active: boolean; collapsed: boolean; cut?: "start" | "end" | null; onToggle?: () => void; onLink?: LinkHandler }) {
+function ProgressContent({ message, collapsed, cut, onToggle, onLink }: { message: Message; collapsed: boolean; cut?: "start" | "end" | null; onToggle?: () => void; onLink?: LinkHandler }) {
   return (
-    <div className="progress">
-      <span className={cx("progress__label", active && "is-active")}>{active ? "Working" : "Activity"}</span>
+    <>
       {message.parts?.length ? (
         <MessageParts
           parts={message.parts}
@@ -372,7 +398,7 @@ function ProgressContent({ message, active, collapsed, cut, onToggle, onLink }: 
       ) : (
         message.text && <Markdown text={message.text} dimQuotes cut={cut} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />
       )}
-    </div>
+    </>
   );
 }
 
@@ -403,7 +429,7 @@ function Thinking({ text, onLink }: { text: string; onLink?: LinkHandler }) {
   };
   const label = (
     <>
-      <Brain size={13} /> Thinking
+      <Brain size={14} className="kind" data-kind="think" aria-hidden /> Thinking
     </>
   );
   return (
@@ -437,7 +463,7 @@ function VoiceTranscript({ text, short, collapsed, onToggle }: { text: string; s
   );
 }
 
-export function MessageContent({ message, look, active, collapsed, onToggle, gallery, onLink }: { message: Message; look?: MessageLook; active: boolean; collapsed: boolean; onToggle?: () => void; gallery: ViewerItem[]; onLink?: LinkHandler }) {
+export function MessageContent({ message, look, collapsed, onToggle, gallery, onLink }: { message: Message; look?: MessageLook; collapsed: boolean; onToggle?: () => void; gallery: ViewerItem[]; onLink?: LinkHandler }) {
   const short = look?.short;
   const pages = message.blobs.filter(isPage);
   const files = message.blobs.filter((b) => !isPage(b) && !isVisual(b));
@@ -448,7 +474,7 @@ export function MessageContent({ message, look, active, collapsed, onToggle, gal
       case "markdown":
         return <Markdown text={message.text} cut={look?.collapse} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />;
       case "progress":
-        return <ProgressContent message={message} active={active} collapsed={collapsed} cut={look?.collapse} onToggle={onToggle} onLink={onLink} />;
+        return <ProgressContent message={message} collapsed={collapsed} cut={look?.collapse} onToggle={onToggle} onLink={onLink} />;
       case "styled":
         return <Long text={message.text} short={short} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain"><StyledText text={t} bold={message.bold} /></p>}</Long>;
       case "question":
@@ -472,7 +498,7 @@ export function MessageContent({ message, look, active, collapsed, onToggle, gal
       {message.from === "owner" && message.delivery === "sending" && <UploadProgress message={message} />}
       {hasParts ? (
         message.format === "progress" ? (
-          <ProgressContent message={message} active={active} collapsed={collapsed} cut={look?.collapse} onToggle={onToggle} onLink={onLink} />
+          <ProgressContent message={message} collapsed={collapsed} cut={look?.collapse} onToggle={onToggle} onLink={onLink} />
         ) : (
           <MessageParts
             parts={message.parts!}
@@ -561,7 +587,7 @@ function OriginCard({ message, origin, onLink, gallery, highlighted, preview }: 
           ))}
       </span>
       <div ref={body} className={cx("origin__body", !open && "is-clamped", !open && overflows && "is-faded")}>
-        <MessageContent message={message} active={false} collapsed={false} gallery={gallery} onLink={onLink} />
+        <MessageContent message={message} collapsed={false} gallery={gallery} onLink={onLink} />
       </div>
       {!preview && (open || overflows) && (
         <MoreButton expand={!open} onClick={() => store.toggleCollapsed(message.id)}>
@@ -598,7 +624,7 @@ function NoteCard({ message, note, gallery, onLink, highlighted }: { message: Me
           {formatTime(new Date(message.ts))}
         </time>
       </span>
-      <MessageContent message={message} active={false} collapsed={false} gallery={gallery} onLink={onLink} />
+      <MessageContent message={message} collapsed={false} gallery={gallery} onLink={onLink} />
     </div>
   );
 }
@@ -606,9 +632,7 @@ function NoteCard({ message, note, gallery, onLink, highlighted }: { message: Me
 export const MessageRow = memo(function MessageRow({
   message,
   look,
-  latest,
   waiting = false,
-  running,
   gallery,
   highlighted,
   referenced,
@@ -622,10 +646,8 @@ export const MessageRow = memo(function MessageRow({
   message: Message;
   /** How it draws, as the kit decides it with the chat's rows. */
   look: MessageLook;
-  latest: boolean;
   /** The chat's newest question still waiting for an answer: it takes the digits and Ctrl+Enter. */
   waiting?: boolean;
-  running: boolean;
   gallery: ViewerItem[];
   highlighted?: boolean;
   /** The reply a reference just opened, highlighted a moment. */
@@ -767,7 +789,7 @@ export const MessageRow = memo(function MessageRow({
       break;
   }
   if (look.kind === "bubble" && !card) {
-    const content = <MessageContent message={message} look={look} active={latest && running} collapsed={collapsed} onToggle={toggle} gallery={gallery} onLink={onLink} />;
+    const content = <MessageContent message={message} look={look} collapsed={collapsed} onToggle={toggle} gallery={gallery} onLink={onLink} />;
     bubble = imagesOnly ? (
       <div className="bubble bubble--bare">{content}</div>
     ) : (

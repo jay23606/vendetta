@@ -1,5 +1,5 @@
 // The message box: text with drafts, attachments, queue mode, and voice notes.
-import { ArrowUp, AudioLines, Camera, ImagePlus, ListPlus, Maximize2, Minimize2, Paperclip, Plus, Square, UsersRound, X } from "lucide-react";
+import { ArrowUp, Camera, ImagePlus, ListPlus, Maximize2, Minimize2, Paperclip, Plus, Square, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pasteReaches, readPaste } from "../kit/clipboard";
 import { type SlashCommand, matchCommands, slashQuery } from "../kit/commands";
@@ -8,8 +8,9 @@ import { type Mention, insertMention, mentionRefs, noteWarning, peopleNamed, pho
 import type { Message } from "../kit/models";
 import type { NotePerson } from "../kit/wire";
 import { permissionModeLabel } from "../kit/rust";
+import { sharedNames } from "../kit/sharing";
 import { Recorder, type VoiceNote } from "../model/recorder";
-import { type Outgoing, type ProgressReply, type ReplyTarget, store, useApp, voiceModeOn } from "../model/store";
+import { type Outgoing, type ProgressReply, type ReplyTarget, store, useApp } from "../model/store";
 import { COMMAND_LIST, CommandPicker, commandOption } from "./Commands";
 import { Button, Menu, cx, mod, useMenu } from "./common";
 import { finePointer } from "./viewport";
@@ -18,35 +19,35 @@ import { ProgressItemQuote } from "./Progress";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
 import { useAgentFacts } from "./agentFacts";
-import { contextLine, percentOf } from "../kit/usage";
+import { contextFill, contextLine, percentOf } from "../kit/usage";
 import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
 import { AttachmentTray, MAX_ATTACHMENTS, attachAll, prepareFiles } from "./composer/attachments";
 import { MentionPicker, currentMentions, mentionMatchesFor } from "./composer/mentions";
-import { ComposerModes, QuickVoiceNote, RecordingBar, VoiceButton } from "./composer/voice";
+import { QuickVoiceNote, RecordingBar, VoiceButton, VoiceModeButton } from "./composer/voice";
 
-export { AttachmentTray, ComposerModes, QuickVoiceNote, RecordingBar, VoiceButton, attachAll, prepareFiles };
+export { AttachmentTray, QuickVoiceNote, RecordingBar, VoiceButton, attachAll, prepareFiles };
 
-/** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
-function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
+/** What the next turn runs on, and how full the agent's context is: each opens Usage. */
+function ComposerFacts({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
   const facts = useAgentFacts(topic, running);
   const mode = useApp((s) => s.state.topics[topic]?.permissionMode);
-  // Its line holds its place while the facts come, so the box does not move when they do.
-  if (!facts?.supported || (!facts.model && !facts.context)) return <div className="composer__chips" aria-hidden />;
+  if (!facts?.supported) return null;
   const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
   const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort, mode && permissionModeLabel(mode)].filter(Boolean).join(" · ");
   return (
-    <div className="composer__chips">
+    <>
       {setting && (
         <button type="button" className="composer__setting" onClick={onUsage} title="Model, effort and permission mode: change them in Usage">
           {setting}
         </button>
       )}
       {percent !== undefined && (
-        <button type="button" className="composer__setting composer__context num" onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
-          {percent}%
+        <button type="button" className="composer__setting composer__context" data-fill={contextFill(percent)} onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
+          <span className="num">{percent}%</span>
+          <span className="composer__context-word"> of context</span>
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -89,7 +90,6 @@ export function Composer({
   const recording = useApp(() => recorder.active);
   const limit = useApp(() => recorder.limitReached);
   const voiceOn = useApp((s) => s.state.transcription);
-  const talkOn = useApp(voiceModeOn);
   const field = useRef<RichFieldHandle>(null);
   const files = useRef<HTMLInputElement>(null);
   const photos = useRef<HTMLInputElement>(null);
@@ -226,7 +226,7 @@ export function Composer({
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
   }, []);
-  // Telegram's expand shows once the text takes more than one line.
+  // Expand shows once the text takes more than one line.
   const [multiLine, setMultiLine] = useState(false);
   const focusHint = useHint("focusComposer");
   const hintsOn = useHintsAllowed();
@@ -305,6 +305,8 @@ export function Composer({
   const queues = (running || queuing) && !!topic && !attachments.length && !!text.trim() && !noting;
   const interrupting = useApp((s) => !!topic && s.interrupting.has(topic));
   const stops = running && !!topic && !recording && !canSend;
+  // The mic, while nothing is typed; it keeps its place through a recording.
+  const speaks = recording || (voiceOn && !canSend && !queuing);
 
   const send = () => {
     if (noting) return void writeNote();
@@ -328,7 +330,10 @@ export function Composer({
     if (!(await store.queue("add", topic, { text: typed, mentions }))) setText(typed);
   };
 
-  const placeholder = replyTo?.replyPrompt || replyTo?.question ? "Your answer" : queuing ? "Queue a message" : topic ? "Message" : "Message Vendetta";
+  const label = replyTo?.replyPrompt || replyTo?.question ? "Your answer" : queuing ? "Queue a message" : topic ? "Message" : "Message Vendetta";
+  // Who else reads what goes in a chat it shares.
+  const readers = useApp((s) => (topic ? sharedNames(s.state.topics[topic]?.shares) : undefined));
+  const placeholder = readers && label === "Message" ? `Message · ${readers} can read this chat` : label;
 
   // What the reply quotes, worked out as the message it replies to changes.
   const quoted = useMemo(() => replyTo && quote(store.state, replyTo), [replyTo]);
@@ -376,15 +381,6 @@ export function Composer({
           }}
         />
       )}
-      {/* Voice mode, a chip above the field, leaving the field its width; while a turn runs it is on the working line. */}
-      {!running && !queuing && !recording && talkOn && (
-        <div className="modes composer__modes">
-          <button type="button" className="q-chip composer__voice" onClick={() => store.startVoiceMode(topic)} title="Talk with the agent and hear its replies">
-            <AudioLines size={13} aria-hidden />
-            Voice
-          </button>
-        </div>
-      )}
       {noting && !recording && (
         <p className="composer__note" role="status">
           <UsersRound size={14} aria-hidden />
@@ -394,20 +390,18 @@ export function Composer({
           </span>
         </p>
       )}
-      <div className="composer__row">
+      <div className="composer__write">
         {recording ? (
           <RecordingBar recorder={recorder} cancelling={cancelling} />
         ) : (
           <>
-            {/* Starting: photos, files, and voice wait until it is ready, as on iOS. */}
-            {!queuing && <Button variant="ghost" label="Attach" icon={<Plus size={20} />} onClick={attachMenu.fromButton} className="composer__attach" />}
             <RichField
               ref={field}
               className="composer__field"
               value={text}
               onChange={setText}
               placeholder={placeholder}
-              label={placeholder}
+              label={label}
               aria-autocomplete={showsCommands ? "list" : undefined}
               aria-controls={showsCommands ? (commandMatches.length ? COMMAND_LIST : undefined) : term !== undefined ? "mention-list" : undefined}
               aria-activedescendant={showsCommands ? (highlighted >= 0 ? commandOption(highlighted) : undefined) : term !== undefined ? `mention-${activeMention}` : undefined}
@@ -478,20 +472,7 @@ export function Composer({
                 }
               }}
             />
-            {/* While it is empty: the keys that reach the box from outside, and Esc that leaves it once inside. */}
-            {!text && !expanded && hintsOn && (
-              <span className="composer__hints">
-                {focusHint && <HintChip keys={focusHint} className="composer__hint--away" />}
-                <HintChip keys="Esc" className="composer__hint--in" />
-              </span>
-            )}
-            {/* With text typed while the turn runs: the key that queues it, beside Queue. */}
-            {queues && !queuing && !expanded && !multiLine && hintsOn && (
-              <span className="composer__hints composer__hints--queue">
-                <HintChip keys={`${mod}+Enter`} />
-              </span>
-            )}
-            {/* In the box's top-right corner, as Telegram's: Expand once the text is multi-line, Collapse full screen. */}
+            {/* In the box's top-right corner: Expand once the text is multi-line, Collapse full screen. */}
             {(multiLine || expanded) && (
               <button
                 type="button"
@@ -508,13 +489,29 @@ export function Composer({
             )}
           </>
         )}
-        {/* While the turn runs with nothing typed: Stop beside the mic. Once text is typed: Queue beside Send; with attachments, Send alone. Stop is in the chat's menu too. */}
-        {stops && (
-          <button type="button" className="stop-button" onClick={() => void store.interruptAgent(topic!)} disabled={interrupting} aria-label="Stop" title="Stop: end the agent’s turn">
-            <Square size={14} fill="currentColor" />
-          </button>
+      </div>
+      <div className={cx("composer__row", running && "is-running")}>
+        {/* Starting: photos, files, and voice wait until it is ready, as on iOS. */}
+        {!queuing && !recording && <Button variant="ghost" size="sm" label="Attach" icon={<Plus size={17} />} onClick={attachMenu.fromButton} className="composer__attach" />}
+        {topic && onUsage && !recording && !noting && <ComposerFacts topic={topic} running={running} onUsage={onUsage} />}
+        <span className="composer__gap" />
+        {/* While it is empty: the keys that reach the box from outside, and Esc that leaves it once inside. */}
+        {!recording && !text && !expanded && hintsOn && (
+          <span className="composer__hints">
+            {focusHint && <HintChip keys={focusHint} className="composer__hint--away" />}
+            <HintChip keys="Esc" className="composer__hint--in" />
+          </span>
         )}
-        {/* While the turn runs with text typed: Queue, where the voice button was, beside Send. */}
+        {/* With text typed while the turn runs: the key that queues it, beside Queue. */}
+        {!recording && queues && !queuing && !expanded && hintsOn && (
+          <span className="composer__hints composer__hints--queue">
+            <HintChip keys={`${mod}+Enter`} />
+          </span>
+        )}
+        {/* Nothing typed: talk instead, live or as a voice note. Starting: voice waits until it has started. */}
+        {!recording && !queuing && !canSend && <VoiceModeButton topic={topic} />}
+        {speaks && <VoiceButton recorder={recorder} onNote={sendNote} cancelling={cancelling} setCancelling={setCancelling} />}
+        {/* While the turn runs with text typed: Queue beside Send. */}
         {queues && !recording && (
           <button
             type="button"
@@ -526,14 +523,17 @@ export function Composer({
             <ListPlus size={17} />
           </button>
         )}
-        {stops && !voiceOn ? null : queuing && !recording ? (
-          // Starting: Queue alone; photos, files, and voice notes wait until it has started.
-          queues ? null : (
-            <button type="button" className="send-button" disabled aria-label="Queue" title={attachments.length ? "Photos and files go once the agent is ready" : "Type a message to queue"}>
-              <ListPlus size={17} />
-            </button>
-          )
-        ) : canSend && !recording ? (
+        {/* At the end what ends the message or the turn: Send, or Stop while the turn runs with nothing typed (in the chat's menu too).
+            Starting: Queue alone; photos, files, and voice notes wait until it has started. */}
+        {recording || (queuing && queues) ? null : stops ? (
+          <button type="button" className="stop-button" onClick={() => void store.interruptAgent(topic!)} disabled={interrupting} aria-label="Stop" title="Stop: end the agent’s turn">
+            <Square size={13} fill="currentColor" />
+          </button>
+        ) : queuing ? (
+          <button type="button" className="send-button" disabled aria-label="Queue" title={attachments.length ? "Photos and files go once the agent is ready" : "Type a message to queue"}>
+            <ListPlus size={17} />
+          </button>
+        ) : canSend ? (
           <button
             type="button"
             className="send-button"
@@ -544,16 +544,13 @@ export function Composer({
           >
             <ArrowUp size={18} />
           </button>
-        ) : voiceOn || recording ? (
-          <VoiceButton recorder={recorder} onNote={sendNote} cancelling={cancelling} setCancelling={setCancelling} />
-        ) : (
+        ) : speaks ? null : (
           // Without transcription there is no voice note: only text to send.
           <button type="button" className="send-button" disabled aria-label="Send" title="Type a message to send">
             <ArrowUp size={18} />
           </button>
         )}
       </div>
-      {topic && onUsage && !expanded && !noting && <ComposerChips topic={topic} running={running} onUsage={onUsage} />}
       <input
         ref={photos}
         type="file"

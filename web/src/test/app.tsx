@@ -100,7 +100,7 @@ async function load() {
 }
 
 /** The link is up. */
-export const online = () => waitFor(() => expectSome(".link-dot.link-online"), { timeout: 10_000 });
+export const online = () => waitFor(() => expectSome('[data-link="online"]'), { timeout: 10_000 });
 
 function expectSome(selector: string) {
   if (!document.querySelector(selector)) throw new Error(`no ${selector}`);
@@ -261,11 +261,9 @@ export function navEntry(label: string) {
   return list.find((c) => "page" in (c.on as object) && c.label.includes(label) && (c as { slot?: string }).slot !== "chat_menu");
 }
 
-/** Opens the new agent flow: the phone's compose button, else the palette's action. */
+/** Opens the new agent flow from the chat list's header. */
 export async function newAgent(user: Opened["user"]) {
-  const compose = document.querySelector<HTMLElement>(".tabbar__compose");
-  if (compose) await user.click(compose);
-  else await doAction(user, "New agent");
+  await user.click(within(document.querySelector<HTMLElement>(".list-head")!).getByRole("button", { name: "New agent" }));
 }
 
 /** Normal folds tool calls into run lines: open them until `find` shows what a test wants (the lines come and go as the chat loads). */

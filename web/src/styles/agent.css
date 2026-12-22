@@ -1,0 +1,215 @@
+/* MARK: What stands beside an agent's name, the same in a row, a chat's title, a card and a dialog */
+
+/* A picture its chat was given. */
+.chat-picture {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 28%;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--font-body);
+  line-height: 1;
+}
+
+/* Where it runs: its harness's logo, then host, sandbox, project, branch and manager as one line. The host is
+   never cut: the line gives up its end, and first the longest of what follows the host. */
+.place {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.place__words {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+.place__part {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place__part.is-host {
+  flex: none;
+}
+.place__part.is-sandbox {
+  flex-shrink: 1;
+}
+.place__part.is-project {
+  flex-shrink: 4;
+}
+.place__part.is-branch,
+.place__part.is-manager {
+  flex-shrink: 60;
+}
+.place__dot {
+  flex: none;
+  color: var(--ink-3);
+}
+.place__box {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -1.5px;
+}
+.place__part.is-down {
+  color: var(--tone-alarm-ink);
+}
+
+/* Small signs after a name: muted, kept, and one that goes once idle. */
+.muted-mark,
+.kept-mark,
+.ephemeral-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--ink-3);
+}
+
+/* How long a status has gone unreported, and when auto-delete removes a stopped conversation. */
+.stale-for,
+.deletes-in {
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* A project's sandbox, an agent's worker: an icon and a name; one that takes no input says why. */
+.sandbox-mark,
+.worker-mark,
+.place-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+:is(.sandbox-mark, .worker-mark, .place-mark) svg {
+  flex: none;
+}
+.worker-mark__icon {
+  display: inline-flex;
+}
+.sandbox-mark__name,
+.worker-mark__name,
+.place-mark__name {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.sandbox-mark, .worker-mark).is-down {
+  color: var(--tone-alarm-ink);
+}
+.sandbox-mark__state::before {
+  content: "· ";
+}
+.worker-glyph__emoji {
+  line-height: 1;
+}
+
+/* A team in words: Manager, and a member's manager. */
+.team-tag {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.team-tag--member {
+  flex: 0 1 auto;
+  max-width: 55%;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-decoration: none;
+}
+.team-tag__names {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Only the drawn glyph and names open the manager; the rest of the line is the row's. */
+.team-tag--member.is-opening :is(.team-tag__glyph, .team-tag__names) {
+  cursor: pointer;
+}
+.team-tag--member.is-opening:hover,
+a.team-tag--member:hover {
+  color: var(--ink);
+}
+.team-tag--member.is-opening:hover .team-tag__names,
+a.team-tag--member:hover {
+  text-decoration: underline;
+}
+.team-list__who,
+.pins__who,
+.preview__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.team-list__who,
+.pins__who {
+  flex: 1;
+}
+:is(.preview__name, .project-option__title, .team-list__name, .pins__name) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.managers-dialog__head {
+  margin: var(--space-md) 0 var(--space-xs);
+  font-size: var(--text-sm);
+}
+
+/* The end of a conversation, beside its row's menu. */
+.preview {
+  width: 360px;
+  height: min(480px, 70vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+}
+.preview__title {
+  padding: 9px var(--space-sm);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.preview__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  font-size: 0.92em;
+}
+.preview__body > :first-child {
+  margin-top: auto;
+}
+
+/* A voice note recorded from a row's menu. */
+.quick-voice__to {
+  margin-bottom: var(--space-sm);
+}
+.quick-voice .recording {
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-control);
+  background: var(--rise);
+}

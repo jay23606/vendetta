@@ -2,6 +2,7 @@
 import * as chat from "../../kit/chatState";
 import { draftAfter } from "../../kit/forward";
 import { type BindingId, MAC, rebind } from "../../kit/keymap";
+import type { SectionKind } from "../../kit/lists";
 import { type Message, fromWire, isBlank } from "../../kit/models";
 import * as kit from "../../kit/rust";
 import { type PinChange, withPin } from "../../kit/support";
@@ -89,6 +90,13 @@ export class PreferencesSlice {
     if (this.listBy === value) return;
     this.listBy = value;
     writeLocal("listBy", value);
+    this.changed();
+  }
+
+  /** Folds a section of the list, or opens it, and keeps it so. */
+  foldSection(this: AppStore, kind: SectionKind, folded: boolean) {
+    this.sectionFolds = { ...this.sectionFolds, [kind]: folded };
+    writeLocal("sectionFolds", this.sectionFolds);
     this.changed();
   }
 

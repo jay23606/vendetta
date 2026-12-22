@@ -7,6 +7,7 @@ import {
   type AgentInfo,
   type SessionUsage,
   type UsageLimit,
+  contextFill,
   contextLine,
   dollars,
   fill,
@@ -21,20 +22,56 @@ import {
   tokens,
   whole,
 } from "../kit/usage";
-import { choiceOffered, loginsLine, modelProblem, providerChoices } from "../kit/launch";
+import { loginsLine } from "../kit/launch";
 import { store, useApp } from "../model/store";
-import { Button, Dialog, Spinner } from "./common";
+import { Button, Dialog, ProviderIcon, Spinner } from "./common";
+import { ModelPicks } from "./ModelPicks";
 import { noteFacts } from "./agentFacts";
 
-/** A horizontal bar of how much is used, colored by how full it is. */
-export function Meter({ percent, label, text }: { percent: number; label: string; text: string }) {
+/** A horizontal bar of how much is used, colored by how full it is; a context window fills further before it matters. */
+export function Meter({ percent, label, text, context = false }: { percent: number; label: string; text: string; context?: boolean }) {
   const shown = Math.round(Math.min(100, Math.max(0, percent)));
   return (
-    <div className="usage__track" data-fill={fill(shown)} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown} aria-valuetext={text}>
+    <div className="usage__track" data-fill={context ? contextFill(shown) : fill(shown)} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown} aria-valuetext={text}>
       <span className="usage__bar" style={{ width: `${shown}%` }} />
     </div>
   );
 }
+
+/** Past this a limit's figure says how old it is. */
+const FRESH_MS = 2 * 60_000;
+
+/** A plan's limits, a line each, wherever they show: how much of it is used, and when it starts again. */
+export function Limits({ title, limits, now }: { title: string; limits: UsageLimit[]; now: number }) {
+  return (
+    <ul className="limits" aria-label={title}>
+      <li className="limits__head" aria-hidden>
+        <span className="limits__title">{title}</span>
+        <span />
+        <span>used</span>
+        <span>resets in</span>
+      </li>
+      {limits.map((limit, index) => {
+        const label = limitLabel(limit);
+        const percent = Math.round(limit.usedPercent);
+        const resets = limit.resetsAtMs ? resetsIn(limit.resetsAtMs, now) : undefined;
+        const read = limit.asOfMs && now - limit.asOfMs > FRESH_MS ? `as of ${recordedAgo(limit.asOfMs, now)}` : undefined;
+        return (
+          <li key={`${limit.name}-${limit.scope ?? ""}-${index}`} title={[label, `${percent}% used`, resets, read].filter(Boolean).join(" · ")}>
+            <span className="limits__name">{label}</span>
+            <Meter percent={percent} label={label} text={`${percent}% used`} />
+            <span className="limits__used num">{percent}%</span>
+            <span className="limits__reset num">{resets?.replace(/^resets (in )?/, "")}</span>
+            {read && <span className="limits__read">{read}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What the limits belong to: the plan by its name. */
+export const limitsTitle = (plan?: string): string => (plan ? `${planName(plan)} plan` : "Plan limits");
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -61,128 +98,12 @@ function Session({ session }: { session: SessionUsage }) {
   return (
     <dl className="usage__grid">
       <Stat label="Input" value={tokens(session.input)} />
-      <Stat label="Output" value={tokens(session.output)} note={session.reasoning ? `of which reasoning ${tokens(session.reasoning)}` : undefined} />
+      <Stat label="Output" value={tokens(session.output)} note={session.reasoning ? `${tokens(session.reasoning)} reasoning` : undefined} />
       <Stat label="Cache read" value={tokens(session.cacheRead)} />
       <Stat label="Cache write" value={tokens(session.cacheWrite)} />
       <Stat label="Responses" value={whole(session.responses)} />
       {session.costUsd !== undefined && <Stat label="Cost" value={dollars(session.costUsd)} />}
     </dl>
-  );
-}
-
-function Limit({ limit, now }: { limit: UsageLimit; now: number }) {
-  const label = limitLabel(limit);
-  const percent = Math.round(limit.usedPercent);
-  return (
-    <li className="usage__limit">
-      <div className="usage__limit-head">
-        <span className="usage__limit-name">{label}</span>
-        <span className="num">{percent}% used</span>
-      </div>
-      <Meter percent={percent} label={label} text={`${percent}% used`} />
-      {(limit.resetsAtMs || limit.asOfMs) && (
-        <div className="usage__limit-foot">
-          {limit.resetsAtMs ? <span>{resetsIn(limit.resetsAtMs, now)}</span> : <span />}
-          {limit.asOfMs && <span className="muted">as of {recordedAgo(limit.asOfMs, now)}</span>}
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** The model choice that reveals a field for typing any other model. */
-const OTHER_MODEL = "\u0000other";
-
-/**
- * Moves a chat's running agent to another model or effort, where its provider
- * takes that live: each choice is sent as it is picked, a typed model on
- * Switch or Enter, and the figures are read again once it was taken.
- */
-function Switcher({ topic, info, reread }: { topic: string; info: AgentInfo; reread: () => void }) {
-  const offered = useApp((s) => choiceOffered(s.state.topics[topic], providerChoices(s.launchOptions, info.provider)));
-  const choices = useApp((s) => providerChoices(s.launchOptions, info.provider));
-  const [typing, setTyping] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [sending, setSending] = useState(false);
-  useEffect(() => {
-    void store.refreshLaunchOptions();
-  }, []);
-  if (!offered || !choices) return null;
-  const send = async (choice: { model: string; effort: string }) => {
-    setSending(true);
-    const taken = await store.setAgentChoice(topic, choice, choices);
-    setSending(false);
-    if (taken) {
-      setTyping(false);
-      setTyped("");
-      reread();
-    }
-  };
-  const problem = modelProblem(typed);
-  return (
-    <div className="usage__switch" aria-busy={sending || undefined}>
-      <label>
-        <span>Switch model</span>
-        <select
-          value={typing ? OTHER_MODEL : ""}
-          disabled={sending}
-          onChange={(e) => {
-            const value = e.target.value;
-            if (value === OTHER_MODEL) setTyping(true);
-            else if (value) void send({ model: value, effort: "" });
-          }}
-        >
-          <option value="" disabled>
-            Change…
-          </option>
-          {choices.models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-          <option value={OTHER_MODEL}>Other…</option>
-        </select>
-      </label>
-      {choices.efforts.length > 0 && (
-        <label>
-          <span>Switch effort</span>
-          <select value={info.model?.effort ?? ""} disabled={sending} onChange={(e) => e.target.value && void send({ model: "", effort: e.target.value })}>
-            {!info.model?.effort && <option value="">Default</option>}
-            {choices.efforts.map((effort) => (
-              <option key={effort} value={effort}>
-                {effort}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {typing && (
-        <div className="usage__typed">
-          <input
-            className="mono"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && typed.trim() && !problem) void send({ model: typed, effort: "" });
-              if (e.key === "Escape") setTyping(false);
-            }}
-            placeholder="Model name"
-            aria-label="Model name"
-            aria-invalid={!!problem}
-            disabled={sending}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoFocus
-          />
-          <Button size="sm" disabled={!typed.trim() || !!problem} busy={sending} onClick={() => void send({ model: typed, effort: "" })}>
-            Switch
-          </Button>
-          {problem && <span className="field__help is-error">{problem}</span>}
-        </div>
-      )}
-      {sending && <Spinner size={12} label="Switching" />}
-    </div>
   );
 }
 
@@ -192,44 +113,32 @@ function Details({ info, now, topic, reread }: { info: AgentInfo; now: number; t
   }
   const { model, context, session, limits, plan, credits } = info;
   const percent = context?.window ? percentOf(context.used, context.window) : undefined;
+  const from = [modelProvider(info), info.logins && `Logins · ${loginsLine(info.logins)}`].filter(Boolean).join(" · ");
   return (
     <>
       <Section title="Model">
-        <div className="usage__model">
-          <strong className="usage__model-name" title={model?.id || undefined}>
-            {model ? model.name || model.id : <span className="muted">Not recorded</span>}
-          </strong>
-          <div className="usage__model-meta">
-            <span>{modelProvider(info)}</span>
-            {model?.effort && <span className="chip usage__effort">{model.effort} effort</span>}
-          </div>
-          {model?.detail && <p className="usage__detail">{model.detail}</p>}
-          {info.logins && <p className="usage__detail">Logins · {loginsLine(info.logins)}</p>}
-          <Switcher topic={topic} info={info} reread={reread} />
-        </div>
+        <ModelPicks topic={topic} info={info} reread={reread} />
+        <p className="usage__detail">
+          <ProviderIcon provider={info.provider} size={13} decorative />
+          <span>{from}</span>
+        </p>
+        {model?.detail && <p className="usage__detail">{model.detail}</p>}
       </Section>
       <Section title="Context">
-        {percent !== undefined && <Meter percent={percent} label="Context used" text={contextLine(context)} />}
+        {percent !== undefined && <Meter percent={percent} label="Context used" text={contextLine(context)} context />}
         <p className={context ? "usage__line num" : "usage__line muted"}>{contextLine(context)}</p>
       </Section>
-      <Section title="This session">{session ? <Session session={session} /> : <p className="usage__line muted">Not recorded</p>}</Section>
       {(limits.length > 0 || plan || credits) && (
-        <Section title="Limits">
-          {limits.length > 0 && (
-            <ul className="usage__limits">
-              {limits.map((limit, index) => (
-                <Limit key={`${limit.name}-${limit.scope ?? ""}-${index}`} limit={limit} now={now} />
-              ))}
-            </ul>
-          )}
-          {(plan || credits) && (
-            <dl className="usage__grid usage__grid--plan">
-              {plan && <Stat label="Plan" value={planName(plan)} />}
-              {credits && <Stat label="Credits" value={credits.unlimited ? "Unlimited" : credits.balance ?? ""} />}
+        <section className="usage__section" aria-label="Limits">
+          {limits.length > 0 ? <Limits title={limitsTitle(plan)} limits={limits} now={now} /> : <h3>{limitsTitle(plan)}</h3>}
+          {credits && (
+            <dl className="usage__grid">
+              <Stat label="Credits" value={credits.unlimited ? "Unlimited" : credits.balance ?? ""} />
             </dl>
           )}
-        </Section>
+        </section>
       )}
+      <Section title="This session">{session ? <Session session={session} /> : <p className="usage__line muted">Not recorded</p>}</Section>
     </>
   );
 }
@@ -328,7 +237,7 @@ function Source({ info, error, readAt, asked, now }: { info?: AgentInfo; error?:
           ) : (
             <>
               {error ? "Not updated since" : "Updated"}{" "}
-              <time className="mono num" dateTime={new Date(readAt).toISOString()}>
+              <time dateTime={new Date(readAt).toISOString()}>
                 {readTime(readAt)}
               </time>
             </>
@@ -377,15 +286,12 @@ function Body({ topic, info, error, asked, now, refresh }: { topic: string; info
 export function UsagePanel({ topic }: { topic: string }) {
   const usage = useAgentInfo(topic);
   return (
-    <section className="inspector__section inspector__usage" aria-label="Usage & Context">
-      <header>
-        <h3>Usage &amp; Context</h3>
-        <Button variant="ghost" size="sm" label="Refresh usage" icon={<RotateCw size={14} />} onClick={() => void usage.refresh()} busy={usage.asked} />
-      </header>
+    <section aria-label="Usage & Context">
       <Body topic={topic} {...usage} refresh={() => void usage.refresh()} />
-      <p className="muted small">
+      <footer className="usage__foot">
         <Source {...usage} />
-      </p>
+        <Button variant="ghost" size="sm" label="Refresh usage" icon={<RotateCw size={14} />} onClick={() => void usage.refresh()} busy={usage.asked} />
+      </footer>
     </section>
   );
 }

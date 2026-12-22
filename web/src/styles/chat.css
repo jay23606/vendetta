@@ -11,15 +11,40 @@
 .chat--empty {
   justify-content: center;
 }
+/* The title bar: one block at its left opens what there is to know of the agent. */
 .chat__head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 0 var(--space-xs) 0 var(--space-md);
+  gap: var(--space-sm);
+  min-height: var(--bar);
+  padding: 0 var(--space-xs) 0 6px;
+  border-bottom: 1px solid var(--line);
 }
 .chat__title {
-  flex: 1;
+  position: relative;
+  flex: 0 1 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+}
+.chat__title:has(.chat__about:hover) {
+  background: var(--hover);
+}
+.chat__title:has(.chat__about[aria-expanded="true"]) {
+  background: var(--fill);
+}
+.chat__glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 20px;
+}
+.chat__lines {
+  display: grid;
   min-width: 0;
 }
 .chat__name {
@@ -27,69 +52,72 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  height: 20px;
 }
-/* At the title line's end: the muted bell. */
-.chat__end {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.chat__title h1 {
+  overflow: hidden;
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat__about {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* It takes a press anywhere on the block. */
+.chat__about::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.chat__about:focus-visible {
+  outline: none;
+}
+.chat__about:focus-visible::after {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.chat__chevron {
   flex: none;
-  margin-left: auto;
-}
-.chat__end:empty {
-  display: none;
+  margin-left: -2px;
+  color: var(--ink-3);
 }
 .chat__busy {
   flex: none;
   color: var(--ink-2);
 }
-.chat__title h1 {
-  font-size: var(--text-row);
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--ink);
-  text-transform: none;
-  letter-spacing: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.chat__busy.tone-alarm-text {
+  color: var(--tone-alarm-ink);
 }
-/* One meta line: the state, then the project and what else is known, joined by middots. */
-.chat__title p {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.chat__state {
-  color: var(--ink-2);
-}
-.chat__state.tone-limit-text {
-  color: var(--tone-limit-ink);
-}
-.chat__title p > :is(.chat__project, .chat__stale, .chat__deletes, .chat__shared, .q-counts):not(:first-child, .row__host + *)::before {
-  content: "·";
-  display: inline;
-  width: auto;
-  height: auto;
-  margin: 0 6px 0 0;
-  background: none;
-  color: var(--ink-3);
-}
-.chat__chip {
-  display: inline-flex;
-  flex: none;
+.chat__place {
+  height: 18px;
+  font-size: var(--text-sm);
+  line-height: 18px;
 }
 .chat__actions {
+  flex: none;
   display: flex;
+  align-items: center;
   gap: var(--space-3xs);
+  margin-left: auto;
+}
+.chat__actions .segmented {
+  margin-right: var(--space-2xs);
 }
 .chat__scroll {
   flex: 1;
@@ -99,6 +127,8 @@
   overscroll-behavior: contain;
 }
 .chat__column {
+  /* A line of prose stays easy to follow; code, tables and changes take the column's whole width. */
+  --prose: 41em;
   max-width: var(--measure);
   margin: 0 auto;
   padding: var(--space-md) var(--space-lg) var(--space-lg);
@@ -116,17 +146,6 @@
 .chat__item:focus-within {
   content-visibility: visible;
 }
-.chat__bottom {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--line);
-  background: var(--ground);
-}
-/* The working line sits on the message box as part of it: no rule above either. */
-.chat__bottom:has(> .working) {
-  border-top-color: transparent;
-}
 /* Pull up to refresh sits just above the composer, under the last message. */
 .chat__bottom > .pull-up {
   width: auto;
@@ -134,11 +153,6 @@
 }
 .chat__bottom > .pull-up--pill {
   bottom: calc(100% + 10px);
-}
-.chat__bottom > * {
-  width: 100%;
-  max-width: calc(var(--measure) + 48px);
-  margin-inline: auto;
 }
 .earlier {
   align-self: center;
@@ -152,7 +166,7 @@
   gap: var(--space-xs);
   min-height: 36px;
   color: var(--ink-2);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .day {
   display: flex;
@@ -181,13 +195,14 @@
   z-index: var(--z-raised);
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--rise);
+  border-radius: 50%;
+  background: var(--float);
   color: var(--ink);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-float);
   cursor: pointer;
   animation: rise var(--dur-short) var(--ease-out);
 }
@@ -204,9 +219,9 @@
   inset: 70px var(--space-lg) 110px;
   display: grid;
   place-items: center;
-  border: 2px dashed var(--accent);
+  border: 1.5px dashed var(--mine);
   border-radius: var(--radius-card);
-  color: var(--accent);
+  color: var(--mine);
   font-weight: 500;
   pointer-events: none;
 }
@@ -262,8 +277,8 @@
   gap: 1px;
   padding: 1px;
   border-radius: var(--radius-control);
-  background: var(--rise);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--float);
+  box-shadow: inset 0 0 0 1px var(--line), var(--shadow-panel);
   transition: opacity var(--dur-micro) var(--ease-out);
 }
 .message__actions .icon-button {
@@ -284,27 +299,31 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* Answers sit on the page at reading width; only the owner's prompts get a neutral surface. */
+/* What the agent writes stands on the panel in full ink; what the owner wrote is a card in the chat's colour. */
 .bubble--agent {
-  color: var(--ink-2);
+  color: var(--ink);
 }
 .bubble--owner {
   position: relative;
-  padding: var(--inset-pad) var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--rise);
+  padding: 9px 14px;
+  border: 1px solid var(--owner-edge);
+  border-radius: var(--radius-card);
+  background: var(--owner);
   color: var(--ink);
 }
+.bubble :is(.md p, .md-list, .md blockquote, .md-heading, .plain) {
+  max-width: var(--prose);
+}
 
-/* A prompt someone else sent in the owner's place: a card labeled with its sender, never the owner's band, as wide as a reply. */
+/* A prompt someone else sent in the owner's place: a card labeled with its sender, never in the owner's colour. */
 .bubble--origin {
   display: grid;
   gap: var(--space-3xs);
-  padding: 8px var(--space-sm);
-  background: var(--rise);
+  padding: 9px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  color: var(--ink-2);
+  background: var(--rise);
+  color: var(--ink);
   font-size: var(--text-sm);
 }
 .origin__label {
@@ -327,8 +346,11 @@
   color: var(--ink);
 }
 a.origin__name {
+  color: var(--mine);
+  text-decoration: none;
+}
+a.origin__name:hover {
   text-decoration: underline;
-  text-decoration-color: var(--ink-2);
   text-underline-offset: 0.18em;
 }
 /* About four lines until opened. */
@@ -344,16 +366,16 @@ a.origin__name {
 .bubble--note {
   display: grid;
   gap: var(--space-3xs);
-  padding: 8px var(--space-sm);
+  padding: 9px 14px;
   background: var(--ground);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   color: var(--ink);
 }
-/* One that names this person reads a step stronger: its edge in ink. */
+/* One that names this person stands out: raised, its edge in ink. */
 .bubble--note.is-for-me {
+  border-color: var(--ink-3);
   background: var(--rise);
-  box-shadow: inset 2px 0 0 var(--ink-2);
 }
 .note__head {
   display: flex;
@@ -390,36 +412,28 @@ a.origin__name {
 .bubble--bare::before {
   content: none;
 }
-.bubble--progress {
-  color: var(--ink-2);
-}
-/* The final reply, the one that notifies, matters most: on the page in full ink, never a card. */
-.bubble--final {
-  color: var(--ink);
-}
-/* The agent's thinking: set apart from what it says, quiet, and short until opened. */
+/* The agent's thinking: a violet head, its words quieter than what it says, and short until opened. */
 .thinking {
   display: grid;
-  gap: var(--space-3xs);
+  gap: 2px;
   justify-items: start;
-  padding: var(--space-3xs) 0 var(--space-3xs) var(--space-sm);
-  border-left: 2px solid color-mix(in oklab, var(--kind-think) 45%, transparent);
+  max-width: var(--prose);
 }
 .thinking__label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
+  color: var(--kind-think);
   font-size: var(--text-xs);
   font-weight: 600;
-  line-height: 1.4;
-  color: var(--kind-think);
+  line-height: 1.5;
 }
 .thinking__text {
   margin: 0;
-  font-size: var(--text-sm);
-  font-style: italic;
-  line-height: 1.5;
+  padding-left: 21px;
   color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -439,128 +453,231 @@ button.thinking__label {
   cursor: pointer;
 }
 
-/* Live diff cards in a working turn: compact `.ui-file` cards reusing diff viewer line styles. */
-.live-edits {
+/* MARK: What a tool does, by its icon's colour, wherever a call or a run of them shows */
+
+.kind {
+  flex: none;
+  color: var(--ink-2);
+}
+.kind:is([data-kind="read"], [data-kind="search"]) {
+  color: var(--kind-read);
+}
+.kind[data-kind="edit"] {
+  color: var(--kind-edit);
+}
+.kind[data-kind="web"] {
+  color: var(--kind-web);
+}
+.kind[data-kind="agent"] {
+  color: var(--kind-agent);
+}
+.kind[data-kind="think"] {
+  color: var(--kind-think);
+}
+.is-add {
+  --change: var(--add);
+}
+.is-del {
+  --change: var(--del);
+}
+
+/* The agent's work between two pieces of its text, as one line: how long, how much of each kind, its lines. */
+.tool-run {
+  min-width: 0;
+}
+.tool-run__line {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  margin-top: var(--space-2xs);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  max-width: 100%;
+  min-height: 26px;
+  margin-left: -4px;
+  padding: 0 8px 0 3px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.tool-run__line:hover {
+  background: var(--hover);
+}
+.tool-run__chevron {
+  flex: none;
+  margin-right: -7px;
+  color: var(--ink-3);
+  transition: transform var(--dur-short) var(--ease-out);
+}
+.tool-run__chevron.is-open {
+  transform: rotate(90deg);
+}
+.tool-run__label {
+  font-weight: 500;
+}
+.tool-run__work {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tool-run__lines > * {
+  color: var(--change);
+}
+/* Opened, each call and thought beneath it, a step in. */
+.tool-run__parts {
+  display: grid;
+  gap: 1px;
+  padding: 2px 0 4px 18px;
+}
+.tool-run__parts > .thinking {
+  margin: 6px 0;
+}
+
+/* The files a turn changed: one list, a row each, opening on its lines. */
+.live-edits {
+  display: grid;
+  min-width: 0;
 }
 .live-edit.ui-file {
   overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
 }
 .live-edit.ui-file + .live-edit.ui-file {
   margin-top: 0;
+  border-top: 0;
 }
-.live-edit .ui-file__head {
+.live-edit.ui-file:first-child {
+  border-top-left-radius: var(--radius-card);
+  border-top-right-radius: var(--radius-card);
+}
+.live-edit.ui-file:not(:has(+ .live-edit)) {
+  border-bottom-left-radius: var(--radius-card);
+  border-bottom-right-radius: var(--radius-card);
+}
+.live-edit .ui-file__head,
+.live-edit.is-collapsed .ui-file__head {
   position: static;
-  min-height: 32px;
-  padding: 0 var(--space-xs) 0 2px;
+  min-height: 34px;
+  padding: 0 12px 0 3px;
+  border-radius: 0;
+  background: none;
+}
+.live-edit .ui-file__head:hover {
+  background: var(--hover);
 }
 .live-edit .ui-file__toggle {
-  min-height: 32px;
-  padding: 0 4px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px;
 }
-.live-edit.is-failed {
-  background: color-mix(in oklab, var(--tone-alarm) 8%, var(--rise));
+.live-edit__chevron {
+  color: var(--ink-3);
+  transition: transform var(--dur-short) var(--ease-out);
 }
-.live-edit__status {
+.live-edit__chevron.is-open {
+  transform: rotate(90deg);
+}
+.live-edit__status,
+.tool-call__status {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: var(--text-xs);
-  color: var(--ink-2);
-}
-.live-edit__status.is-pending::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--tone-live);
-  opacity: 0.7;
-  animation: pulse 1.6s ease-in-out infinite;
-}
-.live-edit__status.is-applied {
+  gap: 5px;
   color: var(--ink-3);
+  font-size: var(--text-xs);
 }
-.live-edit__status.is-failed {
+/* Still going: the spinner a working agent has. */
+:is(.live-edit__status.is-pending, .tool-call__status.is-running)::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid color-mix(in oklab, var(--tone-live) 30%, transparent);
+  border-top-color: var(--tone-live);
+  border-radius: 50%;
+  animation: spin 1.1s linear infinite;
+}
+:is(.live-edit__status, .tool-call__status).is-failed {
   color: var(--tone-alarm-ink);
 }
 .live-edit__body {
   overflow-x: auto;
+  border-top: 1px solid var(--line);
 }
 .live-edit__hunk .ui-line {
   grid-template-columns: minmax(0, 1fr);
 }
 .live-edit__hunk .ui-line__code {
-  padding: 0 var(--space-xs);
+  padding: 0 var(--space-sm);
 }
 .live-edit__sep {
   height: 1px;
-  background: var(--line);
   margin: 2px 0;
+  background: var(--line);
 }
 .live-edit__truncated {
-  padding: 4px var(--space-xs);
+  padding: 5px var(--space-sm);
   border-top: 1px solid var(--line);
-  color: var(--ink-2);
+  color: var(--ink-3);
   font-size: var(--text-xs);
 }
 .live-edits__link {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  align-self: flex-start;
-  padding: 2px 2px;
-  color: var(--ink-2);
+  justify-self: start;
+  margin-top: 4px;
+  color: var(--mine);
   font-size: var(--text-xs);
+  font-weight: 500;
   text-decoration: none;
-  transition: color var(--dur-short) var(--ease-out);
 }
 .live-edits__link:hover {
-  color: var(--ink);
   text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
-/* Ordered response parts (text, expandable tool lines, in-place live-diff cards). */
+/* Ordered response parts: text, runs of work, tool lines, changed files. */
 .message-parts {
   display: grid;
-  gap: 0.55em;
+  gap: 9px;
   min-width: 0;
 }
 .message-parts > .live-edits {
-  margin-top: 0;
+  margin: 3px 0;
 }
 
-/* Expandable tool-call line: quiet hairline row until opened into a compact card. */
+/* A tool call's line; opened, its input and output beneath it in one card. */
 .tool-call {
   min-width: 0;
 }
 .message-parts > .tool-call:not(.is-open) + .tool-call:not(.is-open) {
-  margin-top: -0.45em;
+  margin-top: -8px;
 }
+.tool-call__toggle,
 .tool-call.is-static {
-  padding: 3px 0 3px var(--space-sm);
-  border-left: 1px solid var(--line);
-  color: var(--ink-2);
-}
-.tool-call__toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 3px var(--space-xs) 3px var(--space-xs);
+  min-height: 26px;
+}
+.tool-call__toggle {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 0 6px;
   border: 0;
-  border-left: 1px solid var(--line);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: transparent;
-  color: var(--ink-2);
+  border-radius: var(--radius-tag);
+  background: none;
+  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
 }
 .tool-call__toggle:hover {
   background: var(--hover);
@@ -568,72 +685,34 @@ button.thinking__label {
 .tool-call__chevron {
   flex: none;
   color: var(--ink-3);
+  opacity: 0;
+  transition: transform var(--dur-short) var(--ease-out);
 }
-.tool-call__toggle:hover .tool-call__chevron,
+.tool-call__toggle:is(:hover, :focus-visible) .tool-call__chevron,
 .tool-call.is-open .tool-call__chevron {
-  color: var(--ink);
+  opacity: 1;
+}
+.tool-call__chevron.is-open {
+  transform: rotate(90deg);
 }
 .tool-call .tool-line {
   flex: 1;
-  min-width: 0;
-  font-size: inherit;
-  line-height: 1.4;
-}
-.tool-call .tool-line__icon {
-  color: var(--ink-2);
-}
-.tool-call .tool-line__name {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--ink);
-}
-.tool-call .tool-line__name + .tool-line__detail {
-  margin-left: -4px;
-}
-.tool-call .tool-line__detail {
-  font-size: var(--text-xs);
 }
 .tool-call.is-open {
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--rise);
   overflow: hidden;
+  margin: 3px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }
 .tool-call.is-open.is-failed {
-  background: color-mix(in oklab, var(--tone-alarm) 8%, var(--rise));
+  border-color: color-mix(in oklab, var(--tone-alarm) 45%, transparent);
 }
 .tool-call.is-open .tool-call__toggle {
-  min-height: 32px;
-  padding: 4px var(--space-xs) 4px 6px;
-  border-left: 0;
-  border-bottom: 0;
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 10px;
   border-radius: 0;
-  background: none;
-}
-.tool-call__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  margin-left: auto;
-  font-size: var(--text-xs);
-  color: var(--ink-2);
-}
-.tool-call__status.is-running::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--tone-live);
-  opacity: 0.7;
-  animation: pulse 1.6s ease-in-out infinite;
-}
-.tool-call__status.is-ok {
-  color: var(--ink-3);
-}
-.tool-call__status.is-failed {
-  color: var(--tone-alarm-ink);
 }
 .tool-call__panel {
   display: flex;
@@ -642,31 +721,29 @@ button.thinking__label {
 }
 .tool-call__section {
   min-width: 0;
-}
-.tool-call__section + .tool-call__section {
-  border-top: 0;
+  border-top: 1px solid var(--line);
 }
 .tool-call__label {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-xs);
-  padding: 4px var(--space-sm) 2px;
-  font-size: var(--text-xs);
-  font-weight: 500;
+  padding: 7px var(--space-sm) 2px;
   color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 .tool-call__truncated {
-  font-weight: 400;
   color: var(--ink-3);
+  font-weight: 400;
 }
 .tool-call__code {
+  max-height: 280px;
   margin: 0;
-  padding: 2px var(--space-sm) 8px;
-  max-height: 260px;
+  padding: 2px var(--space-sm) 10px;
   overflow: auto;
-  font: 400 var(--text-xs) / 1.5 var(--font-mono);
-  color: var(--ink-2);
+  color: var(--ink);
+  font: 400 var(--text-xs) / 1.55 var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
   tab-size: 4;
@@ -677,11 +754,12 @@ button.thinking__label {
   align-items: center;
   gap: 6px;
   margin: 0;
-  padding: 8px var(--space-sm);
-  font-size: var(--text-xs);
+  padding: 9px var(--space-sm);
+  border-top: 1px solid var(--line);
   color: var(--ink-2);
+  font-size: var(--text-xs);
 }
-/* The reply a reference opened: ringed in ink a moment, then as before. */
+/* The reply a reference opened: ringed a moment, then as before. */
 .message.is-referenced .message__stack {
   border-radius: var(--radius-card);
   animation: referenced 2.4s var(--ease-out) both;
@@ -689,7 +767,7 @@ button.thinking__label {
 @keyframes referenced {
   0%,
   50% {
-    box-shadow: 0 0 0 2px var(--ink), 0 0 0 7px var(--fill);
+    box-shadow: 0 0 0 2px var(--mine), 0 0 0 7px color-mix(in oklab, var(--mine) 18%, transparent);
   }
   100% {
     box-shadow: 0 0 0 2px transparent, 0 0 0 7px transparent;
@@ -825,9 +903,9 @@ button.thinking__label {
   gap: 2px;
   width: max-content;
   max-width: min(300px, calc(100vw - 32px));
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-radius: var(--radius-card);
-  background: var(--rise);
+  background: var(--float);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
   color: var(--ink);
@@ -865,20 +943,6 @@ button.thinking__label {
 .more-button:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.progress {
-  display: grid;
-  gap: var(--space-xs);
-}
-.progress__label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--ink-2);
-}
-.progress__label.is-active {
-  color: var(--tone-live-ink);
 }
 
 .eq {
@@ -933,54 +997,11 @@ button.thinking__label {
   height: 14px;
   padding: 0 3px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--tone-ready);
+  color: var(--on-tone);
   font-size: 10px;
   font-weight: 700;
   line-height: 14px;
   text-align: center;
   pointer-events: none;
-}
-
-/* The view switch beside the header's buttons: Reply, Normal or All. */
-.chat__actions .segmented {
-  box-shadow: none;
-  background: none;
-  align-self: center;
-  margin-right: var(--space-2xs);
-}
-.chat__project {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.chat__actions .segmented__option {
-  background: none;
-  box-shadow: none;
-  color: var(--ink-2);
-}
-.chat__actions .segmented__option.is-on {
-  background: none;
-  color: var(--ink);
-}
-
-/* A run of tool calls as one quiet line. */
-.tool-run__line {
-  display: inline-flex;
-  background: none;
-  border: 0;
-  cursor: pointer;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 2px 0;
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-.tool-run__line:hover {
-  color: var(--ink);
-}
-.tool-run__chevron {
-  transition: transform 120ms;
-}
-.tool-run__chevron.is-open {
-  transform: rotate(180deg);
 }

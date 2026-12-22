@@ -1,10 +1,10 @@
 // A project's vendetta.toml on its page: whether its project is trusted, why it
 // is invalid, what a trusted file added waiting for approval, and every agent it
 // declares, nested in its declared team, with Start where it is paused or failed.
-import { CalendarClock, Check, ChevronDown, FileCode2, Play, ShieldCheck } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, FileCode2, Play, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import { shortPath } from "../kit/launch";
-import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker } from "../kit/models";
+import { type AgentState, type Topic } from "../kit/models";
 import {
   type DeclaredAgent,
   type ProjectFile,
@@ -27,7 +27,7 @@ import {
 } from "../kit/projectFiles";
 import type { PendingItem } from "../kit/wire";
 import { store, useApp } from "../model/store";
-import { Button, ChatMark, Chip, type Confirmation, Dialog, RowHost, RuledRow, RuledTable, SectionLabel, cx } from "./common";
+import { Button, ChatPicture, Chip, type Confirmation, Dialog, MutedMark, PlaceLine, RuledRow, RuledTable, SectionLabel, StateGlyph, cx, usePlace } from "./common";
 
 /** Trusting starts every agent and adds every schedule the file declares, as the hash it carries names them. */
 export function trustConfirmation(file: ProjectFile): Confirmation {
@@ -284,10 +284,12 @@ function rowState(agent: DeclaredAgent, topic?: Topic): AgentState {
   return agent.state === "starting" || agent.state === "waiting" ? "starting" : agent.state === "running" ? "unknown" : "exited";
 }
 
+/** What the project's page says already. */
+const SAID_ABOVE = ["project", "manager"] as const;
+
 export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFile; agent: DeclaredAgent; depth: number; onConfirm: (c: Confirmation) => void }) {
   const topic = useApp((s) => Object.values(s.state.topics).find((t) => t.declared?.folder === file.folder && t.declared.id === agent.id));
-  const awayOn = useApp((s) => unreachableWorker(topic, s.endpoints));
-  const place = !awayOn && topic ? topicPlace(topic) : undefined;
+  const place = usePlace(topic, SAID_ABOVE);
   const busy = useApp((s) => s.fileBusy.has(`${file.folder} agent:${agent.id}`));
   const name = agent.name ?? agent.id;
   const why = reasonText(agent.reason);
@@ -296,27 +298,19 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
   const state = rowState(agent, topic);
   const body = (
     <>
-      <ChatMark
-        state={state}
-        error={agent.state === "failed"}
-        name={name}
-        avatar={topic?.avatar}
-        provider={topic?.provider}
-        muted={topic?.muted}
-        dim={!topic || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
-      />
+      <span className="row__glyph">{agent.state === "failed" ? <TriangleAlert size={16} className="tone-alarm-text" aria-label="Failed" /> : <StateGlyph state={state} size={16} />}</span>
       <span className="row__body">
         <span className="row__top">
+          <ChatPicture avatar={topic?.avatar} />
           <span className="row__title">{name}</span>
-          <span className="row__id mono muted">{agent.id}</span>
-          <span className="row__end">
-            <RowHost place={place} away={awayOn} sandbox={topic?.sandbox} />
-          </span>
+          {topic?.muted && <MutedMark />}
+          <span className="row__id mono">{agent.id}</span>
         </span>
+        {why && <span className={cx("row__says", agent.state === "failed" && "is-alarm")}>{why}</span>}
         <span className="row__bottom">
-          <span className={cx("row__subtitle", agent.state === "failed" && "is-alarm")}>
-            {DECLARED_LABEL[agent.state]}
-            {why ? `: ${why}` : ""}
+          <PlaceLine parts={place} provider={topic?.provider} className="row__place" />
+          <span className="row__facts">
+            <span className={cx("row__declared", agent.state === "failed" && "is-alarm")}>{DECLARED_LABEL[agent.state]}</span>
           </span>
         </span>
       </span>

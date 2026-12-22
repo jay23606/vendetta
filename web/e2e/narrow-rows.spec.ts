@@ -114,7 +114,7 @@ test("collapsed projects sit tightly together without host icons, and See all op
   await fetch(`${MOCK}/on-workers`);
   await fetch(`${MOCK}/topics?group=g-mux&n=4`);
   await page.reload();
-  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator('[data-link="online"]')).toBeAttached({ timeout: 20_000 });
   // No host icons on project headers.
   await expect(page.locator(".sidebar .project .worker-mark")).toHaveCount(0);
   // See all N agents opens the project's page instead of expanding in place.
@@ -144,7 +144,7 @@ test("collapsed projects sit tightly together without host icons, and See all op
   // At phone widths the chevron hit area grows to at least 44x44 without shifting the project header height.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/");
-  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator('[data-link="online"]')).toBeAttached({ timeout: 20_000 });
   const phoneFold = (await page.locator('.sidebar section.group[aria-label="peak-coach"] .project__fold').boundingBox())!;
   expect(phoneFold.width).toBeGreaterThanOrEqual(44);
   expect(phoneFold.height).toBeGreaterThanOrEqual(44);

@@ -96,6 +96,7 @@ export function Project({ project }: { project: string }) {
           query={query}
           depth={depth}
           siblings={!searching ? siblingsOf(list, list.indexOf(r)) : undefined}
+          heading={project}
           {...teamProps(teams.get(topic.id), true)}
         />
       );

@@ -48,7 +48,7 @@ function ChatPreview({ topic }: { topic: string }) {
         {shown.length ? (
           shown.map((m) => {
             const look = drawn.looks.get(m.id);
-            return look && <MessageRow key={m.id} message={m} look={look} latest={false} running={false} gallery={[]} preview />;
+            return look && <MessageRow key={m.id} message={m} look={look} gallery={[]} preview />;
           })
         ) : (
           <p className="muted">No messages yet.</p>

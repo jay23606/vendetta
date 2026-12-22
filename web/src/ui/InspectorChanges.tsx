@@ -94,12 +94,12 @@ export function useChangeRows(topic: string, manager: boolean): { rows: ChangeRo
 export function ChangesPane({ rows }: { rows: ChangeRow[] }) {
   const [chosen, setChosen] = useState<string>();
   const page = rows.find((r) => r.page === chosen)?.page ?? (rows.length === 1 ? rows[0].page : undefined);
-  if (!rows.length) return <p className="muted small">No changes yet. What the agent commits or leaves uncommitted shows here.</p>;
+  if (!rows.length) return <p className="changes-none muted small">No changes yet. What the agent commits or leaves uncommitted shows here.</p>;
   if (page) {
     return (
       <div className="changes-pane">
         {rows.length > 1 && (
-          <Button variant="ghost" size="sm" icon={<ChevronLeft size={14} />} onClick={() => setChosen(undefined)}>
+          <Button variant="ghost" size="sm" className="changes-pane__all" icon={<ChevronLeft size={14} />} onClick={() => setChosen(undefined)}>
             All {rows.length} changes
           </Button>
         )}

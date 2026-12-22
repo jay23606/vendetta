@@ -165,23 +165,20 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
   const [copied, setCopied] = useState(false);
   const highlighted = useMemo(() => highlight(code, language), [code, language]);
   return (
-    <figure className="code">
-      <figcaption>
-        <span>{language ?? "code"}</span>
-        <button
-          type="button"
-          className="code__copy"
-          aria-label="Copy code"
-          title="Copy code"
-          onClick={() => {
-            navigator.clipboard?.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </button>
-      </figcaption>
+    <figure className="code" aria-label={language ? `Code, ${language}` : "Code"}>
+      <button
+        type="button"
+        className="code__copy"
+        aria-label="Copy code"
+        title={copied ? "Copied" : "Copy code"}
+        onClick={() => {
+          navigator.clipboard?.writeText(code);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        }}
+      >
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+      </button>
       <pre>
         <code>{highlighted}</code>
       </pre>
@@ -203,9 +200,9 @@ const TOOL_ICONS: Record<ToolKind, typeof Wrench> = {
 };
 
 /** A tool call's icon: what its tool does, as the shared kit tells by its name. */
-export function ToolIcon({ name, className, size = 13 }: { name: string; className?: string; size?: number }) {
+export function ToolIcon({ name, className, size = 14 }: { name: string; className?: string; size?: number }) {
   const Icon = TOOL_ICONS[kindOf(name)];
-  return <Icon className={className} size={size} strokeWidth={2} aria-hidden data-kind={kindOf(name)} />;
+  return <Icon className={cx("kind", className)} size={size} aria-hidden data-kind={kindOf(name)} />;
 }
 
 export function ToolLine({ name, detail, done, title, className }: { name: string; detail?: string; done?: boolean; title?: string; className?: string }) {
@@ -220,7 +217,8 @@ export function ToolLine({ name, detail, done, title, className }: { name: strin
       {/* A call with no summary shows its name alone, not empty brackets. */}
       {!!detail && (
         <span className="tool-line__detail">
-          ({detail}){done && <span className="visually-hidden">, done</span>}
+          {detail}
+          {done && <span className="visually-hidden">, done</span>}
         </span>
       )}
     </span>

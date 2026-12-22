@@ -27,7 +27,7 @@ const DRAFT = "newChatDraft";
  * `draft`, from a page's New agent, leads the first message, before what was
  * left typed here; `project` is picked when it is one of the list's.
  */
-export function NewChat({ project: from, draft, inTeam, onClose }: { project?: string; draft?: string; inTeam?: string; onClose: () => void }) {
+export function NewChat({ project: from, place: startOn, draft, inTeam, onClose }: { project?: string; /** The place picked to begin with, where the project has it. */ place?: string; draft?: string; inTeam?: string; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
   const groups = useApp((s) => s.state.groups);
   const shared = useMemo(() => sharedProjects(groups), [groups]);
@@ -54,7 +54,7 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   const [teamPick, setTeamPick] = useState<Choice>({ model: "", effort: "" });
   const [choosing, setChoosing] = useState(false);
   /** The place picked for the project; none is its default. */
-  const [placePick, setPlacePick] = useState<string>();
+  const [placePick, setPlacePick] = useState(startOn);
   const [pickingPlace, setPickingPlace] = useState(false);
   const [busy, setBusy] = useState<"start" | "master" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +91,11 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   const project = (picked !== undefined ? projects?.find((p) => launchKey(p) === picked) : undefined) ?? (projects ? defaultProject(projects, from) : undefined);
   // Another project starts on its own default.
   const projectKey = project && launchKey(project);
-  useEffect(() => setPlacePick(undefined), [projectKey]);
+  const placed = useRef(projectKey);
+  useEffect(() => {
+    if (placed.current && placed.current !== projectKey) setPlacePick(undefined);
+    placed.current = projectKey;
+  }, [projectKey]);
   // Where it starts: a shared project, one with no record, and Chats with only this host list no places.
   const place = shownPlace(project, placePick);
   const placeRefuses = !!place && !startsThere(place, !!project?.chats);

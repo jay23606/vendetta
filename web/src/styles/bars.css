@@ -23,45 +23,7 @@
 .banner--error {
   color: var(--tone-alarm-ink);
 }
-/* An approval: a kicker in the alarm tone, the call it holds in mono, and where to answer it. */
-.approval {
-  display: grid;
-  gap: 4px;
-  padding: 10px var(--space-md);
-  border-bottom: 1px solid var(--line);
-  background: var(--ground);
-}
-.approval__kicker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--tone-alarm-ink);
-}
-.approval__kicker strong {
-  font-weight: 600;
-}
-.approval__project::before {
-  content: "·";
-  margin-right: 6px;
-}
-.approval__call {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 400 var(--text-sm) / 1.5 var(--font-mono);
-  color: var(--tone-alarm-ink);
-}
-.approval p {
-  display: flex;
-  align-items: center;
-  max-width: none;
-  gap: 6px;
-  font-size: var(--text-xs);
-  color: var(--ink-2);
-}
+
 .find {
   display: flex;
   align-items: center;
@@ -81,108 +43,6 @@
   min-width: 70px;
 }
 
-.working {
-  padding: 0 var(--space-md);
-  container: working / inline-size;
-}
-.working__line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-height: 32px;
-}
-.working__toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: transparent;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1;
-  text-align: left;
-  cursor: pointer;
-  margin-left: -6px;
-  transition: background-color var(--dur-short) var(--ease-out);
-}
-.working__toggle:hover:not(:disabled) {
-  background: var(--rise);
-}
-/* One line, its parts joined by middots: ● Working · 2m 10s · 1/5 · 1 blocked · the item. */
-.working__toggle > :is(.working__count, .working__blocked, .working__focus)::before {
-  content: "·";
-  margin-right: 6px;
-  color: var(--ink-3);
-  font-weight: 400;
-}
-.working__toggle:disabled {
-  cursor: default;
-}
-.working__label {
-  font-weight: 500;
-  color: var(--ink-2);
-}
-.working__count {
-  flex: none;
-  color: var(--ink-2);
-}
-.working__blocked {
-  flex: none;
-  color: var(--tone-alarm-ink);
-}
-.working__focus {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.working__step {
-  flex: 1;
-  min-width: 0;
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.working__chevron {
-  flex: none;
-  margin-left: auto;
-  color: var(--ink-3);
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.working__chevron.is-open {
-  transform: rotate(180deg);
-}
-.working__plan {
-  max-height: 280px;
-  overflow: auto;
-  padding: var(--space-2xs) 0 var(--space-xs);
-  animation: q-open var(--dur-short) var(--ease-out);
-}
-@keyframes q-open {
-  from {
-    opacity: 0;
-  }
-}
-/* At work: the running dot that breathes, the only motion that never stops. */
-.working .dots {
-  gap: 0;
-}
-.working .dots span {
-  width: 7px;
-  height: 7px;
-  animation: pulse 1.8s ease-in-out infinite;
-}
-.working .dots span + span {
-  display: none;
-}
 .dots {
   display: inline-flex;
   gap: 3px;
@@ -210,53 +70,6 @@
   30% {
     transform: translateY(-3px);
   }
-}
-.modes {
-  display: flex;
-  gap: var(--space-3xs);
-  flex: none;
-}
-.queue-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-height: 30px;
-  padding: 0 var(--space-md);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-short) var(--ease-out);
-}
-.queue-bar:hover {
-  background: var(--rise);
-}
-.queue-bar.is-warning {
-  color: var(--tone-alarm-ink);
-}
-.queue-bar__summary {
-  color: var(--ink-2);
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1;
-}
-.queue-bar.is-warning .queue-bar__summary {
-  color: inherit;
-}
-.queue-bar__next {
-  flex: 1;
-  min-width: 0;
-  color: var(--ink-3);
-  font-weight: 400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .queue-list {
   list-style: none;
@@ -383,43 +196,6 @@
   background: var(--press);
 }
 
-/* The working line's queue count: tappable, short when the line is narrow. */
-.working__queue {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.working__queue:hover {
-  background: var(--rise);
-}
-.working__queue.is-warning {
-  color: var(--tone-ask-ink);
-}
-.working__queue-short {
-  display: none;
-  align-items: center;
-  gap: 3px;
-}
-@media (max-width: 520px) {
-  .working__queue-full {
-    display: none;
-  }
-  .working__queue-short {
-    display: inline-flex;
-  }
-}
-
 /* A new agent's start: a bar above the composer, as iOS's StartBar, its title in its tone and Retry once failed. */
 .start {
   --start-ink: var(--ink-2);
@@ -491,57 +267,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Messages sent while the agent works: a card each above the composer. */
-.queued {
-  display: grid;
-  gap: var(--space-3xs);
-  list-style: none;
-  margin: 0;
-  padding: 0 var(--space-md);
-}
-.queued__card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-  padding: 4px 10px;
-  border-radius: var(--radius-control);
-  background: var(--rise);
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-}
-.queued__text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-2);
-}
-.queued__actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.queued button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.queued button:hover {
-  color: var(--ink);
-}
-.queued__more {
-  padding: 0 10px;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--ink-2);
 }

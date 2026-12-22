@@ -220,7 +220,7 @@ export function useChatBarMenu({
   const viewItems: MenuItem[] =
     phone && topic && !info?.start
       ? [
-          ...(["reply", "normal", "all"] as const).map((mode) => ({ label: `View: ${mode[0].toUpperCase()}${mode.slice(1)}`, selected: chatMode === mode, checked: chatMode === mode, onSelect: () => store.setChatMode(mode) })),
+          ...(["reply", "normal", "all"] as const).map((mode) => ({ label: `View: ${mode[0].toUpperCase()}${mode.slice(1)}`, selected: chatMode === mode, onSelect: () => store.setChatMode(mode) })),
         ]
       : [];
   const barItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);

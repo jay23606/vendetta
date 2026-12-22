@@ -152,5 +152,5 @@ test("going offline shows the link down at once, and coming back online replaces
   await expect(page.locator(".sidebar .banner")).toBeVisible();
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.locator(".link-dot.link-online")).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator('[data-link="online"]')).toBeVisible({ timeout: 5_000 });
 });

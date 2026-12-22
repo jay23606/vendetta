@@ -20,18 +20,18 @@
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* Six sizes: figures and captions, controls and rows, reading, headings, a page's title, a phone's title. */
-  --text-xs: 0.78125rem;
-  --text-sm: 0.84375rem;
-  --text-row: var(--text-sm);
+  /* Times and labels, second lines and controls, a row's title, reading, headings, a page's title, a phone's title. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-row: 0.875rem;
   --text-body: 0.9375rem;
-  --text-lg: 1rem;
+  --text-lg: 1.0625rem;
   --text-xl: 1.375rem;
   --text-2xl: 1.875rem;
   /* A countdown's own figures. */
   --text-3xl: 3rem;
   --text-code: 0.8125rem;
-  --leading: 1.55;
+  --leading: 1.54;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -57,16 +57,21 @@
   --control: 32px;
   --control-sm: 28px;
   /* Every bar across the top of a column: the list's, a screen's, the side panel's tabs. */
-  --bar: 48px;
-  --rail: 52px;
-  --sidebar: clamp(296px, 21.5vw, 340px);
+  --bar: 52px;
+  --rail: 68px;
+  --rail-item: 48px;
+  /* Between the panel and the window's edges. */
+  --panel-gap: 8px;
+  --sidebar: clamp(296px, 21.5vw, 348px);
   --inspector: clamp(320px, 27vw, 420px);
   --measure: 760px;
 
-  /* Rows and marks. */
-  --row-pad: 7px;
-  --line-gap: 2px;
-  --glyph: 14px;
+  /* Rows and marks: a row's title line, its other lines, and its state. */
+  --row-pad: 5px;
+  --row-line: 1.1875rem;
+  --row-line-2: 1.0625rem;
+  --line-gap: 0px;
+  --glyph: 16px;
   --mark: 36px;
   /* A member's mark, beneath its manager: smaller, as iOS draws it. */
   --mark-nested: 32px;
@@ -90,6 +95,8 @@
   --ground: var(--panel);
   /* What floats: menus, dialogs, the message box. */
   --float: light-dark(#ffffff, #191b1e);
+  /* What is typed or picked in, on any of them. */
+  --field: light-dark(#ffffff, rgb(255 255 255 / 0.03));
 
   --ink: light-dark(#15171b, #f3f4f6);
   --ink-2: light-dark(#555b66, #a4a9b1);
@@ -123,7 +130,7 @@
   --bar-mid: var(--tone-ask);
   --bar-high: var(--tone-alarm);
 
-  /* The chat's own colour, its project's or the app's, and blue without one: the owner's prompts and links. */
+  /* What the owner wrote, and links: blue on every project, so it is never read as a state. */
   --mine: light-dark(#2f74e6, #5b9eff);
   --owner: color-mix(in oklab, var(--mine) var(--owner-tint), var(--panel));
   --owner-edge: color-mix(in oklab, var(--mine) var(--owner-line), transparent);
@@ -206,8 +213,12 @@
     --text-body: 1rem;
     --text-lg: 1.0625rem;
     --glyph: 18px;
+    --row-pad: 9px;
+    --row-line: 1.3125rem;
+    --row-line-2: 1.1875rem;
+    --line-gap: 1px;
     --row-1: 48px;
     --row-2: 58px;
-    --bar: 52px;
+    --panel-gap: 0px;
   }
 }

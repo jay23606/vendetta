@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { subtrees, withRows } from "../kit/chatState";
 import type { Topic } from "../kit/models";
-import { type Section, type SectionKind, type SectionRow, type Sections, type StateChat, listSections } from "../kit/lists";
+import { type Section, type SectionKind, type Sections, type StateChat, listSections } from "../kit/lists";
 import { useApp } from "../model/store";
 
 /** What the kit reads of every chat. */
@@ -75,14 +75,7 @@ export function arrangeProjects(state: chat.ChatState, tree: chat.Tree, sections
   };
 }
 
-/** What line 2 of a flat row starts with: its project, then its manager's name, as the kit's list gives them. */
-export function leadOf(state: chat.ChatState, row: SectionRow): string | undefined {
-  const manager = row.managedBy ? chat.displayName(state, row.managedBy) : undefined;
-  const words = [row.projectName, manager].filter(Boolean);
-  return words.length ? words.join(" · ") : undefined;
-}
-
-/** A section's chats as the flat list draws them, each with its lead; the Master is not among them. */
-export function flatTopics(state: chat.ChatState, section: Section): { topic: Topic; lead?: string }[] {
-  return section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [{ topic: state.topics[r.topic], lead: leadOf(state, r) }] : []));
+/** A section's chats as the flat list draws them; the Master is not among them. */
+export function flatTopics(state: chat.ChatState, section: Section): Topic[] {
+  return section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : []));
 }

@@ -1,5 +1,5 @@
 // The screens beside the chats: Tasks, Calendar, Schedules and the plugins' own. Their keys stay
-// bound wherever the sidebar is; the footer and the palette list them.
+// bound wherever the list is; the rail and the palette list them.
 import { CalendarDays, Clock, ListChecks } from "lucide-react";
 import type { ReactNode } from "react";
 import type { BindingId } from "../kit/keymap";
@@ -7,6 +7,7 @@ import type { UiStatus } from "../kit/ui";
 import { store, useApp } from "../model/store";
 import { cx } from "./common";
 import { navCurrent, navIcon, runContribution, useHome, useSlot } from "./plugin/slots";
+import { useSections } from "./sections";
 import { navId, useShortcut } from "./shortcuts";
 
 /** A screen the owner can go to, with what shows beside its name. */
@@ -21,6 +22,8 @@ export interface Screen {
   plugin?: boolean;
   /** The home page: the palette calls it Home. */
   home?: boolean;
+  /** The usage plugin's: the rail keeps it at its foot, as a gauge. */
+  usage?: boolean;
   run: () => void;
 }
 
@@ -33,6 +36,11 @@ export function NavStatus({ status, className }: { status: UiStatus; className: 
       {status.text}
     </span>
   );
+}
+
+/** How many chats need the owner: the list's Needs you, the same number wherever it shows. */
+export function useNeeds(): number {
+  return useSections("state").sections.find((section) => section.kind === "needs_you")?.count ?? 0;
 }
 
 export function openTasks() {
@@ -66,6 +74,7 @@ export function useScreens(): Screen[] {
         current: navCurrent(c, route, home, narrow),
         plugin: true,
         home: c === home,
+        usage: c.plugin === "usage",
         run: () => runContribution(c),
       }),
     ),

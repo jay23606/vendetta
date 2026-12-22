@@ -73,7 +73,8 @@ pub struct Part {
 const DEFAULT_BRANCHES: [&str; 4] = ["main", "master", "trunk", "HEAD"];
 
 /// Where an agent runs and on what, as one line: "arch · vendetta · fix-login",
-/// "arch offline · vendetta", "mini · home stopped · shop · under Docs lead".
+/// "arch offline · vendetta", "mini · home stopped · shop · under Docs lead". A
+/// project named as its sandbox is said once.
 pub fn line(facts: &Facts) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut add = |kind, text: Option<String>, down| {
@@ -94,12 +95,14 @@ pub fn line(facts: &Facts) -> Vec<Part> {
         facts.away,
     );
     let down = named(facts.sandbox_down.clone());
-    let sandbox = named(facts.sandbox.clone()).map(|name| match &down {
+    let sandbox = named(facts.sandbox.clone());
+    let project = named(facts.project.clone()).filter(|name| sandbox.as_ref() != Some(name));
+    let sandbox = sandbox.map(|name| match &down {
         Some(why) => format!("{name} {why}"),
         None => name,
     });
     add(PartOf::Sandbox, sandbox, down.is_some());
-    add(PartOf::Project, named(facts.project.clone()), false);
+    add(PartOf::Project, project, false);
     let branch =
         named(facts.branch.clone()).filter(|name| !DEFAULT_BRANCHES.contains(&name.as_str()));
     add(PartOf::Branch, branch, false);
@@ -170,6 +173,13 @@ mod tests {
             ..all
         };
         assert_eq!(read(off), "!arch offline · !home stopped · vendetta");
+        let own = Facts {
+            host: s("arch"),
+            sandbox: s("shop"),
+            project: s("shop"),
+            ..Facts::default()
+        };
+        assert_eq!(read(own), "arch · shop");
         assert_eq!(read(Facts::default()), "");
     }
 }

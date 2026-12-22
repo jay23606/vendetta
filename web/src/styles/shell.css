@@ -1,13 +1,31 @@
-/* MARK: Shell */
+/* MARK: Shell
+ * The rail and the list lie on the app's own ground; the open screen, and the agent beside it, share one raised panel. */
 
 .shell {
+  --ground: var(--bg);
   display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
   height: 100%;
   background: var(--ground);
 }
-.shell.has-inspector {
-  grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--inspector);
+.shell__panel {
+  --ground: var(--panel);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--ground);
+  box-shadow: var(--shadow-panel);
+  overflow: clip;
+}
+.shell.has-inspector .shell__panel {
+  grid-template-columns: minmax(0, 1fr) var(--inspector);
+}
+.shell__panel > .inspector {
+  border-left: 1px solid var(--line);
 }
 .shell__main {
   position: relative;
@@ -15,7 +33,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
 }
 .back-link {
   display: inline-flex;
@@ -27,15 +44,32 @@
   text-decoration: none;
   border-bottom: 1px solid var(--line);
 }
-.shell.is-narrow {
-  grid-template-columns: minmax(0, 1fr);
+.back-link:hover {
+  color: var(--ink);
 }
-.shell.is-narrow .sidebar {
+
+/* Short of room for both, the list or the screen. */
+.shell.is-narrow {
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+}
+.shell.is-narrow .sidebar,
+.shell.is-narrow.at-home .shell__panel {
   display: none;
 }
 .shell.is-narrow.at-home .sidebar {
   display: flex;
 }
-.shell.is-narrow.at-home .shell__main {
-  display: none;
+/* A phone's screen is the panel itself, edge to edge. */
+@media (max-width: 640px) {
+  .shell,
+  .shell.is-narrow {
+    --ground: var(--panel);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell__panel {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }

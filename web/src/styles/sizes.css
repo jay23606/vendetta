@@ -35,45 +35,13 @@
   .screen__body--split .schedules__detail:empty {
     display: none;
   }
-  .row__more,
-  .row__voice,
-  .message__actions {
-    opacity: 1;
-  }
-  .row:has(> .row__more) .row__body {
-    padding-right: 28px;
-  }
 }
-@media (pointer: coarse) {
-  .row__more,
-  .row__voice,
-  .project__more,
+@media (max-width: 900px), (pointer: coarse) {
   .message__actions {
     opacity: 1;
-  }
-  /* A finger deletes by swiping the row or from its menu, as on iOS: shown always, the button sat over the row's words. */
-  .row .row__delete,
-  .row span.row__delete {
-    display: none;
-  }
-  /* Its actions button always shows here: the row's words end before it. */
-  .row:has(> .row__more) .row__body {
-    padding-right: 28px;
   }
 }
 @media (max-width: 600px) {
-  .chat__project {
-    display: none;
-  }
-  .composer .modes .btn {
-    width: var(--control-sm);
-    padding: 0;
-    font-size: 0;
-    gap: 0;
-  }
-  .chat__head {
-    padding-left: var(--space-md);
-  }
   .page-pins__bar,
   .page-pins__list {
     padding-left: var(--space-md);
@@ -101,8 +69,7 @@
 .declared-mark.is-failed .declared-mark__state {
   color: var(--tone-alarm-ink);
 }
-.row__top .declared-mark,
-.chat__title .declared-mark {
+.row__top .declared-mark {
   margin-left: 2px;
 }
 
@@ -329,11 +296,11 @@ li.file-info__pending .file-info__detail {
   color: var(--tone-alarm-ink);
 }
 
-/* Team tags in the chat list, a chat's header, and its details: sans chips, as Linear's properties. */
-:is(.row, .chat__head, .inspector) .team-tag {
+/* Team tags in the chat list and a chat's details. */
+:is(.row, .inspector) .team-tag {
   font-size: var(--text-xs);
 }
-:is(.row, .chat__head, .inspector) .team-tag--manager {
+:is(.row, .inspector) .team-tag--manager {
   color: var(--ink-2);
 }
 
@@ -341,35 +308,8 @@ li.file-info__pending .file-info__detail {
 .chat-mark .avatar__emoji {
   font-size: calc(var(--mark) * 0.52);
 }
-.chat__head .q-mark {
-  --mark: 36px;
-  --badge: 15px;
-  --mark-ground: var(--ground);
-}
 .project-group > p {
   padding: 0 var(--space-xs);
-}
-
-/* The composer's Stop while the agent's turn runs: a square, as the iOS app's. */
-.stop-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control);
-  height: var(--control);
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--rise);
-  color: var(--ink);
-  cursor: pointer;
-}
-.stop-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.stop-button > svg {
-  display: block;
 }
 
 /* A turn this device interrupted: said under it, quietly. */
@@ -406,9 +346,4 @@ li.file-info__pending .file-info__detail {
   white-space: normal;
   overflow-wrap: anywhere;
   flex: 1 1 auto;
-}
-.working__elapsed {
-  color: var(--ink-2);
-  font-size: 0.92em;
-  flex: none;
 }

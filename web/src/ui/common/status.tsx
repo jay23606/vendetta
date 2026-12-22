@@ -65,6 +65,16 @@ function AvatarImage({ id, fallback }: { id: string; fallback: ReactNode }) {
   return <img className="avatar__image" src={url} alt="" draggable={false} onError={() => setBroken(url)} />;
 }
 
+/** A chat's own picture before its title, the same wherever its title shows. Nothing stands in for a missing one. */
+export function ChatPicture({ avatar, size = 18, className }: { avatar?: ChatAvatar; size?: number; className?: string }) {
+  if (!avatar) return null;
+  return (
+    <span className={cx("chat-picture", className)} style={{ width: size, height: size, fontSize: size * 0.72 }} aria-hidden>
+      {"emoji" in avatar ? avatar.emoji : <AvatarImage id={avatar.image} fallback={null} />}
+    </span>
+  );
+}
+
 /** A muted agent's mark beside its name: nothing about it notifies the owner, but for its alerts. */
 export function MutedMark({ className }: { className?: string }) {
   return (

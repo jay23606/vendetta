@@ -5,6 +5,7 @@ import * as chat from "../kit/chatState";
 import { Endpoints, type WorkerAddress } from "../kit/connect";
 import { MAC, type Overrides, readOverrides } from "../kit/keymap";
 import { type LaunchOptions } from "../kit/launch";
+import type { SectionKind } from "../kit/lists";
 import { type OpenedPage, linkedPageName } from "../kit/pages";
 import { type ProjectFile } from "../kit/projectFiles";
 import { linkedReference } from "../kit/references";
@@ -327,6 +328,8 @@ export class AppStore {
   pinsOpen = false;
   /** How this device groups the chat list: by what needs the owner, or by project. */
   listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
+  /** The list's sections the owner folded or opened by hand, by kind; the rest as the kit gives them. */
+  sectionFolds: Partial<Record<SectionKind, boolean>> = readLocal("sectionFolds", {});
   /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
   tasksCalendar = readLocal<boolean>("tasksCalendar", false);
   /** The newest draft put into a chat from outside its composer, which then shows it. */

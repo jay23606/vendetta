@@ -1,4 +1,5 @@
-// The shell: the chat list, the open screen, and the agent beside it on wide screens.
+// The shell: the rail of screens and the chat list on the app's ground, then one panel with the open screen and,
+// on wide windows, the agent beside its chat.
 import { ContextAccent } from "./ui/ContextAccent";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -16,6 +17,7 @@ import { Project } from "./ui/Project";
 import { PageViewer } from "./ui/Pages";
 import { PageScreen } from "./ui/PageScreen";
 import { Pairing, Settings } from "./ui/Settings";
+import { Rail } from "./ui/Rail";
 import { Sidebar } from "./ui/Sidebar";
 import { Tasks } from "./ui/Tasks";
 import { VoicePanel } from "./ui/Voice";
@@ -83,6 +85,7 @@ export function App() {
   const inspectorRoom = width >= INSPECTOR_FROM && route.kind === "topic";
   const inspector = inspectorRoom && inspectorOpen;
   const narrow = width < 900;
+  const link = useApp((s) => s.link.kind);
   const pageLabel = useApp((s) => (route.kind === "plugin" ? s.uiContributions().find((c) => c.plugin === route.plugin && "page" in c.on && c.on.page === route.page)?.label : undefined));
 
   // A page in the viewer goes back to where it was opened from.
@@ -146,29 +149,32 @@ export function App() {
       </>
     );
   return (
-    <div className={cx("shell", inspector && "has-inspector", narrow && "is-narrow", route.kind === "home" && "at-home")}>
+    <div className={cx("shell", inspector && "has-inspector", narrow && "is-narrow", route.kind === "home" && "at-home")} data-link={link}>
+      <Rail />
       <Recover part="sidebar">
         <Sidebar />
       </Recover>
       <ContextAccent />
-      <div className="shell__main">
-        {narrow && route.kind !== "home" && (
-          <a className="back-link" href={back.href}>
-            <ArrowLeft size={16} aria-hidden /> <span className="back-link__label">{back.label}</span>
-          </a>
-        )}
-        <Recover part="screen">{screen}</Recover>
-        {voiceTopic !== null && !showingVoiceChat && (
-          <div className="voice-dock">
-            <VoicePanel showsChat floating />
-          </div>
+      <div className="shell__panel">
+        <div className="shell__main">
+          {narrow && route.kind !== "home" && (
+            <a className="back-link" href={back.href}>
+              <ArrowLeft size={16} aria-hidden /> <span className="back-link__label">{back.label}</span>
+            </a>
+          )}
+          <Recover part="screen">{screen}</Recover>
+          {voiceTopic !== null && !showingVoiceChat && (
+            <div className="voice-dock">
+              <VoicePanel showsChat floating />
+            </div>
+          )}
+        </div>
+        {inspector && (
+          <Recover part="inspector">
+            <Inspector topic={route.kind === "topic" ? route.topic : undefined} />
+          </Recover>
         )}
       </div>
-      {inspector && (
-        <Recover part="inspector">
-          <Inspector topic={route.kind === "topic" ? route.topic : undefined} />
-        </Recover>
-      )}
       {inspection && !inspectionHere && <InspectionDialog />}
       {editingManagers && <ManagersDialog topic={editingManagers} onClose={() => store.editManagers()} />}
       {linkedPage && (

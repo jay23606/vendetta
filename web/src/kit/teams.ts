@@ -32,6 +32,27 @@ export function above(state: Pick<ChatState, "topics">, id: string): string[] {
   return found;
 }
 
+/** Every manager's team by state, worked out once for a set of chats: rows ask on each change of the store. */
+const teamsByState = new WeakMap<ChatState["topics"], Map<string, AgentState[]>>();
+
+/** The states of everyone in a manager's team, at any depth, but for those that have ended. */
+export function teamStates(state: Pick<ChatState, "topics">, manager: string): readonly AgentState[] {
+  let teams = teamsByState.get(state.topics);
+  if (!teams) {
+    teams = new Map();
+    for (const topic of Object.values(state.topics)) {
+      if (topic.state === "exited" || !topic.managers?.length) continue;
+      for (const id of above(state, topic.id)) {
+        const team = teams.get(id);
+        if (team) team.push(topic.state);
+        else teams.set(id, [topic.state]);
+      }
+    }
+    teamsByState.set(state.topics, teams);
+  }
+  return teams.get(manager) ?? [];
+}
+
 /**
  * Agents that can take the chosen chats into their team, in list order, managers
  * first: neither the Master, one of the chosen, one already managing every one
