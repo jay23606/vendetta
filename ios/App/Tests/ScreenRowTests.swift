@@ -253,6 +253,17 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertGreaterThan(width(try entry(muted: true)), plain + 10)
     }
 
+    /// A picture the pictures plugin drew stands before a title as the one the owner sets does.
+    func testADrawnPictureTakesTheOwnersPlace() async throws {
+        let model = await synced()
+        func size(_ picture: ChatPicture) -> CGSize {
+            UIHostingController(rootView: TitlePicture(picture: picture, size: 20).environment(model))
+                .sizeThatFits(in: CGSize(width: 200, height: 200))
+        }
+        XCTAssertGreaterThan(size(.image("avatar-none")).width, 10)
+        XCTAssertEqual(size(.generated("gen-none")), size(.image("avatar-none")))
+    }
+
     /// At the accessibility sizes a row's time and marks take a line of their own, and the name keeps the row's width.
     func testRowsStackAtTheAccessibilitySizes() async throws {
         let model = await synced()

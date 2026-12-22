@@ -79,7 +79,7 @@ struct TopicRow: View, Equatable {
                 StateGlyph(state: look.state, size: Quiet.Metrics.icon)
             }
             HStack(spacing: 6) {
-                if let picture = topic.picture { OwnPicture(picture: picture, size: 20) }
+                if let picture = topic.picture { TitlePicture(picture: picture, size: 20) }
                 Text(title)
                     .font(look.unread || look.state.waitsOnOwner ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
                     .foregroundStyle(Quiet.ink)
@@ -219,7 +219,7 @@ struct AgentRow<Marks: View, Trailing: View, Detail: View>: View {
             .frame(minHeight: line)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 HStack(spacing: 6) {
-                    if let picture = picture ?? topic?.picture { OwnPicture(picture: picture, size: 20) }
+                    if let picture = picture ?? topic?.picture { TitlePicture(picture: picture, size: 20) }
                     Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                     marks
                     Spacer(minLength: 4)
@@ -259,20 +259,20 @@ extension AgentRow where Marks == EmptyView, Detail == EmptyView {
     }
 }
 
-/// The picture the owner gave a chat, small, before its title; nothing for one Vendetta drew.
-struct OwnPicture: View {
+/// A chat's picture, small, before its title: the one the owner gave it, else the one the pictures plugin drew. Nothing
+/// stands in for a missing one.
+struct TitlePicture: View {
     var picture: ChatPicture
     var size: CGFloat
 
     var body: some View {
         switch picture {
         case .emoji(let emoji): Text(emoji).symbolSize(size * 0.85).accessibilityHidden(true)
-        case .image(let id):
+        case .image(let id), .generated(let id):
             PictureImage(id: id) { Quiet.paper3 }
                 .symbolFrame(size)
                 .clipShape(RoundedRectangle(cornerRadius: size * Quiet.Metrics.pictureCorner, style: .continuous))
                 .accessibilityHidden(true)
-        case .generated: EmptyView()
         }
     }
 }

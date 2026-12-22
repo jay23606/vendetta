@@ -116,7 +116,7 @@ private struct ChatTitleWords: View {
             HStack(spacing: 6) {
                 if let info = feed.topic {
                     StateGlyph(state: model.headState(info), size: 14)
-                    if let picture = info.picture { OwnPicture(picture: picture, size: 18) }
+                    if let picture = info.picture { TitlePicture(picture: picture, size: 18) }
                 }
                 Text(title).font(.system(size: name, weight: .semibold)).foregroundStyle(Quiet.ink)
                     .lineLimit(1).truncationMode(.tail)

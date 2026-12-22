@@ -173,7 +173,7 @@ struct AgentInfoSheet: View {
         let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 9) {
-                if let picture = info.picture { OwnPicture(picture: picture, size: 32) }
+                if let picture = info.picture { TitlePicture(picture: picture, size: 32) }
                 StateGlyph(state: state, size: 18).accessibilityHidden(true)
                 Text(words).font(.system(.callout, weight: .semibold)).foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -471,7 +471,7 @@ struct AgentInfoSheet: View {
                     StateGlyph(state: state, size: 18)
                 }
                 HStack(spacing: 6) {
-                    if let picture = agent.picture { OwnPicture(picture: picture, size: 20) }
+                    if let picture = agent.picture { TitlePicture(picture: picture, size: 20) }
                     Text(agent.master ? "Master" : agent.title).lineLimit(1)
                 }
                 Spacer(minLength: 8)

@@ -473,7 +473,7 @@ struct CardBody: View, Equatable {
 
     private var head: some View {
         HStack(spacing: 6) {
-            if let picture { OwnPicture(picture: picture, size: 20) }
+            if let picture { TitlePicture(picture: picture, size: 20) }
             Text(agent.title)
                 .font(state.waitsOnOwner || unread != nil ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
                 .foregroundStyle(ended ? Quiet.muted : Quiet.ink)
