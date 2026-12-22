@@ -132,8 +132,9 @@ pub struct Viewport {
     /// layout do, rather than every pane of the tab.
     #[serde(default)]
     pub zoomed: bool,
-    /// Whether its terminal shows another tab now, as a Kitty window in a
-    /// tab its OS window does not show; what it shows is out of sight.
+    /// Whether its terminal shows another tab now, or another window in its
+    /// place, as a Kitty window in a tab its OS window does not show or
+    /// behind another in a stacked tab; what it shows is out of sight.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
 }
