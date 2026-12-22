@@ -212,7 +212,8 @@ the vault is known to take the save and you allowed it. If the save still fails,
 keeps the value in the worker's memory for 10 minutes, or until it restarts, and never on
 disk. It prints a request: the same command with `--request ID` saves the value, to
 another `--vault` or `--field` if need be, without making a new token. A value piped in on
-stdin is kept the same way when its vault is missing, locked or read-only.
+stdin is kept the same way when its vault is missing, locked or read-only. A note, username
+or URL too long to keep is named: give it again with `--request ID`.
 
 ## Filling a page in a browser
 

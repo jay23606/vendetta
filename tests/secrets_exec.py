@@ -616,6 +616,16 @@ def main():
             result = a1.cli(*mint('Kept', '--vault', 'Agents', '--request', request))
             assert result['code'] not in (0, PENDING_EXIT) and 'secrets_expired' in result['stderr'], result
             assert runs.read_text().count('ran') == 1, 'the minting command ran again'
+            # A note that does not fit is named and left out; what fits waits with the value.
+            result = a1.cli('save', '--vault', 'Spare', '--title', 'Noted', '--username', 'bot', '--note', 'n' * 1025,
+                            stdin=PIPED)
+            request = kept_request(result)
+            assert 'does not fit: the note;' in result['stderr'], result
+            result = a1.cli('save', '--vault', 'Spare', '--title', 'Noted', '--note', 'short', '--request', request)
+            clean(result)
+            assert result['code'] == 0, result
+            saved = fake.calls(other, 'save')[-1]['args']
+            assert (saved['username'], saved['note']) == ('bot', 'short'), saved
             # Its refusal is not the owner's: the value waits.
             (other / 'fail_save').write_text('secrets_denied: this account may not write')
             result = a1.cli(*mint('Refused', '--vault', 'Spare'))
@@ -646,7 +656,17 @@ def main():
             if any(text in script.stderr for text in secrets_world.MISSING_CLI):
                 raise secrets_world.Pending('vendetta secret exec')
             assert script.returncode != 0 and not marker.exists(), 'a script with no terminal read a value'
-        world.check("the owner's own exec needs no card; a script's is refused", owner_gate)
+            # Its save is refused at once: the worker answered, so nothing waits for it.
+            script = subprocess.run([str(BINARY), 'secret', 'save', '--vault', 'Agents', '--title', 'Script'],
+                                    env=world.env, capture_output=True, text=True, timeout=60, input=PIPED,
+                                    start_new_session=True)
+            assert script.returncode not in (0, PENDING_EXIT), script.returncode
+            assert 'The value was not kept' in script.stderr and 'owner_only: secret_save is for' in script.stderr, \
+                world.redact(script.stderr)
+            assert 'does not answer' not in script.stderr and '--request' not in script.stderr, \
+                world.redact(script.stderr)
+            assert PIPED not in script.stdout + script.stderr, 'the refusal shows the value'
+        world.check("the owner's own exec needs no card; a script's is refused, and its save at once", owner_gate)
 
         def ask():
             world.require('ask', 'secret_ask')
