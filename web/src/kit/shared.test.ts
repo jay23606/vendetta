@@ -363,7 +363,7 @@ describe("a running turn's parts", () => {
 
 describe("what a chat shows of the agent's work", () => {
   const transcript = fixture("transcript") as {
-    cases: { name: string; mode: chat.ViewMode; running?: boolean; messages: Wire.Message[]; expected: { parts: { kind: string; text: string; run?: { label: string } }[] }[] }[];
+    cases: { name: string; mode: chat.ViewMode; running?: boolean; thinking?: boolean; messages: Wire.Message[]; expected: { parts: { kind: string; text: string; run?: { label: string } }[] }[] }[];
     questions: { name: string; question: Wire.Question; buttons?: boolean; options: unknown[]; submitsOnPick: boolean }[];
     plans: { name: string; progress: Wire.Progress; expected: unknown }[];
     queued: { name: string; running: boolean; deliversNow: boolean; messages: Wire.Message[]; queue?: Wire.Queue; expected: { cards: { id: string; actions: string[] }[]; paused: boolean } }[];
@@ -373,7 +373,7 @@ describe("what a chat shows of the agent's work", () => {
 
   it("folds tool calls into runs, by mode", () => {
     for (const c of transcript.cases) {
-      const drawn = chat.rows(snapshot(c.messages), undefined, { rows: 60, showThinking: false, showToolCalls: true, running: c.running ?? false, mode: c.mode });
+      const drawn = chat.rows(snapshot(c.messages), undefined, { rows: 60, showThinking: c.thinking ?? false, showToolCalls: true, running: c.running ?? false, mode: c.mode });
       const shown = drawn.shown.map((m) => (m.parts ?? []).map((p) => ({ kind: p.kind, text: p.text, label: p.run?.label })));
       const expected = c.expected.map((m) => m.parts.map((p) => ({ kind: p.kind, text: p.text, label: p.run?.label })));
       expect(shown, c.name).toEqual(expected);
