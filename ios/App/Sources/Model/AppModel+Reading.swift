@@ -161,9 +161,9 @@ extension AppModel {
     /// Whether Mark as read for these would mark anything.
     func hasUnread(chats: [String] = [], projects: [String] = []) -> Bool {
         // A chat with no team covers itself: no need to ask the kit.
-        // Read from the chats' feeds and the listing, not the state: a row asking this
+        // Read from the chats' feeds, not the state: a row asking this
         // redraws for its own chat's messages, not for every chat's.
-        if projects.isEmpty && chats.allSatisfy({ listing.topics[$0]?.manager != true }) {
+        if projects.isEmpty && chats.allSatisfy({ feed($0).topic?.manager != true }) {
             return chats.contains { feed($0).homeMarkable }
         }
         let key = chats.joined(separator: "\u{1}") + "\u{2}" + projects.joined(separator: "\u{1}")
@@ -353,7 +353,7 @@ extension AppModel {
     func ensureLiveStatus() {
         guard foreground, liveSupported, !VendettaApp.testing else { return }
         liveActivities.ensureStatus(
-            LiveActivities.status(Array(chat.topics.values)) { feed($0.id).lines.sinceMs ?? $0.createdMs })
+            LiveActivities.status(Array(chat.topics.values)) { chat.activity($0) })
     }
 
     func open(topic: String?) {

@@ -219,6 +219,7 @@ struct ProjectView: View {
         } message: {
             Text(model.resumeWording(project))
         }
+        .minuteTimes()
         .refreshable { await model.refreshHistory() }
         .task { await model.refreshHistory() }
         .animation(.quietMotion, value: chats)
