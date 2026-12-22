@@ -5,7 +5,8 @@
 set -uo pipefail
 
 # Match the proxy by its binary path: process names are cut to 15 characters.
-pid=$(ps -u "$(id -u)" -o pid=,args= | awk '$2 ~ /\/vendetta-claude-proxy$/ {print $1; exit}')
+procs=$(ps -u "$(id -u)" -o pid=,args=) || exit 1
+pid=$(awk '$2 ~ /\/vendetta-claude-proxy$/ {print $1; exit}' <<<"$procs")
 if [ -z "$pid" ]; then
     echo "0 0"
     exit 0
@@ -13,7 +14,9 @@ fi
 
 # One line per connection: "LOCAL:PORT ACKED RECEIVED".
 snap() {
-    ss -tnpi state established 2>/dev/null | grep -A1 "pid=$pid," | awk '
+    local all
+    all=$(ss -tnpi state established) || return 1
+    grep -A1 "pid=$pid," <<<"$all" | awk '
         /users:/ { peer = $3 }
         /bytes_/ {
             a = 0; r = 0
@@ -23,11 +26,13 @@ snap() {
             }
             print peer, a, r
         }' | sort
+    return 0
 }
 
-one=$(snap)
+# Connections that cannot be read are not quiet ones.
+one=$(snap) || exit 1
 sleep 2
-two=$(snap)
+two=$(snap) || exit 1
 moved=$(join <(printf '%s\n' "$one") <(printf '%s\n' "$two") | awk '$2 != $4 || $3 != $5' | grep -c . || true)
 new=$(comm -13 <(printf '%s\n' "$one" | cut -d' ' -f1) <(printf '%s\n' "$two" | cut -d' ' -f1) | grep -c . || true)
 echo "$((moved + new)) $(printf '%s\n' "$two" | grep -c . || true)"
