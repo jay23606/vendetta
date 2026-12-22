@@ -562,8 +562,8 @@ input[type="range"] {
   animation: pulse 1.6s var(--ease-in-out) infinite;
 }
 .skeleton--circle {
-  width: 44px;
-  height: 44px;
+  width: var(--glyph);
+  height: var(--glyph);
   border-radius: 50%;
   flex: none;
 }
