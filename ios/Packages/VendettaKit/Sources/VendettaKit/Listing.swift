@@ -276,6 +276,15 @@ public struct FoldedTeams: Equatable, Sendable {
 
     public func contains(_ manager: String) -> Bool { managers.contains(manager) }
 
+    /// The folds a list draws with: a search opens every team, as it shows every match, and a `dragged`
+    /// manager's folds until the drop.
+    public func shown(searching query: String = "", dragged: String? = nil) -> FoldedTeams {
+        guard query.trimmingCharacters(in: .whitespaces).isEmpty else { return FoldedTeams() }
+        var folds = self
+        if let dragged { folds.managers.insert(dragged) }
+        return folds
+    }
+
     public mutating func toggle(_ manager: String) {
         if managers.remove(manager) == nil { managers.insert(manager) }
     }

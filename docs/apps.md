@@ -47,9 +47,10 @@ move one. A project's header shows how many live agents it has, those that need 
 its `vendetta.toml` needs; folded, also how many work. Click or tap it to open the project and its
 rows, and again to fold them; its chevron folds and unfolds without opening. On the iPhone the heading
 also has buttons for its tasks, its schedules, and a new agent (+), and a ··· menu for the rest. A project stays listed
-once all its chats are gone; open it to see its history and start a new agent there. A manager's team
-folds under it: on the iPhone tap the chevron at the end of the manager's row, after its team's words
-("1 needs you"), on the web the one under its state. A member of several managers shows beneath each.
+once all its chats are gone; open it to see its history and start a new agent there. A manager's
+team folds under it: on the iPhone tap the chevron at the end of the manager's row, after its team's
+words ("1 needs you"), on the web the one under its state. A search opens folded teams. A member of
+several managers shows beneath each.
 
 Pin or unpin a project or a chat from its menu; pins are the same on every device and in the
 chooser. **Edit pins**, in the web client's Ctrl+K, and **More → Pins** on the iPhone reorder pinned

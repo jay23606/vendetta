@@ -30,11 +30,12 @@ struct ProjectView: View {
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
+        let whole = whole
         let section = whole.map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
         let allRows = section?.rows ?? []
-        let chats = Set(topics.map(\.id))
+        let chats = Set((whole?.topics ?? []).map(\.id))
         // Exited conversations without a chat here, ready to resume.
         let resumable = model.history.filter { entry in
             entry.exited && entry.projectTitle == project && !(entry.topic.map(chats.contains) ?? false)
@@ -54,7 +55,7 @@ struct ProjectView: View {
                 .quietListRows()
             }
             Group {
-                if query.isEmpty {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section {
                         places(more: !files.isEmpty)
                         ForEach(files) { ProjectFileRow(file: $0, folder: files.count > 1, rule: $0.id != files.last?.id) }
@@ -63,8 +64,7 @@ struct ProjectView: View {
                 // All project chats in one unified list (live and exited together), each moved by dragging it among its siblings.
                 if !allRows.isEmpty {
                     Section {
-                        // A dragged manager's team folds until the drop.
-                        let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
+                        let folds = FoldedTeams(foldedRaw).shown(searching: query, dragged: model.rowDrag.flatMap { $0.shown ? $0.id : nil })
                         let lines = allRows.flatMap { $0.lines(folded: folds) }
                         let moves = query.trimmingCharacters(in: .whitespaces).isEmpty
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
@@ -214,7 +214,9 @@ struct ProjectView: View {
     /// A chat's line: a manager's with its team's fold, a declared agent's before its chat.
     @ViewBuilder
     private func team(_ line: TeamLine, folds: FoldedTeams, teams: [String: TeamFoldWords.Pair], siblings: (() -> [String])?) -> some View {
-        let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: teams) {
+        // Nothing folds while a search shows every match.
+        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        let fold = searching ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: teams) {
             Haptics.select()
             var folds = FoldedTeams(foldedRaw)
             folds.toggle(line.row.id)

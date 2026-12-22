@@ -362,7 +362,7 @@ private struct ChatsTabView: View, Equatable {
                     // A team counts as one: its members show with their manager.
                     let limit = projectLimit <= 0 ? section.rows.count : projectLimit
                     // A dragged manager's team folds until the drop.
-                    let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
+                    let folds = FoldedTeams(foldedRaw).shown(dragged: model.rowDrag.flatMap { $0.shown ? $0.id : nil })
                     // A project's chats beneath it, whatever checkout or worktree each runs in;
                     // a manager's team beneath it, a sub-manager's beneath that.
                     let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds) }

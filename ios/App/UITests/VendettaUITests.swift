@@ -1141,6 +1141,25 @@ final class VendettaUITests: XCTestCase {
         XCTAssertEqual(project.value as? String, "peak-coach")
     }
 
+    /// A search on a project's screen shows a match inside a folded team, which folds again once the search clears.
+    func testAProjectsSearchOpensAFoldedTeam() {
+        let app = launch("paired", ["-foldedTeams", "t-lead"])
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        app.staticTexts["project-vendetta"].tap()
+        XCTAssertTrue(app.buttons["project-new-agent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["topic-t-lead"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["topic-t-running"].exists)
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 2) { app.swipeDown() }
+        search.tap()
+        search.typeText("flaky")
+        XCTAssertTrue(app.buttons["topic-t-running"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["topic-t-lead"].exists)
+        screenshot(app, "project-search-folded")
+        search.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["topic-t-running"].waitForNonExistence(timeout: 5))
+    }
+
     func testAManagersTeamModelAndEffortChangeFromItsChat() {
         let app = launch()
         openChat(app, "topic-t-lead")
