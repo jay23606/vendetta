@@ -100,11 +100,22 @@ fn a_device_holding_none_of_a_chat_asks_for_its_newest_messages() {
     }
     let (mut socket, _, snapshot) = pair(&fixture);
     assert_eq!(snapshot["older"], json!([topic]));
-    write(
-        &mut socket,
-        json!({"type":"older","request":"r-1","topic":topic,"before":"","limit":3}),
-    );
-    let page = next(&mut socket);
+    // Its answer, past what else the connection sends meanwhile.
+    let mut ask = |request: &str| {
+        write(
+            &mut socket,
+            json!({"type":"older","request":request,"topic":topic,"before":"","limit":3}),
+        );
+        (0..50)
+            .map(|_| next(&mut socket))
+            .find(|frame| {
+                ["older_result", "error"]
+                    .iter()
+                    .any(|kind| frame["type"] == *kind)
+            })
+            .expect("an answer")
+    };
+    let page = ask("r-1");
     assert_eq!(page["type"], "older_result", "{page}");
     assert_eq!(
         (&page["request"], &page["topic"], &page["before"]),
@@ -118,12 +129,8 @@ fn a_device_holding_none_of_a_chat_asks_for_its_newest_messages() {
         .collect();
     assert_eq!(texts, ["reply 22", "reply 23", "reply 24"]);
     assert_eq!(page["more"], true);
-    // A request with no ID of its own is still refused.
-    write(
-        &mut socket,
-        json!({"type":"older","request":"","topic":topic,"before":""}),
-    );
-    assert_eq!(next(&mut socket)["type"], "error");
+    // A request with no ID of its own is refused.
+    assert_eq!(ask("")["type"], "error");
 }
 
 #[test]
