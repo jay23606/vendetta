@@ -7,7 +7,6 @@ import {
   type AgentInfo,
   type SessionUsage,
   type UsageLimit,
-  contextFill,
   contextLine,
   dollars,
   fill,
@@ -28,11 +27,11 @@ import { Button, Dialog, ProviderIcon, Spinner } from "./common";
 import { ModelPicks } from "./ModelPicks";
 import { noteFacts } from "./agentFacts";
 
-/** A horizontal bar of how much is used, colored by how full it is; a context window fills further before it matters. */
-export function Meter({ percent, label, text, context = false }: { percent: number; label: string; text: string; context?: boolean }) {
+/** A horizontal bar of how much is used, colored by how full it is. */
+export function Meter({ percent, label, text }: { percent: number; label: string; text: string }) {
   const shown = Math.round(Math.min(100, Math.max(0, percent)));
   return (
-    <div className="usage__track" data-fill={context ? contextFill(shown) : fill(shown)} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown} aria-valuetext={text}>
+    <div className="usage__track" data-fill={fill(shown)} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown} aria-valuetext={text}>
       <span className="usage__bar" style={{ width: `${shown}%` }} />
     </div>
   );
@@ -125,7 +124,7 @@ function Details({ info, now, topic, reread }: { info: AgentInfo; now: number; t
         {model?.detail && <p className="usage__detail">{model.detail}</p>}
       </Section>
       <Section title="Context">
-        {percent !== undefined && <Meter percent={percent} label="Context used" text={contextLine(context)} context />}
+        {percent !== undefined && <Meter percent={percent} label="Context used" text={contextLine(context)} />}
         <p className={context ? "usage__line num" : "usage__line muted"}>{contextLine(context)}</p>
       </Section>
       {(limits.length > 0 || plan || credits) && (

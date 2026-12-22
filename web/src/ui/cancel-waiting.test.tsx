@@ -20,11 +20,11 @@ test("Cancel on a prompt waiting mid-turn takes it back before the agent has it"
   await mock("/turn-hold");
   await user.type(composer(), "Start on the copy");
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(chat().querySelector(".working")).not.toBeNull());
+  await waitFor(() => expect(chat().querySelector(".strip")).not.toBeNull());
   await user.type(composer(), "Actually, make it longer");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(mine("Actually, make it longer")?.querySelector(".receipt")).toHaveTextContent("Waiting"));
-  // Its queue card above the composer: Send now, then Cancel.
+  // Its card on the message box: Send now, then Cancel.
   await waitFor(() => expect(all(".queued__actions button", chat()).map((el) => el.textContent)).toEqual(["Send now", "Cancel"]));
   const cancel = within(chat()).getByTestId("cancel-waiting");
   expect(cancel).toHaveAttribute("title", "Takes it back; it is never sent");
@@ -40,7 +40,7 @@ test("Cancel on a prompt waiting mid-turn takes it back before the agent has it"
   await nextStep();
   await nextStep();
   await waitFor(() => expect(agentSaid("Here is my answer to Start on the copy")).toBe(true));
-  await waitFor(() => expect(chat().querySelector(".working")).toBeNull());
+  await waitFor(() => expect(chat().querySelector(".strip")).toBeNull());
   expect(agentSaid("Here is my answer to Actually, make it longer")).toBe(false);
   // No Resend in its menu.
   await user.pointer({ keys: "[MouseRight]", target: cancelled.querySelector(".bubble")! });

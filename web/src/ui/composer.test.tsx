@@ -1,24 +1,24 @@
-// The composer while a turn runs: Stop and the mic with nothing typed, then Queue beside Send;
+// The composer while a turn runs: voice, the mic and Stop with nothing typed, then Queue beside Send;
 // Send sends at once, an attachment leaves no Queue; idle, Send alone. Where each button sits and the
-// working line's look: e2e/composer.spec.ts.
+// strip's look: e2e/composer.spec.ts.
 import { expect, test } from "vitest";
-import { all, mock, openApp, screen, waitFor, within } from "../test/app";
+import { all, mock, openApp, screen, strip, waitFor, within } from "../test/app";
 
 const field = () => screen.getByRole("textbox", { name: "Message" });
-const buttons = () => all(".composer__row button").map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim());
+/** The row's buttons, without its model and context figures. */
+const buttons = () => all(".composer__row button:not(.composer__setting)").map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim());
 const send = () => within(document.querySelector<HTMLElement>(".composer__row")!).getByRole("button", { name: "Send" });
-/** The queued messages, one card each above the composer, as a count. */
-const queued = () => (all(".queued__card").length ? `${all(".queued__card").length} queued` : "");
+/** The queued messages as the message box counts them: one shows as itself, more on its strip. */
+const queued = () => strip()?.textContent?.match(/\d+ queued/)?.[0] ?? (all(".queued__card").length ? `${all(".queued__card").length} queued` : "");
 
 for (const size of [
   { name: "desktop", width: 1600, height: 1000 },
   { name: "phone", width: 390, height: 844 },
 ]) {
-  test(`a running chat: Stop and the mic, then Queue beside Send, which queues as Ctrl+Enter does (${size.name})`, async () => {
+  test(`a running chat: voice, the mic and Stop, then Queue beside Send, which queues as Ctrl+Enter does (${size.name})`, async () => {
     const { user } = await openApp("#/topic/t1", size);
-    await waitFor(() => expect(document.querySelector(".working")).not.toBeNull());
-    expect(buttons()).toEqual(["Attach", "Stop", "Record a voice message"]);
-    expect(within(document.querySelector<HTMLElement>(".composer")!).queryByRole("button", { name: "Voice" })).toBeNull();
+    await waitFor(() => expect(strip()).not.toBeNull());
+    expect(buttons()).toEqual(["Attach", "Voice mode", "Record a voice message", "Stop"]);
     await user.type(field(), "after this");
     await waitFor(() => expect(buttons()).toEqual(["Attach", "Queue for after this turn", "Send"]));
     const queue = screen.getByRole("button", { name: "Queue for after this turn" });
@@ -29,7 +29,7 @@ for (const size of [
     await user.click(queue);
     await waitFor(() => expect(field()).toHaveTextContent(/^$/));
     await waitFor(() => expect(queued()).toContain("1 queued"));
-    expect(buttons()).toEqual(["Attach", "Stop", "Record a voice message"]);
+    expect(buttons()).toEqual(["Attach", "Voice mode", "Record a voice message", "Stop"]);
     await user.type(field(), "and this");
     await user.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() => expect(queued()).toContain("2 queued"));
@@ -44,7 +44,7 @@ for (const size of [
     await user.type(field(), "now, please");
     await user.click(send());
     await waitFor(() => expect(all(".message--owner").at(-1)).toHaveTextContent("now, please"));
-    await waitFor(() => expect(buttons()).toEqual(["Attach", "Stop", "Record a voice message"]));
+    await waitFor(() => expect(buttons()).toEqual(["Attach", "Voice mode", "Record a voice message", "Stop"]));
     const library = document.querySelector<HTMLInputElement>("input[type=file][accept='image/*,video/*']:not([capture])")!;
     // happy-dom decodes no photo; a video attaches as one does.
     await user.upload(library, new File([new Uint8Array(4096).fill(1)], "clip.mp4", { type: "video/mp4" }));
@@ -57,10 +57,9 @@ for (const size of [
     await waitFor(() => expect(buttons()).toEqual(["Attach", "Stop"]));
   });
 
-  test(`an idle chat: the Voice chip, then Send alone, with no menu (${size.name})`, async () => {
+  test(`an idle chat: voice and the mic, then Send alone, with no menu (${size.name})`, async () => {
     const { user } = await openApp("#/topic/t4", size);
-    expect(within(document.querySelector<HTMLElement>(".composer")!).getByRole("button", { name: "Voice" })).toBeInTheDocument();
-    expect(buttons()).toEqual(["Attach", "Record a voice message"]);
+    expect(buttons()).toEqual(["Attach", "Voice mode", "Record a voice message"]);
     await user.type(field(), "hello");
     await waitFor(() => expect(buttons()).toEqual(["Attach", "Send"]));
     await user.pointer({ keys: "[MouseRight]", target: send() });

@@ -261,6 +261,15 @@ export function navEntry(label: string) {
   return list.find((c) => "page" in (c.on as object) && c.label.includes(label) && (c as { slot?: string }).slot !== "chat_menu");
 }
 
+/** Opens the info window of the open chat, from its title: a window under it, on a phone a sheet. */
+export async function openAbout(user: Opened["user"], name: string) {
+  await user.click(screen.getByRole("main", { name }).querySelector<HTMLElement>(".chat__about")!);
+  return screen.findByRole("dialog", { name: (n) => n === `About ${name}` || n === name });
+}
+
+/** The strip on the open chat's message box: what its agent is at; none while it is simply ready. */
+export const strip = () => document.querySelector<HTMLElement>(".strip");
+
 /** Opens the new agent flow from the chat list's header. */
 export async function newAgent(user: Opened["user"]) {
   await user.click(within(document.querySelector<HTMLElement>(".list-head")!).getByRole("button", { name: "New agent" }));

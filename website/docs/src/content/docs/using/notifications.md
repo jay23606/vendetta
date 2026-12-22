@@ -125,7 +125,7 @@ has up to two answer buttons and Open; with two, tap a row to open its chat, or 
 to answer there. Allow sits behind Face ID. An answer sends what the chat's card sends, and one
 that does not go through says so on the activity. When nobody waits it says "12 working" or
 "Nothing running", with a row per plan: how much is used and when it resets. The bar turns amber
-at 70% used and red at 90%. Only a question, an approval, or an alert makes a
+at 80% used and red at 95%. Only a question, an approval, or an alert makes a
 sound; a reply arrives silently. **Settings → Notifications → Live Activities** turns it off on that iPhone.
 
 An agent can show its own, such as a training's set and rest countdown, ranked above the

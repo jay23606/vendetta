@@ -1,11 +1,10 @@
-import { settled, test, online } from "./helpers";
-// A chat whose session reloads for new tools once it is idle (`reload_pending`): a quiet
-// chip in its header, never a state of its own, and nothing on its one-line row.
-// The mock's Release notes waits on approval with it set. RELOAD_SHOTS names a folder for pictures.
+import { test, online } from "./helpers";
+// A chat whose session reloads for new tools once it is idle (`reload_pending`): a line in its
+// info window, never a state of its own, and nothing on its row.
+// The mock's Release notes waits on approval with it set.
 import { type Page, expect } from "@playwright/test";
 
 const MOCK = `http://127.0.0.1:${Number(process.env.E2E_MOCK_PORT) || 8798}`;
-const SHOTS = process.env.RELOAD_SHOTS;
 
 async function open(page: Page) {
   await fetch(`${MOCK}/reset`);
@@ -18,39 +17,25 @@ async function open(page: Page) {
   await online(page);
 }
 
-async function shot(page: Page, name: string, ready = page.getByText("Updating tools", { exact: true }).first()) {
-  if (!SHOTS) return;
-  // The theme is read as the page loads: each scheme gets its own load, on the same route.
-  for (const scheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.reload();
-    await online(page);
-    await expect(ready).toBeVisible();
-    await settled(page);
-    await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
-  }
-}
-
 const row = (page: Page, title: string) => page.locator(".sidebar .row", { has: page.locator(".row__title", { hasText: title }) });
 
 test.afterEach(async () => {
   await fetch(`${MOCK}/reset`);
 });
 
-test("a chip in the header, the status untouched, gone once it reloads; the row stays one line", async ({ page }) => {
+test("a line in the info window, the status untouched, gone once it reloads; nothing on the row", async ({ page }) => {
   await open(page);
   const notes = row(page, "Release notes");
   await expect(notes).toBeVisible();
-  await expect(notes.getByRole("img", { name: "Updating tools when idle" })).toHaveCount(0);
+  await expect(notes).not.toContainText("Updating tools");
   await notes.click();
   const head = page.getByRole("main", { name: "Release notes" }).locator(".chat__head");
-  const chip = head.getByRole("img", { name: "Updating tools when idle" });
-  await expect(chip).toContainText("Updating tools");
-  await expect(chip).toHaveAttribute("title", /reloads for the new tools/);
+  await head.locator(".chat__about").click();
+  const note = page.getByRole("dialog", { name: "About Release notes" }).getByText(/^Updating tools when idle: .*reloads for the new tools/);
+  await expect(note).toBeVisible();
   // Never a state: the header still says it needs approval.
-  await expect(head.locator(".chat__state")).toHaveText("Approval required");
-  await shot(page, "reload-header", chip);
+  await expect(head.locator(".state-dot")).toHaveAccessibleName("Approval required");
   // Reloaded: it goes.
   await fetch(`${MOCK}/reload-pending?topic=t3&off`);
-  await expect(chip).toHaveCount(0);
+  await expect(note).toHaveCount(0);
 });

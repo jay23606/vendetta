@@ -157,12 +157,12 @@ public struct LiveContent: Codable, Hashable, Sendable {
             self.window = window
             self.resets = resets
         }
-        /// The bar's tone: amber from 70% used, red from 90%.
-        public var tone: String { used >= 90 ? "alarm" : used >= 70 ? "ask" : "bar" }
+        /// The bar's tone: amber from 80% used, red from 95%, as in the app.
+        public var tone: String { critical ? "alarm" : high ? "ask" : "bar" }
         /// From 80% used it shows whatever else does.
         public var high: Bool { used >= 80 }
-        /// From 90% used the compact island shows it when nothing needs the owner.
-        public var critical: Bool { used >= 90 }
+        /// From 95% used the compact island shows it when nothing needs the owner.
+        public var critical: Bool { used >= 95 }
     }
 
     /// The link a tap follows: the chat, or nothing (the app opens as it was).

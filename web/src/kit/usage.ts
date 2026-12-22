@@ -187,13 +187,8 @@ export function percentOf(used: number, window: number): number {
 
 export type Fill = "low" | "mid" | "high";
 
-/** How full a gauge reads: under 70% low, under 90% mid, else high. */
+/** How full a gauge reads, a limit's or a context window's: amber from 80%, red from 95%. */
 export function fill(percent: number): Fill {
-  return percent < 70 ? "low" : percent < 90 ? "mid" : "high";
-}
-
-/** How full a context window reads: work goes on well past half of it, so only from 80%. */
-export function contextFill(percent: number): Fill {
   return percent < 80 ? "low" : percent < 95 ? "mid" : "high";
 }
 

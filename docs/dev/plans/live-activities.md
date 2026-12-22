@@ -127,7 +127,7 @@ New `plugins/app/src/live_activity.rs`; `apns.rs` grows a second push type.
   first, then 5-hour (of those binding all use), each the percent used and its window in a word
   ("week", "5h"). One account shows both; with several, each
   one's weekly (owner, 2026-11-16: "I care more about weekly"), at most three, those nearly used
-  up kept. Usage moving alone never pushes, only crossing 70%, 80% or 90% used
+  up kept. Usage moving alone never pushes, only crossing 80% or 95% used
   (priority 5); any other update carries the newest figures. Agent content comes from the
   worker's `live` event; messaging maps the conversation to the chat's topic for the tap.
 - One coalescer per device and activity: last content, last sent, next allowed send,
@@ -266,7 +266,7 @@ worker and the iOS widget can go in parallel once the schema is committed.
 - The plans go under the asks in one line. `LiveCap` offers the content the room left of 160 pt and
   `ViewThatFits` takes the fullest version that fits: a plan from 80% used takes the question's
   second line, any other plan gives way. The host goes before the title is shortened.
-- A plan's bar is blue-grey, amber from 70% used, red from 90%. From 90%, with nothing needing the
+- A plan's bar is blue-grey, amber from 80% used, red from 95%. From 95%, with nothing needing the
   owner, the compact island and minimal show a gauge (the clock at 100%) and the percent instead
   of the count.
 - The gallery draws the views in the app, so it misses what only the system does: the island's corners

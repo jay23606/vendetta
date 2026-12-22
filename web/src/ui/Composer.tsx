@@ -19,7 +19,7 @@ import { ProgressItemQuote } from "./Progress";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
 import { useAgentFacts } from "./agentFacts";
-import { contextFill, contextLine, percentOf } from "../kit/usage";
+import { contextLine, fill, percentOf } from "../kit/usage";
 import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
 import { AttachmentTray, MAX_ATTACHMENTS, attachAll, prepareFiles } from "./composer/attachments";
 import { MentionPicker, currentMentions, mentionMatchesFor } from "./composer/mentions";
@@ -42,7 +42,7 @@ function ComposerFacts({ topic, running, onUsage }: { topic: string; running: bo
         </button>
       )}
       {percent !== undefined && (
-        <button type="button" className="composer__setting composer__context" data-fill={contextFill(percent)} onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
+        <button type="button" className="composer__setting composer__context" data-fill={fill(percent)} onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
           <span className="num">{percent}%</span>
           <span className="composer__context-word"> of context</span>
         </button>

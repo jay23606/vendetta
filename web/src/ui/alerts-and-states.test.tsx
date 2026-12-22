@@ -2,7 +2,7 @@
 // Where a reply shows in the chat's scroll, a card's height until Show more, a timer's size as it
 // ticks, and an alarm that rings only once: e2e/alerts-and-states.spec.ts.
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Opened, all, fireAlert, go, mock, openApp, openRow, poll, row, screen, waitFor, within, showHistory } from "../test/app";
+import { type Opened, all, fireAlert, go, mock, openAbout, openApp, openRow, poll, row, screen, strip, waitFor, within, showHistory } from "../test/app";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
 const rightClick = (user: Opened["user"], target: Element) => user.pointer({ keys: "[MouseRight]", target });
@@ -116,10 +116,11 @@ async function refresh(user: Opened["user"]) {
 
 test("mutes and unmutes a chat from its row and its chat: a muted glyph, no notification or unread but its alerts, and none of the page's unread total", async () => {
   const { user } = await openApp("#/", { prefs: { notifications: "true" } });
-  // Resumed audit's manager started it, so it came muted (only its avatar picture dimmed, no bell).
+  // Resumed audit's manager started it, so it came muted: an icon after its title.
   expect(row("Resumed audit")).toHaveClass("is-muted");
-  expect(row("Resumed audit").querySelector(".muted-mark")).toBeNull();
+  expect(row("Resumed audit").querySelector(".row__title + .muted-mark")).toHaveAccessibleName("Muted");
   expect(row("Checkout copy")).not.toHaveClass("is-muted");
+  expect(row("Checkout copy").querySelector(".muted-mark")).toBeNull();
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   const before = titleCount();
   // The row's menu mutes it; its own unread count stays, and the page's total leaves it out.
@@ -244,35 +245,43 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   await toasted("No longer keeping Flaky test triage");
   await waitFor(() => expect(hasImg(history("Flaky test triage"), "Kept")).toBe(false));
   await waitFor(() => expect(deletesIn("Flaky test triage")).toHaveTextContent(/^Deletes in 10h$/));
-  // An entry with a chat keeps the chat: its row shows it, and its header no countdown.
+  // An entry with a chat keeps the chat: its row shows it, and its info window no countdown.
   await rightClick(user, history("Health check"));
   await pick(user, "Keep");
   await waitFor(() => expect(hasImg(history("Health check"), "Kept")).toBe(true));
   expect(deletesIn("Health check")).toBeNull();
   go("#/topic/t8");
   await screen.findByRole("main", { name: "Health check" });
-  expect(chatHead("Health check").querySelector(".deletes-in")).toBeNull();
+  let about = await openAbout(user, "Health check");
+  expect(about.querySelector(".deletes-in")).toBeNull();
+  expect(about).toHaveTextContent("Kept: never deleted automatically");
+  await user.keyboard("{Escape}");
   await user.click(within(screen.getByRole("main", { name: "Health check" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t Keep");
-  await waitFor(() => expect(chatHead("Health check")).toHaveTextContent("Exited"));
-  await waitFor(() => expect(chatHead("Health check").querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await waitFor(() => expect(hasImg(chatHead("Health check"), "Exited")).toBe(true));
+  about = await openAbout(user, "Health check");
+  await waitFor(() => expect(about.querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await user.keyboard("{Escape}");
   // An agent stopped now goes once the whole wait has passed, from the moment it stopped.
   go("#/topic/t7");
   await screen.findByRole("main", { name: "Training coach" });
-  expect(chatHead("Training coach").querySelector(".deletes-in")).toBeNull();
   await send(user, "/stop");
-  await waitFor(() => expect(chatHead("Training coach").querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Exited")).toBe(true));
+  about = await openAbout(user, "Training coach");
+  await waitFor(() => expect(about.querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
 });
 
-test("a chat at its usage limit says so and when it resets in its header, its row's mark in its own colour; back to work it says nothing of it", async () => {
+test("a chat at its usage limit says so and when it resets over its message box, in its info window and its row, its row's mark in its own colour; back to work it says nothing of it", async () => {
   const { user } = await openApp();
   // Its state mark wears the limit's colour.
   const limited = (title: string) => row(title).querySelector(".state-dot.tone-limit");
   expect(limited("Invoice export")).toHaveAttribute("aria-label", "Usage limit");
+  const resets = /Usage limit · resets in 2h( \d+m)?/;
+  expect(row("Invoice export").querySelector(".row__says")).toHaveTextContent(resets);
   await openRow(user, "Invoice export");
-  // Its header says so and when it resets.
-  await waitFor(() => expect(screen.getByRole("main", { name: "Invoice export" }).querySelector(".chat__head .chat__state")).toHaveTextContent(/^Usage limit · Resets in 2h( \d+m)?$/));
-  await waitFor(() => expect(document.querySelector(".inspector__facts .state-text")).toHaveTextContent(/Usage limit · Resets in 2h( \d+m)?/));
+  await waitFor(() => expect(strip()).toHaveTextContent(resets));
+  expect((await openAbout(user, "Invoice export")).querySelector(".about__state")).toHaveTextContent(resets);
+  await user.keyboard("{Escape}");
   // Limited, it still takes a prompt.
   expect(composer()).toHaveAttribute("contenteditable", "true");
   // Another agent reaches its limit live.

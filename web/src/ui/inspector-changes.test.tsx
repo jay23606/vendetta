@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import { go, openApp, screen, waitFor, within } from "../test/app";
 
-const inspector = () => within(screen.getByRole("complementary", { name: /^About / }));
+const inspector = () => within(screen.getByRole("complementary", { name: /^Details of / }));
 const changes = () => inspector().queryByRole("tabpanel");
 const titles = () => [...(changes()?.querySelectorAll(".inspector__change-title") ?? [])].map((el) => el.textContent);
 const rowOf = (title: string) => within(changes()!).getAllByRole("button").find((el) => el.textContent?.includes(title))!;
@@ -31,7 +31,7 @@ test("a manager's inspector lists its own changes and its team's, and follows th
   await waitFor(() => expect(within(changes()!).getAllByText("Shorter shipping note at checkout").length).toBeGreaterThan(0));
   // No changes: the tab says so, and another opens.
   go("#/topic/t6");
-  await waitFor(() => expect(inspector().getByRole("heading", { name: /^Resumed audit/ })).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("complementary", { name: "Details of Resumed audit" })).toBeInTheDocument());
   expect(titles()).toEqual([]);
   expect(inspector().getByRole("tab", { name: "Usage" })).toHaveAttribute("aria-selected", "true");
 });

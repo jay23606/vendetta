@@ -65,7 +65,8 @@ test("shows the terminal in a dialog on a narrower window, and offers no status 
   await page.setViewportSize({ width: 1200, height: 800 });
   await open(page, "#/topic/t4");
   await expect(page.getByRole("button", { name: "Check status" })).toHaveCount(0);
-  await page.getByRole("button", { name: "View terminal" }).click();
+  await page.getByRole("main", { name: "Checkout copy" }).getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Terminal" }).click();
   await expect(page.getByRole("dialog", { name: "Terminal" }).locator(".terminal pre")).toContainText("33 pass");
 });
 
@@ -88,7 +89,9 @@ test("a Stop the agent outlives reads Stopping with its time, then Force stop en
   // Its process runs on: the header reads Stopping, and the control counts from the Stop.
   await expect(page.locator(".chat__head").getByRole("status", { name: "Stopping" })).toBeVisible();
   await expect(row(page, "Product photos").getByRole("status", { name: "Stopping" })).toBeVisible();
-  const control = page.locator(".inspector__actions").getByRole("button", { name: /^Stopping 0:0\d$/ });
+  await page.locator(".chat__about").click();
+  const about = page.getByRole("dialog", { name: "About Product photos" });
+  const control = about.getByRole("button", { name: /^Stopping 0:0\d$/ });
   await expect(control).toBeDisabled();
   const first = await control.textContent();
   await page.clock.runFor(2000);
@@ -99,14 +102,15 @@ test("a Stop the agent outlives reads Stopping with its time, then Force stop en
   await page.keyboard.press("Escape");
   // Past ten seconds, Force stop, which asks first.
   await page.clock.runFor(10_000);
-  await expect(page.locator(".inspector__actions").getByRole("button", { name: "Force stop" })).toBeEnabled();
+  await page.locator(".chat__about").click();
+  await expect(about.getByRole("button", { name: "Force stop" })).toBeEnabled();
   await more();
   await page.getByRole("menuitem", { name: "Force stop" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading")).toHaveText("Force stop this agent?");
   await expect(dialog).toContainText("It didn't exit when stopped. Force stop ends its process now; what it was doing is lost. Its conversation is kept and resumes with your next prompt.");
   await dialog.getByRole("button", { name: "Force stop" }).click();
-  await expect(page.locator(".chat__title")).toContainText("Exited");
+  await expect(page.locator(".chat__head .state-dot")).toHaveAccessibleName("Exited");
   await expect(page.getByRole("status", { name: "Stopping" })).toHaveCount(0);
   expect(sent.filter((f) => f.action === "stop" || f.action === "force_stop").map((f) => [f.action, f.args])).toEqual([
     ["stop", { topic: "t5" }],
@@ -129,7 +133,7 @@ test("puts Interrupt first in an agent chat's menu, usable only mid-turn", async
   // On a phone too, it ends the turn.
   await page.getByRole("main", { name: "Web client parity" }).getByRole("button", { name: "More", exact: true }).click();
   await menu.getByRole("menuitem", { name: "Interrupt" }).click();
-  await expect(page.locator(".chat__title")).toContainText("Ready");
+  await expect(page.locator(".chat__head .state-dot")).toHaveAccessibleName("Ready");
   // Its place stays put where there is no turn to end.
   await page.setViewportSize({ width: 1600, height: 1000 });
   await open(page, "#/topic/t2");

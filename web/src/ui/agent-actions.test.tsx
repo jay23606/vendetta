@@ -11,7 +11,8 @@ async function pick(user: Opened["user"], name: string) {
   await waitFor(() => expect(item).toBeEnabled());
   await user.click(item);
 }
-const title = () => document.querySelector(".chat__title");
+/** The state its header shows. */
+const state = () => document.querySelector(".chat__head .state-dot");
 const messageCount = () => all(".message").length;
 
 /** Records, from now, each text the refresh pill shows. */
@@ -76,7 +77,7 @@ test("stops an agent after confirming, without a message in its chat", async () 
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop agent" }));
   await waitFor(() => expect(within(document.querySelector<HTMLElement>(".chat__head")!).getByRole("status", { name: "Stopping" })).toBeInTheDocument());
   expect(within(row("Checkout copy")).getByRole("status", { name: "Stopping" })).toBeInTheDocument();
-  await waitFor(() => expect(title()).toHaveTextContent("Exited"));
+  await waitFor(() => expect(state()).toHaveAccessibleName("Exited"));
   await waitFor(() => expect(screen.queryByRole("status", { name: "Stopping" })).toBeNull());
   expect(messageCount()).toBe(before);
   expect(sent.filter((f) => f.type === "send")).toEqual([]);
@@ -90,7 +91,7 @@ test("stops an agent after confirming, without a message in its chat", async () 
   await pick(user, "Stop agent");
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop agent" }));
   await waitFor(() => expect(document.querySelector(".toast--error")).toHaveTextContent(/^Nothing was stopped: answer its question first\.$/));
-  expect(title()).toHaveTextContent("Running");
+  expect(state()).toHaveAccessibleName("Running");
 });
 
 test("an agent on an older build says so and restarts; a busy one restarts after confirming", async () => {
@@ -123,7 +124,7 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   expect(document.querySelector(".toast--error")).toBeNull();
   await again.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restart" }));
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
-  await waitFor(() => expect(title()).toHaveTextContent("Ready"));
+  await waitFor(() => expect(state()).toHaveAccessibleName("Ready"));
   expect(restarts.filter((f) => f.action === "restart").map((f) => f.args)).toEqual([{ topic: "t14" }, { topic: "t14", force: true }]);
 });
 
@@ -138,9 +139,10 @@ test("interrupts a running agent's turn once, without a message in its chat", as
   await more(user, "Web client parity");
   expect(await screen.findByRole("menuitem", { name: "Interrupt" })).toBeDisabled();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(title()).toHaveTextContent("Ready"));
+  await waitFor(() => expect(state()).toHaveAccessibleName("Ready"));
   await waitFor(() => expect(screen.queryByRole("status", { name: "Interrupting" })).toBeNull());
-  expect(messageCount()).toBe(before);
+  // Its last steps fold into one line; nothing new is said.
+  expect(messageCount()).toBeLessThanOrEqual(before);
   expect(sent.filter((f) => f.type === "send")).toEqual([]);
   expect(sent.filter((f) => f.action === "interrupt").map((f) => f.args)).toEqual([{ topic: "t1" }]);
   expect(document.querySelector(".toast")).toBeNull();
@@ -154,10 +156,10 @@ test("shows why an interrupt was refused, and the turn goes on", async () => {
   await user.click(screen.getByRole("textbox", { name: "Message" }));
   await user.paste("Shorter please");
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(title()).toHaveTextContent("Running"));
+  await waitFor(() => expect(state()).toHaveAccessibleName("Running"));
   await more(user, "Checkout copy");
   await pick(user, "Interrupt");
   await waitFor(() => expect(all(".message--agent").some((el) => el.textContent?.includes("Here is my answer"))).toBe(true), { timeout: 8000 });
   await waitFor(() => expect(document.querySelector(".toast--error")).toHaveTextContent(/^The agent isn't working on a turn\. Nothing was interrupted\.$/), { timeout: 8000 });
-  expect(title()).toHaveTextContent("Ready");
+  expect(state()).toHaveAccessibleName("Ready");
 });

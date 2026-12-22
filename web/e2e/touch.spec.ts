@@ -140,7 +140,7 @@ test("a history row swiped left shows Resume, Delete, and Keep for an ended conv
   await swipeOn(page, seed, -200);
   await expect(actionsOf(seed)).toHaveText(["Resume", "Delete", "Keep"]);
   await actionsOf(seed).filter({ hasText: "Keep" }).click();
-  await expect(seed.locator(".row__kept")).toBeVisible();
+  await expect(seed.getByRole("img", { name: "Kept" })).toBeVisible();
   await swipeOn(page, seed, -200);
   await expect(actionsOf(seed).last()).toHaveText("Don’t Keep");
   await actionsOf(seed).first().click();

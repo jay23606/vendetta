@@ -189,7 +189,7 @@ function Runs({ topic, info, provider }: { topic: string; info: Topic; provider?
                 <span className="num">{contextLine(context)}</span>
               ) : (
                 <>
-                  <Meter percent={percent} label="Context used" text={contextLine(context)} context />
+                  <Meter percent={percent} label="Context used" text={contextLine(context)} />
                   <span className="num">{percent}%</span>
                   <span className="about__aside num">
                     {tokens(context.used)} of {tokens(context.window!)}

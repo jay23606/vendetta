@@ -382,7 +382,7 @@ fn with_usage(mut content: Content, usage: &[(&str, u32)]) -> Content {
 }
 
 #[test]
-fn usage_alone_pushes_only_when_it_crosses_seventy_eighty_or_ninety_percent() {
+fn usage_alone_pushes_only_when_it_crosses_eighty_or_ninety_five_percent() {
     let key = format!("status@{NOW}");
     let tokens = showing(&key, NOW);
     let later = NOW + 10 * 60_000;
@@ -396,12 +396,11 @@ fn usage_alone_pushes_only_when_it_crosses_seventy_eighty_or_ninety_percent() {
     // Each window is its own: the 5-hour one filling up beside a fresh week pushes.
     assert!(plan_for(&[("Claude", 38), ("Claude 5h", 50)]).is_empty());
     assert_eq!(plan_for(&[("Claude", 38), ("Claude 5h", 88)]).len(), 1);
-    assert!(plan_for(&[("Claude", 69), ("Codex", 10)]).is_empty());
-    // From 70%, 80%, or 90%, or a full provider coming in: one low-priority push.
+    assert!(plan_for(&[("Claude", 79), ("Codex", 10)]).is_empty());
+    // From 80% or 95%, or a full provider coming in: one low-priority push.
     for crossed in [
-        &[("Claude", 70)][..],
-        &[("Claude", 80)],
-        &[("Claude", 91)],
+        &[("Claude", 80)][..],
+        &[("Claude", 95)],
         &[("Claude", 38), ("Codex", 85)],
     ] {
         let pushes = plan_for(crossed);
@@ -418,7 +417,7 @@ fn usage_alone_pushes_only_when_it_crosses_seventy_eighty_or_ninety_percent() {
     assert_eq!(plan(later, &reset, &tokens, &high).0.len(), 1);
     let fuller = [wanted(
         STATUS,
-        with_usage(status(0, 1, "t1"), &[("Claude", 89)]),
+        with_usage(status(0, 1, "t1"), &[("Claude", 94)]),
         true,
     )];
     assert!(plan(later, &fuller, &tokens, &high).0.is_empty());

@@ -1,7 +1,7 @@
 // Verifies the decluttered chat header, decluttered agent rows, unified live+exited list, and drag reorder.
 import { createEvent, fireEvent } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { mock, openApp, row, screen, waitFor } from "../test/app";
+import { mock, openAbout, openApp, row, screen, strip, waitFor } from "../test/app";
 
 /** `event` at the page's height `y`: happy-dom's drag events take no position. */
 function at(event: Event, y: number): Event {
@@ -20,51 +20,45 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   // Exited chats stay inline (no Show exited agents toggle).
   expect(screen.queryByRole("button", { name: /Show .* exited/i })).toBeNull();
 
-  // Manager row: a state mark in its colour, two lines (what it manages), host at row end, never the word Manager.
+  // Manager row: its state, its question, then where it runs and how its team does; never the word Manager.
   const mgrRow = await waitFor(() => row("Fix the HUD resize"));
   expect(mgrRow.querySelector(".row__glyph .state-dot.tone-ask")).not.toBeNull();
-  expect(mgrRow.querySelector(".row__fold")).toBeNull();
-  expect(mgrRow.querySelector(".team-tag--manager")).toBeNull();
+  expect(mgrRow.querySelector(".team-tag")).toBeNull();
   expect(mgrRow.textContent).not.toContain("Manager");
-  expect(mgrRow.querySelector(".worker-icon")).toBeNull();
   expect(mgrRow.textContent).not.toContain("update available");
-  expect(mgrRow.querySelector(".row__end .row__host")).toHaveAccessibleName(/desk/);
-  expect(mgrRow.querySelector(".row__where")).toBeNull();
-  expect(mgrRow.querySelector(".row__subtitle")).toHaveTextContent(/^Manages \d+/);
-  expect(mgrRow.querySelector(".q-mark")).toBeNull();
+  // The project's heading says the project: the line leaves it out.
+  expect(mgrRow.querySelector(".row__place")).toHaveTextContent(/^desk$/);
+  expect(mgrRow.querySelector(".row__team")).toHaveTextContent(/^2 of 2 working$/);
 
-  // A muted chat dims its row; no muted bell.
+  // A muted chat says so by its icon.
   const muted = row("Resumed audit");
   expect(muted).toHaveClass("is-muted");
-  expect(muted.querySelector(".muted-mark")).toBeNull();
+  expect(muted.querySelector(".muted-mark")).toHaveAccessibleName("Muted");
 
-  // A checkout's branch is no longer on its row.
+  // A checkout's branch is on its row's last line, after where it runs; the default branch goes unsaid.
   const worktreeRow = await waitFor(() => row("Web client parity"));
-  expect(worktreeRow).not.toHaveTextContent("places");
+  expect(worktreeRow.querySelector(".row__place")).toHaveTextContent(/^desk · \S+$/);
+  expect(worktreeRow.querySelector(".place__part.is-branch")).not.toBeNull();
+  expect(mgrRow.querySelector(".place__part.is-branch")).toBeNull();
 
-  // Open the chat and verify header declutter: no Manager text pill, project, harness and model on one line, host shown, no update text.
+  // Open the chat: its state, name and the row's own line; the rest is in its info window.
   await user.click(mgrRow.querySelector<HTMLElement>(".row__link")!);
   const head = await waitFor(() => {
     const h = document.querySelector(".chat__head") as HTMLElement | null;
     expect(h?.textContent).toContain("Fix the HUD resize");
     return h!;
   });
-  expect(head.querySelector(".chat-mark .q-mark__ring.tone-ask")).not.toBeNull();
-  expect(head.querySelector(".chat-mark .q-mark__chip")).not.toBeNull();
-  expect(head.querySelector(".team-tag--manager")).toBeNull();
-  // Its project, harness and model share one quiet line.
-  expect(head.querySelector(".chat__project")?.textContent).toMatch(/^vendetta · Claude/);
-  expect(head.querySelector(".chat__update")).toBeNull();
-  expect(head.querySelector(".chat__worker")).toBeNull();
-  expect(head.querySelector(".chat__title p .row__host")).toHaveAccessibleName(/desk/);
-  expect(head.querySelector("p > .state-dot")).toBeNull();
-  expect(head.querySelector("p .provider-icon")).toBeNull();
-  expect(head.querySelector("p .q-counts")).not.toBeNull();
-  // Read aloud as the kit reads a team: "1 running, 1 starting", no ellipsis.
-  expect(head.querySelector("p .q-counts")?.getAttribute("aria-label")).toMatch(/^\d+ [a-z ]+(, \d+ [a-z ]+)*$/);
-  expect(head.querySelector(".chat__state")?.textContent).toBe("Question waiting");
+  expect(head.querySelector(".chat__glyph .state-dot.tone-ask")).not.toBeNull();
+  expect(head.querySelector(".team-tag")).toBeNull();
+  expect(head.querySelector(".chat__place")).toHaveTextContent(/^desk · vendetta$/);
+  expect(head.querySelector(".chat__place .provider-icon")).not.toBeNull();
+  expect(strip()).toHaveTextContent(/^Waiting for your answer/);
+  const about = await openAbout(user, "Fix the HUD resize");
+  expect(about.querySelector(".about__state")).toHaveTextContent(/^Waiting for your answer/);
+  expect([...about.querySelectorAll(".about__row dt")].map((el) => el.textContent)).toEqual(expect.arrayContaining(["Host", "Project", "Harness", "Model"]));
+  await user.keyboard("{Escape}");
 
-  // Manager with team working + pending update: green ring + "1" badge on More button.
+  // Manager with team working + pending update: the team mark + "1" badge on More button.
   const docsLead = await waitFor(() => {
     const el = [...document.querySelectorAll<HTMLElement>(".sidebar .row")].find((r) => r.querySelector(".row__title")?.textContent === "Docs lead");
     expect(el).toBeTruthy();
@@ -75,7 +69,7 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   await waitFor(() => {
     const h = document.querySelector(".chat__head") as HTMLElement | null;
     expect(h?.textContent).toContain("Docs lead");
-    expect(h?.querySelector(".q-mark__ring.is-team-working")).not.toBeNull();
+    expect(h?.querySelector(".chat__glyph .state-dot.is-team")).not.toBeNull();
     expect(h?.querySelector(".more-badge")?.textContent).toBe("1");
   });
 });

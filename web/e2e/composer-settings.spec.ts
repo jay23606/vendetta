@@ -38,11 +38,17 @@ test("a chat opened from a link keeps its end in view as content grows there", a
 });
 
 test("a thinking block opened at the end grows in place, below what shows", async ({ page }) => {
+  // Low enough that the chat scrolls.
+  await page.setViewportSize({ width: 1600, height: 620 });
   await open(page, "#/topic/t1");
   const scroller = page.locator(".chat__scroll");
   await expect(page.locator(".message").last()).toBeVisible();
   await chatAtRest(page);
-  const thinking = page.locator(".message--thinking").first().getByRole("group", { name: "Thinking" });
+  // Its thoughts are one line until opened; then each folds and unfolds itself.
+  await page.locator(".tool-run", { hasText: "Thought" }).last().locator(".tool-run__line").click();
+  const thinking = page.locator(".tool-run").getByRole("group", { name: "Thinking" }).filter({ has: page.getByRole("button", { name: "Thinking" }) }).last();
+  await thinking.scrollIntoViewIfNeeded();
+  await settled(page);
   const view = (await scroller.boundingBox())!;
   const before = (await thinking.boundingBox())!;
   expect(before.y).toBeGreaterThanOrEqual(view.y);

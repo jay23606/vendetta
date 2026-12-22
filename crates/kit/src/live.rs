@@ -42,10 +42,10 @@ pub const MAX_USAGE: usize = 3;
 const MAX_WINDOWS: usize = 2;
 pub const MAX_USAGE_NAME: usize = 18;
 pub const MAX_USAGE_WINDOW: usize = 8;
-/// Percent used at which a plan is drawn amber, at which it shows whatever
-/// else does, and at which it is red and in the compact island. Crossing one
-/// pushes on its own.
-pub const USAGE_BANDS: [u32; 3] = [70, 80, 90];
+/// Percent used at which a plan is drawn amber and shows whatever else does,
+/// and at which it is red and in the compact island, as the apps' own usage.
+/// Crossing one pushes on its own.
+pub const USAGE_BANDS: [u32; 2] = [80, 95];
 /// The furthest a timer may end or have started from now: Apple's 8 hours.
 pub const MAX_TIMER_MS: i64 = 8 * 60 * 60 * 1000;
 

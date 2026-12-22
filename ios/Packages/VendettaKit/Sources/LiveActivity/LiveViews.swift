@@ -47,7 +47,7 @@ public struct LivePresentation {
     let failure: String?
     /// The status activity's plans.
     let usage: [LiveContent.Usage]
-    /// The fullest plan from 90% used, when nothing needs the owner: the
+    /// The fullest plan from 95% used, when nothing needs the owner: the
     /// compact island and minimal show it instead of the count.
     let critical: LiveContent.Usage?
 

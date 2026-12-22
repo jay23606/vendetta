@@ -59,16 +59,16 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(LiveContent.Progress(value: 3, total: 5).fraction, 0.6, accuracy: 1e-9)
     }
 
-    func testUsageTurnsAmberAtSeventyAndRedAtNinety() throws {
+    func testUsageTurnsAmberAtEightyAndRedAtNinetyFive() throws {
         let content = try JSONDecoder().decode(
             LiveContent.self,
-            from: Data(#"{"title":"x","usage":[{"name":"Claude","used":69,"window":"week","resets":1800000000000},{"name":"OpenAI","used":90,"window":"5h"}]}"#.utf8))
+            from: Data(#"{"title":"x","usage":[{"name":"Claude","used":79,"window":"week","resets":1800000000000},{"name":"OpenAI","used":95,"window":"5h"}]}"#.utf8))
         let usage = try XCTUnwrap(content.usage)
         XCTAssertEqual(usage.map(\.tone), ["bar", "alarm"])
         XCTAssertEqual(usage.map(\.critical), [false, true])
         XCTAssertEqual(usage[0].resets, 1_800_000_000_000)
         let at = { LiveContent.Usage(name: "Claude", used: $0, window: "week") }
-        XCTAssertEqual([70, 79, 89].map { at($0).tone }, ["ask", "ask", "ask"])
+        XCTAssertEqual([80, 94].map { at($0).tone }, ["ask", "ask"])
         XCTAssertEqual([79, 80].map { at($0).high }, [false, true])
     }
 

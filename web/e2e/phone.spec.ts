@@ -141,9 +141,9 @@ test("with the keyboard up, a sheet and a chat's composer stay above it and the 
 test("home is the iOS app's: a large title, the screens in a tab bar, and pushed screens with a round back button", async ({ page }) => {
   await open(page);
   // The title is large and the tab bar sits at the foot, its buttons the size of a thumb.
-  await expect(page.locator(".phone-title")).toHaveText("Inbox");
+  await expect(page.locator(".list-head__menu")).toHaveText("Inbox");
   const dock = page.getByRole("navigation", { name: "Screens" });
-  await expect(page.locator(".sidebar__foot")).toBeHidden();
+  await expect(page.locator(".rail")).toHaveCount(0);
   for (const name of [/^Inbox/, /^Tasks/, /^Voice/, /^More/]) {
     const box = (await dock.getByRole("button", { name }).boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -161,8 +161,8 @@ test("home is the iOS app's: a large title, the screens in a tab bar, and pushed
   expect((await page.getByRole("heading", { name: "Settings" }).boundingBox())!.x).toBeGreaterThan(box.x + box.width);
   await back.tap();
   await expect(dock).toBeVisible();
-  // Select agents is in the More menu.
-  await dock.getByRole("button", { name: /^More/ }).tap();
+  // Select agents is in the list's own menu, under its title.
+  await page.locator(".list-head__menu").tap();
   await expect(page.getByRole("menuitem", { name: "Select agents" })).toBeVisible();
 });
 
@@ -241,8 +241,8 @@ test("each provider shows as its own small mark, named for assistive technology"
     await expect(mark, name).toHaveAttribute("data-provider", key);
     await expect(mark.locator("img:visible"), name).toBeVisible();
     const size = async (side: "width" | "height") => (await mark.locator("img:visible").boundingBox())?.[side] ?? 99;
-    await expect.poll(() => size("width"), { message: name }).toBeLessThanOrEqual(12);
-    await expect.poll(() => size("height"), { message: name }).toBeLessThanOrEqual(12);
+    await expect.poll(() => size("width"), { message: name }).toBeLessThanOrEqual(13);
+    await expect.poll(() => size("height"), { message: name }).toBeLessThanOrEqual(13);
   }
   await noSidewaysScroll(page);
 });

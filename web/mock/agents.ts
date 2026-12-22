@@ -72,7 +72,7 @@ function agentInfo(topic: string, at: number): J {
   const info = recordedInfo(topic, at);
   const moved = agentChoices[topic];
   if (!moved || !info.model) return info;
-  return { ...info, model: { ...info.model, ...(moved.name ? { name: moved.name } : {}), ...(moved.effort ? { effort: moved.effort } : {}) } };
+  return { ...info, model: { ...info.model, ...(moved.id ? { id: moved.id } : {}), ...(moved.name ? { name: moved.name } : {}), ...(moved.effort ? { effort: moved.effort } : {}) } };
 }
 
 /** What each fixture agent's own records say, before any `set_choice`. */
@@ -910,7 +910,7 @@ export function handleAgents(ws: any, frame: J) {
       agentChoiceSets.push(structuredClone(args));
       const names: Record<string, string> = Object.fromEntries(LAUNCH_OPTIONS.providers.flatMap((p) => p.models.map((m) => [m.id, m.name])));
       const moved = (agentChoices[topic.id] ??= {});
-      if (choice.model) moved.name = names[choice.model] ?? choice.model;
+      if (choice.model) (moved.id = choice.model), (moved.name = names[choice.model] ?? choice.model);
       if (choice.effort) moved.effort = choice.effort;
       return ok({ ...choice, queued, saved: true });
     }
