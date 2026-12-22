@@ -10,7 +10,7 @@
         "application": "vendetta",
         "credential": "proton-pass"
       },
-      "description": "The attributes the plugin's Proton Pass token is stored under in the\nGNOME keyring, as `secret-tool store` took them: one to eight.",
+      "description": "The attributes the plugin's Proton Pass token is stored under in the\nGNOME keyring, as `secret-tool store` took them: one to eight. On macOS,\nthe login keychain item's `service` and `account`, by default `vendetta`\nand `proton-pass`.",
       "type": [
         "object",
         "null"
