@@ -19,7 +19,9 @@ mod tests;
 #[cfg(test)]
 pub(crate) use auth::{agent_ref, caller_agent};
 pub(crate) use hub::{listing_published, overview_published, published, tasks_published};
-pub(crate) use scan::agent_scan;
+#[cfg(test)]
+pub(crate) use scan::held_events;
+pub(crate) use scan::{agent_scan, held_until};
 
 #[cfg(test)]
 use {
@@ -31,7 +33,7 @@ use {
     scan::{
         Asked, LOCATING, Observed, RESOLVE_RETRY, RESOLVE_RUNNING, Read, Transcript, locate_with,
         located, resolve_again, resolve_pending, status_events, status_stamp, status_stamp_of,
-        tick_statuses,
+        tick_statuses, transcript_events,
     },
     serde_json::{Value, json},
     std::{collections::HashMap, io::BufReader, os::unix::fs::MetadataExt},

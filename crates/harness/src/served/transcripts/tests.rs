@@ -31,6 +31,16 @@ impl crate::Plugin for Calls {
             .into_iter()
             .collect()
     }
+    fn checks_links(&self) -> bool {
+        true
+    }
+    fn is_final_record(&self, value: &Value) -> bool {
+        value["final"].is_string()
+    }
+    /// `{"id", "final", "transient": true}` is an error it may retry.
+    fn is_transient_error(&self, value: &Value) -> bool {
+        value["transient"] == true
+    }
     /// `{"id", "final"}` is a final reply; `{"broken": true}` one it cannot read.
     fn parse_final(
         &self,
@@ -110,6 +120,46 @@ fn records_that_cannot_be_read_are_said_in_their_place_and_never_stop_the_replie
     // Its place names it: read again, it is the same message.
     assert!(messages[1].id.starts_with("vendetta-unreadable:"));
     assert_ne!(messages[1].id, messages[2].id);
+}
+
+#[test]
+fn a_reply_held_back_says_when_a_read_gives_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.jsonl");
+    // How long after it was written a reply of `age_ms` is held back until, as
+    // a read of it says; `None` when the read gives it.
+    let held = |mut reply: Value, stamp: &str, age_ms: i64, then: &str| {
+        let written = chrono::Utc::now() - chrono::Duration::milliseconds(age_ms);
+        reply["id"] = json!("a");
+        reply["content"] = reply["final"].clone();
+        reply[stamp] = json!(written.to_rfc3339());
+        fs::write(&path, format!("{reply}\n{then}")).unwrap();
+        let scan = scan_records(&path, &cursor_at(None));
+        let until = scan.held_until_ms;
+        assert_eq!(scan.messages.is_empty(), until.is_some(), "{reply}");
+        assert_eq!(scan.offset == 0, until.is_some(), "{reply}");
+        until.map(|until| until - written.timestamp_millis())
+    };
+    let linked = json!({"final": "See [it](vendetta://conversation/00)."});
+    // omp's records name their time one way, agy's another.
+    for stamp in ["timestamp", "created_at"] {
+        assert_eq!(held(linked.clone(), stamp, 0, ""), Some(5_000));
+        assert_eq!(held(linked.clone(), stamp, 2_000, ""), Some(5_000));
+        assert_eq!(held(linked.clone(), stamp, 5_000, ""), None);
+        // What follows it settles it at once; one with no link never waits.
+        assert_eq!(
+            held(linked.clone(), stamp, 0, "{\"type\":\"user\"}\n"),
+            None
+        );
+        assert_eq!(held(json!({"final": "Done."}), stamp, 0, ""), None);
+    }
+    // An error that may be retried waits longer, whatever it links.
+    for mut error in [json!({"final": "Overloaded"}), linked] {
+        error["transient"] = json!(true);
+        assert_eq!(held(error.clone(), "timestamp", 0, ""), Some(150_000));
+        assert_eq!(held(error.clone(), "timestamp", 10_000, ""), Some(150_000));
+        assert_eq!(held(error, "timestamp", 150_000, ""), None);
+    }
 }
 
 #[test]

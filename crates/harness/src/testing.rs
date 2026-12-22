@@ -118,6 +118,7 @@ pub struct ReadResult {
     pub reset: bool,
     pub path: Option<PathBuf>,
     pub local_root: Option<PathBuf>,
+    pub held_until_ms: Option<i64>,
 }
 
 pub fn read(
@@ -136,6 +137,7 @@ pub fn read(
         reset: read.reset,
         path: read.path,
         local_root: read.local_root,
+        held_until_ms: read.held_until_ms,
     })
 }
 

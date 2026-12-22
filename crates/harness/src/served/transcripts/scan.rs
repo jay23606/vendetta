@@ -8,6 +8,7 @@ use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     os::unix::fs::FileExt,
     path::Path,
+    time::Duration,
 };
 
 use super::super::Kit;
@@ -17,7 +18,7 @@ use super::{
 };
 use crate::Message;
 use crate::{MAX_SCAN_BYTES, ParseContext, hash_bytes};
-use vendetta_protocol::FinalReference;
+use vendetta_protocol::{FinalReference, deadline};
 
 // The run's plugin still verifies the run before its output is held back.
 pub(super) fn run_boundary(provider: &Kit, value: &Value) -> Option<Option<String>> {
@@ -75,15 +76,14 @@ fn baseline_run(file: &mut File, len: u64, provider: &Kit) -> Result<Option<Stri
 
 /// How long a transient error waits for its continuation before it is shown;
 /// the Claude mod's longest pause is 2 minutes.
-const CONTINUATION_WAIT_MS: i64 = 150_000;
+const CONTINUATION_WAIT: Duration = Duration::from_secs(150);
 
-fn waited_out(error: &Value) -> bool {
-    error["timestamp"]
-        .as_str()
-        .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
-        .is_none_or(|stamp| {
-            chrono::Utc::now().timestamp_millis() - stamp.timestamp_millis() >= CONTINUATION_WAIT_MS
-        })
+/// When a record that waits `wait` for what may follow it is shown as it is
+/// (Unix ms); `None` once it is.
+fn held_until(value: &Value, wait: Duration) -> Option<i64> {
+    let written = chrono::DateTime::parse_from_rfc3339(stamp(value)?).ok()?;
+    let until = written.timestamp_millis() + wait.as_millis() as i64;
+    (chrono::Utc::now().timestamp_millis() < until).then_some(until)
 }
 
 /// Reads a file from an offset without moving the reader that owns it.
@@ -133,7 +133,7 @@ pub(super) fn continued(
 
 /// How long a final with `vendetta://` links waits for its integration's
 /// check, which takes at most 3 s, before it is shown as it is.
-const LINKS_WAIT_MS: i64 = 5_000;
+const LINKS_WAIT: Duration = Duration::from_secs(5);
 
 /// A final reply whose links its integration checks before the turn ends.
 /// A final whose harness marks a turn's true end waits for that mark; one
@@ -150,14 +150,6 @@ pub(super) fn sent_back_maybe(provider: &Kit, value: &Value) -> bool {
                         .to_ascii_lowercase()
                         .contains("vendetta://")
                 }))
-}
-
-fn links_waited_out(value: &Value) -> bool {
-    stamp(value)
-        .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
-        .is_none_or(|stamp| {
-            chrono::Utc::now().timestamp_millis() - stamp.timestamp_millis() >= LINKS_WAIT_MS
-        })
 }
 
 /// Whether the conversation record after `offset` sends the final before it
@@ -208,6 +200,7 @@ pub(super) fn baseline(file: &mut File, len: u64, provider: &Kit) -> Result<Scan
         awaiting_user_since_ms: None,
         schedule_run: baseline_run(file, len, provider)?,
         claude_final: None,
+        held_until_ms: None,
     })
 }
 
@@ -233,6 +226,7 @@ pub(super) fn scan(
         awaiting_user_since_ms: cursor.awaiting_user_since_ms,
         schedule_run: cursor.schedule_run.clone(),
         claude_final: cursor.claude_final.clone(),
+        held_until_ms: None,
     };
     let mut text_bytes = 0;
     let mut image_bytes = 0;
@@ -329,8 +323,14 @@ pub(super) fn scan(
                     continue;
                 }
                 // Wait for the continuation; an error nothing retries is shown.
-                None if !waited_out(value) => break,
-                _ => {}
+                None => {
+                    let wait = deadline("CONTINUATION_WAIT", CONTINUATION_WAIT);
+                    result.held_until_ms = held_until(value, wait);
+                    if result.held_until_ms.is_some() {
+                        break;
+                    }
+                }
+                Some(false) => {}
             }
         }
         // A final its integration may send back for broken links waits to hear.
@@ -344,8 +344,13 @@ pub(super) fn scan(
                     result.offset = next;
                     continue;
                 }
-                None if !links_waited_out(value) => break,
-                _ => {}
+                None => {
+                    result.held_until_ms = held_until(value, deadline("LINKS_WAIT", LINKS_WAIT));
+                    if result.held_until_ms.is_some() {
+                        break;
+                    }
+                }
+                Some(false) => {}
             }
         }
         if let Some(value) = &value

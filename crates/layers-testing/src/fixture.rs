@@ -299,6 +299,9 @@ impl Plugin for Fixture {
     fn is_final_record(&self, value: &Value) -> bool {
         omp::is_final(value)
     }
+    fn checks_links(&self) -> bool {
+        true
+    }
     fn turn_event(&self, value: &Value, offset: u64) -> TurnEvent {
         omp::turn_event(value, offset, ID)
     }

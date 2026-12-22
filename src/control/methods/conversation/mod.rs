@@ -119,6 +119,11 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
             .transcript_paths
             .insert(args.id.clone(), path.clone());
     }
+    if let Some(until_ms) = result.held_until_ms
+        && let Ok((_, process)) = control.identity_keys(&args.id)
+    {
+        crate::control::server::held_until(&process, until_ms);
+    }
     control.read_by_manager(
         &conversation,
         result
