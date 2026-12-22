@@ -1,10 +1,11 @@
 //! The worker's side of its plugins (`crates/plugins`): what it does as a
 //! harness plugin starts and ends, a harness's `install`, and the tailnet
 //! plugin's endpoints (`tailnet`), and plugins installed from a Git
-//! repository (`install`).
+//! repository (`install`), and every plugin turned on or off (`switch`).
 
 pub(crate) mod install;
 pub(crate) mod page_letters;
+pub(crate) mod switch;
 
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;

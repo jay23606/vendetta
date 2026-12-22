@@ -15,7 +15,15 @@ plugin can ask but never decide.
 
 ## Plugins that ship with Vendetta
 
-| Plugin | What it does | Turn it on with | Guide |
+```sh
+vendetta plugin list              # which are on, what each is doing, and the rest
+vendetta plugin enable telegram   # installs it when missing; names the settings it needs
+vendetta plugin disable telegram  # its settings stay
+```
+
+A plugin that needs a setting stays off: `enable` prints the commands that set it. The table names each plugin's `config.toml` table.
+
+| Plugin | What it does | Its table | Guide |
 |---|---|---|---|
 | `telegram` | A Telegram topic for each conversation | `[plugins.telegram]` | [Messaging](/using/messaging/) |
 | `telegram-group` | Share a single agent 1:1 in a Telegram group chat (mentions and replies) | `[plugins.telegram-group]` | [Messaging](/using/messaging/#telegram-group) |
@@ -68,8 +76,7 @@ vendetta plugin remove discord      # its binaries and data go; its settings sta
 Removing a group leaves what it needs (`dictation` keeps `speech`), and is refused while
 an installed group needs it: remove `voice-calls` before `app`. The core stays.
 
-Settings → Plugins in the apps lists them too, each with Install or Remove. On Linux,
-`hud` installs only when GTK 4.20 and gtk4-layer-shell 1.3 or newer are installed.
+On Linux, `hud` installs only when GTK 4.20 and gtk4-layer-shell 1.3 or newer are installed.
 
 Two more programs in `plugins/` belong to dictation, and the worker does not supervise
 them: `vendetta-dictation-hyprland`, which the dictation plugin starts for each
@@ -584,9 +591,9 @@ manifest lists in `shared` are those a coordinator may set for every worker
 
 | Command | Does |
 |---|---|
-| `vendetta plugin list` | Installed plugins: version, on or off, commit, source |
+| `vendetta plugin list` | Every plugin: on, off, or not installed. `--json` adds an installed one's version, commit, and source |
 | `vendetta plugin update [NAME]` | Fetches each again and, for a new commit, shows what changed in what it asks for; installs once you confirm. Your settings and on or off stay. `--check` only lists new commits |
-| `vendetta plugin enable NAME`, `disable NAME` | Turns it on or off |
+| `vendetta plugin enable NAME`, `disable NAME` | Turns any plugin on or off, Vendetta's own too |
 | `vendetta plugin remove NAME` | Removes its table and its folder |
 | `vendetta plugin fleet list`, `confirm ID`, `retry ID` | A coordinator's [installs on every worker](/running/coordinator/#installing-plugins-on-every-worker) |
 

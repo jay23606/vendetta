@@ -4,6 +4,7 @@ Change everyday settings with commands, and leave the file for the host itself:
 
 | To change | Run |
 | --- | --- |
+| Plugins: on, off, and what each needs | `vendetta plugin enable NAME`, `disable NAME`, `list` ([Plugins](plugins.md)) |
 | Skills and MCP servers for your agents | `vendetta skill`, `vendetta mcp` ([Skills and tools](skills-and-tools.md)) |
 | Workflows and a team's settings | `vendetta workflow` ([Workflows](workflows.md)) |
 | What people and projects get from you | `vendetta share`, `vendetta people` ([People](people.md)) |
@@ -20,10 +21,10 @@ vendetta config unset auto_delete.after                    # back to its default
 ```
 
 `set`, `unset`, and `edit` check the whole file before they write it, keep its comments and
-order, and have the worker apply it. Setting a plugin's keys never turns it on; its
-`enabled` does. A password or token is read from stdin (`vendetta config set KEY -`), never taken from the
-command line, and the file is then yours alone to read; most keys take a reference to one
-([Secrets](secrets.md)).
+order, and have the worker apply it. Setting a plugin's key never turns the plugin on:
+`vendetta plugin enable NAME` does. A password or token is read from stdin (`vendetta config
+set KEY -`), never taken from the command line, and the file is then yours alone to read;
+most keys take a reference to one ([Secrets](secrets.md)).
 
 ## The files
 

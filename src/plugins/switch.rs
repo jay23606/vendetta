@@ -1,0 +1,440 @@
+//! `vendetta plugin list`, `enable`, and `disable`: every plugin, Vendetta's own and those
+//! installed, with what it is doing; and turning one on once it is here and has the
+//! settings it needs.
+
+use super::install::{Record, cli, first_party, record};
+use crate::config_keys::{self, Node, listed, nearest};
+use crate::worker::{config_check::lacks, config_edit, config_reload};
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    time::{Duration, Instant},
+};
+use vendetta_base::settings::shared::{Layers, lookup};
+use vendetta_base::worker_state::{Paths, WorkerState};
+
+/// How long `enable` waits to see the plugin start.
+const STARTS: Duration = Duration::from_secs(5);
+
+/// One plugin as `vendetta plugin list` shows it.
+pub(crate) struct Row {
+    pub(crate) name: String,
+    /// What it is for, in a sentence.
+    pub(crate) summary: String,
+    pub(crate) on: bool,
+    pub(crate) installed: bool,
+    /// What it is doing, in words: `running`, `off`, `runs on demand`.
+    pub(crate) state: String,
+    /// The install it came from, for one Vendetta does not ship.
+    pub(crate) record: Option<Record>,
+}
+
+/// Each plugin's state from the worker that runs on the config at `config_path`; none
+/// while none does.
+fn worker_states(config_path: &Path) -> Option<BTreeMap<String, String>> {
+    if config_path != vendetta_base::config::default_path() {
+        return None;
+    }
+    let paths = Paths::new().ok()?;
+    if paths.lock("worker.lock").ok()?.is_some() {
+        return None;
+    }
+    Some(paths.load::<WorkerState>("status.json").ok()??.plugins)
+}
+
+/// The first sentence of plugin `name`'s description.
+fn summary(name: &str) -> String {
+    let text = node(name).map(Node::description).unwrap_or_default();
+    match text.split_once(". ") {
+        Some((first, _)) => first.to_owned(),
+        None => text.trim_end_matches('.').to_owned(),
+    }
+}
+
+/// Plugin `name`'s settings, when Vendetta ships it.
+fn node(name: &str) -> Option<Node> {
+    vendetta_plugins::shipped_manifest(name)?;
+    config_keys::node(&["plugins", name])
+}
+
+/// A shipped harness's own program, which it needs on `PATH`.
+fn missing_program(name: &str, tabled: bool) -> Option<&str> {
+    let program = name.strip_prefix("harness-")?;
+    (!tabled && vendetta_protocol_rt::programs::on_path(program).is_err()).then_some(program)
+}
+
+/// Every plugin: Vendetta's own, those installed, and any other the config names.
+pub(crate) fn rows(config_path: &Path) -> Result<Vec<Row>> {
+    let plugins = plugins(config_path)?;
+    let states = worker_states(config_path);
+    let mut names: Vec<String> = vendetta_plugins::shipped_with_settings()
+        .map(str::to_owned)
+        .collect();
+    let installed = super::install::list();
+    for name in installed
+        .iter()
+        .map(|record| &record.name)
+        .chain(plugins.keys())
+    {
+        if !names.contains(name) && vendetta_plugins::shipped_manifest(name).is_none() {
+            names.push(name.clone());
+        }
+    }
+    names.sort();
+    Ok(names
+        .into_iter()
+        .map(|name| {
+            let shipped = vendetta_plugins::shipped_manifest(&name);
+            let record = installed.iter().find(|record| record.name == name).cloned();
+            let here = shipped.is_none()
+                || plugins.get(&name).is_some_and(|plugin| {
+                    plugin
+                        .argv(&name)
+                        .is_ok_and(|argv| Path::new(&argv[0]).exists())
+                })
+                || vendetta_plugins::sibling(&format!("vendetta-{name}"))
+                    .is_ok_and(|path| path.exists());
+            let program = missing_program(&name, plugins.contains_key(&name));
+            let on = program.is_none()
+                && vendetta_plugins::configured(&plugins, &name)
+                    .is_some_and(|plugin| plugin.enabled);
+            let state = match (on, here) {
+                (true, true) => doing(&name, states.as_ref()),
+                (true, false) => "on, but not installed".to_owned(),
+                (false, _) => match program {
+                    Some(program) => format!("off: no {program} on your PATH"),
+                    None => "off".to_owned(),
+                },
+            };
+            let summary = match &record {
+                Some(record) => format!("{} {}", record.source.text, record.version),
+                None => summary(&name),
+            };
+            Row {
+                name,
+                summary,
+                on,
+                installed: here,
+                state,
+                record,
+            }
+        })
+        .collect())
+}
+
+/// What a plugin that is on is doing, by the worker's `states`.
+fn doing(name: &str, states: Option<&BTreeMap<String, String>>) -> String {
+    let Some(states) = states else {
+        return "on".to_owned();
+    };
+    let manifest = vendetta_plugins::shipped_manifest(name).unwrap_or_default();
+    match states.get(name).map(String::as_str) {
+        Some("standby") if vendetta_base::proxies::offered(name) => {
+            "the coordinator runs it".to_owned()
+        }
+        Some("standby") if manifest.lease.is_some() => "another worker runs it now".to_owned(),
+        Some("standby") => "starts when needed".to_owned(),
+        Some("unavailable") => "does not start".to_owned(),
+        Some(state) => state.to_owned(),
+        None => "on".to_owned(),
+    }
+}
+
+fn plugins(config_path: &Path) -> Result<vendetta_plugins::Plugins> {
+    let text = std::fs::read_to_string(config_path).unwrap_or_default();
+    Ok(
+        vendetta_base::config::layered_with_unknown(config_path, &text)?
+            .1
+            .plugins,
+    )
+}
+
+/// `vendetta plugin list`.
+pub(crate) fn list(config_path: &Path, json: bool) -> Result<()> {
+    let rows = rows(config_path)?;
+    if json {
+        let list: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                let mut value = row
+                    .record
+                    .as_ref()
+                    .and_then(|record| serde_json::to_value(record).ok())
+                    .unwrap_or_else(|| serde_json::json!({}));
+                value["name"] = row.name.clone().into();
+                value["summary"] = row.summary.clone().into();
+                value["enabled"] = row.on.into();
+                value["installed"] = row.installed.into();
+                value["state"] = row.state.clone().into();
+                value["shipped"] = vendetta_plugins::shipped_manifest(&row.name)
+                    .is_some()
+                    .into();
+                value
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&list)?);
+        return Ok(());
+    }
+    let width = rows.iter().map(|row| row.name.len()).max().unwrap_or(0);
+    let state_width = rows
+        .iter()
+        .filter(|row| row.on)
+        .map(|row| row.state.chars().count())
+        .max()
+        .unwrap_or(0);
+    for (title, wanted) in [("On", 0), ("Off", 1), ("Not installed", 2)] {
+        let group = |row: &&Row| match (row.on, row.installed) {
+            (true, _) => wanted == 0,
+            (false, true) => wanted == 1,
+            (false, false) => wanted == 2,
+        };
+        if rows.iter().filter(group).count() == 0 {
+            continue;
+        }
+        println!("{title}");
+        for row in rows.iter().filter(group) {
+            let summary = match row.state.strip_prefix("off: ") {
+                Some(why) => format!("{} ({why})", row.summary),
+                None => row.summary.clone(),
+            };
+            if row.on {
+                println!(
+                    "  {:width$}  {:state_width$}  {summary}",
+                    row.name, row.state
+                );
+            } else {
+                println!("  {:width$}  {summary}", row.name);
+            }
+        }
+        println!();
+    }
+    println!("vendetta plugin enable NAME or disable NAME; `vendetta plugin search` finds others");
+    Ok(())
+}
+
+/// The plugin `word` names: its own name, or that of the group it alone is in, as
+/// `vendetta plugin install` takes it (`tmux` for `terminal-tmux`).
+fn named(word: &str, config_path: &Path) -> Result<String> {
+    if vendetta_plugins::shipped_manifest(word).is_some()
+        || record(word)?.is_some()
+        || plugins(config_path)?.contains_key(word)
+    {
+        return Ok(word.to_owned());
+    }
+    if let Some(group) = first_party::group_of(word) {
+        let names: Vec<String> = group
+            .bins
+            .iter()
+            .filter_map(|bin| bin.name.strip_prefix("vendetta-"))
+            .filter(|name| vendetta_plugins::shipped_with_settings().any(|own| own == *name))
+            .map(str::to_owned)
+            .collect();
+        match names.as_slice() {
+            [one] => return Ok(one.clone()),
+            [] => {}
+            many => bail!("{word} is several plugins: name {}", listed(many)),
+        }
+    }
+    let known: Vec<String> = rows(config_path)?.into_iter().map(|row| row.name).collect();
+    match nearest(word, known.iter().map(String::as_str)) {
+        Some(near) => bail!("No plugin {word}; did you mean {near}?"),
+        None => bail!(
+            "No plugin {word}: `vendetta plugin list` shows yours, and `vendetta plugin search {word}` looks for one to install"
+        ),
+    }
+}
+
+/// `vendetta plugin enable WORD`: installs it, at a terminal, when it is not here; says
+/// what to run for the settings it lacks, and leaves it off until they are set.
+pub(crate) fn enable(word: &str, config_path: &Path) -> Result<()> {
+    let name = named(word, config_path)?;
+    let row = |name: &str| -> Result<Row> {
+        rows(config_path)?
+            .into_iter()
+            .find(|row| row.name == name)
+            .with_context(|| format!("No plugin {name}"))
+    };
+    let now = row(&name)?;
+    if !now.installed {
+        ensure!(
+            crate::interactive::allowed(),
+            "{name} is not installed: vendetta plugin install {name}"
+        );
+        cli::install_own(&name, false)?;
+    }
+    let lacking = lacks(&name, &Layers::read(config_path)?.effective());
+    if !lacking.is_empty() {
+        let lines: Vec<String> = lacking
+            .iter()
+            .map(|(parts, node)| {
+                let key = config_keys::dotted(parts);
+                let example = if node.is_table() {
+                    ".secret REFERENCE"
+                } else {
+                    " VALUE"
+                };
+                format!(
+                    "  vendetta config set {key}{example}\n      {}",
+                    node.description()
+                )
+            })
+            .collect();
+        bail!(
+            "{name} needs {} first:\n{}{}",
+            if lacking.len() == 1 {
+                "a setting"
+            } else {
+                "settings"
+            },
+            lines.join("\n"),
+            guide(&name)
+        );
+    }
+    if row(&name)?.on {
+        println!("{name} is on already: {}", row(&name)?.state);
+        return Ok(());
+    }
+    if let Some(program) = missing_program(&name, false)
+        && !now.on
+        && !plugins(config_path)?.contains_key(&name)
+    {
+        println!("There is no {program} on your PATH: {name} waits until you install it");
+    }
+    let parts = ["plugins".to_owned(), name.clone(), "enabled".to_owned()];
+    config_edit::set(config_path, &parts, config_keys::node(&parts), &true.into())?;
+    println!("{name} is on");
+    config_reload::applied(config_path, &parts);
+    started(&name, config_path);
+    Ok(())
+}
+
+/// Where plugin `name`'s guide is, on a line of its own.
+fn guide(name: &str) -> String {
+    node(name)
+        .and_then(Node::docs)
+        .map(|page| format!("\nGuide: https://docs.vendetta.sh/{page}"))
+        .unwrap_or_default()
+}
+
+/// Waits a moment for the worker to start plugin `name`, and says so if it does not.
+fn started(name: &str, config_path: &Path) {
+    let deadline = Instant::now() + STARTS;
+    loop {
+        let Some(states) = worker_states(config_path) else {
+            return;
+        };
+        match states.get(name).map(String::as_str) {
+            Some("starting") | None if Instant::now() < deadline => {}
+            Some("unavailable") if Instant::now() < deadline => {}
+            Some("unavailable") => {
+                println!("It does not start: its reason is in {}", log());
+                return;
+            }
+            Some(_) => {
+                println!("It is {}", doing(name, Some(&states)));
+                return;
+            }
+            None => return,
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Where the worker logs.
+fn log() -> String {
+    if cfg!(target_os = "linux") && service_runs() {
+        return "`journalctl --user -u vendetta-notify`".to_owned();
+    }
+    vendetta_protocol_rt::notifications_directory()
+        .join("worker.log")
+        .display()
+        .to_string()
+}
+
+/// Whether the worker runs as its systemd unit, which logs to the journal.
+fn service_runs() -> bool {
+    vendetta_instance::command("systemctl")
+        .args(["--user", "is-active", "--quiet", "vendetta-notify.service"])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// `vendetta plugin disable WORD`.
+pub(crate) fn disable(word: &str, config_path: &Path) -> Result<()> {
+    let name = named(word, config_path)?;
+    let parts = ["plugins".to_owned(), name.clone(), "enabled".to_owned()];
+    // A harness that is off for want of its program may still be turned off for good.
+    let own = Layers::read(config_path)?.own;
+    let set_off =
+        lookup(&own, &["plugins", &name, "enabled"]).and_then(toml::Value::as_bool) == Some(false);
+    let on = rows(config_path)?
+        .iter()
+        .any(|row| row.name == name && row.on);
+    if set_off || (!on && !name.starts_with("harness-")) {
+        println!("{name} is off already");
+        return Ok(());
+    }
+    config_edit::set(
+        config_path,
+        &parts,
+        config_keys::node(&parts),
+        &false.into(),
+    )?;
+    println!("{name} is off; its settings stay");
+    config_reload::applied(config_path, &parts);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(text: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        std::fs::write(&path, text).unwrap();
+        (temp, path)
+    }
+
+    #[test]
+    fn every_shipped_plugin_is_listed_and_says_what_it_is_for() {
+        let (_temp, path) = config("[plugins.dashboard]\n[plugins.ntfy]\nenabled = false\n");
+        let rows = rows(&path).unwrap();
+        for name in vendetta_plugins::shipped_with_settings() {
+            let row = rows.iter().find(|row| row.name == name).expect(name);
+            assert!(!row.summary.is_empty(), "{name} has no description");
+        }
+        let on = |name: &str| rows.iter().find(|row| row.name == name).unwrap().on;
+        assert!(on("dashboard") && on("tools"));
+        assert!(!on("ntfy") && !on("telegram"));
+    }
+
+    #[test]
+    fn a_plugin_is_found_by_its_name_or_its_group() {
+        let (_temp, path) = config("");
+        assert_eq!(named("ntfy", &path).unwrap(), "ntfy");
+        assert_eq!(named("tmux", &path).unwrap(), "terminal-tmux");
+        assert_eq!(named("overview", &path).unwrap(), "dashboard");
+        let error = |word: &str| named(word, &path).unwrap_err().to_string();
+        assert!(error("voice-calls").contains("voice-elevenlabs or voice-brain"));
+        assert!(error("telgram").contains("did you mean telegram?"));
+        assert!(error("zzz").contains("plugin search zzz"));
+    }
+
+    #[test]
+    fn what_a_plugin_needs_is_what_is_not_set() {
+        let (_temp, path) = config("[plugins.telegram]\nenabled = false\nowner_id = 7\n");
+        let keys = |name: &str| -> Vec<String> {
+            lacks(name, &Layers::read(&path).unwrap().effective())
+                .iter()
+                .map(|(parts, _)| parts[2].clone())
+                .collect()
+        };
+        assert_eq!(keys("telegram"), ["token"]);
+        assert_eq!(keys("personal-hub"), ["vault"]);
+        assert_eq!(keys("github"), ["client_id"]);
+        assert!(keys("dashboard").is_empty());
+    }
+}
