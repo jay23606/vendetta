@@ -6,19 +6,19 @@
 //   node scripts/media.mjs push [--prune]     upload new and changed media, update the lock
 //   node scripts/media.mjs check [--remote]   the lock matches the files here (and the bucket)
 //
-// Media is any file with a video, audio, or archive extension, or larger than 500 KiB.
+// Media is any file with a video, audio, or archive extension, or over its size limit in
+// tests/fixtures/file_limits.mjs (500 KiB; generated files have their own).
 // push needs `wrangler login`; --prune drops lock entries whose files are gone.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { limit, MEDIA_EXT } from "../../tests/fixtures/file_limits.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lockFile = path.join(root, "media.lock.json");
 const ignoreFile = path.join(root, ".gitignore");
-export const LIMIT = 500 * 1024;
-export const MEDIA_EXT = /\.(mp4|m4v|mov|webm|mkv|mp3|m4a|wav|ogg|opus|aac|flac|zip|gz|tgz|xz|7z)$/i;
 const SKIP = new Set(["node_modules", "dist", ".astro", ".wrangler", "out", "shots", ".git"]);
 const SKIP_PATHS = new Set(["site/public/m"]); // WebP copies the build makes
 const BUCKET = "vendetta-media";
@@ -33,7 +33,7 @@ const writeLock = (lock) => {
 };
 const sha256 = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const key = (rel, hash) => `sha256/${hash}${path.extname(rel).toLowerCase()}`;
-const isMedia = (rel, size) => MEDIA_EXT.test(rel) || size > LIMIT;
+const isMedia = (rel, size) => MEDIA_EXT.test(rel) || size > limit(`website/${rel}`);
 
 function* walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

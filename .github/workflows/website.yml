@@ -15,6 +15,7 @@ on:
       - apps/tui/PLUGIN.md
       - integrations/plugins.txt
       - tests/large_files.mjs
+      - tests/fixtures/file_limits.mjs
       - .github/workflows/website.yml
   pull_request:
     paths:
@@ -26,6 +27,7 @@ on:
       - apps/tui/PLUGIN.md
       - integrations/plugins.txt
       - tests/large_files.mjs
+      - tests/fixtures/file_limits.mjs
       - .github/workflows/website.yml
   workflow_dispatch:
 permissions:
