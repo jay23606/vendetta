@@ -139,7 +139,7 @@ struct AppPageScreen: View {
             if let chat {
                 ZStack {
                     Text(model.listing.displayName(chat))
-                        .font(Quiet.Fonts.label.weight(.semibold))
+                        .secondFont(.semibold)
                         .foregroundStyle(Quiet.ink)
                         .lineLimit(1)
                         .padding(.horizontal, 120)
@@ -149,7 +149,7 @@ struct AppPageScreen: View {
                             model.pageViewAsk = nil
                             model.show(.topic(chat))
                         }
-                        .font(Quiet.Fonts.label.weight(.semibold))
+                        .secondFont(.semibold)
                         .accessibilityIdentifier("page-view-open-chat")
                         Spacer(minLength: 0)
                         Button { chatOpen = false } label: {
@@ -186,7 +186,7 @@ struct ChatPeek: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.listing.displayName(topic))
-                        .font(Quiet.Fonts.label.weight(.semibold))
+                        .secondFont(.semibold)
                         .foregroundStyle(Quiet.ink)
                     if let line {
                         Text(line)

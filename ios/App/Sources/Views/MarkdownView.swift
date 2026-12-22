@@ -123,7 +123,7 @@ struct MoreButton: View {
                     Text(title)
                     Image(systemName: expand ? "chevron.down" : "chevron.up").font(.caption2.weight(.semibold))
                 }
-                .font(.subheadline.weight(.medium))
+                .secondFont(.medium)
                 .foregroundStyle(Quiet.ink2)
             }
             .buttonStyle(.borderless)
@@ -483,9 +483,10 @@ struct ToolCallLine: View {
         // What the tool does as its icon, its name in ink, what it was given in the code font.
         HStack(alignment: .center, spacing: 8) {
             ToolIcon(name: name)
-            (Text(name).font(.subheadline).foregroundColor(Quiet.ink)
+            (Text(name).foregroundColor(Quiet.ink)
                 + Text(detail.map { "  \($0)" } ?? "").font(.system(.footnote, design: .monospaced))
                 .foregroundColor(Quiet.ink2))
+                .secondFont()
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

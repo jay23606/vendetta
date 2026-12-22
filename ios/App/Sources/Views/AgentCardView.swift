@@ -280,8 +280,8 @@ struct CardBody: View, Equatable {
                 .font(state.waits || unread != nil ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
                 .foregroundStyle(ended ? Quiet.muted : Quiet.ink)
                 .lineLimit(1)
-            if pinned { mark("pin.fill", "Pinned") }
-            if muted { mark("bell.slash.fill", "Muted") }
+            if pinned { PinnedMark() }
+            if muted { MutedMark() }
             Spacer(minLength: 4)
             if let unread {
                 Text(unread).font(Quiet.Fonts.count).foregroundStyle(muted ? Quiet.muted : Quiet.readyInk).fixedSize()
@@ -289,13 +289,6 @@ struct CardBody: View, Equatable {
             }
             Text(ago).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
         }
-    }
-
-    private func mark(_ symbol: String, _ label: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 11 * min(scale, 2)))
-            .foregroundStyle(Quiet.faint)
-            .accessibilityLabel(label)
     }
 
     /// What it asks, whole; what it is doing; or its last reply.

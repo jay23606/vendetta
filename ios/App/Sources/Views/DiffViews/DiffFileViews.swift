@@ -171,7 +171,7 @@ struct DiffFileSection: View {
                 doc.loads[key] = nil
                 doc.load(key, model: model)
             }
-            .font(Quiet.Fonts.rowSecondary)
+            .secondFont()
             .padding(12)
         case .empty:
             Text(doc.node(key)["status"] == "binary" ? "Binary file: no lines to show." : "No lines to show here.")
@@ -202,7 +202,7 @@ private struct FileActions: View {
                     .buttonStyle(ChatButtonStyle(fills: false))
             }
         }
-        .font(Quiet.Fonts.rowSecondary)
+        .secondFont()
     }
 }
 
@@ -259,7 +259,7 @@ private struct DiffFileHeader: View {
                     Button {
                         doc.markNode(key)
                     } label: {
-                        Image(systemName: "text.bubble").font(.subheadline).foregroundStyle(Quiet.ink2)
+                        Image(systemName: "text.bubble").secondFont().foregroundStyle(Quiet.ink2)
                             .frame(width: 32, height: 32).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -340,7 +340,7 @@ struct UiThread: View {
                     Text(Spans.ago(Date(timeIntervalSince1970: ms / 1000))).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
                 }
             }
-            Text(text).font(.subheadline).foregroundStyle(Quiet.ink)
+            Text(text).secondFont().foregroundStyle(Quiet.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

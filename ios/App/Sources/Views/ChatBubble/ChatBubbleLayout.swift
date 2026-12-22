@@ -186,7 +186,7 @@ extension ChatBubble {
                     for n in lines.indices {
                         if n > 0 { top += ToolCallLine.gap }
                         // `ToolCallRun`'s line: as tall as its name's line, whatever its icon and detail.
-                        let h = px(UIFont.preferredFont(forTextStyle: .subheadline).lineHeight)
+                        let h = px(UIFont.second().lineHeight)
                         entry.items.append(CGRect(x: 0, y: top, width: textWidth, height: h))
                         top += h
                     }

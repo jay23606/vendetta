@@ -31,7 +31,7 @@ struct SettingsView: View {
             .padding(.vertical, 10)
             .quietSettingsRow(separator: false)
             if let device = model.state.device {
-                RuledRow("This device", device, mono: true, divider: false).quietSettingsRow()
+                RuledRow("This device", device, divider: false).quietSettingsRow()
             }
             Button {
                 Haptics.select()
@@ -71,7 +71,7 @@ struct SettingsView: View {
                 switch notifications {
                 case .authorized, .provisional, .ephemeral:
                     LabeledContent {
-                        Text("On").font(Quiet.Fonts.value).foregroundStyle(Quiet.ink)
+                        Text("On").secondFont().foregroundStyle(Quiet.ink)
                     } label: {
                         SettingsLabel("Notifications", symbol: "bell.badge")
                     }

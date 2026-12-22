@@ -378,7 +378,7 @@ private struct UiLink: View {
             Haptics.select()
             if let on { model.follow(on, plugin: plugin) }
         } label: {
-            Text("\(label) ↗").font(.subheadline).foregroundStyle(Quiet.mine)
+            Text("\(label) ↗").secondFont().foregroundStyle(Quiet.mine)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
         }
@@ -445,7 +445,7 @@ struct SearchField: View {
                     .accessibilityLabel("Clear Search")
             }
         }
-        .font(fill ? Quiet.Fonts.rowTitle.weight(.regular) : Quiet.Fonts.value)
+        .font(Quiet.Fonts.rowTitle.weight(.regular))
         .padding(.horizontal, 10)
         .frame(width: fill ? nil : 240, height: fill ? 40 : 32)
         .frame(maxWidth: fill ? .infinity : nil)

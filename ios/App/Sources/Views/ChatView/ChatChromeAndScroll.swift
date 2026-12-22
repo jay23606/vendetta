@@ -94,14 +94,14 @@ struct ChatTitle: View {
         } label: {
             VStack(spacing: 1) {
                 HStack(spacing: 6) {
-                    if let info = feed.topic { StateGlyph(state: model.headState(info), size: 14) }
+                    if let info = feed.topic {
+                        StateGlyph(state: model.headState(info), size: 14)
+                        if let picture = info.picture { OwnPicture(picture: picture, size: 18) }
+                    }
                     Text(title).font(.system(size: name, weight: .semibold)).foregroundStyle(Quiet.ink)
                         .lineLimit(1).truncationMode(.tail)
                     if let info = feed.topic {
-                        if info.muted {
-                            Image(systemName: "bell.slash").font(.system(size: 11, weight: .medium)).foregroundStyle(Quiet.muted)
-                                .accessibilityLabel("Muted")
-                        }
+                        if info.muted { MutedMark() }
                     }
                     if let busy = feed.busy {
                         Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
@@ -113,7 +113,9 @@ struct ChatTitle: View {
                     }
                 }
                 if !typeSize.isAccessibilitySize, feed.place.contains(where: { !Self.elsewhere.contains($0.kind) }) {
-                    PlaceLine(parts: feed.place, without: Self.elsewhere, font: .system(size: place))
+                    PlaceLine(
+                        parts: feed.place, provider: feed.topic?.provider ?? topic.flatMap { model.historyProvider(for: $0) },
+                        without: Self.elsewhere, font: .system(size: place), logo: 12)
                 }
             }
             // Like system bars, the title stops growing before accessibility sizes.
@@ -268,7 +270,7 @@ struct PullUpToRefresh: ViewModifier {
             icon
             Text(text)
         }
-        .font(.subheadline.weight(.medium))
+        .secondFont(.medium)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .foregroundStyle(Quiet.ink)

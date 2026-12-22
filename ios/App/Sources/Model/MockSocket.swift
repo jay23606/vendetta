@@ -434,13 +434,13 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         "t-thinking": [
             [
                 "id": "a-totals", "description": "Find where cart totals round", "status": "running", "kind": "Explore",
-                "model": "claude-sonnet-5-5", "started_ms": .number(MockSocket.base + 540_000),
+                "model": "Sonnet 5.5", "started_ms": .number(MockSocket.base + 540_000),
                 "activity": "Reading the totals module",
                 "tools": [["name": "Grep", "detail": "roundTotal"], ["name": "Read", "detail": "src/cart/totals.ts"]],
             ],
             [
                 "id": "a-tax", "description": "Check tax rules for the EU", "status": "waiting", "kind": "general-purpose",
-                "model": "claude-opus-5-5", "started_ms": .number(MockSocket.base + 420_000),
+                "model": "Opus 5.5", "started_ms": .number(MockSocket.base + 420_000),
                 "tools": [["name": "Bash", "detail": "bun test tax"]],
             ],
             [

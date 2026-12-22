@@ -98,13 +98,7 @@ struct TopicRow: View, Equatable {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if topic.master, look.state != .idle, look.state != .exited { StateGlyph(state: look.state, size: 14) }
-                if topic.muted {
-                    Image(systemName: "bell.slash.fill")
-                        .font(.system(size: 11 * min(scale, 2)))
-                        .foregroundStyle(Quiet.faint)
-                        .accessibilityLabel("Muted")
-                        .accessibilityIdentifier("muted-\(topic.id)")
-                }
+                if topic.muted { MutedMark(topic: topic.id) }
                 if !shrunk { busy(look.mark) }
                 Spacer(minLength: 4)
                 if !shrunk {
@@ -248,7 +242,11 @@ struct OwnPicture: View {
     var body: some View {
         switch picture {
         case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.85)).accessibilityHidden(true)
-        case .image(let id): PictureImage(id: id) { Quiet.paper3 }.frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+        case .image(let id):
+            PictureImage(id: id) { Quiet.paper3 }
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * Quiet.Metrics.pictureCorner, style: .continuous))
+                .accessibilityHidden(true)
         case .generated: EmptyView()
         }
     }

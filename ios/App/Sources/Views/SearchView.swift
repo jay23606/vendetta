@@ -98,7 +98,7 @@ struct SearchSheet: View {
                                     row(option, at: named.count + hits.count + index)
                                 }
                             } header: {
-                                label("Exited")
+                                label("Ended")
                             }
                         }
                         if options.isEmpty {
@@ -271,7 +271,7 @@ struct SearchChoiceRow: View {
             case .chat(let topic):
                 let state = model.shownState(topic)
                 AgentRow(topic: topic, title: choice.title, state: state, provider: provider.isEmpty ? nil : provider) {
-                    MutedMark(topic: topic, size: 11)
+                    if topic.muted { MutedMark(topic: topic.id) }
                     Text(state.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.toneInk(state)).lineLimit(1).fixedSize()
                 } detail: {
                     TeamTagMark(topic: topic)

@@ -3277,7 +3277,7 @@ extension AppModelTests {
         let feed = model.feed("t-thinking")
         XCTAssertEqual(feed.subagents.map(\.id), ["a-totals", "a-tax", "a-review"])
         XCTAssertEqual(feed.subagents.first?.currentTool, ToolCall(name: "Read", detail: "src/cart/totals.ts"))
-        XCTAssertEqual(feed.subagents.first?.model, "claude-sonnet-5-5")
+        XCTAssertEqual(feed.subagents.first?.model, "Sonnet 5.5")
         XCTAssertEqual(feed.subagents[1].status, .waiting)
         XCTAssertEqual(feed.subagents.last?.currentTool?.done, true)
         XCTAssertNotNil(feed.subagents.first?.started)

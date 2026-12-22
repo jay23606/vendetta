@@ -2,7 +2,14 @@ import VendettaKit
 import SwiftUI
 import UIKit
 
-/// A text style both SwiftUI and UIKit can draw.
+extension UIFont {
+    /// The second line's 14 points as UIKit measures and draws them; `secondFont()` in SwiftUI.
+    static func second(_ weight: UIFont.Weight = .regular) -> UIFont {
+        UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 14, weight: weight))
+    }
+}
+
+/// A text style both SwiftUI and UIKit can draw; `.subheadline` is the second line's.
 struct TextFont: Equatable {
     var style: UIFont.TextStyle = .callout
     var bold = false
@@ -15,7 +22,7 @@ struct TextFont: Equatable {
         switch style {
         case .title3: font = .title3
         case .headline: font = .headline
-        case .subheadline: font = .subheadline
+        case .subheadline: font = Font(UIFont.second())
         case .footnote: font = .footnote
         case .body: font = .body
         default: font = .callout
@@ -26,7 +33,7 @@ struct TextFont: Equatable {
     }
 
     var uiKit: UIFont {
-        let font = UIFont.preferredFont(forTextStyle: style)
+        let font = style == .subheadline ? UIFont.second() : UIFont.preferredFont(forTextStyle: style)
         var traits = font.fontDescriptor.symbolicTraits
         if bold { traits.insert(.traitBold) }
         if italic { traits.insert(.traitItalic) }

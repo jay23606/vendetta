@@ -216,6 +216,15 @@ extension AppModel {
         namedWorker(topic).map { Self.displayName($0, names: knownWorkerNames) }
     }
 
+    /// The OS of the host a chat's agent runs on, as people name it; nil while the workers list lacks it.
+    func hostSystem(_ topic: Topic) -> String? {
+        guard let worker = namedWorker(topic), let os = workers.first(where: { $0.id == worker.id })?.os, !os.isEmpty else { return nil }
+        return osName(os: os)
+    }
+
+    /// The icon that host is drawn with.
+    func hostIcon(_ topic: Topic) -> String? { namedWorker(topic).flatMap { listedWorkerIcon($0.id) } }
+
     /// A worker's name as a person reads it: never its id, which a server names a worker
     /// by when it has no name for it yet; the coordinator's list's name, else none known.
     static func displayName(_ worker: WireTopicWorker, names: [String: String]) -> String {

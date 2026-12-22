@@ -78,7 +78,7 @@ struct CommandLink: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(weight))
+                .secondFont(weight)
                 .foregroundStyle(Quiet.ink)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
@@ -264,7 +264,7 @@ struct CommandCardView: View {
             }
             if let code = card.code {
                 Text(code)
-                    .font(.system(.subheadline, design: .monospaced))
+                    .font(Quiet.Fonts.code)
                     .foregroundStyle(Quiet.ink2)
                     .lineLimit(3)
                     .padding(.horizontal, 10)

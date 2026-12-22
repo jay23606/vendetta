@@ -316,7 +316,7 @@ struct RefusalSheet: View {
 
     private var reason: some View {
         Text(Self.reason(message))
-            .font(Quiet.Fonts.label)
+            .secondFont()
             .foregroundStyle(Quiet.ink2)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
@@ -914,7 +914,7 @@ struct ThinkingNote: View {
             HStack(spacing: 8) {
                 Image(systemName: ToolIcon.thinking).font(.system(size: 13)).foregroundStyle(Quiet.thinking)
                     .frame(width: ToolIcon.side, height: ToolIcon.side)
-                Text("Thinking").font(.subheadline).foregroundStyle(Quiet.ink2)
+                Text("Thinking").secondFont().foregroundStyle(Quiet.ink2)
             }
             RichText(RenderedMarkdown.inline(text), font: TextFont(style: .subheadline), secondary: true)
                 .lineLimit(open ? nil : 3)

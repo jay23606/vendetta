@@ -80,7 +80,7 @@ struct HistoryList: View {
                     Section { ForEach(live) { row($0) } } header: { header("Live", count: live.count) }
                 }
                 if !exited.isEmpty {
-                    Section { ForEach(exited) { row($0) } } header: { header("Exited", count: exited.count) }
+                    Section { ForEach(exited) { row($0) } } header: { header("Ended", count: exited.count) }
                 }
                 if !muted.isEmpty {
                     Section { ForEach(muted) { row($0) } } header: { header("Muted", count: muted.count) }
@@ -213,10 +213,7 @@ struct HistoryRow: View {
                 Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
                     .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
             }
-            if entry.muted {
-                Image(systemName: "bell.slash.fill").font(.system(size: 11)).foregroundStyle(Quiet.faint)
-                    .accessibilityLabel("Muted")
-            }
+            if entry.muted { MutedMark() }
             // An agent still starting has no activity yet.
             if entry.updated.timeIntervalSince1970 > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { context in

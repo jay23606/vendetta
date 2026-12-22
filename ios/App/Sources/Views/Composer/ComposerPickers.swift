@@ -165,7 +165,7 @@ struct MentionPicker: View {
                                     }
                                     .frame(width: 28, height: 28)
                                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    Text(mention.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(mention.name).secondFont(.medium).lineLimit(1)
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.horizontal, 12)
@@ -184,7 +184,7 @@ struct MentionPicker: View {
                                         .foregroundStyle(mention.kind == .person ? AnyShapeStyle(Quiet.ink2) : AnyShapeStyle(Quiet.mine))
                                         .frame(width: 24)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(mention.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                        Text(mention.name).secondFont(.medium).lineLimit(1)
                                         if !mention.detail.isEmpty {
                                             Text(mention.detail).font(.caption).foregroundStyle(Quiet.ink2).lineLimit(1)
                                         }
@@ -350,8 +350,8 @@ struct CommandPicker: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 // One line that takes what the badge leaves; a long hint gives way first.
-                (name(command).font(.subheadline)
-                    + Text(command.hint.map { "  " + $0 } ?? "").font(.caption).foregroundColor(Quiet.ink2))
+                (name(command) + Text(command.hint.map { "  " + $0 } ?? "").font(.caption).foregroundColor(Quiet.ink2))
+                    .secondFont()
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let label = command.sourceLabel {

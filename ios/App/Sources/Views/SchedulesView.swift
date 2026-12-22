@@ -463,7 +463,7 @@ struct ScheduleDetailView: View {
                     }
                     Spacer()
                 }
-                .font(Quiet.Fonts.label.weight(.medium))
+                .secondFont(.medium)
                 .padding(.top, 16)
                 if schedule.recoveryNeeded { note("Runs are blocked until the last one is acknowledged.") }
                 ListLabel("History").padding(.top, Quiet.Metrics.labelAbove)

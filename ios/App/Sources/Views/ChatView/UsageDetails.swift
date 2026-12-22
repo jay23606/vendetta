@@ -63,10 +63,9 @@ final class AgentInfoReader {
     }
 }
 
-/// The rest of what an agent records about itself: its model's detail and logins, the session's
-/// tokens, its plan and credits, and how old the figures are.
+/// All an agent records about itself: its model, who serves it and its logins, its context, its plan
+/// and credits, and the session's tokens.
 struct UsageDetails: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     let reader: AgentInfoReader
 
     var body: some View {
@@ -74,235 +73,76 @@ struct UsageDetails: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let info = reader.info {
                     if info.supported == false {
-                        Text("Vendetta can't read usage for \(info.providerName) agents yet.")
-                            .font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).padding(.top, 16)
+                        Text("Vendetta can’t read usage for \(info.providerName) agents yet.").secondLine()
+                            .padding(.horizontal, Quiet.Metrics.side).padding(.top, 16)
                     } else {
                         content(info)
                     }
+                    InfoSource(reader: reader).padding(.horizontal, Quiet.Metrics.side).padding(.top, 14)
                 } else {
-                    InfoUnread(reader: reader)
+                    HStack { InfoUnread(reader: reader) }.secondLine().frame(maxWidth: .infinity).padding(24)
                 }
             }
-            .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .background { Quiet.paper.ignoresSafeArea() }
-        .navigationTitle("Usage")
+        .navigationTitle("Usage details")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private func content(_ info: AgentInfo) -> some View {
-        InfoSection(title: "Runs with") {
-            FactRow(label: "Model", value: info.model?.name ?? info.model?.id ?? "Not recorded")
+        InfoGroup {
+            FactRow(label: "Model") {
+                Text(info.model?.name ?? info.model?.id ?? "Not recorded")
+                if let effort = info.model?.effort { Text(effort).foregroundStyle(Quiet.ink2) }
+            }
             FactRow(label: "Provider") {
-                HStack(spacing: 6) {
-                    ProviderIcon(provider: info.provider ?? "", size: 14).accessibilityHidden(true)
-                    Text(info.modelProviderName)
-                }
+                ProviderIcon(provider: info.provider ?? "", size: 14).accessibilityHidden(true)
+                Text(info.modelProviderName)
             }
-            if let effort = info.model?.effort { FactRow(label: "Effort", value: effort) }
-            if let detail = info.model?.detail { FactRow(label: "Detail", value: detail) }
-            if let logins = info.loginsLine {
-                FactRow(label: "Logins", value: logins).accessibilityIdentifier("agent-info-logins")
-            }
+            if let detail = info.model?.detail { FactRow("Detail", detail) }
+            if let logins = info.loginsLine { FactRow("Logins", logins).accessibilityIdentifier("agent-info-logins") }
             InfoContext(context: info.context)
         }
-        if let session = info.session {
-            InfoSection(title: "This session") { rows(self.session(session)) }
-        }
         let limits = info.limits ?? []
-        let more = self.more(info)
-        if !limits.isEmpty || !more.isEmpty {
-            InfoSection(title: "Plan limits") {
-                ForEach(limits) { InfoLimit(limit: $0) }
-                rows(more)
+        if !limits.isEmpty || info.plan != nil || info.credits?.said != nil {
+            InfoGroup(title: limits.isEmpty ? InfoLimits.title(info.plan) : nil) {
+                if !limits.isEmpty { InfoLimits(title: InfoLimits.title(info.plan), limits: limits) }
+                if let credits = info.credits?.said { FactRow("Credits", credits) }
             }
         }
-        Group {
-            if let asOf = info.asOfMs {
-                Text("From the agent's own records, as of \(Date(timeIntervalSince1970: TimeInterval(asOf) / 1000), format: .relative(presentation: .named)).")
-            } else {
-                Text("From the agent's own records.")
+        if let session = info.session {
+            InfoGroup(title: "This session") {
+                ForEach(rows(session), id: \.label) { row in
+                    FactRow(label: row.label) {
+                        Text(row.value).monospacedDigit()
+                        if let note = row.note { Text(note).monospacedDigit().foregroundStyle(Quiet.muted) }
+                    }
+                }
             }
         }
-        .font(Quiet.Fonts.meta)
-        .foregroundStyle(Quiet.muted)
-        .padding(.top, 20)
     }
 
-    private func rows(_ rows: [(label: String, value: String)]) -> some View {
-        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in FactRow(label: row.label, value: row.value) }
+    private struct Figure {
+        var label: String, value: String, note: String? = nil
     }
 
-    private func session(_ session: AgentInfo.Session) -> [(label: String, value: String)] {
-        var rows: [(label: String, value: String)] = []
-        if let input = session.input { rows.append(("Input", AgentInfo.tokens(input))) }
-        if let output = session.output {
-            let thinking = session.reasoning.flatMap { $0 > 0 ? " · \(AgentInfo.tokens($0)) thinking" : nil } ?? ""
-            rows.append(("Output", AgentInfo.tokens(output) + thinking))
-        }
-        if let read = session.cacheRead { rows.append(("Cache read", AgentInfo.tokens(read))) }
-        if let write = session.cacheWrite { rows.append(("Cache write", AgentInfo.tokens(write))) }
-        if let responses = session.responses { rows.append(("Responses", "\(responses)")) }
-        if let cost = session.costUSD { rows.append(("Cost", cost.formatted(.currency(code: "USD")))) }
-        return rows
-    }
-
-    /// The plan and credits, under the limits.
-    private func more(_ info: AgentInfo) -> [(label: String, value: String)] {
-        var rows: [(label: String, value: String)] = []
-        if let plan = info.plan { rows.append(("Plan", AgentInfo.planName(plan))) }
-        if let credits = info.credits, credits.unlimited == true || credits.balance != nil {
-            rows.append(("Credits", credits.unlimited == true ? "Unlimited" : credits.balance ?? ""))
-        }
-        return rows
-    }
-}
-
-/// Nothing read yet: a spinner, or why it could not be.
-struct InfoUnread: View {
-    let reader: AgentInfoReader
-
-    var body: some View {
-        if let failure = reader.failure {
-            Label(failure, systemImage: "exclamationmark.triangle")
-                .font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).padding(.vertical, 12)
-        } else {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
-        }
-    }
-}
-
-/// How full the agent's context window is.
-struct InfoContext: View {
-    let context: AgentInfo.Context?
-
-    var body: some View {
-        if let used = context?.used {
-            if let fraction = context?.fraction, let window = context?.window {
-                InfoMeter(
-                    label: "Context", used: fraction,
-                    note: "\(AgentInfo.tokens(used)) of \(AgentInfo.tokens(window)) tokens")
-            } else {
-                FactRow(label: "Context", value: "\(AgentInfo.tokens(used)) tokens used")
-            }
-        } else {
-            FactRow(label: "Context", value: "Not recorded")
-        }
-    }
-}
-
-/// One of the plan's limits, and when it resets.
-struct InfoLimit: View {
-    let limit: AgentInfo.Limit
-
-    var body: some View {
-        InfoMeter(
-            label: [limit.name, limit.scope].compactMap { $0 }.joined(separator: " · "), used: limit.usedPercent.map { $0 / 100 },
-            note: limit.resetsAtMs.map {
-                let left = AgentInfo.countdown(to: $0)
-                return left == "now" ? "Resets now" : "Resets in \(left)"
+    private func rows(_ session: AgentInfo.Session) -> [Figure] {
+        [
+            session.input.map { Figure(label: "Input", value: AgentInfo.tokens($0)) },
+            session.output.map { output in
+                let thinking = session.reasoning.flatMap { $0 > 0 ? "\(AgentInfo.tokens($0)) reasoning" : nil }
+                return Figure(label: "Output", value: AgentInfo.tokens(output), note: thinking)
             },
-            asOf: limit.asOfMs)
+            session.cacheRead.map { Figure(label: "Cache read", value: AgentInfo.tokens($0)) },
+            session.cacheWrite.map { Figure(label: "Cache write", value: AgentInfo.tokens($0)) },
+            session.responses.map { Figure(label: "Responses", value: $0.formatted()) },
+            session.costUSD.map { Figure(label: "Cost", value: $0.formatted(.currency(code: "USD"))) },
+        ].compactMap { $0 }
     }
 }
 
-/// A share used, in words and as a bar that fills: amber from 80%, red from 95%.
-struct InfoMeter: View {
-    let label: String
-    let used: Double?
-    var note: String? = nil
-    var asOf: Int64? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2)
-                Spacer(minLength: 12)
-                Text(used.map { "\(Int(($0 * 100).rounded()))% used" } ?? "Not known")
-                    .font(Quiet.Fonts.figure).foregroundStyle(Quiet.ink)
-            }
-            Capsule().fill(Quiet.paper3).frame(height: 5)
-                .overlay(alignment: .leading) {
-                    GeometryReader { bar in Capsule().fill(fill).frame(width: bar.size.width * min(max(used ?? 0, 0), 1)) }
-                }
-                .accessibilityHidden(true)
-            if note != nil || asOf != nil {
-                HStack {
-                    if let note { Text(note).monospacedDigit() }
-                    Spacer(minLength: 8)
-                    if let asOf {
-                        Text("Read \(Date(timeIntervalSince1970: TimeInterval(asOf) / 1000), format: .relative(presentation: .named))")
-                    }
-                }
-                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-            }
-        }
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var fill: Color {
-        let used = used ?? 0
-        return used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.ink
-    }
-}
-
-/// A sheet's block of facts under its name.
-struct InfoSection<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                .padding(.bottom, 4)
-                .accessibilityAddTraits(.isHeader)
-            Hairline()
-            content
-        }
-        .padding(.top, 22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// One fact: its name in the second grey, its value in ink, and what a tap does by its sign.
-struct FactRow<Value: View>: View {
-    enum Tap { case none, menu, opens }
-    let label: String
-    var tap = Tap.none
-    @ViewBuilder var value: Value
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        VStack(spacing: 0) {
-            let row = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-            row {
-                Text(label).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).fixedSize()
-                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
-                HStack(spacing: 6) {
-                    value.font(Quiet.Fonts.figure).foregroundStyle(Quiet.ink)
-                        .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
-                    if tap != .none {
-                        Image(systemName: tap == .menu ? "chevron.up.chevron.down" : "chevron.right")
-                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(Quiet.faint)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
-            }
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            Hairline()
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension FactRow where Value == Text {
-    init(label: String, value: String, tap: Tap = .none) {
-        self.init(label: label, tap: tap) { Text(value) }
-    }
+extension AgentInfo.Credits {
+    /// "Unlimited", or what is left; nil where neither is known.
+    var said: String? { unlimited == true ? "Unlimited" : balance }
 }

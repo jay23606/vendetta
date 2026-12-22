@@ -8,8 +8,8 @@ enum AgentInfoPage: String, Identifiable, Hashable {
 }
 
 /// Everything about a chat's agent, opened by a tap on the chat's title: its state and since when,
-/// where it runs, its model and effort, changed in place, its context and plan limits, its
-/// subagents and team, how the chat is kept and shared; at the foot the rest of its usage, Restart
+/// where it runs, what it runs with and how much of it is used, changed in place, its subagents, its
+/// managers and its team, and what else holds for the chat; at its foot the rest of its usage, Restart
 /// and Stop.
 struct AgentInfoSheet: View {
     @Environment(AppModel.self) private var model
@@ -25,17 +25,23 @@ struct AgentInfoSheet: View {
     @State private var subagent: String?
     @State private var changes = false
     @State private var starting = false
+    @State private var everyone = false
     @State private var confirmStop = false
     @State private var confirmForceStop = false
     @State private var stopNow = Date()
     @State private var restartAsking: String?
     @State private var detent: PresentationDetent
 
+    /// Tall enough for its state, where it runs, what it runs with and its limits at once.
+    private static let window = PresentationDetent.fraction(0.82)
+    /// Team members listed before "Show all".
+    private static let members = 6
+
     init(topic: String, page: AgentInfoPage = .agent) {
         self.topic = topic
         _reader = State(initialValue: AgentInfoReader(topic: topic))
         _path = State(initialValue: page == .usage ? [.usage] : [])
-        _detent = State(initialValue: page == .usage || ProcessInfo.processInfo.environment["MUX_OPEN_LARGE"] != nil ? .large : .medium)
+        _detent = State(initialValue: page == .usage || ProcessInfo.processInfo.environment["MUX_OPEN_LARGE"] != nil ? .large : Self.window)
     }
 
     private var feed: ChatFeed { model.feed(topic) }
@@ -46,18 +52,18 @@ struct AgentInfoSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if let info = feed.topic {
                         head(info)
+                        place(info)
                         runs(info)
-                        figures(info)
                         subagents
                         team(info)
-                        chat(info)
-                        foot(info)
+                        notes(info)
+                        InfoSource(reader: reader).padding(.horizontal, Quiet.Metrics.side).padding(.top, 10)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.bottom, 20)
             }
             .background { Quiet.paper.ignoresSafeArea() }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if let info = feed.topic { foot(info) } }
             // Below the bar, clear of its buttons; the app's own toasts are under this sheet.
             .overlay(alignment: .top) { ToastView() }
             .navigationTitle(model.listing.displayName(topic))
@@ -72,7 +78,7 @@ struct AgentInfoSheet: View {
             .refreshable { await reader.read(model, asked: true) }
         }
         .tint(Quiet.ink)
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents([Self.window, .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .sheet(item: Binding(get: { subagent.map(SubagentRef.init) }, set: { subagent = $0?.id })) { ref in
             SubagentSheet(feed: feed, id: ref.id)
@@ -145,33 +151,37 @@ struct AgentInfoSheet: View {
         let away = model.unreachableWorker(info)
         let state = model.headState(info)
         let start = away == nil ? feed.start?.view() : nil
-        let words = away.map { "\($0.name) can't be reached" } ?? start?.title ?? info.declared?.stateLabel ?? Self.words(state)
+        let words = away.map { "\($0.name) can’t be reached" } ?? start?.title ?? info.declared?.stateLabel ?? Self.words(state)
         let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
-        let since = state == .running ? info.turnStartedMs ?? feed.strip?.sinceMs : feed.lines.sinceMs
-        return HStack(alignment: .top, spacing: 12) {
-            if let picture = info.picture { OwnPicture(picture: picture, size: 44) }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    StateGlyph(state: state, size: 18).accessibilityHidden(true)
-                    Text(words).font(.system(.callout, weight: .semibold)).foregroundStyle(Quiet.ink)
-                    Spacer(minLength: 8)
-                    if away == nil, start == nil, let since {
-                        TimelineView(.everyMinute) { context in
-                            let at = Date(timeIntervalSince1970: TimeInterval(since) / 1000)
-                            Text("\(Elapsed.text(max(0, context.date.timeIntervalSince(at)))) · since \(Self.clock(at))")
-                                .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
-                        }
-                    }
-                }
-                if let detail, detail != words {
-                    Text(detail).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).lineLimit(3)
-                        .padding(.leading, 26)
-                }
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) {
+                if let picture = info.picture { OwnPicture(picture: picture, size: 32) }
+                StateGlyph(state: state, size: 18).accessibilityHidden(true)
+                Text(words).font(.system(.callout, weight: .semibold)).foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if away == nil, start == nil { since(info, state) }
             }
+            if let detail, detail != words { Text(detail).secondLine().lineLimit(3) }
         }
+        .padding(.horizontal, Quiet.Metrics.side)
         .padding(.top, 12)
+        .padding(.bottom, 14)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(away == nil ? "agent-info-state" : "chat-unreachable")
+    }
+
+    /// How long it has been at it, or when it last was.
+    @ViewBuilder private func since(_ info: Topic, _ state: AgentState) -> some View {
+        let from = state == .running ? info.turnStartedMs ?? feed.strip?.sinceMs : feed.strip?.sinceMs
+        let last = model.listing.lastActive(info)
+        TimelineView(.everyMinute) { context in
+            if let from {
+                Text(Elapsed.text(max(0, context.date.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(from) / 1000)))))
+            } else if feed.strip == nil, last > 0 {
+                Text("last active \(wordsRecordedAgo(atMs: last, nowMs: Int64(context.date.timeIntervalSince1970 * 1000)))")
+            }
+        }
+        .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
     }
 
     /// The state as a person says it.
@@ -187,107 +197,149 @@ struct AgentInfoSheet: View {
         }
     }
 
-    /// "14:02" today, else the day before it.
-    private static func clock(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date)
-            ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.day().month().hour().minute())
-    }
-
     // MARK: Where it runs
 
-    @ViewBuilder private func runs(_ info: Topic) -> some View {
-        InfoSection(title: "Runs on") {
-            if let host = feed.place.first(where: { $0.kind == .host }) { self.host(host, info) }
-            if let sandbox = feed.place.first(where: { $0.kind == .sandbox }) {
-                FactRow(label: "Sandbox") {
-                    HStack(spacing: 5) {
-                        Image(systemName: "shippingbox").font(.system(size: 13)).foregroundStyle(Quiet.ink2)
-                        Text(sandbox.text).foregroundStyle(sandbox.down ? Quiet.alarmInk : Quiet.ink)
+    @ViewBuilder private func place(_ info: Topic) -> some View {
+        let host = feed.place.first { $0.kind == .host }
+        let sandbox = feed.place.first { $0.kind == .sandbox }
+        let folder = info.checkout.map { $0.cwd ?? $0.path }
+        if host != nil || sandbox != nil || info.group != nil || info.checkout != nil {
+            InfoGroup {
+                if let host { FactRow(label: "Host", control: true) { self.host(host, info) } }
+                if let sandbox {
+                    FactRow(label: "Sandbox") {
+                        Text(sandbox.text).lineLimit(1)
+                        Text(info.sandbox?.stateLabel ?? "running").foregroundStyle(sandbox.down ? Quiet.alarmInk : Quiet.muted)
                     }
                 }
-            }
-            if info.group != nil {
-                let project = model.listing.projectName(info)
-                Button { open(.project(project)) } label: { FactRow(label: "Project", value: project, tap: .opens) }
-                    .buttonStyle(.plain).accessibilityIdentifier("agent-info-project")
-            }
-            if let branch = info.checkout?.branch ?? (info.git != nil ? "Changes" : nil) {
-                Button {
-                    Haptics.select()
-                    changes = true
-                } label: {
-                    FactRow(label: "Branch", tap: .opens) { self.branch(branch, info.git) }
+                if info.group != nil {
+                    let project = model.listing.projectName(info)
+                    Button { open(.project(project)) } label: {
+                        FactRow(label: "Project") {
+                            Text(project).lineLimit(1)
+                            Spacer(minLength: 0)
+                            InfoOpens()
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain).accessibilityHint("Opens the project").accessibilityIdentifier("agent-info-project")
                 }
-                .buttonStyle(.plain).accessibilityHint("Opens its changes").accessibilityIdentifier("agent-info-branch")
-            }
-            if let folder = info.checkout.map({ $0.cwd ?? $0.path }) {
-                FactRow(label: "Folder") { Text(folder).font(Quiet.Fonts.code).lineLimit(2).truncationMode(.head) }
+                if let branch = info.checkout?.branch ?? (info.git != nil ? "None" : nil) {
+                    Button {
+                        Haptics.select()
+                        changes = true
+                    } label: {
+                        FactRow(label: "Branch") { self.branch(branch, info.git) }.frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain).accessibilityHint("Opens its changes").accessibilityIdentifier("agent-info-branch")
+                }
+                if let folder { FactRow(label: "Folder", control: true) { self.folder(folder) } }
             }
         }
     }
 
-    /// The host as a menu: another agent there, and the agents it runs.
-    private func host(_ host: PlacePart, _ info: Topic) -> some View {
+    /// The host as a menu: another agent of its project there, and the agents it runs.
+    @ViewBuilder private func host(_ host: PlacePart, _ info: Topic) -> some View {
         let others = model.listing.topics.values
             .filter { $0.id != topic && $0.state != .exited && model.hostName($0) == host.text }
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        return Menu {
-            Button { starting = true } label: { Label("New agent here", systemImage: "plus") }
-            if !others.isEmpty {
-                Section("Agents on \(host.text)") {
-                    ForEach(others) { agent in Button(agent.title) { open(.topic(agent.id)) } }
+            .sorted { model.listing.lastActive($0) > model.listing.lastActive($1) }
+        let project = info.group != nil && info.shared == nil ? model.listing.projectName(info) : nil
+        Menu {
+            if let project, !host.down {
+                Button { starting = true } label: { Label("New \(project) agent on \(host.text)", systemImage: "plus") }
+            }
+            if others.isEmpty {
+                Text("Nothing else runs on \(host.text)")
+            } else {
+                Section("On \(host.text)") {
+                    ForEach(others) { agent in Button(agent.master ? "Master" : agent.title) { open(.topic(agent.id)) } }
                 }
             }
         } label: {
-            FactRow(label: "Host", tap: .menu) { Text(host.text).foregroundStyle(host.down ? Quiet.alarmInk : Quiet.ink) }
+            InfoPick {
+                if let icon = model.hostIcon(info) { WorkerGlyph(icon: icon, size: 13).accessibilityHidden(true) }
+                Text(host.text)
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(host.text)
+        .accessibilityHint("Shows what runs there")
         .accessibilityIdentifier("agent-info-host")
-    }
-
-    private func branch(_ name: String, _ git: WireTopicGit?) -> some View {
-        HStack(spacing: 6) {
-            Text(name).lineLimit(1).truncationMode(.middle)
-            if let git {
-                if git.added > 0 || git.removed > 0 {
-                    ChangeCounts(added: Int(git.added), removed: Int(git.removed)).font(Quiet.Fonts.time)
-                }
-                if let pull = git.pr { Text("#\(pull.number)").font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2) }
-            }
+        if host.down {
+            Text("Unreachable").foregroundStyle(Quiet.alarmInk)
+        } else if let system = model.hostSystem(info) {
+            Text(system).foregroundStyle(Quiet.muted)
         }
     }
 
-    // MARK: Model and usage
+    @ViewBuilder private func branch(_ name: String, _ git: WireTopicGit?) -> some View {
+        Text(name).lineLimit(1).truncationMode(.middle)
+        Spacer(minLength: 0)
+        if let git {
+            if git.added > 0 || git.removed > 0 { ChangeCounts(added: Int(git.added), removed: Int(git.removed)) }
+            if let pull = git.pr {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.triangle.pull").font(.system(size: 11, weight: .medium))
+                    Text("#\(pull.number)").monospacedDigit()
+                }
+                .foregroundStyle(pull.state == .open ? Quiet.add : Quiet.ink2)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Pull request \(pull.number), \(pull.state.rawValue)")
+            }
+        }
+        InfoOpens()
+    }
 
-    @ViewBuilder private func figures(_ info: Topic) -> some View {
-        InfoSection(title: "Model") {
-            let provider = reader.info?.provider ?? info.provider ?? model.historyProvider(for: topic) ?? ""
-            if !provider.isEmpty {
+    @ViewBuilder private func folder(_ path: String) -> some View {
+        Text(launchShortPath(path: path)).font(Quiet.Fonts.code).lineLimit(1).truncationMode(.head)
+        Spacer(minLength: 0)
+        Button {
+            UIPasteboard.general.string = path
+            Haptics.success()
+            model.toast = .init(text: "Copied")
+        } label: {
+            Image(systemName: "doc.on.doc").font(.system(size: 13)).foregroundStyle(Quiet.ink2)
+                .frame(width: 44, height: 40, alignment: .trailing).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Copy folder")
+    }
+
+    // MARK: What it runs with
+
+    @ViewBuilder private func runs(_ info: Topic) -> some View {
+        let harness = reader.info?.provider ?? info.provider ?? model.historyProvider(for: topic) ?? ""
+        InfoGroup {
+            if !harness.isEmpty {
                 FactRow(label: "Harness") {
-                    HStack(spacing: 6) {
-                        ProviderIcon(provider: provider, size: 14).accessibilityHidden(true)
-                        Text(model.harnessName(provider))
-                    }
+                    ProviderIcon(provider: harness, size: 14).accessibilityHidden(true)
+                    Text(model.harnessName(harness))
+                    if info.staleBuild != nil { Text("update available").foregroundStyle(Quiet.muted) }
                 }
             }
-            if let figures = reader.info {
-                if figures.supported != false { choices(figures) }
+            if let figures = reader.info, figures.supported != false {
+                FactRow(label: "Model", control: true) { choices(figures) }
             } else {
-                InfoUnread(reader: reader)
+                FactRow(label: "Model") {
+                    if reader.info == nil { InfoUnread(reader: reader) } else { Text("Not recorded").foregroundStyle(Quiet.muted) }
+                }
             }
-            if let mode = ComposerSettings.words(info.permissionMode) { FactRow(label: "Permissions", value: mode) }
+            if let mode = ComposerSettings.words(info.permissionMode) { FactRow("Permissions", mode) }
+            if let figures = reader.info, figures.supported != false { InfoContext(context: figures.context) }
         }
-        if let limits = reader.info?.limits, !limits.isEmpty {
-            InfoSection(title: "Plan limits") { ForEach(limits) { InfoLimit(limit: $0) } }
+        if let figures = reader.info, let limits = figures.limits, !limits.isEmpty {
+            InfoGroup { InfoLimits(title: InfoLimits.title(figures.plan), limits: limits) }
         }
     }
 
-    /// Its model and effort as menus that change it in place, a running turn finishing first; its context.
+    /// Its model and effort as menus that change it in place, a running turn finishing first; in words
+    /// where its harness takes no change.
     @ViewBuilder private func choices(_ figures: AgentInfo) -> some View {
         let name = figures.model?.name ?? figures.model?.id ?? "Not recorded"
         if let choices = model.launchOptions?.choices(for: figures.provider ?? ""),
             AgentChoice.offered(model.listing.topics[topic], choices) {
-            Group {
+            FlowLayout(spacing: 8, lineSpacing: 0) {
                 Menu {
                     ForEach(choices.models, id: \.id) { offered in
                         Button(offered.name) { change(LaunchPick(model: offered.id), choices) }
@@ -299,10 +351,11 @@ struct AgentInfoSheet: View {
                         Label("Other…", systemImage: "keyboard")
                     }
                 } label: {
-                    FactRow(label: "Model", value: name, tap: .menu)
+                    InfoPick { Text(name) }
                 }
-                .accessibilityIdentifier("usage-model")
+                .accessibilityLabel(name).accessibilityHint("Switches the model").accessibilityIdentifier("usage-model")
                 if !choices.efforts.isEmpty {
+                    let effort = figures.model?.effort ?? "Default effort"
                     Menu {
                         Picker("Effort", selection: Binding { figures.model?.effort } set: { effort in
                             if let effort, effort != figures.model?.effort { change(LaunchPick(effort: effort)) }
@@ -310,19 +363,18 @@ struct AgentInfoSheet: View {
                             ForEach(choices.efforts, id: \.self) { Text($0).tag(Optional($0)) }
                         }
                     } label: {
-                        FactRow(label: "Effort", value: figures.model?.effort ?? "Default", tap: .menu)
+                        InfoPick { Text(effort) }
                     }
-                    .accessibilityIdentifier("usage-effort")
+                    .accessibilityLabel(effort).accessibilityHint("Switches the effort").accessibilityIdentifier("usage-effort")
                 }
             }
             .buttonStyle(.plain)
             .disabled(changing)
             .opacity(changing ? 0.6 : 1)
         } else {
-            FactRow(label: "Model", value: name)
-            if let effort = figures.model?.effort { FactRow(label: "Effort", value: effort) }
+            Text(name).lineLimit(1)
+            if let effort = figures.model?.effort { Text(effort).foregroundStyle(Quiet.ink2) }
         }
-        InfoContext(context: figures.context)
     }
 
     /// Sends one change and reads the agent again once it was taken.
@@ -341,16 +393,15 @@ struct AgentInfoSheet: View {
     @ViewBuilder private var subagents: some View {
         let working = feed.subagents
         if !working.isEmpty {
-            InfoSection(title: working.count == 1 ? "1 subagent" : "\(working.count) subagents") {
+            InfoGroup(title: "Subagents", note: Text("\(working.count)")) {
                 ForEach(working) { item in
                     Button {
                         Haptics.select()
                         subagent = item.id
                     } label: {
-                        SubagentRow(subagent: item).padding(.vertical, 8)
+                        SubagentRow(subagent: item).padding(.vertical, 8).frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    Hairline()
                 }
             }
         }
@@ -361,12 +412,19 @@ struct AgentInfoSheet: View {
         let all = info.managers.compactMap { model.listing.topics[$0] }
         let others = all.filter { !$0.master }
         let managers = others.isEmpty ? all : others
-        if !managers.isEmpty {
-            InfoSection(title: managers.count == 1 ? "Manager" : "Managers") { ForEach(managers) { person($0) } }
+        if !info.master, !managers.isEmpty {
+            InfoGroup(title: managers.count == 1 ? "Manager" : "Managers") { ForEach(managers) { person($0) } }
         }
         let members = info.manager ? row(of: info.id, in: model.listing.tree().sections.flatMap(\.rows))?.members ?? [] : []
         if !members.isEmpty {
-            InfoSection(title: feed.words.team.map { "Team · \($0.text)" } ?? "Team") { ForEach(members) { person($0) } }
+            let shown = everyone || members.count <= Self.members + 1 ? members : Array(members.prefix(Self.members))
+            InfoGroup(title: "Team", note: feed.words.team.map { Text($0.text).foregroundStyle($0.tone.ink) }) {
+                ForEach(shown) { person($0) }
+                if shown.count < members.count {
+                    Button("Show all \(members.count)") { everyone = true }
+                        .buttonStyle(.plain).secondLine().frame(minHeight: 44).padding(.leading, 28)
+                }
+            }
         }
     }
 
@@ -378,22 +436,23 @@ struct AgentInfoSheet: View {
         return nil
     }
 
-    /// Another agent of its team: its state, its name, its state in words; a tap opens its chat.
+    /// Another agent of its team: its state, its name, and when it last did something; a tap opens its chat.
     private func person(_ agent: Topic) -> some View {
         let state = model.headState(agent)
+        let last = model.listing.lastActive(agent)
         return Button { open(.topic(agent.id)) } label: {
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    StateGlyph(state: state, size: 16).accessibilityHidden(true)
-                    Text(agent.title).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(Self.short(state)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1).fixedSize()
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Quiet.faint)
-                        .accessibilityHidden(true)
+            HStack(spacing: 10) {
+                StateGlyph(state: state, size: 18)
+                Text(agent.master ? "Master" : agent.title).lineLimit(1)
+                Spacer(minLength: 8)
+                if last > 0 {
+                    TimelineView(.everyMinute) { context in
+                        Text(Spans.ago(last, now: context.date)).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
+                    }
                 }
-                .frame(minHeight: 44)
-                Hairline()
             }
+            .secondLine(Quiet.ink)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -402,80 +461,63 @@ struct AgentInfoSheet: View {
         .accessibilityIdentifier("agent-info-agent-\(agent.id)")
     }
 
-    private static func short(_ state: AgentState) -> String {
-        switch state {
-        case .question: "Asks you"
-        case .approval: "Needs approval"
-        case .teamWorking: "Team working"
-        default: words(state)
+    // MARK: What else holds
+
+    /// How the chat is kept, shared and declared, a sentence each.
+    @ViewBuilder private func notes(_ info: Topic) -> some View {
+        TimelineView(.everyMinute) { context in
+            let notes = chatNotes(chat: holds(info), nowMs: Int64(context.date.timeIntervalSince1970 * 1000))
+            if !notes.isEmpty {
+                InfoGroup {
+                    VStack(alignment: .leading, spacing: 6) { ForEach(notes, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) } }
+                        .secondLine()
+                        .padding(.vertical, 6)
+                }
+                .accessibilityIdentifier("agent-info-notes")
+            }
         }
     }
 
-    // MARK: The chat
-
-    /// How the chat is kept, shared and declared: only what is so.
-    @ViewBuilder private func chat(_ info: Topic) -> some View {
-        let sharing = model.listing.sharing[info.id]
-        let facts: [(label: String, value: String, id: String)] = [
-            info.muted ? ("Alerts", "Muted", "muted") : nil,
-            info.kept ? ("Kept", "Never deleted by itself", "kept") : nil,
-            info.shared.map { shared in
-                ("Shared by", sharing?.note == nil ? shared.by : "\(shared.by), who can't be reached", "shared-by")
-            },
-            info.shares.isEmpty ? nil : ("Who can read it", info.shares.map(\.name).formatted(.list(type: .and)), "shared-with"),
-            info.declared.map { ("Declared in", "\(($0.folder as NSString).lastPathComponent)/vendetta.toml", "declared") },
-            info.reloadPending ? ("Reload", "At the end of its turn", "reload") : nil,
-        ].compactMap { $0 }
-        let deletes = info.state == .exited || info.ephemeral ? info.deletesMs : nil
-        if !facts.isEmpty || deletes != nil || info.staleMs != nil {
-            InfoSection(title: "This chat") {
-                ForEach(facts, id: \.id) { fact in
-                    FactRow(label: fact.label, value: fact.value).accessibilityIdentifier("chat-\(fact.id)")
-                }
-                if deletes != nil || info.staleMs != nil {
-                    TimelineView(.everyMinute) { context in
-                        VStack(spacing: 0) {
-                            if let words = deletesIn(deletes, now: context.date) { FactRow(label: "Ephemeral", value: words) }
-                            if let words = staleFor(info.staleMs, now: context.date) { FactRow(label: "Status", value: words) }
-                        }
-                    }
-                }
-            }
-        }
+    private func holds(_ info: Topic) -> ChatHolds {
+        ChatHolds(
+            muted: info.muted, kept: info.kept, ephemeral: info.ephemeral,
+            deletesMs: info.state == .exited || info.ephemeral ? info.deletesMs : nil,
+            sharedBy: info.shared?.by, shares: info.shares.map(\.name),
+            declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
+            reloadPending: info.reloadPending, staleMs: info.staleMs)
     }
 
     // MARK: Actions
 
-    @ViewBuilder private func foot(_ info: Topic) -> some View {
+    /// Every figure of its usage; its process started again, or ended.
+    private func foot(_ info: Topic) -> some View {
         VStack(spacing: 0) {
-            if reader.info?.supported != false {
-                Button { path = [.usage] } label: { FactRow(label: "Usage details", value: "", tap: .opens) }
-                    .buttonStyle(.plain).accessibilityIdentifier("agent-info-usage")
-            }
+            Hairline()
             HStack(spacing: 10) {
+                if reader.info?.supported != false {
+                    Button { path = [.usage] } label: {
+                        Text("Usage details").secondLine(weight: .medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("agent-info-usage")
+                }
                 if info.state != .exited, !info.starting, info.access.manages, model.unreachableWorker(info) == nil {
-                    SheetButton(title: "Restart", symbol: "arrow.clockwise", busy: model.restarting.contains(topic)) {
+                    SheetButton(title: "Restart", busy: model.restarting.contains(topic)) {
                         requestRestart(topic, asking: $restartAsking, model: model)
                     }
                     .accessibilityIdentifier("agent-info-restart")
                     let control = stopControl(info, now: stopNow)
-                    SheetButton(title: control.phase == "stop" ? "Stop" : control.label, symbol: "stop.fill", destructive: true) {
+                    SheetButton(title: control.phase == "stop" ? "Stop" : control.label, destructive: control.phase != "stop") {
                         if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
                     }
                     .disabled(control.phase != "stop" && control.action == nil)
                     .accessibilityIdentifier("agent-info-stop")
                 }
             }
-            .padding(.top, 16)
-            if let readAt = reader.readAt {
-                let time = readAt.formatted(.dateTime.hour().minute().second())
-                Text(reader.stale ? "Not updated since \(time)" : "Updated \(time)")
-                    .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
-                    .frame(maxWidth: .infinity).padding(.top, 14)
-                    .accessibilityIdentifier("usage-updated")
-            }
+            .padding(.horizontal, Quiet.Metrics.side)
+            .padding(.vertical, 10)
         }
-        .padding(.top, 22)
+        .background(Quiet.paper)
     }
 }
 
@@ -496,10 +538,9 @@ struct ChangeCounts: View {
     }
 }
 
-/// A sheet's action: its sign and word on a quiet ground, red where it ends something.
+/// A sheet's action: its word in a control's edge, red where it ends something at once.
 struct SheetButton: View {
     let title: String
-    var symbol: String? = nil
     var busy = false
     var destructive = false
     let action: () -> Void
@@ -511,18 +552,12 @@ struct SheetButton: View {
             action()
         } label: {
             HStack(spacing: 6) {
-                if busy {
-                    Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 13, height: 13)
-                } else if let symbol {
-                    Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
-                }
+                if busy { Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 13, height: 13) }
                 Text(title).lineLimit(1)
             }
-            .font(.system(.subheadline, weight: .semibold))
-            .foregroundStyle(destructive ? Quiet.alarmInk : Quiet.ink)
+            .secondLine(destructive ? Quiet.alarmInk : Quiet.ink, weight: .medium)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous).strokeBorder(Quiet.rule, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule2, lineWidth: 1))
             .opacity(enabled ? 1 : 0.5)
             .contentShape(Rectangle())
         }

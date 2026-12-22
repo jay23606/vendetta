@@ -81,6 +81,8 @@ enum Quiet {
     static let limitInkUI = dynamicUI(0xb04e0a, 0xff9950)
     /// A sign cut into a filled tone.
     static let onTone = Color(uiColor: dynamicUI(0xffffff, 0x0b0c0e))
+    /// How much is used, as a bar: a colour of its own, as green says at work; amber and red as it runs out.
+    static let bar = Color(uiColor: dynamicUI(0x64778f, 0x8fa5c0))
 
     // MARK: A chat's own colours
 
@@ -175,14 +177,9 @@ enum Quiet {
         static let rowTitle = Font.callout.weight(.medium)
         /// A row that needs the owner, or holds something unread.
         static let rowTitleUnread = Font.callout.weight(.semibold)
-        static let rowSecondary = Font.subheadline
         /// Names about a thing: host, project, model, branch.
         static let meta = Font.footnote
-        /// A key and value table's label and its value.
-        static let label = Font.subheadline
-        static let value = Font.subheadline
-        /// Digits of one width for figures, times and counts; the code font is for code, commands and paths.
-        static let figure = Font.subheadline.monospacedDigit()
+        /// Digits of one width for times and counts; the code font is for code, commands and paths.
         static let time = Font.footnote.monospacedDigit()
         static let count = Font.footnote.weight(.semibold).monospacedDigit()
         static let code = Font.system(.footnote, design: .monospaced)
@@ -214,6 +211,8 @@ enum Quiet {
         static let chatEdge: CGFloat = 16
         static let cardRadius: CGFloat = 12
         static let chipRadius: CGFloat = 6
+        /// A chat's own picture is a square with corners this share of its side.
+        static let pictureCorner: CGFloat = 0.28
     }
 
     // MARK: Motion
@@ -642,8 +641,8 @@ struct Chip: View {
 // MARK: - Key and value tables
 
 /// One key and value: the label in muted sans at the leading edge, the value
-/// in ink at the trailing edge, a hairline beneath. `mono` sets a figure, code,
-/// or path in mono. Stacked at accessibility text sizes.
+/// in ink at the trailing edge, a hairline beneath. `mono` sets code, a path or
+/// an ID in the code font. Stacked at accessibility text sizes.
 struct RuledRow<Value: View>: View {
     var label: String
     var mono = false
@@ -677,16 +676,17 @@ struct RuledRow<Value: View>: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func styled(_ value: Value) -> some View {
-        value
-            .font(mono ? Quiet.Fonts.figure : Quiet.Fonts.value)
-            .monospacedDigit()
-            .foregroundStyle(Quiet.ink)
+    @ViewBuilder private func styled(_ value: Value) -> some View {
+        if mono {
+            value.font(Quiet.Fonts.code).foregroundStyle(Quiet.ink)
+        } else {
+            value.secondFont().monospacedDigit().foregroundStyle(Quiet.ink)
+        }
     }
 
     private var labelText: some View {
         Text(label)
-            .font(Quiet.Fonts.label)
+            .secondFont()
             .foregroundStyle(Quiet.muted)
             .lineLimit(1)
     }
@@ -730,7 +730,7 @@ struct TintedStatus: View {
         HStack(alignment: .center, spacing: 6) {
             if glyph { StateGlyph(state: state, size: 14) }
             Text(text)
-                .font(Quiet.Fonts.rowSecondary)
+                .secondFont()
                 .foregroundStyle(Quiet.toneInk(state))
                 .lineLimit(lineLimit)
         }
@@ -764,7 +764,7 @@ struct BigNumerals: View {
                 .minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
             if let label {
-                Text(label).font(Quiet.Fonts.rowSecondary).foregroundStyle(finished ? Quiet.muted : Quiet.ink2)
+                Text(label).secondFont().foregroundStyle(finished ? Quiet.muted : Quiet.ink2)
             }
         }
         .accessibilityElement(children: .combine)
@@ -827,7 +827,7 @@ struct StepMarker: View {
 
 // MARK: - Rows
 
-/// A round mark: a chat's picture, else a monochrome symbol, in a neutral circle. The words beside it say the rest.
+/// A mark set large: a chat's picture, else a monochrome symbol on a neutral ground. The words beside it say the rest.
 struct RowMark: View {
     var symbol: String? = nil
     var picture: ChatPicture? = nil
@@ -836,12 +836,12 @@ struct RowMark: View {
 
     var body: some View {
         let size = size * min(scale, 1.6)
-        Circle()
-            .fill(Quiet.paper2)
+        let shape = RoundedRectangle(cornerRadius: size * Quiet.Metrics.pictureCorner, style: .continuous)
+        shape.fill(Quiet.paper2)
             .overlay {
                 switch picture {
                 case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.5))
-                case .image(let id), .generated(let id): PictureImage(id: id) { mark(size) }.clipShape(Circle())
+                case .image(let id), .generated(let id): PictureImage(id: id) { mark(size) }.clipShape(shape)
                 case nil: mark(size)
                 }
             }

@@ -388,7 +388,7 @@ struct ProjectFileRow: View {
                             .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
                     }
                     if let (words, ink) = waits {
-                        Text(words).font(Quiet.Fonts.label.weight(.medium)).foregroundStyle(ink).lineLimit(1).fixedSize()
+                        Text(words).secondFont(.medium).foregroundStyle(ink).lineLimit(1).fixedSize()
                     }
                     RowChevron()
                 }
@@ -488,7 +488,7 @@ struct ProjectFileInfo: View {
                 }
                 if let error = file.error {
                     Text(error)
-                        .font(Quiet.Fonts.figure)
+                        .secondFont().monospacedDigit()
                         .foregroundStyle(Quiet.alarm)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)

@@ -331,7 +331,7 @@ struct NoteComposer: View {
                         .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                     TextField("Note for the agent", text: $doc.note, axis: .vertical)
                         .lineLimit(1...6)
-                        .font(Quiet.Fonts.rowSecondary)
+                        .secondFont()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                         .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
@@ -357,7 +357,7 @@ struct NoteComposer: View {
                             .disabled(!ok)
                             .accessibilityIdentifier("page-note-save")
                     }
-                    .font(Quiet.Fonts.rowSecondary)
+                    .secondFont()
                 }
             }
             .padding(10)
@@ -419,7 +419,7 @@ struct MarksTray: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                                             .truncationMode(.head)
-                                        Text(draft.note.isEmpty ? "No note" : draft.note).font(Quiet.Fonts.rowSecondary)
+                                        Text(draft.note.isEmpty ? "No note" : draft.note).secondFont()
                                             .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink).lineLimit(2)
                                     }
                                     Spacer(minLength: 0)

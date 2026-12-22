@@ -40,37 +40,47 @@ struct ProjectStatusTag: View {
     }
 }
 
-/// The mark of a kept conversation, which auto-delete never removes: a
-/// bookmark, as the pin already means pinned to the top of the list.
-/// A pinned chat's pin before its name, as a pinned project's header draws it.
-struct PinnedMark: View {
+/// A small mark beside a name: one size, weight and grey for every one of them.
+struct NameMark: View {
+    var symbol: String
+    var label: String
+    var id: String? = nil
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
     var body: some View {
-        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Quiet.faint)
-            .accessibilityLabel("Pinned")
+        Image(systemName: symbol)
+            .font(.system(size: 11 * min(scale, 2), weight: .medium))
+            .foregroundStyle(Quiet.muted)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(id ?? "\(label.lowercased())-mark")
     }
 }
 
+/// A pinned chat's or project's pin beside its name.
+struct PinnedMark: View {
+    var body: some View { NameMark(symbol: "pin", label: "Pinned") }
+}
+
+/// A kept conversation's bookmark: auto-delete never removes it, as the pin already means pinned to
+/// the top of the list. An ephemeral one, which goes once idle, has a flame.
 struct KeptMark: View {
     var kept: Bool
-    /// An ephemeral chat shows a timer instead: it goes once idle.
     var ephemeral = false
-    var size: CGFloat? = nil
 
     var body: some View {
-        if ephemeral && !kept {
-            Image(systemName: "flame")
-                .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(Quiet.muted)
-                .accessibilityLabel("Ephemeral")
-                .accessibilityIdentifier("ephemeral-mark")
-        } else if kept {
-            Image(systemName: "bookmark.fill")
-                .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(Quiet.muted)
-                .accessibilityLabel("Kept")
-                .accessibilityIdentifier("kept-mark")
+        if kept {
+            NameMark(symbol: "bookmark", label: "Kept")
+        } else if ephemeral {
+            NameMark(symbol: "flame", label: "Ephemeral")
         }
     }
+}
+
+/// The mark after a muted agent's name, whose chat notifies no one but for its alerts.
+struct MutedMark: View {
+    var topic: String? = nil
+
+    var body: some View { NameMark(symbol: "bell.slash", label: "Muted", id: topic.map { "muted-\($0)" }) }
 }
 
 /// A worker's icon, as the kit names it (`workerIcon`): a built-in one as its symbol, or
@@ -136,22 +146,6 @@ struct DeletesIn: View {
                         .accessibilityIdentifier("deletes-in")
                 }
             }
-        }
-    }
-}
-
-/// The mark of a muted agent, whose chat notifies no one but for its alerts.
-struct MutedMark: View {
-    var topic: Topic
-    var size: CGFloat? = nil
-
-    var body: some View {
-        if topic.muted {
-            Image(systemName: "bell.slash.fill")
-                .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(Quiet.muted)
-                .accessibilityLabel("Muted")
-                .accessibilityIdentifier("muted-\(topic.id)")
         }
     }
 }

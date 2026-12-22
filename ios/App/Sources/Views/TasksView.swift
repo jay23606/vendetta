@@ -208,7 +208,7 @@ struct TasksView: View {
                         Spacer()
                         Button("Reopen") { reopen(task) }
                             .buttonStyle(.borderless)
-                            .font(Quiet.Fonts.label)
+                            .secondFont()
                             .disabled(working.contains(task.id))
                     }
                     .quietTaskRow()
@@ -955,7 +955,7 @@ struct WeekStrip: View {
                 Text(day.formatted(.dateTime.month(.wide).year())).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
                 Spacer()
                 if !calendar.isDateInToday(day) {
-                    Button("Today") { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } }.font(Quiet.Fonts.label)
+                    Button("Today") { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } }.secondFont()
                 }
                 Button { move(7) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next week")
             }

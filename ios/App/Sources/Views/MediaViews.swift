@@ -664,7 +664,7 @@ struct DocumentLabel: View {
         HStack(spacing: 10) {
             Image(systemName: "doc").font(.system(size: 18)).foregroundStyle(Quiet.ink2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(blob.fileName ?? "Document").font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink)
+                Text(blob.fileName ?? "Document").secondFont(.medium).foregroundStyle(Quiet.ink)
                     .lineLimit(1).truncationMode(.middle)
                 if let size { Text(size).font(.footnote).foregroundStyle(Quiet.ink2) }
             }
@@ -789,7 +789,7 @@ struct AudioFileRow: View {
             .accessibilityIdentifier("audio-play-\(blob.id)")
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(blob.fileName ?? "Audio").font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink).lineLimit(1).truncationMode(.middle)
+                    Text(blob.fileName ?? "Audio").secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     Text(problem ?? time)
                         .font(.footnote.monospacedDigit()).foregroundStyle(Quiet.ink2).lineLimit(1)

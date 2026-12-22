@@ -254,7 +254,7 @@ enum ChatBubble {
             return Content(quote: quote, label: label(origin, sender: row.sender, dark: dark), parts: parts, more: nil, footer: footer)
         }
         if row.thinking {
-            let label = UIFont.preferredFont(forTextStyle: .subheadline)
+            let label = UIFont.second()
             let kicker = NSMutableAttributedString(attributedString: icon(ToolIcon.thinking, Quiet.thinkingUI, label, dark: dark))
             kicker.append(NSAttributedString(string: "Thinking", attributes: [.font: label, .foregroundColor: Quiet.ink2UI]))
             let text = RichText.uiKit(RenderedMarkdown.inline(message.text), font: TextFont(style: .subheadline), color: Quiet.ink2UI)
@@ -406,7 +406,7 @@ enum ChatBubble {
     }
 
     @MainActor private static func toolLine(_ name: String, _ detail: String?, dark: Bool) -> NSAttributedString {
-        let font = UIFont.preferredFont(forTextStyle: .subheadline)
+        let font = UIFont.second()
         let kind = ToolCalls.kind(name)
         let line = NSMutableAttributedString(attributedString: icon(ToolIcon.symbol(kind), Quiet.kindUI(kind), font, dark: dark))
         line.append(NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: Quiet.inkUI]))
@@ -429,8 +429,8 @@ enum ChatBubble {
 
     /// A plan's items as `ProgressItemRow` draws them, under their phases' names when there are several.
     @MainActor private static func plan(_ progress: WireProgress, _ row: Row) -> [Phase] {
-        let subheadline = UIFont.preferredFont(forTextStyle: .subheadline)
-        let section = UIFont.systemFont(ofSize: subheadline.pointSize, weight: .semibold)
+        let second = UIFont.second()
+        let section = UIFont.second(.semibold)
         return progress.phases.map { phase in
             let name = progress.phases.count > 1 && !phase.name.isEmpty
                 ? NSAttributedString(string: phase.name, attributes: [.font: section, .foregroundColor: Quiet.mutedUI]) : nil
@@ -441,7 +441,7 @@ enum ChatBubble {
                 case .blocked: Quiet.alarmUI
                 case .pending: Quiet.ink2UI
                 }
-                var attributes: [NSAttributedString.Key: Any] = [.font: subheadline, .foregroundColor: ink]
+                var attributes: [NSAttributedString.Key: Any] = [.font: second, .foregroundColor: ink]
                 if item.status == .abandoned {
                     attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                     attributes[.strikethroughColor] = Quiet.mutedUI
@@ -480,7 +480,7 @@ enum ChatBubble {
     /// A Progress update as `ProgressUpdateLine` draws it: its count, then each change.
     @MainActor private static func changes(_ update: WireProgressUpdate, dark: Bool) -> [Part] {
         let caption = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
-        let subheadline = UIFont.preferredFont(forTextStyle: .subheadline)
+        let second = UIFont.second()
         let lines = update.changes.map { change -> (mark: NSAttributedString, text: NSAttributedString) in
             let (name, color): (String, UIColor) = switch change.kind {
             case .added: ("plus", Quiet.ink2UI)
@@ -492,11 +492,11 @@ enum ChatBubble {
             case .abandoned: ("slash.circle", Quiet.mutedUI)
             }
             let gone = change.kind == .removed || change.kind == .abandoned
-            var attributes: [NSAttributedString.Key: Any] = [.font: subheadline, .foregroundColor: gone ? Quiet.mutedUI : Quiet.ink2UI]
+            var attributes: [NSAttributedString.Key: Any] = [.font: second, .foregroundColor: gone ? Quiet.mutedUI : Quiet.ink2UI]
             if gone { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             // As tall as the words beside it, so both stand on one line.
             let mark = NSMutableAttributedString(attributedString: symbol(name, caption, color, dark: dark))
-            mark.append(NSAttributedString(string: "\u{200B}", attributes: [.font: subheadline]))
+            mark.append(NSAttributedString(string: "\u{200B}", attributes: [.font: second]))
             return (mark, NSAttributedString(string: change.item.text, attributes: attributes))
         }
         return [heading(update.done, update.total), .changes(lines)]
@@ -570,8 +570,7 @@ enum ChatBubble {
     /// `MoreButton`'s title and chevron, 4 apart, in the ink around it.
     @MainActor static func moreTitle(_ title: String, expand: Bool, dark: Bool = false) -> NSAttributedString {
         let color = Quiet.ink2UI
-        let subheadline = UIFont.preferredFont(forTextStyle: .subheadline)
-        let font = UIFont.systemFont(ofSize: subheadline.pointSize, weight: .medium)
+        let font = UIFont.second(.medium)
         let line = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: color])
         line.addAttribute(kern, value: 4, range: NSRange(location: line.length - 1, length: 1))
         let caption = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption2).pointSize, weight: .semibold)

@@ -198,7 +198,7 @@ struct ChatButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .secondFont(.semibold)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
