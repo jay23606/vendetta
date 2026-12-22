@@ -266,7 +266,7 @@ struct CardBody: View, Equatable {
                 foot
                 if let answer { answerRow(answer).padding(.top, 7) }
                 if let error {
-                    Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
+                    Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk)
                 }
             }
         }
@@ -342,7 +342,7 @@ struct CardBody: View, Equatable {
                             Text(members.text).foregroundStyle(members.tone.ink)
                             Image(systemName: "line.3.horizontal.decrease").imageScale(.small).foregroundStyle(Quiet.faint)
                         }
-                        .contentShape(Rectangle().inset(by: -8))
+                        .tapArea(above: 8, below: 6, sides: 8)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(members.text). \(team)")
@@ -370,7 +370,7 @@ struct CardBody: View, Equatable {
     @ViewBuilder private func answerRow(_ answer: AnswerShown) -> some View {
         switch answer {
         case .options(let message, let options):
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: 6, lineSpacing: 16) {
                 ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                     let filled = index == 0 && option.recommended
                     choice(option.label, filled: filled, id: "answer-\(agent.cardKey)-\(option.number)") {
@@ -405,7 +405,8 @@ struct CardBody: View, Equatable {
                 .overlay(
                     RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
                         .strokeBorder(filled ? Color.clear : Quiet.rule2))
-                .contentShape(Rectangle())
+                // Into the card's own margin, short of the line above.
+                .tapArea(above: 4, below: 12, sides: 3)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
@@ -483,6 +484,7 @@ extension AnyTransition {
     }
 }
 
+/// A choice in a filter bar, 28 pt to see and 44 to tap: what holds it leaves 16 pt between lines.
 struct FilterChip: View {
     var label: String
     var color: UInt32?
@@ -509,7 +511,7 @@ struct FilterChip: View {
             .frame(minHeight: 28)
             .foregroundStyle(on ? Quiet.ink : Quiet.ink2)
             .background(on ? Quiet.paper3 : Color.clear, in: shape)
-            .contentShape(shape)
+            .tapArea(above: 8, below: 8, sides: 3)
         }
         .buttonStyle(.plain)
         .fixedSize()

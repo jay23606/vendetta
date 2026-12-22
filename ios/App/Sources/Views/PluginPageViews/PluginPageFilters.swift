@@ -126,18 +126,21 @@ struct UiFilterBar: View {
                         }
                     }
                     .padding(.horizontal, Quiet.Metrics.side)
+                    // Inside what scrolls, which cuts what takes a tap.
+                    .padding(.vertical, 8)
                 }
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
+                .padding(.bottom, 2)
             }
             let narrows = scope.filter.without(toggles).narrows
             ActiveFilters(facets: facets, filter: scope.filter, set: scope.setFilter, kept: Set(toggles.map(\.id)))
                 .padding(.horizontal, scope.wide ? Quiet.Metrics.side : 16)
-                .padding(.bottom, narrows ? (scope.wide ? 10 : 8) : 0)
-                .padding(.top, narrows && !scope.wide ? 8 : 0)
+                .padding(.bottom, narrows ? 10 : 0)
+                .padding(.top, narrows ? 8 : 0)
         }
+        // A phone's document has the page's margin already: the bar scrolls to the screen's edges.
+        .padding(.horizontal, scope.wide || scope.layout.lanes != nil ? 0 : -Quiet.Metrics.side)
     }
 }
 
@@ -196,7 +199,7 @@ struct FacetChip: View {
                 .frame(minHeight: 28)
                 .foregroundStyle(on ? Quiet.ink : Quiet.ink2)
                 .background(on ? Quiet.paper3 : Color.clear, in: shape)
-                .contentShape(shape)
+                .tapArea(above: 8, below: 8, sides: 3)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -241,8 +244,11 @@ struct FacetMenu: View {
             .font(Quiet.Fonts.chip)
             .foregroundStyle(picked.isEmpty ? Quiet.ink2 : Quiet.ink)
             .padding(.horizontal, 9)
-            .frame(minHeight: 28)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        // 44 pt to tap in a line of 28.
+        .padding(.vertical, -8)
         .disabled(facet.options.isEmpty && picked.isEmpty)
         .accessibilityIdentifier("filter-\(facet.id)")
     }
@@ -268,7 +274,7 @@ struct ActiveFilters: View {
             facets.flatMap { facet in filter.picked(facet.id).map { Chip(facet: facet, option: facet.option($0)) } }
             + (query.isEmpty ? [] : [Chip(facet: nil, option: .init(value: query, label: "\u{201C}\(query)\u{201D}"))])
         if !chips.isEmpty {
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: 6, lineSpacing: 18) {
                 ForEach(chips) { chip in
                     // A menu's pick says which facet it is, unless its mark does.
                     let prefix = chip.facet.map { $0.menu && chip.option.provider == nil ? "\($0.label): " : "" } ?? ""
@@ -285,19 +291,23 @@ struct ActiveFilters: View {
                         .padding(.horizontal, 9)
                         .frame(minHeight: 26)
                         .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-                        .contentShape(Rectangle())
+                        .tapArea(above: 9, below: 9, sides: 3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(prefix)\(chip.option.label)")
                     .accessibilityIdentifier("chip-\(chip.id)")
                 }
-                Button("Clear") {
+                Button {
                     Haptics.select()
                     set(UiFilter(facets: filter.facets.filter { kept.contains($0.key) }))
+                } label: {
+                    Text("Clear")
+                        .font(Quiet.Fonts.chip)
+                        .foregroundStyle(Quiet.ink2)
+                        .frame(minHeight: 26)
+                        .tapArea(above: 9, below: 9, sides: 3)
                 }
-                .font(Quiet.Fonts.chip)
-                .foregroundStyle(Quiet.ink2)
-                .frame(minHeight: 26)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("filters-clear")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -323,7 +333,7 @@ struct FilterSheet: View {
                     ForEach(all.filter { !($0.toggle && $0.options.count == 1) }) { facet in
                         if !facet.options.isEmpty || !filter.picked(facet.id).isEmpty {
                             Text(facet.label).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                            FlowLayout(spacing: 6) {
+                            FlowLayout(spacing: 6, lineSpacing: 16) {
                                 FilterChip(label: facet.all, color: nil, on: filter.picked(facet.id).isEmpty) {
                                     filter = filter.setting(facet.id, [])
                                 }

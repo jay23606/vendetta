@@ -397,6 +397,7 @@ private struct ChatsTabView: View, Equatable {
                             pinned: model.pins.pinned(project: section.title), need: model.projectFiles.need(project: section.title))
                     }
                     .buttonStyle(.plain)
+                    .layoutPriority(1)
                     .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
                     if !section.topics.isEmpty {
                         FoldChevron(project: section.title, folded: folded, noun: "agents") {

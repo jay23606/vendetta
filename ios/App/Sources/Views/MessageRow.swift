@@ -251,7 +251,7 @@ struct DeliveryMark: View {
             // Refused for its sandbox before anything reached it: the
             // worker's sentence, never a resend.
             Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle.fill")
-                .foregroundStyle(Quiet.alarm)
+                .foregroundStyle(Quiet.alarmInk)
                 .accessibilityIdentifier("delivery-refused")
         case .failed:
             let unconfirmed = message.error == ChatState.unconfirmed
@@ -259,7 +259,7 @@ struct DeliveryMark: View {
                 if unconfirmed { confirming = true } else { model.resend(message) }
             } label: {
                 Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle.fill")
-                    .foregroundStyle(Quiet.alarm)
+                    .foregroundStyle(Quiet.alarmInk)
             }
             .buttonStyle(.plain)
             .accessibilityHint(unconfirmed ? "Asks to send it again or discard it" : "Sends it again")
@@ -380,7 +380,7 @@ struct ReceiptMark: View {
         case .dropped:
             HStack(spacing: 6) {
                 mark("Not delivered", "exclamationmark.circle.fill")
-                    .foregroundStyle(Quiet.alarm)
+                    .foregroundStyle(Quiet.alarmInk)
                     .accessibilityIdentifier("receipt-dropped")
                 let enabled = model.canResend(message)
                 Button { model.resendDropped(message) } label: {

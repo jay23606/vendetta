@@ -86,14 +86,6 @@ final class ChatModalPresenter {
         case delete(topic: String, title: String)
         case dissolve(topic: String, title: String)
         case restart(String)
-        case openManagers([Topic])
-
-        var isConfirmation: Bool {
-            switch self {
-            case .delete, .dissolve, .restart: true
-            case .openManagers: false
-            }
-        }
     }
 
     var sheet: Sheet?
@@ -123,7 +115,7 @@ struct ChatModalHost: ViewModifier {
         case .delete(let topic, let title): AgentDeletion.question([.chat(topic, title: title)])
         case .dissolve(_, let title): "Stop managing \(title)'s team?"
         case .restart(let topic): "Restart \(model.listing.displayName(topic))?"
-        case .openManagers, nil: ""
+        case nil: ""
         }
     }
 
@@ -150,8 +142,7 @@ struct ChatModalHost: ViewModifier {
             .confirmationDialog(
                 confirmationTitle,
                 isPresented: Binding(
-                    get: { presenter.dialog?.isConfirmation == true },
-                    set: { if !$0 && presenter.dialog?.isConfirmation == true { presenter.dialog = nil } }),
+                    get: { presenter.dialog != nil }, set: { if !$0 { presenter.dialog = nil } }),
                 titleVisibility: .visible
             ) {
                 switch presenter.dialog {
@@ -161,7 +152,7 @@ struct ChatModalHost: ViewModifier {
                     Button("Stop Managing", role: .destructive) { Task { await model.release([topic]) } }
                 case .restart(let topic):
                     Button("Restart", role: .destructive) { Task { await model.restart(topic: topic, force: true) } }
-                case .openManagers, nil:
+                case nil:
                     EmptyView()
                 }
             } message: {
@@ -172,21 +163,8 @@ struct ChatModalHost: ViewModifier {
                     Text("Its members keep running, each on its own. Vendetta tells \(title).")
                 case .restart:
                     Text(forceRestartPrompt())
-                case .openManagers, nil:
+                case nil:
                     EmptyView()
-                }
-            }
-            .confirmationDialog(
-                "Open a Manager's Chat",
-                isPresented: Binding(
-                    get: { if case .openManagers = presenter.dialog { true } else { false } },
-                    set: { if !$0, case .openManagers = presenter.dialog { presenter.dialog = nil } }),
-                titleVisibility: .visible
-            ) {
-                if case .openManagers(let managers) = presenter.dialog {
-                    ForEach(managers) { manager in
-                        Button(manager.title) { model.push(.topic(manager.id)) }
-                    }
                 }
             }
             .modifier(

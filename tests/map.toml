@@ -768,6 +768,12 @@ note = "tsc over src and the e2e specs, incremental, against a debug build of th
 budget = 120  # it builds the kit (cargo) when crates/kit changed
 
 [[test]]
+run = "cd web && bunx vitest run src/styles/tokens.test.ts"
+paths = ["web/src/styles/tokens.css", "web/src/styles/tokens.test.ts", "ios/App/Sources/Views/Quiet.swift"]
+before = ["web"]
+note = "Both apps' colours are the same: iOS's Quiet.swift against the web's tokens.css. Reads the two files, builds nothing."
+
+[[test]]
 run = "cd web && bun run test:related"
 paths = ["web/src/**", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings

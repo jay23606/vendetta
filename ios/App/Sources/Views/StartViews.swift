@@ -9,8 +9,8 @@ extension StartView.Tone {
     var ink: Color {
         switch self {
         case .quiet: Quiet.ink2
-        case .attention: Quiet.ask
-        case .error: Quiet.alarm
+        case .attention: Quiet.askInk
+        case .error: Quiet.alarmInk
         }
     }
 

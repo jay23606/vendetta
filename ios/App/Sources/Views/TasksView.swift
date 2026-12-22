@@ -832,7 +832,7 @@ struct TaskCalendar: View {
                 ForEach(0..<24, id: \.self) { hour in
                     HStack(alignment: .top, spacing: 8) {
                         Text(String(format: "%02d:00", hour))
-                            .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.faint)
+                            .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
                             .frame(width: 42, alignment: .trailing)
                             .offset(y: -7)
                         Hairline(color: Quiet.rule2)
@@ -923,7 +923,7 @@ struct EntryBlock: View {
                     }
                     Text(entry.kind == .deadline ? "Due" : "Start")
                         .font(Quiet.Fonts.meta)
-                        .foregroundStyle(entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarm : Quiet.muted)
+                        .foregroundStyle(entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarmInk : Quiet.muted)
                 }
                 .lineLimit(1)
             }
@@ -1009,7 +1009,7 @@ struct EntryRow: View {
     let zone: String
     var divider = true
     var action: () -> Void
-    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = Quiet.timeColumn
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
 
     var body: some View {
         Button(action: action) {
@@ -1022,7 +1022,7 @@ struct EntryRow: View {
                             .foregroundStyle(Quiet.ink2)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .frame(width: timeColumn, alignment: .leading)
+                            .frame(width: Quiet.timeColumn * scale, alignment: .leading)
                     }
                     (Text(entry.task.title).foregroundColor(Quiet.ink)
                         + Text("  ")
@@ -1047,6 +1047,6 @@ struct EntryRow: View {
     }
 
     private var tone: Color {
-        entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarm : Quiet.muted
+        entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarmInk : Quiet.muted
     }
 }

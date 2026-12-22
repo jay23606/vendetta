@@ -380,7 +380,7 @@ private struct UiLink: View {
         } label: {
             Text("\(label) ↗").secondFont().foregroundStyle(Quiet.mine)
                 .frame(minHeight: 32)
-                .contentShape(Rectangle())
+                .tapArea(above: 6, below: 6, sides: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

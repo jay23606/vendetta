@@ -383,19 +383,6 @@ extension TabTitle where Trailing == EmptyView {
 struct CompactTabs: View {
     @Environment(AppModel.self) private var model
 
-    init() {
-        // The tab bar's numbers in the asking tone: the system's red means something failed.
-        let bar = UITabBarAppearance()
-        for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
-            for state in [item.normal, item.selected] {
-                state.badgeBackgroundColor = Quiet.askUI
-                state.badgeTextAttributes = [.foregroundColor: Quiet.paperUI]
-            }
-        }
-        UITabBar.appearance().standardAppearance = bar
-        UITabBar.appearance().scrollEdgeAppearance = bar
-    }
-
     private var inChat: Bool {
         if case .topic = model.path.last { true } else { false }
     }
@@ -579,7 +566,7 @@ struct SnoozeSheet: View {
                             Text(choice.title).foregroundStyle(Quiet.ink)
                             Spacer()
                             if let ms = choice.untilMs {
-                                Text(Self.when(ms)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
+                                Text(Self.when(ms)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                             }
                         }
                         .padding(.horizontal, Quiet.Metrics.side)

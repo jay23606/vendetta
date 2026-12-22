@@ -272,11 +272,11 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         "t-running", "t-checklist", "t-notes", "t-audit", "t-checkout", "t-banner", "t-payments", "t-tax",
     ]
     /// Chats snoozed until a time (ms) and chats settled, as the worker keeps them; `MUX_LIFECYCLE=1` starts some of each,
-    /// and gives some chats git totals.
+    /// settles those of `MUX_SETTLED=t-a,t-b` too, and gives some chats git totals.
     nonisolated(unsafe) static var snoozed: [String: Double] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
         ? ["t-pantry": MockSocket.base + 3 * 3_600_000, "t-legacy": MockSocket.base + 20 * 3_600_000] : [:]
     nonisolated(unsafe) static var settledChats: Set<String> = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
-        ? ["t-docs"] : []
+        ? Set(["t-docs"] + (ProcessInfo.processInfo.environment["MUX_SETTLED"] ?? "").split(separator: ",").map(String.init)) : []
     /// A chat's git totals and pull request under `MUX_LIFECYCLE=1`.
     static let gitTotals: [String: JSON] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
         ? [

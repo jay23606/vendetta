@@ -359,7 +359,7 @@ struct SubagentRow: View {
                 if let call = subagent.currentTool {
                     ToolCallLine(name: call.name, detail: call.detail)
                 } else if subagent.status != .running {
-                    Text(subagent.status.label).font(.footnote).foregroundStyle(subagent.status.tone)
+                    Text(subagent.status.label).font(.footnote).foregroundStyle(Quiet.toneInk(subagent.status.state))
                 }
             }
         }

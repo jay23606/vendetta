@@ -77,10 +77,7 @@ struct FoldChevron: View {
             Haptics.select()
             toggle()
         } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Quiet.faint)
-                .rotationEffect(.degrees(folded ? -90 : 0))
+            FoldMark(folded: folded, size: 10)
                 .padding(.leading, 8)
                 .frame(width: 44, height: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -166,7 +163,7 @@ struct SkeletonRow: View {
 }
 
 /// A project's heading in the By Project list: its name, how many live agents, those that need the owner by
-/// state, and what its project file or sandbox needs.
+/// state, and what its project file or sandbox needs. The name keeps its room: marks that would take it go beneath.
 struct ProjectHeader: View {
     var section: TreeSection
     /// Its agents by state.
@@ -174,35 +171,71 @@ struct ProjectHeader: View {
     var pinned = false
     /// What its vendetta.toml needs from the owner.
     var need: FileNeed? = nil
+    /// The least of a name that shares its line with its marks.
+    static let leastName: CGFloat = 120
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 6) {
-            if pinned { PinnedMark() }
-            Text(section.title).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).lineLimit(1)
-            if !section.topics.isEmpty {
-                HStack(spacing: 6) {
-                    Text("\(section.topics.count { $0.state != .exited })").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
-                    ForEach(summary?.waiting.counts ?? [], id: \.state) { count in
-                        HStack(spacing: 3) {
-                            StateGlyph(state: count.state, size: 14)
-                            if count.count > 1 {
-                                Text("\(count.count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(count.state))
-                            }
-                        }
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        name
+                        marks.fixedSize()
                     }
+                    HStack(spacing: 6) {
+                        name.frame(minWidth: Self.leastName, idealWidth: Self.leastName, alignment: .leading)
+                        marks.fixedSize()
+                    }
+                    stacked
                 }
-                .fixedSize()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(summary?.spoken ?? "\(section.topics.count) agents")
-                .accessibilityIdentifier("project-counts-\(section.title)")
             }
-            if let need { FileNeedTag(need: need) }
-            if let status = section.status { ProjectStatusTag(status: status) }
-            GroupMark(group: section.id)
         }
         .textCase(nil)
         .contentShape(Rectangle())
         .accessibilityIdentifier("project-\(section.title)")
+    }
+
+    private var name: some View {
+        HStack(spacing: 6) {
+            if pinned { PinnedMark() }
+            Text(section.title).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).lineLimit(1)
+        }
+    }
+
+    /// The name on a line of its own, its marks under it over as many as they take.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+            name
+            FlowLayout(spacing: 8, lineSpacing: Quiet.Metrics.lineGap) { eachMark }
+        }
+    }
+
+    private var marks: some View { HStack(spacing: 6) { eachMark } }
+
+    @ViewBuilder private var eachMark: some View {
+        if !section.topics.isEmpty {
+            HStack(spacing: 6) {
+                Text("\(section.topics.count { $0.state != .exited })").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
+                ForEach(summary?.waiting.counts ?? [], id: \.state) { count in
+                    HStack(spacing: 3) {
+                        StateGlyph(state: count.state, size: 14)
+                        if count.count > 1 {
+                            Text("\(count.count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(count.state))
+                        }
+                    }
+                }
+            }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary?.spoken ?? "\(section.topics.count) agents")
+            .accessibilityIdentifier("project-counts-\(section.title)")
+        }
+        if let need { FileNeedTag(need: need) }
+        if let status = section.status { ProjectStatusTag(status: status) }
+        GroupMark(group: section.id)
     }
 }
 
@@ -219,7 +252,7 @@ struct NewAgentHere: View {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Quiet.ink2)
-                .frame(width: 44, height: 36, alignment: .trailing)
+                .frame(width: 44, height: 44, alignment: .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
