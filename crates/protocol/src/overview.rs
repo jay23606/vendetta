@@ -158,6 +158,37 @@ pub fn project_spans([needs, working, ready, ended]: [usize; 4]) -> Vec<Value> {
     spans
 }
 
+/// How many projects there are, and how many have agents live, on the Overview.
+pub fn projects_text(total: usize, active: usize) -> String {
+    match (total, active) {
+        (0, _) => "None yet".into(),
+        (_, 0) => total.to_string(),
+        _ => format!("{total} · {active} active"),
+    }
+}
+
+/// The same, under the Projects page's title.
+pub fn projects_subtitle(total: usize, active: usize) -> String {
+    let projects = match total {
+        0 => return "No projects yet".into(),
+        1 => "1 project".to_owned(),
+        _ => format!("{total} projects"),
+    };
+    if active > 0 {
+        format!("{projects} · {active} active")
+    } else {
+        projects
+    }
+}
+
+/// A conversation's key cut to 16 characters, always the same: FNV-1a.
+pub fn short_key(key: &str) -> String {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
 /// The lane a narrow Overview opens on: Needs you while `needs` agents wait there.
 pub fn open_lane(needs: usize) -> &'static str {
     if needs > 0 {

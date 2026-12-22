@@ -899,7 +899,10 @@ impl State {
                 .cloned(),
         );
         self.conversations = conversations;
-        self.conversation_keys = conversation_keys;
+        if self.conversation_keys != conversation_keys {
+            self.conversation_keys = conversation_keys;
+            self.put_away_changes += 1;
+        }
         self.remember_fleet_keys();
         self.remember_workers();
         self.sandboxes = sandboxes;

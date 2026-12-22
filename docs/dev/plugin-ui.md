@@ -31,8 +31,8 @@ Contribution: `{id, slot, label, icon?, badge?, badge_chats?, status?, key?, hom
   means the chat list.
 - `status` (`nav`): `{text, tone?}`, ≤ 12 chars, in the badge's place; `ask`/`alarm`
   add a dot. With `status`, `badge` is left out of the total.
-- `badge_chats`: the conversation keys `badge` counts, ≤ 1000; messaging takes off those the
-  owner snoozed or settled, and keeps the list.
+- `badge_chats`: the conversation keys `badge` counts, ≤ 1000 and 128 KiB. Messaging takes the
+  chats the owner snoozed or settled off `badge` and sends apps no `badge_chats`.
 - `key` (`nav`): the wanted letter. The worker assigns `letter` (`src/plugins/page_letters.rs`),
   never one the web binds (`ui_page_keys`).
 - `order` then id; `when {live?}` (`chat_menu`) narrows chats.

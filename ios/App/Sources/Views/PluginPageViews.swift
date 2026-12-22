@@ -63,10 +63,10 @@ struct UiScope {
         page.keys(node, field).filter { !layout.unshown.contains($0) }
     }
 
-    func node(_ key: String) -> JSON { page.nodes[key] ?? .null }
+    func node(_ key: String) -> JSON { page.node(key, in: layout) }
 
     /// A node as the kit read it for drawing.
-    func read(_ key: String) -> UiRead { page.read(key) }
+    func read(_ key: String) -> UiRead { page.read(key, in: layout) }
 
     /// Whether a shown node draws anything, as the kit laid the page out: a
     /// grid or section only while one of its children does, so a section of

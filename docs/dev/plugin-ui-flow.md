@@ -9,8 +9,10 @@ here stay on the device, per page, and never reach the plugin. The kit holds fil
 - `facets`: passes when, for each facet with picks, its values meet them.
 - `only`: passes only while each named facet has one of its values picked; those facets
   are judged by `only` alone.
-- `unless`: passes only while none of a named facet's values is picked.
 - `search`: passes when the query is empty or found (folding search) in one of its texts.
+- `put_away {snoozed: [keys], settled: [keys]}` (a `row`, set by messaging): the kit counts those
+  that pass otherwise, words the row and what a press picks (`lines` in its layout: "Show 2 settled
+  chats", then "Hide …"), and hides it when none does.
 
 Per-person state needs nothing: each person's worker runs its own plugins.
 

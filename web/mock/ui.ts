@@ -137,7 +137,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
         style: "card",
         agent: a,
         facets: { project: [a.project], provider: [a.provider], team, muted: ["show"], away: ["show"] },
-        ...(putAway(a) ? { only: { away: ["show"] } } : muted ? { only: { muted: ["show"] } } : {}),
+        ...(muted ? { only: { muted: ["show"] } } : putAway(a) ? { only: { away: ["show"] } } : {}),
         search: [a.title, a.detail, a.project, a.provider],
         ...(lane.id === "needs" && a.state !== "limited" ? { answers: true } : {}),
         ...(manages ? { actions: [{ label: "Show team", aria: "Show the team of {title}", icon: { symbol: "team" }, on: { filter: { team: [key] } } }] } : {}),
@@ -177,15 +177,11 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   managers.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
 
   nodes.top = { kind: "stack", children: ["head", "filters", "notices", "lanes", "away", "strip"] };
-  const held = Object.values(lanes).flat().map((k) => nodes[k]).filter((n) => putAway(n.agent));
-  if (held.length) {
-    const all = (field: string) => [...new Set(held.flatMap((n) => n.facets[field]))];
-    const line = { kind: "row", facets: Object.fromEntries(Object.keys(held[0].facets).map((f) => [f, all(f)])), search: held.flatMap((n) => n.search) };
-    const words = awayWords(held.map((n) => n.agent));
-    nodes["away:show"] = { ...line, title: `Show ${words}`, unless: { away: ["show"] }, on: { filter: { away: ["show"] } } };
-    nodes["away:hide"] = { ...line, title: `Hide ${words}`, only: { away: ["show"] }, on: { filter: { away: [] } } };
-  }
-  nodes.away = { kind: "list", children: held.length ? ["away:show", "away:hide"] : [] };
+  const held = (why: string) => Object.values(lanes).flat().filter((k) => !quiet(nodes[k].agent) && putAway(nodes[k].agent) === why);
+  const put_away = { snoozed: held("snoozed"), settled: held("settled") };
+  const none = !put_away.snoozed.length && !put_away.settled.length;
+  nodes["away:line"] = { kind: "row", put_away, on: { filter: { away: ["show"] } } };
+  nodes.away = { kind: "list", children: ["away:line"] };
   nodes.head = { kind: "header", title: "Overview", subtitle: verdict(o), search: true, search_label: "Search agents", trailing: ["projects_btn", "new"] };
   nodes.projects_btn = { kind: "button", label: "Projects", icon: { symbol: "cards" }, style: "secondary", on: { page: "projects" } };
   nodes.new = { kind: "button", label: "New agent", icon: { symbol: "plus" }, style: "primary", show: "wide", on: { navigate: { new_agent: {} } } };
@@ -218,7 +214,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
       { id: "project", label: "Project", style: "menu", options: projects.filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, project: { name: p.name } })) },
       { id: "provider", label: "Harness", style: "menu", options: providers.map((p) => ({ value: p, label: p, provider: p })) },
       { id: "team", label: "Team", style: "menu", icon: { symbol: "team" }, options: managers.map((m) => ({ value: m.key, label: m.title })) },
-      { id: "away", label: "Put away", style: "line", options: [{ value: "show", label: "Shown" }] },
+      ...(none ? [] : [{ id: "away", label: "Put away", style: "line", options: [{ value: "show", label: "Shown" }] }]),
     ],
   };
   nodes.lanes = { kind: "lanes", open: asking(overview) ? "lane:needs" : "lane:working", animate: "move", children: LANES.map((l) => l.key) };
@@ -244,7 +240,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   const knownProjects = new Set(projects.filter((p) => p.name).map((p) => p.name));
   for (const r of projectChoices(false).projects) if (r.name) knownProjects.add(r.name);
   const totalProjects = knownProjects.size;
-  const activeProjects = new Set([...o.attention, ...o.running, ...o.ready].map((a) => a.project).filter(Boolean)).size;
+  const activeProjects = new Set([...o.attention, ...o.running, ...o.ready].filter(counted).map((a) => a.project).filter(Boolean)).size;
   const projectsText = totalProjects === 0 ? "None yet" : activeProjects > 0 ? `${totalProjects} · ${activeProjects} active` : String(totalProjects);
   nodes["coming:projects"] = { kind: "row", title: "Projects", spans: [{ text: projectsText, faint: true }], on: { page: "projects" } };
   coming.push("coming:projects");
@@ -351,7 +347,7 @@ export function projectsPage(overview: J): { title: string; root: string; nodes:
   const slotMap: Record<string, "needs" | "working" | "ready" | "ended"> = { attention: "needs", running: "working", ready: "ready", ended: "ended" };
   for (const [list, slot] of Object.entries(slotMap)) {
     for (const a of o[list] ?? []) {
-      if (!a.project || (quiet(a) && !putAway(a))) continue;
+      if (!a.project || quiet(a)) continue;
       if (!putAway(a)) ensure(a.project)[slot] += 1;
       else if (slot !== "ended") ensure(a.project).away.push(a);
     }

@@ -71,7 +71,15 @@ impl State {
         }
     }
 
-    /// Goes up each time a chat is put away or comes back.
+    /// Every conversation whose chat the owner put away, by its key.
+    pub(crate) fn chats_put_away(&self, now_ms: i64) -> HashMap<String, Away> {
+        self.conversation_keys
+            .iter()
+            .filter_map(|(topic, key)| Some((key.clone(), self.put_away(topic, now_ms)?)))
+            .collect()
+    }
+
+    /// Goes up each time a chat is put away or comes back, or a conversation gets another chat.
     pub(crate) fn put_away_changes(&self) -> u64 {
         self.put_away_changes
     }

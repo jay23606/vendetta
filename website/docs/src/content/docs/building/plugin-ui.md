@@ -48,7 +48,7 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 | `id`, `slot`, `label` | Required. `id` and `slot` are lowercase words; `label` is one line of up to 64 characters. |
 | `icon` | `{symbol}`: a provider's symbol, or `grid`, `plus`, `team`, `list`, `bell`, `check`, `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`, `calculator`, `pin`, `undo`, `refresh`. Any other draws as `box`. |
 | `badge` | A count the plugin keeps current. |
-| `badge_chats` | The conversation keys of the chats `badge` counts, at most 1000. Those you snoozed or settled are taken off the count. |
+| `badge_chats` | The conversation keys of the chats `badge` counts, at most 1000 (128 KiB). Those you snoozed or settled are taken off the count. |
 | `status` | `nav` only. `{text, tone?}`, at most 12 characters, drawn where the count goes; `ask` or `alarm` adds a dot. Drawn instead of `badge`. |
 | `key` | `nav` only. The letter the page's keyboard shortcut asks for; the worker gives another of the label's when that one is taken. |
 | `home` | `nav` only. The desktop's main area shows this page when no chat is open. The first such contribution wins. |
@@ -97,7 +97,6 @@ Every node has a `kind`. A layout has `children`, a list of keys. Any node may a
 | `show` | `wide` or `narrow`: draw it only at that width |
 | `facets`, `search` | What the page's filter and query match it on |
 | `only` | `{FACET: [values]}`: the node passes only while the filter picks one of those values for each such facet |
-| `unless` | `{FACET: [values]}`: the node passes only while the filter picks none of them |
 | `required` | An app that can't draw this node shows "Update the app to see this page" in place of the page |
 
 ### Limits

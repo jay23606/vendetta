@@ -153,13 +153,16 @@ pub(crate) fn forget(shared: &Shared, connection: u64) {
 
 /// Nodes made the app's in place: their chats' topics, and agents as the
 /// app shows them.
-fn show_nodes<'a>(shared: &Shared, nodes: impl Iterator<Item = &'a mut Value>) {
+fn show_nodes(shared: &Shared, nodes: &mut [(Box<str>, Value)]) {
     let chats = chats(shared);
     let hub = shared.hub.lock();
-    let mut nodes: Vec<&mut Value> = nodes.collect();
-    let now_ms = crate::app_devices::now_ms();
-    put_away::apply(&mut nodes, &|key| hub.put_away(chats.get(key)?, now_ms));
-    for node in nodes {
+    if nodes.iter().any(|(_, node)| put_away::counts(node)) {
+        let away = hub.chats_put_away(crate::app_devices::now_ms());
+        let mut held: Vec<(&str, &mut Value)> =
+            nodes.iter_mut().map(|(key, node)| (&**key, node)).collect();
+        put_away::apply(&mut held, &away);
+    }
+    for (_, node) in nodes {
         // A node naming a conversation's chat (`chat_key`) gets its topic.
         if let Some(key) = node["chat_key"].as_str() {
             let topic = chats
@@ -349,7 +352,7 @@ fn made(shared: &Shared, texts: Vec<(Box<str>, Box<str>)>) -> Vec<(Box<str>, Val
         .into_iter()
         .filter_map(|(key, text)| Some((key, serde_json::from_str(&text).ok()?)))
         .collect();
-    show_nodes(shared, nodes.iter_mut().map(|(_, node)| node));
+    show_nodes(shared, &mut nodes);
     nodes
         .into_iter()
         .map(|(key, node)| {
@@ -782,21 +785,21 @@ fn contributions(shared: &Shared) -> Result<()> {
     let mut listed = client(shared)?.call_timeout("ui_contributions", json!({}), READ_TIMEOUT)?;
     listed["type"] = json!("ui");
     shared.ui.lock().unwrap_or_else(|p| p.into_inner()).listed = listed;
-    announce(shared);
     Ok(())
 }
 
 /// Announces the contributions as the chats have them, when that changed.
 fn announce(shared: &Shared) {
-    let chats = chats(shared);
     let mut ui = shared.ui.lock().unwrap_or_else(|p| p.into_inner());
     if ui.listed.is_null() {
         return;
     }
     let mut frame = ui.listed.clone();
     let mut hub = shared.hub.lock();
-    let now_ms = crate::app_devices::now_ms();
-    put_away::badges(&mut frame, &|key| hub.put_away(chats.get(key)?, now_ms));
+    put_away::badges(
+        &mut frame,
+        &hub.chats_put_away(crate::app_devices::now_ms()),
+    );
     if ui.frame != frame {
         ui.frame = frame.clone();
         hub.emit(frame);
@@ -855,10 +858,12 @@ pub(crate) fn watch(shared: Arc<Shared>) -> Result<()> {
                     }
                 }
                 let now = shared.hub.lock().put_away_changes();
-                let relink = relinked.elapsed() >= RELINK || now != put;
-                if all || !fetch.is_empty() || relink {
+                let news = all || !fetch.is_empty() || now != put;
+                if news {
                     put = now;
                     announce(&shared);
+                }
+                if news || relinked.elapsed() >= RELINK {
                     refresh(&shared, &fetch, all);
                     fetch.clear();
                     all = false;

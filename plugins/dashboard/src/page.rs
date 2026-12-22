@@ -43,7 +43,7 @@ const LANES: [(&str, &str, &str, &str, &str, &str); 4] = [
 /// The page and the agents needing the owner, for the nav badge.
 pub struct Built {
     pub page: Value,
-    /// The conversations.
+    /// The conversations, sorted: their order on the page is no news to the badge.
     pub needs: Vec<String>,
 }
 
@@ -138,8 +138,8 @@ fn project(name: &str) -> Value {
 /// The longest node key the worker takes.
 const MAX_KEY: usize = 200;
 
-/// The most bytes of conversation keys a project's row names: the worker takes nodes of 16 KiB.
-const MAX_AWAKE: usize = 12 * 1024;
+/// The most live agents a project's row names, each 19 bytes: the worker takes nodes of 16 KiB.
+const MAX_AWAKE: usize = 700;
 
 /// A node's key: `PREFIX:NAME`, or, when that is longer than the worker
 /// takes (sandboxes' conversation keys are long, and a team's names two),
@@ -149,11 +149,7 @@ fn node_key(prefix: &str, name: &str) -> String {
     if key.len() <= MAX_KEY && !key.chars().any(char::is_control) {
         return key;
     }
-    // FNV-1a: the same name keys the same node on every build.
-    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{prefix}#{hash:016x}")
+    format!("{prefix}#{}", overview::short_key(name))
 }
 
 /// Each manager's tree: its card's `team` lists `team:MANAGER:MEMBER` nodes,
@@ -373,18 +369,16 @@ pub fn build_with(
         "lanes".into(),
         json!({"kind": "lanes", "open": open, "awake": true, "animate": "move", "children": lanes}),
     );
-    // How many cards are put away, and what shows or hides them: messaging words these, as it
-    // alone knows the chats the owner snoozed or settled. Nothing shows until it does.
-    for (key, picks) in [("away:show", json!(["show"])), ("away:hide", json!([]))] {
-        nodes.insert(
-            key.into(),
-            json!({"kind": "row", "awake": true, "only": {"away": ["never"]},
-                "on": {"filter": {"away": picks}}}),
-        );
-    }
+    // What shows or hides the cards put away: messaging fills it in, as it alone knows the chats
+    // the owner snoozed or settled. It does not show until then.
+    nodes.insert(
+        "away:line".into(),
+        json!({"kind": "row", "awake": true, "only": {"away": ["never"]},
+            "on": {"filter": {"away": ["show"]}}}),
+    );
     nodes.insert(
         "away".into(),
-        json!({"kind": "list", "children": ["away:show", "away:hide"]}),
+        json!({"kind": "list", "children": ["away:line"]}),
     );
 
     // The filters.
@@ -406,7 +400,7 @@ pub fn build_with(
         .collect();
     nodes.insert(
         "filters".into(),
-        json!({"kind": "filter_bar", "facets": [
+        json!({"kind": "filter_bar", "awake": true, "facets": [
             {"id": "muted", "label": "Hide muted", "style": "toggle",
                 "options": [{"value": "show", "label": "Show muted"}]},
             {"id": "project", "label": "Project", "style": "menu", "options": project_options},
@@ -539,18 +533,12 @@ pub fn build_with(
         }
         seen.len()
     };
-    let active_projects = live_projects.len();
-    let projects_text = if total_projects == 0 {
-        "None yet".to_owned()
-    } else if active_projects > 0 {
-        format!("{total_projects} · {active_projects} active")
-    } else {
-        total_projects.to_string()
-    };
+    let projects_text = overview::projects_text(total_projects, live_projects.len());
+    let projects_awake = json!({"projects": total_projects});
     nodes.insert(
         "coming:projects".into(),
         json!({"kind": "row", "title": "Projects",
-            "spans": [{"text": projects_text, "faint": true}],
+            "spans": [{"text": projects_text, "faint": true}], "awake": projects_awake,
             "on": {"page": "projects"}}),
     );
     coming.push("coming:projects".into());
@@ -563,6 +551,7 @@ pub fn build_with(
         "strip:projects".into(),
         json!({"kind": "row", "kicker": "Projects", "label": "Projects",
             "spans": [{"text": projects_text, "faint": total_projects == 0, "mono": true}],
+            "awake": projects_awake,
             "on": {"page": "projects"}}),
     );
 
@@ -619,7 +608,11 @@ pub fn build_with(
     );
     Built {
         page: json!({"page": PAGE, "title": "Overview", "root": "top", "nodes": nodes}),
-        needs: asking,
+        needs: {
+            let mut needs = asking;
+            needs.sort_unstable();
+            needs
+        },
     }
 }
 
@@ -677,15 +670,19 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
         .filter_map(Value::as_str)
         .collect();
     let mut ordered: Vec<(String, Counts)> = by_name.into_iter().collect();
+    // Chats first, then the pinned in their order, then the rest.
+    let rank = |name: &str| match name {
+        vendetta_protocol::CHATS => 0,
+        _ => {
+            1 + pinned_order
+                .iter()
+                .position(|p| *p == name)
+                .unwrap_or(pinned_order.len())
+        }
+    };
     ordered.sort_by_key(|(name, counts)| {
-        let pin_idx = pinned_order
-            .iter()
-            .position(|p| p == name)
-            .unwrap_or(usize::MAX);
         (
-            name != vendetta_protocol::CHATS,
-            pin_idx == usize::MAX,
-            pin_idx,
+            rank(name),
             counts.needs.is_empty(),
             counts.working.is_empty(),
             counts.ready.is_empty(),
@@ -735,12 +732,14 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
             "on": {"navigate": {"project": {"name": name}}},
             "actions": actions,
         });
-        // Messaging counts these again without the chats put away; a project of more than a
-        // node holds keeps the whole count.
-        let awake = json!({"spans": [lead, counted],
-            "chats": [counts.needs, counts.working, counts.ready, counts.ended]});
-        if awake.to_string().len() <= MAX_AWAKE {
-            row["awake"] = awake;
+        // Messaging counts these again without the chats put away, and orders the rows by it.
+        let live = [&counts.needs, &counts.working, &counts.ready];
+        let short = |lane: &Vec<String>| -> Vec<String> {
+            lane.iter().map(|key| overview::short_key(key)).collect()
+        };
+        if live.map(Vec::len).iter().sum::<usize>() <= MAX_AWAKE {
+            row["awake"] = json!({"spans": [lead, counted], "chats": live.map(short),
+                "ended": counts.ended.len(), "row": key, "rank": rank(name)});
         }
         nodes.insert(key.clone(), row);
         children.push(key);
@@ -757,32 +756,10 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
         .iter()
         .filter(|(_, c)| c.needs.len() + c.working.len() + c.ready.len() > 0)
         .count();
-    let subtitle = if ordered.is_empty() {
-        "No projects yet".to_owned()
-    } else if active > 0 {
-        format!(
-            "{} {} · {active} active",
-            ordered.len(),
-            if ordered.len() == 1 {
-                "project"
-            } else {
-                "projects"
-            }
-        )
-    } else {
-        format!(
-            "{} {}",
-            ordered.len(),
-            if ordered.len() == 1 {
-                "project"
-            } else {
-                "projects"
-            }
-        )
-    };
     nodes.insert(
         "head".into(),
-        json!({"kind": "header", "title": "Projects", "subtitle": subtitle,
+        json!({"kind": "header", "title": "Projects", "awake": {"projects": ordered.len()},
+            "subtitle": overview::projects_subtitle(ordered.len(), active),
             "search": true, "search_label": "Search projects", "trailing": ["back", "new"]}),
     );
     nodes.insert(
@@ -802,7 +779,10 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
                 "text": "Start an agent in a folder to track its project here."}),
         );
     } else {
-        nodes.insert("list".into(), json!({"kind": "list", "children": children}));
+        nodes.insert(
+            "list".into(),
+            json!({"kind": "list", "children": children, "awake": true}),
+        );
     }
     nodes.insert(
         "top".into(),
@@ -990,6 +970,63 @@ mod tests {
         let hidden = |id: &str| nodes[&format!("agent:{id}")]["only"].is_object();
         assert!(hidden("quiet") && hidden("member"));
         assert!(!hidden("approves") && !hidden("spent"));
+    }
+
+    /// Messaging alone knows the chats put away: this is what it counts again without them.
+    #[test]
+    fn what_counts_agents_is_marked_for_messaging_and_draws_the_same_without_it() {
+        let built = build(&overview(), &HashMap::new());
+        let page = nodes(&built);
+        for (card, lane) in [
+            ("member", "needs"),
+            ("lead", "working"),
+            ("sub", "ready"),
+            ("gone", "ended"),
+        ] {
+            assert_eq!(page[&format!("agent:{card}")]["lane"], lane);
+        }
+        assert!(
+            page[&team_key("lead", "sub")]["lane"].is_null(),
+            "a copy is not counted"
+        );
+        for key in ["head", "lanes", "filters", "away:line"] {
+            assert_eq!(page[key]["awake"], true, "{key}");
+        }
+        for key in ["strip:projects", "coming:projects"] {
+            assert_eq!(page[key]["awake"], json!({"projects": 2}), "{key}");
+        }
+        // Until messaging fills it in, the line does not show.
+        let drawn: vendetta_kit::ui::Page = serde_json::from_value(built.page.clone()).unwrap();
+        let seen = vendetta_kit::ui::visible(&drawn, &vendetta_kit::ui::Filter::default());
+        assert!(seen.hidden.contains(&"away:line".to_owned()) && seen.lines.is_empty());
+
+        // The badge names its chats, in one order however they sit in the lane.
+        let asking = |order: [&str; 2]| {
+            let agents = order.map(|id| agent(id, "web", "claude", "question"));
+            contributions(&build(&json!({"attention": agents}), &HashMap::new()).needs)
+        };
+        assert_eq!(asking(["b", "a"])[0]["badge_chats"], json!(["a", "b"]));
+        assert_eq!(asking(["b", "a"]), asking(["a", "b"]));
+    }
+
+    #[test]
+    fn a_projects_row_names_its_live_agents_unless_they_are_too_many() {
+        let many = |count: usize| {
+            let agents: Vec<Value> = (0..count)
+                .map(|n| agent(&format!("a{n}"), "web", "claude", "running"))
+                .collect();
+            let overview =
+                json!({"running": agents, "ended": [agent("old", "web", "claude", "exited")]});
+            let page = build_projects(&overview, &json!({}), &json!({}));
+            page["nodes"]["project:web"].clone()
+        };
+        assert_eq!(
+            many(1)["awake"],
+            json!({"spans": [0, 1], "chats": [[], [overview::short_key("a0")], []],
+                "ended": 1, "row": "project:web", "rank": 1})
+        );
+        assert!(many(MAX_AWAKE).to_string().len() < 16 * 1024);
+        assert!(many(MAX_AWAKE + 1)["awake"].is_null());
     }
 
     #[test]

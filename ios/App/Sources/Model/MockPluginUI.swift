@@ -306,14 +306,14 @@ extension MockSocket {
         var liveProjects: Set<String> = []
         var providers: Set<String> = []
         var leaders: [(key: String, title: String)] = []
-        var held: [JSON] = [], heldFacets: [String: [JSON]] = [:], heldSearch: [JSON] = []
+        var held: [String: [JSON]] = [:]
         for lane in lanes {
             var cards: [JSON] = []
             for agent in shown[lane.id] ?? [] {
                 let card = key(agent)
                 let project = agent["project"].string ?? ""
                 let provider = agent["provider"].string ?? ""
-                if lane.id != "ended", !project.isEmpty, !quiet(agent) { liveProjects.insert(project) }
+                if lane.id != "ended", !project.isEmpty, counted(agent) { liveProjects.insert(project) }
                 if let at = projects.firstIndex(where: { $0.name == project }) {
                     projects[at].needs = projects[at].needs || lane.id == "needs"
                 } else {
@@ -330,13 +330,12 @@ extension MockSocket {
                     "kind": "agent", "style": "card", "agent": agent, "facets": .object(facets),
                     "search": [.string(title), agent["detail"], .string(project), .string(provider)],
                 ]
-                if quiet(agent) { node["only"] = ["muted": ["show"]] }
-                // Messaging puts these behind the page's line.
-                if putAway(agent) != nil {
+                if quiet(agent) {
+                    node["only"] = ["muted": ["show"]]
+                } else if let why = putAway(agent) {
+                    // Messaging puts these behind the page's line.
                     node["only"] = ["away": ["show"]]
-                    held.append(agent)
-                    for (facet, values) in facets { heldFacets[facet, default: []].append(contentsOf: values.array ?? []) }
-                    heldSearch += node["search"]?.array ?? []
+                    held[why, default: []].append(.string("agent:\(card)"))
                 }
                 // One out of usage waits with nothing to answer.
                 if lane.id == "needs", agent["state"] != "limited" { node["answers"] = true }
@@ -389,9 +388,10 @@ extension MockSocket {
             return a.needs != b.needs ? a.needs : a.name < b.name
         }
         leaders.sort { ($0.title, $0.key) < ($1.title, $1.key) }
+        let line: [JSON] = held.isEmpty ? [] : [["id": "away", "label": "Put away", "style": "line", "options": [["value": "show", "label": "Shown"]]]]
         nodes["filters"] = [
             "kind": "filter_bar",
-            "facets": [
+            "facets": .array([
                 ["id": "muted", "label": "Hide muted", "style": "toggle", "options": [["value": "show", "label": "Show muted"]]],
                 ["id": "project", "label": "Project", "style": "menu",
                  "options": .array(projects.filter { !$0.name.isEmpty }.map { ["value": .string($0.name), "label": .string($0.name), "project": ["name": .string($0.name)]] })],
@@ -399,8 +399,7 @@ extension MockSocket {
                  "options": .array(providers.sorted().map { ["value": .string($0), "label": .string($0), "provider": .string($0)] })],
                 ["id": "team", "label": "Team", "style": "menu", "icon": ["symbol": "team"],
                  "options": .array(leaders.map { ["value": .string($0.key), "label": .string($0.title)] })],
-                ["id": "away", "label": "Put away", "style": "line", "options": [["value": "show", "label": "Shown"]]],
-            ],
+            ] + line),
         ]
         let verdict = [asking > 0 ? "\(asking) \(asking == 1 ? "needs" : "need") you" : nil, busy > 0 ? "\(busy) working" : nil]
             .compactMap { $0 }.joined(separator: " · ")
@@ -501,15 +500,11 @@ extension MockSocket {
         nodes["strip"] = [
             "kind": "stack", "axis": "row", "style": "strip", "show": "wide", "title": "Coming up", "children": ["strip:projects", "strip:next", "strip:today", "usage"],
         ]
-        if !held.isEmpty {
-            for (verb, picks, rule) in [("Show", ["show"], "unless"), ("Hide", [], "only")] as [(String, [JSON], String)] {
-                nodes["away:\(verb.lowercased())"] = [
-                    "kind": "row", "title": .string("\(verb) \(awayWords(held))"), "facets": .object(heldFacets.mapValues(JSON.array)),
-                    "search": .array(heldSearch), rule: ["away": ["show"]], "on": ["filter": ["away": .array(picks)]],
-                ]
-            }
-        }
-        nodes["away"] = ["kind": "list", "children": .array(held.isEmpty ? [] : ["away:show", "away:hide"])]
+        nodes["away:line"] = [
+            "kind": "row", "put_away": ["snoozed": .array(held["snoozed"] ?? []), "settled": .array(held["settled"] ?? [])],
+            "on": ["filter": ["away": ["show"]]],
+        ]
+        nodes["away"] = ["kind": "list", "children": ["away:line"]]
         nodes["top"] = ["kind": "stack", "children": ["head", "filters", "notices", "lanes", "away", "strip"]]
         return nodes
     }
@@ -519,7 +514,7 @@ extension MockSocket {
         for name in Self.projects.values where !name.isEmpty { counts[name] = counts[name] ?? (0, 0, 0, 0) }
         var away: [String: [JSON]] = [:]
         for (slot, agents) in lanes(overview) {
-            for agent in agents where !quiet(agent) || putAway(agent) != nil {
+            for agent in agents where !quiet(agent) {
                 let name = agent["project"].string ?? ""
                 guard !name.isEmpty else { continue }
                 if putAway(agent) != nil {

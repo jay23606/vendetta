@@ -1,6 +1,7 @@
 //! Snooze and Settle: what they save, what wakes and unsettles a chat, and
 //! what settles on its own.
 use super::*;
+use crate::app::lifecycle::Away;
 
 const NOW: i64 = 1_800_000_000_000;
 const HOUR: i64 = 3_600_000;
@@ -544,4 +545,36 @@ fn a_chat_whose_pull_request_merged_or_closed_settles_once_its_turn_ended() {
     // The totals going leaves the chat as it is.
     git(None);
     assert!(last_topic(&hub).get("git").is_none());
+}
+
+#[test]
+fn a_chat_is_put_away_until_its_snooze_ends_or_it_is_back_and_the_master_never() {
+    let (_directory, hub, mut app) = hub();
+    let ids: Vec<String> = (0..3).map(|_| topic(&mut app).thread.unwrap()).collect();
+    let mut state = hub.lock();
+    for (id, key) in ids.iter().zip(["snoozed", "settled", "master"]) {
+        state.conversation_keys.insert(id.clone(), key.into());
+    }
+    assert!(state.chats_put_away(NOW).is_empty());
+    let before = state.put_away_changes();
+    state.snooze(&ids[0], NOW + HOUR, NOW).unwrap();
+    for id in &ids[1..] {
+        state.settle(id, wire::SettledWhy::Manual, NOW).unwrap();
+    }
+    assert!(state.put_away_changes() > before);
+    state.has_master = true;
+    state.masters.insert(ids[2].clone());
+    let away = |state: &State, now| -> BTreeMap<String, Away> {
+        state.chats_put_away(now).into_iter().collect()
+    };
+    let both = [("settled", Away::Settled), ("snoozed", Away::Snoozed)];
+    assert_eq!(
+        away(&state, NOW + HOUR - 1),
+        both.map(|(key, why)| (key.to_owned(), why)).into()
+    );
+    assert_eq!(
+        away(&state, NOW + HOUR),
+        [("settled".to_owned(), Away::Settled)].into(),
+        "awake at its very time, before any sweep"
+    );
 }

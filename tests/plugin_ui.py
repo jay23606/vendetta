@@ -218,11 +218,13 @@ def main():
             print('PASS the card moves to Needs you by patch, under the same key, and the badge follows')
 
             # Snoozed, the chat leaves the Overview as it leaves the list, and is back at its time.
-            shown = lambda n: (n['head']['subtitle'], n['away:show'].get('title'), n[key].get('only'))
+            shown = lambda n: (n['head']['subtitle'], n['away:line'].get('put_away'), n[key].get('only'))
+            assert not any(facet['id'] == 'away' for facet in nodes['filters']['facets']), nodes['filters']
             until = int(time.time() * 1000) + 5000
             device.send({'type': 'agents', 'request': 'snooze-1', 'action': 'snooze', 'args': {'topic': chat, 'until_ms': until}})
-            follow(lambda n: shown(n) == ('All quiet', 'Show 1 snoozed chat', {'away': ['show']}), 'the snoozed card put away')
-            assert nodes['away:show']['unless'] == {'away': ['show']}, nodes['away:show']
+            follow(lambda n: shown(n) == ('All quiet', {'snoozed': [key], 'settled': []}, {'away': ['show']}), 'the snoozed card put away')
+            assert 'only' not in nodes['away:line'], nodes['away:line']
+            assert any(facet['id'] == 'away' for facet in nodes['filters']['facets']), nodes['filters']
             assert not any(set(node) & {'awake', 'lane'} for node in nodes.values()), nodes
             follow(lambda n: shown(n)[0] == '1 needs you' and shown(n)[2] is None, 'the card back when its snooze ends')
             assert time.time() * 1000 >= until, 'the card came back early'

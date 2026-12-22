@@ -170,40 +170,45 @@ extension AppModelTests {
         func shows(_ card: String, _ filter: UiFilter = UiFilter()) -> Bool {
             (try? self.page(model).layouts(filter).narrow.hidden.contains("agent:\(card)")) == false
         }
-        func line(_ verb: String, _ filter: UiFilter = UiFilter()) -> String? {
-            guard let page = try? page(model), let row = page.nodes["away:\(verb)"],
-                !page.layouts(filter).narrow.hidden.contains("away:\(verb)") else { return nil }
-            return row["title"].string
+        func line(_ filter: UiFilter = UiFilter()) -> String? {
+            guard let page = try? page(model) else { return nil }
+            let layout = page.layouts(filter).narrow
+            return layout.hidden.contains("away:line") ? nil : page.node("away:line", in: layout)["title"].string
+        }
+        func pressed(_ filter: UiFilter) throws -> UiFilter {
+            let page = try page(model)
+            guard case .filter(let picks)? = page.read("away:line", in: page.layouts(filter).narrow).on else {
+                XCTFail("the line filters")
+                return filter
+            }
+            return filter.setting(picks)
         }
         XCTAssertTrue(shows("conv-t-x0"))
-        XCTAssertNil(line("show"))
+        XCTAssertNil(line())
         let badge = try XCTUnwrap(model.uiSlot("nav").first?.badge)
 
         await model.setSettled(topic: "t-coach", true)
         let settled = await wait { !shows("conv-t-coach") }
         XCTAssertTrue(settled, "settled, it leaves Ready")
-        XCTAssertEqual(line("show"), "Show 1 settled chat")
+        XCTAssertEqual(line(), "Show 1 settled chat")
+        XCTAssertNil(line(UiFilter(facets: ["project": ["shop"]])), "none of the cards the filter leaves is put away")
         let until = Date().timeIntervalSince1970 * 1000 + 2500
         await model.setSnoozed(topic: "t-x0", until: Date(timeIntervalSince1970: until / 1000))
         let snoozed = await wait { !shows("conv-t-x0") }
         XCTAssertTrue(snoozed, "snoozed, it leaves Needs you")
-        XCTAssertEqual(line("show"), "Show 1 snoozed and 1 settled chats")
+        XCTAssertEqual(line(), "Show 1 snoozed and 1 settled chats")
         let counted = await wait { model.uiSlot("nav").first?.badge == badge - 1 }
         XCTAssertTrue(counted, "the badge counts the others")
 
-        let on = try XCTUnwrap(UiOn(try page(model).nodes["away:show"]?["on"] ?? .null))
-        guard case .filter(let picks) = on else { return XCTFail("the line filters") }
-        let shown = UiFilter().setting(picks)
+        let shown = try pressed(UiFilter())
         XCTAssertTrue(shows("conv-t-coach", shown) && shows("conv-t-x0", shown))
-        XCTAssertEqual(line("hide", shown), "Hide 1 snoozed and 1 settled chats")
-        XCTAssertNil(line("show", shown))
-        guard case .filter(let none)? = UiOn(try page(model).nodes["away:hide"]?["on"] ?? .null) else { return XCTFail("so does Hide") }
-        XCTAssertEqual(shown.setting(none), UiFilter())
+        XCTAssertEqual(line(shown), "Hide 1 snoozed and 1 settled chats")
+        XCTAssertEqual(try pressed(shown), UiFilter())
 
         let awake = await wait(8) { shows("conv-t-x0") }
         XCTAssertTrue(awake, "back when its snooze ends")
         XCTAssertGreaterThanOrEqual(Date().timeIntervalSince1970 * 1000, until)
-        XCTAssertEqual(line("show"), "Show 1 settled chat")
+        XCTAssertEqual(line(), "Show 1 settled chat")
         let whole = await wait { model.uiSlot("nav").first?.badge == badge }
         XCTAssertTrue(whole)
     }
