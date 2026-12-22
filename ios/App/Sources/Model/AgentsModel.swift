@@ -812,8 +812,9 @@ extension AppModel {
                 say("set_choice", "unread")
                 return false
             }
-            Haptics.success()
-            say("set_choice", "done", subject: .about(detail: AgentChoice.summary(change, choices: choices)))
+            let switching = change.switching == true
+            if switching { Haptics.select() } else { Haptics.success() }
+            say("set_choice", "done", subject: .about(on: switching, detail: AgentChoice.summary(change, choices: choices)))
             return true
         case .failed(let message):
             Haptics.error()

@@ -119,9 +119,13 @@ impl Rule {
 
 static EVERY: Harnesses = Harnesses::Many(Vec::new());
 
-/// `rules` checked: each with exactly one of `deny`/`allow`, each harness
-/// one `known` knows or `"*"`, and its names plain.
-pub fn validate(rules: &[Rule], known: impl Fn(&str) -> bool) -> Result<()> {
+/// `rules` checked: each with exactly one of `deny`/`allow`, each harness `"*"` or one
+/// this host knows, itself or by its plugin in `plugins`, and its names plain.
+pub fn validate(rules: &[Rule], plugins: &[String]) -> Result<()> {
+    check(rules, Some(plugins))
+}
+
+fn check(rules: &[Rule], plugins: Option<&[String]>) -> Result<()> {
     ensure!(
         rules.len() <= MAX_RULES,
         "placement holds at most {MAX_RULES} rules"
@@ -138,10 +142,11 @@ pub fn validate(rules: &[Rule], known: impl Fn(&str) -> bool) -> Result<()> {
             "{at} names no harness: give an id, a list of ids, or \"*\""
         );
         for id in harnesses.ids() {
+            let Some(plugins) = plugins else { continue };
             ensure!(
-                id == "*" || known(id),
+                id == "*" || known(id, plugins),
                 "{at} names unknown harness {id:?}; it takes \"*\" or one of {}",
-                crate::settings::harnesses::launchable_ids()
+                crate::settings::harnesses::ids(plugins)
             );
         }
         if let Some(on) = &rule.on {
@@ -176,19 +181,17 @@ fn plain(name: &str) -> bool {
 
 /// A harness this host knows: one in the registry, or an enabled harness
 /// plugin's (`harness-ID`) before it declares itself.
-pub fn known_here(plugins: &[String]) -> impl Fn(&str) -> bool + '_ {
-    move |id| {
-        crate::harnesses::get(id).is_some()
-            || plugins
-                .iter()
-                .any(|plugin| plugin.strip_prefix("harness-") == Some(id))
-    }
+fn known(id: &str, plugins: &[String]) -> bool {
+    crate::harnesses::get(id).is_some()
+        || plugins
+            .iter()
+            .any(|plugin| plugin.strip_prefix("harness-") == Some(id))
 }
 
 /// The coordinator's rules, checked for shape only: they reach workers that
 /// know other harnesses, where an id unknown there simply never matches.
 pub fn shape(rules: &[Rule]) -> Result<()> {
-    validate(rules, |_| true)
+    check(rules, None)
 }
 
 /// What a joined worker says of rules in its own config, which it ignores:
@@ -236,9 +239,8 @@ mod tests {
 
     fn parse(text: &str) -> Result<Vec<Rule>> {
         let file: File = toml::from_str(text)?;
-        validate(&file.placement, |id| {
-            ["claude", "omp", "codex"].contains(&id)
-        })?;
+        let plugins = ["harness-claude", "harness-omp", "harness-codex"].map(str::to_owned);
+        validate(&file.placement, &plugins)?;
         Ok(file.placement)
     }
 
@@ -279,7 +281,10 @@ mod tests {
         for (text, says) in [
             ("[[placement]]\non = { os = \"macos\" }", "neither"),
             ("[[placement]]\ndeny = \"claude\"\nallow = \"omp\"", "both"),
-            ("[[placement]]\ndeny = \"emacs\"", "unknown harness"),
+            (
+                "[[placement]]\ndeny = \"emacs\"",
+                "unknown harness \"emacs\"; it takes \"*\" or one of claude, codex, omp",
+            ),
             ("[[placement]]\ndeny = []", "names no harness"),
             (
                 "[[placement]]\ndeny = \"claude\"\non = { os = \"windows\" }",

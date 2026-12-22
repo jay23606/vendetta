@@ -429,10 +429,7 @@ impl Config {
             crate::settings::placement::shape(&config.placement)?;
         } else {
             let plugins = vendetta_plugins::harness_plugin_names(&config.plugins);
-            crate::settings::placement::validate(
-                &config.placement,
-                crate::settings::placement::known_here(&plugins),
-            )?;
+            crate::settings::placement::validate(&config.placement, &plugins)?;
         }
         Ok((config, unknown))
     }

@@ -22,12 +22,13 @@ The owner's rules: change them only when asked; add new ones here.
   time.
 - Claude keeps a running Mod until its turn ends: the helper reads a Mod one release older or
   newer, ignoring unknown fields. A reloaded Mod's helper ends the one before it.
-- A reloaded Mod takes up the idle loop its predecessor settled in the same process, unless
-  activity came since; never at startup or resume. There, the band drawn before the start
-  settled counts once it has, unless anything came since (Claude redraws it only on change).
-- The Mod reports without events (an idle session may see none for days): a heartbeat binds a
-  session unread at its event; its two timers re-arm each other; a heartbeat whose native call
-  never settles is left behind.
+- A reloaded Mod takes up the idle loop its predecessor settled in the same process, and its open
+  dialog, unless activity came since; never at startup or resume. There, the band drawn before
+  the start settled counts once it has, unless anything came since (Claude redraws it only on
+  change).
+- The Mod reports without events (idle, it sees none): a heartbeat binds a session
+  unread at its event; its two timers re-arm each other; one whose native call never settles
+  is left behind.
 - Commands expire without replay; reloads, session changes, and process replacement
   invalidate pending work.
 - Persist only lifetime and ownership metadata, never question, task, or prompt contents. Task
@@ -59,18 +60,17 @@ The owner's rules: change them only when asked; add new ones here.
   refuse with that reason; never work around it.
 - Mid-turn prompts are held in `$.state`, join the next root tool result exactly once, else
   fall to Claude's queue at turn end or reload. A known slash command is held with them, never
-  joins a tool result, and runs through Claude's command API at turn end or reload, in order;
-  it settles once run, or once idle-running 4.5 s with no dialog (`/compact`), what comes
-  meanwhile held in order.
+  joins a tool result, and runs through Claude's command API at turn end or reload, in order,
+  one at a time (`startCommand`: what each state of it holds, refuses and tells).
 - An interrupted turn keeps held prompts out of refused tools' results; they run next. Send
   now only while one is held and none joined. Until that turn ends, later calls are refused
-  before they start. A band above Claude's prompt shows held prompts.
+  before they start.
 - Each prompt is reported read once it joins or enters input, dropped when refused; never sent
   again. `withdraw` only while held, through the same versioned write a join races with.
 - Reject remote `/new` and `/clear` before input or durable reset intent; never forward them
   as model text. Keep observing local `/clear`.
 - A built-in that opens a panel never runs from Vendetta: an info-only one run bare is
-  answered from what the Mod reads (`hooks/answers.js`); the rest are refused unrun.
+  answered from what the Mod reads (`hooks/answers.js`), the rest refused unrun.
 - `/model` from an app: the Mod answers PreModelSwitch `allow` for that switch alone; other
   hooks' ask or block stands.
 - Provider-tagged OMP/Claude profiles keep exact launch flags and binding identity across
@@ -89,20 +89,22 @@ permission dialog or other dialog, or close a panel.
   call made again within two minutes, only where Claude would ask. Subagents' dialogs, tools
   that need the person, and ones under a ceiling stay the terminal's.
 - Never answer trust dialogs. Managed launches pre-accept trust for the git root (or
-  directory) via `hasTrustDialogAccepted` under Claude's config lock (creating a missing
-  `~/.claude.json`, 0600) and set `hasCompletedOnboarding` only where absent; on failure Claude
-  asks. Installing never changes authentication, permission policy, trust, or other plugins.
+  directory) via `hasTrustDialogAccepted` under Claude's config lock and set
+  `hasCompletedOnboarding` only where absent; on failure Claude asks. Installing never
+  changes authentication, permission policy, trust, or other plugins.
 - A command unsettled while a dialog holds Claude's keys, or sent during one, settles
   `terminal` (`terminal_prompt`), never queued.
 - Dialogs the Mod did not raise (Claude's confirmations, MCP elicitations) are published as
   `dialog`, reading `input`. The owner alone answers from a chat (`answer_agent_dialog`,
   supervised plugins and the chooser) by keys: a digit, a one-field MCP form, else off the
-  screen (`blocker.rs`). The worker types into the tmux pane through its pinned-pane guard, only
-  once the dialog has shown 150 ms (Claude refuses keys sooner); one still open after is the
-  terminal's, never typed again. Esc only on the owner's tap, or unasked on a show-only view
-  (`/mcp`, settings) when the owner's message comes. Never Claude's settings.
-- The Mod finds those dialogs with an empty `prompt.fill` at the caret; MCP forms open at the
-  Elicitation hook and close at ElicitationResult.
+  screen (`blocker.rs`). The worker types through its pinned-pane guard, only once the dialog
+  has shown 150 ms; one still open after is the terminal's, never typed again. Esc only on
+  the owner's tap, or unasked on a show-only view (`/mcp`, settings) when the owner's message
+  comes. Never Claude's settings.
+- Claude is said to ask only when it says so (`session.state` `waiting`), never for a refused
+  empty `prompt.fill`, which any panel gives, nor by a timer. Vendetta's `/model` also asks once
+  its hook asked, or its question is on screen (`unseen`, the worker's): an organization's
+  hooks skip the Mod's.
 
 ## Hooks
 

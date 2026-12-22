@@ -46,6 +46,16 @@ test("an idle Claude agent switches model, then a typed one, each shown at once"
   ]);
 });
 
+test("a switch the agent has not finished is information, not a failure", async () => {
+  const { user, model } = await usage("master", "Master");
+  await user.selectOptions(within(model()).getByRole("combobox", { name: "Switch model" }), "Other…");
+  await user.type(await within(model()).findByRole("textbox", { name: "Model name" }), "slow-switch{Enter}");
+  await waitFor(() => expect(toast()).toHaveTextContent(/^The agent is still switching; its details show the new model once it has\.$/));
+  expect(toast()).not.toHaveClass("toast--error");
+  // Taken as an answer, so the details are read again and the typed name goes.
+  await waitFor(() => expect(within(model()).queryByRole("textbox", { name: "Model name" })).toBeNull());
+});
+
 test("a running Claude agent's effort waits for its turn", async () => {
   const { user, model } = await usage("t1", "Web client parity");
   const effort = within(model()).getByRole("combobox", { name: "Switch effort" });

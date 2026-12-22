@@ -265,6 +265,19 @@
   },
   {
    "action": "set_choice",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "on": true,
+    "detail": "Now on Opus"
+   },
+   "toast": [
+    "The agent is still switching; its details show the new model once it has.",
+    "done"
+   ]
+  },
+  {
+   "action": "set_choice",
    "outcome": "unread",
    "message": "",
    "subject": {},

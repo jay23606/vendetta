@@ -58,9 +58,11 @@ pub(super) struct WireSnapshot {
     #[serde(default)]
     pub(super) approval: Option<Value>,
     #[serde(default)]
-    pub(super) terminal_prompt: Option<Value>,
-    #[serde(default)]
     pub(super) dialog: Option<Value>,
+    #[serde(default)]
+    pub(super) unseen: Option<Value>,
+    #[serde(default)]
+    pub(super) switch: Option<Value>,
     #[serde(default)]
     pub(super) background: Option<Value>,
     #[serde(default)]
@@ -114,12 +116,14 @@ pub(super) struct Snapshot {
     /// The main loop's permission dialog open now, which the owner can answer
     /// from Vendetta.
     pub(super) approval: Option<Approval>,
-    /// The slash command Vendetta ran whose dialog waits for an answer in
-    /// Claude's terminal.
-    pub(super) terminal_prompt: Option<String>,
     /// A dialog open in Claude's terminal that the Mod did not raise and
     /// cannot answer.
     pub(super) dialog: Option<native::Dialog>,
+    /// A dialog the command it runs may open that the Mod cannot tell from
+    /// that command's progress, for the worker to read off the screen.
+    pub(super) unseen: Option<native::Dialog>,
+    /// The newest model switch Vendetta asked for, and how it went.
+    pub(super) switch: Option<native::ModelSwitch>,
     /// Work the session's turn left running in the background: sub-agents
     /// Claude lists as working, and the tasks its last turn's end named.
     pub(super) background: Vec<Background>,
@@ -157,9 +161,10 @@ impl Snapshot {
             usage: part(wire.usage),
             stopped: wire.stopped,
             approval: part(wire.approval),
-            terminal_prompt: part::<String>(wire.terminal_prompt)
-                .filter(|name| !name.is_empty() && name.len() <= 64),
             dialog: part::<native::Dialog>(wire.dialog).filter(|dialog| dialog.validate().is_ok()),
+            unseen: part::<native::Dialog>(wire.unseen)
+                .filter(|dialog| dialog.validate().is_ok() && dialog.question.is_some()),
+            switch: part(wire.switch),
             background: part(wire.background).unwrap_or_default(),
             limit: part::<limit::Hit>(wire.limit).filter(limit::Hit::valid),
             auth_failed: part::<bool>(wire.auth_failed).unwrap_or(false),

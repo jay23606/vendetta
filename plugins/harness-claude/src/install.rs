@@ -10,9 +10,9 @@ use std::{
 use vendetta_harness::config_edit::{self, Whose};
 
 /// The oldest Claude Code the Mod loads in: every event it registers exists
-/// (`tool.run` came in 2.1.326). Claude refuses a Mod naming an unknown event
+/// (`session.state` came in 2.1.333). Claude refuses a Mod naming an unknown event
 /// whole, so the sandbox image's pin is at least this.
-const MINIMUM: [u32; 3] = [2, 1, 326];
+const MINIMUM: [u32; 3] = [2, 1, 333];
 
 const FILES: &[(&str, &str)] = &[
     (
@@ -129,7 +129,7 @@ pub(super) fn install_into(claude: &Path, config: &Path, executable: &Path) -> R
     let version = Command::new(claude)
         .arg("--version")
         .output()
-        .context("Claude Code 2.1.326 or newer is required")?;
+        .context("Claude Code 2.1.333 or newer is required")?;
     ensure!(
         version.status.success(),
         "Cannot determine Claude Code version"
@@ -143,7 +143,7 @@ pub(super) fn install_into(claude: &Path, config: &Path, executable: &Path) -> R
         .context("A stable Claude Code release is required")?;
     ensure!(
         parts.len() == 3 && parts.as_slice() >= MINIMUM.as_slice(),
-        "Upgrade Claude Code to 2.1.326 or newer before installing the native integration"
+        "Upgrade Claude Code to 2.1.333 or newer before installing the native integration"
     );
     let settings_path = config.join("settings.json");
     let settings = match fs::read_to_string(&settings_path) {

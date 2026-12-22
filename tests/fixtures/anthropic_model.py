@@ -4,7 +4,7 @@
 body and its JSON and returns what the model says: a string,
 `tool(id, name, input)` for one tool call, a list of them for calls Claude
 runs one after another, `held(said, until)` for a reply that stops after its
-blocks and ends only once the event `until` is set, or None to leave the
+blocks and ends only once the event `until` is set, `refused(category)`, or None to leave the
 request unanswered. Each reply has its own message ID and reports the `usage` given.
 Model listings answer empty and token counts answer 1, as every Claude test
 needs.
@@ -35,6 +35,13 @@ class held:
         self.said, self.until = said, until
 
 
+class refused:
+    """A request the model's safeguards refuse whole, in `category`."""
+
+    def __init__(self, category):
+        self.category = category
+
+
 replies = itertools.count(1)
 
 
@@ -51,11 +58,15 @@ def stream(said, input_tokens=1, output_tokens=1):
 
 def stream_parts(said, input_tokens=1, output_tokens=1):
     """`stream`'s reply as its blocks and then its end."""
+    details = {}
     calls = said if isinstance(said, list) else [said] if isinstance(said, tool) else None
     if calls:
         blocks = [({'type': 'tool_use', 'id': call.id, 'name': call.name, 'input': {}},
                    {'type': 'input_json_delta', 'partial_json': json.dumps(call.input)}) for call in calls]
         stop = 'tool_use'
+    elif isinstance(said, refused):
+        blocks, stop = [], 'refusal'
+        details = {'stop_details': {'type': 'refusal', 'category': said.category, 'explanation': 'synthetic'}}
     else:
         blocks = [({'type': 'text', 'text': ''}, {'type': 'text_delta', 'text': said})]
         stop = 'end_turn'
@@ -71,7 +82,7 @@ def stream_parts(said, input_tokens=1, output_tokens=1):
             **message(input_tokens, output_tokens), 'content': [], 'stop_reason': None}}),
         *content,
     ]), b''.join([
-        event('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': stop, 'stop_sequence': None},
+        event('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': stop, 'stop_sequence': None, **details},
                                 'usage': {'output_tokens': output_tokens}}),
         event('message_stop', {'type': 'message_stop'}),
     ]))

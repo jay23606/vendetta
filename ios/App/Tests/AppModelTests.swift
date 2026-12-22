@@ -3707,6 +3707,18 @@ extension AppModelTests {
         XCTAssertEqual(info.model?.name, "Fable 5.2 (1M context)")
     }
 
+    /// Taken as an answer, so the details sheet reads the agent again.
+    func testASwitchTheAgentHasNotFinishedIsInformationNotAFailure() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let taken = await model.setAgentChoice(topic: "t-running", LaunchPick(model: "slow-switch"))
+        XCTAssertTrue(taken)
+        XCTAssertEqual(model.toast?.isError, false)
+        XCTAssertEqual(model.toast?.isWarning, false)
+        XCTAssertEqual(model.toast?.text, "The agent is still switching; its details show the new model once it has.")
+    }
+
     /// A model picked before a newer list drops it keeps its name once the app asks again.
     func testAModelANewerListDropsKeepsItsNameInTheApp() async throws {
         let model = model()

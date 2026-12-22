@@ -1273,6 +1273,7 @@ fn a_restarted_worker_journals_no_hook_record_the_history_already_holds() {
         policy_wait: false,
         permission_mode: None,
         turn: None,
+        unseen: None,
     };
     let entries = || -> usize {
         let raw = fs::read(dir.join(format!("hook-agy-{}-8.json", u32::MAX - 1))).unwrap();
@@ -1328,6 +1329,7 @@ fn an_exited_agents_hook_record_is_placed_where_its_hook_ran() {
         policy_wait: false,
         permission_mode: None,
         turn: None,
+        unseen: None,
     };
     record_hook_in(&dir, &record).unwrap();
     let raw = fs::read(dir.join(format!("hook-agy-{}-9.json", u32::MAX - 2))).unwrap();

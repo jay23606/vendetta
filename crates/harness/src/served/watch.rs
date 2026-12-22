@@ -120,6 +120,7 @@ impl Reader {
             policy_wait: false,
             permission_mode: None,
             turn: status.turn.clone(),
+            unseen: None,
         };
         if record.write(directory).is_ok() {
             self.written = Some(status);

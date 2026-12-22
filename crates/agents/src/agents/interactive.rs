@@ -34,7 +34,6 @@ const MAX_REQUEST_BYTES: usize = 24 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Inspection {
     pub question: Option<Question>,
     pub images_supported: bool,
@@ -55,12 +54,17 @@ pub struct Inspection {
     /// typed in its terminal: the worker restarts it once idle.
     #[serde(default)]
     pub replaced: bool,
-    /// The slash command whose dialog waits for an answer in the terminal.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub terminal_prompt: Option<String>,
     /// A dialog open in the terminal that the bridge cannot answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<vendetta_harness::native::Dialog>,
+    /// A dialog the command it runs may open, which the bridge cannot tell from
+    /// that command's progress: open once its screen asks this `question`
+    /// ([`crate::agents::dialogs::open_dialog`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen: Option<vendetta_harness::native::Dialog>,
+    /// The newest model switch its bridge ran for Vendetta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch: Option<vendetta_harness::native::ModelSwitch>,
 }
 
 // Native plans remain memory-only, including their serializable transport form.
@@ -69,7 +73,6 @@ pub use vendetta_protocol::plan::TodoSnapshot;
 use vendetta_protocol::plan::TodoStatus;
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 struct Identity {
     provider: String,
     pid: u32,
@@ -77,8 +80,10 @@ struct Identity {
     session_id: String,
 }
 
+/// What a bridge replies. A deploy leaves helpers of the release before or
+/// after this one running, so a field this build does not know is ignored; what
+/// it reads is checked as ever.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Response {
     v: u8,
     identity: Identity,
@@ -119,9 +124,11 @@ struct Response {
     #[serde(default)]
     approval: Option<vendetta_harness::native::Approval>,
     #[serde(default)]
-    terminal_prompt: Option<String>,
-    #[serde(default)]
     dialog: Option<vendetta_harness::native::Dialog>,
+    #[serde(default)]
+    unseen: Option<vendetta_harness::native::Dialog>,
+    #[serde(default)]
+    switch: Option<vendetta_harness::native::ModelSwitch>,
     /// A Mod bridge's submission's command id, which names its fate.
     #[serde(default)]
     prompt: Option<String>,
@@ -137,7 +144,6 @@ struct Response {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Fate {
     pub(super) id: String,
     pub(super) state: Delivery,
@@ -521,18 +527,6 @@ pub fn send_image(agent: &Agent, start: &str, images: &[Image], text: &str) -> R
         .send_image(images, text)
 }
 
-/// The dialog a Mod-bridged agent has open in its terminal that the bridge
-/// did not raise, as its Mod reads it.
-pub(crate) fn read_dialog(
-    agent: &Agent,
-    start: &str,
-) -> Result<Option<vendetta_harness::native::Dialog>> {
-    if !crate::agents::harness::capabilities(agent.provider.as_str()).has_mod {
-        return Ok(None);
-    }
-    Ok(inspect(agent, start)?.and_then(|inspection| inspection.dialog))
-}
-
 /// The main loop's permission dialog a natively bridged agent has open now,
 /// which the owner can answer from Vendetta; `None` when there is none to
 /// answer, or its bridge offers none (the dialog stays its terminal's).
@@ -714,8 +708,9 @@ impl Client {
             stopped: response.stopped,
             choice_supported: response.choice_supported,
             replaced: response.replaced,
-            terminal_prompt: response.terminal_prompt,
             dialog: response.dialog.filter(|dialog| dialog.validate().is_ok()),
+            unseen: response.unseen.filter(|dialog| dialog.validate().is_ok()),
+            switch: response.switch,
         }))
     }
 

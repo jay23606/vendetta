@@ -8,7 +8,7 @@ function nativeApi($) {
   return {
     session: {
       id: () => $.session.id(), cwd: () => $.session.cwd(), turns: () => $.session.turns(),
-      usage: args => $.session.usage(args),
+      usage: args => $.session.usage(args), model: () => $.session.model(),
       append: input => $.session.append(input),
       version: () => $.session.version(),
       info: () => $.session.info(),
@@ -196,6 +196,7 @@ export const register = on => {
     const api = nativeApi($);
     readiness.activity();
     bridge.activity++;
+    bridge.turnOver = e.turnId;
     await bind(api);
     const epoch = bridge.epoch;
     const generation = readiness.generation;
@@ -235,6 +236,12 @@ export const register = on => {
     return { sections };
   });
 
+  // Observed: whether Claude waits on the person, and on what.
+  on('session.state', ($, e, next) => {
+    bridge.sessionState(nativeApi($), e);
+    return next(e);
+  });
+
   // Observed: what the status line reads, after each turn and as a limit moves.
   on('session.measure', async ($, e, next) => {
     const result = await next(e);
@@ -243,14 +250,7 @@ export const register = on => {
     return result;
   });
 
-  // The owner chose the model Vendetta switches to in an app, after the
-  // switch's cost was theirs to weigh: Claude does not ask again in the
-  // terminal. Another hook's ask or block stands.
-  on('classic.PreModelSwitch', async ($, e, next) => {
-    const result = await next(e);
-    if (!bridge.switchChosen(e) || result.block !== undefined || result.permissionDecision !== undefined) return result;
-    return { ...result, permissionDecision: 'allow' };
-  });
+  on('classic.PreModelSwitch', ($, e, next) => bridge.checkSwitch(e, () => next(e)));
 
   // An MCP server asks the person for input through Claude's own form: told,
   // with how its terminal takes an answer, and closed with its result or

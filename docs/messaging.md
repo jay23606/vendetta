@@ -182,6 +182,8 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   their selectors or dialogs, on a card with its text, Dismiss (Esc), and Leave it. Other MCP forms, such as one of
   several fields or a number, and Claude outside tmux get a message instead,
   "Claude is asking in its terminal:", with the question and its choices; answer it there.
+  Once it closes, the message says so. A panel left open while Claude works is never told
+  as a question.
 - **A card that can no longer be answered** loses its buttons in the iPhone and web
   apps and says why. If the agent exited, the card says to send a message, which resumes
   the conversation. If another process took the conversation over, the dialog closed or

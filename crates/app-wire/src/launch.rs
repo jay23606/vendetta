@@ -189,7 +189,8 @@ pub struct LaunchModel {
 
 /// `agents set_choice`: the model and effort a chat's running agent was
 /// moved to, the part not changed absent. `queued` when it waits for the
-/// running turn to end; `saved` when its restores run with them too.
+/// running turn to end; `saved` when its restores run with them too;
+/// `switching` when the agent has not finished, and may yet refuse or ask.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AgentChoiceChange {
@@ -199,6 +200,8 @@ pub struct AgentChoiceChange {
     pub effort: Option<String>,
     pub queued: bool,
     pub saved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switching: bool,
 }
 
 /// `agents team_choices` and `set_team_choice`: what the agents a manager

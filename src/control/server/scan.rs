@@ -128,6 +128,7 @@ pub(super) fn fates_loop(hub: &Mutex<Hub>, stop: &AtomicBool) {
         }
         added = now;
         vendetta_agents::agents::prompts::save(&prompts);
+        vendetta_agents::agents::switches::refresh();
         thread::sleep(FILE_TICK);
     }
 }

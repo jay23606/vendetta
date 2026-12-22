@@ -511,7 +511,7 @@ pub(in super::super) fn spawn_call(
                 value = chat_commands(&value, &harnesses);
             } else if method == "set_agent_choice" {
                 // A refusal says why in the owner's words; nothing changed.
-                if value["changed"] != true {
+                if value["changed"] != true && value["switching"] != true {
                     bail!(
                         "{}",
                         value["message"]

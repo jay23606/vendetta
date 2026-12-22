@@ -36,7 +36,7 @@ Bridge helper, native record, or `/proc` reading changes also run `python3 tests
 [NEW_DIR [OLD_DIR]]`, which checks a session takes input again after its binaries are replaced
 and the worker restarts (from an older build, given its release folder), after its helper is
 killed, and after its records could not be written for a while, as on a full disk, reading
-unknown meanwhile; idle, it keeps its activity time across the reinstall and the killed helper,
+unknown meanwhile, and that a dialog open as the Mod changes is told on; idle, it keeps its activity time across the reinstall and the killed helper,
 and replaced helpers' records are removed.
 Bridge helper, Mod, install, or worker turn-end changes also run `python3 tests/claude_deploy.py
 [OLD_DIR]`, which deploys under sessions idle, waiting on the model, and running a tool, on a Mod
@@ -79,13 +79,15 @@ refused `terminal_only`, Claude's terminal showing no panel and taking the next 
 Claude Mod dialog or `answer_agent_dialog` changes also run `python3 tests/claude_dialog.py`:
 an app device answers Claude's mods confirmation and three MCP forms from their cards;
 one only the terminal takes is told.
+Claude Mod dialog or `session.state` changes also run `python3 tests/claude_quiet_turn.py`: turns
+under an open `/status` read running; Claude's own refusal dialog is told.
 Claude Mod dialog, `blocker.rs`, or `send_message` panel changes also run `python3 tests/claude_unblock.py`:
 with `/mcp`, `/model`'s picker, then `/resume` opened in Claude's terminal, the owner's message closes the
 panel and goes, and the picker, its Switch model?, and the unknown list are answered from their mirrored options.
-Claude Mod command or model-switch changes also run `python3 tests/claude_model_choice.py`,
-which checks an agent moves to another model and effort idle and mid-turn, passes Claude's
-switch check once a reply warmed its cache, and that a dialog the Mod cannot settle is told
-as `terminal_prompt` and holds input until answered in the terminal.
+Claude Mod command or model-switch changes also run `python3 tests/claude_model_choice.py`: an
+agent changes model and effort idle and mid-turn, past Claude's check; a dialog the Mod cannot
+settle holds input. `python3 tests/claude_managed_switch.py`: under an organization's
+hooks a switch asks only once the screen shows its question, and is never told as done before it is.
 Claude interrupt changes also run `python3 tests/claude_interrupt.py`, which checks a
 turn is interrupted while its model answers, while its tool runs (the command
 stops, as with Escape), while the first of two calls runs (the second never starts),

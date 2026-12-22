@@ -776,6 +776,10 @@ pub struct Dialog {
     pub options: Vec<DialogOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<DialogAnswer>,
+    /// The harness said it asks, though the bridge read no question or
+    /// header: without it such a dialog is only known to hold the prompt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
 }
 
 /// How a dialog's terminal takes an answer, as keys typed into it.
@@ -936,12 +940,18 @@ impl Dialog {
         Ok(keys)
     }
     /// The dialog as the owner reads it in a chat: what the harness `name`
-    /// asks in its terminal, and each choice.
+    /// asks in its terminal, and each choice. One only known to hold the
+    /// prompt, as a panel someone opened does too, is never said to ask.
     pub fn text(&self, name: &str) -> String {
         let mut text = match (&self.question, &self.header) {
             (Some(question), _) => format!("{name} is asking in its terminal: {question}"),
             (None, Some(header)) => format!("{name} is asking in its terminal ({header})."),
-            (None, None) => format!("{name} is asking something in its terminal."),
+            (None, None) if self.asks => format!("{name} is asking in its terminal."),
+            (None, None) => {
+                return format!(
+                    "Something open in {name}'s terminal holds its prompt.\nClose it there; the chat takes messages again once it is closed."
+                );
+            }
         };
         for option in &self.options {
             text.push_str(&format!("\n• {}", option.label));
@@ -951,6 +961,20 @@ impl Dialog {
         }
         text.push_str("\nAnswer it there; the chat takes messages again once it is answered.");
         text
+    }
+    /// What the chat reads in place of `text` once the dialog has closed.
+    pub fn closed_text(name: &str) -> String {
+        format!("What was open in {name}'s terminal has closed.")
+    }
+    /// What the chat reads in place of `text` once a later message, a card or
+    /// a notice, tells what the terminal shows.
+    pub fn moved_text(name: &str) -> String {
+        format!("See the newer message below for what {name}'s terminal shows.")
+    }
+    /// What the chat reads in place of `text` once the screen shows a view
+    /// that only shows (`is_panel`), which gets no card.
+    pub fn panel_text(name: &str) -> String {
+        format!("{name}'s terminal showed a view that asks nothing. Your next message closes it.")
     }
     /// Whether it is a view that only shows, which the owner's next message
     /// closes: no card, no notice.
@@ -1070,6 +1094,7 @@ mod dialog_tests {
                 },
             ],
             answer: None,
+            asks: false,
         };
         dialog.validate().unwrap();
         assert_eq!(
@@ -1084,10 +1109,20 @@ mod dialog_tests {
             options: Vec::new(),
             ..dialog.clone()
         };
-        assert!(
-            unknown
-                .text("Claude")
-                .starts_with("Claude is asking something in its terminal.")
+        // Known only to hold the prompt, it is never said to ask.
+        assert_eq!(
+            unknown.text("Claude"),
+            "Something open in Claude's terminal holds its prompt.\n\
+             Close it there; the chat takes messages again once it is closed."
+        );
+        assert_eq!(
+            Dialog {
+                asks: true,
+                ..unknown
+            }
+            .text("Claude"),
+            "Claude is asking in its terminal.\n\
+             Answer it there; the chat takes messages again once it is answered."
         );
         for bad in [
             Dialog {
@@ -1127,6 +1162,7 @@ mod dialog_tests {
                 })
                 .collect(),
             answer: Some(answer),
+            asks: false,
         }
     }
 
@@ -1268,6 +1304,7 @@ mod dialog_tests {
 
         let unanswerable = Dialog {
             answer: None,
+            asks: false,
             ..pick.clone()
         };
         assert!(unanswerable.keys(&DialogChoice::Option(0)).is_err());

@@ -293,6 +293,10 @@ pub(super) struct ApprovalMenu {
 pub(super) struct DialogNotice {
     pub(super) id: String,
     pub(super) process_key: String,
+    /// The message that told it, edited once the dialog closes; none while
+    /// its send is unconfirmed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) message: Option<String>,
 }
 
 /// An open permission dialog in words, over its card: its tool, the argument its line names (the

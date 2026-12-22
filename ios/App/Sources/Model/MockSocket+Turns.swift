@@ -451,6 +451,10 @@ extension MockSocket {
         if args["model"].string == "unknown-model" {
             return answer(false, "Claude didn't take the model unknown-model.")
         }
+        // Its hooks take longer than the worker waits: not moved yet.
+        if args["model"].string == "slow-switch" {
+            return answer(true, ["model": "slow-switch", "queued": false, "saved": false, "switching": true])
+        }
         // As the agent's records read once it moved: the model's name.
         var names: [String: String] = [:]
         for provider in Self.launchOptions["providers"].array ?? [] {

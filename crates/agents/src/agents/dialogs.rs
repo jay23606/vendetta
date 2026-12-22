@@ -220,8 +220,35 @@ fn bridged(agent: &Agent) -> bool {
     crate::agents::harness::capabilities(agent.provider.as_str()).has_mod
 }
 
-/// The dialog open in the agent's terminal, as its bridge tells it, or, for
-/// a harness with none, as its screen shows one: unfilled.
+/// `unseen`, which its bridge cannot tell from the progress of the command
+/// that may open it, where the agent's tmux pane shows it asks: progress is
+/// never a choice under that question, and a screen that cannot be read says
+/// nothing.
+pub(crate) fn on_pane(
+    unseen: &Dialog,
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> bool {
+    asks_unseen(unseen, pane_blocker(agent, pane, host).as_ref())
+}
+
+fn asks_unseen(unseen: &Dialog, blocker: Option<&Blocker>) -> bool {
+    match (blocker, &unseen.question) {
+        (
+            Some(Blocker::Choice {
+                question: Some(shown),
+                ..
+            }),
+            Some(question),
+        ) => shown.starts_with(question.as_str()),
+        _ => false,
+    }
+}
+
+/// The dialog open in the agent's terminal, as its bridge tells it or names it
+/// for the screen to show ([`on_pane`]), or, for a harness with none, as its
+/// screen shows one: unfilled.
 pub fn open_dialog(
     agent: &Agent,
     start: &str,
@@ -229,7 +256,8 @@ pub fn open_dialog(
     host: &dyn Terminal,
 ) -> Result<Option<Dialog>> {
     if bridged(agent) {
-        return crate::agents::interactive::read_dialog(agent, start);
+        let inspection = crate::agents::interactive::inspect(agent, start)?;
+        return Ok(inspection.and_then(|inspection| inspected(&inspection, agent, pane, host)));
     }
     if agent.question_pending || pane_blocker(agent, pane, host).is_none() {
         return Ok(None);
@@ -240,11 +268,27 @@ pub fn open_dialog(
         question: None,
         options: Vec::new(),
         answer: None,
+        asks: false,
     };
     Ok(Some(Dialog {
         id: screen_id(&base),
         ..base
     }))
+}
+
+/// The open dialog of a bridged agent, by what its bridge just said of it.
+pub fn inspected(
+    inspection: &crate::agents::interactive::Inspection,
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Option<Dialog> {
+    inspection.dialog.clone().or_else(|| {
+        inspection
+            .unseen
+            .clone()
+            .filter(|unseen| on_pane(unseen, agent, pane, host))
+    })
 }
 
 /// Whether the owner can answer the dialog `id` from an app: shown in a
@@ -550,6 +594,57 @@ mod tests {
         on_screen(dialog, choice, screen, None)
     }
 
+    /// What a bridge names for the screen to show is open while the screen asks
+    /// it, and never under its command's progress or a screen not read.
+    #[test]
+    fn a_dialog_its_bridge_cannot_see_is_open_only_while_the_screen_asks_it() {
+        let unseen = Dialog {
+            answer: None,
+            question: Some("Switch model?".into()),
+            ..dialog(DialogAnswer::Pick, &[])
+        };
+        let choice = |question: Option<&str>| Blocker::Choice {
+            question: question.map(str::to_owned),
+            options: vec![],
+        };
+        for asks in [
+            "Switch model?",
+            "Switch model?\nA PreModelSwitch hook asked",
+        ] {
+            assert!(asks_unseen(&unseen, Some(&choice(Some(asks)))), "{asks}");
+        }
+        for (what, blocker) in [
+            ("no screen, or its prompt", None),
+            ("another choice", Some(choice(Some("Select model")))),
+            ("a choice with no question", Some(choice(None))),
+            (
+                "hooks running",
+                Some(Blocker::Unknown {
+                    text: "Running PreModelSwitch hooks\u{2026} (esc to cancel)".into(),
+                }),
+            ),
+            (
+                "words of it in something else",
+                Some(Blocker::Unknown {
+                    text: "Switch model? is being checked".into(),
+                }),
+            ),
+            (
+                "a panel",
+                Some(Blocker::Panel {
+                    name: "/mcp".into(),
+                }),
+            ),
+        ] {
+            assert!(!asks_unseen(&unseen, blocker.as_ref()), "{what}");
+        }
+        let nothing = Dialog {
+            question: None,
+            ..unseen
+        };
+        assert!(!asks_unseen(&nothing, Some(&choice(Some("Switch model?")))));
+    }
+
     #[test]
     fn a_screen_dialog_is_answered_only_while_the_screen_offers_the_same() {
         let opus = |labels: &[&str]| Blocker::Choice {
@@ -565,6 +660,7 @@ mod tests {
         let base = dialog(DialogAnswer::Pick, &["x"]);
         let base = Dialog {
             answer: None,
+            asks: false,
             options: Vec::new(),
             ..base
         };
@@ -615,6 +711,7 @@ mod tests {
                 })
                 .collect(),
             answer: Some(answer),
+            asks: false,
         }
     }
 
