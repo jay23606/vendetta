@@ -197,6 +197,10 @@
   text-align: left;
   cursor: pointer;
 }
+/* A second line keeps clear of the item under it. */
+.menu__item:has(.menu__detail) {
+  padding-block: 5px;
+}
 .menu__item:hover:not(:disabled),
 .menu__item:focus-visible {
   background: var(--hover);
