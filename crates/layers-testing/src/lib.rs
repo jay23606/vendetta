@@ -275,6 +275,8 @@ impl Plugin for Screened {
                     description: None,
                 })
                 .collect(),
+            cursor: None,
+            words: None,
         })
     }
     fn interrupt_step(&self, screen: &str) -> Option<vendetta_harness::native::InterruptStep> {

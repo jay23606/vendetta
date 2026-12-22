@@ -92,15 +92,21 @@ pub(super) fn read_agent_dialog(
     } else {
         agent.state != State::Approval && typed
     };
-    let (dialog, unread) = if open && !asks_natively(&agent) {
-        vendetta_agents::agents::dialogs::shown(&agent, &start, pane.as_ref(), &*control.terminals)?
+    use vendetta_agents::agents::dialogs::{Open, shown};
+    let Open {
+        dialog,
+        unread,
+        held,
+    } = if open && !asks_natively(&agent) {
+        shown(&agent, &start, pane.as_ref(), &*control.terminals)?
     } else {
-        (None, false)
+        Open::default()
     };
     Ok(serde_json::to_value(AgentDialog {
         id: args.id,
         dialog,
         unread,
+        held,
     })?)
 }
 
@@ -173,6 +179,7 @@ pub(super) fn answer_agent_dialog(
         Outcome::Refused(reason) => refused(reason),
         Outcome::NotClosed => answered(false, false, Some("not_closed")),
         Outcome::Left => answered(false, false, Some("left")),
+        Outcome::NotTaken => refused("not_taken"),
     }
 }
 

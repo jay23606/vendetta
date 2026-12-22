@@ -57,7 +57,10 @@ pub fn detail(id: &str, state: &str) -> String {
 pub use vendetta_protocol::relayed::{
     Approval, Delivery, MAX_APPROVAL_ARGUMENTS, MAX_APPROVAL_BYTES, Subagent, SubagentStatus,
 };
-pub use vendetta_protocol::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, DialogOption};
+pub use vendetta_protocol::{
+    Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, DialogOption, FieldText,
+    MAX_DIALOG_PICKS,
+};
 
 /// The newest model switch a bridge ran for Vendetta, by the command id it was
 /// sent under.

@@ -1,0 +1,232 @@
+//! The keys an answer is, against a terminal that takes them as Codex does.
+
+use super::*;
+use std::sync::Mutex;
+use vendetta_harness::native::DialogOption;
+
+/// What a list does with the option picked.
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    Close,
+    /// Enter opens a field for the owner's own words; its digit closes.
+    Notes,
+    /// It is itself the field.
+    Other,
+    /// It acts, and the list stays.
+    Stay,
+}
+
+#[derive(Clone)]
+struct Codex {
+    options: Vec<Does>,
+    at: usize,
+    /// The field with the keys, by what it holds.
+    field: Option<String>,
+    /// What its field takes.
+    takes: fn(&str) -> bool,
+    error: Option<String>,
+    open: bool,
+    /// Keys no longer reach it.
+    stuck: bool,
+    picked: Vec<usize>,
+    said: Vec<String>,
+    keys: Vec<String>,
+}
+
+struct Shared(Mutex<Codex>);
+
+impl Shared {
+    fn list(options: &[Does], at: usize) -> Self {
+        Self(Mutex::new(Codex {
+            options: options.to_vec(),
+            at,
+            field: None,
+            takes: |_| true,
+            error: None,
+            open: true,
+            stuck: false,
+            picked: Vec::new(),
+            said: Vec::new(),
+            keys: Vec::new(),
+        }))
+    }
+    fn field(holds: &str, takes: fn(&str) -> bool) -> Self {
+        let shared = Self::list(&[], 0);
+        shared.0.lock().unwrap().field = Some(holds.into());
+        shared.0.lock().unwrap().takes = takes;
+        shared
+    }
+    fn shown(&self, text: &str) -> Holds {
+        let codex = self.0.lock().unwrap();
+        if !codex.open {
+            return Holds::Empty;
+        }
+        let words = codex
+            .options
+            .iter()
+            .position(|does| *does == Does::Notes || *does == Does::Other);
+        Holds::View(match &codex.field {
+            Some(holds) => Blocker::Field {
+                question: Some(if codex.options.is_empty() {
+                    "Which?".into()
+                } else {
+                    format!("Which?\n› {}", codex.at + 1)
+                }),
+                text: match holds.as_str() {
+                    "" => FieldText::Empty,
+                    holds if holds == text => FieldText::Same,
+                    _ => FieldText::Other,
+                },
+                error: codex.error.clone(),
+            },
+            None => Blocker::Choice {
+                question: Some("Which?".into()),
+                options: (0..codex.options.len())
+                    .filter(|at| codex.options[*at] != Does::Other)
+                    .map(|at| DialogOption {
+                        label: format!("Option {at}"),
+                        description: None,
+                    })
+                    .collect(),
+                cursor: Some(codex.at),
+                words,
+            },
+        })
+    }
+    fn give(&self, choice: DialogChoice) -> (Given, Codex) {
+        let Holds::View(open) = self.shown("") else {
+            panic!("nothing asks");
+        };
+        assert!(gives(&open, &choice));
+        let answering = Answering {
+            read: &|text| Ok(Some(self.shown(text))),
+            input: self,
+            ended: &|| false,
+            closes_within: Duration::from_millis(200),
+        };
+        let given = answering.give(&open, &choice).unwrap();
+        (given, self.0.lock().unwrap().clone())
+    }
+}
+
+impl Input for Shared {
+    fn submit(&self, _: &str) -> Result<()> {
+        unreachable!()
+    }
+    fn paste(&self, text: &str) -> Result<()> {
+        let mut codex = self.0.lock().unwrap();
+        codex.error = None;
+        codex
+            .field
+            .as_mut()
+            .expect("pasted into a list")
+            .push_str(text);
+        Ok(())
+    }
+    fn key(&self, key: KeyPress) -> Result<()> {
+        let codex = &mut *self.0.lock().unwrap();
+        codex.keys.push(key.key.clone());
+        if codex.stuck {
+            return Ok(());
+        }
+        let count = codex.options.len();
+        match key.key.as_str() {
+            "down" => codex.at = (codex.at + 1) % count,
+            "up" => codex.at = (codex.at + count - 1) % count,
+            "u" | "k" if key.ctrl => *codex.field.as_mut().unwrap() = String::new(),
+            "enter" => match &codex.field {
+                Some(said) if (codex.takes)(said) => {
+                    codex.said.push(said.clone());
+                    codex.open = false;
+                }
+                Some(_) => codex.error = Some("Enter a number.".into()),
+                None => match codex.options[codex.at] {
+                    Does::Notes => codex.field = Some(String::new()),
+                    does => {
+                        codex.picked.push(codex.at);
+                        codex.open = does == Does::Stay;
+                    }
+                },
+            },
+            digit => {
+                assert!(codex.field.is_none(), "a digit typed into a field");
+                codex.picked.push(digit.parse::<usize>().unwrap() - 1);
+                codex.open = false;
+            }
+        }
+        if codex.options.get(codex.at) == Some(&Does::Other) {
+            codex.field.get_or_insert_default();
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn an_option_is_entered_once_with_the_cursor_seen_on_it() {
+    for (from, to, keys) in [
+        (0, 2, vec!["down", "down", "enter"]),
+        (2, 1, vec!["up", "enter"]),
+        (1, 1, vec!["enter"]),
+    ] {
+        let (given, codex) = Shared::list(&[Does::Close; 3], from).give(DialogChoice::Option(to));
+        assert_eq!((given, codex.picked), (Given::Taken, vec![to]));
+        assert_eq!(codex.keys, keys);
+    }
+    // One that acts and stays is never entered twice.
+    let (given, codex) = Shared::list(&[Does::Stay; 2], 0).give(DialogChoice::Option(1));
+    assert_eq!((given, codex.picked), (Given::Stayed, vec![1]));
+    // Enter at the option for the owner's own words asks for them.
+    let list = [Does::Close, Does::Notes];
+    let (given, codex) = Shared::list(&list, 0).give(DialogChoice::Option(1));
+    assert_eq!((given, codex.picked), (Given::Taken, vec![1]));
+}
+
+/// Nothing it shows says that it took the key, so nothing more is typed.
+#[test]
+fn a_cursor_that_does_not_move_picks_nothing() {
+    let instance = vendetta_instance::Instance::new("cursor");
+    instance.set_var("VENDETTA_TEST_DIALOG_STEP_MS", "60");
+    let _entered = instance.enter();
+    let list = Shared::list(&[Does::Close, Does::Notes], 0);
+    list.0.lock().unwrap().stuck = true;
+    let (given, codex) = list.give(DialogChoice::Option(1));
+    // Its digit alone is typed.
+    assert_eq!(
+        (given, codex.keys.as_slice()),
+        (Given::Stayed, &["2".to_owned()][..])
+    );
+    let list = Shared::list(&[Does::Close; 3], 0);
+    list.0.lock().unwrap().stuck = true;
+    let (given, codex) = list.give(DialogChoice::Option(2));
+    assert_eq!(
+        (given, codex.keys.as_slice()),
+        (Given::NotShown, &["down".to_owned()][..])
+    );
+}
+
+#[test]
+fn the_owners_own_words_go_into_the_field_for_them_alone() {
+    let own = || DialogChoice::Text("Teal, please".into());
+    for own_option in [Does::Notes, Does::Other] {
+        let list = Shared::list(&[Does::Close, Does::Close, own_option], 0);
+        let (given, codex) = list.give(own());
+        assert_eq!(
+            (given, codex.said),
+            (Given::Taken, vec!["Teal, please".to_owned()])
+        );
+        assert!(codex.picked.is_empty());
+    }
+    // In place of what stood there.
+    let (given, codex) = Shared::field("50", |_| true).give(own());
+    assert_eq!(
+        (given, codex.said),
+        (Given::Taken, vec!["Teal, please".to_owned()])
+    );
+    let taken = |text: &str| text.parse::<u32>().is_ok();
+    let field = Shared::field("50", taken);
+    let (given, codex) = field.give(own());
+    assert_eq!((given, codex.said.len()), (Given::Refused, 0));
+    // The same field, answered again.
+    let (given, codex) = field.give(DialogChoice::Text("7".into()));
+    assert_eq!((given, codex.said), (Given::Taken, vec!["7".to_owned()]));
+}

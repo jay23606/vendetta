@@ -103,6 +103,11 @@ impl<'a> Screen<'a> {
         self.0.iter().map(texts).collect()
     }
 
+    pub(crate) fn dim(&self, column: usize, row: usize) -> bool {
+        let cell = self.0.get(row).and_then(|row| row.get(column));
+        cell.is_some_and(|cell| cell.dim)
+    }
+
     /// The columns of the dividers in `row`.
     fn dividers(&self, row: usize) -> Vec<usize> {
         let cells = self.0[row].iter().enumerate();
@@ -183,6 +188,13 @@ impl<'a> Screen<'a> {
         let under = (end..self.0.len()).map(line);
         let under = under.filter(|line| !line.trim().is_empty() && !self::ruled(line));
         let mut under: Vec<String> = under.collect();
+        // The field of a view of its own stands at the edge too.
+        if under
+            .first()
+            .is_some_and(|line| crate::field::submits(line))
+        {
+            return None;
+        }
         if under.len() > UNDER {
             under.clear();
         }
@@ -224,11 +236,23 @@ pub(crate) fn composer(drawn: &Drawn) -> Option<Composer> {
 /// holds, unsent; none for a screen that shows neither it nor a view.
 pub(crate) fn holds(drawn: &Drawn, text: &str) -> Option<Holds> {
     let Some(composer) = composer(drawn).filter(Composer::takes) else {
-        return crate::view::view(drawn);
+        return crate::view::view(drawn, text);
     };
     if composer.empty {
         return Some(Holds::Empty);
     }
+    let mark = if composer.shell { SHELL } else { "" };
+    Some(if whole(&composer.rows, mark, text) {
+        Holds::Text
+    } else {
+        let command = !composer.shell && composer.rows[0].trim_start().starts_with('/');
+        Holds::Draft { command }
+    })
+}
+
+/// Whether `mark` and the `rows` after it are all of `text`, or as much of its
+/// end as a field shows of it.
+pub(crate) fn whole(rows: &[String], mark: &str, text: &str) -> bool {
     let (text, length) = (solid(text), text.chars().count());
     // Its arrows say it is scrolled.
     let arrows = ['\u{2191}', '\u{2193}'];
@@ -238,19 +262,11 @@ pub(crate) fn holds(drawn: &Drawn, text: &str) -> Option<Holds> {
             .strip_prefix(&solid(LONG_PASTE))
             .and_then(|rest| rest.strip_suffix("chars]")?.parse().ok());
         holds == text
-            || (composer.rows.len() >= SCROLLS && !holds.is_empty() && text.ends_with(&holds))
+            || (rows.len() >= SCROLLS && !holds.is_empty() && text.ends_with(&holds))
             || long == Some(length)
     };
-    let rows = &composer.rows;
-    let mark = if composer.shell { SHELL } else { "" };
-    let own = mark.to_owned() + &solid(&rows.concat());
-    let scrolled = mark.to_owned() + &rows.iter().map(scrolled).collect::<String>();
-    let command = own.starts_with('/');
-    Some(if whole(own) || whole(scrolled) {
-        Holds::Text
-    } else {
-        Holds::Draft { command }
-    })
+    whole(mark.to_owned() + &solid(&rows.concat()))
+        || whole(mark.to_owned() + &rows.iter().map(scrolled).collect::<String>())
 }
 
 fn text(cells: &[Cell]) -> String {
@@ -259,7 +275,7 @@ fn text(cells: &[Cell]) -> String {
 }
 
 /// Whether `line` is one of the rules around the composer.
-fn ruled(line: &str) -> bool {
+pub(crate) fn ruled(line: &str) -> bool {
     let line = line.trim();
     line.chars().count() > 1 && line.replace(RULE, "").is_empty()
 }

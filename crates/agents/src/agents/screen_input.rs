@@ -560,6 +560,17 @@ pub fn holds(
         .context(InputBlockReason::HarnessUnavailable)
 }
 
+/// Why nothing may be typed where `holds` was read; none for its empty prompt.
+pub fn blocks(holds: Option<&Holds>) -> Option<InputBlockReason> {
+    match holds {
+        Some(Holds::Empty) => None,
+        Some(Holds::Text | Holds::Draft { .. }) => Some(InputBlockReason::TerminalDraft),
+        Some(Holds::Approval) => Some(InputBlockReason::Approval),
+        Some(Holds::View(_)) => Some(InputBlockReason::TerminalPrompt),
+        None => Some(InputBlockReason::TerminalUnknown),
+    }
+}
+
 /// The key that stops the turn in `agent`'s pane where its harness names no
 /// step of its own, or why none does: with something open there it would only
 /// close that, and Ctrl+C would only clear a draft in its prompt.
@@ -571,12 +582,11 @@ pub fn stop_key(
     if !crate::agents::harness::capabilities(agent.provider.as_str()).terminal_holds {
         return Ok(KeyPress::ctrl('c'));
     }
-    match holds(agent, Some(pane), host, "").map_err(InputBlockReason::from_error)? {
-        Some(Holds::Empty) => Ok(KeyPress::ctrl('c')),
-        Some(Holds::Draft { command: false }) => Ok(KeyPress::plain("escape")),
-        Some(Holds::Approval) => Err(InputBlockReason::Approval),
-        _ => Err(InputBlockReason::TerminalPrompt),
+    let holds = holds(agent, Some(pane), host, "").map_err(InputBlockReason::from_error)?;
+    if let Some(Holds::Draft { command: false }) = holds {
+        return Ok(KeyPress::plain("escape"));
     }
+    blocks(holds.as_ref()).map_or(Ok(KeyPress::ctrl('c')), Err)
 }
 
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell

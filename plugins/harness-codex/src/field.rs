@@ -1,0 +1,93 @@
+//! A field of a view of Codex's: it has the cursor, and Enter submits it. A
+//! question or a form of an MCP server's is one, and so are a question's notes
+//! and the option that takes the owner's own words.
+
+use crate::composer::{self, Screen};
+use crate::view::{self, Row};
+use vendetta_harness::native::{Blocker, FieldText};
+
+/// What Enter does in one, as its last lines say it.
+const SUBMITS: &[&str] = &["enter submit", "enter to submit"];
+/// What stands between two keys there.
+const BETWEEN: &[&str] = &[" | ", " \u{b7} ", "   "];
+const MARK: &str = "\u{203a}";
+
+/// Whether `line` lists the Enter that submits a view's field.
+pub(crate) fn submits(line: &str) -> bool {
+    segments(line).any(|key| SUBMITS.iter().any(|submits| key.starts_with(submits)))
+}
+
+fn segments(line: &str) -> impl Iterator<Item = &str> {
+    let mut parts = vec![line];
+    for between in BETWEEN {
+        parts = parts.iter().flat_map(|part| part.split(between)).collect();
+    }
+    parts.into_iter().map(str::trim)
+}
+
+/// The field on `screen` with the cursor, which is at `cursor`, in the pane
+/// `rows`, whose first column is `left`; and whether it holds `text`.
+pub(crate) fn field(
+    screen: &Screen,
+    (column, row): (usize, usize),
+    left: usize,
+    rows: &[Row],
+    text: &str,
+) -> Option<Blocker> {
+    let lines: Vec<String> = rows.iter().map(view::line).collect();
+    let listed = view::keys_lines(&lines).find(|at| submits(&lines[*at]))?;
+    if row >= listed || column < left {
+        return None;
+    }
+    let edge = |line: &String| line.trim().is_empty() || composer::ruled(line);
+    let marked = |line: &String| line.trim_start().starts_with(MARK);
+    let mut top = row;
+    while !marked(&lines[top]) && top > 0 && !edge(&lines[top - 1]) {
+        top -= 1;
+    }
+    let end = (row..listed).find(|at| *at > row && edge(&lines[*at]));
+    let end = end.unwrap_or(listed);
+    let above = lines[..top].iter().rposition(|line| !edge(line));
+    let above = &lines[..above.map_or(0, |last| last + 1)];
+    let first = view::first_option(above);
+    let asked = first.unwrap_or(above.len());
+    // The option that takes the owner's own words has its number before them.
+    let named = first.map_or(0, |first| {
+        let options = above[first..].iter().filter_map(|line| view::option(line));
+        options.last().map_or(0, |(number, _)| number)
+    });
+    let mut own: Vec<String> = lines[top..end].to_vec();
+    let start = own[0].trim_start();
+    let start = start.strip_prefix(MARK).unwrap_or(start).trim_start();
+    let numbered = start.strip_prefix(&format!("{}.", named + 1));
+    let picked = above[asked..].iter().find(|line| marked(line));
+    own[0] = numbered
+        .filter(|_| named > 0 && picked.is_none())
+        .unwrap_or(start)
+        .to_owned();
+    let empty = own.concat().trim().is_empty() || screen.dim(column, row);
+    let mut asks: Vec<String> = view::question(&above[..asked]).into_iter().collect();
+    match (picked, first) {
+        // Notes on the option picked.
+        (Some(picked), _) => asks.push(view::words(picked)),
+        (None, Some(first)) => {
+            let options = above[first..].iter().map(|line| view::words(line));
+            asks.extend(options.filter(|line| !line.is_empty()));
+        }
+        (None, None) => {}
+    }
+    let error = segments(&lines[listed]).next();
+    Some(Blocker::Field {
+        question: (!asks.is_empty()).then(|| asks.join("\n")),
+        text: if empty {
+            FieldText::Empty
+        } else if composer::whole(&own, "", text) {
+            FieldText::Same
+        } else {
+            FieldText::Other
+        },
+        error: error
+            .filter(|error| error.ends_with('.'))
+            .map(str::to_owned),
+    })
+}

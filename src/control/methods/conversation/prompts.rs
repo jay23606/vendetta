@@ -235,10 +235,8 @@ fn send_once(
             (&runs, switches),
         ) {
             Err(reason) => {
-                let held = reason == InputBlockReason::TerminalPrompt;
                 return Ok(serde_json::to_value(Sent {
                     reason: Some(SendRefusal::Blocked(reason)),
-                    message: held.then(|| HELD.into()),
                     ..Sent::refused(&args.id)
                 })?);
             }
@@ -338,7 +336,8 @@ pub(in crate::control::methods) fn submit_seen(
     shows: impl Fn() -> bool,
     switches: bool,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
-    use vendetta_agents::{agents::screen_input::TypingLock, terminals::terminal::KeyPress};
+    use vendetta_agents::agents::screen_input::{TypingLock, blocks};
+    use vendetta_agents::terminals::terminal::KeyPress;
     use vendetta_harness::native::Holds;
     let mut text = text.trim().to_owned();
     // A space ends what a list under the prompt completes, which Enter would
@@ -353,10 +352,7 @@ pub(in crate::control::methods) fn submit_seen(
     let empty = || match holds(&text) {
         Ok(Some(Holds::Empty)) => true,
         Ok(other) => {
-            held.set(Some(match other {
-                Some(Holds::Approval) => InputBlockReason::Approval,
-                _ => InputBlockReason::TerminalPrompt,
-            }));
+            held.set(blocks(other.as_ref()));
             false
         }
         Err(error) => {
@@ -365,7 +361,7 @@ pub(in crate::control::methods) fn submit_seen(
         }
     };
     if !within(EMPTY, empty) {
-        return Err(held.get().unwrap_or(InputBlockReason::TerminalPrompt));
+        return Err(held.get().unwrap_or(InputBlockReason::TerminalUnknown));
     }
     if typing_lock.is_some_and(TypingLock::preempted) {
         return Err(InputBlockReason::Busy);
@@ -412,9 +408,6 @@ pub(in crate::control::methods) fn submit_seen(
     }
     Ok(Ok(()))
 }
-
-/// What the owner is told of a terminal that is not free to type into.
-const HELD: &str = "Something in the agent's terminal holds its input: a question, a menu, or a message half written there.";
 
 /// Whether `done` comes true by `limit`.
 fn within(limit: Duration, done: impl Fn() -> bool) -> bool {
@@ -773,6 +766,10 @@ pub(super) fn interrupt_agent(
         Ok(target) => target,
         Err(error) => return reject(InputBlockReason::from_error(error)),
     };
+    // Its turn waits on the owner's answer, and a key would be one.
+    if agent.question_pending {
+        return reject(InputBlockReason::QuestionPending);
+    }
     // A harness that reads its screen may show work its status does not.
     if agent.state != State::Running
         && !vendetta_agents::agents::screen_input::runs_on_screen(
@@ -782,9 +779,6 @@ pub(super) fn interrupt_agent(
         )
     {
         return reject(InputBlockReason::NotRunning);
-    }
-    if agent.question_pending {
-        return reject(InputBlockReason::QuestionPending);
     }
     // A native bridge ends the turn as Escape does, with or without
     // a terminal; a turn a shared server runs ends there; others take Ctrl+C

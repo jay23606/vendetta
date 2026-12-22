@@ -22,9 +22,9 @@ fn read(screen: &str) -> Option<Holds> {
 
 fn picks(screen: &str) -> (String, Vec<DialogOption>) {
     match read(screen) {
-        Some(Holds::View(Blocker::Choice { question, options })) => {
-            (question.unwrap_or_default(), options)
-        }
+        Some(Holds::View(Blocker::Choice {
+            question, options, ..
+        })) => (question.unwrap_or_default(), options),
         other => panic!("no choice but {other:?} on\n{screen}"),
     }
 }
@@ -39,6 +39,18 @@ fn shows(screen: &str) -> String {
 #[test]
 fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
     for (name, asks, first, last) in [
+        (
+            "179 model",
+            "Select Model and Effort\nMore options are in the terminal.",
+            "GPT-6.3-Astra",
+            "GPT-6-Luna",
+        ),
+        (
+            "179 hooks review",
+            "Hooks need review\n1 hook is new or changed.",
+            "Review hooks",
+            "Continue without trusting (hooks won't run)",
+        ),
         (
             "179 permissions",
             "Update Model Permissions",
@@ -116,16 +128,11 @@ fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
     );
 }
 
-/// More options than a chat offers, a field that takes the digits, and one a
-/// digit only points at: the owner reads it, and answers there.
+/// A list of no numbers, and a field without the cursor: the owner reads it,
+/// and answers there.
 #[test]
 fn any_other_view_is_its_text() {
     for (name, first, last) in [
-        (
-            "179 model",
-            "Select Model and Effort",
-            "enter select · esc back",
-        ),
         (
             "179 resume",
             "Resume a previous session",
@@ -135,11 +142,6 @@ fn any_other_view_is_its_text() {
             "179 question notes",
             "Question 1/1 (1 unanswered)",
             "tab or esc to clear notes | enter to submit answer",
-        ),
-        (
-            "179 hooks review",
-            "Hooks need review",
-            "enter confirm · esc skip",
         ),
         (
             "179 agents",
@@ -246,7 +248,8 @@ fn the_owner_answers_a_menu_by_digit_and_a_list_with_esc() {
         asks.answer,
         Some(DialogAnswer::Screen {
             picks: 3,
-            panel: false
+            panel: false,
+            words: true
         })
     );
     assert_eq!(keys(&asks, 1), [DialogKey::Char('2')]);

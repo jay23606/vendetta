@@ -858,10 +858,13 @@ pub enum DialogAnswer {
     /// dialog holds the keys: its `picks` numbered options, each its digit,
     /// then Esc, then leaving it open, which types nothing. `panel`: a view
     /// that only shows, which the owner's next message closes with Esc.
+    /// `words`: it takes an answer in the owner's own words too, one line.
     Screen {
         picks: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         panel: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        words: bool,
     },
 }
 
@@ -888,6 +891,10 @@ pub enum DialogChoice {
 
 /// The most text a dialog's field takes from an app.
 pub const MAX_DIALOG_TEXT: usize = 2000;
+/// The most options read off a screen that an app offers: each has a digit.
+pub const MAX_DIALOG_PICKS: usize = 9;
+/// The most a label read off a screen says, in characters, as a question's.
+const MAX_SCREEN_LABEL: usize = 128;
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct DialogOption {
     pub label: String,
@@ -912,7 +919,7 @@ impl Dialog {
                 .as_deref()
                 .is_none_or(|h| text(h, 128) && !h.contains('\n'))
                 && self.question.as_deref().is_none_or(|q| text(q, 2000))
-                && self.options.len() <= 8
+                && self.options.len() <= MAX_DIALOG_PICKS + 2
                 && self.options.iter().all(|option| {
                     !option.label.is_empty()
                         && text(&option.label, 200)
@@ -930,7 +937,8 @@ impl Dialog {
                 Some(DialogAnswer::Choice { values }) =>
                     (1..=7).contains(&values) && options == values + 1,
                 Some(DialogAnswer::Text) => options == 1,
-                Some(DialogAnswer::Screen { picks, .. }) => picks <= 6 && options == picks + 2,
+                Some(DialogAnswer::Screen { picks, .. }) =>
+                    picks <= MAX_DIALOG_PICKS && options == picks + 2,
             },
             "Invalid dialog answer"
         );
@@ -938,7 +946,10 @@ impl Dialog {
     }
     /// Whether the dialog's field takes typed text.
     pub fn takes_text(&self) -> bool {
-        self.answer == Some(DialogAnswer::Text)
+        matches!(
+            self.answer,
+            Some(DialogAnswer::Text | DialogAnswer::Screen { words: true, .. })
+        )
     }
     /// The keys that give `choice` as this dialog's answer in its terminal,
     /// as Claude Code draws it; an error for one it does not take. None for
@@ -983,14 +994,20 @@ impl Dialog {
             {
                 Vec::new()
             }
-            (DialogAnswer::Text, DialogChoice::Text(text)) => {
+            (
+                DialogAnswer::Text | DialogAnswer::Screen { words: true, .. },
+                DialogChoice::Text(text),
+            ) => {
                 ensure!(
                     !text.trim().is_empty()
                         && text.chars().count() <= MAX_DIALOG_TEXT
                         && !text.chars().any(char::is_control),
                     "This field takes one line of text"
                 );
-                vec![Text(text.clone()), Enter, Enter]
+                let mut keys = vec![Text(text.clone()), Enter];
+                // Claude's form moves to its Accept first.
+                keys.extend((answer == DialogAnswer::Text).then_some(Enter));
+                keys
             }
             _ => bail!("This dialog does not take that answer"),
         };
@@ -1063,9 +1080,36 @@ pub enum Blocker {
         #[serde(default)]
         question: Option<String>,
         options: Vec<DialogOption>,
+        /// The option its keys act on, where its harness can tell: a digit
+        /// may only move there, for Enter to pick it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<usize>,
+        /// The one that takes the owner's own words: Enter there opens a
+        /// field for them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<usize>,
+    },
+    /// A field that takes one line, or, under options, the owner's own words.
+    Field {
+        #[serde(default)]
+        question: Option<String>,
+        text: FieldText,
+        /// Why its harness did not take what it holds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// Anything else: the text the screen shows.
     Unknown { text: String },
+}
+
+/// What a dialog's field holds, against the text asked about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldText {
+    Empty,
+    /// All of that text, and nothing else.
+    Same,
+    Other,
 }
 
 /// A panel as a sentence names it: `/mcp's panel`, `the Settings panel`.
@@ -1094,12 +1138,25 @@ impl Blocker {
             }
         };
         let (question, mut options, escape) = match self {
-            Blocker::Choice { question, options } if (1..=6).contains(&options.len()) => (
+            Blocker::Choice {
+                question, options, ..
+            } if (1..=MAX_DIALOG_PICKS).contains(&options.len()) => (
                 question.clone().or(dialog.question.take()),
                 options.clone(),
                 DIALOG_CANCEL,
             ),
             Blocker::Choice { .. } => return dialog,
+            Blocker::Field {
+                question, error, ..
+            } => {
+                let asks = question.clone().or(dialog.question.take());
+                let lines: Vec<String> = asks.into_iter().chain(error.clone()).collect();
+                (
+                    (!lines.is_empty()).then(|| lines.join("\n")),
+                    Vec::new(),
+                    DIALOG_CANCEL,
+                )
+            }
             Blocker::Panel { name } => (
                 Some(format!("Its terminal shows {}.", panel(name))),
                 Vec::new(),
@@ -1118,11 +1175,23 @@ impl Blocker {
                 description: None,
             });
         }
+        // A card tells its options by their labels.
+        for at in 0..options.len() {
+            let mut label = clip(&options[at].label, MAX_SCREEN_LABEL);
+            if options[..at].iter().any(|other| other.label == label) {
+                label = format!("{} ({})", clip(&label, MAX_SCREEN_LABEL - 5), at + 1);
+            }
+            options[at].label = label;
+        }
         dialog.question = question.map(|question| clip(&question, 2000));
         dialog.options = options;
         dialog.answer = Some(DialogAnswer::Screen {
             picks,
             panel: matches!(self, Blocker::Panel { .. }),
+            words: matches!(
+                self,
+                Blocker::Field { .. } | Blocker::Choice { words: Some(_), .. }
+            ),
         });
         dialog
     }
@@ -1246,6 +1315,8 @@ mod dialog_tests {
                     description: None,
                 })
                 .into(),
+            cursor: None,
+            words: None,
         }
         .fill(form(DialogAnswer::Pick, &["x"]));
         screen.validate().unwrap();
@@ -1286,6 +1357,44 @@ mod dialog_tests {
             Blocker::closed_line("Settings"),
             "Closed the Settings panel in the terminal."
         );
+
+        let named = |labels: &[&str], words| {
+            Blocker::Choice {
+                question: None,
+                options: form(DialogAnswer::Pick, labels).options,
+                cursor: Some(0),
+                words,
+            }
+            .fill(form(DialogAnswer::Pick, &["x"]))
+        };
+        let own = DialogChoice::Text("teal".into());
+        let nine = named(&["1", "2", "3", "4", "5", "6", "7", "8", "9"], Some(8));
+        nine.validate().unwrap();
+        assert!(nine.takes_text() && !screen.takes_text());
+        assert_eq!(
+            nine.keys(&DialogChoice::Option(8)).unwrap(),
+            vec![Char('9')]
+        );
+        assert_eq!(nine.keys(&own).unwrap(), vec![Text("teal".into()), Enter]);
+        assert!(screen.keys(&own).is_err());
+        let field = Blocker::Field {
+            question: Some("Name?".into()),
+            text: FieldText::Other,
+            error: Some("Enter a number.".into()),
+        }
+        .fill(form(DialogAnswer::Pick, &["x"]));
+        field.validate().unwrap();
+        assert_eq!(field.question.as_deref(), Some("Name?\nEnter a number."));
+        assert_eq!(field.options[0].label, DIALOG_CANCEL);
+        assert_eq!(field.keys(&own).unwrap(), vec![Text("teal".into()), Enter]);
+        // A card tells its options by their labels, so each has its own.
+        let long = "x".repeat(200);
+        let alike = named(&[&long, &long, DIALOG_LEAVE], None);
+        alike.validate().unwrap();
+        let labels: std::collections::HashSet<_> =
+            alike.options.iter().map(|option| &option.label).collect();
+        assert_eq!(labels.len(), 5);
+        assert!(labels.iter().all(|label| label.chars().count() <= 128));
 
         let confirm = form(DialogAnswer::Confirm, &["Accept", "Decline"]);
         confirm.validate().unwrap();

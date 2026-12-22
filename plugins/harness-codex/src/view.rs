@@ -4,14 +4,12 @@
 //! (`composer.rs`), as Codex rewords its views from version to version.
 
 use crate::composer::Screen;
-use vendetta_harness::native::{Blocker, DialogOption, Drawn, Holds};
+use vendetta_harness::native::{Blocker, DialogOption, Drawn, Holds, MAX_DIALOG_PICKS};
 
 /// The lines a view spans at most.
 const VIEW_LINES: usize = 30;
 /// The most a screen's text says in a chat, in characters.
 const MAX_TEXT: usize = 1800;
-/// The most options a chat offers of one.
-const MAX_OPTIONS: usize = 6;
 /// The most lines above its options that are its question.
 const QUESTION_LINES: usize = 8;
 /// The fewest rows a rule between two panes is drawn down.
@@ -24,25 +22,43 @@ const DIVIDER: &str = "\u{2502}";
 const RULE: &str = "\u{2500}";
 /// How the first choice of every approval ends: its key.
 const APPROVES: &str = "(y)";
-/// A choice its digit only points at.
-const POINTED: &str = "Trust all";
+/// What a list drawn in part ends with, or starts with.
+const MORE: &[&str] = &["\u{2193}", "\u{2191}"];
+const MORE_SAID: &str = "More options are in the terminal.";
+/// The option of a question that Enter opens a field for the owner's own words
+/// at, by what it says of them.
+const NOTES: &str = "Optionally, add details in notes";
+/// The one that is such a field, of a question that does not wait.
+const OTHER: &[&str] = &["Other", "Other (write an answer)"];
+/// What counts down, and what follows its number.
+const COUNTS: &[(&str, &str)] = &[
+    (" \u{b7} auto-resolves in ", ""),
+    ("Dismissing in ", "Dismissing\u{2026}"),
+];
 
-type Row<'a> = Vec<&'a str>;
+pub(crate) type Row<'a> = Vec<&'a str>;
 
-/// The view on `drawn`; none for a screen that shows none it knows.
-pub(crate) fn view(drawn: &Drawn) -> Option<Holds> {
-    let rows = Screen::of(drawn).texts();
+/// The view on `drawn`, and for a field of its whether that holds `text`; none
+/// for a screen that shows none it knows.
+pub(crate) fn view(drawn: &Drawn, text: &str) -> Option<Holds> {
+    let screen = Screen::of(drawn);
+    let rows = screen.texts();
     if let Some(floating) = floating(&rows) {
         return Some(read(&floating));
     }
     // Beside another pane, the one whose keys are listed has them.
     let panes = panes(&rows);
-    let listed = panes.iter().find(|pane| lists_keys(pane));
-    let whole = listed.or(panes.first().filter(|_| panes.len() == 1))?;
+    let listed = panes.iter().find(|(_, pane)| lists_keys(pane));
+    let (left, whole) = listed.or(panes.first().filter(|_| panes.len() == 1))?;
+    let cursor = drawn.cursor.map(|(x, y)| (usize::from(x), usize::from(y)));
+    let field = cursor.and_then(|at| crate::field::field(&screen, at, *left, whole, text));
+    if let Some(field) = field {
+        return Some(Holds::View(field));
+    }
     (listed.is_some() || choice(whole).is_some()).then(|| read(whole))
 }
 
-fn line(row: &Row) -> String {
+pub(crate) fn line(row: &Row) -> String {
     row.concat().trim_end().to_owned()
 }
 
@@ -51,8 +67,9 @@ fn cut<'a>(rows: &[Row<'a>], from: usize, to: usize) -> Vec<Row<'a>> {
     rows.iter().map(cut).collect()
 }
 
-/// The panes from left to right, between the rules drawn down all of them.
-fn panes<'a>(rows: &[Row<'a>]) -> Vec<Vec<Row<'a>>> {
+/// The panes from left to right, each from its first column, between the rules
+/// drawn down all of them.
+fn panes<'a>(rows: &[Row<'a>]) -> Vec<(usize, Vec<Row<'a>>)> {
     let last = rows.iter().rposition(|row| !line(row).is_empty());
     let rows = &rows[..last.map_or(0, |last| last + 1)];
     let width = rows.iter().map(Vec::len).min().unwrap_or(0);
@@ -60,7 +77,7 @@ fn panes<'a>(rows: &[Row<'a>]) -> Vec<Vec<Row<'a>>> {
     let mut from = 0;
     let mut panes = Vec::new();
     for x in (1..width).filter(ruled).chain([usize::MAX]) {
-        panes.push(cut(rows, from, x));
+        panes.push((from, cut(rows, from, x)));
         from = x.saturating_add(1);
     }
     panes
@@ -74,10 +91,16 @@ fn keys(line: &str) -> bool {
     !line.ends_with(')') && words.any(|word| ["esc", "enter"].contains(&word))
 }
 
+/// The last of `lines`, from the bottom, where a view lists its keys.
+pub(crate) fn keys_lines(lines: &[String]) -> impl Iterator<Item = usize> {
+    let shown = |at: &usize| !lines[*at].trim().is_empty();
+    (0..lines.len()).rev().filter(shown).take(KEYS_LINES)
+}
+
 /// Whether the last lines of `rows` list a view's keys.
 fn lists_keys(rows: &[Row]) -> bool {
-    let lines = rows.iter().rev().map(line).filter(|line| !line.is_empty());
-    lines.take(KEYS_LINES).any(|line| keys(&line))
+    let lines: Vec<String> = rows.iter().map(line).collect();
+    keys_lines(&lines).any(|at| keys(&lines[at]))
 }
 
 /// The dialog or panel drawn over the rest, which stays on the screen: its
@@ -119,13 +142,8 @@ fn floating<'a>(rows: &[Row<'a>]) -> Option<Vec<Row<'a>>> {
 fn read(rows: &[Row]) -> Holds {
     let lines: Vec<String> = rows.iter().map(line).collect();
     match choice(rows) {
-        Some((_, options)) if options[0].label.ends_with(APPROVES) => return Holds::Approval,
-        Some((question, options))
-            if options.len() <= MAX_OPTIONS
-                && !options.iter().any(|one| one.label.starts_with(POINTED)) =>
-        {
-            return Holds::View(Blocker::Choice { question, options });
-        }
+        Some(choice) if choice.options[0].label.ends_with(APPROVES) => return Holds::Approval,
+        Some(choice) if choice.options.len() <= MAX_DIALOG_PICKS => return choice.asked(&lines),
         _ => {}
     }
     let lines: Vec<&str> = lines
@@ -151,7 +169,7 @@ fn read(rows: &[Row]) -> Holds {
 }
 
 /// A numbered option: `› 1. Label  description`, its cursor optional.
-fn option(line: &str) -> Option<(usize, DialogOption)> {
+pub(crate) fn option(line: &str) -> Option<(usize, DialogOption)> {
     let line = line.trim_start();
     let line = line.strip_prefix(CURSOR).unwrap_or(line).trim_start();
     let (number, rest) = line.split_once(". ")?;
@@ -176,26 +194,74 @@ fn option(line: &str) -> Option<(usize, DialogOption)> {
     ))
 }
 
+/// The last of `lines` that is a first option.
+pub(crate) fn first_option(lines: &[String]) -> Option<usize> {
+    let first = |line: &String| option(line).is_some_and(|(number, _)| number == 1);
+    lines.iter().rposition(first)
+}
+
+/// A list of options as it is drawn.
+struct Choice {
+    question: Option<String>,
+    options: Vec<DialogOption>,
+    /// The one its keys act on.
+    cursor: usize,
+    /// It goes on below.
+    more: bool,
+}
+
+impl Choice {
+    /// What it asks the owner, `lines` being its view.
+    fn asked(mut self, lines: &[String]) -> Holds {
+        let last = self.options.len() - 1;
+        let notes = self.options[last].description.as_deref();
+        let mut words = notes.is_some_and(|text| text.starts_with(NOTES)) && !self.more;
+        // That one is a field itself, never picked.
+        if last > 0
+            && self.cursor < last
+            && OTHER.contains(&self.options[last].label.as_str())
+            && keys_lines(lines).any(|at| crate::field::submits(&lines[at]))
+        {
+            self.options.pop();
+            words = true;
+        }
+        if self.more {
+            let asks = self.question.into_iter().chain([MORE_SAID.to_owned()]);
+            self.question = Some(asks.collect::<Vec<_>>().join("\n"));
+        }
+        Holds::View(Blocker::Choice {
+            question: self.question,
+            options: self.options,
+            cursor: Some(self.cursor),
+            words: words.then_some(last),
+        })
+    }
+}
+
 /// The options numbered from 1 at the end of `rows`, the cursor on one, and
 /// the lines just above the first, their question.
-fn choice(rows: &[Row]) -> Option<(Option<String>, Vec<DialogOption>)> {
+fn choice(rows: &[Row]) -> Option<Choice> {
     let lines: Vec<String> = rows.iter().map(line).collect();
-    let is_first = |line: &String| option(line).is_some_and(|(number, _)| number == 1);
-    let first = lines.iter().rposition(is_first)?;
+    let first = first_option(&lines)?;
     let mut options: Vec<DialogOption> = Vec::new();
-    let mut chosen = false;
+    let mut cursor = None;
     let mut ended = false;
+    let mut more = false;
     for line in &lines[first..] {
         let marked = line.trim_start().starts_with(CURSOR);
         if let Some((number, option)) = option(line)
             && number == options.len() + 1
         {
+            cursor = cursor.or(marked.then_some(options.len()));
             options.push(option);
-            chosen |= marked;
             ended = false;
         } else if marked {
             // A field under them takes the digits.
             return None;
+        } else if MORE.contains(&line.trim()) || option(line).is_some_and(|(number, _)| number == 0)
+        {
+            ended = true;
+            more = true;
         } else if line.is_empty() || keys(line) {
             ended = true;
         } else if let Some(last) = options.last_mut().filter(|_| !ended) {
@@ -204,12 +270,19 @@ fn choice(rows: &[Row]) -> Option<(Option<String>, Vec<DialogOption>)> {
             *text = format!("{text} {}", line.trim());
         }
     }
-    if !chosen {
-        return None;
-    }
+    Some(Choice {
+        question: question(&lines[..first]),
+        options,
+        cursor: cursor?,
+        more,
+    })
+}
+
+/// What the last of `lines` ask: a view's own, not the conversation's above.
+pub(crate) fn question(lines: &[String]) -> Option<String> {
     let mut question: Vec<&str> = Vec::new();
     let mut gap = 0;
-    for line in lines[..first].iter().rev() {
+    for line in lines.iter().rev() {
         let text = line.trim_start();
         if text.is_empty() {
             gap += 1;
@@ -217,7 +290,7 @@ fn choice(rows: &[Row]) -> Option<(Option<String>, Vec<DialogOption>)> {
         }
         let conversation = [
             '\u{26a0}', '\u{2022}', '\u{25a0}', '\u{2570}', '\u{256d}', '\u{2502}', '\u{2500}',
-            '\u{203a}', '\u{25b8}',
+            '\u{203a}', '\u{25b8}', '\u{21b3}',
         ];
         if question.len() == QUESTION_LINES
             || (gap > 1 && !question.is_empty())
@@ -230,13 +303,22 @@ fn choice(rows: &[Row]) -> Option<(Option<String>, Vec<DialogOption>)> {
     }
     question.reverse();
     let question = text(&question);
-    Some(((!question.is_empty()).then_some(question), options))
+    (!question.is_empty()).then_some(question)
+}
+
+/// The words of `line`, the same while it counts down.
+pub(crate) fn words(line: &str) -> String {
+    let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let counting = COUNTS.iter().find_map(|(counts, then)| {
+        let (before, _) = words.split_once(counts)?;
+        Some(format!("{before}{then}"))
+    });
+    counting.unwrap_or(words)
 }
 
 /// Lines as a chat shows them: each line's words, the last of them where too long.
 fn text(lines: &[&str]) -> String {
-    let words = |line: &&str| line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let lines: Vec<String> = lines.iter().map(words).collect();
+    let lines: Vec<String> = lines.iter().map(|line| words(line)).collect();
     let mut kept = Vec::new();
     let mut size = 0;
     for line in lines.iter().rev() {

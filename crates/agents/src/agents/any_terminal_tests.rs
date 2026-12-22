@@ -169,7 +169,11 @@ fn the_owner_answers_the_dialog_the_screen_shows() {
 }
 
 fn asked(agent: &Agent, start: &str, pane: &Pane, host: &Stub) -> Dialog {
-    let (open, unread) = dialogs::shown(agent, start, Some(pane), host).unwrap();
+    let dialogs::Open {
+        dialog: open,
+        unread,
+        ..
+    } = dialogs::shown(agent, start, Some(pane), host).unwrap();
     assert!(!unread);
     open.expect("a dialog")
 }
@@ -183,7 +187,10 @@ fn an_unread_screen_is_neither_no_dialog_nor_a_closed_one() {
     let unread = Stub::new(None);
     assert_eq!(
         dialogs::shown(&pane.agents[0], "1", Some(&pane), &unread).unwrap(),
-        (None, true)
+        dialogs::Open {
+            unread: true,
+            ..dialogs::Open::default()
+        }
     );
     let pick = DialogChoice::Option(0);
     let give = |pane: &Pane, start: &str, id: &str, host: &Stub| {
@@ -242,19 +249,21 @@ fn a_harness_that_cannot_be_asked_is_told_apart_from_an_unread_screen() {
 fn only_an_empty_prompt_takes_input_where_its_harness_can_tell() {
     let pane = shown_of(vendetta_layers_testing::KEYED, "keys", "idle");
     let agent = &pane.agents[0];
-    let held = Some(InputBlockReason::TerminalPrompt);
     for (screen, holds) in [
         (">\n", None),
-        ("> half a message\n", held),
-        (DIALOG, held),
+        ("> half a message\n", Some(InputBlockReason::TerminalDraft)),
+        (DIALOG, Some(InputBlockReason::TerminalPrompt)),
         ("approve\n", Some(InputBlockReason::Approval)),
-        ("\n", held),
+        ("\n", Some(InputBlockReason::TerminalUnknown)),
     ] {
         let host = Stub::new(Some(screen));
         let read = dialogs::held(agent, Some(&pane), &host).unwrap();
         assert_eq!(read, holds, "{screen}");
         let put = dialogs::pane_blocker(agent, Some(&pane), &host).unwrap();
         assert_eq!(put.is_some(), screen == DIALOG, "{screen}: {put:?}");
+        // What the chat holds a message by, where no card can.
+        let told = dialogs::shown(agent, "1", Some(&pane), &host).unwrap();
+        assert_eq!(told.held, holds.filter(|_| screen != DIALOG), "{screen}");
     }
     let unread = dialogs::held(agent, Some(&pane), &Stub::new(None)).unwrap_err();
     assert_eq!(
@@ -273,9 +282,12 @@ fn a_stop_is_typed_only_where_it_stops_the_turn() {
     };
     assert_eq!(key(Some(">\n")), Ok(("c".into(), true)));
     assert_eq!(key(Some("> half\n")), Ok(("escape".into(), false)));
-    let held = Err(InputBlockReason::TerminalPrompt);
-    for screen in [DIALOG, "> /mod\n", "\n"] {
-        assert_eq!(key(Some(screen)), held, "{screen}");
+    for (screen, held) in [
+        (DIALOG, InputBlockReason::TerminalPrompt),
+        ("> /mod\n", InputBlockReason::TerminalDraft),
+        ("\n", InputBlockReason::TerminalUnknown),
+    ] {
+        assert_eq!(key(Some(screen)), Err(held), "{screen}");
     }
     assert_eq!(key(Some("approve\n")), Err(InputBlockReason::Approval));
     assert_eq!(key(None), Err(InputBlockReason::ScreenUnread));
