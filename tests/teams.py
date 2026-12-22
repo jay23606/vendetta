@@ -210,7 +210,8 @@ def main():
             assert '## default' in read['text'], read
             teams = rpc.call('teams')['teams']
             assert teams == [{'manager': lead, 'members': [key['a'], key['b']],
-                              'choices': {'omp': {'model': 'team-model'}}}], teams
+                              'choices': {'omp': {'model': 'team-model'}},
+                              'team_updates': False}], teams
             placed = {agent['conversation_key']: agent for agent in agents().values()}
             assert placed[lead]['manager'] is True and placed[lead]['managers'] == []
             assert placed[key['a']]['managers'] == [lead] and placed[key['b']]['managers'] == [lead]
@@ -406,7 +407,6 @@ def main():
                 assert ran['code'] == code, ran
                 return json.loads(ran['stdout']) if code == 0 else ran
 
-            created = run_as_manager('create', '--provider', 'omp', '--project', 'work',
             def run_detached(*arguments):
                 # A script the manager started detached: no agent runs it, and
                 # VENDETTA_AGENT says whose it is.
@@ -416,6 +416,7 @@ def main():
                 assert done.returncode == 0, done
                 return json.loads(done.stdout)
 
+            created = run_as_manager('create', '--provider', 'omp', '--project', 'work',
                                      '--cwd', str(workdir))
             assert created['muted'] is True, created
             joined = wait_for(lambda: next((agent for agent in agents().values()
@@ -426,7 +427,7 @@ def main():
                 argv(joined['pid'])
             wait_for(lambda: rpc.call('teams')['teams'] == [
                 {'manager': lead, 'members': [key['a'], joined['conversation_key']],
-                 'choices': {'omp': {'model': 'team-model'}}}],
+                 'choices': {'omp': {'model': 'team-model'}}, 'team_updates': False}],
                 lambda: f'The created agent did not join: {rpc.call("teams")}')
             adopted = run_as_manager('adopt', key['c'])
             assert adopted['members'] == [key['c']] and adopted['notified'] is False, adopted
@@ -612,7 +613,7 @@ def main():
             assert "The owner's request" not in sub_brief, sub_brief
             teams = {team['manager']: team for team in rpc.call('teams')['teams']}
             assert teams[lead]['members'][-1] == sub and teams[sub] == {
-                'manager': sub, 'members': [], 'choices': {}}, teams
+                'manager': sub, 'members': [], 'choices': {}, 'team_updates': False}, teams
             team = json.loads(cli('team', lead).stdout)
             shown = {member['conversation_key']: member for member in team['members']}
             assert shown[sub]['manager'] is True and shown[sub]['managers'] == [lead], shown[sub]
