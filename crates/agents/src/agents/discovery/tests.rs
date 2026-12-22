@@ -1039,6 +1039,9 @@ impl Sharing {
 /// whatever records name; one that is not certain shows none.
 #[test]
 fn clients_of_one_server_each_show_their_own_conversation_or_none() {
+    let instance = vendetta_instance::Instance::new("sharing");
+    instance.set_var("VENDETTA_TEST_RECORDED_MS", "500");
+    let _entered = instance.enter();
     let mut sharing = Sharing::with(2);
     let server = sharing.server.id();
     sharing.show(0, Some("a"), Some("running"));

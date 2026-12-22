@@ -2073,10 +2073,20 @@ impl vendetta_agents::terminals::terminal::Input for Asking {
     }
 }
 
+/// What typing a command waits out, in a test's time.
+fn typing_quickly() -> vendetta_instance::Entered {
+    let instance = vendetta_instance::Instance::new("typing");
+    for (timer, ms) in [("TAKEN", "200"), ("ENTERED", "300"), ("SWITCHING", "20")] {
+        instance.set_var(&format!("VENDETTA_TEST_{timer}_MS"), ms);
+    }
+    instance.enter()
+}
+
 /// Whenever a question opens in the terminal, Enter never answers it: before
 /// the text is typed nothing is, and after that it stays unsent.
 #[test]
 fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
+    let _entered = typing_quickly();
     let shows = || true;
     assert_eq!(
         Asking::new(9, "").takes(" /status\n", shows),
@@ -2118,10 +2128,7 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
 /// command, nor one that took it.
 #[test]
 fn an_unread_screen_never_passes_for_what_a_command_waits_to_see() {
-    let instance = vendetta_instance::Instance::new("unread-prompt");
-    instance.set_var("VENDETTA_TEST_TAKEN_MS", "300");
-    instance.set_var("VENDETTA_TEST_ENTERED_MS", "300");
-    let _entered = instance.enter();
+    let _entered = typing_quickly();
     let types = |looks| {
         let (said, did) = Asking::new(99, "").unread(looks).takes("/status", || true);
         (said, did.len())

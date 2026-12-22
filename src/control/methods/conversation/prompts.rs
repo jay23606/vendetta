@@ -300,7 +300,7 @@ pub(in crate::control::methods) fn submit_guarded(
 ) -> std::result::Result<Result<()>, InputBlockReason> {
     use vendetta_agents::agents::{dialogs, screen_input};
     if matches!(runs, discovery::Runs::Shared { .. }) {
-        std::thread::sleep(discovery::SWITCHING);
+        std::thread::sleep(discovery::switching());
         let shows = || still_shown(agent, host).as_ref() == Some(runs);
         let holds = |text: &str| screen_input::holds(agent, pane, host, text);
         return submit_seen(target, text, typing_lock, holds, shows, switches);
@@ -395,7 +395,7 @@ pub(in crate::control::methods) fn submit_seen(
         )));
     }
     if !switches {
-        std::thread::sleep(discovery::SWITCHING);
+        std::thread::sleep(discovery::switching());
         if !within(NAMED, shows) {
             return Ok(Err(anyhow::anyhow!(
                 "The terminal may have switched to another conversation as this was typed, so which one took it is not known; look at the terminal"

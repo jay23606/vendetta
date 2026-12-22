@@ -24,7 +24,7 @@ use vendetta_harness::{
 /// The shortest time between two asks of one server, whatever changed.
 const AGAIN: Duration = Duration::from_millis(500);
 /// The shortest while records say something of a conversation no client is
-/// known to show.
+/// known to show. `VENDETTA_TEST_RECORDED_MS` in a test.
 const RECORDED: Duration = Duration::from_secs(2);
 /// How often a client left unknown is asked about again after something
 /// changed, twice as long after each time.
@@ -35,8 +35,10 @@ const FAILED: Duration = Duration::from_secs(2);
 const FAILING: Duration = Duration::from_secs(60);
 
 /// How long after the key that switches a terminal to another conversation its
-/// title may still name the one before.
-pub const SWITCHING: Duration = Duration::from_millis(500);
+/// title may still name the one before. `VENDETTA_TEST_SWITCHING_MS` in a test.
+pub fn switching() -> Duration {
+    vendetta_protocol::deadline("SWITCHING", Duration::from_millis(500))
+}
 /// How long a terminal whose title changed may be switching still.
 /// `VENDETTA_TEST_RETITLED_MS` in a test.
 const RETITLED: Duration = Duration::from_secs(3);
@@ -129,7 +131,9 @@ impl Server {
         let unknown = shows.clone().any(|shown| shown.is_none());
         let unwritten = shows.any(|shown| shown.is_some_and(|shown| shown.transcript.is_none()));
         (unknown && self.retries < RETRIES && since >= Duration::from_secs(1 << self.retries))
-            || ((unknown || unwritten) && seen.recorded_ms > self.asked_ms && since >= RECORDED)
+            || ((unknown || unwritten)
+                && seen.recorded_ms > self.asked_ms
+                && since >= vendetta_protocol::deadline("RECORDED", RECORDED))
     }
 
     /// Takes `answer` about the agents and titles in `asked_of`. While it
@@ -582,7 +586,7 @@ pub(crate) fn end_conversations(
     let panes = if others.iter().all(Vec::is_empty) {
         before.clone()
     } else {
-        std::thread::sleep(SWITCHING);
+        std::thread::sleep(switching());
         looks.panes()
     };
     let (before, panes) = (&before, &panes);
