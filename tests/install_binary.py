@@ -235,6 +235,7 @@ def listed_units():
         plist = (home / "Library/LaunchAgents/dev.vendetta.coordinator.plist").read_text()
         assert "<string>/Users/a&amp;b|c/.local/bin/vendetta</string>" in plist, plist
         assert "<key>Disabled</key><true/>" in plist and "@" not in plist, plist
+        assert "<key>NumberOfFiles</key><integer>10240</integer>" in plist, plist
         # The omp Master's auth broker, which its launcher enables and starts.
         broker = (home / "Library/LaunchAgents/dev.vendetta.auth-broker.plist").read_text()
         assert f"<string>{env['PATH']}</string>" in broker and "<key>Disabled</key><true/>" in broker, broker

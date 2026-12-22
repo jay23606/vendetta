@@ -168,6 +168,9 @@ install_launch_agent() (
     <key>ThrottleInterval</key><integer>5</integer>
     <!-- Agents and tmux servers the worker started outlive it. -->
     <key>AbandonProcessGroup</key><true/>
+    <!-- launchd starts a job with 256 open files, which many agents and apps pass. -->
+    <key>SoftResourceLimits</key>
+    <dict><key>NumberOfFiles</key><integer>10240</integer></dict>
 </dict>
 </plist>
 PLIST
