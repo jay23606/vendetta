@@ -481,6 +481,37 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
 }
 
 #[test]
+fn a_turn_that_failed_before_a_listing_saw_it_run_is_told_once_each_time() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let mut transitions = Transitions::default();
+    let shown = |detail: &str, at_ms: i64| {
+        let mut agents = listing(&[("a", "input", false, detail)]);
+        agents[0]["updated_ms"] = at_ms.into();
+        agents
+    };
+    let error = "Agent error · needs attention";
+    let mut told = |turn: Option<&str>, detail: &str, at_ms: i64, now: Instant| {
+        if let Some(turn) = turn {
+            transitions.failed_now.insert("a".into(), turn.into());
+        }
+        transitions.observe(&shown(detail, at_ms), now);
+        kinds(transitions.due(now + HOLD)).len()
+    };
+    // What failed before the first listing is no news.
+    assert_eq!(told(Some("t1"), error, 1_000, start), 0);
+    assert_eq!(told(None, error, 1_000, start), 0);
+    // The next turn fails too, and another 5 s later: each is told, once.
+    assert_eq!(told(Some("t2"), error, 60_000, start), 1);
+    assert_eq!(told(None, error, 61_500, start), 0, "its record rewritten");
+    assert_eq!(told(Some("t3"), error, 66_500, start), 1);
+    assert_eq!(
+        told(None, "Turn complete · ready for you", 90_000, start),
+        0
+    );
+}
+
+#[test]
 fn a_refused_login_seen_in_the_listing_alone_is_an_error() {
     vendetta_layers_testing::serve();
     let start = Instant::now();

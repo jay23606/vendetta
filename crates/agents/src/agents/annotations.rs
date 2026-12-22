@@ -25,6 +25,9 @@ const CONVERSATION_KEY: usize = 8192;
 const NOTES: usize = 64;
 /// The most of [`NOTES`] one sandbox's notes hold.
 const SANDBOX_NOTES: usize = 8;
+/// The most notes another worker keeps in the ring, its sandboxes' included:
+/// a failure of many of its agents at once is told in each chat.
+const WORKER_NOTES: usize = 32;
 /// A note's most characters.
 pub const NOTE: usize = 200;
 
@@ -251,7 +254,12 @@ pub fn note(plugin: Option<&str>, conversation_key: &str, text: &str) {
     if let Some(name) = place(conversation_key) {
         let of_place =
             |note: &Note| place(&note.conversation_key).is_some_and(|other| other == name);
-        if ring.notes.iter().filter(|note| of_place(note)).count() >= SANDBOX_NOTES
+        let share = if vendetta_protocol::worker_identity(conversation_key).is_some() {
+            WORKER_NOTES
+        } else {
+            SANDBOX_NOTES
+        };
+        if ring.notes.iter().filter(|note| of_place(note)).count() >= share
             && let Some(oldest) = ring.notes.iter().position(of_place)
         {
             ring.notes.remove(oldest);

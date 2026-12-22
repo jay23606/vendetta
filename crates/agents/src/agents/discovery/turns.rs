@@ -21,6 +21,39 @@ vendetta_instance::instance_local! {
     static ENDED: Mutex<Option<HashMap<Key, (String, i64)>>> = Mutex::new(None);
 }
 
+vendetta_instance::instance_local! {
+    /// The turn each process last ended on an error, by its harness's id.
+    static FAILED: Mutex<std::collections::BTreeMap<(u32, String), String>> =
+        const { Mutex::new(std::collections::BTreeMap::new()) };
+}
+
+/// Keeps the turn `signal` says ended on an error. A turn may start and fail
+/// between two scans: its id is what tells it from the failure before.
+pub(super) fn note_failed(pid: u32, start: &str, signal: &Signal) {
+    if !matches!(signal.state, State::Idle | State::Input)
+        || signal.question_pending
+        || !signal.detail.starts_with("Agent error")
+    {
+        return;
+    }
+    let Some(turn) = &signal.turn else {
+        return;
+    };
+    let mut failed = FAILED.lock().unwrap();
+    failed.insert((pid, start.to_owned()), turn.clone());
+    if failed.len() > LIMIT {
+        failed.retain(|(pid, start), _| !crate::agents::history::process_exited(*pid, start));
+    }
+}
+
+/// The id of the last turn of `process`, a process key, that ended on an
+/// error, where its harness names its turns.
+pub fn failed(process: &str) -> Option<String> {
+    let (_, _, pid, start) = vendetta_protocol::process_identity(process)?;
+    let failed = FAILED.lock().unwrap();
+    failed.get(&(pid, start.to_owned())).cloned()
+}
+
 /// When the turn `signal` runs began, while it runs one: not while it runs
 /// only for background work its ended turn left, which says when that ended.
 pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
@@ -125,6 +158,25 @@ mod tests {
             updated_ms,
             ..Signal::default()
         }
+    }
+
+    #[test]
+    fn a_failed_turn_is_kept_by_its_id_and_one_that_names_none_is_not() {
+        let process = vendetta_protocol::process_key("boot", "codex", 41, "9");
+        let ended = |detail: &str, turn: Option<&str>| Signal {
+            detail: detail.into(),
+            turn: turn.map(str::to_owned),
+            ..signal(State::Input, 1)
+        };
+        note_failed(41, "9", &ended("Turn complete", Some("t0")));
+        note_failed(41, "9", &ended("Agent error · needs attention", None));
+        assert_eq!(failed(&process), None);
+        note_failed(41, "9", &ended("Agent error · needs attention", Some("t1")));
+        // The next turn does not take it back: it is the last that failed.
+        note_failed(41, "9", &signal(State::Running, 2));
+        assert_eq!(failed(&process).as_deref(), Some("t1"));
+        let again = vendetta_protocol::process_key("boot", "codex", 41, "10");
+        assert_eq!(failed(&again), None, "another process under the same pid");
     }
 
     #[test]

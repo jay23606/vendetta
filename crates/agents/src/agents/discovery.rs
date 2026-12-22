@@ -649,6 +649,7 @@ impl Monitor {
             let signal = limit_shown(signal, now);
             let turn_started_ms =
                 turns::started((pid, start.clone(), session_id.clone()), &signal, now);
+            turns::note_failed(pid, &start, &signal);
             // Its Mod's records went stale: shown, and its last known state
             // may let an idle stop through (`idle_target`).
             let bridge_stale_ms = hook
@@ -768,6 +769,7 @@ mod live;
 mod turns;
 
 pub use live::rewatch;
+pub use turns::failed as failed_turn;
 
 /// Whether open file `path` is a live transcript named by `prefix`: the
 /// start of its name, or with a `/`, of its folder's name and its own

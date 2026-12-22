@@ -156,8 +156,14 @@ impl Session {
         };
         coordinator.router.add(id, name, link.clone());
         super::proxies::linked(coordinator, id);
-        // Every other worker rereads: this one's agents joined the fleet.
-        for event in [Event::Agents, Event::History, Event::Sandboxes] {
+        // Every other worker rereads: this one's agents joined the fleet, and
+        // its notes are news from here on.
+        for event in [
+            Event::Agents,
+            Event::History,
+            Event::Sandboxes,
+            Event::Notes,
+        ] {
             coordinator.router.event(id, event);
         }
         let at = At {
