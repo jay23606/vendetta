@@ -121,8 +121,9 @@ chose run, builds them, then:
 - puts their binaries into `~/.local/bin`, with `vt` as a short name for `vendetta`;
   `vendetta-hud` only on macOS and on Linux with GTK layer shell, and
   `vendetta-dictation-hyprland` only on the latter;
-- creates `~/.config/vendetta/config.toml` and `master-prompt.md`
-  when they are absent;
+- creates a short `~/.config/vendetta/config.toml` and `master-prompt.md`
+  when they are absent; `vendetta config` and `vendetta plugin` change your settings
+  ([Configuration](/running/configuration/));
 - installs each provider's integration, keeping your settings and backing up any provider
   file it replaces; a provider that is missing or too old is skipped with a note;
 - builds the web client with the app plugin, when Bun and `wasm-bindgen` are installed

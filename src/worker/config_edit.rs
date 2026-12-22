@@ -786,6 +786,14 @@ mod tests {
                 );
             }
         }
+        // Every comment of the config an install starts from outlives each of its tables.
+        let start = include_str!("../../integrations/config.toml");
+        let opening = start.split_once("\n\n[").unwrap().0;
+        for name in ["terminal-tmux", "dashboard", "apps"] {
+            let after = unset(start, &format!("plugins.{name}"));
+            assert!(after.starts_with(opening), "{after}");
+            assert!(!after.contains(name), "{after}");
+        }
     }
 
     #[test]

@@ -285,12 +285,15 @@ mod tests {
         assert_eq!(warnings(&path).unwrap().len(), 1);
     }
 
+    /// The example config and the one an install starts from have nothing wrong.
     #[test]
     fn the_example_config_has_no_warning() {
         let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-        let path = root.join("config.example.toml");
-        let config = std::fs::read_to_string(&path).unwrap().parse().unwrap();
-        assert_eq!(plugins(&config), Vec::new());
-        assert_eq!(warnings(&path).unwrap(), Vec::<String>::new());
+        for file in ["config.example.toml", "integrations/config.toml"] {
+            let path = root.join(file);
+            let config = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            assert_eq!(plugins(&config), Vec::new(), "{file}");
+            assert_eq!(warnings(&path).unwrap(), Vec::<String>::new(), "{file}");
+        }
     }
 }
