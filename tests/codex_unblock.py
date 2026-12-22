@@ -15,10 +15,12 @@ given and every key a view gets, once in each form Codex draws its composer in
 - A question no event tells of, Codex's own and a tool server's: the agent asks,
   and the pick answers it. An approval none tells of reads as one, and what is
   sent meanwhile never answers it.
-- Trust, asked before Codex reports anything: refused, and picked.
-- The owner's own words: typed into the field Codex opens for them, in place of what is there. A tool
-  server's field that does not take them says why, and takes the next.
-- A stop under a menu or a question types nothing; with the composer there it stops the turn.
+- Trust, asked before Codex reports anything, as it does with its first prompt: refused, and picked.
+- The owner's own words: typed into the field Codex opens for them, in place of what is there, all their
+  lines. A tool server's field that does not take them says why, and takes the next.
+- A stop under a menu or a question types nothing; with the composer there it stops the turn. Over a
+  draft it counts only once the turn ended, and the draft stays.
+- The path of an image: sent as the text it is.
 - A draft: refused `terminal_draft`, neither sent nor added to.
 
 After cargo build --profile itest --locked:
@@ -82,6 +84,7 @@ KEYS = {"\x1b[A": "up", "\x1b[B": "down", "\x1bOA": "up", "\x1bOB": "down"}
 view, typed, at = "trust", "", 0
 # What the open field holds, none open, and what is wrong with it.
 field, wrong = None, ""
+told = running = False
 
 def log(**entry):
     with open(LOG, "a") as out:
@@ -93,12 +96,14 @@ def draw():
     below = [re.sub(r"^(\s*?)(› |  )(?=\d\. )", lambda edge: edge[1] + ("› " if row == options[at] else "  "), line)
              if row in options else line for row, line in enumerate(below)]
     if field is not None:
-        held = "  › " + (field + "\0" if field else "\0\x1b[2mType your answer\x1b[22m")
+        held = (field + "\0" if field else "\0\x1b[2mType your answer\x1b[22m").split("\n")
+        held = ["  › " + held[0], *("    " + line for line in held[1:])]
         if view == "field":
-            below[below.index("  FIELD")] = held
             below[-1] = "  " + wrong + below[-1].strip()
+            row = below.index("  FIELD")
+            below[row:row + 1] = held
         else:
-            below[-1:] = [held, "", "  tab or esc to clear notes | enter to submit answer"]
+            below[-1:] = [*held, "", "  tab or esc to clear notes | enter to submit answer"]
     below = below or [*screen.composer(typed), "  gpt-6 xhigh · ~/project"]
     title = "[ ! ] Action Required | project" if view in ASKS else "project"
     screen.draw(HEAD + below, f"\x1b]0;{title}\x07")
@@ -106,17 +111,22 @@ def draw():
 def closed(**entry):
     global view, field, at
     log(**entry, view=view)
-    if view == "trust":
-        hook("SessionStart")
     view, field, at = "composer", None, 0
 
 draw()
 while True:
     data = os.read(0, 4096).decode(errors="replace")
-    data = data.replace("\x1b[200~", "").replace("\x1b[201~", "")
-    for key in re.findall("\x1b[[O][AB]|.", data, re.S):
+    for key in re.findall("\x1b\\[200~.*?\x1b\\[201~|\x1b[[O][AB]|.", data, re.S):
         key = KEYS.get(key, key)
-        if field is not None and key in "\x15\x0b\x7f":
+        if key.startswith("\x1b[200~"):
+            pasted = key[6:-6].replace("\r", "\n")
+            if field is not None:
+                field += pasted
+            elif view != "composer":
+                log(stray=pasted, view=view)
+            else:
+                typed += "[Image #1] " if os.path.isfile(pasted.strip()) else pasted
+        elif field is not None and key in "\x15\x0b\x7f":
             field = "" if key == "\x15" else field[:-1] if key == "\x7f" else field
         elif field is not None and key == "\r":
             if view == "field" and not (field.isdigit() and int(field) <= 100):
@@ -146,18 +156,26 @@ while True:
                 view, typed, at, wrong = typed[1:], "", 0, ""
                 field = "50" if view == "field" else None
             elif typed == "WORK":
-                typed = ""
+                typed, running = "", True
                 hook("UserPromptSubmit")
             elif typed.endswith("\\"):
                 typed += "\n"
             elif typed:
                 log(prompt=typed.strip())  # Codex trims it
                 typed = ""
+                if not told:
+                    told = True
+                    hook("SessionStart")
         elif key == "\x7f":
             typed = typed[:-1]
         elif key == "\x03":
             log(stopped=True, typed=typed)
-            typed = ""
+            typed, running = "", False
+            hook("Stop")
+        # In its insert mode Esc only leaves that.
+        elif key == "\x1b" and running and not typed.startswith("INSERT"):
+            log(stopped=True, typed=typed)
+            running = False
             hook("Stop")
         elif key == "\x15":
             typed = ""
@@ -269,7 +287,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             picks('Trust this folder?', 'Trust and continue', 'Exit', label='Trust and continue')
             print('PASS what is sent before the folder is trusted never trusts it')
 
-            wait_for(lambda: (agent() or {}).get('state') == 'idle', 'the stand-in Codex is not listed idle')
+            wait_for(lambda: (agent() or {}).get('state') == 'idle', 'it still asks for trust', timeout=8)
             assert dialog() is None, 'a dialog read over the composer'
             goes('SENT AFTER THE TRUST')
 
@@ -345,8 +363,9 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             open_screen('/question', 'Which colour')
             shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
             assert shown['answer'] == {'kind': 'screen', 'picks': 3, 'words': True}, shown
-            assert answer(shown, text='Teal, please').get('answered') is True, screen()
-            assert logged()[-1] == {'words': 'Teal, please', 'option': 3, 'view': 'question'}, logged()
+            lines = 'Teal, please.\nNot too dark:\n\nas the sea'
+            assert answer(shown, text=lines).get('answered') is True, screen()
+            assert logged()[-1] == {'words': lines, 'option': 3, 'view': 'question'}, logged()
             open_screen('/field', 'Fill this in')
             shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
             refused = answer(shown, text='500')
@@ -383,6 +402,21 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             wait_for(lambda: {'stopped': True, 'typed': ''} in logged(), lambda: f'not stopped: {logged()}')
             print('PASS a stop under a menu is refused, and one over the composer stops the turn')
 
+            for draft, stops in (('HALF A PLAN', True), ('INSERT A PLAN', False)):
+                tmux('send-keys', '-t', 'codex', '-l', 'WORK')
+                tmux('send-keys', '-t', 'codex', 'Enter')
+                reads('running')
+                tmux('send-keys', '-t', 'codex', '-l', draft)
+                wait_for(lambda: draft in screen(), 'nothing was typed')
+                stopped = stop()
+                assert stopped['interrupt_sent'] is stops, stopped
+                assert stops or stopped['reason'] == 'terminal_draft', stopped
+                assert ({'stopped': True, 'typed': draft} in logged()) is stops and draft in screen(), logged()
+                tmux('send-keys', '-t', 'codex', 'C-u')
+                wait_for(lambda: draft not in screen(), 'the draft stays')
+            assert stop()['interrupt_sent'], agent()
+            print('PASS a stop over a draft counts only once the turn ended')
+
             reads('input')
             tmux('send-keys', '-t', 'codex', '-l', 'HALF A THOUGHT')
             wait_for(lambda: 'HALF A THOUGHT' in screen(), 'nothing was typed')
@@ -391,6 +425,11 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             wait_for(lambda: 'HALF A THOUGHT' not in screen(), 'the draft stays')
             goes('SENT AFTER THE DRAFT')
             print('PASS a draft is neither sent nor added to')
+
+            image = temp / 'shot.png'
+            image.write_bytes(b'png')
+            goes(str(image))
+            print('PASS the path of an image is sent as the text it is')
 
             # Trailing backslash and internal backslash-newline both submit intact.
             for prompt in ('TRAILING BACKSLASH\\', 'INSIDE\\\nNEWLINE'):
