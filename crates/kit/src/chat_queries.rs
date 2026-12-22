@@ -110,36 +110,24 @@ impl Chat {
                 continue;
             }
             for message in list {
-                let has = matcher.matches(&message.text)
-                    || message
-                        .transcript
-                        .as_deref()
-                        .is_some_and(|t| matcher.matches(t))
-                    || message
-                        .responses
-                        .iter()
-                        .flatten()
-                        .any(|r| matcher.matches(r));
-                if has {
-                    found.push((key.as_str(), message));
+                let mut said = std::iter::once(message.text.as_str())
+                    .chain(message.transcript.as_deref())
+                    .chain(message.responses.iter().flatten().map(String::as_str));
+                if let Some(text) = said.find(|text| matcher.matches(text)) {
+                    found.push((key.as_str(), message, text));
                 }
             }
         }
-        let times: Vec<i64> = found.iter().map(|(_, m)| m.ts).collect();
+        let times: Vec<i64> = found.iter().map(|(_, m, _)| m.ts).collect();
         let muted: Vec<bool> = found
             .iter()
-            .map(|(k, _)| self.state.topics.get(*k).is_some_and(|t| t.muted))
+            .map(|(k, ..)| self.state.topics.get(*k).is_some_and(|t| t.muted))
             .collect();
         let mut runs: HashMap<&str, Vec<crate::rows::RoutineRun>> = HashMap::new();
         rank_hits(&times, &muted, limit)
             .into_iter()
             .map(|i| {
-                let (key, message) = found[i];
-                let text = if message.text.is_empty() {
-                    message.transcript.as_deref().unwrap_or_default()
-                } else {
-                    &message.text
-                };
+                let (key, message, text) = found[i];
                 let run = routine_run_of(&mut runs, key, self.list(key), &message.id);
                 Hit {
                     topic: (key != ROOT).then(|| key.to_owned()),
@@ -187,8 +175,8 @@ fn link_labels(text: &str) -> String {
 
 /// A found message's text around the query, plain, as the chat list
 /// previews it: without link targets, bold, code, or heading marks, on one
-/// line, and from just before the match when it comes later, so the match
-/// shows; at most 140 characters, and "…" when it starts later.
+/// line, and from a word just before the match when it comes later, so the
+/// match shows; at most 140 characters, and "…" when it starts later.
 pub fn snippet(text: &str, query: &str) -> String {
     let labelled = link_labels(text).replace("**", "").replace('`', "");
     let lines: Vec<&str> = labelled
@@ -218,10 +206,11 @@ pub fn snippet(text: &str, query: &str) -> String {
         return prefix(0);
     };
     if at < 40 {
-        prefix(0)
-    } else {
-        format!("…{}", prefix(at - 30))
+        return prefix(0);
     }
+    // Inside one long word there is no word to start from.
+    let word = (at - 30..=at).find(|&i| chars[i - 1] == ' ');
+    format!("…{}", prefix(word.unwrap_or(at - 30)))
 }
 
 #[cfg(test)]
@@ -294,6 +283,34 @@ mod tests {
         let run = |id: &str| hits.iter().find(|h| h.id == id).unwrap().run.clone();
         assert_eq!(run("2").as_deref(), Some("1"));
         assert_eq!(run("3"), None);
+    }
+
+    #[test]
+    fn a_hit_shows_the_words_that_were_found() {
+        let topic = json!({"id": "t", "title": "t", "state": "running", "master": false, "manager": false,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let turn = json!({"id": "1", "topic": "t", "from": "agent", "ts": 1, "kind": "text", "text": "", "format": "progress",
+            "responses": ["Reading the tests.", "The lease ends before the timer."]});
+        let answer = json!({"id": "2", "topic": "t", "from": "agent", "ts": 2, "kind": "text", "text": "Fixed.", "format": "markdown",
+            "responses": ["Now I renew the lease first."]});
+        let note = json!({"id": "3", "topic": "t", "from": "owner", "ts": 3, "kind": "voice", "text": "", "format": "plain",
+            "transcript": "What about the lease?"});
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic], "messages": [turn, answer, note]}));
+        let said: Vec<String> = chat
+            .search("lease", None, 10)
+            .into_iter()
+            .map(|hit| hit.snippet)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "What about the lease?",
+                "Now I renew the lease first.",
+                "The lease ends before the timer."
+            ]
+        );
     }
 
     #[test]
