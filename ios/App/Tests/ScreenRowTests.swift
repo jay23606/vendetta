@@ -398,10 +398,10 @@ final class ScreenRowTests: XCTestCase {
         }
         var message = try XCTUnwrap(model.state.messages["t-running"]?.first { $0.kind == .image })
         let look = try XCTUnwrap(model.rows("t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true)).looks[message.id])
-        for from in [Sender.agent, .owner] {
-            message.from = from
+        for own in [false, true] {
+            message.isOwn = own
             let row = MessageRow(message: message, look: look, latest: false, running: false, reply: { _ in }, open: { _ in })
-            XCTAssertEqual(size(row).width, 370, accuracy: 1, "\(from)")
+            XCTAssertEqual(size(row).width, 370, accuracy: 1, own ? "the owner's" : "the agent's")
         }
     }
 
