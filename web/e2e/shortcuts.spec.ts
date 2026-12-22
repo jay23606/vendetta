@@ -29,7 +29,7 @@ test.describe("on a computer", () => {
     // N, outside the box, starts a new chat.
     await page.keyboard.press("Escape");
     await page.keyboard.press("n");
-    const dialog = page.getByRole("dialog", { name: "New chat" });
+    const dialog = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
     await expect(dialog).toBeVisible();
     await page.keyboard.type("half a na");
     const typing = await page.evaluateHandle(() => document.activeElement!);

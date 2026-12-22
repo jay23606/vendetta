@@ -58,8 +58,8 @@ project's settings in the apps.
 ## Starting an agent
 
 A new agent starts on the project's default place. To pick another, use **Place** in the
-chooser's new-agent dialog (**←** and **→**), or the place under the project in the apps'
-New Agent. Each place says whether it has a checkout, would clone one, or cannot take the
+chooser's new-agent dialog (**←** and **→**), or the host after the project in the apps'
+New agent. Each place says whether it has a checkout, would clone one, or cannot take the
 project, and why. From the command line, `vendetta agent create --place NAME`;
 `vendetta agent options` lists the places.
 

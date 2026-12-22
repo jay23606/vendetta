@@ -172,7 +172,7 @@ struct DashboardCardView: View {
             Divider()
             Button { model.show(.project(agent.project)) } label: { Label("Open Project", systemImage: "folder") }
             Button { model.newAgentAsk = NewAgentAsk(project: agent.project, draft: nil) } label: {
-                Label("New Agent in \(agent.project)", systemImage: "plus")
+                Label("New agent in \(agent.project)", systemImage: "plus")
             }
             ProjectColorMenu(project: agent.project)
         }

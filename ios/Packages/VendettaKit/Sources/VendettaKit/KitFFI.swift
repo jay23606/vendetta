@@ -9252,7 +9252,7 @@ public struct KitLoginEntry {
      */
     public var source: String
     /**
-     * "Claude · This worker".
+     * "Claude on desk", "omp's own login".
      */
     public var label: String
     /**
@@ -9279,7 +9279,7 @@ public struct KitLoginEntry {
          * `own` or `coordinator`.
          */source: String, 
         /**
-         * "Claude · This worker".
+         * "Claude on desk", "omp's own login".
          */label: String, 
         /**
          * Whether it may be picked on the place; a denied one shows grayed.
@@ -11369,23 +11369,15 @@ public struct KitPlacementVerdict {
      */
     public var denied: Bool
     public var reason: String?
-    /**
-     * Its Login row there.
-     */
-    public var logins: [KitLoginEntry]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(
         /**
          * The harness may not start there: show it grayed with `reason`.
-         */denied: Bool, reason: String?, 
-        /**
-         * Its Login row there.
-         */logins: [KitLoginEntry]) {
+         */denied: Bool, reason: String?) {
         self.denied = denied
         self.reason = reason
-        self.logins = logins
     }
 }
 
@@ -11402,16 +11394,12 @@ extension KitPlacementVerdict: Equatable, Hashable {
         if lhs.reason != rhs.reason {
             return false
         }
-        if lhs.logins != rhs.logins {
-            return false
-        }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(denied)
         hasher.combine(reason)
-        hasher.combine(logins)
     }
 }
 
@@ -11425,15 +11413,13 @@ public struct FfiConverterTypeKitPlacementVerdict: FfiConverterRustBuffer {
         return
             try KitPlacementVerdict(
                 denied: FfiConverterBool.read(from: &buf), 
-                reason: FfiConverterOptionString.read(from: &buf), 
-                logins: FfiConverterSequenceTypeKitLoginEntry.read(from: &buf)
+                reason: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: KitPlacementVerdict, into buf: inout [UInt8]) {
         FfiConverterBool.write(value.denied, into: &buf)
         FfiConverterOptionString.write(value.reason, into: &buf)
-        FfiConverterSequenceTypeKitLoginEntry.write(value.logins, into: &buf)
     }
 }
 
@@ -17672,15 +17658,21 @@ public struct PlaceView {
      */
     public var name: String
     /**
-     * The new chat's chip: "On This host", "In sandbox vendetta", "In a new sandbox".
+     * The computer it is on, by its worker's name; none for the one Vendetta
+     * runs on, which an app names when it knows how.
      */
-    public var chip: String
+    public var host: String?
+    /**
+     * The sandbox beside its computer: "vendetta", "new sandbox".
+     */
+    public var sandboxName: String?
     /**
      * Where a sandbox is, then its system and tags: "Sandbox on mac · Linux".
      */
     public var detail: String
     /**
-     * What starting there does, under the new chat's place, or why it cannot.
+     * What starting there brings about first, or why it cannot, under the
+     * new agent's choices; empty when there is neither.
      */
     public var note: String
     /**
@@ -17706,13 +17698,18 @@ public struct PlaceView {
          * one not made yet as "New sandbox for vendetta".
          */name: String, 
         /**
-         * The new chat's chip: "On This host", "In sandbox vendetta", "In a new sandbox".
-         */chip: String, 
+         * The computer it is on, by its worker's name; none for the one Vendetta
+         * runs on, which an app names when it knows how.
+         */host: String?, 
+        /**
+         * The sandbox beside its computer: "vendetta", "new sandbox".
+         */sandboxName: String?, 
         /**
          * Where a sandbox is, then its system and tags: "Sandbox on mac · Linux".
          */detail: String, 
         /**
-         * What starting there does, under the new chat's place, or why it cannot.
+         * What starting there brings about first, or why it cannot, under the
+         * new agent's choices; empty when there is neither.
          */note: String, 
         /**
          * What a start there does, or why it cannot, in a picker's row.
@@ -17723,7 +17720,8 @@ public struct PlaceView {
         self.place = place
         self.title = title
         self.name = name
-        self.chip = chip
+        self.host = host
+        self.sandboxName = sandboxName
         self.detail = detail
         self.note = note
         self.status = status
@@ -17750,7 +17748,10 @@ extension PlaceView: Equatable, Hashable {
         if lhs.name != rhs.name {
             return false
         }
-        if lhs.chip != rhs.chip {
+        if lhs.host != rhs.host {
+            return false
+        }
+        if lhs.sandboxName != rhs.sandboxName {
             return false
         }
         if lhs.detail != rhs.detail {
@@ -17781,7 +17782,8 @@ extension PlaceView: Equatable, Hashable {
         hasher.combine(place)
         hasher.combine(title)
         hasher.combine(name)
-        hasher.combine(chip)
+        hasher.combine(host)
+        hasher.combine(sandboxName)
         hasher.combine(detail)
         hasher.combine(note)
         hasher.combine(status)
@@ -17804,7 +17806,8 @@ public struct FfiConverterTypePlaceView: FfiConverterRustBuffer {
                 place: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
-                chip: FfiConverterString.read(from: &buf), 
+                host: FfiConverterOptionString.read(from: &buf), 
+                sandboxName: FfiConverterOptionString.read(from: &buf), 
                 detail: FfiConverterString.read(from: &buf), 
                 note: FfiConverterString.read(from: &buf), 
                 status: FfiConverterString.read(from: &buf), 
@@ -17819,7 +17822,8 @@ public struct FfiConverterTypePlaceView: FfiConverterRustBuffer {
         FfiConverterString.write(value.place, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
-        FfiConverterString.write(value.chip, into: &buf)
+        FfiConverterOptionString.write(value.host, into: &buf)
+        FfiConverterOptionString.write(value.sandboxName, into: &buf)
         FfiConverterString.write(value.detail, into: &buf)
         FfiConverterString.write(value.note, into: &buf)
         FfiConverterString.write(value.status, into: &buf)
@@ -27357,15 +27361,17 @@ public func loginsModels(options: String, provider: String, login: String, sourc
 }
 /**
  * A harness's Login row on a place (`logins::row`); `options` is
- * `agents options`' JSON, `place` empty for the host. Empty when the
+ * `agents options`' JSON, `place` empty for the host, `host` its
+ * computer by name. Empty when the
  * options do not read.
  */
-public func loginsRow(options: String, place: String, provider: String) -> [KitLoginEntry]  {
+public func loginsRow(options: String, place: String, provider: String, host: String?) -> [KitLoginEntry]  {
     return try!  FfiConverterSequenceTypeKitLoginEntry.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_logins_row(
         FfiConverterString.lower(options),
         FfiConverterString.lower(place),
-        FfiConverterString.lower(provider),$0
+        FfiConverterString.lower(provider),
+        FfiConverterOptionString.lower(host),$0
     )
 })
 }
@@ -29388,22 +29394,15 @@ public func wordsLimitResets(resetsMs: Int64?, nowMs: Int64) -> String  {
 })
 }
 /**
- * How a login provider reads: "Claude", "Codex", "Google", "Its own".
+ * A login by the computer it is on: "Claude on desk", "Codex on the coordinator". `host` is
+ * the agent's own computer by name; none reads "this computer". A harness's own is "Its own login".
  */
-public func wordsLoginName(provider: String) -> String  {
+public func wordsLogin(provider: String, source: String, host: String?) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_login_name(
-        FfiConverterString.lower(provider),$0
-    )
-})
-}
-/**
- * Where a login comes from, as the apps say it.
- */
-public func wordsLoginSource(source: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_login_source(
-        FfiConverterString.lower(source),$0
+    uniffi_vendetta_kit_fn_func_words_login(
+        FfiConverterString.lower(provider),
+        FfiConverterString.lower(source),
+        FfiConverterOptionString.lower(host),$0
     )
 })
 }
@@ -29740,7 +29739,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_logins_models() != 61550) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_logins_row() != 37949) {
+    if (uniffi_vendetta_kit_checksum_func_logins_row() != 3090) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_manager_color() != 63902) {
@@ -30340,10 +30339,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_words_limit_resets() != 2384) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_words_login_name() != 6705) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_words_login_source() != 58448) {
+    if (uniffi_vendetta_kit_checksum_func_words_login() != 15762) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_plan_name() != 29863) {

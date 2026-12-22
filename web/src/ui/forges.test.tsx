@@ -95,11 +95,11 @@ for (const size of [
 
       await user.click(more());
       await user.click(await waitFor(() => menu().getByRole("menuitem", { name: "New agent" })));
-      const dialog = () => within(screen.getByRole("dialog", { name: "New chat" }));
+      const dialog = () => within(screen.getByRole("dialog", { name: "New agent" }));
       await waitFor(() => expect(dialog().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: vendetta"));
       await waitFor(() => expect(fieldText(dialog().getByRole("textbox", { name: "First message" }))).toContain(DRAFT_HEAD));
       await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
 
       await user.click(more());
       await user.click(await waitFor(() => menu().getByRole("menuitem", { name: "Send to agent" })));
@@ -127,14 +127,14 @@ for (const size of [
     test(`New agent opens with the item's draft in its project (${size.name})`, async () => {
       const { user } = await openItem();
       await user.click(item().getByRole("button", { name: "New agent" }));
-      const dialog = () => within(screen.getByRole("dialog", { name: "New chat" }));
+      const dialog = () => within(screen.getByRole("dialog", { name: "New agent" }));
       await waitFor(() => expect(dialog().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: vendetta"));
       const field = () => dialog().getByRole("textbox", { name: "First message" });
       await waitFor(() => expect(fieldText(field())).toContain(DRAFT_HEAD));
       expect(fieldText(field())).toContain(URL_412);
       await user.type(field(), " Find the cause");
       await user.click(dialog().getByRole("button", { name: /^Start in / }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       const last = (await launched()).at(-1)! as { project_id?: string; prompt?: string };
       expect(last.project_id).toBe(recordId("vendetta"));
       expect(last.prompt).toContain(DRAFT_HEAD);

@@ -66,6 +66,7 @@ final class AgentInfoReader {
 /// All an agent records about itself: its model, who serves it and its logins, its context, its plan
 /// and credits, and the session's tokens.
 struct UsageDetails: View {
+    @Environment(AppModel.self) private var model
     let reader: AgentInfoReader
 
     var body: some View {
@@ -101,7 +102,8 @@ struct UsageDetails: View {
                 Text(info.modelProviderName)
             }
             if let detail = info.model?.detail { FactRow("Detail", detail) }
-            if let logins = info.loginsLine { FactRow("Logins", logins).accessibilityIdentifier("agent-info-logins") }
+            let host = model.listing.topics[reader.topic].flatMap(model.hostName) ?? model.ownWorkerName
+            if let logins = info.loginsLine(on: host) { FactRow("Logins", logins).accessibilityIdentifier("agent-info-logins") }
             InfoContext(context: info.context)
         }
         let limits = info.limits ?? []

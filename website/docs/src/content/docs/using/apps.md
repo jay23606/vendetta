@@ -51,7 +51,7 @@ states change: only pinning, reordering, and an agent starting, exiting, being c
 move one. A project's header shows how many chats it has and its most urgent state; folded, also how
 many of its agents work. Click or tap it to open the project and its rows, and again to fold them;
 its chevron folds and unfolds without opening. A project stays listed once all its chats are gone;
-open it to see its history and start a New Agent there. A manager's team folds under it: tap the line
+open it to see its history and start a new agent there. A manager's team folds under it: tap the line
 under its row, which holds its members' counts by state. A member of several managers shows beneath
 each.
 
@@ -76,7 +76,7 @@ More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, �
 what it has new, then Schedules, History and Settings. More's own number counts what those screens
 have new. Tap **Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the
 row says when it waits for you, and opens its details with Trust or Untrust), its tasks and schedules
-as rows, then its agents; New Agent and its menu are at the top. Swiping a row left shows Delete,
+as rows, then its agents; **New agent** and its menu are at the top. Swiping a row left shows Delete,
 Stop, and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 **Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on
@@ -174,7 +174,7 @@ included) and Vendetta's.
 
 Videos and files over 20 MB upload first, up to 256 MB each, with progress, × to stop, and
 **Send again** to go on. On iPhone, Vendetta is in the share sheet: share photos, videos,
-files (up to ten), a link, or text to the Master, a recent chat, or **New chat** in a
+files (up to ten), a link, or text to the Master, a recent chat, or a **New agent** in a
 project.
 
 ## Questions and approvals
@@ -194,18 +194,26 @@ omp's while it has more than one open, wait in the terminal. A card that can no 
 why: the agent exited, the dialog closed or changed in the terminal, or Vendetta can no
 longer reach the session.
 
-## New Agent
+## New agent
 
-**New Agent** opens a message box: what you write is the agent's first message, with photos, files,
-videos, or a voice note. With it you pick, each from its own menu, Agent or Manager; the project
-(Chats by default, or the project you came from) and its place
-([places](/using/projects/#starting-an-agent)); the provider, the login it runs on ("Claude · This
-worker", "Codex · Coordinator", "omp's own login"), the model (those of that login) and the effort;
-and whether the chat is [ephemeral](/using/agents/#ephemeral-chats). A provider or login the place's
-[placement rules](/running/configuration/#placement) refuse shows grayed, and a line under the choices says
-why ("Codex can't start here: …"); picking another place moves off a refused one. **To Master**
-sends the text to the Master's chat instead. Choosing chats and then **New Manager** opens the
-manager's sheet with them as its team. **New Agent in Team** in a manager's chat menu opens it in the
+**New agent** opens a message box: what you write is the agent's first message, with photos, files,
+videos, or a voice note. Under it are the choices, each its own menu, in the order they matter:
+
+- the project: Chats, or the project you came from;
+- the host it starts on, by its computer's name, with its sandbox if it runs in one
+  ([places](/using/projects/#starting-an-agent)). It always shows, as plain words when there is only one;
+- the harness, and its login where it has several ("Claude on desk", "Codex on the coordinator",
+  "omp's own login");
+- the model, of those the login has, and the effort.
+
+A harness or login the host's [placement rules](/running/configuration/#placement) refuse shows grayed, and
+a line under the choices says why ("Codex can't start here: …"); picking another host moves off a
+refused one. The same line says when a host is unreachable, or that the project is cloned there first.
+
+**Start** starts it. **To Master** sends the text to the Master's chat instead. Its title's menu makes
+it a manager: the text is then its request, and its team gets a model and effort of its own. The flame
+makes the chat [ephemeral](/using/agents/#ephemeral-chats). Choosing chats and then **New manager** opens
+the manager's sheet with them as its team. **New agent in team** in a manager's chat menu opens it in the
 manager's project: the agent, or a manager under it, starts in that team, muted, and shows beneath
 the manager from the start.
 

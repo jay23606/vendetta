@@ -2,15 +2,15 @@
 import { ChevronDown, Search, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type Choice, type LaunchProject, choiceArgs, sandboxProvider, sandboxProviders, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, modelProblem, providerChoices, rankProjects, teamArg } from "../kit/launch";
+import { type Choice, type LaunchProject, choiceArgs, sandboxProvider, sandboxProviders, keepChoice, launchKey, launchProjects, launchWhere, sharedProjects, modelProblem, providerChoices, rankProjects, teamArg } from "../kit/launch";
 import { CHATS } from "../kit/constants";
 import { readLocal, writeLocal } from "../model/storage";
 import { store, useApp } from "../model/store";
 import { Button, Dialog, Empty, Segmented, Spinner, cx, providerName } from "./common";
 import { finePointer } from "./viewport";
 import { ChoicePicker, PickField, teamDefaults } from "./TeamChoices";
-import { AgentPick, LoginMenu, ProjectOption, ProviderMenu } from "./picks";
-import { PlaceButton, PlacePicker } from "./Places";
+import { AgentPick, HostPick, LoginMenu, ProjectOption, ProviderMenu, usePlaceWords } from "./picks";
+import { PlacePicker } from "./Places";
 import { HOST, offersPlaces, placeNote, shownPlace, startsThere } from "../kit/places";
 import { harnessVerdict, useAllowedPick, useLoginPick } from "./loginPick";
 import { placementNotes } from "../kit/placement";
@@ -43,7 +43,6 @@ function liveIn(state: chat.ChatState): Map<string, number> {
 export function NewAgentDialog({ project, members: chosen, manager = false, onClose }: { project?: string; members?: string[]; manager?: boolean; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
   const groups = useApp((s) => s.state.groups);
-  const admin = useApp((s) => s.state.admin);
   // A manager starts in one's own projects only.
   const shared = useMemo(() => (manager ? [] : sharedProjects(groups)), [manager, groups]);
   const projects = useMemo(() => (listed || shared.length ? launchProjects(listed ?? [], shared) : undefined), [listed, shared]);
@@ -116,17 +115,18 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const picking = managing || project !== undefined || (!!chosenProject && offersPlaces(chosenProject));
   // Another project starts on its own default.
   useEffect(() => setPlacePick(undefined), [place]);
-  // Where it starts: Chats, a shared project, and one with no record list no places.
+  // Where it starts: a shared project and one with no record list no places.
   const startsOn = shownPlace(chosenProject, placePick);
   const placeRefuses = !!startsOn && !startsThere(startsOn, !!chosenProject?.chats);
+  /** What starting there brings about first, or why it cannot. */
+  const startsNote = startsOn && chosenProject && placeNote(startsOn, chosenProject.name, !!chosenProject.chats);
   const lone = !others && !searching && found.length === 1 && found[0].name === project;
   const projectLabel = lone || searching || picking ? "Project" : "Project: pick one to start";
-  // Where it starts, for saying so; a sandbox project runs only the harnesses with `sandboxes`.
+  // A sandbox project runs only the harnesses with `sandboxes`.
   // A project another person shares is always a sandbox project, at their sandbox.
   const sandboxOnly = (p: LaunchProject) => !!p.group || store.launchPlace(p.name) === "sandbox";
   const target: LaunchProject | undefined = chosenProject ?? (project !== undefined ? { name: project, cwd: "" } : undefined);
   const inSandbox = !!target && sandboxOnly(target);
-  const placeKind = inSandbox ? "sandbox" : target ? store.launchPlace(target.name) : launchPlace(admin, false);
   /** A provider a project's agents can run: in a sandbox, one with `sandboxes`, the default included. */
   const runs = (p: LaunchProject) => !sandboxOnly(p) || !provider || sandboxProviders(harnesses).includes(provider);
   /** What a launch in a sandbox names: the chosen harness when sandboxes run it, else one they do. */
@@ -135,8 +135,10 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   // What the chosen place denies: placement rules name it by its place, this worker's own by `host`.
   const placeKey = startsOn?.place ?? HOST;
   const offered = providerChoices(options, harness);
+  const { hostOf } = usePlaceWords();
+  const host = chosenProject && hostOf(startsOn, chosenProject.name).name;
   // The login it starts on, and the models offered: that login's.
-  const { row, login, choices, pick: pickLogin, arg: loginArg, reset: resetLogin } = useLoginPick(options, placeKey, offered);
+  const { row, login, choices, pick: pickLogin, arg: loginArg, reset: resetLogin } = useLoginPick(options, placeKey, offered, host);
   // The model fields say what is wrong with them.
   const problem = modelProblem(choice.model) ?? (managing ? modelProblem(teamPick.model) : undefined);
   /** Picks harness `value`; one the place moved to is not remembered as the owner's. */
@@ -154,7 +156,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   // A place that denies the chosen harness moves the pick to one it allows; a model of another login is dropped.
   const harnessDenied = useAllowedPick({ options, harnesses, place: placeKey, provider, active: !inSandbox, changeProvider: (p) => changeProvider(p, false), offered, choices, login, model: choice.model, clearModel: () => setChoice({ ...choice, model: "" }) });
   // What the place refuses, harnesses first, then the chosen harness's logins; none in a sandbox project.
-  const notes = inSandbox ? [] : placementNotes(options, placeKey, provider, providerName);
+  const notes = inSandbox ? [] : placementNotes(options, placeKey, provider, providerName, host);
   /** Enter in a typed model's field moves on to the project. */
   const toProject = () => projectField.current?.focus();
   const start = async (p: LaunchProject) => {
@@ -333,15 +335,17 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
         </button>
       )}
       <div className="picks">
-        {startsOn && chosenProject && picking && (
+        {chosenProject && picking && (
           <div className="field is-wide">
             <span className="field__label" aria-hidden>
-              Place
+              Host
             </span>
-            <PlaceButton field project={chosenProject} place={startsOn} onOpen={() => setPickingPlace(true)} />
-            <p className={cx("field__help", placeRefuses && "is-error")} role={placeRefuses ? "alert" : undefined}>
-              {placeNote(startsOn, chosenProject.name, !!chosenProject.chats)}
-            </p>
+            <HostPick field project={chosenProject} place={startsOn} sandbox={inSandbox} onOpen={() => setPickingPlace(true)} />
+            {startsNote && (
+              <p className={cx("field__help", placeRefuses && "is-error")} role={placeRefuses ? "alert" : undefined}>
+                {startsNote}
+              </p>
+            )}
             {notes.length > 0 && (
               <div className="placement field__help" data-testid="new-agent-placement">
                 {notes.map((note) => (
@@ -351,10 +355,10 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
             )}
           </div>
         )}
-        <PickField label="Provider" wide={inSandbox || !row?.length}>
+        <PickField label="Harness" wide={inSandbox || !row || row.length < 2}>
           <ProviderMenu field chosen={harness} options={options} harnesses={harnesses} sandbox={inSandbox} place={placeKey} onChange={changeProvider} />
         </PickField>
-        {!inSandbox && row && row.length > 0 && (
+        {!inSandbox && row && row.length > 1 && (
           <PickField label="Login">
             <LoginMenu field row={row} login={login} onPick={pickLogin} />
           </PickField>
@@ -381,7 +385,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
       {pickingPlace && chosenProject && startsOn && (
         <PlacePicker project={chosenProject} chosen={startsOn.place} onPick={(picked) => setPlacePick(picked === chosenProject.defaultPlace ? undefined : picked)} onClose={() => setPickingPlace(false)} />
       )}
-      <p className="field__help">{launchNote(placeKind, managing)}</p>
     </Dialog>
   );
 }

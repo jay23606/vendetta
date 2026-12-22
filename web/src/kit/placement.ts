@@ -12,11 +12,10 @@ export interface RowLogin extends Login {
   selected: boolean;
 }
 
-/** What placement rules say of a harness on a place: denied with `reason`, and its Login row there. */
+/** What placement rules say of a harness on a place: denied with `reason`. */
 export interface Verdict {
   denied: boolean;
   reason?: string;
-  logins: RowLogin[];
 }
 
 /** The options as the kit reads them, made once per options. */
@@ -36,15 +35,15 @@ const entry = (e: KitEntry): RowLogin => ({ provider: e.provider, source: e.sour
 /** What `place` (its name; `host` this worker's own) denies of `provider`; nothing when the rules allow all. */
 export function verdict(options: LaunchOptions | undefined, place: string, provider: string): Verdict {
   const text = options && placementVerdict(optionsJson(options), place, provider);
-  if (!text) return { denied: false, logins: [] };
-  const v = JSON.parse(text) as { denied: boolean; reason?: string | null; logins: KitEntry[] };
-  return { denied: v.denied, ...(v.reason != null ? { reason: v.reason } : {}), logins: v.logins.map(entry) };
+  if (!text) return { denied: false };
+  const v = JSON.parse(text) as { denied: boolean; reason?: string | null };
+  return { denied: v.denied, ...(v.reason != null ? { reason: v.reason } : {}) };
 }
 
-/** The Login row of `provider` at `place`: each login it can start on, denied ones with their reason, one selected. */
-export function loginRow(options: LaunchOptions | undefined, place: string, provider: string): RowLogin[] {
+/** The Login row of `provider` at `place`: each login it can start on, denied ones with their reason, one selected; `host` is the place's computer by name, when known. */
+export function loginRow(options: LaunchOptions | undefined, place: string, provider: string, host?: string): RowLogin[] {
   if (!options) return [];
-  return (JSON.parse(loginsRow(optionsJson(options), place, provider) || "[]") as KitEntry[]).map(entry);
+  return (JSON.parse(loginsRow(optionsJson(options), place, provider, host) || "[]") as KitEntry[]).map(entry);
 }
 
 /** The login a start takes: the owner's pick while the row allows it, else the row's preselected one. */
@@ -70,10 +69,10 @@ export function allowedProvider(options: LaunchOptions | undefined, place: strin
 
 /**
  * What `place` refuses, one line each, as the new agent's sheet shows them under the place: each harness, "Codex can't start
- * here: Codex stays off the GPU box", then the logins of the chosen harness `provider` ("" the default), "Claude · This worker
- * can't be used here: …". `name` names a harness.
+ * here: Codex stays off the GPU box", then the logins of the chosen harness `provider` ("" the default), "Claude on desk
+ * can't be used here: …". `name` names a harness, `host` is the place's computer.
  */
-export function placementNotes(options: LaunchOptions | undefined, place: string, provider: string, name: (provider: string) => string): string[] {
+export function placementNotes(options: LaunchOptions | undefined, place: string, provider: string, name: (provider: string) => string, host?: string): string[] {
   if (!options) return [];
   const harnesses = options.providers.flatMap((p) => {
     const v = verdict(options, place, p.provider);
@@ -81,6 +80,6 @@ export function placementNotes(options: LaunchOptions | undefined, place: string
   });
   const harness = provider || options.default_provider;
   if (verdict(options, place, harness).denied) return harnesses;
-  const logins = loginRow(options, place, harness).flatMap((l) => (l.allowed ? [] : [`${l.label} can't be used here: ${l.reason ?? "Not allowed here"}`]));
+  const logins = loginRow(options, place, harness, host).flatMap((l) => (l.allowed ? [] : [`${l.label} can't be used here: ${l.reason ?? "Not allowed here"}`]));
   return [...harnesses, ...logins];
 }

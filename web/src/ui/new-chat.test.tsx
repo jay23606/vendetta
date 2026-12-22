@@ -8,7 +8,7 @@ const chat = () => newChatScreen();
 
 async function newChat(user: Opened["user"]) {
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
 }
 
 for (const size of [
@@ -22,8 +22,8 @@ for (const size of [
       const field = chat().getByRole("textbox", { name: "First message" });
       // Focused, ready to type.
       await waitFor(() => expect(field).toHaveFocus());
-      // Nothing typed: the mic, as in a chat's composer, and To Master beside it, waiting for text.
-      expect(chat().queryByRole("button", { name: /^Start in / })).toBeNull();
+      // Nothing typed: To Master and Start wait for text, the mic between them.
+      expect(await chat().findByRole("button", { name: /^Start in / })).toBeDisabled();
       expect(chat().getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
       expect(chat().getByRole("button", { name: "To Master" })).toBeDisabled();
       // The project dropdown: Chats, first in its list; another is picked from it.
@@ -48,9 +48,9 @@ for (const size of [
       await user.paste(" issues");
       await waitFor(() => expect(chat().getByRole("button", { name: "To Master" })).toBeEnabled());
       // The menus show what it runs on.
-      expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/Claude · This worker/), "Default model", "Default effort"]);
+      expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/^Claude on this computer$/), "Default model", "Default effort"]);
       await user.click(chat().getByRole("button", { name: "Start in dot" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       // happy-dom has no bold editing command: whether Ctrl+B made it bold is the browser's (e2e/rich-composer).
       await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("dot"), ephemeral: true, prompt: expect.stringMatching(/^Summarize the (\*\*open\*\*|open) issues$/) })]));
       // Its chat opens ephemeral: its menu offers to end that (the header carries no mark, as iOS's).
@@ -70,7 +70,7 @@ for (const size of [
       await user.click(chat().getByRole("textbox", { name: "First message" }));
       await user.paste("Remind me what is due this week");
       await user.click(chat().getByRole("button", { name: "To Master" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       const master = await screen.findByRole("main", { name: "Master" });
       await waitFor(() => expect(all(".bubble--owner", master).at(-1)).toHaveTextContent(/^Remind me what is due this week$/));
       expect(await launched()).toEqual([]);
@@ -87,7 +87,7 @@ test("opened from a project, it starts there; a manager takes the text as its re
   await user.click(chat().getByRole("textbox", { name: "First message" }));
   await user.paste("Upgrade the cluster");
   await user.click(chat().getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
   await user.click(here());
   await waitFor(() => expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent(/^Upgrade the cluster$/));
   await user.click(chat().getByRole("button", { name: "Type: Agent" }));
@@ -120,12 +120,12 @@ test("asks for the launch options on every opening, so a new model shows the nex
     await newChat(user);
     await asked(opening);
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
   }
   await startSelecting(user);
   await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
   for (const opening of [3, 4]) {
-    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New manager" }));
     const dialog = await screen.findByRole("dialog", { name: "New manager" });
     await asked(opening);
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -133,7 +133,7 @@ test("asks for the launch options on every opening, so a new model shows the nex
   }
 });
 
-test.each(["New chat", "New manager"])("%s: a model picked before a newer list drops it stays picked, under Other…", async (screenName) => {
+test.each(["New agent", "New manager"])("%s: a model picked before a newer list drops it stays picked, under Other…", async (screenName) => {
   const { user, store } = await openApp();
   type Answer = { kind: string; value: { providers: { models: { id: string; name: string }[] }[] } };
   const options = store as unknown as { call: (tool: string, command: string, ...rest: unknown[]) => Promise<Answer>; launchOptionsPending?: Promise<void>; refreshLaunchOptions: () => Promise<void> };
@@ -150,29 +150,32 @@ test.each(["New chat", "New manager"])("%s: a model picked before a newer list d
     for (const model of value.providers.flatMap((p) => p.models)) if (model.id === "claude-opus-5-5") Object.assign(model, { id: "claude-opus-5-6", name: "Opus 5.6" });
     return { ...outcome, value };
   });
-  if (screenName === "New chat") {
+  if (screenName === "New agent") {
     await newChat(user);
-    await user.click(chat().getByRole("button", { name: /^Model and effort/ }));
   } else {
     await startSelecting(user);
     await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
-    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New manager" }));
   }
-  const dialog = within(await screen.findByRole("dialog", { name: screenName === "New chat" ? "Model and effort" : screenName }));
-  const models = within(dialog.getByRole("radiogroup", { name: "Model" }));
-  await user.click(models.getByRole("radio", { name: "Opus 5.5" }));
-  expect(models.getByRole("radio", { name: "Opus 5.5" })).toBeChecked();
+  const dialog = within(await screen.findByRole("dialog", { name: screenName }));
+  const openModels = async () => user.click(await dialog.findByRole("button", { name: /^Model: / }));
+  await openModels();
+  await user.click(await screen.findByRole("menuitemradio", { name: "Opus 5.5" }));
+  // Named by the list, so with no field to type it.
+  expect(dialog.queryByRole("textbox", { name: "Model name" })).toBeNull();
   answer();
   await options.launchOptionsPending;
-  expect(await models.findByRole("radio", { name: "Opus 5.6" })).not.toBeChecked();
-  expect(models.queryByRole("radio", { name: "Opus 5.5" })).toBeNull();
-  expect(models.getByRole("radio", { name: "Other…" })).toBeChecked();
-  const typed = dialog.getByRole("textbox", { name: "Model name" });
+  const typed = await dialog.findByRole("textbox", { name: "Model name" });
   expect(typed).toHaveValue("claude-opus-5-5");
-  // The chip keeps the name it was picked by.
-  if (screenName === "New chat") expect(chat().getByRole("button", { name: "Model and effort: Opus 5.5, default effort" })).toBeInTheDocument();
+  // Its menu keeps the name it was picked by.
+  expect(dialog.getByRole("button", { name: "Model: Opus 5.5" })).toBeInTheDocument();
+  await openModels();
+  expect(await screen.findByRole("menuitemradio", { name: "Opus 5.6" })).not.toBeChecked();
+  expect(screen.queryByRole("menuitemradio", { name: "Opus 5.5" })).toBeNull();
+  expect(screen.getByRole("menuitemradio", { name: "Other…" })).toBeChecked();
+  await user.keyboard("{Escape}");
   // Cleared to type another, the field stays.
   await user.clear(typed);
   expect(typed).toBeInTheDocument();
-  expect(models.getByRole("radio", { name: "Other…" })).toBeChecked();
+  expect(dialog.getByRole("button", { name: "Model: Other model" })).toBeInTheDocument();
 });

@@ -782,11 +782,12 @@ pub fn chat_next_waiting(chats: &str, current: Option<String>, forward: bool) ->
 }
 
 /// A harness's Login row on a place, as JSON (`logins::row`); `options` is
-/// `agents options`' JSON, `place` empty for the host.
+/// `agents options`' JSON, `place` empty for the host,
+/// `host` its computer by name.
 #[wasm_bindgen(js_name = loginsRow)]
-pub fn logins_row(options: &str, place: &str, provider: &str) -> String {
+pub fn logins_row(options: &str, place: &str, provider: &str, host: Option<String>) -> String {
     let row = crate::logins::parse(options)
-        .map(|options| crate::logins::row(&options, place, provider))
+        .map(|options| crate::logins::row(&options, place, provider, host.as_deref()))
         .unwrap_or_default();
     serde_json::to_string(&row).unwrap_or_default()
 }

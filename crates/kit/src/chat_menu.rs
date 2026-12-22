@@ -205,7 +205,7 @@ pub fn title(action: &str) -> &'static str {
         "refresh" => "Refresh",
         "search" => "Search in Chat",
         "agents" => "Agents",
-        "newInTeam" => "New Agent in Team…",
+        "newInTeam" => "New agent in team…",
         _ => "",
     }
 }

@@ -135,7 +135,7 @@ struct ShareView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "square.and.pencil").foregroundStyle(.secondary).frame(width: 18)
-                    Text("New chat").font(.callout.weight(.medium)).foregroundStyle(.primary)
+                    Text("New agent").font(.callout.weight(.medium)).foregroundStyle(.primary)
                     Spacer()
                 }
                 .contentShape(Rectangle())

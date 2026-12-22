@@ -210,7 +210,7 @@ struct HomeHeader: View {
                 }
                 Spacer(minLength: 0)
                 RoundButton("Search", symbol: "magnifyingglass") { model.openSearch() }.accessibilityIdentifier("home-search")
-                RoundButton("New Agent", symbol: "square.and.pencil", action: compose).accessibilityIdentifier("new-agent")
+                RoundButton("New agent", symbol: "square.and.pencil", action: compose).accessibilityIdentifier("new-agent")
             }
         }
         .foregroundStyle(Quiet.ink)

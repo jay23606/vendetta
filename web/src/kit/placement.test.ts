@@ -33,13 +33,13 @@ describe("placement through the kit", () => {
     expect(verdict(options, "mac", "omp").denied).toBe(false);
   });
   it("grays a denied login with its reason and preselects the place's default", () => {
-    const row = loginRow(options, "mac", "omp");
+    const row = loginRow(options, "mac", "omp", "mac");
     expect(row.map((l) => [l.label, l.allowed, l.reason, l.selected])).toEqual([
-      ["Claude · This worker", false, "Coordinator's only", false],
-      ["Claude · Coordinator", true, undefined, true],
+      ["Claude on mac", false, "Coordinator's only", false],
+      ["Claude on the coordinator", true, undefined, true],
       ["omp's own login", true, undefined, false],
     ]);
-    expect(loginRow(options, "host", "omp").find((l) => l.selected)?.label).toBe("Claude · This worker");
+    expect(loginRow(options, "host", "omp").find((l) => l.selected)?.label).toBe("Claude on this computer");
   });
   it("keeps a pick the place allows, and moves a denied one to the preselected", () => {
     const native = { provider: "native" as const, source: "own" as const };

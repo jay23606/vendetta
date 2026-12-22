@@ -27,7 +27,7 @@ async function shot(page: Page, name: string) {
 
 const launches = async () => (await fetch(`${MOCK}/launches`)).json() as Promise<Record<string, unknown>[]>;
 const sentPhotos = async () => (await fetch(`${MOCK}/photos`)).json() as Promise<{ topic: string; text: string }[]>;
-const screen = (page: Page) => page.getByRole("dialog", { name: "New chat" });
+const screen = (page: Page) => page.getByRole("dialog", { name: /^New (agent|manager)$/ });
 
 async function newChat(page: Page) {
   await newAgent(page);
@@ -48,8 +48,8 @@ for (const size of [
       // Focused, ready to type.
       await expect(field).toBeFocused();
       const send = screen(page).getByRole("button", { name: /^Start in / });
-      // Nothing typed: the mic, as in a chat's composer, and To Master beside it, waiting for text.
-      await expect(send).toHaveCount(0);
+      // Nothing typed: To Master and Start wait for text, the mic between them.
+      await expect(send).toBeDisabled();
       const mic = screen(page).getByRole("button", { name: "Record a voice message" });
       await expect(mic).toBeVisible();
       const toMaster = screen(page).getByRole("button", { name: "To Master" });
@@ -57,7 +57,10 @@ for (const size of [
       await expect(toMaster).toBeDisabled();
       const [m, b] = [(await mic.boundingBox())!, (await toMaster.boundingBox())!];
       expect(Math.abs(m.y + m.height / 2 - (b.y + b.height / 2))).toBeLessThan(2);
+      const s = (await send.boundingBox())!;
+      expect(Math.abs(m.y + m.height / 2 - (s.y + s.height / 2))).toBeLessThan(2);
       expect(b.x + b.width).toBeLessThanOrEqual(m.x);
+      expect(m.x + m.width).toBeLessThanOrEqual(s.x);
       await shot(page, `new-chat-empty-${size.name}`);
       // The project dropdown: Chats, first in its list; another is picked from it.
       const projectButton = screen(page).getByRole("button", { name: /^Project: / });
@@ -83,10 +86,10 @@ for (const size of [
       await expect(field.locator("b, strong")).toHaveText("open");
       await expect(toMaster).toBeEnabled();
       // The menus show what it runs on.
-      await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /Claude · This worker/, "Default model", "Default effort"]);
+      await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /^Claude on this computer$/, "Default model", "Default effort"]);
       await shot(page, `new-chat-typed-${size.name}`);
       // The menus never sit under To Master and Send.
-      const menus = (await screen(page).getByRole("group", { name: "Agent" }).boundingBox())!;
+      const menus = (await screen(page).locator(".new-chat__choices").boundingBox())!;
       for (const name of ["To Master", "Start in dot"]) {
         const b = (await screen(page).getByRole("button", { name }).boundingBox())!;
         const overlaps = menus.x < b.x + b.width && menus.x + menus.width > b.x && menus.y < b.y + b.height && menus.y + menus.height > b.y;
@@ -139,7 +142,6 @@ test("photos and files go with an agent's first message, an admin's project too;
     document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await expect(screen(page).locator(".tray__item")).toHaveCount(2);
-  await expect(screen(page).getByText("New agents open in the project’s Agents window.", { exact: false })).toBeVisible();
   // A manager takes no attachments: no Attach, and Start waits with what to do instead.
   await screen(page).getByRole("button", { name: "Type: Agent" }).click();
   await page.getByRole("menuitemradio", { name: /^Manager/ }).click();

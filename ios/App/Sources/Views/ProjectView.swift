@@ -98,7 +98,7 @@ struct ProjectView: View {
                 } description: {
                     Text("Nothing is running in \(project) right now.")
                 } actions: {
-                    Button("New Agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
+                    Button("New agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
                 }
                 .listRowBackground(Color.clear)
             }
@@ -151,7 +151,7 @@ struct ProjectView: View {
                     .accessibilityIdentifier("project-actions")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("New Agent", systemImage: "square.and.pencil") { newAgent = true }
+                Button("New agent", systemImage: "square.and.pencil") { newAgent = true }
                     .accessibilityIdentifier("project-new-agent")
             }
         }

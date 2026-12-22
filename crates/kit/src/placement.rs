@@ -4,8 +4,6 @@
 use serde::Serialize;
 use vendetta_app_wire::LaunchOptions;
 
-use crate::logins::KitLoginEntry;
-
 /// What placement rules say of a harness on a place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
@@ -13,8 +11,6 @@ pub struct KitPlacementVerdict {
     /// The harness may not start there: show it grayed with `reason`.
     pub denied: bool,
     pub reason: Option<String>,
-    /// Its Login row there.
-    pub logins: Vec<KitLoginEntry>,
 }
 
 /// What placement rules say of `provider` on `place` (empty: the host).
@@ -24,6 +20,5 @@ pub fn verdict(options: &LaunchOptions, place: &str, provider: &str) -> KitPlace
     KitPlacementVerdict {
         denied: reason.is_some(),
         reason,
-        logins: crate::logins::row(options, place, provider),
     }
 }

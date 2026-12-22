@@ -7,12 +7,18 @@ import type * as Wire from "./wire";
 /** The worker's own place. */
 export const HOST = "host";
 
+/** The computer Vendetta runs on, where nothing names it. */
+export const THIS_COMPUTER = kit.launchPlaceTitle(HOST);
+
 /** A place as a picker and the new chat show it. */
 export interface PlaceView {
   place: string;
   title: string;
   name: string;
-  chip: string;
+  /** The computer it is on by its worker's name; null for the one Vendetta runs on. */
+  host: string | null;
+  /** The sandbox beside it: "shop", "new sandbox". */
+  sandbox_name: string | null;
   detail: string;
   note: string;
   status: string;
@@ -37,7 +43,7 @@ export function placeView(place: Wire.ProjectPlace, project = "", chats = false)
   return view;
 }
 
-/** A place as a picker names it: a worker by its name, its sandbox "shop on vm"; `host` "This host". */
+/** A place as a picker names it: a worker by its name, its sandbox "shop on vm"; `host` "This computer". */
 export const placeTitle = (place: string): string => kit.launchPlaceTitle(place);
 
 /** A project's sandbox, not a host. */
@@ -57,7 +63,7 @@ export const startsThere = (place: Wire.ProjectPlace, chats: boolean): boolean =
 /** The places a project offers: Chats only those that do not refuse, every other project all. */
 export const placesOf = (project: ProjectSession): Wire.ProjectPlace[] => (project.chats ? (project.places ?? []).filter((p) => !p.refused) : (project.places ?? []));
 
-/** What starting a project's agent there does, under the new chat's place, or why it cannot. */
+/** What starting a project's agent there brings about first, or why it cannot; empty when there is neither. */
 export const placeNote = (place: Wire.ProjectPlace, project: string, chats: boolean): string => placeView(place, project, chats).note;
 
 /** What a start there does for a project, Chats when `chats`, or why it cannot. */
@@ -76,9 +82,9 @@ const launchProject = (project: ProjectSession & { group?: string }) =>
 /** Whether starting here asks where: one's own record with more than one place; elsewhere a tap starts it at once, Chats on its default (the new chat picks another). */
 export const offersPlaces = (project: ProjectSession & { group?: string }): boolean => kit.launchPlaceChoice(launchProject(project))[0] === 1;
 
-/** The place a new agent of the project shows it starts on: none for a shared project, one with no record, or Chats with only this host's. */
+/** The place a new agent of the project starts on: none for a shared project, or one with no record. */
 export const shownPlace = (project: (ProjectSession & { group?: string }) | undefined, chosen?: string): Wire.ProjectPlace | undefined =>
-  project && !project.group && (project.chats ? placesOf(project).length > 1 : !!project.places?.length) ? placeOf(project, chosen) : undefined;
+  project && !project.group ? placeOf(project, chosen) : undefined;
 
 /** What `create` names for an agent: a shared project its name, folder and group; Chats another worker's place; a record its id and a place away from its default; else its name and folder. */
 export function createArgs(project: ProjectSession & { group?: string }, chosen?: string): { project?: string; cwd?: string; group?: string; project_id?: string; place?: string } {

@@ -226,8 +226,8 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     public func view(_ place: WireProjectPlace) -> PlaceView {
         placeViews.first { $0.place == place.place }
             ?? PlaceView(
-                place: place.place, title: place.place, name: place.place, chip: place.place, detail: "", note: "",
-                status: "", starts: false, sandbox: place.kind == .sandbox, newSandbox: false, glyph: "desktop")
+                place: place.place, title: place.place, name: place.place, host: nil, sandboxName: nil,
+                detail: "", note: "", status: "", starts: false, sandbox: place.kind == .sandbox, newSandbox: false, glyph: "desktop")
     }
 
     public init(choice: WireProjectChoice) {
@@ -770,11 +770,11 @@ public struct AgentInfo: Decodable, Equatable, Sendable {
         case asOfMs = "as_of_ms"
     }
 
-    /// Its logins as details show them: "Claude: Coordinator · Codex: This
-    /// worker"; nil when it reports none.
-    public var loginsLine: String? {
+    /// Its logins as details show them, `host` its computer by name: "Claude on
+    /// the coordinator · Codex on desk"; nil when it reports none.
+    public func loginsLine(on host: String?) -> String? {
         guard let logins, !logins.isEmpty else { return nil }
-        return logins.map { "\(wordsLoginName(provider: $0.provider.rawValue)): \(wordsLoginSource(source: $0.source.rawValue))" }.joined(separator: " · ")
+        return logins.map { wordsLogin(provider: $0.provider.rawValue, source: $0.source.rawValue, host: host) }.joined(separator: " · ")
     }
 
     /// The declared name of the harness whose usage it is.

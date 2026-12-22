@@ -229,7 +229,7 @@ export async function launched(): Promise<Record<string, unknown>[]> {
 }
 
 /** The new chat screen. */
-export const newChatScreen = (page: Page) => page.getByRole("dialog", { name: "New chat" });
+export const newChatScreen = (page: Page) => page.getByRole("dialog", { name: /^New (agent|manager)$/ });
 
 /**
  * On the open new chat screen: picks a provider and a project when named, types the
@@ -239,7 +239,7 @@ export async function startNewChat(page: Page, { project, provider, text = "Hell
   const screen = newChatScreen(page);
   await expect(screen).toBeVisible();
   if (provider) {
-    await screen.getByRole("button", { name: /^Provider: / }).click();
+    await screen.getByRole("button", { name: /^Harness: / }).click();
     await page.getByRole("menuitemradio", { name: provider, exact: true }).click();
   }
   if (project) {

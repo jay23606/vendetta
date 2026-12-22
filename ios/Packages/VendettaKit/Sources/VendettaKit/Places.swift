@@ -1,7 +1,7 @@
 import Foundation
 
 /// How the apps word a place a project's agent can start on: `host`, the
-/// host Vendetta runs on, or a sandbox by its name (the kit's `launch`). A
+/// computer Vendetta runs on, or a sandbox by its name (the kit's `launch`). A
 /// project asks the kit for its places' words as it changes
 /// (`ProjectSession.placeViews`); views read those.
 public enum ProjectPlace {
@@ -9,7 +9,7 @@ public enum ProjectPlace {
     public static let host = "host"
 
     /// The place as a picker names it: on a coordinator a worker by its name and
-    /// a sandbox as "build on vm"; on a direct pairing the worker's own as "This host".
+    /// a sandbox as "build on vm"; on a direct pairing the worker's own as "This computer".
     public static func title(_ place: String) -> String { launchPlaceTitle(place: place) }
 
     /// A project's sandbox, not a host.

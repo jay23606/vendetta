@@ -703,16 +703,18 @@ pub fn photo_edit_arrow_head(from: KitPoint, to: KitPoint, width: f64) -> Vec<Ki
 }
 
 /// A harness's Login row on a place (`logins::row`); `options` is
-/// `agents options`' JSON, `place` empty for the host. Empty when the
+/// `agents options`' JSON, `place` empty for the host, `host` its
+/// computer by name. Empty when the
 /// options do not read.
 #[uniffi::export]
 pub fn logins_row(
     options: String,
     place: String,
     provider: String,
+    host: Option<String>,
 ) -> Vec<crate::logins::KitLoginEntry> {
     crate::logins::parse(&options)
-        .map(|options| crate::logins::row(&options, &place, &provider))
+        .map(|options| crate::logins::row(&options, &place, &provider, host.as_deref()))
         .unwrap_or_default()
 }
 

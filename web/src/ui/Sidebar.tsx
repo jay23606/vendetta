@@ -273,7 +273,7 @@ function SelectionBar({ chosen, onNewManager, onAddTo, onConfirm }: { chosen: re
       </div>
       <div className="selection-bar__actions">
         <Button size="sm" icon={<UsersRound size={14} />} onClick={() => onNewManager(ids)}>
-          New Manager
+          New manager
         </Button>
         <Button size="sm" icon={<UserRoundPlus size={14} />} disabled={!ids.length} onClick={() => onAddTo(ids)}>
           Add to Manager…

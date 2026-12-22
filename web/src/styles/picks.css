@@ -31,6 +31,18 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+/* The only one there is: words, not a menu. */
+.pick.is-fixed {
+  cursor: default;
+}
+.pick.is-fixed:hover {
+  background: none;
+  color: var(--ink-2);
+}
+/* The computer is never cut for its sandbox. */
+.pick__host {
+  flex: none;
+}
 .pick.is-wrong {
   color: var(--tone-alarm-ink);
 }
@@ -54,8 +66,16 @@
   background: var(--field);
   color: var(--ink);
 }
-.pick--field .pick__value {
-  flex: 1;
+.pick--field > .pick__chevron {
+  margin-left: auto;
+}
+.pick--field.is-fixed,
+.pick--field.is-fixed:hover {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
 }
 .pick--field.is-wrong {
   border-color: color-mix(in oklab, var(--tone-alarm) 55%, transparent);

@@ -343,28 +343,21 @@ pub fn plan_name(plan: &str) -> String {
         .join(" ")
 }
 
-/// How a login provider reads: "Claude", "Codex", "Google", "Its own".
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_name"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginName))]
-pub fn login_name(provider: &str) -> String {
+/// A login by the computer it is on: "Claude on desk", "Codex on the coordinator". `host` is
+/// the agent's own computer by name; none reads "this computer". A harness's own is "Its own login".
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login"))]
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLogin))]
+pub fn login(provider: &str, source: &str, host: Option<String>) -> String {
     use vendetta_app_wire::LoginProvider;
-    match LoginProvider::parse(provider).unwrap_or(LoginProvider::Claude) {
-        LoginProvider::Native => "Its own",
+    let provider = match LoginProvider::parse(provider).unwrap_or(LoginProvider::Claude) {
+        LoginProvider::Native => return "Its own login".to_owned(),
         provider => provider.label(),
-    }
-    .to_owned()
-}
-
-/// Where a login comes from, as the apps say it.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_source"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginSource))]
-pub fn login_source(source: &str) -> String {
-    if source == "coordinator" {
-        "Coordinator"
-    } else {
-        "This worker"
-    }
-    .to_owned()
+    };
+    let on = match source {
+        "coordinator" => "the coordinator",
+        _ => host.as_deref().unwrap_or("this computer"),
+    };
+    format!("{provider} on {on}")
 }
 
 /// A subagent's status, as the strip and its sheet word it.

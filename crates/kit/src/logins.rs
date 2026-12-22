@@ -15,7 +15,7 @@ pub struct KitLoginEntry {
     pub provider: String,
     /// `own` or `coordinator`.
     pub source: String,
-    /// "Claude · This worker".
+    /// "Claude on desk", "omp's own login".
     pub label: String,
     /// Whether it may be picked on the place; a denied one shows grayed.
     pub allowed: bool,
@@ -54,8 +54,14 @@ fn wire_name<T: Serialize>(value: T) -> String {
 
 /// The Login row of `provider` on `place` (empty: the host): each login it
 /// can start on, denied ones with their reason, one selected. Empty for a
-/// harness that runs on no login, or one the options do not list.
-pub fn row(options: &LaunchOptions, place: &str, provider: &str) -> Vec<KitLoginEntry> {
+/// harness that runs on no login, or one the options do not list. `host` is
+/// the place's computer by name, when known.
+pub fn row(
+    options: &LaunchOptions,
+    place: &str,
+    provider: &str,
+    host: Option<&str>,
+) -> Vec<KitLoginEntry> {
     let Some(listed) = listed(options, provider) else {
         return Vec::new();
     };
@@ -75,10 +81,17 @@ pub fn row(options: &LaunchOptions, place: &str, provider: &str) -> Vec<KitLogin
         .iter()
         .map(|login| {
             let reason = harness_denied.clone().or_else(|| denial(login));
+            let provider = login.provider.name().to_owned();
+            let source = wire_name(login.source);
             KitLoginEntry {
-                provider: login.provider.name().to_owned(),
-                source: wire_name(login.source),
-                label: login.label.clone(),
+                // The server names the harness whose own login it is.
+                label: if login.provider == LoginProvider::Native {
+                    login.label.clone()
+                } else {
+                    crate::words::login(&provider, &source, host.map(str::to_owned))
+                },
+                provider,
+                source,
                 allowed: reason.is_none(),
                 reason,
                 selected: false,

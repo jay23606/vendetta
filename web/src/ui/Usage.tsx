@@ -113,12 +113,13 @@ function Session({ session }: { session: SessionUsage }) {
 }
 
 function Details({ info, now, topic, reread }: { info: AgentInfo; now: number; topic: string; reread: () => void }) {
+  const host = useApp((s) => s.workerNameOf(s.state.topics[topic]?.worker));
   if (!info.supported) {
     return <p className="usage__unsupported">Vendetta can’t read usage for {providerName(info.provider)} agents yet.</p>;
   }
   const { model, context, session, limits, plan, credits } = info;
   const percent = context?.window ? percentOf(context.used, context.window) : undefined;
-  const from = [modelProvider(info), info.logins && `Logins · ${loginsLine(info.logins)}`].filter(Boolean).join(" · ");
+  const from = [modelProvider(info), info.logins && `Logins: ${loginsLine(info.logins, host)}`].filter(Boolean).join(" · ");
   return (
     <>
       <Section title="Model">

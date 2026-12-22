@@ -226,7 +226,7 @@ test("opens a new manager's chat at once", async () => {
   const { user } = await openApp();
   await startSelecting(user);
   await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
-  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New manager" }));
   const dialog = within(await screen.findByRole("dialog", { name: "New manager" }));
   // It starts once it has read where the team runs.
   await waitFor(() => expect(dialog.getByRole("button", { name: "Start manager" })).toBeEnabled());

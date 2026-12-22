@@ -1,33 +1,20 @@
-// A project's places, as iOS shows them: the choice of one in the new chat, the sheet that
-// picks another, and the rows both that sheet and the project's settings list.
-import { Check, ChevronDown, Container } from "lucide-react";
+// A project's places, as iOS shows them: the sheet that picks one for a new agent, and the rows both that sheet and the project's settings list.
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { PROJECT_COLOR_NAMES, projectColor } from "../kit/colors";
 import { store } from "../model/store";
-import { HOST, isSandbox, placeDetail, placeGroups, placeTitle, placesOf, startsThere, statusThere } from "../kit/places";
+import { HOST, placeDetail, placeGroups, placesOf, startsThere, statusThere } from "../kit/places";
 import type { ProjectSession } from "../kit/support";
 import type * as Wire from "../kit/wire";
 import { Button, Dialog, cx, useDark, useProjectColor } from "./common";
-import { usePlaceName } from "./picks";
-
-/** Where the agent starts, by its host's or sandbox's name; it opens the project's places. */
-export function PlaceButton({ project, place, field, onOpen }: { project: ProjectSession; place: Wire.ProjectPlace; field?: boolean; onOpen: () => void }) {
-  const nameOf = usePlaceName();
-  return (
-    <button type="button" className={cx("pick", field && "pick--field", !startsThere(place, !!project.chats) && "is-wrong")} onClick={onOpen} aria-haspopup="dialog" aria-label={`Place: ${placeTitle(place.place)}`}>
-      {isSandbox(place) && <Container size={13} aria-hidden />}
-      <span className="pick__value">{nameOf(place, project.name, true)}</span>
-      <ChevronDown size={12} className="pick__chevron" aria-hidden />
-    </button>
-  );
-}
+import { usePlaceWords } from "./picks";
 
 /**
  * A place as the pickers list it: its name, Default, then where a sandbox is, its system and tags, and its checkout,
  * a clone, or, quietly, why it cannot be picked.
  */
 export function PlaceRow({ place, project, isDefault, chosen, onPick, chats = false }: { place: Wire.ProjectPlace; project: string; isDefault: boolean; chosen: boolean; onPick: () => void; chats?: boolean }) {
-  const nameOf = usePlaceName();
+  const { nameOf } = usePlaceWords();
   const starts = startsThere(place, chats);
   const detail = placeDetail(place);
   return (

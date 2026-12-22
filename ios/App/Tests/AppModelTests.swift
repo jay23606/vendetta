@@ -2110,7 +2110,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.listing.projectName(topic), Kit.constants.chats)
     }
 
-    /// New Agent in Team: `in_team` names the manager's chat, and the new chat
+    /// New agent in team: `in_team` names the manager's chat, and the new chat
     /// is beneath it, muted, from its first frame.
     func testANewAgentInATeamNamesItsManagerAndStartsBeneathIt() async throws {
         let teams = MockSocket.teams, muted = MockSocket.muted
@@ -2191,13 +2191,13 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(options.harnessDenied("codex", place: gpu), "Codex stays off the GPU box")
         XCTAssertNil(options.harnessDenied("codex", place: "host"))
         XCTAssertEqual(options.allowedProvider("codex", place: gpu), "")
-        let omp = options.loginRow("omp", place: gpu)
+        let omp = options.loginRow("omp", place: gpu, host: "gpu-box")
         XCTAssertEqual(
             omp.logins.map(\.label),
-            ["Claude · This worker", "Claude · Coordinator", "Codex · Coordinator", "omp's own login"])
+            ["Claude on gpu-box", "Claude on the coordinator", "Codex on the coordinator", "omp's own login"])
         XCTAssertEqual(omp.logins.first?.reason, "The GPU box takes Claude only from the coordinator")
-        XCTAssertEqual(omp.preselected?.label, "Claude · Coordinator")
-        XCTAssertEqual(options.loginRow("omp", place: "host").preselected?.label, "Claude · This worker")
+        XCTAssertEqual(omp.preselected?.label, "Claude on the coordinator")
+        XCTAssertEqual(options.loginRow("omp", place: "host").preselected?.label, "Claude on this computer")
         XCTAssertEqual(
             options.choices(for: "omp", on: omp.login("codex=coordinator"))?.models.map(\.id), ["openai-codex/gpt-5.5"])
 
@@ -3505,10 +3505,11 @@ extension AppModelTests {
         let chats = try XCTUnwrap(launchable(model).first(where: \.isChats))
         XCTAssertTrue(chats.picksPlace)
         let place = try XCTUnwrap(chats.place(nil))
-        XCTAssertEqual(chats.view(place).chip, "On desk")
+        XCTAssertEqual(chats.view(place).host, "desk")
         let offered = chats.places.filter { chats.view($0).starts }.map(\.place)
         XCTAssertEqual(offered, ["desk", "vm", "vm/build"])
-        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place("vm/build"))).chip, "On build on vm")
+        let build = chats.view(try XCTUnwrap(chats.place("vm/build")))
+        XCTAssertEqual([build.host, build.sandboxName], ["vm", "build"])
     }
 
     /// Its projects never read, a new chat says why where its place goes, and Try Again reads them.
@@ -3524,7 +3525,7 @@ extension AppModelTests {
         XCTAssertTrue(model.projectsLoaded)
         XCTAssertNil(model.projectsError)
         let chats = try XCTUnwrap(launchable(model).first(where: \.isChats))
-        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place(nil))).chip, "On desk")
+        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place(nil))).host, "desk")
     }
 
     func launchable(_ model: AppModel) -> [ProjectSession] {
@@ -3760,22 +3761,22 @@ extension AppModelTests {
         let projects = launchable(model)
         let shop = try XCTUnwrap(projects.first { $0.name == "shop" })
         let gpu = try XCTUnwrap(shop.place(nil))
-        XCTAssertEqual(shop.view(gpu).chip, "On gpu-box")
+        XCTAssertEqual(shop.view(gpu).host, "gpu-box")
         XCTAssertEqual(shop.view(gpu).note, "Clones shop there first")
         let coach = try XCTUnwrap(projects.first { $0.name == "peak-coach" })
         let mini = try XCTUnwrap(coach.place(nil))
-        XCTAssertEqual(coach.view(mini).chip, "On mac-mini")
+        XCTAssertEqual(coach.view(mini).host, "mac-mini")
         XCTAssertFalse(coach.view(mini).starts)
         XCTAssertEqual(coach.view(mini).note, "Can't start here: forge.example does not answer from mac-mini")
         let mac = try XCTUnwrap(shop.place("mac"))
-        XCTAssertEqual(shop.view(mac).chip, "On mac")
+        XCTAssertEqual(shop.view(mac).host, "mac")
         XCTAssertEqual(shop.view(mac).note, "Clones shop there first")
         let edge = try XCTUnwrap(shop.place("edge"))
         XCTAssertFalse(shop.view(edge).starts)
-        XCTAssertTrue(shop.view(edge).note.contains("Not linked to the coordinator now"))
+        XCTAssertEqual(shop.view(edge).note, "edge is unreachable")
         let groups = ProjectPlace.groups(shop.places)
         let sandbox = try XCTUnwrap(groups.sandboxes.first)
-        XCTAssertEqual(shop.view(sandbox).note, "Makes a sandbox for shop on this host first")
+        XCTAssertEqual(shop.view(sandbox).note, "Makes a sandbox for shop first")
     }
 
     func testHomeListingAndHomeLanesFreezeWhileCoveredWithoutExtraRedraws() async throws {

@@ -253,7 +253,7 @@ struct SelectionBar: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("selection-count")
             HStack(spacing: 4) {
-                action("New Manager", symbol: "person.2", id: "selection-new-manager", enabled: joinable, newManager)
+                action("New manager", symbol: "person.2", id: "selection-new-manager", enabled: joinable, newManager)
                 action("Add to Manager…", symbol: "person.badge.plus", id: "selection-add", enabled: joinable, addToManager)
                 if inTeams {
                     action("Remove from Manager", symbol: "person.badge.minus", id: "selection-remove", enabled: true, remove)

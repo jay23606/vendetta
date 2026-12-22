@@ -64,10 +64,8 @@ function remembered<K>(ask: (key: K) => string): (key: K) => string {
   };
 }
 
-/** How a login provider reads: "Claude", "Codex", "Google", "Its own". */
-export const loginName: (provider: Wire.LoginProvider) => string = remembered((provider) => kit.wordsLoginName(provider));
-/** Where a login comes from: "Coordinator", "This worker". */
-export const loginSource: (source: Wire.LoginSource) => string = remembered((source) => kit.wordsLoginSource(source));
+/** A login by the computer it is on: "Claude on desk", "Codex on the coordinator"; `host` the agent's own computer, when known. */
+export const loginWords = (login: Wire.AgentLogin, host?: string): string => kit.wordsLogin(login.provider, login.source, host);
 /** A subagent's status: "Starting", "Waiting", "Running". */
 export const subagentStatus: (status: Wire.SubagentStatus) => string = remembered((status) => kit.wordsSubagentStatus(status));
 /** A file's size, 1000-based: "512 bytes", "2 KB", "3.4 MB". */

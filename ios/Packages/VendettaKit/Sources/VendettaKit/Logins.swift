@@ -7,7 +7,7 @@ import Foundation
 public struct LaunchLogin: Equatable, Hashable, Sendable, Identifiable {
     public var provider: String
     public var source: String
-    /// "Claude · This worker", "Codex · Coordinator", "omp's own login".
+    /// "Claude on desk", "Codex on the coordinator", "omp's own login".
     public var label: String
     /// Why the chosen place refuses it; nil where it may be picked.
     public var reason: String?
@@ -77,9 +77,9 @@ extension LaunchOptions {
         return providers.first { harnessDenied($0.provider, place: place) == nil }?.provider ?? chosen
     }
 
-    /// Harness `provider`'s Login row on `place`.
-    public func loginRow(_ provider: String, place: String?) -> LoginRow {
-        let entries = loginsRow(options: json, place: kitPlace(place), provider: harness(provider))
+    /// Harness `provider`'s Login row on `place`; `host` is its computer by name, when known.
+    public func loginRow(_ provider: String, place: String?, host: String? = nil) -> LoginRow {
+        let entries = loginsRow(options: json, place: kitPlace(place), provider: harness(provider), host: host)
         let logins = entries.map { entry in
             LaunchLogin(
                 provider: entry.provider, source: entry.source, label: entry.label,
@@ -91,14 +91,14 @@ extension LaunchOptions {
 
     /// What the place refuses, one line each, shown under the new agent's
     /// choices: "Codex can't start here: Codex stays off the GPU box", then
-    /// for harness `provider`, "Claude · This worker can't be used here: …".
-    /// `name` names a harness.
-    public func placementNotes(_ provider: String, place: String?, name: (String) -> String) -> [String] {
+    /// for harness `provider`, "Claude on desk can't be used here: …".
+    /// `name` names a harness, `host` is the place's computer.
+    public func placementNotes(_ provider: String, place: String?, host: String? = nil, name: (String) -> String) -> [String] {
         let harnesses = providers.compactMap { choices in
             harnessDenied(choices.provider, place: place).map { "\(name(choices.provider)) can't start here: \($0)" }
         }
         guard harnessDenied(provider, place: place) == nil else { return harnesses }
-        let logins = loginRow(provider, place: place).logins.compactMap { login in
+        let logins = loginRow(provider, place: place, host: host).logins.compactMap { login in
             login.reason.map { "\(login.label) can't be used here: \($0)" }
         }
         return harnesses + logins

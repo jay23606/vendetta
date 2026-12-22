@@ -36,8 +36,8 @@ test("#14 #15 a running chat: Send sends, Queue keeps one message for after the 
 test("#16 for a person who uses only the apps, New agent says nothing of terminals", async () => {
   const { user } = await openApp("#/", { ...PHONE, before: () => mock("/empty") });
   await user.click(screen.getAllByRole("button", { name: "New agent" })[0]);
-  const chat = within(await screen.findByRole("dialog", { name: "New chat" }));
-  await waitFor(() => expect(chat.getByText(/It starts in the project\./)).toBeInTheDocument());
+  const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
+  expect(await chat.findByLabelText("Host: This computer")).toBeInTheDocument();
   expect(chat.queryAllByText(/Agents window|at the terminal/)).toHaveLength(0);
 });
 
