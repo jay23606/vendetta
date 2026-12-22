@@ -1459,6 +1459,83 @@ fn a_card_that_closed_with_the_question_still_in_the_terminal_keeps_the_screen()
 }
 
 #[test]
+fn a_question_has_the_screen_as_long_as_the_agent_shows_it() {
+    let muted = |line: &mut Line, on: bool| {
+        let actions = line.voice.set_muted(&line.chat, on);
+        line.run(actions);
+    };
+    let notices = |line: &Line| -> Vec<String> { line.read() };
+    for options in [VoiceModeOptions::default(), command_line()] {
+        // An approval beside it, or work, and it is there again.
+        for between in ["approval", "running"] {
+            let mut line = working(options.clone());
+            line.frame(question(&line, "5001", false));
+            line.agent("question");
+            line.agent(between);
+            line.agent("question");
+            assert_eq!(line.phase(), VoiceModePhase::NeedsScreen, "{between}");
+            assert_eq!(line.spoken_text.as_deref(), Some(QUESTION_NOTICE));
+            assert!(!line.listening);
+        }
+        // One only the terminal shows, also after a mute.
+        let mut line = working(options.clone());
+        line.agent("question");
+        assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+        assert_eq!(notices(&line), ["voice-question"]);
+        muted(&mut line, true);
+        assert_eq!(line.voice.view().waiting, 1);
+        muted(&mut line, false);
+        assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+        // Its card, coming after, says it no second time; the next question does.
+        line.frame(question(&line, "5001", false));
+        assert_eq!(notices(&line), ["voice-question", "voice-question"]);
+        line.frame(question(&line, "5002", false));
+        assert_eq!(notices(&line).last().unwrap(), "5002");
+        line.agent("running");
+        assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    }
+}
+
+#[test]
+fn work_after_a_question_nobody_answered_is_waited_for_by_nobody() {
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    line.agent("idle");
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    // Nor after the owner's next note: that has its own reply.
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("idle");
+    line.frame(question(&line, "5001", true));
+    line.say(3.0);
+    line.echo();
+    line.reply("Done.");
+    line.heard_all();
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+}
+
+#[test]
+fn noise_as_the_agent_works_on_with_an_answer_leaves_the_line_waiting() {
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("idle");
+    line.frame(question(&line, "5001", true));
+    let actions = line.voice.heard();
+    line.run(actions);
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    // The turn held nothing.
+    line.listening = false;
+    let actions = line.voice.input_ended(0.2);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    assert_eq!(line.sent.len(), 1);
+}
+
+#[test]
 fn an_answer_in_the_chat_has_the_line_wait_once_the_agent_works_on() {
     for options in [VoiceModeOptions::default(), command_line()] {
         let mut line = working(options);
