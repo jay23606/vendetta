@@ -35,6 +35,7 @@ pub enum Command {
     },
     /// The hosts made here, and the [hosts] SSH hosts.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
         /// On another worker of the fleet, by name: the one that makes or
@@ -43,6 +44,7 @@ pub enum Command {
         at: Option<String>,
     },
     Start {
+        /// The host's name.
         name: String,
         /// On another worker of the fleet, by name: the one that makes or
         /// made the host.
@@ -50,6 +52,7 @@ pub enum Command {
         at: Option<String>,
     },
     Stop {
+        /// The host's name.
         name: String,
         /// On another worker of the fleet, by name: the one that makes or
         /// made the host.
@@ -58,6 +61,7 @@ pub enum Command {
     },
     /// A new OS disk on this install's host image; its home disk stays.
     Update {
+        /// The host's name.
         name: String,
         /// On another worker of the fleet, by name: the one that makes or
         /// made the host.
@@ -66,13 +70,16 @@ pub enum Command {
     },
     /// A root shell inside, through its guest agent; or COMMAND.
     Shell {
+        /// The host's name.
         name: String,
+        /// A command to run instead of a shell, after `--`.
         #[arg(last = true)]
         command: Vec<String>,
     },
     /// Remove the host: its worker leaves the coordinator, and its VM and
     /// every disk of it go. Refused while its agents run.
     Destroy {
+        /// The host's name.
         name: String,
         /// Confirm without a terminal.
         #[arg(long)]
@@ -85,6 +92,7 @@ pub enum Command {
     /// What this worker can make: the kinds, their defaults, and the VM
     /// folder's budget.
     Options {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
         /// On another worker of the fleet, by name: the one that makes or

@@ -179,6 +179,7 @@ pub enum Command {
     /// ignored), or that a `vendetta://conversation/…` link names: `{matches:
     /// [entry]}`, each as `list` or `history` gives it, with its `link`.
     Find {
+        /// Words to look for, or a `vendetta://conversation/…` link.
         text: String,
         /// Exited conversations searched, newest first, 1 to 2000 (default 2000).
         #[arg(long)]
@@ -192,7 +193,9 @@ pub enum Command {
     },
     /// The agent's terminal: its last LINES lines (default 200).
     Read {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
+        /// How many lines, from the end (default 200).
         #[arg(long)]
         lines: Option<u32>,
         /// Also report whether a prompt would be accepted now
@@ -203,13 +206,16 @@ pub enum Command {
     /// Final replies since --cursor, and tool images; without a cursor, the
     /// end of the transcript as a baseline for the next call.
     Messages {
+        /// An agent or exited conversation: its key, from `list` or `history`.
         agent: String,
+        /// The `cursor` the last call printed.
         #[arg(long)]
         cursor: Option<String>,
     },
     /// The newest prompts and final replies, oldest first, of a harness
     /// whose transcripts Vendetta reads.
     Transcript {
+        /// An agent or exited conversation: its key, from `list` or `history`.
         agent: String,
         /// At most this many, 1 to 60 (default 60).
         #[arg(long)]
@@ -223,7 +229,9 @@ pub enum Command {
     },
     /// A running turn's new text since --cursor, and its open tool calls.
     Progress {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
+        /// The `cursor` the last call printed.
         #[arg(long)]
         cursor: Option<String>,
         /// Start at the turn's beginning instead of the transcript's end.
@@ -232,14 +240,19 @@ pub enum Command {
         /// One line per tool call, as ⏺ Tool(summary).
         #[arg(long)]
         tool_calls: bool,
+        /// Leave out its text between steps.
         #[arg(long)]
         no_commentary: bool,
+        /// Leave out its readable thinking.
         #[arg(long)]
         no_reasoning: bool,
     },
     /// The agent's Progress: its harness's todo list, or the one it set with
     /// `plan`.
-    Todos { agent: String },
+    Todos {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
+        agent: String,
+    },
     /// Your own Progress, which the owner's apps show above the composer:
     /// what is in progress, next, and done. Keep it current as you work
     /// when your harness has no todo tool, or to link items to agents,
@@ -252,7 +265,10 @@ pub enum Command {
     },
     /// The question the agent asks through its native question tool, for
     /// `answer`; null when none is open.
-    Question { agent: String },
+    Question {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
+        agent: String,
+    },
     /// Answer the open question `question` printed, or cancel it.
     ///
     /// ANSWERS is a JSON array with one object per question item:
@@ -260,9 +276,11 @@ pub enum Command {
     /// "note": TEXT}. Exactly one label or custom_input unless the item is
     /// multi; custom_input only where custom is true; "-" reads stdin.
     Answer {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
         /// The question's id from `question`.
         question_id: String,
+        /// The answers as a JSON array, or "-" for stdin.
         #[arg(required_unless_present = "cancel", conflicts_with = "cancel")]
         answers: Option<String>,
         /// Dismiss the question instead; this also ends the agent's turn.
@@ -273,7 +291,9 @@ pub enum Command {
     /// Without TEXT, or with "-", reads it from stdin. An exited conversation
     /// is resumed first, once, and gets it once it takes input.
     Send {
+        /// An agent or exited conversation: its key, from `list` or `history`.
         agent: String,
+        /// The prompt; "-" or none reads stdin.
         text: Option<String>,
         /// Refuse a running agent.
         #[arg(long)]
@@ -281,17 +301,25 @@ pub enum Command {
     },
     /// Send one to ten images (16 MiB in all), with optional text.
     Image {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
+        /// Image files, one to ten.
         #[arg(required = true, num_args = 1..=10)]
         files: Vec<PathBuf>,
+        /// Text to send with them.
         #[arg(long, default_value = "")]
         text: String,
     },
     /// End a running turn, as Escape does; the agent keeps running.
-    Interrupt { agent: String },
+    Interrupt {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
+        agent: String,
+    },
     /// Wait up to --timeout seconds for --state, or for any change.
     Wait {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
+        /// The state to wait for (default: any change).
         #[arg(long, value_parser = ["running", "input", "approval", "idle", "unknown"])]
         state: Option<String>,
         /// 0 to 30 (default 10).
@@ -308,24 +336,31 @@ pub enum Command {
     /// --effort, shows them; "default" leaves that part to
     /// the workflows' team setting.
     TeamDefaults {
+        /// The manager, by key.
         #[arg(long)]
         manager: Option<String>,
         /// A launchable harness's id, as `vendetta agent options` lists them
         /// (default: [harnesses] default).
         #[arg(long)]
         provider: Option<String>,
+        /// The model they run with, or `default`.
         #[arg(long)]
         model: Option<String>,
+        /// The effort they run with, or `default`.
         #[arg(long)]
         effort: Option<String>,
     },
     /// A manager's team: the manager and its direct members, live or exited;
     /// a member with `manager: true` leads a team of its own. Without AGENT,
     /// the team the calling agent manages.
-    Team { manager: Option<String> },
+    Team {
+        /// The manager, by key.
+        manager: Option<String>,
+    },
     /// Take agents into the calling agent's team, making it a manager; they
     /// keep any other managers. Only when the owner asks.
     Adopt {
+        /// Agents, by key, from `vendetta agent list`.
         #[arg(required = true)]
         agents: Vec<String>,
     },
@@ -333,7 +368,9 @@ pub enum Command {
     /// keep their other managers. A manager may join another's team, never
     /// one it leads at any depth.
     Assign {
+        /// The manager they get, by key.
         manager: String,
+        /// Agents, by key, from `vendetta agent list`.
         #[arg(required = true)]
         agents: Vec<String>,
     },
@@ -342,6 +379,7 @@ pub enum Command {
     /// them in no team stops managing and its members are free, while one in
     /// a team leaves it and keeps its own. Their managers are told.
     Release {
+        /// Agents, by key, from `vendetta agent list`.
         #[arg(required = true)]
         agents: Vec<String>,
         /// The manager whose team they leave; an agent names only itself.
@@ -352,7 +390,9 @@ pub enum Command {
     /// takes it out of every team. Those added and removed are told. The
     /// owner's alone; a manager adopts or releases.
     Managers {
+        /// The agent, by key.
         agent: String,
+        /// Its managers, by key; none takes it out of every team.
         managers: Vec<String>,
     },
     /// Flag this turn's reply as needing the owner. A manager's turn started
@@ -377,6 +417,7 @@ pub enum Command {
     /// needs nothing more from you, such as a member rightly idle until the
     /// next task. Only your own team's members.
     Ack {
+        /// Members of your team, by key.
         #[arg(required = true)]
         agents: Vec<String>,
     },
@@ -384,22 +425,26 @@ pub enum Command {
     /// and a team member's reaches its managers instead. An agent mutes only
     /// its own team's members.
     Mute {
+        /// Agents, by key, from `vendetta agent list`.
         #[arg(required = true)]
         agents: Vec<String>,
     },
     /// Unmute agents, so they notify the owner again.
     Unmute {
+        /// Agents, by key, from `vendetta agent list`.
         #[arg(required = true)]
         agents: Vec<String>,
     },
     /// Keep conversations: auto-delete never deletes them. The owner's
     /// alone; an agent may not.
     Keep {
+        /// Conversations: their keys, from `list` or `history`.
         #[arg(required = true)]
         agents: Vec<String>,
     },
     /// Stop keeping conversations, so auto-delete may delete them once stopped.
     Unkeep {
+        /// Conversations: their keys, from `list` or `history`.
         #[arg(required = true)]
         agents: Vec<String>,
     },
@@ -407,6 +452,7 @@ pub enum Command {
     /// ephemeral_after, each is stopped and deleted. Ends keeping them. The
     /// owner's alone; an agent may not.
     Ephemeral {
+        /// Conversations: their keys, from `list` or `history`.
         #[arg(required = true)]
         agents: Vec<String>,
         /// Make them no longer ephemeral.
@@ -416,18 +462,28 @@ pub enum Command {
     /// What the next auto-delete pass would delete, and why each other
     /// stopped conversation stays. Deletes nothing: the worker's pass does.
     AutoDelete {
+        /// Required: this command only shows.
         #[arg(long, required = true)]
         dry_run: bool,
     },
     /// Resume an exited conversation by its conversation_key or process_key
     /// from `history`, in its project's Agents window.
-    Resume { conversation: String },
+    Resume {
+        /// The conversation's key, from `vendetta agent history`.
+        conversation: String,
+    },
     /// Name a live or exited conversation everywhere Vendetta shows it; an
     /// empty name removes it.
-    Rename { agent: String, name: String },
+    Rename {
+        /// An agent or exited conversation: its key, from `list` or `history`.
+        agent: String,
+        /// The new name; "" removes it.
+        name: String,
+    },
     /// SIGTERM the exact agent process once, only with the owner's explicit
     /// authorization. Its conversation, pane, and files stay.
     Close {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
         /// Refuse an agent in approval, unknown state, or with a question
         /// open.
@@ -439,7 +495,9 @@ pub enum Command {
     /// still held are sent again once. Refused mid-turn or with a question or
     /// approval open, unless --force.
     Restart {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
+        /// Even mid-turn, or with a question or approval open.
         #[arg(long)]
         force: bool,
     },
@@ -448,17 +506,27 @@ pub enum Command {
     /// its chats and topics; its files stay. Refused for any other agent, a
     /// kept one, one working, asking, or waiting on an approval, or a
     /// sub-manager whose team still has members.
-    Delete { agent: String },
+    Delete {
+        /// The member, by key.
+        agent: String,
+    },
     /// A live or exited conversation's model, context, cost, and limits.
-    Info { agent: String },
+    Info {
+        /// An agent or exited conversation: its key, from `list` or `history`.
+        agent: String,
+    },
     /// What `create` takes: each provider's suggested models, efforts, and
     /// logins, what a manager's agents run with by default, and what
     /// placement rules deny on each place (`denied`, in words).
     Options,
     /// The slash commands `send` can run in a live or exited conversation.
-    Commands { agent: String },
+    Commands {
+        /// An agent or exited conversation: its key, from `list` or `history`.
+        agent: String,
+    },
     /// Confirm the session profile of an agent `create` launched.
     BindProfile {
+        /// A live agent: its conversation_key or process_key, from `vendetta agent list`.
         agent: String,
         /// The session profile, as JSON.
         #[arg(long)]
@@ -487,6 +555,7 @@ pub struct CreateArgs {
     /// --cwd's git root's, or Chats outside any repository).
     #[arg(long)]
     pub project: Option<String>,
+    /// In the project's tmux session, or a new terminal window.
     #[arg(long, value_parser = ["tmux", "terminal"])]
     pub placement: Option<String>,
     /// Where it runs: `host` (this worker), a project sandbox, or, with a
@@ -580,6 +649,7 @@ pub enum PlanAction {
     /// change?}, or {"phases": [{"name", "items": [...]}]}. At most 256 items
     /// and 64 KiB.
     Set {
+        /// The items, as STATUS:TEXT, or "-" for JSON on stdin.
         #[arg(required = true, allow_hyphen_values = true)]
         items: Vec<String>,
         /// The heading the items go under.
@@ -599,8 +669,11 @@ pub enum ServiceCommand {
     /// Calls METHOD of SERVICE; ARGS is a JSON object, "-" reads it from stdin.
     /// The worker checks the method lets this process call it.
     Call {
+        /// The service, as `list` names it.
         service: String,
+        /// One of its methods.
         method: String,
+        /// The arguments, a JSON object, or "-" for stdin.
         args: Option<String>,
     },
 }

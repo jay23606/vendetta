@@ -625,26 +625,37 @@ mod tests {
 pub enum Command {
     /// Every provider and its state.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Connect a provider: prints its code and address, or reads its secret
     /// from standard input, then waits until it is connected.
     Connect {
+        /// The provider's ID, such as github.
         id: String,
         /// Print the code and address, and return without waiting.
         #[arg(long)]
         no_wait: bool,
     },
     /// Forget a provider's credential here.
-    Disconnect { id: String },
+    Disconnect {
+        /// The provider's ID.
+        id: String,
+    },
     /// End a connect that is under way.
-    Cancel { id: String },
+    Cancel {
+        /// The provider's ID.
+        id: String,
+    },
     /// A project source's items, such as repositories, with an optional search.
     Items {
+        /// The provider's ID.
         id: String,
+        /// Only items matching these words.
         #[arg(long)]
         query: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },

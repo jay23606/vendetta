@@ -12,6 +12,7 @@ use vendetta_protocol_rt::Client;
 pub enum Command {
     /// [owner] agents_may: what each name lets agents do, what is in force, and what waits for you
     Status {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -27,6 +28,7 @@ pub enum Command {
         /// An agent's: pick up the answer to a request an earlier run printed.
         #[arg(long, value_name = "ID")]
         request: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -35,6 +37,7 @@ pub enum Command {
     /// allow it, and prints what it answered. Exits 75 with the request while they have
     /// not answered. Approvals and secrets are never run this way.
     Run {
+        /// The control method, such as host_start.
         method: String,
         /// The method's arguments, a JSON object.
         #[arg(value_name = "JSON")]

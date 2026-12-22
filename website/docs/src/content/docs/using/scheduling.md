@@ -1,7 +1,7 @@
 ---
 title: "Scheduling"
 description: "Vendetta can send a prompt on a cron schedule, once at a set time, or on demand, when you run it or a webhook does, without crontab or systemd timers."
-lastUpdated: 2026-12-06
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -49,11 +49,14 @@ vendetta schedule add --id nightly --cron '0 2 * * *' --new --provider claude \
 vendetta schedule start    # detached worker
 vendetta schedule status
 vendetta schedule list
-vendetta schedule history --id review
-vendetta schedule run-now --id review   # a real run, not a dry run
-vendetta schedule disable --id review   # also: enable, remove
+vendetta schedule history review   # every schedule's without an ID
+vendetta schedule run-now review   # a real run, not a dry run
+vendetta schedule disable review   # also: enable, remove
 # `schedule update` takes the same options as `add`.
 ```
+
+`status`, `list`, and `history` print a table in a terminal, and JSON to a pipe or with
+`--json`.
 
 **Timing**
 
@@ -112,7 +115,7 @@ or uncertain run disables that schedule until you check `schedule history` and t
 agent, then run:
 
 ```sh
-vendetta schedule enable --id ID --acknowledge-uncertain
+vendetta schedule enable ID --acknowledge-uncertain
 ```
 
 History keeps the latest 1,000 runs. A successful run means the prompt was

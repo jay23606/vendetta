@@ -26,6 +26,7 @@ use system::{Cmd, System};
 /// theirs and keeps its sandbox, stopped; on again starts it, or makes one.
 #[derive(clap::Args, Clone, Copy, Debug, Default)]
 pub struct Settings {
+    /// Whether they have a Master of their own.
     #[arg(long, value_enum)]
     master: Option<registry::Switch>,
 }
@@ -46,6 +47,7 @@ impl Settings {
 pub enum Command {
     /// Add a person: a Vendetta of their own under your account, their agents in sandboxes.
     Add {
+        /// A short name for their folder and address, such as ana.
         name: String,
         /// Their app port (default: the next free from 8744).
         #[arg(long)]
@@ -64,14 +66,19 @@ pub enum Command {
         dry_run: bool,
     },
     /// Their address, a new pairing code, and a QR code to hand over.
-    Connect { name: String },
+    Connect {
+        /// The person's name.
+        name: String,
+    },
     /// Each person: status, address, what they get, and their projects.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Bring people's configuration and sandboxes to your install, and restart their workers.
     Update {
+        /// Only this person (default: everyone).
         name: Option<String>,
         #[command(flatten)]
         settings: Settings,
@@ -81,6 +88,7 @@ pub enum Command {
     },
     /// Remove a person: their workers, sandboxes, volumes, serve port, and folder.
     Remove {
+        /// The person's name.
         name: String,
         /// Keep their folder, as people/.removed/NAME-DATE, with each sandbox's
         /// volumes exported beside it as tar files.
@@ -100,7 +108,12 @@ pub enum Command {
         dry_run: bool,
     },
     /// Change what people see a person called.
-    Rename { name: String, display_name: String },
+    Rename {
+        /// The person's name.
+        name: String,
+        /// What people see them called.
+        display_name: String,
+    },
 }
 
 /// What the admin's own configuration gives people.

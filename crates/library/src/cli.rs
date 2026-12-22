@@ -22,15 +22,19 @@ pub enum Command {
         /// OWNER/REPO[/FOLDER] on GitHub, HOST/OWNER/REPO[/FOLDER], or a git
         /// URL or path with //FOLDER after it.
         source: String,
+        /// A branch or tag (default: the source's default branch).
         #[arg(long = "ref")]
         git_ref: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Review a source, then, once you confirm, install its skills at that
     /// commit for every agent of yours.
     Install {
+        /// Where it is, as `review` takes it.
         source: String,
+        /// A branch or tag (default: the source's default branch).
         #[arg(long = "ref")]
         git_ref: Option<String>,
         /// Install only these of the source's skills; all when none.
@@ -42,12 +46,14 @@ pub enum Command {
         /// Confirm a flagged file, `PATH:SHA256`, PATH relative to SOURCE.
         #[arg(long = "confirm")]
         confirm: Vec<String>,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
     /// Fetch an installed skill's source again; once you confirm what
     /// changed, move it to the new commit.
     Update {
+        /// The skill's name.
         name: String,
         /// Only say whether it changed.
         #[arg(long)]
@@ -55,6 +61,7 @@ pub enum Command {
         /// Confirm a flagged file, `PATH:SHA256`.
         #[arg(long = "confirm")]
         confirm: Vec<String>,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
@@ -73,18 +80,22 @@ pub enum Command {
         /// different folders of one name; refused for a name it does not hold.
         #[arg(long, value_name = "SOURCE")]
         from: Option<String>,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
     /// The library's skills: name, source, commit.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Remove a skill from the library, for every agent.
     #[command(visible_alias = "uninstall")]
     Remove {
+        /// The skill's name.
         name: String,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
@@ -701,7 +712,9 @@ pub enum McpCommand {
     /// Add an MCP server (a URL) for every agent of yours. A header's value is
     /// a secret reference such as `local://MCP/brave/key`, never the secret.
     Add {
+        /// What to call it here.
         name: String,
+        /// Its address, https://….
         url: String,
         /// `NAME=REFERENCE`, once per header.
         #[arg(long = "header", value_name = "NAME=REFERENCE")]
@@ -722,21 +735,29 @@ pub enum McpCommand {
     },
     /// Remove a server from the library, for every agent.
     #[command(visible_alias = "uninstall")]
-    Remove { name: String },
+    Remove {
+        /// The server's name.
+        name: String,
+    },
     /// Sign in to a server that asks for it: your browser opens its page, and
     /// the token is kept in the `[plugins.tools] tokens` vault.
-    Login { name: String },
+    Login {
+        /// The server's name.
+        name: String,
+    },
     /// Take the HTTP servers your harnesses hold into the library, once, and
     /// remove them from the harnesses. A server with a secret in its header is
     /// listed with what to do, never copied.
     Import {
         /// Only these; all when none.
         names: Vec<String>,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
     /// The library's servers.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },

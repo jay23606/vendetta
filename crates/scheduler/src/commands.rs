@@ -29,8 +29,8 @@ pub(crate) fn harness_id(id: &str) -> Result<String> {
 #[command(group(clap::ArgGroup::new("when").args(["cron", "at", "on_demand"]).required(true)))]
 #[command(group(clap::ArgGroup::new("conversation").args(["new", "reuse", "reuse_from", "session_id"])))]
 pub struct ScheduleArgs {
-    /// The schedule's name, up to 256 bytes.
-    #[arg(long)]
+    /// Its name, up to 256 bytes: [`crate::cli::Named`] takes it.
+    #[arg(skip)]
     pub id: String,
     /// Five-field cron: minute, hour, day, month, weekday.
     #[arg(long)]
@@ -123,61 +123,36 @@ impl From<vendetta_protocol::rpc::schedules::ScheduleConfig> for ScheduleArgs {
     }
 }
 
-#[derive(clap::Subcommand)]
+/// What the scheduler does, as the CLI ([`crate::cli`]) and the worker ask it.
 pub enum Command {
-    /// Add a schedule. Numeric five-field cron (UTC unless --timezone) supports *, lists, ranges,
-    /// and /steps; names, macros, seconds, L, W, # and ? are unsupported.
-    /// Restricted day-of-month/day-of-week fields use standard OR semantics.
     Add(ScheduleArgs),
-    /// Replace configuration without changing enabled/recovery state or history.
-    /// While recovery is needed, only timing/prompt may change until acknowledged.
+    /// Replaces the configuration, never the enabled or recovery state.
     Update(ScheduleArgs),
-    /// List configurations and their last occurrence outcomes as JSON.
     List,
-    /// Latest 1000 occurrences, oldest first; retained after schedule removal.
     History {
-        /// Only this schedule's occurrences.
-        #[arg(long)]
         id: Option<String>,
     },
-    /// Remove a schedule; its occurrence history stays.
     Remove {
-        /// The schedule to remove.
-        #[arg(long)]
         id: String,
     },
-    /// Enable; recovery acknowledgement never retries the old occurrence.
+    /// Acknowledging a recovery never retries the old occurrence.
     Enable {
-        /// The schedule to enable.
-        #[arg(long)]
         id: String,
-        /// Confirm you checked an uncertain run's agent; future runs resume.
-        #[arg(long)]
         acknowledge_uncertain: bool,
     },
-    /// Pause a schedule without changing its configuration.
     Disable {
-        /// The schedule to pause.
-        #[arg(long)]
         id: String,
     },
-    /// Run the singleton worker; overdue one-offs run once, cron has no catchup.
+    /// The singleton scheduler, in the foreground.
     Run {
-        #[arg(long, hide = true)]
         startup_id: Option<String>,
     },
-    /// Start a detached native worker for this socket.
     Start,
-    /// Request the owned worker to stop without signalling another process.
     Stop,
-    /// Whether the worker runs, the time in UTC and locally, and every schedule.
     Status,
-    /// Evaluate due one-offs and only the current UTC cron minute.
+    /// Evaluates due one-offs and only the current UTC cron minute.
     Tick,
-    /// Explicitly dispatch one occurrence now, including disabled schedules.
     RunNow {
-        /// The schedule to run once now.
-        #[arg(long)]
         id: String,
     },
 }
