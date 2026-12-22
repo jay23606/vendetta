@@ -38,10 +38,10 @@ struct LiveActivityGallery: View {
 
     /// The status activity as the server sends it: the fleet's counts, the asks waiting, and the plans.
     static func status(
-        needs: Int = 0, approvals: Int = 0, working: Int, asks: [LiveContent.Ask] = [], failure: String? = nil,
+        needs: Int = 0, approvals: Int = 0, limited: Int = 0, working: Int, asks: [LiveContent.Ask] = [], failure: String? = nil,
         usage: [LiveContent.Usage]? = nil
     ) -> LiveActivityGallery {
-        let summary = LiveContent.Summary(needs: needs, working: working, approvals: approvals)
+        let summary = LiveContent.Summary(needs: needs, working: working, approvals: approvals, limited: limited)
         return .init(kind: .status, content: LiveContent(
             title: LiveFleet(summary).headline, summary: summary, asks: asks, failure: failure, usage: usage, topic: "t-rate"))
     }
@@ -71,6 +71,7 @@ struct LiveActivityGallery: View {
         "needs-long": Self.status(needs: 3, working: 12, asks: longTitles, usage: claude),
         "needs-long-high": Self.status(
             needs: 3, working: 12, asks: longTitles, usage: [usage("Claude", 86, "week", hours: 52), usage("OpenAI", 18, "week", hours: 75)]),
+        "limited": Self.status(needs: 1, limited: 1, working: 3, usage: claude),
         "approval": Self.status(needs: 1, approvals: 1, working: 2, asks: [approval()], usage: claude),
         "private": Self.status(
             needs: 2, approvals: 1, working: 3, asks: [question("Add rate limiting", nil, options: []), approval(nil)]),

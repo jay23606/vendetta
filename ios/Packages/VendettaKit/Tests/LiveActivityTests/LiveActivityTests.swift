@@ -79,6 +79,10 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(busy.state, .question)
         XCTAssertEqual(busy.count, 3)
         XCTAssertEqual(LiveFleet(.init(needs: 2, working: 0, approvals: 1)).state, .approval)
+        // The usage icon only while nobody asks.
+        XCTAssertEqual(LiveFleet(.init(needs: 2, working: 1, limited: 2)).state, .limited)
+        XCTAssertEqual(LiveFleet(.init(needs: 2, working: 1, limited: 1)).state, .question)
+        XCTAssertEqual(LiveFleet(.init(needs: 2, working: 1, approvals: 1, limited: 1)).state, .approval)
         XCTAssertNil(LiveFleet(.init(needs: 1, working: 0)).aside)
         XCTAssertEqual(LiveFleet(.init(needs: 1, working: 0)).headline, "1 needs you")
         let working = LiveFleet(.init(needs: 0, working: 4))

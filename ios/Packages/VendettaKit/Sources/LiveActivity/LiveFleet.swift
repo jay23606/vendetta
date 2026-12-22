@@ -11,17 +11,21 @@ public struct LiveFleet: Equatable, Sendable {
     public let needs: Int
     public let working: Int
     public let approvals: Int
+    /// Those of `needs` only out of usage.
+    public let limited: Int
 
     public init(_ summary: LiveContent.Summary?) {
         needs = max(summary?.needs ?? 0, 0)
         working = max(summary?.working ?? 0, 0)
         approvals = min(max(summary?.approvals ?? 0, 0), needs)
+        limited = min(max(summary?.limited ?? 0, 0), needs - approvals)
     }
 
-    /// The headline's icon: an approval outranks a question.
+    /// The headline's icon: an approval outranks a question, and both one that is only out of usage.
     public var state: LiveState {
         if approvals > 0 { return .approval }
-        if needs > 0 { return .question }
+        if needs > limited { return .question }
+        if needs > 0 { return .limited }
         return working > 0 ? .working : .quiet
     }
 
