@@ -906,7 +906,7 @@ fn the_commits_page_counts_lines_only_for_the_commits_it_shows() {
 }
 
 #[test]
-fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
+fn a_commit_a_later_revision_replaced_opens_as_its_own_revision_s() {
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path().join("project");
     std::fs::create_dir(&project).unwrap();
@@ -931,7 +931,9 @@ fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
     assert!(rig.plugin.refresh_repo(&project.join(".git")).unwrap());
 
     let mut pages = Vec::new();
-    for (revision, title, counts) in [(1, "First try", "+2 −1"), (2, "Second try", "+1 −1")] {
+    let first = (1, "First try", "+2 −1", format!("commits-{id}-r1"));
+    let second = (2, "Second try", "+1 −1", format!("commits-{id}"));
+    for (revision, title, counts, list) in [first, second] {
         let commits = rig.open(&format!("commits-{id}-r{revision}"));
         let key = kind(&commits, "list")[0].1["children"][0].as_str().unwrap();
         let row = &commits["nodes"][key];
@@ -939,6 +941,9 @@ fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
         assert_eq!(row["spans"][1]["text"], counts);
         let one = row["on"]["page"].as_str().unwrap().to_owned();
         let page = rig.open(&one);
+        assert_eq!(page["nodes"]["back"]["on"], json!({"page": list}));
+        let marked = rig.plugin.index[&one].rev;
+        assert_eq!(marked, revision, "a mark on it is on its own revision");
         pages.push(one);
         let header = kind(&page, "header")[0].1;
         assert_eq!(header["title"], title);
@@ -956,13 +961,13 @@ fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
         &["update-ref", "refs/remotes/origin/work", &replaced],
     );
     rig.plugin.refresh_repo(&project.join(".git")).unwrap();
-    let first = rig.open(&pages[0]);
+    let page = rig.open(&pages[0]);
     assert_eq!(
-        first["nodes"]["forge"]["on"]["url"],
+        page["nodes"]["forge"]["on"]["url"],
         format!("{forge}/commit/{replaced}")
     );
-    let second = rig.open(&pages[1]);
-    assert!(second["nodes"].get("forge").is_none(), "{second}");
+    let page = rig.open(&pages[1]);
+    assert!(page["nodes"].get("forge").is_none(), "{page}");
 }
 
 /// A change as the plugin keeps it: merged by agent `n`, its branch and base gone.

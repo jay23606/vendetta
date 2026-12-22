@@ -30,7 +30,7 @@ const FILES: usize = 300;
 /// What a built page holds, to read the owner's marks on it back.
 #[derive(Default)]
 pub struct PageIndex {
-    /// The revision it shows, or that was latest when built.
+    /// The revision it shows; for a commit the latest one that has it, for a work tree the latest there was.
     pub rev: u32,
     /// The commit it shows.
     pub commit: Option<String>,
@@ -521,16 +521,17 @@ impl Plugin {
             }
             let all = self.cache.commits(mirror, &r.merge_base, &r.tip)?;
             if let Some(commit) = all.iter().find(|c| c.sha.starts_with(short)) {
-                found = Some((commit.clone(), &r.tip));
+                found = Some((commit.clone(), r));
                 break;
             }
         }
-        let (commit, tip) = found.context("That commit is in none of the change's revisions")?;
+        let (commit, revision) =
+            found.context("That commit is in none of the change's revisions")?;
         let (add, del) = self.cache.line_counts(mirror, slice::from_ref(&commit))?[0];
         let sha = commit.sha;
         let parent = mirror.parent(&sha);
         let local = if change.repo.remote.is_some() {
-            Some(self.cache.not_on_remote(mirror, tip)?)
+            Some(self.cache.not_on_remote(mirror, &revision.tip)?)
         } else {
             None
         };
@@ -562,7 +563,7 @@ impl Plugin {
         let short8 = &sha[..8];
         let item = |path: &str| format!("change {} commit {short8} · {path}", change.id);
         let mut index = PageIndex {
-            rev: latest,
+            rev: revision.n,
             commit: Some(sha.clone()),
             ..PageIndex::default()
         };
@@ -588,10 +589,15 @@ impl Plugin {
             "subtitle": format!("{short8} · {} · +{add} −{del}", commit.author), "trailing": []});
         let mut notices = Vec::new();
         let mut extra = Vec::new();
+        let list = if revision.n == latest {
+            format!("commits-{}", change.id)
+        } else {
+            format!("commits-{}-r{}", change.id, revision.n)
+        };
         notices.push((
             "back".to_owned(),
             json!({"kind": "button", "label": "Back to commits", "style": "ghost", "back": true,
-            "on": {"page": format!("commits-{}", change.id)}}),
+            "on": {"page": list}}),
         ));
         if let (Some(base), Some(local)) = (
             change.repo.remote.as_deref().and_then(crate::git::web_base),
