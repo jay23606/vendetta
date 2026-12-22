@@ -436,7 +436,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     /** Opens the menu at a point on screen. */
     openAt: menu.openAt,
     voice: (className: string) =>
-      voiceOn && !topic.start && !away && (
+      voiceOn && !topic.start && !topic.ended && !away && (
       <button type="button" className={cx(className, "icon-button")} onClick={() => setRecording(true)} aria-label={`Voice note to ${title}`} title="Send a voice note">
         <Mic size={16} />
       </button>

@@ -144,45 +144,65 @@ export class NavigationSlice {
     const match = /^#\/voice(?:\/(.+))?$/.exec(location.hash);
     if (!match || !this.hasCredentials) return false;
     const topic = match[1] ? decodeURIComponent(match[1]) : undefined;
+    // This talk takes the line's place, open or not yet.
+    if (this.route.kind === "command") {
+      this.closeLine();
+      this.route = this.backFromCommand();
+    }
     history.replaceState(null, "", topic ? `#/topic/${encodeURIComponent(topic)}` : location.pathname + location.search + (this.route.kind === "home" ? "#/" : "#/" + routePath(this.route)));
     if (topic) this.route = { kind: "topic", topic };
     this.syncOverride();
     this.noteVisit();
-    this.forgetAskedVoice();
-    const wait = testMs("VOICE_WAIT", 30_000);
-    const expiry = setTimeout(() => {
-      this.voiceAsked = undefined;
-      if (document.visibilityState === "visible") this.showToast("Couldn't reach Vendetta to start listening", true);
-    }, wait);
-    this.voiceAsked = { topic, until: Date.now() + wait, expiry };
-    this.startAsked();
-    this.changed();
+    this.ask({ topic });
     return true;
   }
 
   /**
-   * Starts what the page's address asked for, command mode or a voice link's talk, once the server has said what it
-   * offers and the page is in sight: a page loading, or a tab opened behind others, listens to nothing.
+   * Asks for a voice link's talk, or for command mode. It starts once the server has said what it offers and the page
+   * is in sight: a page loading, or a tab opened behind others, listens to nothing. Not within 30 s, it starts no
+   * more, as the owner no longer expects to be heard.
    */
+  ask(this: AppStore, what: { topic?: string; command?: true }) {
+    this.forgetAsked();
+    const wait = testMs("VOICE_WAIT", 30_000);
+    const expiry = setTimeout(() => {
+      this.askedTooLongAgo();
+      if (document.visibilityState === "visible") this.showToast("Couldn't reach Vendetta to start listening", true);
+    }, wait);
+    this.asked = { ...what, until: Date.now() + wait, expiry };
+    this.startAsked();
+    this.changed();
+  }
+
+  /** Starts what was asked for, if it can start now. */
   startAsked(this: AppStore) {
-    if (document.visibilityState !== "visible") return;
+    const asked = this.asked;
+    if (!asked || document.visibilityState !== "visible") return;
     // A tab behind others, or suspended, has its timers late.
-    if (this.voiceAsked && Date.now() > this.voiceAsked.until) this.forgetAskedVoice();
-    if (!this.isOnline) return;
-    // Not on the way out, before the address change is heard.
-    if (this.route.kind === "command" && !this.command && parseRoute(location.hash).kind === "command") this.enterCommand();
-    if (!this.voiceAsked) return;
-    const { topic } = this.voiceAsked;
-    this.forgetAskedVoice();
+    if (Date.now() > asked.until) return this.askedTooLongAgo();
+    if (!this.isOnline || !this.state.epoch) return;
+    if (asked.command) {
+      // Not on the way out, before the address change is heard.
+      if (parseRoute(location.hash).kind === "command") this.openLine();
+      return;
+    }
+    this.forgetAsked();
+    const { topic } = asked;
     // Its chat is not here, or was left meanwhile.
     if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic])) return;
     this.startVoiceMode(topic ?? this.masterTopic);
   }
 
-  /** What a voice link asked for starts no more: it did, or the owner started or ended something themselves. */
-  forgetAskedVoice(this: AppStore) {
-    clearTimeout(this.voiceAsked?.expiry);
-    this.voiceAsked = undefined;
+  /** What was asked for did not start in time: the Command screen, with no line to come, closes. */
+  askedTooLongAgo(this: AppStore) {
+    if (this.asked?.command) this.leaveCommand();
+    else this.forgetAsked();
+  }
+
+  /** What was asked for starts no more: it did, or the owner started or ended something themselves. */
+  forgetAsked(this: AppStore) {
+    clearTimeout(this.asked?.expiry);
+    this.asked = undefined;
   }
 
   /** Remembers that the chat or project page on screen was shown now, for the jump dialog. */
@@ -356,7 +376,7 @@ export class NavigationSlice {
     // Ending the line goes back to where the owner was.
     if (this.route.kind === "command" && before.kind !== "command") this.commandFrom = before;
     if (this.route.kind === "command") this.enterCommand();
-    else if (this.command) this.leaveCommand();
+    else if (this.command || this.asked?.command) this.leaveCommand();
     // A reference's reply is shown only by the chat it opened.
     if (this.focus && !(this.route.kind === "topic" && this.route.topic === this.focus.topic)) this.focus = undefined;
     this.sendPresence();

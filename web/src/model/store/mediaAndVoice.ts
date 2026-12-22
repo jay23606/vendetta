@@ -198,7 +198,7 @@ export class MediaAndVoiceSlice {
   }
 
   startVoiceMode(this: AppStore, topic?: string, options?: VoiceOptions) {
-    this.forgetAskedVoice();
+    this.forgetAsked();
     const unheard = this.unheard(topic);
     if (unheard) return this.showToast(unheard, true);
     if (this.voiceConversation && !options) return this.startVoiceCall(topic);
@@ -227,7 +227,7 @@ export class MediaAndVoiceSlice {
   }
 
   endVoiceMode(this: AppStore) {
-    this.forgetAskedVoice();
+    this.forgetAsked();
     this.voiceMode?.end();
     this.voiceMode = undefined;
     this.voiceCall?.stop();
@@ -267,12 +267,18 @@ export class MediaAndVoiceSlice {
 
   // MARK: Command mode
 
-  /** Opens the line to the Master: the Command screen, listening and reading what arrives. */
+  /** Goes to the Command screen, whose line to the Master opens once it can (`startAsked`). */
   enterCommand(this: AppStore) {
     if (this.route.kind !== "command") return this.show({ kind: "command" });
-    if (this.command) return;
-    // Opened by its address: once the chats are known and the page is in sight (`startAsked`).
-    if (!this.state.epoch || document.visibilityState !== "visible") return;
+    if (this.command || this.asked?.command) return;
+    // Pairing comes first, and leads to the start.
+    if (!this.hasCredentials) return this.leaveCommand();
+    this.ask({ command: true });
+  }
+
+  /** Opens the line to the Master: listening, and reading what arrives. */
+  openLine(this: AppStore) {
+    this.forgetAsked();
     const master = this.masterTopic;
     if (!master) {
       this.showToast("Command mode needs the Master running.", true);
@@ -317,22 +323,30 @@ export class MediaAndVoiceSlice {
     this.changed();
   }
 
-  /** Ends the line, and goes from the Command screen back to where the owner was, or to `to`. */
+  /** Ends the line, open or not yet, and goes from the Command screen back to where the owner was, or to `to`. */
   leaveCommand(this: AppStore, to?: Route) {
+    this.closeLine();
+    if (this.route.kind === "command") this.show(this.backFromCommand(to), true);
+    this.changed();
+  }
+
+  /** Ends the line, open or not yet; its screen stays. */
+  closeLine(this: AppStore) {
+    this.forgetAsked();
     if (!this.command) return;
-    this.forgetAskedVoice();
     this.command = undefined;
     this.commandLine?.close();
     this.commandLine = undefined;
     this.sendFrame(commandFrame(false));
     this.voiceMode?.end();
     this.voiceMode = undefined;
-    if (this.route.kind === "command") {
-      const back = to ?? this.commandFrom ?? { kind: "home" };
-      this.commandFrom = undefined;
-      this.show(back.kind === "topic" && back.topic && !this.state.topics[back.topic] ? { kind: "home" } : back, true);
-    }
-    this.changed();
+  }
+
+  /** Where the Command screen leads back to: `to`, else where the owner was; the start when that chat is gone. */
+  backFromCommand(this: AppStore, to?: Route): Route {
+    const back = to ?? this.commandFrom ?? { kind: "home" };
+    this.commandFrom = undefined;
+    return back.kind === "topic" && back.topic && !this.state.topics[back.topic] ? { kind: "home" } : back;
   }
 
   /** The agent open beside the Master, or none: the Master is told whom "it" means. */

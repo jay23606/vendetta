@@ -220,8 +220,8 @@ export class AppStore {
   /** A voice call, where the server offers them (`features.voice_conversation`): voice mode then starts one. */
   voiceCall?: VoiceCall;
   voiceConversation = false;
-  /** What a voice link asked for, until it can start or its time is up: a chat, or the Master without one. */
-  voiceAsked?: { topic?: string; until: number; expiry: ReturnType<typeof setTimeout> };
+  /** What waits to listen until it can start or its time is up: command mode, or a voice link's talk with a chat, the Master without one. */
+  asked?: { command?: true; topic?: string; until: number; expiry: ReturnType<typeof setTimeout> };
   /** `features.worker_outdated`: the worker still runs a binary an install replaced, so the chats ask for a restart. */
   workerOutdated = false;
   /** The transport kinds a call offers, most preferred first; tests replace them. */
@@ -463,6 +463,7 @@ export class AppStore {
       this.conversationLink();
       this.pushLink();
       this.openLinkedReference();
+      if (this.route.kind === "command") this.enterCommand();
     });
     window.addEventListener("hashchange", () => {
       // A key took this address up already ([`catchUpRoute`]).

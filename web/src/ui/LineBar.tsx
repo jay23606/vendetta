@@ -109,7 +109,27 @@ export function LineBar({ strip }: { strip: boolean }) {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  if (!voice) return null;
+  const end = (
+    <Button size="sm" variant="secondary" icon={<X size={14} />} onClick={() => store.leaveCommand()}>
+      End {!lookingAt && <kbd className="key-hint">Esc</kbd>}
+    </Button>
+  );
+  // The line opens once Vendetta answers.
+  if (!voice)
+    return (
+      <section className="line-bar tone-quiet" aria-label="Command line">
+        <span className="line-bar__orb" aria-hidden>
+          <MicOff size={14} />
+        </span>
+        <span className="line-bar__state" role="status" aria-live="polite">
+          Connecting
+        </span>
+        <span className="line-bar__detail" data-testid="line-detail">
+          Nothing is heard yet.
+        </span>
+        <span className="line-bar__actions">{end}</span>
+      </section>
+    );
   let state: string;
   let detail: string;
   let tone: string;
@@ -182,9 +202,7 @@ export function LineBar({ strip }: { strip: boolean }) {
         <Button size="sm" variant="secondary" className="line-bar__extra" icon={<Repeat2 size={14} />} disabled={!canRepeat || muted} onClick={() => voice.repeat()}>
           Repeat <kbd className="key-hint">R</kbd>
         </Button>
-        <Button size="sm" variant="secondary" icon={<X size={14} />} onClick={() => store.leaveCommand()}>
-          End {!lookingAt && <kbd className="key-hint">Esc</kbd>}
-        </Button>
+        {end}
       </span>
     </section>
   );
