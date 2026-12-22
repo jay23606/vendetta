@@ -20,8 +20,10 @@ With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. 
 runs every deploy check, those with `hosted = false` only when their paths match, and leaves out
 checks with `deploy = false` (the gate ran them on each branch) and `deploy = "after"` (they gate no
 server ship: the iOS app's Linux checks; `--after` runs them alone). `--hosted` leaves out those with
-`hosted = false`, which need the owner's host; `--group` keeps one nightly job's checks (run.py's
-GROUPS), `--shard K/N` the Kth of N parts of them by name. The gate and Deploy skip
+`hosted = false`, which need the owner's host; `--group` keeps one job's checks (run.py's GROUPS; give it
+again for more), `--shard K/N` the Kth of N parts of them by name. `--plan FILE` lists the checks,
+names those the change selects that a hosted gate leaves out, and writes FILE for ci.yml: the groups
+with checks, and those left (plan). The gate and Deploy skip
 `[quarantine]`'s checks, load flakes nightly still runs. A check whose `needs` is one
 program's name (`Swift`, `bwrap`) is skipped, said, where that program is not installed. A check
 that cannot run here now (every monitor asleep) prints `SKIP <why>` and exits 77: listed as
@@ -637,7 +639,10 @@ def gate(before):
     parser.add_argument('--trend', action='store_true', help='the last Deploy round against the rounds before it')
     parser.add_argument('--round', action='store_true', help="a Deploy round's run, kept as a round for the trend")
     parser.add_argument('--after', action='store_true', help='only the deploy checks with deploy = "after"')
-    parser.add_argument('--group', choices=GROUPS, help='only the checks of one group (nightly.yml\'s jobs)')
+    parser.add_argument('--group', choices=GROUPS, action='append',
+                        help='only the checks of this group (the jobs of ci.yml and nightly.yml); again for more')
+    parser.add_argument('--plan', metavar='FILE',
+                        help='with paths: list the checks and what a hosted gate leaves out, and write both to FILE (ci.yml)')
     parser.add_argument('--shard', type=shard, metavar='K/N', help='only the Kth of N parts of the checks, by name')
     parser.add_argument('--hosted', action='store_true', help='leave out the checks with `hosted = false`')
     parser.add_argument('paths', nargs='*')
@@ -679,7 +684,8 @@ def gate(before):
         selected = [(entry, why) for entry, why in selected if entry['run'] not in skipped]
         for run_ in skipped:
             print(f'Quarantined, left to nightly: {run_} ({quarantined[run_]})')
-        selected = without_missing(selected)
+        if not args.plan:  # its groups run elsewhere, where the programs are
+            selected = without_missing(selected)
         chosen = {entry['run'] for entry, _ in selected}
         selected = [(entry, why) for entry, why in selected if entry.get('within') not in chosen]
         base = git('merge-base', args.changed, 'HEAD')[0] if args.changed else 'HEAD'
@@ -719,8 +725,10 @@ def gate(before):
             if entry.get('hosted') is False:
                 print(f'Skipped, not on a hosted runner: {entry["run"]}')
         selected = [(entry, why) for entry, why in selected if entry.get('hosted') is not False]
+    if args.plan:
+        plan(Path(args.plan), paths, config, [entry for entry, _ in selected], chosen, tier)
     if args.group:
-        selected = [(entry, why) for entry, why in selected if group(entry) == args.group]
+        selected = [(entry, why) for entry, why in selected if group(entry) in args.group]
     if args.shard:
         part, parts = args.shard
         selected = [pair for index, pair in enumerate(sorted(selected, key=lambda pair: pair[0]['run']))
@@ -916,14 +924,44 @@ def missing_program(entry):
     return None if any(shutil.which(command) for command in commands) else needs
 
 
-# The nightly workflow's jobs (.github/workflows/nightly.yml), one group each.
-GROUPS = ('rust', 'web', 'vm', 'containers', 'desktop', 'other')
+# The jobs of .github/workflows/{ci,nightly}.yml, a group or two each.
+GROUPS = ('lint', 'rust', 'web', 'vm', 'containers', 'desktop', 'other')
+
+
+def left_out(paths, config, chosen, tier):
+    """The checks changing `paths` selects that a hosted run of `tier` leaves out: those that need
+    the owner's host, and those only a later tier runs."""
+    host, later = [], []
+    for entry, _ in select(paths, config):
+        run_, own = entry['run'], entry.get('tier', 'gate')
+        if not entry['paths'] or entry.get('within') in chosen:
+            continue
+        if entry.get('hosted') is False:
+            host.append(run_)
+        elif TIERS.index(own) > TIERS.index(tier) or run_ in config.get('quarantine', {}):
+            later.append(run_)
+    return host, later
+
+
+def plan(file, paths, config, selected, chosen, tier):
+    """Writes what ci.yml's jobs need to `file`: `groups` with a check to run, `host` and `later`,
+    the checks left out (left_out), which it names too."""
+    host, later = left_out(paths, config, chosen, tier)
+    file.write_text(json.dumps({'groups': [name for name in GROUPS if any(group(entry) == name for entry in selected)],
+                                'host': host, 'later': later}) + '\n')
+    for title, runs in (("Left to run here, on the owner's host", host), ('Left to nightly or Deploy', later)):
+        if runs:
+            print(f'{title}:')
+            for run_ in runs:
+                print(f'  {run_}')
 
 
 def group(entry):
-    """The nightly job a check runs in: the Rust checks, the web's and website's, the VMs (KVM),
-    the containers (the sandbox image, rootless Podman), the desktop (Kitty), or the rest."""
+    """The job a check runs in: rustfmt and clippy, the other Rust checks, the web's and website's, the
+    VMs (KVM), the containers (the sandbox image, rootless Podman), the desktop (Kitty), or the rest."""
     run = entry['run']
+    if run.startswith(('cargo fmt', 'rustfmt', 'cargo clippy')):
+        return 'lint'
     if run.startswith(('cargo ', 'tests/rust-tests', 'swift ')):
         return 'rust'
     if run.startswith(('cd web', 'cd website', 'bun ', 'node ')):

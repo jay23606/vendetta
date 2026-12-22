@@ -21,6 +21,14 @@ machine to run it: [machine-setup.md](machine-setup.md); build costs: [build-spe
 Never in the gate: the `itest` build, python tests that start a worker, web e2e, website builds,
 iOS builds, Podman, VMs. They are `tier = "nightly"`, or `"deploy"` for the few seconds' smoke.
 
+## On GitHub
+
+`.github/workflows/ci.yml` runs the gate on every pull request and on main, one job per `run.py` group
+(`lint`, `rust`, `web`, `other`); the job `gate` is their result. `plan` names on the run's page what the
+change selects and did not run: checks for the owner's host (`hosted = false`), to run here before
+merging, and nightly's. Setup shared with nightly: `.github/actions/`. Only main saves caches. Mac jobs
+use Intel images: Apple silicon ones often never start.
+
 ## Budgets
 
 The gate fails on a new slow test:

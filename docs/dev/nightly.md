@@ -20,10 +20,9 @@ every round, the deploy smoke:
 | `coordinator_setup.py` | the coordinator's setup |
 | `cd web && bun run check` | the web client typechecks |
 
-With the `itest` build the tier takes about two minutes; a deploy check slower than ten seconds goes
-to nightly.
+A deploy check slower than ten seconds goes to nightly.
 
-Checks with `hosted = false` need the owner's host and stay in Deploy, run when their files change:
+Checks with `hosted = false` stay in Deploy, run when their files change:
 `hyprland_panels.py` (Hyprland, GTK 4.20), the timed `diff_bench.py` and `projects_bench.py`, and
 after the push (`deploy = "after"`, `--after`), the iOS app's (`linux-check.sh`, isim).
 
@@ -31,12 +30,12 @@ after the push (`deploy = "after"`, `--after`), the iOS app's (`linux-check.sh`,
 
 `.github/workflows/nightly.yml` runs every other check at 01:00 UTC on main, on GitHub's hosted runners,
 and by hand. Its jobs run `run.py --tier nightly --hosted --group GROUP --shard K/N`:
-`rust` (the whole workspace's fmt, clippy, tests and doc tests, in Fedora 43 for the HUD's GTK), `web`,
+`lint` and `rust` in one job (the whole workspace, doc tests too, in Fedora 43 for the HUD's GTK), `web`,
 `containers`, `vm` (KVM, two shards), `desktop` (Kitty under Xvfb, PipeWire), `other` (four shards),
-and `ios` (`ios/scripts/ci.sh` on a simulator). A failure fails the run.
+and `ios` (`ios/scripts/ci.sh` on a simulator).
 
 ## No logins
 
-No automated check needs a login: harnesses run on loopback models and synthetic logins. One that
-needs a real login has `paths = []`, by hand only: `tests/agy_live.py` (agy's Google sign-in),
+Harnesses run on loopback models and synthetic logins. A check that needs a real login has `paths = []`,
+by hand only: `tests/agy_live.py` (agy's Google sign-in),
 `tests/voice_live.py` (real Claude).

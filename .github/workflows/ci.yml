@@ -1,42 +1,173 @@
-# Fast checks on every push and pull request: formatting, the macOS build (which Linux
-# machines cannot check), the macOS dictation helper's Swift tests, and the harness
-# extensions' tests. The full suite runs nightly (nightly.yml); TestFlight builds come from deploys (docs/dev/apps-ios-build.md).
+# Every pull request and every push to main: the gate (docs/dev/gate.md) on GitHub's machines, that is
+# what `tests/run.py --changed BASE --hosted` selects, in parallel jobs; and what only a Mac can check,
+# when the change touches it. No secret, no login, nothing written but main's caches; a fork's pull
+# request gets the same. `plan` names the checks a change selects that do not run here: whoever merges it
+# reads there what is left. The full suite runs nightly (nightly.yml); TestFlight builds come from
+# deploys (docs/dev/apps-ios-build.md).
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
 permissions:
   contents: read
+# A new push to a pull request ends its earlier run. On main a run ends by itself: it fills the caches.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
   BUN_VERSION: 1.4.5
+  # As in nightly.yml: the runner is the checks' alone, and its four cores are all theirs.
+  VENDETTA_SLICE: '0'
+  VENDETTA_INTEGRATION_SLOTS: '3'
+  CARGO_BUILD_JOBS: '4'
+  NEXTEST_TEST_THREADS: '4'
+  TERM: xterm-256color
 jobs:
-  fmt:
+  plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      rust: ${{ steps.plan.outputs.rust }}
+      checks: ${{ steps.plan.outputs.checks }}
+      macos: ${{ steps.plan.outputs.macos }}
+      dictation: ${{ steps.plan.outputs.dictation }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup component add rustfmt && cargo fmt --all --check
+          fetch-depth: 0
+      - id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request's and a merge group's commit is GitHub's merge onto the base, its first parent.
+          case $GITHUB_EVENT_NAME in
+            push) base=$BEFORE; git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^1 ;;
+            workflow_dispatch) base=origin/main ;;
+            *) base=HEAD^1 ;;
+          esac
+          base=$(git merge-base "$base" HEAD)
+          file=$RUNNER_TEMP/plan.json
+          { echo '```'; python3 tests/run.py --changed "$base" --hosted --plan "$file"; echo '```'; } > "$RUNNER_TEMP/plan.txt"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/plan.txt"
+          jq -r '.host[] | "::notice title=Left to run on the owner'\''s host::\(.)"' "$file"
+          touches() { git diff --name-only "$base" HEAD -- "$@" | grep -q . && echo true || echo false; }
+          {
+            echo "base=$base"
+            echo "rust=$(jq -c '.groups - (.groups - ["lint", "rust"])' "$file")"
+            echo "checks=$(jq -c '.groups - ["lint", "rust"]' "$file")"
+            echo "macos=$(touches '*.rs' '*Cargo.toml' Cargo.lock .github/workflows/ci.yml)"
+            echo "dictation=$(touches plugins/dictation-macos .github/workflows/ci.yml)"
+          } | tee -a "$GITHUB_OUTPUT"
 
+  # `lint`: rustfmt and clippy. `rust`: the tests.
+  rust:
+    needs: plan
+    if: needs.plan.outputs.rust != '[]'
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:43
+      # An init reaps the agents the tests orphan, as on a host: a zombie still reads as running.
+      options: --init
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.rust) }}
+    name: ${{ matrix.group }}
+    steps:
+      - run: dnf -y -q install git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/fedora
+        id: tools
+        with:
+          cache: gate-${{ matrix.group }}
+      # The cache of a Cargo.lock is saved once: main's first run with it builds every dependency.
+      - name: Fill the cache
+        if: github.ref == 'refs/heads/main' && steps.tools.outputs.cache-hit != 'true'
+        env:
+          FILL: ${{ matrix.group == 'lint' && 'cargo clippy --workspace --all-targets --locked' || 'cargo nextest run --workspace --locked --no-run' }}
+        run: tests/slot $FILL
+      - name: Checks
+        run: .github/scripts/gate "${{ needs.plan.outputs.base }}" "${{ matrix.group }}"
+
+  # `web`: the web client's and the extensions'. `other`: the light scripts.
+  checks:
+    needs: plan
+    if: needs.plan.outputs.checks != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.checks) }}
+    name: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: ./.github/actions/ubuntu
+        if: matrix.group != 'web'
+      - uses: ./.github/actions/web
+        if: matrix.group == 'web'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: matrix.group == 'web'
+        with:
+          shared-key: gate-web
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Checks
+        run: .github/scripts/gate "${{ needs.plan.outputs.base }}" "${{ matrix.group }}"
+
+  # One name for all of the gate's jobs, whichever ran.
+  gate:
+    needs: [plan, rust, checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          RESULTS: ${{ needs.rust.result }} ${{ needs.checks.result }}
+        run: |
+          echo "plan: $PLAN; jobs: $RESULTS"
+          [ "$PLAN" = success ] || exit 1
+          for result in $RESULTS; do
+            case $result in success|skipped) ;; *) exit 1 ;; esac
+          done
+
+  # The Mac jobs run on Intel images: GitHub has too few Apple silicon ones, and a job that finds none in
+  # 15 minutes ends cancelled. The build is checked for Apple silicon, which is what we ship.
   macos:
-    runs-on: macos-15
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup target add aarch64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       # The Hyprland and Kitty HUD crates and the fake provisioner (bubblewrap, namespaces) are Linux-only.
       - name: Build check
         run: |
-          cargo check --locked --workspace --all-targets \
+          cargo check --locked --workspace --all-targets --target aarch64-apple-darwin \
             --exclude vendetta-hyprland-ui \
             --exclude vendetta-dictation-hyprland \
             --exclude vendetta-hud-kitty \
@@ -56,24 +187,12 @@ jobs:
           cargo test --locked -p vendetta-base conduit::
 
   dictation-macos:
-    runs-on: macos-15
+    needs: plan
+    if: needs.plan.outputs.dictation == 'true'
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: swift test --package-path plugins/dictation-macos
-
-  extensions:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - run: |
-          bun install --frozen-lockfile --ignore-scripts
-          bun test tests/omp.test.ts tests/opencode.test.ts
