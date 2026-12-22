@@ -15,10 +15,12 @@ import reaper
 
 
 def main(pid, token, *command):
-    # Before it returns, so tests/slot runs nothing when this fails.
-    ended = os.pidfd_open(pid) if hasattr(os, 'pidfd_open') else None
+    ready, tell = os.pipe()
     if os.fork():
-        return
+        # tests/slot waits for this, so PID is still its own when the holder starts to watch it. A
+        # holder that failed says nothing, and tests/slot then runs nothing.
+        os.close(tell)
+        sys.exit(not os.read(ready, 1))
     os.setsid()
     for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
         signal.signal(number, signal.SIG_IGN)
@@ -26,13 +28,16 @@ def main(pid, token, *command):
     null = os.open(os.devnull, os.O_RDWR)
     os.dup2(null, 0)
     os.dup2(null, 1)
-    if ended is not None:
-        select.select([ended], [], [])
+    if hasattr(select, 'kqueue'):
+        queue = select.kqueue()
+        queue.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
     else:
-        try:
-            select.kqueue().control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 1)
-        except ProcessLookupError:
-            pass
+        ended = os.pidfd_open(pid)
+    os.write(tell, b'.')
+    if hasattr(select, 'kqueue'):
+        queue.control(None, 1)
+    else:
+        select.select([ended], [], [])
     if token and (left := reaper.kill_marked(reaper.RUN, token)):
         names = ', '.join(f'{pid} {comm}' for pid, comm in sorted(left.items()))
         print(f'tests/slot: stopped what {" ".join(command)[:120]!r} left running: {names}', file=sys.stderr)

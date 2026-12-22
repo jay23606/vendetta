@@ -24,6 +24,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -64,11 +65,17 @@ print(json.dumps(seen))
 '''
 
 
+def slot_env(locks, **more):
+    env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
+           'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA, 'VENDETTA_SLOT_LOCKS': str(locks), **more}
+    # An outer run's mark would leave the ending to it.
+    for name in ('VENDETTA_SLOT', 'VENDETTA_SLOT_HELD', 'VENDETTA_TEST_RUN'):
+        env.pop(name, None)
+    return env
+
+
 def slot(real, locks, state, *flags):
-    env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'XDG_STATE_HOME': str(state),
-           'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
-           'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
-    env.pop('VENDETTA_SLOT', None)
+    env = slot_env(locks, XDG_RUNTIME_DIR=str(real), XDG_STATE_HOME=str(state))
     # The other worker's lock: no state folder of the check's is named so.
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', *flags, sys.executable, '-c', CHECK,
                            'ffffffffffffffff.lock', str(ROOT / 'tests/fixtures')],
@@ -89,9 +96,7 @@ subprocess.Popen([core, "60"], env={**os.environ, "XDG_STATE_HOME": state}, stdi
 
 
 def state_of(real, locks, folder, length):
-    env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0',
-           'VENDETTA_MAX_CPU_PRESSURE': '101', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
-    env.pop('VENDETTA_SLOT', None)
+    env = slot_env(locks, XDG_RUNTIME_DIR=str(real))
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', LONG, str(length), folder],
                           env=env, capture_output=True, text=True, timeout=120)
 
@@ -107,10 +112,7 @@ if sys.argv[1] != "keep":
 
 
 def git_config(real, locks, state, config, mode):
-    env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'XDG_STATE_HOME': str(state), 'GIT_CONFIG_GLOBAL': str(config),
-           'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
-           'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
-    env.pop('VENDETTA_SLOT', None)
+    env = slot_env(locks, XDG_RUNTIME_DIR=str(real), XDG_STATE_HOME=str(state), GIT_CONFIG_GLOBAL=str(config))
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', GIT, mode],
                           env=env, capture_output=True, text=True, timeout=120)
 
@@ -144,15 +146,6 @@ KINDS = {
     'web': (SCRIPT, ['--integration'], '# bun run e2e', {'web'}, True),
     'ios': (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}, True),
 }
-
-
-def slot_env(locks, **more):
-    env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101', **EXTRA,
-           'VENDETTA_SLOT_LOCKS': str(locks), **more}
-    # tests/run.py's mark would leave the ending to it.
-    for name in ('VENDETTA_SLOT_HELD', 'VENDETTA_TEST_RUN'):
-        env.pop(name, None)
-    return env
 
 
 def held(locks):
@@ -227,37 +220,54 @@ while True:
 '''
 
 
+# tests/run.py running one check, stopped after `sys.argv[2]` seconds.
+RUN = f'''
+import sys
+sys.path.insert(0, {str(ROOT / 'tests')!r})
+import run
+run.run(sys.argv[1], True, [], timeout=float(sys.argv[2]))
+'''
+
+
 def cut_off(directory, how, flags):
-    """tests/slot is sent a signal: with its group, alone, by `timeout`, or SIGKILL, after which the
+    """tests/slot is sent a signal: with its group (then `both`: a second, other one), alone, by
+    `timeout`, by tests/run.py at Ctrl-C (`run`) or its time limit, or SIGKILL, after which the
     check goes on without it until the holder ends it."""
     case = f'{how}{flags[0]}'
     folder, locks = directory / f'cut-{case}', directory / f'locks-cut-{case}'
     folder.mkdir()
     for name in ('command', 'left'):
         os.mkfifo(folder / name)
-    number = {'group': signal.SIGINT, 'killed': signal.SIGKILL}.get(how.split('-')[0], signal.SIGTERM)
-    before = ['timeout', '60'] if how.startswith('timeout') else []
-    with subprocess.Popen([*before, str(ROOT / 'tests/slot'), *flags, sys.executable, '-c', CUT, CUT, 'command',
-                           str(folder)], cwd=directory, env=slot_env(locks, VENDETTA_TEST_OWN_FOLDERS_MS='50'),
+    how = how.split('-')[0]
+    number = {'alone': signal.SIGTERM, 'timeout': signal.SIGTERM, 'killed': signal.SIGKILL, 'limit': 0}.get(how, signal.SIGINT)
+    command = [sys.executable, '-c', CUT, CUT, 'command', str(folder)]
+    if how in ('run', 'limit'):
+        command = [sys.executable, '-c', RUN, shlex.join(command), '5' if how == 'limit' else '60']
+    else:
+        command = [*(['timeout', '60'] if how == 'timeout' else []), str(ROOT / 'tests/slot'), *flags, *command]
+    with subprocess.Popen(command, cwd=directory, env=slot_env(locks, VENDETTA_TIMINGS=str(folder / 'timings')),
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True) as process:
-        pids = dict(process.stdout.readline().split() for _ in range(2))
+        # Less what tests/run.py says.
+        lines = (line.split() for line in process.stdout if line.startswith(('command ', 'left ')))
+        pids = dict(next(lines) for _ in range(2))
         during = held(locks)
         # `timeout` does on SIGTERM what it does when the time is up: its command first, then the group.
-        (os.killpg if how == 'group' else os.kill)(process.pid, number)
+        (os.killpg if how in ('group', 'both', 'run') else os.kill)(process.pid, number)
         said = []
-        for line in process.stdout:
-            name, *what = line.split()
+        for name, *what in lines:
             said.append(name)
             if what == ['cleaning']:
                 assert held(locks) == during != set(), (case, f'free while the {name} still ran')
+                if how == 'both' and name == 'command':
+                    os.killpg(process.pid, signal.SIGTERM)
                 time.sleep(0.5)  # sleep-ok: no second signal may arrive in this window
                 (folder / name).write_text('')
-            else:
-                assert what == ['got', '1'], (case, line)
+            elif name == 'command' or how not in ('run', 'limit'):  # Its reaper ends what is left as well.
+                assert what == ['got', '2' if how == 'both' and name == 'command' else '1'], (case, name, what)
         assert sorted(said) == ['command', 'command', 'left', 'left'], (case, said)
         assert how == 'killed' or said[0] == said[1] == 'command', (case, said)
         # A script that called tests/slot stops, as it would had the signal ended a plain command.
-        assert process.wait(timeout=30) == -number or before, (case, process.returncode)
+        assert process.wait(timeout=30) == -number or how == 'timeout', (case, process.returncode)
         freed(locks)
         assert not any(procs.alive(int(pid)) for pid in pids.values()), case
 
@@ -317,10 +327,7 @@ def checks():
 
         # A Python check named for an end-to-end run is still an integration test with its
         # own folders and harness home, never a web check's lock without them.
-        env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'XDG_STATE_HOME': str(state),
-               'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
-               'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
-        env.pop('VENDETTA_SLOT', None)
+        env = slot_env(locks, XDG_RUNTIME_DIR=str(real), XDG_STATE_HOME=str(state))
         env.pop('VENDETTA_TEST_HARNESS_HOME', None)
         tmp = Path(directory) / 'work'
         tmp.mkdir()
@@ -366,7 +373,7 @@ def checks():
         assert done.returncode != 0, done
         own = real / 'vendetta/control' / f'{state_hash(str(state))}.lock'
         listed = done.stderr.split('left 1 files in the real runtime folder:', 1)
-        assert len(listed) == 2 and listed[1].split() == [str(own)], done.stderr
+        assert len(listed) == 2 and re.findall(f'{real}/.*', listed[1]) == [str(own)], done.stderr
         print('PASS --real-dirs keeps the real folders; a lock named after its state fails it, another worker\'s not')
 
         with ThreadPoolExecutor() as pool:
@@ -387,9 +394,7 @@ def checks():
 
         # A build slot's command that runs tests/slot again (tests/config_docs.py --write's
         # cargo test) runs in place: with the one slot held, waiting for another never ends.
-        env = {**os.environ, **EXTRA, 'XDG_RUNTIME_DIR': str(real), 'VENDETTA_SLOT_LOCKS': str(locks),
-               'VENDETTA_SLICE': '0', 'VENDETTA_SLOTS': '1'}
-        env.pop('VENDETTA_SLOT_HELD', None)
+        env = slot_env(locks, XDG_RUNTIME_DIR=str(real), VENDETTA_SLOTS='1')
         done = subprocess.run([str(ROOT / 'tests/slot'), str(ROOT / 'tests/slot'), 'sh', '-c', 'echo nested'],
                               cwd=directory, env=env, capture_output=True, text=True, timeout=60)
         assert done.returncode == 0 and done.stdout.strip() == 'nested', done
@@ -410,7 +415,8 @@ def checks():
             cases = [pool.submit(leaves, temp, 'build')]
             if not EXTRA:
                 cases += [pool.submit(leaves, temp, kind) for kind in KINDS if kind != 'build']
-                cases += [pool.submit(cut_off, temp, how, ['--integration']) for how in ('group', 'alone', 'killed')]
+                cases += [pool.submit(cut_off, temp, how, ['--integration'])
+                          for how in ('group', 'both', 'alone', 'killed', 'run', 'limit')]
                 cases += [pool.submit(cut_off, temp, f'timeout-{again}', [flag]) for again in range(4)
                           for flag in ('--gate', '--integration') if shutil.which('timeout')]
                 cases += [pool.submit(nested, temp)]

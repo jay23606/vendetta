@@ -33,12 +33,14 @@ registers in the user's files (tests/own_folders_stale.py).
 Processes are sampled from /proc; without it (macOS) from `ps` (procs.py).
 """
 
+import contextlib
 import os
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -278,12 +280,17 @@ def main(argv):
             if folder is not None:
                 shutil.rmtree(folder, ignore_errors=True)
 
-    # A signal to this process alone goes on to the check; one to the group, as Ctrl-C, it had
-    # already, and a second would cut its cleaning up short. A `cat` in the group tells: it ended too.
-    def witness():
-        return subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    sent = {}
 
-    heard, group = [], None
+    def cut(number, _):
+        # The check has a session of its own, so it gets only what is passed on. `timeout` signals
+        # this process and then its group: the same signal twice within a second is one.
+        now = time.monotonic()
+        if child.returncode is None and now - sent.get(number, -9) > 1:
+            sent[number] = now
+            with contextlib.suppress(OSError):
+                os.killpg(child.pid, number)
+
     if command[0] != 'cargo':
         try:
             for folder in binary_folders():
@@ -293,27 +300,17 @@ def main(argv):
             raise
     try:
         token = uuid.uuid4().hex
-        child = subprocess.Popen(command, env={**env, MARK: token})
-        group = witness()
+        child = subprocess.Popen(command, env={**env, MARK: token}, start_new_session=True)
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(number, lambda number, _: heard.append(number))
+            signal.signal(number, cut)
         states, used = set(), set()
         while True:
             sample(token, real, states, used)
-            # Asked a round later: `timeout` signals this process first, and then its group.
-            asked = set(heard)
-            heard.clear()
             try:
                 code = child.wait(timeout=SAMPLE_SECONDS)
                 break
             except subprocess.TimeoutExpired:
                 pass
-            for number in asked:
-                if group.poll() != -number:
-                    child.send_signal(number)
-            if not asked and not heard and group.poll() is not None:
-                group.stdin.close()
-                group = witness()
         sample(token, real, states, used)
         clean()
         own_paths = {str(root)} if root is not None else set()
@@ -353,8 +350,6 @@ def main(argv):
                   'which no test may touch (tests/fixtures/real_harness.py)', file=sys.stderr)
         raise
     finally:
-        if group:
-            group.communicate()
         clean()
 
 

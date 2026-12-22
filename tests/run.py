@@ -452,21 +452,22 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
     timed_out = False
+    process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'},
+                               **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
     try:
-        process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'},
-                                   **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
         while True:
             try:
                 output, _ = process.communicate(timeout=1)
                 break
             except subprocess.TimeoutExpired:
                 with contextlib.suppress(OSError, ValueError):
-                    if timeout and not timed_out and time.time() - float(started.read_text()) > timeout:
+                    # Asked to end once, and killed if it has not in 3 s; tests/slot ends what it leaves.
+                    if timeout and time.time() - float(started.read_text()) > timeout + 3 * timed_out:
+                        (process.kill if timed_out else process.terminate)()
                         timed_out = True
-                        reaper.kill_marked(reaper.RUN, token)
-    finally:
-        if process.poll() is None:  # Interrupted, perhaps still waiting for its slot.
-            process.terminate()
+    except KeyboardInterrupt:
+        process.communicate()  # It had the Ctrl-C too, and may be cleaning up.
+        raise
     code = TIMED_OUT if timed_out else process.returncode
     ended = time.time()
     if capture:
