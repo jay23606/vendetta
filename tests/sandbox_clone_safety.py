@@ -98,7 +98,7 @@ class World:
         far = short / 'far'
         far.symlink_to(FAKE)
         shell = self.remote.root / 'remote-shell'
-        shell.write_text(SHELL.format(python=sys.executable, root=str(self.remote.root), env=exported))
+        shell.write_text(SHELL.format(python=sys.executable, root=str(self.remote.root), env=self.remote.env))
         config = scratch / 'config.toml'
         config.write_text(f'''
 [sandboxes]
