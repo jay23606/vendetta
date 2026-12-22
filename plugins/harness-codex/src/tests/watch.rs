@@ -126,3 +126,41 @@ both! {
     harness().watch(&[]).unwrap();
 }
 }
+
+both! {
+    fn an_approval_stands_until_the_rollout_says_something_later() {
+    // Codex logs the tool call, then its hook reports the approval it asks
+    // for: the call, read after, never takes the approval back.
+    let dir = tempdir();
+    let path = dir.path().join(format!("rollout-2026-12-22T01-19-07-{SESSION}.jsonl"));
+    std::fs::write(&path, codex_header(SESSION, dir.path())).unwrap();
+    let at = |second: u32, kind: &str, payload: Value| {
+        let timestamp = format!("2026-12-22T01:19:{second:02}.000Z");
+        format!("{}\n", json!({"timestamp":timestamp,"type":kind,"payload":payload}))
+    };
+    append(&path, &[at(1, "event_msg", json!({"type":"task_started","turn_id":"t1"}))]);
+    let _held = std::fs::File::open(&path).unwrap();
+    let pid = std::process::id();
+    let agent = Watched {
+        pid,
+        start: vendetta_protocol_rt::process::process_start(pid),
+        path: path.clone(),
+    };
+    harness().watch(std::slice::from_ref(&agent)).unwrap();
+    assert_eq!(recorded().as_deref(), Some("running"));
+    // As its PermissionRequest hook writes it.
+    let file = vendetta_protocol_rt::state_directory().join(format!("{pid}-{SESSION}.json"));
+    let mut record: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    record["state"] = json!("approval");
+    record["updated_ms"] = json!(record["updated_ms"].as_i64().unwrap() + 2000);
+    std::fs::write(&file, record.to_string()).unwrap();
+    append(&path, &[at(2, "response_item", json!({"type":"function_call","call_id":"c","name":"exec_command","arguments":"{}"}))]);
+    // A new watch reads the rollout before it returns.
+    harness().watch(&[]).unwrap();
+    harness().watch(std::slice::from_ref(&agent)).unwrap();
+    assert_eq!(recorded().as_deref(), Some("approval"));
+    append(&path, &[at(9, "response_item", json!({"type":"function_call_output","call_id":"c","output":"ok"}))]);
+    wait_for_state("running");
+    harness().watch(&[]).unwrap();
+}
+}

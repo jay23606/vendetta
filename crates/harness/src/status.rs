@@ -147,6 +147,22 @@ pub fn shown_state(state: State, question: bool, detail: &str, background: &[Bac
 }
 
 impl HookRecord {
+    /// Whether `directory` holds a record of the same agent and conversation
+    /// that says something later, as a hook's of an approval asked for after
+    /// the tool call a transcript shows.
+    pub fn outdated(&self, directory: &Path) -> bool {
+        fs::read(self.file(directory))
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Self>(&raw).ok())
+            .is_some_and(|last| {
+                last.process_start == self.process_start && last.updated_ms > self.updated_ms
+            })
+    }
+
+    fn file(&self, directory: &Path) -> std::path::PathBuf {
+        directory.join(format!("{}-{}.json", self.pid, self.session_id))
+    }
+
     /// Writes the record into `directory` whole, replacing the agent's last
     /// record of the same conversation.
     pub fn write(&self, directory: &Path) -> Result<()> {
@@ -154,7 +170,7 @@ impl HookRecord {
             .recursive(true)
             .mode(0o700)
             .create(directory)?;
-        let destination = directory.join(format!("{}-{}.json", self.pid, self.session_id));
+        let destination = self.file(directory);
         // A record that omits the permission mode keeps the last one said.
         let kept;
         let record = if self.permission_mode.is_none() {

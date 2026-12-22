@@ -86,7 +86,8 @@ impl Reader {
     }
 
     /// Writes the agent's status record when its own transcript's status
-    /// changed since the last one written.
+    /// changed since the last one written, unless a hook has said something
+    /// later.
     fn write(&mut self, kit: &Kit, directory: &Path) {
         let Some((session_id, true)) = self.header.clone() else {
             return;
@@ -123,7 +124,7 @@ impl Reader {
             unseen: None,
             model_moved: None,
         };
-        if record.write(directory).is_ok() {
+        if record.outdated(directory) || record.write(directory).is_ok() {
             self.written = Some(status);
         }
     }
