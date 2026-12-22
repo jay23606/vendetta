@@ -163,6 +163,14 @@ struct LiveActivityGallery: View {
         if kind == .command {
             LiveCommandView(content: content, island: true) { action, muted in LiveCommandLabel(action, muted: muted, island: true) }
                 .padding(.top, 26)
+        } else if LivePresentation(kind: kind, content: content).isQuiet {
+            // As the widget places it: too wide for beside the camera, so beneath.
+            VStack(alignment: .leading, spacing: 4) {
+                LiveExpandedLeading(kind: kind, content: content)
+                LiveExpandedBottom(kind: kind, content: content)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 26)
         } else {
             VStack(spacing: 4) {
                 HStack(alignment: .top, spacing: 10) {
