@@ -135,55 +135,98 @@ final class ManyChatsTests: XCTestCase {
         return view.subviews.reduce(own) { $0 + length($1) }
     }
 
-    func testWhatAChatsChangeCostsEachScreen() async throws {
-        let screens: [(String, AnyView)] = [
-            ("home", AnyView(NavigationStack { TopicListView() })),
-            ("project", AnyView(NavigationStack { ProjectView(project: "project-1") })),
-            ("search", AnyView(SearchSheet(query: "agent"))),
-            ("add to manager", AnyView(ManagerPicker(members: ["t61"]) {})),
-            ("managers", AnyView(ManagersSheet(topic: "t61"))),
-            ("send to agent", AnyView(ForwardSheet(draft: "Hello"))),
-            ("mentions", AnyView(MentionPicker(term: "agent") { _ in })),
-            ("new agent", AnyView(NewChatScreen())),
-            ("new manager", AnyView(NewAgentSheet(manager: true))),
-            ("task", AnyView(TaskEditor(target: .new(nil), zone: "UTC"))),
-            ("schedule", AnyView(ScheduleEditor(original: nil))),
+    /// What a screen shows is worked out once for the same chats and words, and again for others.
+    func testChatsAreGoneThroughOnlyAsTheyChange() {
+        let model = model(45), worked = WorkedOut<ChatsAsked, Int>()
+        var times = 0
+        func draw(_ query: String = "") -> Int {
+            worked(ChatsAsked(chats: model.listing.shown, query: query)) { asked in
+                times += 1
+                return asked.agents().count
+            }
+        }
+        let count = draw()
+        XCTAssertEqual(draw(), count)
+        XCTAssertEqual(times, 1)
+        XCTAssertLessThan(draw("Agent 21"), count)
+        XCTAssertEqual(times, 2)
+        XCTAssertEqual(draw(), count)
+        model.change { $0.applying(["type": "topic", "seq": 1001, "topic": Self.topic(81)]).changes }
+        XCTAssertEqual(draw(), count + 1)
+        XCTAssertEqual(times, 4)
+    }
+
+    /// The first field that takes text.
+    private static func field(_ view: UIView) -> UITextInput? {
+        if let field = view as? UITextField { return field }
+        if let field = view as? UITextView, field.isEditable { return field }
+        return view.subviews.lazy.compactMap(field).first
+    }
+
+    private static let audio = AudioPlayback()
+
+    func testWhatRedrawsCostEachScreen() async throws {
+        typealias Again = (AppModel, UIHostingController<AnyView>, Int) -> Void
+        /// Shows a screen again as something else of it changes.
+        func shown(_ screen: @escaping (Int) -> some View) -> (AnyView, Again) {
+            (AnyView(screen(0)), { model, host, round in
+                host.rootView = AnyView(AnyView(screen(round)).environment(model).environment(Self.audio))
+            })
+        }
+        func typed(_ screen: some View) -> (AnyView, Again) {
+            (AnyView(screen), { _, host, _ in Self.field(host.view)?.insertText("a") })
+        }
+        let screens: [(String, (AnyView, Again?))] = [
+            ("home", (AnyView(NavigationStack { TopicListView() }), nil)),
+            ("project", (AnyView(NavigationStack { ProjectView(project: "project-1") }), { model, _, round in
+                model.schedules = round % 2 == 0 ? nil : SchedulerStatus(json: ["schedules": []])
+            })),
+            ("search", (AnyView(SearchSheet(query: "agent")), nil)),
+            ("managers", (AnyView(ManagersSheet(topic: "t61")), nil)),
+            ("add to manager", shown { round in ManagerPicker(members: ["t61"]) { _ = round } }),
+            ("send to agent", shown { ForwardSheet(draft: "Hello \($0)") }),
+            ("mentions", shown { MentionPicker(term: "agent", photos: [(number: $0, preview: nil)]) { _ in } }),
+            ("new agent", typed(NewChatScreen())),
+            ("task", typed(TaskEditor(target: .new(nil), zone: "UTC"))),
+            ("schedule", typed(ScheduleEditor(original: nil))),
         ]
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
         var costs: [String] = []
-        for (name, screen) in screens {
+        for (name, (screen, again)) in screens {
             // Each its own model, so a screen measured before redraws nothing.
             let model = model(Self.chats)
             XCTAssertEqual(model.listing.topics.count, Self.chats)
             let window = UIWindow(windowScene: scene)
-            window.rootViewController = UIHostingController(rootView: screen.environment(model).environment(AudioPlayback()))
+            let host = UIHostingController(rootView: AnyView(screen.environment(model).environment(Self.audio)))
+            window.rootViewController = host
             window.makeKeyAndVisible()
+            defer { (window.isHidden, window.rootViewController) = (true, nil) }
             for _ in 0..<20 {
                 window.layoutIfNeeded()
                 try await Task.sleep(for: .milliseconds(50))
             }
-            var seq = 1000.0
-            // A chat of the project shown, then one of another project.
-            for index in [21, 22] {
-                var (changed, drawn): ([Double], [Double]) = ([], [])
-                for round in 0..<30 {
-                    seq += 1
-                    let event: JSON = ["type": "topic", "seq": .number(seq), "topic": Self.topic(index, state: round % 2 == 0 ? "running" : "idle")]
+            func measure(_ change: (Int) -> Void) async throws -> Double {
+                var drawn: [Double] = []
+                for round in 1...30 {
+                    change(round)
                     let start = CACurrentMediaTime()
-                    model.change { $0.applying(event).changes }
-                    let between = CACurrentMediaTime()
                     window.layoutIfNeeded()
                     CATransaction.flush()
-                    changed.append((between - start) * 1000)
-                    drawn.append((CACurrentMediaTime() - between) * 1000)
+                    drawn.append((CACurrentMediaTime() - start) * 1000)
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                func median(_ all: [Double]) -> Double { all.sorted()[all.count / 2] }
-                costs.append(String(
-                    format: "benchmark %d chats, %@, t%d: change %.2f ms, redraw %.2f ms", Self.chats, name, index, median(changed), median(drawn)))
+                return drawn.sorted()[drawn.count / 2]
             }
-            window.isHidden = true
-            window.rootViewController = nil
+            let chat = try await measure { round in
+                let event: JSON = [
+                    "type": "topic", "seq": .number(Double(1000 + round)), "topic": Self.topic(21, state: round % 2 == 0 ? "running" : "idle"),
+                ]
+                model.change { $0.applying(event).changes }
+            }
+            costs.append(String(format: "benchmark %d chats, %@: a chat's change %.2f ms", Self.chats, name, chat))
+            guard let again else { continue }
+            let other = try await measure { again(model, host, $0) }
+            costs.append(String(format: "benchmark %d chats, %@: the same chats %.2f ms", Self.chats, name, other))
         }
         let report = XCTAttachment(string: costs.joined(separator: "\n"))
         report.name = "many-chats"

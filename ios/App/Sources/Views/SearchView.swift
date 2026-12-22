@@ -13,9 +13,8 @@ struct SearchSheet: View {
     @State private var scope = SearchScope.initial
     /// The messages found, once typing paused.
     @State private var found = MessageResults()
-    /// What it offers but the messages, worked out as the chats or the words change and never while drawing;
-    /// nil before the first look.
-    @State private var offered: Offered?
+    /// What it offers but the messages.
+    @State private var offered = WorkedOut<Asked, Offered>()
     /// The highlighted row, which Return opens.
     @State private var active = 0
     @State private var resuming: HistoryEntry?
@@ -26,7 +25,7 @@ struct SearchSheet: View {
     }
 
     /// What the sheet offers, in order: chats and projects, messages, ended conversations.
-    private enum Option: Identifiable, Equatable {
+    private enum Option: Identifiable {
         case choice(SearchChoice)
         case hit(SearchHit)
         case resume(HistoryEntry)
@@ -49,7 +48,7 @@ struct SearchSheet: View {
         var query: String, titles: Bool, searching: Bool
     }
 
-    private struct Offered: Equatable {
+    private struct Offered {
         /// The chats and projects by name, ranked as the web ranks them.
         var named: [Option] = []
         /// Ended conversations without a chat, ready to resume; one whose chat is listed is found as its chat.
@@ -70,7 +69,11 @@ struct SearchSheet: View {
     }
 
     var body: some View {
-        let (named, hits, exited) = (offered?.named ?? [], hits.map(Option.hit), offered?.ended ?? [])
+        let asked = Asked(
+            chats: model.listing.shown, resuming: model.resumingTopics, history: model.history, visits: model.visits,
+            current: model.currentVisit, query: query, titles: titles, searching: searching)
+        let offered = offered(asked, Offered.init)
+        let (named, hits, exited) = (offered.named, hits.map(Option.hit), offered.ended)
         let options = named + hits + exited
         NavigationStack {
             ScrollViewReader { scroller in
@@ -105,7 +108,7 @@ struct SearchSheet: View {
                                 label("Ended")
                             }
                         }
-                        if options.isEmpty && offered != nil {
+                        if options.isEmpty {
                             Group {
                                 if busy {
                                     Text("Searching…").secondFont().foregroundStyle(Quiet.muted)
@@ -141,11 +144,6 @@ struct SearchSheet: View {
         .accessibilityIdentifier("search-sheet")
         .presentationDetents([.large])
         .onAppear { focused = true }
-        .worksOut($offered) {
-            Asked(
-                chats: $0.listing.shown, resuming: $0.resumingTopics, history: $0.history, visits: $0.visits,
-                current: $0.currentVisit, query: query, titles: titles, searching: searching)
-        } as: { Offered($0) }
         .onChange(of: query) { _, text in
             active = 0
             if text.isEmpty { scope = .initial }

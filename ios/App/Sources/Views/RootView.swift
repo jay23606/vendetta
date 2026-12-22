@@ -36,7 +36,7 @@ struct RootView: View {
                 }
             }
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
-            .onChange(of: model.shared != nil, initial: true) { model.openShared() }
+            .onChange(of: model.sharesCame, initial: true) { model.openShared() }
             .onChange(of: model.coverAsked) { _, asked in if !asked, !model.forms.moving { model.openShared() } }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
             .sheet(item: snoozeAsk) { SnoozeSheet(pick: $0).environment(model) }

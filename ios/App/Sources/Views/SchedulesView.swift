@@ -678,8 +678,8 @@ struct ScheduleEditor: View {
     @State private var filled = false
     @State private var prompt = ""
     @State private var saving = false
-    /// The projects to run it in, by name, worked out as they change and never while drawing.
-    @State private var projects: [String]?
+    /// The projects to run it in, by name.
+    @State private var projects = WorkedOut<[String], [String]>()
     /// The scheduler's reading of the draft's cron and zone.
     @State private var preview: Result<TimingPreview, AppModel.PreviewProblem>?
 
@@ -784,7 +784,6 @@ struct ScheduleEditor: View {
                 }
             }
             .onChange(of: model.projects) { fillFolder() }
-            .worksOut($projects) { $0.listing.roll.own + $0.projects.map(\.name) } as: { Set($0).sorted() }
         }
     }
 
@@ -857,7 +856,8 @@ struct ScheduleEditor: View {
                 TextField("Project (tmux session)", text: $tmuxSession)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                if let projects, !projects.isEmpty && !pinned {
+                let projects = projects(ownProjects + model.projects.map(\.name)) { Set($0).sorted() }
+                if !projects.isEmpty && !pinned {
                     Menu {
                         ForEach(projects, id: \.self) { name in Button(name) { tmuxSession = name } }
                     } label: {

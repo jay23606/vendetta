@@ -14,8 +14,8 @@ struct ProjectView: View {
     @State private var settings = false
     /// Filters the project's agents by name.
     @State private var query = ""
-    /// Its agents and ended conversations that match; nil before the first look.
-    @State private var found: Found?
+    /// Its agents and ended conversations that match.
+    @State private var worked = WorkedOut<Asked, Found>()
 
     private struct Asked: Equatable {
         var project: String, chats: Listing.Shown, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
@@ -27,7 +27,7 @@ struct ProjectView: View {
         }
     }
 
-    private struct Found: Equatable {
+    private struct Found {
         var section: TreeSection?
         /// How its agents stand, whatever is searched for.
         var standing: String
@@ -54,11 +54,15 @@ struct ProjectView: View {
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
-        let section = found?.section
+        let asked = Asked(
+            project: project, chats: model.listing.shown, groups: model.liveGroups, resuming: model.resumingTopics,
+            placed: model.placed[project], history: model.history, query: query)
+        let found = worked(asked) { Found($0, in: model) }
+        let section = found.section
         let files = model.projectFiles.files(in: project)
-        let chats = found?.chats ?? []
+        let chats = found.chats
         let allRows = section?.rows ?? []
-        let resumable = found?.ended ?? []
+        let resumable = found.ended
         let pinned = model.pins.pinned(project: project)
         List {
             // The head: who shares it, straight under the search field.
@@ -94,7 +98,7 @@ struct ProjectView: View {
                         }
                     } header: {
                         let label = ListLabel("Agents", count: chats.count)
-                        let said = Text(found?.standing ?? "").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                        let said = Text(found.standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
                             .accessibilityIdentifier("project-standing")
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 6) { label; said }
@@ -124,9 +128,7 @@ struct ProjectView: View {
                 }
             }
             .quietListRows()
-            if found == nil {
-                EmptyView()
-            } else if chats.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            if chats.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 EmptyState("No matches", "No agent here matches “\(query)”.", among: true).quietListRows()
             } else if chats.isEmpty && resumable.isEmpty {
                 EmptyState("No agents in \(name)", among: true) {
@@ -217,11 +219,6 @@ struct ProjectView: View {
         } message: {
             Text(model.resumeWording(project))
         }
-        .worksOut($found) {
-            Asked(
-                project: project, chats: $0.listing.shown, groups: $0.liveGroups, resuming: $0.resumingTopics,
-                placed: $0.placed[project], history: $0.history, query: query)
-        } as: { Found($0, in: model) }
         .refreshable { await model.refreshHistory() }
         .task { await model.refreshHistory() }
         .animation(.quietMotion, value: chats)

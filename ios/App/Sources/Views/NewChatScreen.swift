@@ -225,7 +225,7 @@ struct NewChatScreen: View {
             // What didn't fit here opens a form of its own.
             if !model.forms.moving { model.openShared() }
         }
-        .onChange(of: model.shared != nil) { if model.forms.takes(Draft.form) { takeShared() } }
+        .onChange(of: model.sharesCame) { if model.forms.takes(Draft.form) { takeShared() } }
         .task {
             if model.launchOptions == nil { await model.refreshLaunchOptions() }
             await model.refreshProjects()

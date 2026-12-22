@@ -195,8 +195,7 @@ struct MentionPicker: View {
     /// The message's photos, listed first.
     var photos: [(number: Int, preview: UIImage?)] = []
     var pick: (Mention) -> Void
-    /// Whom and what the word matches; nil before the first look.
-    @State private var found: [Mention]?
+    @State private var worked = WorkedOut<Asked, [Mention]>()
 
     /// What the matches come from.
     private struct Asked: Equatable {
@@ -206,8 +205,11 @@ struct MentionPicker: View {
 
     var body: some View {
         let pictures = photos.filter { Mention.photo($0.number).matches(term) }
-        let matches = found ?? []
-        let none = found?.isEmpty == true && pictures.isEmpty
+        let asked = Asked(
+            chats: model.listing.shown, history: model.history, tasks: model.tasks, people: model.people(of: topic),
+            topic: topic, term: term)
+        let matches = worked(asked) { model.mentionChoices(topic: $0.topic, term: $0.term) }
+        let none = matches.isEmpty && pictures.isEmpty
         VStack(spacing: 0) {
             if none {
                 Text(term.isEmpty ? "No one to mention" : "Nothing matches “\(term)”")
@@ -271,13 +273,6 @@ struct MentionPicker: View {
         }
         .modifier(PickerRoom(most: none ? nil : 220))
         .overlay(alignment: .bottom) { Hairline() }
-        .worksOut($found) {
-            Asked(
-                chats: $0.listing.shown, history: $0.history, tasks: $0.tasks, people: $0.people(of: topic),
-                topic: topic, term: term)
-        } as: { asked in
-            model.mentionChoices(topic: asked.topic, term: asked.term)
-        }
         .task {
             // Chats' conversation keys come from history; tasks from the hub.
             if model.history.isEmpty { await model.refreshHistory() }

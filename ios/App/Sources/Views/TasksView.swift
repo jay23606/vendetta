@@ -563,8 +563,8 @@ struct TaskEditor: View {
     @State private var deadline = DateChoice()
     /// The project it's filed under; empty is personal.
     @State private var project = ""
-    /// The projects to file it under, worked out as they change and never while drawing.
-    @State private var projectChoices: [String]?
+    /// The projects to file it under.
+    @State private var projectChoices = WorkedOut<Asked, [String]>()
     @State private var saving = false
     @FocusState private var titleFocused: Bool
 
@@ -630,7 +630,7 @@ struct TaskEditor: View {
                         }
                         Picker("Project", selection: $project) {
                             Text("Personal").tag("")
-                            ForEach(projectChoices ?? [], id: \.self) { Text($0).tag($0) }
+                            ForEach(projectChoices(asked, Self.choices), id: \.self) { Text($0).tag($0) }
                         }
                         .accessibilityIdentifier("task-project")
                         if target.task != nil {
@@ -684,9 +684,6 @@ struct TaskEditor: View {
             }
             .interactiveDismissDisabled(saving)
             .onAppear(perform: load)
-            .worksOut($projectChoices) {
-                Asked(chats: $0.listing.shown, projects: $0.projects, tasks: $0.tasks?.tasks ?? [], project: project)
-            } as: { Self.choices($0) }
             .keepsDraft(draftName) { opened.flatMap { $0 == draft ? nil : draft } }
         }
     }
@@ -714,6 +711,10 @@ struct TaskEditor: View {
 
     private struct Asked: Equatable {
         var chats: Listing.Shown, projects: [ProjectSession], tasks: [PersonalTask], project: String
+    }
+
+    private var asked: Asked {
+        Asked(chats: model.listing.shown, projects: model.projects, tasks: model.tasks?.tasks ?? [], project: project)
     }
 
     /// Projects with agents or sessions, and any a task already names.

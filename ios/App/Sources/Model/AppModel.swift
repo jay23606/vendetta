@@ -365,7 +365,11 @@ final class AppModel {
         var lastToast = ""
     #endif
     /// Files shared to Vendetta from another app, waiting for a new chat to take them.
-    var shared: [OutgoingAttachment]?
+    var shared: [OutgoingAttachment]? {
+        didSet { if let shared, shared.count > oldValue?.count ?? -1 { sharesCame += 1 } }
+    }
+    /// Grows as more is shared: one share may come right as a form takes the last.
+    private(set) var sharesCame = 0
     /// The caption and project a share for a new chat came with, for the new chat screen.
     var sharedCaption: String?
     var sharedProject: String?

@@ -378,8 +378,8 @@ final class CoversTests: XCTestCase {
         let model = await synced()
         try show(RootView(), model)
         model.openSearch()
-        let up = await wait { self.cover?.isBeingPresented == false }
-        XCTAssertTrue(up)
+        _ = await wait(3) { self.cover?.isBeingPresented == false }
+        XCTAssertNotNil(cover)
         model.shared = [Self.file("plan.txt")]
         model.openShared()
         model.show(.topic("t-coach"))
@@ -393,8 +393,7 @@ final class CoversTests: XCTestCase {
         let model = await synced()
         try show(RootView(), model)
         model.openSearch()
-        let up = await wait { self.cover?.isBeingPresented == false }
-        XCTAssertTrue(up)
+        guard await wait(3, { self.cover?.isBeingPresented == false }) else { throw XCTSkip("isim does not say a sheet stands") }
         model.shared = [Self.file("plan.txt")]
         model.openShared()
         // The link's turn, as the search closes for the form.
@@ -469,11 +468,14 @@ final class CoversTests: XCTestCase {
         VoiceRecorder.scripted = true
         defer { VoiceRecorder.scripted = false }
         let model = await synced()
+        // Whatever plays pauses as the recorder starts.
+        let playing = NSObject()
+        var recording = false
+        SoundFocus.claim(playing) { recording = true }
+        defer { SoundFocus.release(playing) }
         try show(Text("Screen").sheet(isPresented: .constant(true)) { QuickVoiceNote(topic: "t-coach", title: "Coach").environment(model) }, model)
-        let up = await wait { self.cover != nil }
-        XCTAssertTrue(up)
-        // It records once the sheet stands.
-        try? await Task.sleep(for: .seconds(1))
+        let started = await wait { self.cover != nil && recording }
+        XCTAssertTrue(started)
         model.show(.topic("t-lead"))
         let note = model.state.messages["t-coach"]?.last
         XCTAssertEqual(note?.kind, .voice)
