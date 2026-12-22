@@ -1,6 +1,6 @@
 //! Blocking control-socket client with typed requests and ordered events.
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -33,6 +33,18 @@ impl fmt::Display for Uncertain {
 }
 
 impl std::error::Error for Uncertain {}
+
+/// The core answered the request with this error: it did not lose it.
+#[derive(Debug)]
+pub struct Answered(pub String);
+
+impl fmt::Display for Answered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Answered {}
 
 pub fn uncertain(error: &anyhow::Error) -> bool {
     error.downcast_ref::<Uncertain>().is_some()
@@ -303,7 +315,7 @@ impl Client {
         };
         match reply {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => Err(anyhow!(message)),
+            Ok(Err(message)) => Err(Answered(message).into()),
             Err(reason) => {
                 self.forget(id);
                 Err(Uncertain(format!("Control request {method} {reason}")).into())

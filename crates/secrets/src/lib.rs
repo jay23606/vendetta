@@ -5,6 +5,7 @@
 //! The worker gives [`Secrets`] its [`Providers`]: the plugins serving each
 //! scheme, the admin's over a person's link, and what the sharing store gives.
 
+mod answer;
 mod ask_cli;
 mod asks;
 mod caller;

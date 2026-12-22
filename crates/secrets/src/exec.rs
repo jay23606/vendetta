@@ -3,6 +3,7 @@
 //! `vendetta-secret-exec`, and a new item from stdin or a command's output (`secret_save`).
 //! None prints a value.
 
+use crate::answer::Answer;
 use anyhow::{Context, Result, bail};
 use std::{
     ffi::OsString,
@@ -151,25 +152,9 @@ pub(crate) fn call(
     client.call_timeout(method, params, wait + SLACK)
 }
 
-/// The request an undecided call names: `secrets_pending: request ID`.
-fn pending_request(error: &anyhow::Error) -> Option<String> {
-    let text = format!("{error:#}");
-    let (_, rest) = text.split_once("secrets_pending")?;
-    let id = rest
-        .trim_start_matches(':')
-        .trim()
-        .strip_prefix("request")?
-        .trim();
-    let id: String = id
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
-        .collect();
-    (!id.is_empty()).then_some(id)
-}
-
 /// Exits 75 with the request when the owner has not decided; else the error.
 pub(crate) fn undecided<T>(error: anyhow::Error, command: &str) -> Result<T> {
-    let Some(request) = pending_request(&error) else {
+    let Answer::Undecided(request) = Answer::of(&error) else {
         return Err(error);
     };
     eprintln!(
@@ -524,37 +509,37 @@ impl Restart {
     }
 }
 
-/// Whether the worker answered with this failure, so it keeps the value or said why not.
-/// Any other is the connection's.
-fn answered(error: &anyhow::Error) -> bool {
-    let text = format!("{error:#}");
-    wire::ErrorCode::of(&text).is_some() || text.contains(wire::KEPT)
-}
-
 /// Saves over a connection of its own, as the command may have outlived the last one. When
-/// the connection fails with the value sent or not, the worker is handed it to keep: it is
-/// never saved twice, and never lost while a worker answers. A value the worker `held`
-/// is not here to hand over.
+/// no answer came, or none that is its last word, the worker is handed the value to keep:
+/// it is never saved twice, and never lost while a worker answers. A value the worker
+/// `held` is not here to hand over.
 fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_json::Value> {
     let save = |client: &Client| {
         let params = serde_json::to_value(&params)?;
         call(client, wire::SECRET_SAVE, params, wait)
     };
     if held {
-        return worker().and_then(|client| save(&client)).map_err(|error| {
-            if answered(&error) || error.to_string().starts_with("worker_stopping") {
-                return error;
-            }
-            error.context(
+        let answer = worker().and_then(|client| save(&client));
+        return answer.map_err(|error| match Answer::of(&error) {
+            Answer::Lost => error.context(
                 "The worker held the value: if it restarted, the value is lost, unless the vault \
                  has it, so search first",
-            )
+            ),
+            Answer::HostAway => error.context(
+                "The host holds the value: search first, as the vault may have it, then run this \
+                 again with the same --request",
+            ),
+            _ => error,
         });
     }
     let failed = match Restart::new().worker() {
         Ok(client) => match save(&client) {
-            Err(error) if !answered(&error) => error,
-            answer => return answer,
+            Ok(answer) => return Ok(answer),
+            Err(error) => match Answer::of(&error) {
+                Answer::Lost | Answer::Stopping | Answer::HostAway => error,
+                Answer::Undecided(_) | Answer::Kept(_) => return Err(error),
+                Answer::Final => return Err(error.context("The value was not kept")),
+            },
         },
         Err(error) => return Err(error.context("The value is lost")),
     };
@@ -565,26 +550,24 @@ fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_j
     })?;
     let mut restart = Restart::new();
     loop {
-        match restart
+        let held = restart
             .worker()
-            .and_then(|client| call(&client, wire::SECRET_SAVE, hold.clone(), Some(0)))
-        {
-            Err(error) if answered(&error) => return Err(error),
-            _ if restart.wait(Duration::from_secs(1)) => {}
-            _ => {
-                return Err(failed.context(
-                    "The value is lost, unless the vault has it: search before making another",
-                ));
-            }
+            .and_then(|client| call(&client, wire::SECRET_SAVE, hold.clone(), Some(0)));
+        let last = match held {
+            Err(error) => match Answer::of(&error) {
+                Answer::Kept(_) => return Err(error),
+                Answer::Final | Answer::Undecided(_) => Some(error),
+                Answer::Lost | Answer::Stopping | Answer::HostAway => None,
+            },
+            Ok(_) => None,
+        };
+        if last.is_none() && restart.wait(Duration::from_secs(1)) {
+            continue;
         }
+        return Err(last
+            .unwrap_or(failed)
+            .context("The value is lost, unless the vault has it: search before making another"));
     }
-}
-
-/// The request a failed save's value waits under, if the worker keeps it.
-fn kept_request(error: &anyhow::Error) -> Option<String> {
-    let text = format!("{error:#}");
-    let (_, id) = text.split_once(wire::KEPT)?;
-    Some(id.trim().to_owned())
 }
 
 pub(crate) fn save(args: SaveArgs) -> Result<()> {
@@ -631,7 +614,7 @@ pub(crate) fn save(args: SaveArgs) -> Result<()> {
     let answer = match send(params, checked.held, wait) {
         Ok(answer) => answer,
         Err(error) => {
-            if let Some(request) = kept_request(&error) {
+            if let Answer::Kept(request) = Answer::of(&error) {
                 eprintln!(
                     "To save the value, run `vendetta secret save` again with `--request \
                      {request}`, which runs no command and reads no stdin; --vault, --title and \
@@ -700,16 +683,6 @@ fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_pending_answer_names_its_request() {
-        let error = anyhow::anyhow!("secrets_pending: request req-0123abcd");
-        assert_eq!(pending_request(&error).as_deref(), Some("req-0123abcd"));
-        let wrapped = anyhow::anyhow!("secrets_pending: request r9f").context("secret_reveal");
-        assert_eq!(pending_request(&wrapped).as_deref(), Some("r9f"));
-        assert_eq!(pending_request(&anyhow::anyhow!("secrets_denied")), None);
-        assert_eq!(pending_request(&anyhow::anyhow!("secrets_pending")), None);
-    }
 
     #[test]
     fn bindings_are_checked_before_anything_is_asked() {
@@ -784,15 +757,6 @@ mod tests {
         for bad in ["", "pass://", "://Agents", "pass://*", "pass://A/B"] {
             assert!(vault_of(bad).is_err(), "{bad:?} is refused");
         }
-    }
-
-    #[test]
-    fn a_failure_the_worker_answered_is_told_from_the_connections() {
-        let kept = anyhow::anyhow!("secrets_failed: no; {}r-01", wire::KEPT);
-        assert!(answered(&kept));
-        assert_eq!(kept_request(&kept).as_deref(), Some("r-01"));
-        let closed = anyhow::anyhow!("Control connection is closed");
-        assert!(!answered(&closed) && kept_request(&closed).is_none());
     }
 
     #[test]
