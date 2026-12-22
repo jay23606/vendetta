@@ -441,7 +441,7 @@ fn ending_a_turn_waits_until_it_ended_and_leaves_the_others_running() {
 #[test]
 fn a_turn_that_does_not_end_is_an_error() {
     // SAFETY: nextest runs each test in its own process.
-    unsafe { std::env::set_var("VENDETTA_TEST_TURN_ENDS_MS", "300") };
+    unsafe { std::env::set_var("VENDETTA_TEST_TURN_ENDS_MS", "1200") };
     let home = Home::new();
     let mut server = home.start("server");
     home.load(&[json!({"id": "a", "runs": true, "endless": true, "path": null})]);
