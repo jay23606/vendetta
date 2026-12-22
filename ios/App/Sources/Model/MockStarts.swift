@@ -79,10 +79,11 @@ extension MockSocket {
 
     /// The chat's first message, shown at once as the owner's with `receipt: waiting`:
     /// the caption, its photos and files, or the voice note with its transcript.
-    func firstMessage(_ id: String, args: JSON) -> JSON? {
-        let prompt = args["prompt"].string ?? ""
+    func firstMessage(_ id: String, manager: Bool, args: JSON) -> JSON? {
+        // A manager's request shows with what it carries; alone, it is in the manager's brief.
+        let prompt = args[manager ? "task" : "prompt"].string ?? ""
         let attachments = args["attachments"].array ?? []
-        guard !prompt.isEmpty || !attachments.isEmpty else { return nil }
+        guard !manager && !prompt.isEmpty || !attachments.isEmpty else { return nil }
         let message = next()
         var value: [String: JSON] = [
             "id": .string(message), "topic": .string(id), "from": "owner", "ts": .number(Self.nowMs()), "kind": "text",
@@ -108,7 +109,7 @@ extension MockSocket {
     func beginStart(_ id: String, manager: Bool, args: JSON) {
         Self.starts[id] = ["phase": "launching", "since_ms": .number(Self.nowMs()), "manager": .bool(manager)]
         Self.startStates[id] = "starting"
-        if !manager, let first = firstMessage(id, args: args) { Self.firstMessages[id] = first }
+        if let first = firstMessage(id, manager: manager, args: args) { Self.firstMessages[id] = first }
     }
 
     /// Plays a start's steps, each after its time from now.

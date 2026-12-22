@@ -919,8 +919,8 @@ final class AppModelTests: XCTestCase {
         }
     }
 
-    /// Beneath a sheet nobody would see the microphone start: what was asked for starts once it closes, or not at all
-    /// when that takes too long.
+    /// Beneath a sheet nobody would see the microphone start: what was asked for closes those that stand, and starts
+    /// once one the owner opened since closes, or not at all when that takes too long.
     func testNothingStartsToListenBeneathASheet() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -942,8 +942,10 @@ final class AppModelTests: XCTestCase {
                 let known = await wait { model.offersKnown && model.synced }
                 XCTAssertTrue(known)
                 let listens = { model.voiceMode != nil || model.command != nil }
-                screen.present(UIViewController(), animated: false, completion: nil)
+                model.offersKnown = false
                 ask(model)
+                screen.present(UIViewController(), animated: false, completion: nil)
+                model.offersKnown = true
                 XCTAssertNotNil(model.asked, "\(index)")
                 if !inTime {
                     let over = await wait { model.asked == nil }
@@ -2389,6 +2391,48 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.listing.projectName(topic), Kit.constants.chats)
     }
 
+    /// A manager's request goes with its files, and the chat shows them.
+    func testAManagersRequestCarriesItsFiles() async throws {
+        defer {
+            MockSocket.created = []
+            MockSocket.newGroups = [:]
+            MockSocket.lastCreate = nil
+            MockSocket.firstMessages = [:]
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let plan = OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: "plan.txt")
+        let project = ProjectSession(name: "vendetta", cwd: "/home/me/projects/vendetta")
+        let started = await model.startAgent(in: project, provider: nil, manager: true, task: "Ship it", attachments: [plan])
+        XCTAssertTrue(started)
+        let sent = try XCTUnwrap(MockSocket.lastCreate)
+        XCTAssertEqual(sent["task"].string, "Ship it")
+        XCTAssertNil(sent["prompt"].string)
+        XCTAssertEqual(sent["attachments"].array?.first?["file_name"].string, "plan.txt")
+        guard case .topic(let id?) = model.path.last else { return XCTFail("the chat did not open") }
+        let shown = await wait { model.state.latest(id)?.text == "Ship it" }
+        XCTAssertTrue(shown)
+    }
+
+    /// What another app shares opens the new agent form, unless one is being filled in: that takes it.
+    func testWhatIsSharedOpensAFormUnlessOneStands() async throws {
+        let model = model()
+        let form = UUID()
+        model.forms.opened(form, FormDrafts.newAgent) { nil }
+        model.shared = []
+        model.sharedProject = "shop"
+        model.openShared()
+        XCTAssertNil(model.newAgentAsk)
+        // One being sent takes nothing more, and nothing is lost.
+        let going = model.forms.send(FormDrafts.newAgent)
+        XCTAssertFalse(model.forms.takes(FormDrafts.newAgent))
+        model.forms.settle(going, taken: true)
+        model.openShared()
+        XCTAssertEqual(model.newAgentAsk?.project, "shop")
+        XCTAssertNotNil(model.shared)
+    }
+
     /// New agent in team: `in_team` names the manager's chat, and the new chat
     /// is beneath it, muted, from its first frame.
     func testANewAgentInATeamNamesItsManagerAndStartsBeneathIt() async throws {
@@ -3437,7 +3481,8 @@ extension AppModel {
     @discardableResult
     func startAgent(
         in project: ProjectSession, place: String? = nil, provider: String?, pick: LaunchPick = LaunchPick(), manager: Bool = false,
-        members: [String] = [], task: String = "", team: LaunchPick = LaunchPick(), prompt: String = "", inTeam: String? = nil
+        members: [String] = [], task: String = "", team: LaunchPick = LaunchPick(), prompt: String = "", inTeam: String? = nil,
+        attachments: [OutgoingAttachment] = []
     ) async -> Bool {
         var known = newAgentKnown
         known.projects = [project]
@@ -3447,7 +3492,7 @@ extension AppModel {
         if let provider { form.pick(provider: provider) }
         form.agentPick = pick
         form.teamPick = team
-        return await startAgent(form.create, manager: manager, members: members, task: task, prompt: prompt, inTeam: inTeam)
+        return await startAgent(form.create, manager: manager, members: members, task: task, prompt: prompt, attachments: attachments, inTeam: inTeam)
     }
 }
 

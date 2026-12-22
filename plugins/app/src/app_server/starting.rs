@@ -67,8 +67,9 @@ pub(super) fn create(shared: &Arc<Shared>, device: &str, args: &Value) -> Result
         vendetta_kit::words::provider_name(&shared.hub.lock().harnesses, &provider)
     };
     // The first message, as the worker takes it; documents saved now.
+    let words = if manager { "task" } else { "prompt" };
     let mut prepared = Prepared {
-        prompt: arguments["prompt"].as_str().map(str::to_owned),
+        prompt: arguments[words].as_str().map(str::to_owned),
         images: arguments["images"].as_array().cloned().unwrap_or_default(),
         files: false,
         written: Vec::new(),
@@ -81,7 +82,13 @@ pub(super) fn create(shared: &Arc<Shared>, device: &str, args: &Value) -> Result
             .iter()
             .find(|attachment| attachment.kind == AttachmentKind::Voice)
             .map(|attachment| attachment.bytes.to_vec());
-        save_documents(shared, &attachments, text.as_deref(), &mut prepared)?;
+        save_documents(
+            shared,
+            &attachments,
+            text.as_deref(),
+            manager,
+            &mut prepared,
+        )?;
         shown = Some(FirstMessage {
             text,
             transcript: None,
@@ -93,7 +100,7 @@ pub(super) fn create(shared: &Arc<Shared>, device: &str, args: &Value) -> Result
     let mut check = arguments.clone();
     check["check_only"] = json!(true);
     if let Some(prompt) = &prepared.prompt {
-        check["prompt"] = json!(prompt);
+        check[words] = json!(prompt);
     }
     if prepared.files {
         check["files"] = json!(true);
@@ -137,11 +144,7 @@ pub(super) fn create(shared: &Arc<Shared>, device: &str, args: &Value) -> Result
     {
         eprintln!("app: a new agent's first message was not shown: {error:#}");
     }
-    spawn_start(
-        shared,
-        topic.clone(),
-        manager.then_some(args["task"].clone()),
-    );
+    spawn_start(shared, topic.clone());
     Ok(json!(wire::CreatedAgent { topic }))
 }
 
@@ -213,11 +216,13 @@ fn chat_project(arguments: &mut Value) -> Result<(String, Option<String>)> {
 }
 
 /// Documents and videos as a chat's send gives them: private files in the
-/// app router's cache, the prompt naming each after its quoted metadata.
+/// app router's cache, the prompt naming each after its quoted metadata. A
+/// manager's `photos` too: the worker takes none for its request.
 fn save_documents(
     shared: &Shared,
     attachments: &[Attachment],
     text: Option<&str>,
+    photos: bool,
     prepared: &mut Prepared,
 ) -> Result<()> {
     let documents: Vec<&Attachment> = attachments
@@ -226,7 +231,7 @@ fn save_documents(
             matches!(
                 attachment.kind,
                 AttachmentKind::Document | AttachmentKind::Video
-            )
+            ) || photos && attachment.kind == AttachmentKind::Photo
         })
         .collect();
     if documents.is_empty() {
@@ -247,6 +252,14 @@ fn save_documents(
                     &document.mime,
                     document.file_name.as_deref(),
                 )?,
+                // Named by its kind, so its reader opens it as a picture.
+                None if document.kind == AttachmentKind::Photo => cache.put_document(
+                    &document.bytes,
+                    Some(&format!(
+                        "photo.{}",
+                        document.mime.trim_start_matches("image/")
+                    )),
+                )?,
                 None => cache.put_document(&document.bytes, document.file_name.as_deref())?,
             };
             prepared.written.push(path.clone());
@@ -255,10 +268,10 @@ fn save_documents(
                 .then_some(text)
                 .flatten();
             entries.push(vendetta_media::document_entry(
-                if document.kind == AttachmentKind::Video {
-                    "Current video"
-                } else {
-                    "Current document"
+                match document.kind {
+                    AttachmentKind::Video => "Current video",
+                    AttachmentKind::Photo => "Current photo",
+                    _ => "Current document",
                 },
                 document.file_name.as_deref(),
                 Some(&document.mime),
@@ -286,12 +299,12 @@ fn forget_files(paths: &[PathBuf]) {
     }
 }
 
-fn spawn_start(shared: &Arc<Shared>, topic: String, task: Option<Value>) {
+fn spawn_start(shared: &Arc<Shared>, topic: String) {
     let shared = shared.clone();
     std::thread::Builder::new()
         .name("app-start".into())
         .spawn(move || {
-            let outcome = run_start(&shared, &topic, task);
+            let outcome = run_start(&shared, &topic);
             let cancelled = {
                 let mut state = shared.hub.lock();
                 let run = state.run_mut(&topic);
@@ -351,11 +364,7 @@ fn cancelled(shared: &Shared, topic: &str) -> bool {
 
 /// Starts the agent behind a starting chat, or waits again on one a failed
 /// start left running, and delivers its first message.
-fn run_start(
-    shared: &Shared,
-    topic: &str,
-    task: Option<Value>,
-) -> std::result::Result<(), Failure> {
+fn run_start(shared: &Shared, topic: &str) -> std::result::Result<(), Failure> {
     let (record, launch) = {
         let state = shared.hub.lock();
         (
@@ -391,7 +400,7 @@ fn run_start(
     });
     if !alive {
         phase(shared, topic, StartPhase::Launching, None);
-        launch = self::launch(shared, topic, &record, launch, task)?;
+        launch = self::launch(shared, topic, &record, launch)?;
         if record.manager {
             return Ok(());
         }
@@ -486,27 +495,23 @@ fn launch(
     topic: &str,
     record: &StartRecord,
     mut launch: LaunchRecord,
-    task: Option<Value>,
 ) -> std::result::Result<LaunchRecord, Failure> {
     let mut arguments = record.choices.clone();
+    let first = shared
+        .hub
+        .lock()
+        .run(topic)
+        .and_then(|run| run.first.clone())
+        .unwrap_or_default();
     if record.manager {
-        // A voice note's transcript is the request when nothing was typed.
-        let heard = shared
-            .hub
-            .lock()
-            .run(topic)
-            .and_then(|run| run.first.as_ref()?.prompt.clone())
-            .map(Value::String);
-        if let Some(task) = task.filter(|task| task.is_string()).or(heard) {
-            arguments["task"] = task;
+        // Its request: the words, those of a voice note, or both words and files.
+        if let Some(task) = &first.prompt {
+            arguments["task"] = json!(task);
+        }
+        if first.files {
+            arguments["files"] = json!(true);
         }
     } else {
-        let first = shared
-            .hub
-            .lock()
-            .run(topic)
-            .and_then(|run| run.first.clone())
-            .unwrap_or_default();
         if let Some(prompt) = &first.prompt {
             arguments["prompt"] = json!(prompt);
         }
@@ -744,7 +749,7 @@ pub(super) fn retry(shared: &Arc<Shared>, args: &Value) -> Result<Value> {
         state.set_phase(&topic, StartPhase::Launching, None, false)?;
     }
     shared.hub.changed.notify_all();
-    spawn_start(shared, topic.clone(), None);
+    spawn_start(shared, topic.clone());
     Ok(json!(wire::RetriedStart { topic }))
 }
 

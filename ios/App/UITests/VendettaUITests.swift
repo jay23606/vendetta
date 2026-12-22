@@ -483,6 +483,73 @@ final class VendettaUITests: XCTestCase {
         XCTAssertFalse(discard.exists)
     }
 
+    /// A voice note being recorded for a new agent as a link closes its form waits there, unsent.
+    func testALinkKeepsAVoiceNoteBeingRecorded() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_VOICE_NOTE"] = "1"
+        app.launch()
+        startNewAgent(app)
+        let mic = app.buttons["Record a voice message"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        let at = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
+        XCTAssertTrue(app.buttons["Send voice message"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-coach")!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if ask.waitForExistence(timeout: 2) { ask.tap() }
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
+        screenshot(app, "link-voice-note-back")
+    }
+
+    /// A link opened from outside closes what stands over the chats; the form it closed has its words again.
+    func testALinkClosesWhatStandsOverTheChatsAndKeepsADraft() {
+        let app = launch()
+        let coach = URL(string: "vendetta://topic/t-coach")!
+        let lead = URL(string: "vendetta://topic/t-lead")!
+        let title = app.buttons["chat-title"]
+        // The running app takes it: `app.open` would launch it anew.
+        func open(_ url: URL) {
+            XCUIDevice.shared.system.open(url)
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+        }
+        open(lead)
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        screenshot(app, "link-info-open")
+        open(coach)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("Training coach"), title.label)
+        screenshot(app, "link-info-closed")
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        let words = app.textViews["full-composer"]
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        words.typeText("Book the flights")
+        XCTAssertEqual(words.value as? String, "Book the flights")
+        open(lead)
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertFalse(title.label.contains("Training coach"), title.label)
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertEqual(words.value as? String, "Book the flights")
+        screenshot(app, "link-draft-back")
+        app.buttons["new-chat-cancel"].tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        startNewAgent(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(words.value as? String, "Book the flights")
+    }
+
     func testTerminalOpensInASheetAndStaysOutOfTheChat() {
         let app = launch()
         openChat(app, "topic-t-running")
@@ -654,8 +721,8 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
         app.buttons["Manager"].tap()
-        // A manager takes no photos, files, or voice notes, nor goes to the Master.
-        XCTAssertFalse(app.buttons["attach"].exists)
+        // A manager takes files as an agent does, and never goes to the Master.
+        XCTAssertTrue(app.buttons["attach"].exists)
         XCTAssertFalse(app.buttons["send-to-master"].exists)
         newChatText(app).typeText("Ship the release")
         // Past ten projects, the project is chosen from a searchable list.
@@ -667,6 +734,40 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "new-manager")
         app.buttons["start-manager"].tap()
         XCTAssertTrue(app.staticTexts["Shop manager"].waitForExistence(timeout: 10))
+    }
+
+    /// A file shared from another app joins the manager's request being written, and goes with it;
+    /// shared with something else open, it opens a new agent's form.
+    func testASharedFileJoinsTheRequestBeingWritten() {
+        let app = launch()
+        func share(_ name: String) {
+            XCUIDevice.shared.system.open(URL(string: "vendetta://mock-share/\(name)")!)
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+        }
+        startNewAgent(app)
+        let kind = app.buttons["new-chat-kind"]
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
+        kind.tap()
+        app.buttons["Manager"].tap()
+        newChatText(app).typeText("Ship what the plan says")
+        share("plan.txt")
+        XCTAssertTrue(app.descendants(matching: .any)["attachment-0"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textViews["full-composer"].value as? String, "Ship what the plan says")
+        screenshot(app, "manager-shared-file")
+        app.buttons["start-manager"].tap()
+        let title = app.buttons["chat-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["plan.txt"].firstMatch.waitForExistence(timeout: 10))
+        screenshot(app, "manager-started-with-file")
+        title.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        share("notes.txt")
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["attachment-0"].firstMatch.waitForExistence(timeout: 5))
+        screenshot(app, "shared-file-new-agent")
     }
 
     func testANewAgentInAProjectStartsThere() {

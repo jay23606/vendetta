@@ -36,6 +36,7 @@ struct RootView: View {
                 }
             }
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
+            .onChange(of: model.shared != nil, initial: true) { model.openShared() }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
             .sheet(item: snoozeAsk) { SnoozeSheet(pick: $0).environment(model) }
             .fullScreenCover(item: pageViewAsk) { view in AppPageScreen(view: view).environment(model) }
@@ -92,13 +93,15 @@ struct RootView: View {
                     model.receiveShared(url)
                 } else if ShareQueue.shareID(url) != nil {
                     // The share extension left files for a chat or a new chat.
+                    model.sharedFrom = model.here()
                     model.takeShares()
                 } else if url.scheme == "vendetta", url.host() == "command" {
                     // vendetta://command opens the line to the Master, as the Live Activity does.
                     model.openCommand()
                 } else if url.scheme == "vendetta", url.host() == "search" {
                     // vendetta://search[/QUERY] opens the search, with QUERY typed.
-                    model.openSearch(url.pathComponents.dropFirst().joined(separator: " "))
+                    let query = url.pathComponents.dropFirst().joined(separator: " ")
+                    model.closeCovers { model.openSearch(query) }
                 } else if mockSay(url) {
                 } else if url.scheme == "vendetta", url.host() == "voice" {
                     // vendetta://voice talks to Master from wherever you are;
@@ -158,6 +161,13 @@ struct RootView: View {
             // (TOPIC "root" for the root chat), as the notification center hands it over.
             if VendettaApp.testing, url.scheme == "vendetta", url.host() == "mock-push-tap" {
                 model.openPush(UITestScenario.pushTap(url.lastPathComponent, fleet: url.query()))
+                return true
+            }
+            // vendetta://mock-share/NAME: another app shares a text file of that name for a new chat.
+            if VendettaApp.testing, url.scheme == "vendetta", url.host() == "mock-share" {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
+                try? Data("Shared".utf8).write(to: file)
+                model.receiveShared(file)
                 return true
             }
             // vendetta://mock-previews: every official app's preview, as a gallery draws them.
@@ -255,7 +265,7 @@ extension RootView {
         restored = true
         // A link or a push that came first has the screen.
         if model.hasCredentials, model.current == nil, model.pendingPush == nil, let route = Route(path: savedRoute) {
-            model.show(route)
+            model.movingScreens { model.show(route) }
         }
     }
 }

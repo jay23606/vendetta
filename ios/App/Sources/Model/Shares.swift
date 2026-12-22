@@ -14,8 +14,13 @@ extension AppModel {
     func takeShares() {
         guard hasCredentials, let queue = ShareQueue.shared() else { return }
         queue.prune()
+        let from = sharedFrom ?? here()
+        var waits = false
         for record in queue.pendingShares() {
-            if case .chat = record.target, !isOnline { continue }
+            if case .chat = record.target, !isOnline {
+                waits = true
+                continue
+            }
             guard let taken = queue.take(record.id) else { continue }
             preparing += 1
             Task {
@@ -34,8 +39,10 @@ extension AppModel {
                 case .chat(let id):
                     guard !attachments.isEmpty || !record.caption.isEmpty else { return }
                     send(text: record.caption, topic: id, attachments: attachments)
-                    show(.topic(id))
+                    // The owner went elsewhere while its files were prepared.
+                    if stayed(from) { show(.topic(id)) }
                 case .newChat(let project):
+                    guard !attachments.isEmpty || !record.caption.isEmpty else { return }
                     sharedProject = project
                     if !record.caption.isEmpty {
                         sharedCaption = [sharedCaption, record.caption].compactMap { $0 }.joined(separator: "\n")
@@ -43,6 +50,16 @@ extension AppModel {
                     shared = Array(((shared ?? []) + attachments).prefix(ShareQueue.maxFiles))
                 }
             }
+        }
+        if !waits { sharedFrom = nil }
+    }
+
+    /// Opens the new agent form for what another app shared, over whatever stands; one being filled in takes it itself.
+    func openShared() {
+        guard hasCredentials, shared != nil, !forms.takes(FormDrafts.newAgent) else { return }
+        closeCovers {
+            guard self.shared != nil, self.newAgentAsk == nil else { return }
+            self.newAgentAsk = NewAgentAsk(project: self.sharedProject, draft: nil)
         }
     }
 
