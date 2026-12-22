@@ -222,14 +222,20 @@ listen = "{relay_socket}"
             assert f'--request {waiting["id"]}`' in text and 'lost, unless' not in text, text
             cards = [r['id'] for r in client.call('secret_requests')['requests']]
             assert cards == [waiting['id']] and not saves(), (cards, saves())
+            # The save fails once allowed, and its caller is gone: the card's request still has the value.
+            (vault / 'fail_save').write_text('secrets_locked')
             client.call('secret_decide', {'request': waiting['id'], 'allow': True})
-            wait(saves, 'the host to save it once allowed')
-            again = read(ran(f'{save} --request {waiting["id"]}', f'{clone}/.again.out'), 'the save picked up')
-            assert 'may be saved: search' in again, again
-            [saved] = saves()
+            wait(lambda: not (vault / 'fail_save').exists(), 'the host\'s first save to fail')
+            again = ran(f'{save} --request {waiting["id"]}', f'{clone}/.again.out')
+            second = wait(card, 'the owner asked again', timeout=120)
+            client.call('secret_decide', {'request': second['id'], 'allow': True})
+            again = read(again, 'the save picked up')
+            assert 'test://Agents/Sandbox token' in again, again
+            _, saved = saves()
             assert saved['args']['fields']['password']['sha256'] == hashlib.sha256(minted.encode()).hexdigest()
-            assert card() is None, 'a second card for one save'
-            print('PASS a save whose sandbox restarts while the owner decides keeps its one card, and saves once')
+            assert card() is None, 'a card is left for a saved value'
+            print('PASS a save whose sandbox restarts while the owner decides keeps its one card; '
+                  'failed once allowed, that request saves it, once')
 
             entries = client.call('secret_audit', {'limit': 50})['entries']
             assert any(e['action'] == 'reveal' and e['outcome'] == 'ok' and e['actor'].get('sandbox') == name

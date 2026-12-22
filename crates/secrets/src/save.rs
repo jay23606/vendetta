@@ -28,6 +28,13 @@ struct Placed {
     granted: GrantedBy,
 }
 
+/// What a failure would lose: a save's values, and the request that is theirs, a
+/// card's or an earlier failed save's.
+struct Unsaved {
+    held: Held,
+    id: Option<String>,
+}
+
 impl Secrets {
     /// `secret_save`: a new item, at once for the owner's terminal, in a
     /// `save_vaults` vault, or with YOLO; else once the owner allows it, into
@@ -48,26 +55,33 @@ impl Secrets {
         if !sent && ask.request.is_some() {
             ask.named = std::mem::take(&mut ask.held.fields).into_keys().collect();
         }
-        let mut unsaved = sent.then(|| ask.held.clone());
-        let mut id = None;
+        let mut unsaved = sent.then(|| Unsaved {
+            held: ask.held.clone(),
+            id: None,
+        });
+        let mut again = None;
         let outcome = if ask.hold {
             Err(self.unknown(who, &ask, &mut unsaved))
         } else {
             self.take_again(who, &mut ask, sent).and_then(|()| {
                 if !sent && valued(&ask.held) {
-                    unsaved = Some(ask.held.clone());
-                    id = ask.request.take();
+                    again = ask.request.take();
+                    unsaved = Some(Unsaved {
+                        held: ask.held.clone(),
+                        id: again.clone(),
+                    });
                 }
                 self.save_values(who, ask, &mut unsaved, stop)
             })
         };
-        if unsaved.is_none()
-            && let Some(id) = &id
+        // Saved, on a card, or kept under that card's id from here on.
+        if let Some(again) = &again
+            && unsaved.as_ref().and_then(|left| left.id.as_ref()) != Some(again)
         {
-            self.requests.forget_kept(id);
+            self.requests.forget_kept(again);
         }
         outcome.map_err(|failed| match unsaved {
-            Some(held) => self.kept(who, id, held, sent, failed),
+            Some(left) => self.kept(who, left, sent, failed),
             None => failed,
         })
     }
@@ -75,7 +89,7 @@ impl Secrets {
     /// What a value handed over (`hold`) is answered: its card, when an earlier
     /// call left one open that holds it, so that no second is opened; else that
     /// what became of the save is unknown, and it is kept.
-    fn unknown(&self, who: &Who, ask: &SaveAsk, unsaved: &mut Option<Held>) -> anyhow::Error {
+    fn unknown(&self, who: &Who, ask: &SaveAsk, unsaved: &mut Option<Unsaved>) -> anyhow::Error {
         let theirs = |open: &Open| {
             is_mine(who, &open.request.requester)
                 && open.request.save.as_ref().is_some_and(|save| {
@@ -161,8 +175,7 @@ impl Secrets {
     fn kept(
         &self,
         who: &Who,
-        id: Option<String>,
-        held: Held,
+        Unsaved { held, id }: Unsaved,
         sent: bool,
         failed: anyhow::Error,
     ) -> anyhow::Error {
@@ -203,7 +216,7 @@ impl Secrets {
         &self,
         who: &Who,
         ask: SaveAsk,
-        unsaved: &mut Option<Held>,
+        unsaved: &mut Option<Unsaved>,
         stop: &AtomicBool,
     ) -> Result<Placed> {
         let until = until(ask.wait_ms);
@@ -272,6 +285,9 @@ impl Secrets {
             ask.held,
             ask.reason.as_deref(),
         )?;
+        if let Some(left) = unsaved {
+            left.id = Some(open.request.id.clone());
+        }
         let (vault, held, granted) =
             self.saved_after(open, Default::default(), until, unsaved, stop)?;
         Ok(Placed {
@@ -287,7 +303,7 @@ impl Secrets {
         &self,
         who: &Who,
         ask: SaveAsk,
-        unsaved: &mut Option<Held>,
+        unsaved: &mut Option<Unsaved>,
         stop: &AtomicBool,
     ) -> Result<(SecretRef, Item, GrantedBy)> {
         let reason = ask
@@ -456,7 +472,7 @@ impl Secrets {
         open: Open,
         made: std::collections::BTreeMap<String, vendetta_protocol::secrets::SecretValue>,
         until: Instant,
-        unsaved: &mut Option<Held>,
+        unsaved: &mut Option<Unsaved>,
         stop: &AtomicBool,
     ) -> Result<(Option<VaultName>, Held, GrantedBy)> {
         let id = open.request.id.clone();
@@ -490,12 +506,19 @@ impl Secrets {
         // The grant is used up here, before the provider is called.
         let stands = self.save_stands(&granted, true);
         let Some(mut held) = self.requests.take_held(&id) else {
+            // The call that took them answers for them; one made since is this call's.
+            if !sent {
+                *unsaved = None;
+            }
             return Err(spent());
         };
         if held.fields.is_empty() {
             held.fields = made;
         }
-        *unsaved = Some(held.clone());
+        *unsaved = Some(Unsaved {
+            held: held.clone(),
+            id: Some(id),
+        });
         stands?;
         Ok((vault, held, granted))
     }
@@ -514,7 +537,7 @@ fn sure_reference(scheme: &str, vault: &VaultName, title: &str) -> Result<Secret
 pub(crate) fn spent() -> anyhow::Error {
     error(
         ErrorCode::Expired,
-        "the request ended, and its value may be saved: search before making another",
+        "the request ended, and its value may be saved: search, then try the request again, before making another",
     )
 }
 

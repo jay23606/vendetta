@@ -289,6 +289,39 @@ fn a_value_handed_over_while_its_card_is_open_waits_on_that_card() {
 }
 
 #[test]
+fn a_save_that_fails_once_allowed_keeps_its_value_under_its_cards_request() {
+    let setup = setup();
+    let own = |card: &str| SaveAsk {
+        request: Some(card.to_owned()),
+        held: Held::default(),
+        ..plain("Agents")
+    };
+    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    decide(&setup, &card, true, None);
+    *setup.fails.lock().unwrap() = Some(error(ErrorCode::Locked, ""));
+    let text = words(setup.secrets.save(&me(), own(&card), &stop()));
+    assert_eq!(kept(&text), card);
+    // The owner is asked again, on a card the value moves to.
+    let next = asked(setup.secrets.save(&me(), own(&card), &stop()));
+    assert_ne!(next, card);
+    decide(&setup, &next, true, None);
+    let text = words(setup.secrets.save(&me(), own(&card), &stop()));
+    assert!(text.contains("may be saved: search"), "{text}");
+    setup.secrets.save(&me(), own(&next), &stop()).unwrap();
+    assert_eq!(saved(&setup).len(), 1);
+    // So is a value made once the owner allowed it.
+    let ahead = asked(check(&setup, &me(), args("Agents")));
+    decide(&setup, &ahead, true, None);
+    *setup.fails.lock().unwrap() = Some(error(ErrorCode::Locked, ""));
+    let made = SaveAsk {
+        request: Some(ahead.clone()),
+        ..plain("Agents")
+    };
+    let text = words(setup.secrets.save(&me(), made, &stop()));
+    assert_eq!(kept(&text), ahead);
+}
+
+#[test]
 fn a_provider_that_does_not_answer_is_said_in_place_of_no_such_vault() {
     let setup = providers(ProviderState::Locked, &[]);
     let text = words(check(&setup, &me(), args("Work")));
