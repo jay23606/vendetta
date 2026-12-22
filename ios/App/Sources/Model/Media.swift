@@ -286,10 +286,14 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
         if !keepsSession { deactivate() }
     }
 
-    /// Ends the audio session after any session work still queued.
+    /// Ends the audio session after any session work still queued, unless something took it meanwhile.
     nonisolated static func deactivateSession() {
+        let asked = SessionTurns.now()
         audio.async {
+            guard SessionTurns.stands(asked) else { return }
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            // Taken in that very moment.
+            if !SessionTurns.stands(asked) { try? AVAudioSession.sharedInstance().setActive(true) }
         }
     }
 
@@ -300,6 +304,17 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
             if self.recorder === recorder, self.phase == .recording { self.limitReached = true }
         }
     }
+}
+
+/// Counts who took the audio session at once, outside the recorder's queue, so an end queued before that leaves it on.
+enum SessionTurns {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var turns = 0
+
+    static func now() -> Int { lock.withLock { turns } }
+    /// Whether nothing took it since `now` said `asked`.
+    static func stands(_ asked: Int) -> Bool { now() == asked }
+    static func take() { lock.withLock { turns += 1 } }
 }
 
 /// One sound at a time: whatever starts playing pauses whatever played
@@ -341,6 +356,7 @@ final class AudioPlayback: NSObject, AVAudioPlayerDelegate {
         stop()
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            SessionTurns.take()
             try AVAudioSession.sharedInstance().setActive(true)
             let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = self
