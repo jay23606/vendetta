@@ -20358,7 +20358,7 @@ public struct ToastSubject {
      */
     public var on: Bool
     /**
-     * More words: an ephemeral chat's idle time, a team's summary, a
+     * More words: why a stopped or restarted agent's work goes on, an ephemeral chat's idle time, a team's summary, a
      * set-choice summary, where a kept chat shows, a release's dismissals.
      */
     public var detail: String
@@ -20381,7 +20381,7 @@ public struct ToastSubject {
          * set-choice, that the agent is still switching.
          */on: Bool, 
         /**
-         * More words: an ephemeral chat's idle time, a team's summary, a
+         * More words: why a stopped or restarted agent's work goes on, an ephemeral chat's idle time, a team's summary, a
          * set-choice summary, where a kept chat shows, a release's dismissals.
          */detail: String, 
         /**
