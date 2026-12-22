@@ -300,6 +300,7 @@ final class SpeechListener: VoiceInput {
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(
             .playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+        SessionTurns.take()
         try audio.setActive(true)
     }
 

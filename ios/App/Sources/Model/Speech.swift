@@ -180,6 +180,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
             // Not mixed with others: music and podcasts pause while the agent speaks.
             try? audio.setCategory(.playback, mode: .spokenAudio)
         }
+        SessionTurns.take()
         try? audio.setActive(true)
     }
 

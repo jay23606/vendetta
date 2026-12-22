@@ -316,6 +316,15 @@ extension AppModelTests {
         done(model)
     }
 
+    /// The end of one voice mode, still queued, leaves the session to the one that starts right after it.
+    func testAnEndOfTheAudioSessionStandsUntilSomethingTakesIt() throws {
+        let asked = SessionTurns.now()
+        XCTAssertTrue(SessionTurns.stands(asked))
+        try SpeechListener.activateVoiceChat()
+        XCTAssertFalse(SessionTurns.stands(asked))
+        XCTAssertTrue(SessionTurns.stands(SessionTurns.now()))
+    }
+
     /// Listening over a reading begins, begins again where the microphone went, or leaves a turn alone.
     func testListeningOverAReadingOpensAMicrophoneThatWent() {
         let next = SpeechListener.Monitoring.next
