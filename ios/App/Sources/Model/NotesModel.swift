@@ -40,9 +40,10 @@ extension AppModel {
         }
     }
 
-    /// What @ lists in a chat: its people first, then agents and tasks.
+    /// What @ lists in a chat: its people first, then agents, those of its
+    /// project first, and tasks.
     func mentionChoices(topic: String?, term: String) -> [Mention] {
-        Mention.listed(people: people(of: topic), others: mentions(), term: term)
+        Mention.listed(people: people(of: topic), others: mentions(in: topic), term: term)
     }
 
     /// The note a draft is, when it names any of the chat's people.

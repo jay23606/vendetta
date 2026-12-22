@@ -141,6 +141,18 @@ fn mentions_type_insert_match_and_reference_as_on_ios() {
 }
 
 #[test]
+fn at_lists_the_open_chats_project_first_in_its_pages_order() {
+    for shared in fixture("mentions")["agents"].as_array().unwrap() {
+        let list: vendetta_app_wire::ChatList =
+            serde_json::from_value(shared["list"].clone()).unwrap();
+        for case in shared["cases"].as_array().unwrap() {
+            let found = mentions::agents(&list, case["topic"].as_str(), case["group"].as_str());
+            assert_eq!(found, strings(&case["agents"]), "{}", case["name"]);
+        }
+    }
+}
+
+#[test]
 fn owner_messages_show_without_the_references_block() {
     for case in fixture("mentions")["shown"].as_array().unwrap() {
         let text = str_of(&case["text"]);

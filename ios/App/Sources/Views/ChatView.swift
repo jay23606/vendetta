@@ -18,6 +18,8 @@ struct ChatView: View {
     /// Where the bars below the list start and where the list ends, on screen: the list clears
     /// whatever of the bars it reaches into, however the safe area reports them.
     @State private var barsTop: CGFloat = .infinity
+    /// What the lists above the message box have between it and the title.
+    @State private var pickerSpace = PickerSpace()
     @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
@@ -191,56 +193,61 @@ struct ChatView: View {
                         unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
                 }
             }
+            .modifier(GivesWay(part: .titled, space: pickerSpace))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { pickerSpace.title = $0 }
         }
         // The chat's width, which the bars below never change: the Progress line fits itself to it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                if let voice = model.voiceMode, voice.topic != topic {
-                    VoicePill(voice: voice).padding(.bottom, 8)
-                }
-                if let call = model.voiceCall, !model.callTalks(to: topic) {
-                    VoiceCallPill(call: call).padding(.bottom, 8)
-                }
-                if let current = model.speaker.current, current.topic == topic, model.voiceMode == nil {
-                    ListenBar(text: current.text)
-                        .transition(.opacity)
-                }
-                if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
-                if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
-                // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
-                if let topic, feed.queued, feed.cards == nil, !running {
-                    QueueBar(topic: topic)
-                        .transition(.opacity)
-                }
-                if let info, starting {
-                    StartBar(topic: info)
-                        .transition(.opacity)
-                }
-                // At its usage limit: when it can work again; messages still send.
-                if limited {
-                    UsageLimitBar(resetsMs: info?.limitResetsMs)
-                        .transition(.opacity)
-                }
-                // Its subagents, whatever its state: background ones outlive a turn.
-                SubagentsBar(feed: feed)
-                // Working, and the agent's Progress while it has one, all done included.
-                if running {
-                    WorkingBar(
-                        working: running, progress: nil, width: chatWidth,
-                        queued: feed.queued && feed.cards == nil ? topic : nil,
-                        turn: { [feed] in TurnMark(feed.messages) },
-                        turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
-                        label: running ? "Working" : AgentState.starting.label,
-                        background: running ? info?.background : nil,
-                        started: running ? info?.turnStartedMs : nil
-                    ) {
-                        if (running) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
-                            ComposerModes(topic: topic, compact: true)
-                        }
+                VStack(spacing: 0) {
+                    if let voice = model.voiceMode, voice.topic != topic {
+                        VoicePill(voice: voice).padding(.bottom, 8)
                     }
-                        .transition(.opacity)
+                    if let call = model.voiceCall, !model.callTalks(to: topic) {
+                        VoiceCallPill(call: call).padding(.bottom, 8)
+                    }
+                    if let current = model.speaker.current, current.topic == topic, model.voiceMode == nil {
+                        ListenBar(text: current.text)
+                            .transition(.opacity)
+                    }
+                    if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
+                    if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
+                    // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
+                    if let topic, feed.queued, feed.cards == nil, !running {
+                        QueueBar(topic: topic)
+                            .transition(.opacity)
+                    }
+                    if let info, starting {
+                        StartBar(topic: info)
+                            .transition(.opacity)
+                    }
+                    // At its usage limit: when it can work again; messages still send.
+                    if limited {
+                        UsageLimitBar(resetsMs: info?.limitResetsMs)
+                            .transition(.opacity)
+                    }
+                    // Its subagents, whatever its state: background ones outlive a turn.
+                    SubagentsBar(feed: feed)
+                    // Working, and the agent's Progress while it has one, all done included.
+                    if running {
+                        WorkingBar(
+                            working: running, progress: nil, width: chatWidth,
+                            queued: feed.queued && feed.cards == nil ? topic : nil,
+                            turn: { [feed] in TurnMark(feed.messages) },
+                            turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
+                            label: running ? "Working" : AgentState.starting.label,
+                            background: running ? info?.background : nil,
+                            started: running ? info?.turnStartedMs : nil
+                        ) {
+                            if (running) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
+                                ComposerModes(topic: topic, compact: true)
+                            }
+                        }
+                            .transition(.opacity)
+                    }
                 }
+                .modifier(GivesWay(part: .bars, space: pickerSpace))
                 if let call = model.voiceCall, model.callTalks(to: topic) {
                     VoiceCallBar(call: call)
                         .transition(.opacity)
@@ -260,6 +267,7 @@ struct ChatView: View {
                         topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
                         queues: feed.start?.view().queues == true, showsModes: !starting,
                         ruled: ruled)
+                        .environment(\.pickerSpace, pickerSpace)
                 }
             }
             .animation(.quietMotion, value: running)
