@@ -30,7 +30,7 @@ test("shows the overview at home and opens what it lists", async () => {
   expect(within(overview().getByRole("region", { name: "Working" })).getByRole("group", { name: "Web client parity" })).toBeInTheDocument();
   // A ready agent shows its last reply.
   await waitFor(() => expect(within(overview().getByRole("region", { name: "Ready" })).getByRole("group", { name: "Checkout copy" }).querySelector(".dash-card__line")?.textContent).toMatch(/^Copy audit/));
-  await waitFor(() => expect(within(overview().getByRole("list", { name: "Notices" })).getByText(/Needs recovery/)).toBeInTheDocument());
+  await waitFor(() => expect(within(overview().getByRole("list", { name: "Notices" })).getByText(/check the last run/)).toBeInTheDocument());
   const today = () => within(overview().getByRole("region", { name: "Coming up" })).getByRole("button", { name: "Today's tasks" });
   await waitFor(() => expect(today()).toHaveTextContent("Renew the domain"));
   expect(today()).toHaveTextContent("overdue");
@@ -108,7 +108,7 @@ test("shows loaders, never empty states, until history, the overview, schedules,
   ({ user } = await openApp("#/project/acme-art.shop", { delays: { "agents.history": 1500 } }));
   const project = () => within(screen.getByRole("main", { name: "acme-art.shop" }));
   await waitFor(() => expect(project().getByRole("status", { name: "Loading earlier conversations" })).toBeInTheDocument());
-  await waitFor(() => expect(project().getByRole("region", { name: "Resume" })).toHaveTextContent("Old pricing experiment"));
+  await waitFor(() => expect(project().getByRole("region", { name: "Ended" })).toHaveTextContent("Old pricing experiment"));
 
   await openApp("#/schedules", { delays: { "schedule.list": 1500 } });
   await waitFor(() => expect(screen.getByRole("status", { name: "Loading schedules" })).toBeInTheDocument());

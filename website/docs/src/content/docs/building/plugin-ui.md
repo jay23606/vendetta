@@ -183,6 +183,7 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 | `chat_menu` | A chat's actions menu | A chat's row and header menus | An agent card's actions |
 | `lanes` | Columns when wide; tabs when narrow | Columns from 900 points; else pages a swipe apart under tabs | Columns from 100 columns; else one lane under tabs |
 | A page without lanes | Its nodes down the page | A document, with the header in the navigation bar | One scrolling column |
+| `filter_bar` | One line above the page: `chips` side by side, `menu` facets beside them. When narrow it scrolls sideways; with menus alone it waits behind a Filter button | As the web client | <kbd>f</kbd> opens it |
 | `animate: "move"` | Cards move between lanes | Cards move between lanes | Nothing |
 | `diff_hunk` | Unified when narrow, side by side when wide | Unified under 700 points, side by side from there | Unified |
 | `picker` | A button that opens a list of rows | The platform's menu or sheet | A line that <kbd>Enter</kbd> opens into rows |

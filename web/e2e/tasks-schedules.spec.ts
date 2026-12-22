@@ -2,13 +2,13 @@
 import { expect } from "@playwright/test";
 import { open, sentFrames, test } from "./helpers";
 
-test("manages schedules: acknowledge, run, create, and open a run's chat", async ({ page }) => {
+test("manages schedules: start a paused one again, run, create, and open a run's chat", async ({ page }) => {
   await open(page, "#/schedules");
   await page.locator(".schedule-row", { hasText: "tesla-news" }).click();
-  await expect(page.locator(".schedule-detail__check")).toContainText("Paused for your check");
-  await page.getByRole("button", { name: "I checked. Acknowledge" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Acknowledge and enable" }).click();
-  await expect(page.locator(".toast")).toHaveText("Acknowledged");
+  await expect(page.locator(".schedule-detail__check")).toContainText("Paused: check the last run");
+  await page.getByRole("button", { name: "I checked it" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start again" }).click();
+  await expect(page.locator(".toast")).toHaveText("Started again");
   await page.getByRole("button", { name: "Run now" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Run now" }).click();
   await expect(page.locator(".toast")).toHaveText("Prompt sent", { timeout: 8000 });
@@ -35,10 +35,10 @@ test("a schedule goes to the same agent each time or runs only on demand, and op
   await dialog.getByRole("radio", { name: "On demand" }).click();
   await expect(dialog.getByText("Runs only when you press Run now, or a webhook calls it.")).toBeVisible();
   await expect(dialog.getByLabel("Time zone")).toHaveCount(0);
-  // Only providers whose conversations can be prompted again and resumed.
+  // Only harnesses whose conversations can be prompted again and resumed.
   await dialog.getByRole("radio", { name: "Same agent each time" }).click();
-  await expect(dialog.getByLabel("Provider").locator("option")).toHaveText(["Default provider", "Codex", "OMP", "Claude"]);
-  await dialog.getByLabel("Provider").selectOption("codex");
+  await expect(dialog.getByLabel("Harness").locator("option")).toHaveText(["Default harness", "Codex", "OMP", "Claude"]);
+  await dialog.getByLabel("Harness").selectOption("codex");
   await expect(dialog.getByText("later runs prompt that same one, resuming it if it exited")).toBeVisible();
   await dialog.getByLabel("Folder").fill("/home/me/projects/vendetta");
   await dialog.getByPlaceholder("What the agent should do").fill("Summarize what changed since your last summary.");

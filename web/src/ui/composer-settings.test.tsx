@@ -298,7 +298,7 @@ test("a project's chevron folds and unfolds it without opening; its menu opens t
   const agents = () => all(".row", page().getByRole("region", { name: "Agents" }));
   await waitFor(() => expect(agents()).toHaveLength(7));
   expect(agents().filter((el) => el.textContent?.includes("Changelog sweep"))).toHaveLength(1);
-  await waitFor(() => expect(page().getByRole("region", { name: "Resume" })).toHaveTextContent("Old pricing experiment"));
+  await waitFor(() => expect(page().getByRole("region", { name: "Ended" })).toHaveTextContent("Old pricing experiment"));
   expect(page().getByRole("link", { name: /Tasks 1/ })).toBeInTheDocument();
   await user.click(page().getByRole("button", { name: "Pin project" }));
   await page().findByRole("button", { name: "Unpin project" });

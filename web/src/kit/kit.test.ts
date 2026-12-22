@@ -9,7 +9,7 @@ import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import overviewCases from "../../../fixtures/kit/overview.json";
 import { lastReply, todoShare } from "./ui";
-import { parseRuns, parseStatus, scheduleConfig, target, targetLabel } from "./schedules";
+import { parseRuns, parseStatus, scheduleConfig, scheduleOn, target, targetLabel } from "./schedules";
 import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
 import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
@@ -481,6 +481,8 @@ describe("tasks and schedules", () => {
     expect(status.schedules[0].lastOutcome?.status).toBe("uncertain");
     expect(status.schedules[1].nextRun?.toISOString()).toBe("2026-10-26T07:00:00.000Z");
     expect(status.schedules[1].description).toBe("Every day at 09:00");
+    // One waiting for the owner's check is not on, whatever its switch says.
+    expect(status.schedules.map(scheduleOn)).toEqual([false, true]);
     const runs = parseRuns({ history: [{ id: "x", status: "succeeded", started_ms: 1, occurrence: "minute:1" }, { id: "x", status: "failed", started_ms: 2, occurrence: "manual-1", topic: "t9" }] });
     expect(runs.map((r) => r.status)).toEqual(["failed", "succeeded"]);
     expect(runs[0].manual).toBe(true);

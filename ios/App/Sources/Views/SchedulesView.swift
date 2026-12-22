@@ -819,7 +819,7 @@ struct ScheduleEditor: View {
             ListLabel("Agent")
         } footer: {
             if pinned {
-                Text("The agent is locked until the uncertain run is acknowledged, so it stays with the original conversation.")
+                Text("The agent is locked until you check its last run, so it stays with the original conversation.")
             } else if target == .reuse {
                 // Panes and terminals only where the person has them.
                 let terminal = model.speaksTerminal(tmuxSession.isEmpty ? nil : tmuxSession)

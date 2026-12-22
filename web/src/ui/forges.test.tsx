@@ -60,13 +60,13 @@ for (const size of [
       expect(all(".ui-row", open())[0]).toHaveTextContent("me/vendetta #412");
 
       if (narrow) {
-        await user.click(issues().getByRole("button", { name: "Filter" }));
-        const filter = () => within(screen.getByRole("dialog", { name: "Filter" }));
-        await user.click(await waitFor(() => filter().getByRole("button", { name: "Pull requests" })));
-        await user.click(filter().getByRole("button", { name: "Close" }));
-      } else {
-        await user.click(within(issues().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "Pull requests" }));
+        // The line on the page is all the filter there is.
+        expect(issues().queryByRole("button", { name: "Filter" })).toBeNull();
       }
+      const filters = () => within(issues().getByRole("toolbar", { name: "Filters" }));
+      expect(filters().getByRole("button", { name: "All states" })).toHaveAttribute("aria-pressed", "true");
+      await user.click(filters().getByRole("button", { name: "Any kind" }));
+      await user.click(await screen.findByRole("menuitemradio", { name: "Pull requests" }));
       await waitFor(() => expect(all(".ui-row", open())).toHaveLength(3));
       expect(all(".ui-row", closed()!)).toHaveLength(1);
       expect(closed()).toHaveTextContent("Merged");

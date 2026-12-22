@@ -264,7 +264,7 @@ own paired device. It keeps unsent attachments and voice notes, the most recentl
 browser not to evict them.
 
 With no chat open it shows **Home**: a line for what waits on you (project files to trust,
-schedules to recover), a card for each question and approval to answer in place, the replies you
+schedules paused for your check), a card for each question and approval to answer in place, the replies you
 have not read, then what runs next, what is due today, and your plan's usage; with nothing waiting
 it says "All caught up".
 

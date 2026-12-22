@@ -45,7 +45,8 @@ test("the Changes action shows its count, and the list filters and searches", as
   await expect(changeRows(page).first().locator(".ui-row__title")).toHaveText(TITLE);
   await expect(changeRows(page).first().locator(".ui-row__spans")).toHaveText(/^vendetta\s*link-backoff\s*Open\s*\+38 −12\s*1 comment\s*\d+m$/);
   const filters = list(page).getByRole("toolbar", { name: "Filters" });
-  await filters.getByRole("button", { name: "billing", exact: true }).click();
+  await filters.getByRole("button", { name: "Any project", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "billing", exact: true }).click();
   await expect(changeRows(page)).toHaveCount(2);
   await filters.getByRole("button", { name: "Open", exact: true }).click();
   await expect(changeRows(page)).toHaveCount(1);
@@ -56,7 +57,8 @@ test("the Changes action shows its count, and the list filters and searches", as
   await expect(changeRows(page)).toContainText("Invoice totals in minor units");
   // Opening a change, built on request.
   await list(page).getByRole("searchbox", { name: "Search changes" }).fill("");
-  await filters.getByRole("button", { name: "All projects", exact: true }).click();
+  await filters.getByRole("button", { name: "billing", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Any project", exact: true }).click();
   await changeRows(page).filter({ hasText: TITLE }).click();
   await expect(page).toHaveURL(/#\/p\/diff\/change-c7f3a$/);
   await expect(change(page).getByRole("heading", { name: TITLE })).toBeVisible();
