@@ -1,6 +1,6 @@
 // An exited or live conversation in History, and the History list.
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect } from "react";
+import { Fragment, useEffect, useLayoutEffect } from "react";
 import { type ChatState, activity } from "../kit/chatState";
 import { stateLabel } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
@@ -158,18 +158,19 @@ export function HistoryList({ query, onResume, onConfirm }: { query: string; onR
   return (
     <div className="list" aria-busy={loading}>
       {!entries.length && <Empty title={query ? "No matches" : "No history yet"}>{query ? `Nothing in history matches "${query}".` : "Conversations appear here once Vendetta sees them."}</Empty>}
-      {live.length > 0 && <div className="list__label">Live</div>}
-      {live.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
-      {exited.length > 0 && <div className="list__label">Ended</div>}
-      {exited.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
-      {muted.length > 0 && <div className="list__label">Muted</div>}
-      {muted.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
+      {Object.entries({ Live: live, Ended: exited, Muted: muted }).map(
+        ([name, rows]) =>
+          rows.length > 0 && (
+            <Fragment key={name}>
+              <div className="list__label">
+                {name} <span className="band__count num">{rows.length}</span>
+              </div>
+              {rows.map((e) => (
+                <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
+              ))}
+            </Fragment>
+          ),
+      )}
     </div>
   );
 }
