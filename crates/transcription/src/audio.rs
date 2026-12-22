@@ -823,16 +823,9 @@ pub(crate) mod tests {
         let mut read = Vec::new();
         input.read_to_end(&mut read).unwrap();
         assert_eq!(read, b"OggS audio");
-        let left = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .flatten()
-            .any(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(&format!(".vendetta-audio-{}-", std::process::id()))
-            });
-        assert!(!left);
+        // No name is left for it. Other tests of this process may be making theirs.
+        let links = std::os::unix::fs::MetadataExt::nlink(&input.metadata().unwrap());
+        assert_eq!(links, 0);
     }
 
     #[test]
