@@ -268,7 +268,8 @@ impl Router {
                     && matches!(
                         self.state.topics[index].pending,
                         Some(Pending::Input { .. })
-                    )))))
+                    ))
+                    || self.resume_held(index))))
             || (self.state.topics[index].superseded && command != Some("/delete"))
         {
             return done(self.rejected_input(update, Refusal::Blocked, "This agent topic is blocked by an uncertain operation or superseded identity. Nothing was sent. Inspect its terminal and messaging state before recovery."));
@@ -304,6 +305,9 @@ impl Router {
                     self.target(&key, false)
                 };
                 let agent = self.input_preflight(update, agent)?;
+                if agent.stopping_ms.is_some() {
+                    return done(self.input_while_stopping(update, &agent, false));
+                }
                 return done(self.reset_conversation(index, update, &agent, text));
             }
         }
@@ -327,7 +331,7 @@ impl Router {
                     continues,
                 ),
             };
-            let dropped = self.drop_held(&key)?;
+            let dropped = self.drop_waiting(&key)?;
             // Archived before anything is said: a notice left uncertain holds
             // the topic back.
             if exited {

@@ -236,6 +236,20 @@ pub struct Gone {
     pub gone: bool,
     /// Its sandbox's project was removed.
     pub project_removed: bool,
+    /// How the worker ended it, or is ending it now; none for an exit of its
+    /// own, a deletion, and one from before the worker's last start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<EndedBy>,
+}
+
+/// How a worker ends an agent's process, for what still waits for that agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EndedBy {
+    /// A Stop: what was sent to it before goes to no other.
+    Stopped,
+    /// A restart: its conversation goes on in a new process.
+    Restarted,
 }
 
 /// Whether `previous` exited and `current` replaced it.

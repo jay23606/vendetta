@@ -80,6 +80,7 @@ struct ServerState {
     agy_state: String,
     delivered: Vec<(String, String)>,
     interrupted: Vec<(usize, String)>,
+    closed: Vec<String>,
     conn_seq: usize,
 }
 
@@ -164,6 +165,11 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
                     .push((conn_id, target.clone()));
                 Ok(json!({"id": target, "interrupt_sent": true}))
             }
+            "close_agent" => {
+                let target = params["id"].as_str().unwrap_or_default().to_owned();
+                shared.lock().unwrap().closed.push(target.clone());
+                Ok(json!({"id": target, "terminated": true}))
+            }
             "send_message" => {
                 let target = params["id"].as_str().unwrap_or_default().to_owned();
                 let text = params["text"].as_str().unwrap_or_default().to_owned();
@@ -237,6 +243,7 @@ fn spawn_server(path: &Path, agy_fail: bool) -> TestServer {
         agy_state: "idle".into(),
         delivered: Vec::new(),
         interrupted: Vec::new(),
+        closed: Vec::new(),
         conn_seq: 0,
     }));
     let server_state = state.clone();
@@ -648,4 +655,82 @@ fn off_thread_send_timeout_settles_unconfirmed_and_stop_bypasses_sending_queue()
             .pending
             .is_none()
     );
+}
+
+/// In the owner's Telegram or app, `/stop` ends the agent past a send that is
+/// still confirming: what waited behind it is dropped, and the send's own
+/// outcome still shows on its message.
+#[test]
+fn a_stop_ends_the_agent_past_a_send_still_confirming() {
+    for fails in [false, true] {
+        let dir = TempDir::new().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let sock = dir.path().join("control.sock");
+        let TestServer {
+            state: server,
+            agy_started,
+            agy_gate,
+        } = spawn_server(&sock, fails);
+        let harness = Arc::new(Mutex::new(Harness {
+            telegram: true,
+            ..Harness::default()
+        }));
+        let mut router = Router::open(
+            dir.path().join("state.json"),
+            Backend::Client(Arc::new(Client::connect(&sock, "test").unwrap())),
+            Box::new(FakeTransport(harness.clone())),
+            false,
+            Arc::new(AtomicBool::new(false)),
+            None,
+        )
+        .unwrap();
+        let inbox = Arc::new(crate::inbox::Inbox::default());
+        router.set_inbox(inbox.clone());
+        router.configure_harnesses(
+            serde_json::from_value(harnesses_reply()["harnesses"].clone()).unwrap(),
+        );
+        router.send_inline_wait = Duration::from_millis(50);
+        router.tick().unwrap();
+        let topic = |router: &Router| {
+            let mut topics = router.state.topics.iter();
+            topics
+                .position(|topic| topic.conversation_key == "conv-agy")
+                .unwrap()
+        };
+        let index = topic(&router);
+        let chat = router.state.topics[index].destination.clone().unwrap();
+        let send = |sequence: i64, text: &str| {
+            let update = (sequence, text.into(), chat.clone(), true);
+            harness.lock().updates.push(update);
+        };
+        send(1, "slow");
+        router.tick().unwrap();
+        assert_eq!(agy_started.recv_timeout(DETACHED).unwrap(), "slow");
+        send(2, "behind it");
+        router.tick().unwrap();
+        send(3, "/stop");
+        let before = inbox.generation();
+        router.tick().unwrap();
+        assert_eq!(server.lock().unwrap().closed.len(), 1, "fails={fails}");
+        let said = sent_text(&harness);
+        assert!(
+            said.iter()
+                .any(|text| text == "The message that waited for the agent was dropped."),
+            "{said:?}"
+        );
+        *agy_gate.0.lock().unwrap() = true;
+        agy_gate.1.notify_all();
+        assert_ne!(inbox.wait(before, DETACHED), before);
+        router.tick().unwrap();
+        router.tick().unwrap();
+        let sent = server.lock().unwrap().delivered.clone();
+        assert_eq!(sent.len(), usize::from(!fails), "{sent:?}");
+        let unconfirmed = sent_text(&harness)
+            .iter()
+            .filter(|text| text.contains("couldn't confirm this reached the agent"))
+            .count();
+        assert_eq!(unconfirmed, usize::from(fails));
+        assert!(router.sending.is_empty() && router.state.held_inputs.is_empty());
+        assert!(router.state.topics[index].pending.is_none());
+    }
 }

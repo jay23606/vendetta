@@ -6,7 +6,7 @@
 use super::*;
 use vendetta_agents::agents::stopping;
 use vendetta_harness::wire::Process;
-use vendetta_protocol::rpc::agents::{RestartAgent, Restarted};
+use vendetta_protocol::rpc::agents::{EndedBy, RestartAgent, Restarted};
 
 pub(super) const METHODS: &[Method] = &[("restart_agent", restart_agent)];
 
@@ -157,8 +157,11 @@ impl Control {
             && agent.background.is_none();
         let ended = stopping::begin(keys[1], agent.provider.as_str(), &stopped, &*self.terminals);
         let continues = ended.and_then(|ended| ended.continues(idle));
+        let before = stopping::ended(keys[1]);
+        stopping::set_ended(keys[1], Some(EndedBy::Restarted));
         if let Err(error) = process.terminate() {
             stopping::forget(keys[1]);
+            stopping::set_ended(keys[1], before);
             let _ = vendetta_agents::agents::bindings::unpause(
                 &paused,
                 &[keys[0].into(), keys[1].into()],

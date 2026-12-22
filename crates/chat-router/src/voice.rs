@@ -1,6 +1,7 @@
 //! Voice notes and marked sends: transcribing them off the router's thread, the input held behind them, refusals, and Retry buttons.
 
 use super::*;
+use vendetta_protocol::rpc::agents::EndedBy;
 
 pub(super) struct SpokenTarget<'a> {
     pub(super) key: &'a str,
@@ -39,6 +40,7 @@ impl Router {
     /// true when held. Button presses and the send's own second pass go.
     pub(super) fn hold_behind_spoken(&mut self, update: &Incoming) -> Result<bool> {
         if update.callback.is_some()
+            || self.is_stop_command(update)
             || update.heard_voice.is_some()
             || update
                 .marks
@@ -235,6 +237,12 @@ impl Router {
                 self.state.spoken.retain(|receipt| {
                     receipt.destination != update.destination || receipt.sequence != update.sequence
                 });
+                // Stopped meanwhile: it goes to no other, and nor does the rest.
+                if self.control.process_gone(&agent.1).ended == Some(EndedBy::Stopped) {
+                    self.spoken[index].held.push_front(update);
+                    result = result.and(self.end_waiting(&key));
+                    continue;
+                }
                 result = result.and(self.settle_spoken(
                     update,
                     SpokenTarget {
@@ -249,6 +257,14 @@ impl Router {
             }
             // The input that waited behind a settled send goes in order, whatever
             // became of it: at least one a tick, more while the tick has time.
+            // Stopped since the tick began: what waits for it does not go.
+            if self.spoken[index].job.is_none() && !self.spoken[index].held.is_empty() {
+                let key = self.spoken[index].key.clone();
+                result = result.and(self.end_waiting(&key));
+                if !self.spoken.get(index).is_some_and(|send| send.key == key) {
+                    continue;
+                }
+            }
             let mut went = 0;
             while self.spoken[index].job.is_none()
                 && (went == 0 || started.elapsed() < self.spoken_flush_budget)
@@ -332,7 +348,7 @@ impl Router {
         let SpokenTarget {
             key,
             root,
-            agent,
+            mut agent,
             initial,
             kinds,
         } = target;
@@ -357,6 +373,15 @@ impl Router {
         }
         // Checked again as before, once the recordings are heard.
         let fresh = self.target(key, root);
+        // Restarted meanwhile, its conversation goes on in the new process; or
+        // the same one is listed from another worker's side now.
+        if let Ok(fresh) = &fresh
+            && fresh.process_key != agent.1
+            && (self.same_process(&fresh.process_key, &agent.1)
+                || self.control.process_gone(&agent.1).ended == Some(EndedBy::Restarted))
+        {
+            agent = identity(fresh);
+        }
         let question = match &fresh {
             Ok(fresh) => {
                 fresh.question_pending

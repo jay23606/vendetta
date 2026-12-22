@@ -184,10 +184,18 @@ impl Router {
             self.state.notices.pop();
             return done(self.save());
         }
+        // A Stop or restart from elsewhere is ending it: nothing reaches it now.
+        if current.stopping_ms.is_some() && initial.is_none() {
+            // A reset is no prompt: held, it would go as one.
+            let prompt = command != Some("/stop")
+                && !commands::new_command(text)
+                && self.holds_behind_approval(index, update);
+            return done(self.input_while_stopping(update, &current, prompt));
+        }
         if current.state == AgentState::Approval {
             if command == Some("/stop") {
                 // It ends no turn here, but drops what waits, as with a dialog.
-                if let Some(dropped) = self.drop_held(&key)? {
+                if let Some(dropped) = self.drop_waiting(&key)? {
                     return done(self.notice(
                         &update.destination,
                         &format!(
@@ -211,11 +219,12 @@ impl Router {
             if current.state != AgentState::Running {
                 // Nothing else drops what a terminal holds in a chat with no
                 // Cancel on its messages.
-                let dropped = if self.terminal_holds(&key) {
-                    self.drop_held(&key)?
-                } else {
-                    None
-                };
+                let dropped =
+                    if self.terminal_holds(&key) || self.spoken_pending(&update.destination) {
+                        self.drop_waiting(&key)?
+                    } else {
+                        None
+                    };
                 let idle = "Agent is not running; no interrupt was sent.";
                 return done(self.notice(
                     &update.destination,
@@ -233,6 +242,9 @@ impl Router {
                 ));
             }
             let waits = match self.held_prompts.get(&key).map_or(0, |held| held.len()) {
+                _ if self.spoken_pending(&update.destination) => {
+                    " What you sent by voice is still transcribed and then goes; /stop once the agent is idle drops it."
+                }
                 held if held == 0 || !self.terminal_holds(&key) => "",
                 1 => {
                     " Your message still waits for the dialog in its terminal; /stop once the agent is idle drops it."

@@ -1,0 +1,454 @@
+//! What waits for an agent that ends elsewhere: the app's Stop, a restart, or an exit of its own.
+
+use super::question_menus::sent_prompts;
+use super::voice_notes::gated;
+use super::*;
+
+const DROPPED: &str = "The agent was stopped. The message that waited for the agent was dropped.";
+
+fn say(harness: &Arc<Mutex<Harness>>, router: &Router, sequence: i64, text: &str) {
+    let destination = router.state.topics[0].destination.clone().unwrap();
+    let mut incoming = rich_update(sequence, destination);
+    incoming.message_id = Some(sequence.to_string());
+    incoming.text = Some(text.into());
+    harness.lock().rich_updates.push(incoming);
+}
+
+fn said(harness: &Arc<Mutex<Harness>>, words: &str) -> usize {
+    let sent = sent_text(harness);
+    sent.iter().filter(|text| text.contains(words)).count()
+}
+
+/// A chat with `texts` held behind its agent's approval.
+fn waiting(telegram: bool, texts: &[&str]) -> (TempDir, Arc<Mutex<Harness>>, Router) {
+    let (directory, harness, mut router) = platform_fixture("approval", telegram);
+    harness.lock().holds_behind_questions = true;
+    router.tick().unwrap();
+    for (sequence, text) in (1..).zip(texts) {
+        say(&harness, &router, sequence, text);
+        router.tick().unwrap();
+    }
+    assert_eq!(router.held_prompts["conversation-a"].len(), texts.len());
+    (directory, harness, router)
+}
+
+/// Its process is being ended as `ended` says, and still runs.
+fn ending(harness: &Arc<Mutex<Harness>>, ended: &'static str) {
+    let mut h = harness.lock();
+    h.ended.insert("process-a".into(), ended);
+    h.agents[0]["stopping_ms"] = json!(1000);
+    h.agents[0]["state"] = json!("running");
+}
+
+/// Its process exited; its conversation resumes as an idle one.
+fn exited(harness: &Arc<Mutex<Harness>>) {
+    {
+        let mut h = harness.lock();
+        h.agents[0].as_object_mut().unwrap().remove("stopping_ms");
+        h.agents[0]["state"] = json!("idle");
+        h.gone.0 = true;
+    }
+    prepare_dead_resume(harness);
+}
+
+/// The restarted conversation runs in its new process.
+fn runs_again(harness: &Arc<Mutex<Harness>>) {
+    let mut h = harness.lock();
+    h.agents = h.resumed_agents.take().unwrap();
+}
+
+fn cancelled(harness: &Arc<Mutex<Harness>>) -> Vec<String> {
+    let deliveries = harness.lock().input_deliveries.clone();
+    deliveries
+        .into_iter()
+        .filter(|(_, receipt)| *receipt == Some(crate::app_wire::Receipt::Cancelled))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The app's Stop button, or another chat's /stop: every chat drops what
+/// waited, says that the stop did it, and marks each message.
+#[test]
+fn a_stop_from_elsewhere_drops_what_waited_and_says_so() {
+    for telegram in [true, false] {
+        for slow in [false, true] {
+            let case = format!("telegram={telegram} slow={slow}");
+            let (_directory, harness, mut router) = waiting(telegram, &["first", "second"]);
+            ending(&harness, "stopped");
+            if !slow {
+                exited(&harness);
+            }
+            router.tick().unwrap();
+            assert_eq!(
+                said(
+                    &harness,
+                    "The agent was stopped. The 2 messages that waited for the agent were dropped."
+                ),
+                1,
+                "{case} {:?}",
+                sent_text(&harness)
+            );
+            assert_eq!(cancelled(&harness), ["1", "2"], "{case}");
+            assert!(router.held_prompts.is_empty(), "{case}");
+            assert!(router.state.held_inputs.is_empty(), "{case}");
+            if slow {
+                exited(&harness);
+            }
+            for _ in 0..3 {
+                router.tick().unwrap();
+            }
+            assert!(sent_prompts(&harness).is_empty(), "{case}");
+            assert!(resume_calls(&harness).is_empty(), "{case}");
+        }
+    }
+}
+
+/// A message sent after the stop is no part of it: it restores the conversation,
+/// at once or once the process has exited, whatever waited before it.
+#[test]
+fn a_message_after_a_stop_from_elsewhere_restores_the_conversation() {
+    for slow in [false, true] {
+        let (_directory, harness, mut router) = waiting(true, &["before"]);
+        ending(&harness, "stopped");
+        if !slow {
+            exited(&harness);
+        }
+        // In the same tick the stop is first seen.
+        say(&harness, &router, 2, "after");
+        router.tick().unwrap();
+        if slow {
+            // A reset is no message: it is not kept to go as one.
+            say(&harness, &router, 3, "/new");
+            router.tick().unwrap();
+        }
+        assert_eq!(said(&harness, DROPPED), 1, "slow={slow}");
+        assert_eq!(cancelled(&harness), ["1"], "slow={slow}");
+        if slow {
+            router.tick().unwrap();
+            assert!(sent_prompts(&harness).is_empty(), "it still runs");
+            assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+            exited(&harness);
+        }
+        for _ in 0..4 {
+            router.tick().unwrap();
+        }
+        assert_eq!(sent_prompts(&harness), ["after"], "slow={slow}");
+        assert_eq!(resume_calls(&harness).len(), 1, "slow={slow}");
+        assert_eq!(said(&harness, "was dropped"), 1, "slow={slow}");
+    }
+}
+
+/// This chat's /stop or /delete of an agent a Stop is already ending signals
+/// nothing again, and finishes with its exit.
+#[test]
+fn a_stop_or_deletion_of_an_agent_already_stopping_waits_for_its_exit() {
+    for command in ["/stop", "/delete"] {
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        router.tick().unwrap();
+        ending(&harness, "stopped");
+        update(&mut router, &harness, 1, command, false);
+        router.tick().unwrap();
+        if command == "/delete" {
+            router.handle(&delete_click(&router, true)).unwrap();
+        }
+        assert_eq!(said(&harness, "is still stopping"), 1, "{command}");
+        assert!(harness.lock().lifecycle.is_empty(), "{command}");
+        exited(&harness);
+        router.tick().unwrap();
+        if command == "/stop" {
+            assert_eq!(said(&harness, "Agent exit confirmed."), 1);
+        } else {
+            assert_eq!(harness.lock().lifecycle, ["conversation deleted"]);
+        }
+        let closes = harness.lock().calls.clone();
+        assert!(!closes.iter().any(|(name, _)| name == "close_agent"));
+    }
+}
+
+/// A restart keeps the conversation: what waited goes to its new process, once
+/// it is there, in order.
+#[test]
+fn what_waits_goes_to_the_restarted_agent() {
+    let (_directory, harness, mut router) = waiting(true, &["first", "second"]);
+    ending(&harness, "restarted");
+    router.tick().unwrap();
+    // Sent while it restarts: after the others.
+    say(&harness, &router, 3, "third");
+    router.tick().unwrap();
+    // Nor does a stop reach it in between.
+    update(&mut router, &harness, 4, "/stop", false);
+    router.tick().unwrap();
+    assert_eq!(said(&harness, "The agent is restarting, so"), 1);
+    exited(&harness);
+    router.tick().unwrap();
+    assert!(sent_prompts(&harness).is_empty());
+    assert_eq!(router.held_prompts["conversation-a"].len(), 3);
+    runs_again(&harness);
+    for _ in 0..5 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["first", "second", "third"]);
+    assert!(resume_calls(&harness).is_empty());
+    assert!(cancelled(&harness).is_empty());
+    assert_eq!(said(&harness, "dropped"), 0);
+}
+
+/// A restart whose resume failed: what waited restores the conversation.
+#[test]
+fn what_waits_for_a_restart_that_never_comes_back_restores_the_conversation() {
+    let (_directory, harness, mut router) = waiting(true, &["first"]);
+    ending(&harness, "restarted");
+    exited(&harness);
+    router.lost_wait = Duration::ZERO;
+    for _ in 0..4 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["first"]);
+    assert_eq!(resume_calls(&harness).len(), 1);
+}
+
+/// An exit nobody asked for sends nothing on by itself, and says what happened;
+/// an agent only missing from a listing keeps what waits for it.
+#[test]
+fn what_waits_for_an_agent_that_exited_is_said_not_to_have_gone() {
+    let (_directory, harness, mut router) = waiting(true, &["first"]);
+    let listed = std::mem::take(&mut harness.lock().agents);
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    assert_eq!(said(&harness, "dropped"), 0, "it may be back");
+    harness.lock().agents = listed;
+    router.tick().unwrap();
+    exited(&harness);
+    router.tick().unwrap();
+    assert_eq!(
+        said(
+            &harness,
+            "The agent exited before what waited here could go. The message that waited for the agent was dropped."
+        ),
+        1,
+        "{:?}",
+        sent_text(&harness)
+    );
+    assert_eq!(cancelled(&harness), ["1"]);
+    router.tick().unwrap();
+    assert!(sent_prompts(&harness).is_empty());
+    assert!(resume_calls(&harness).is_empty());
+}
+
+#[test]
+fn what_waits_for_an_agent_never_found_again_ends_after_a_while() {
+    let (_directory, harness, mut router) = waiting(true, &["first"]);
+    harness.lock().agents.clear();
+    router.lost_wait = Duration::ZERO;
+    router.tick().unwrap();
+    assert_eq!(said(&harness, "The agent can no longer be found."), 1);
+    assert_eq!(cancelled(&harness), ["1"]);
+}
+
+/// A chat whose voice note is still being transcribed, with a message behind it.
+fn transcribing() -> (TempDir, Arc<Mutex<Harness>>, Router, Arc<AtomicBool>) {
+    transcribing_on(true)
+}
+
+fn transcribing_on(telegram: bool) -> (TempDir, Arc<Mutex<Harness>>, Router, Arc<AtomicBool>) {
+    let (directory, harness, mut router) = voice_fixture("idle", "unused");
+    harness.lock().telegram = telegram;
+    harness.lock().holds_behind_questions = true;
+    let (gate, _, transcriber) = gated("spoken", 1, false);
+    router.transcriber = Some(transcriber);
+    queue_voice(&router, &harness, 1);
+    router.tick().unwrap();
+    say(&harness, &router, 2, "behind it");
+    router.tick().unwrap();
+    assert_eq!(router.spoken.len(), 1);
+    (directory, harness, router, gate)
+}
+
+/// A stop drops a voice note that is still transcribed and what waits behind
+/// it: neither restarts the agent. A typed /stop waits for neither.
+#[test]
+fn a_stop_drops_a_voice_note_and_what_waits_behind_it() {
+    for typed in [true, false] {
+        let (_directory, harness, mut router, gate) = transcribing();
+        if typed {
+            update(&mut router, &harness, 3, "/stop", false);
+        } else {
+            ending(&harness, "stopped");
+        }
+        // Heard as the stop comes, for the button's.
+        gate.store(!typed, Ordering::SeqCst);
+        router.tick().unwrap();
+        settle_voice(&mut router).unwrap();
+        assert_eq!(
+            said(
+                &harness,
+                "The 2 messages that waited for the agent were dropped."
+            ),
+            1,
+            "typed={typed} {:?}",
+            sent_text(&harness)
+        );
+        assert!(router.state.spoken.is_empty() && router.state.held_inputs.is_empty());
+        if typed {
+            assert_eq!(harness.lock().lifecycle, ["terminated"]);
+        } else {
+            exited(&harness);
+        }
+        gate.store(true, Ordering::SeqCst);
+        for _ in 0..3 {
+            router.tick().unwrap();
+        }
+        assert!(sent_prompts(&harness).is_empty(), "typed={typed}");
+        assert!(resume_calls(&harness).is_empty(), "typed={typed}");
+        assert_eq!(said(&harness, "could not check the agent"), 0);
+    }
+}
+
+#[test]
+fn a_voice_note_goes_to_the_agent_restarted_meanwhile() {
+    let (_directory, harness, mut router, gate) = transcribing();
+    ending(&harness, "restarted");
+    exited(&harness);
+    runs_again(&harness);
+    gate.store(true, Ordering::SeqCst);
+    settle_voice(&mut router).unwrap();
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["spoken", "behind it"]);
+}
+
+/// A conversation restored by a message that its agent does not take yet.
+fn resuming() -> (TempDir, Arc<Mutex<Harness>>, Router) {
+    let (directory, harness, mut router) = platform_fixture("idle", true);
+    router.tick().unwrap();
+    prepare_dead_resume(&harness);
+    harness.lock().resumed_agents.as_mut().unwrap()[0]["state"] = json!("approval");
+    update(&mut router, &harness, 1, "restores it", false);
+    let _ = router.tick();
+    assert!(matches!(
+        router.state.topics[0].pending,
+        Some(Pending::Resume { .. })
+    ));
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    (directory, harness, router)
+}
+
+/// A resumed agent stopped before it took its first message: that message never
+/// went, so the chat is not left blocked by it.
+#[test]
+fn a_resumed_agent_stopped_before_it_was_ready_leaves_its_chat_open() {
+    let (_directory, harness, mut router) = resuming();
+    {
+        let mut h = harness.lock();
+        h.ended.insert("process-resumed".into(), "stopped");
+        h.gone.0 = true;
+        h.agents.clear();
+        let mut again = agent("idle");
+        again["id"] = json!("again");
+        again["process_key"] = json!("process-again");
+        h.resumed_agents = Some(vec![again]);
+        h.history[0]["process_key"] = json!("process-resumed");
+    }
+    router.tick().unwrap();
+    assert_eq!(said(&harness, DROPPED), 1);
+    assert!(router.state.topics[0].pending.is_none());
+    update(&mut router, &harness, 2, "goes", false);
+    for _ in 0..4 {
+        let _ = router.tick();
+    }
+    assert_eq!(
+        sent_prompts(&harness),
+        ["goes"],
+        "{:?}",
+        sent_text(&harness)
+    );
+}
+
+/// The chat's own /stop ends a resumed agent that is not ready.
+#[test]
+fn a_typed_stop_ends_a_resumed_agent_that_is_not_ready() {
+    let (_directory, harness, mut router) = resuming();
+    harness.lock().agents[0]["state"] = json!("running");
+    // It can be stopped, but takes no message yet.
+    harness.lock().readiness_block = Some("unavailable".into());
+    update(&mut router, &harness, 2, "/stop", false);
+    let _ = router.tick();
+    assert_eq!(
+        harness.lock().lifecycle,
+        ["terminated"],
+        "{:?}",
+        sent_text(&harness)
+    );
+    assert_eq!(
+        said(
+            &harness,
+            "The message that waited for the agent was dropped."
+        ),
+        1
+    );
+    assert!(router.state.topics[0].pending.is_none());
+}
+
+/// A conversation that comes under its key's other form, as the coordinator's
+/// relay moves, keeps what waits for its agent.
+#[test]
+fn what_waits_follows_its_conversations_key() {
+    const A: &str = "00112233aabbccdd";
+    const B: &str = "ffeeddccbbaa9988";
+    let inner = vendetta_protocol::serialized_key("conversation", &["omp", "session-a"]);
+    let process = vendetta_protocol::process_key("boot", "omp", 7, "1");
+    let (_directory, harness, mut router) = platform_fixture("approval", true);
+    {
+        let mut h = harness.lock();
+        h.fleet_id = Some(A.into());
+        h.agents[0]["conversation_key"] = json!(vendetta_protocol::worker_key(B, &inner).unwrap());
+        h.agents[0]["process_key"] = json!(vendetta_protocol::worker_key(B, &process).unwrap());
+    }
+    router.tick().unwrap();
+    say(&harness, &router, 1, "waits");
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts.len(), 1);
+    {
+        let mut h = harness.lock();
+        h.fleet_id = Some(B.into());
+        h.agents[0]["conversation_key"] = json!(inner);
+        h.agents[0]["process_key"] = json!(process);
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert!(router.held_prompts.contains_key(&inner));
+    harness.lock().agents[0]["state"] = json!("idle");
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["waits"]);
+    assert!(cancelled(&harness).is_empty());
+}
+
+/// Discord's /stop waits for no transcription either: it interrupts the turn,
+/// or, with none, drops the voice note and what waits behind it.
+#[test]
+fn a_discord_stop_does_not_wait_for_a_voice_note() {
+    for state in ["running", "idle"] {
+        let (_directory, harness, mut router, gate) = transcribing_on(false);
+        harness.lock().agents[0]["state"] = json!(state);
+        update(&mut router, &harness, 3, "/stop", false);
+        router.tick().unwrap();
+        let interrupts = mutations(&harness);
+        assert_eq!(interrupts.len(), usize::from(state == "running"), "{state}");
+        harness.lock().agents[0]["state"] = json!("idle");
+        gate.store(true, Ordering::SeqCst);
+        settle_voice(&mut router).unwrap();
+        for _ in 0..3 {
+            router.tick().unwrap();
+        }
+        if state == "running" {
+            assert_eq!(said(&harness, "is still transcribed and then goes"), 1);
+            assert_eq!(sent_prompts(&harness), ["spoken", "behind it"]);
+        } else {
+            assert_eq!(said(&harness, "The 2 messages that waited"), 1);
+            assert!(sent_prompts(&harness).is_empty());
+        }
+    }
+}

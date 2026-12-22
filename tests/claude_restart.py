@@ -233,6 +233,9 @@ def main():
         assert forced['restarted'] is True and forced['resending'] == 1, forced
         released.set()
         assert not Path(f'/proc/{agent["pid"]}').exists(), 'The forced restart left the process running'
+        # Chats with messages that still wait for that process take them to the new one.
+        gone = call('process_gone', {'process_key': agent['process_key']})
+        assert gone['gone'] is True and gone.get('ended') == 'restarted', gone
         wait(lambda: answered(DURING) == 1, lambda: f'The held prompt was not sent again: {requests}', timeout=120)
         delivery = next(p['delivery'] for p in call('prompts')['prompts'] if p['prompt'] == held['prompt'])
         assert delivery == 'cancelled', delivery

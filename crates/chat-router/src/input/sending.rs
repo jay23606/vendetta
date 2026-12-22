@@ -28,10 +28,9 @@ impl Router {
             .any(|send| send.update.sequence == sequence)
     }
 
-    fn is_stop_command(&self, update: &Incoming) -> bool {
+    pub(in super::super) fn is_stop_command(&self, update: &Incoming) -> bool {
         update.callback.is_none()
             && update.voice.is_none()
-            && !self.transport.capabilities().owner_chat
             && matches!(
                 commands::parse(
                     update.text.as_deref().unwrap_or_default(),
@@ -115,6 +114,11 @@ impl Router {
                     },
                     receipt,
                 ));
+            }
+            // Stopped since the tick began: what waits for it does not go.
+            if self.sending[index].receiver.is_none() && !self.sending[index].held.is_empty() {
+                let key = self.sending[index].key.clone();
+                result = result.and(self.end_waiting(&key));
             }
             let mut went = 0;
             while self.sending[index].receiver.is_none()
@@ -314,7 +318,10 @@ impl Router {
             // and the chat takes the next one at once.
             Err(error) => {
                 self.active()?;
-                self.release_unconfirmed(update, &error)?;
+                if !self.release_unconfirmed(update, &error)? {
+                    // A stop took its fence meanwhile: its message still says so.
+                    self.settle_unconfirmed(update, &error, deleted)?;
+                }
                 return Ok(());
             }
             Ok(receipt) => receipt,
