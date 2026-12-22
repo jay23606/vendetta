@@ -117,7 +117,7 @@ by their [scopes](#agent-scopes), so turn those on too. With a
 [coordinator](/running/coordinator/), every linked worker's host is listed; one without the
 plugin reads "Resources off". One that stops answering keeps its last figures and
 warnings for 10 minutes, marked "as of" their time, then reads "Unreachable since" the time
-it went; one removed from the fleet reads so at once. A host warns when a disk has under 30 GiB free, memory is over 90% used, or the
+it went. A host warns when a disk has under 30 GiB free, memory is over 90% used, or the
 5-minute load passes its core count; the Overview shows the warnings and a Hosts row.
 On macOS an agent's figures are its process and those it started, with no scopes needed,
 and the busiest processes are your user's own.
