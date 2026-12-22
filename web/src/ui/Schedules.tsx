@@ -246,7 +246,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
   const online = useApp((s) => s.link.kind === "online");
   useEffect(() => {
     // The runs are read with the list: when it opens or reconnects, on Refresh, and after a change made here.
-    if (online) loadHistory();
+    if (online && schedules) loadHistory();
   }, [loadHistory, online, schedules]);
   const perform = async (action: string, args: Record<string, unknown>, success: string, then?: () => void, key = action) => {
     setBusy(key);
