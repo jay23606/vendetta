@@ -79,8 +79,9 @@ enum ApiCommand {
 
 #[derive(Subcommand)]
 enum Action {
-    /// This host at a glance: the worker, config, plugins, agents, and coordinator, and
-    /// what to run for each thing wrong. Exits 1 when something is.
+    /// This host at a glance, and what to run for each thing wrong.
+    ///
+    /// The worker, config, plugins, agents, and coordinator. Exits 1 when something is wrong.
     Status {
         /// Print it as JSON.
         #[arg(long)]
@@ -232,8 +233,9 @@ enum Action {
         #[command(subcommand)]
         command: vendetta_secrets::cli::Command,
     },
-    /// Your settings: with nothing after it, pick and change the everyday ones;
-    /// or show, set, and check any key of config.toml.
+    /// Your settings: alone, pick and change the everyday ones.
+    ///
+    /// Or show, set, and check any key of config.toml.
     Config {
         #[command(subcommand)]
         command: Option<worker::config_reload::Command>,
@@ -337,8 +339,9 @@ enum Action {
         #[command(subcommand)]
         command: ApiCommand,
     },
-    /// Plugins: with nothing after it, pick one to turn on or off or set up;
-    /// or list, install, update, and remove them.
+    /// Plugins: alone, pick one to turn on or off, or set up.
+    ///
+    /// Or list, install, update, and remove them.
     #[command(name = "plugin")]
     PluginInstall {
         #[command(subcommand)]
@@ -529,14 +532,14 @@ fn run() -> Result<()> {
     } else {
         vendetta_protocol_rt::ARENAS
     });
-    // macOS starts them with 256, which agents and connections pass.
-    if cfg!(target_os = "macos")
-        && matches!(
-            words.first().map(String::as_str),
-            Some("notify" | "schedule" | "coordinator")
-        )
-        && words.get(1).is_some_and(|word| word == "run")
-    {
+    let serves = matches!(
+        words.first().map(String::as_str),
+        Some("notify" | "schedule" | "coordinator")
+    ) && words.get(1).is_some_and(|word| word == "run");
+    if !serves {
+        vendetta_protocol_rt::quiet_when_unread();
+    } else if cfg!(target_os = "macos") {
+        // macOS starts them with 256, which agents and connections pass.
         vendetta_protocol_rt::raise_open_files();
     }
     control::methods::install_handles();
@@ -907,6 +910,21 @@ mod cli_tests {
     fn the_command_line_is_consistent() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    /// `vendetta --help` is read as a list: a command's line fits a terminal 100 wide.
+    #[test]
+    fn every_commands_line_in_help_is_short() {
+        use clap::CommandFactory;
+        for command in super::Cli::command().get_subcommands() {
+            let about = command.get_about().map(ToString::to_string);
+            let about = about.unwrap_or_default();
+            assert!(
+                command.is_hide_set() || about.chars().count() <= 84,
+                "{}: {about}",
+                command.get_name()
+            );
+        }
     }
 
     #[test]

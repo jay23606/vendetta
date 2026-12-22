@@ -59,6 +59,7 @@ fn main() {
     // `vendetta apps …` runs `vendetta-apps cli …`.
     if args.first().map(String::as_str) == Some("cli") {
         args.remove(0);
+        vendetta_protocol_rt::quiet_when_unread();
         vendetta_protocol_rt::run_main("vendetta apps", || cli::run(args));
         return;
     }
