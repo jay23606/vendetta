@@ -124,19 +124,26 @@ struct Word {
     sockets: BTreeSet<(String, String)>,
     /// Each target's files, in memory alone: each link tells them again.
     files: BTreeMap<String, Files>,
+    /// Whether the coordinator said it, on some link, or none has yet.
+    heard: bool,
 }
 
 struct Files {
     told: Vec<File>,
     /// The folder on this side they were last written to.
     written: Option<PathBuf>,
+    /// Why they could not be, said once.
+    failed: Option<String>,
 }
 
 impl Word {
     /// The word `told` replaces this one with: a target's files stay as they
     /// were where it says nothing of them.
     fn next(&mut self, told: Vec<Folder>) -> Word {
-        let mut next = Word::default();
+        let mut next = Word {
+            heard: true,
+            ..Word::default()
+        };
         let mut bytes = 0;
         for Folder {
             target,
@@ -156,6 +163,7 @@ impl Word {
                     Some(Files {
                         told,
                         written: None,
+                        failed: None,
                     })
                 }
                 None => self.files.remove(&target),
@@ -183,7 +191,7 @@ impl Word {
 pub fn folders(told: Vec<Folder>) {
     let changed = with_word(|word| {
         let next = word.next(told);
-        let changed = next.sockets != word.sockets;
+        let changed = !word.heard || next.sockets != word.sockets;
         *word = next;
         changed.then(|| serde_json::to_vec(&word.sockets))
     });
@@ -201,43 +209,24 @@ pub fn folders(told: Vec<Folder>) {
     wake_awaiting();
 }
 
-/// `targets`, or none when they cannot be read now, as while the config is
-/// half-saved: whoever asks keeps those it had. Said once per error.
-fn readable<T>(proxy: &'static str, targets: Result<Vec<T>>) -> Option<Vec<T>> {
-    let error = targets.as_ref().err().map(|error| format!("{error:#}"));
-    let mut unread = UNREAD.lock().unwrap();
-    if let Some(error) = &error
-        && unread.get(proxy) != Some(error)
-    {
-        eprintln!("Coordinator proxies: {proxy}'s targets stay as they were: {error}");
-    }
-    match error {
-        Some(error) => unread.insert(proxy, error),
-        None => unread.remove(proxy),
-    };
-    targets.ok()
-}
-
 /// Reads which targets this worker has for the coordinator's git proxy, and
 /// writes the files the coordinator told for each into its folder.
 fn refresh_git_folders() {
     let mut folders = GIT_FOLDERS.lock().unwrap();
-    if !git() {
-        *folders = Some(BTreeMap::new());
-        // Another coordinator's, or this one's again, come with its link.
-        with_word(|word| word.files.clear());
-        return;
-    }
-    if let Some(targets) = readable(GIT_PLUGIN, vendetta_people::git_proxy::current_targets()) {
-        *folders = Some(
-            targets
-                .into_iter()
-                .map(|target| (target.id, target.dir))
-                .collect(),
-        );
-    }
-    let Some(folders) = folders.as_ref() else {
-        return;
+    *folders = if git() {
+        vendetta_people::git_proxy::current_targets()
+            .into_iter()
+            .map(|target| (target.id, target.dir))
+            .collect()
+    } else {
+        // Another coordinator's, or this one's again, come with its link: asked
+        // anew, as one may have come since.
+        with_word(|word| {
+            if !git() {
+                word.files.clear();
+            }
+        });
+        return folders.clear();
     };
     with_word(|word| {
         for (target, files) in &mut word.files {
@@ -252,8 +241,14 @@ fn refresh_git_folders() {
                 continue;
             }
             match mirror(dir, &files.told) {
-                Ok(()) => files.written = Some(dir.clone()),
-                Err(error) => eprintln!("Coordinator proxies: {target}: {error:#}"),
+                Ok(()) => (files.written, files.failed) = (Some(dir.clone()), None),
+                Err(error) => {
+                    let why = format!("{error:#}");
+                    if files.failed.as_ref() != Some(&why) {
+                        eprintln!("Coordinator proxies: {target}: {why}");
+                    }
+                    files.failed = Some(why);
+                }
             }
         }
     });
@@ -311,8 +306,7 @@ struct Listening {
 vendetta_instance::instance_local! {
     /// The Claude sockets of the targets whose login is the coordinator's:
     /// served here whether or not it can serve them now, so a request while it
-    /// cannot is refused with why ([`refuse`]). Kept by [`watch`]; none until
-    /// they could be read.
+    /// cannot is refused with why ([`refuse`]). Kept by [`watch`].
     static CLAUDE_SOCKETS: Mutex<Option<Wanted>> = Mutex::new(None);
 }
 vendetta_instance::instance_local! {
@@ -336,13 +330,9 @@ pub(crate) fn refresh() {
 }
 
 fn refresh_claude_sockets() {
-    let Some(targets) = readable(
-        CLAUDE_PLUGIN,
-        vendetta_people::claude_proxy::current_targets(),
-    ) else {
-        return;
-    };
-    let wanted: Wanted = targets
+    // Held while read, so an older reading never replaces a newer one.
+    let mut sockets = CLAUDE_SOCKETS.lock().unwrap();
+    let wanted: Wanted = vendetta_people::claude_proxy::served_targets()
         .into_iter()
         .filter(|target| target.login == vendetta_base::logins::Login::Coordinator)
         .flat_map(|target| {
@@ -376,7 +366,7 @@ fn refresh_claude_sockets() {
     if !(agy && (host || vendetta_base::settings::sandboxes::inside())) {
         vendetta_people::login_bridge::clear_agy();
     }
-    *CLAUDE_SOCKETS.lock().unwrap() = Some(wanted);
+    *sockets = Some(wanted);
 }
 
 /// Every couple of seconds: [`refresh`]. Joined or not.
@@ -459,9 +449,9 @@ pub fn stop_for_handover() -> Handover {
             awaiting.push(item);
         }
     }
-    for (_, (path, listener)) in std::mem::take(&mut *ADOPTED.lock().unwrap()) {
-        drop(listener);
-        let _ = std::fs::remove_file(path);
+    // Those still waiting for their target wait on in the next worker.
+    for ((target, socket), (path, listener)) in std::mem::take(&mut *ADOPTED.lock().unwrap()) {
+        listeners.push((target, socket, path, listener));
     }
     Handover {
         listeners,
@@ -478,12 +468,8 @@ vendetta_instance::instance_local! {
 }
 vendetta_instance::instance_local! {
     /// Each target of the coordinator's git proxy this worker has, and its
-    /// folder on this side; none until they could be read.
-    static GIT_FOLDERS: Mutex<Option<BTreeMap<String, PathBuf>>> = Mutex::new(None);
-}
-vendetta_instance::instance_local! {
-    /// Why each proxy's targets could not be read last.
-    static UNREAD: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::new());
+    /// folder on this side.
+    static GIT_FOLDERS: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
 }
 vendetta_instance::instance_local! {
     /// The proxies the last [`sync`] mirrored: one that moved forgets its reports.
@@ -493,16 +479,20 @@ vendetta_instance::instance_local! {
 /// Runs `f` on the coordinator's word, else what was kept of it.
 fn with_word<R>(f: impl FnOnce(&mut Word) -> R) -> R {
     let mut word = WORD.lock().unwrap();
-    f(word.get_or_insert_with(|| Word {
-        sockets: std::fs::read(coordinator_dir().join(SOCKETS_FILE))
+    f(word.get_or_insert_with(|| {
+        let kept = std::fs::read(coordinator_dir().join(SOCKETS_FILE))
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<Vec<(String, String)>>(&bytes).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(_, socket)| valid_socket(socket))
-            .take(MAX_SOCKETS)
-            .collect(),
-        files: BTreeMap::new(),
+            .and_then(|bytes| serde_json::from_slice::<Vec<(String, String)>>(&bytes).ok());
+        Word {
+            heard: kept.is_some(),
+            sockets: kept
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(_, socket)| valid_socket(socket))
+                .take(MAX_SOCKETS)
+                .collect(),
+            files: BTreeMap::new(),
+        }
     }))
 }
 
@@ -556,21 +546,15 @@ pub fn sync() {
         let guard = CLAUDE_SOCKETS.lock().unwrap();
         (guard.is_some(), guard.clone().unwrap_or_default())
     };
-    let git_told: BTreeSet<_> = if git {
-        with_word(|word| {
-            let sockets = word.sockets.iter();
-            sockets.filter(|(_, name)| is_git(name)).cloned().collect()
-        })
-    } else {
-        BTreeSet::new()
-    };
-    let mut wanted: Wanted = {
+    let (heard, told) = with_word(|word| (word.heard, word.sockets.clone()));
+    let mut wanted: Wanted = if git {
         let folders = GIT_FOLDERS.lock().unwrap();
-        let place = |key: &(String, String)| Some(folders.as_ref()?.get(&key.0)?.join(&key.1));
-        git_told
-            .iter()
-            .filter_map(|key| Some((key.clone(), place(key)?)))
+        told.iter()
+            .filter(|(_, socket)| is_git(socket))
+            .filter_map(|key| Some((key.clone(), folders.get(&key.0)?.join(&key.1))))
             .collect()
+    } else {
+        Wanted::new()
     };
     // Claude's: at once, linked or not. A connection before the coordinator
     // serves its target waits for it there ([`accept`]), and one it cannot
@@ -610,16 +594,19 @@ pub fn sync() {
     }
     {
         // One handed over whose target this worker does not know yet waits,
-        // its connections with it, while the coordinator's word has it.
+        // its connections with it, while the coordinator's word has it, or
+        // before its first word.
         let mut adopted = ADOPTED.lock().unwrap();
         let leftover: Vec<_> = adopted
             .keys()
             .filter(|key| {
-                if is_git(&key.1) {
-                    served.contains_key(*key) || !git_told.contains(*key)
+                let (offered, asked) = if is_git(&key.1) {
+                    (git, true)
                 } else {
-                    claude_ready && served.contains_key(*key)
-                }
+                    (claude, claude_ready)
+                };
+                let waits = offered && (!heard || told.contains(*key));
+                asked && (served.contains_key(*key) || !waits)
             })
             .cloned()
             .collect();
