@@ -341,10 +341,12 @@ title = "^backend-.*"                # regex matched against the agent's title
 - **Waiting and failures.** While the agent is working, waiting on you or a usage limit's
   reset, or on another group turn, a message waits, marked 👀, and goes once the agent is
   free, oldest first, one turn at a time; up to 20 wait per group, in memory only, so a
-  plugin restart drops them. The group never sees why a message waits or fails: a message
-  no agent took gets 👎 (🤷 when delivery is uncertain), and the reason (delivery failed,
-  binding conflicting, ambiguous, or matching no agent) comes to you as an alert. Questions
-  and approvals reach you as usual and are not announced in the group.
+  plugin restart drops them. When the plugin restarts, each message or album it had not yet sent
+  to its agent gets a short reply asking to send it again; a crash, or Telegram not answering,
+  leaves out that reply. The group never sees why a message waits or fails: a message no agent
+  took gets 👎 (🤷 when delivery is uncertain), and the reason (delivery failed, binding
+  conflicting, ambiguous, or matching no agent) comes to you as an alert. Questions and
+  approvals reach you as usual and are not announced in the group.
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
   one host polls the bot token at a time; while the coordinator is unreachable, it keeps

@@ -10,17 +10,19 @@ use crate::{
     state::Listed,
     telegram_io::{InboundMedia, format_group_prompt},
 };
+use anyhow::Result;
 use serde_json::json;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::mpsc,
+    sync::{Arc, mpsc},
+    thread,
     time::{Duration, Instant},
 };
 use vendetta_protocol::{State, now_ms};
-use vendetta_telegram_bot::api::BotClient;
+use vendetta_telegram_bot::api::{BotClient, RequestBody};
 
 /// A member's message waiting for its agent, kept in memory only: prompts are never persisted,
-/// so a restart drops what still waits.
+/// so a stop asks for what still waits again (`say_unsent`).
 #[derive(Clone, Debug)]
 pub(super) struct GroupPrompt {
     pub(super) chat_id: i64,
@@ -45,6 +47,10 @@ pub(super) struct Waiting {
 const MAX_WAITING_PER_GROUP: usize = 20;
 pub(super) const MAX_REFUSALS: u8 = 3;
 const OWNER_NOTE_TIMEOUT: Duration = Duration::from_secs(2);
+const UNSENT: &str = "Vendetta restarted before this was sent. Please send it again.";
+/// For all the replies of a stop together.
+const SAY_UNSENT: Duration = Duration::from_millis(1500);
+const CONFIRM: Duration = Duration::from_secs(1);
 
 /// Tells the owner, never the group, about what kept a member's message from its agent: an alert
 /// in the agent's chat when one is known, else the root chat.
@@ -201,6 +207,70 @@ pub(super) fn release_waiting(
         }
         start_group_prompt(dispatch, binding, status, cursors, prompt);
     }
+}
+
+/// The messages taken that never went to their agent, by chat, each with its topic: still with the
+/// actions thread, waiting for a busy agent, or albums still being collected.
+pub(super) fn unsent(
+    waiting: &Waiting,
+    albums: &HashMap<AlbumKey, PendingAlbum>,
+) -> HashMap<i64, Vec<(Option<i64>, i64)>> {
+    let mut unsent: HashMap<i64, Vec<(Option<i64>, i64)>> = HashMap::new();
+    for prompt in waiting
+        .sent
+        .values()
+        .chain(waiting.queues.values().flatten())
+    {
+        unsent
+            .entry(prompt.chat_id)
+            .or_default()
+            .push((prompt.thread_id, prompt.message_id));
+    }
+    for ((chat_id, thread_id, ..), album) in albums {
+        if let Some(message_id) = album.addressed_message_id {
+            unsent
+                .entry(*chat_id)
+                .or_default()
+                .push((*thread_id, message_id));
+        }
+    }
+    unsent
+}
+
+/// A stop's last requests, side by side and best effort: asks for each of `unsent` again, and
+/// confirms to Telegram the updates below `confirm`.
+pub(super) fn say_unsent(
+    bot: &BotClient,
+    unsent: &HashMap<i64, Vec<(Option<i64>, i64)>>,
+    confirm: Option<i64>,
+) -> Result<()> {
+    // The loop's own client refuses requests once it stops.
+    let bot = bot.clone_with_stop(Arc::default())?;
+    let deadline = Instant::now() + SAY_UNSENT;
+    thread::scope(|scope| {
+        if let Some(offset) = confirm {
+            let until = Instant::now() + CONFIRM;
+            let bot = &bot;
+            scope.spawn(move || {
+                let _ = bot.get_updates_with_deadline(Some(offset), 0, 1, &["message"], until);
+            });
+        }
+        for (chat_id, messages) in unsent {
+            let bot = &bot;
+            scope.spawn(move || {
+                for (thread_id, message_id) in messages {
+                    let mut reply = json!({
+                        "chat_id": chat_id, "text": UNSENT, "reply_to_message_id": message_id
+                    });
+                    if let Some(thread_id) = thread_id {
+                        reply["message_thread_id"] = json!(thread_id);
+                    }
+                    let _ = bot.request_body("sendMessage", RequestBody::Json(&reply), deadline);
+                }
+            });
+        }
+    });
+    Ok(())
 }
 
 fn start_group_prompt(

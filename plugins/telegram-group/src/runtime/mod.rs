@@ -61,12 +61,12 @@ mod prompts;
 mod service;
 mod turns;
 
-use actions::actions_worker;
+use actions::{SendGate, actions_worker};
 use delivery::{deliver_for_conversation, deliver_new_replies, sync_baselines};
 use outbound::{PendingSend, drain_outbound_queue_with_retry_bounds, enqueue_plain};
 use prompts::{
-    GroupPrompt, MAX_REFUSALS, Waiting, flush_pending_albums, release_waiting, submit_group_prompt,
-    tell_owner,
+    GroupPrompt, MAX_REFUSALS, Waiting, flush_pending_albums, release_waiting, say_unsent,
+    submit_group_prompt, tell_owner, unsent,
 };
 use service::{handle_service_call, service_declaration};
 use turns::{
@@ -225,6 +225,8 @@ enum ActionOutcome {
         message_id: i64,
         conversation_key: String,
         error: String,
+        /// Whether the worker was asked to send it, so its agent may have it after all.
+        offered: bool,
     },
     Uncertain {
         chat_id: i64,
@@ -351,20 +353,28 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     }
     sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
 
+    let (ask_tx, ask_rx) = mpsc::channel::<Option<i64>>();
     let (poll_tx, poll_rx) = mpsc::channel::<Vec<Value>>();
     let poll_bot = bot.clone_client()?;
-    let initial_offset = state.data.last_update_id.map(|id| id.saturating_add(1));
+    // Whether Telegram has yet to answer a poll from the newest offset, which confirms what is
+    // below it.
+    let unconfirmed = Arc::new(AtomicBool::new(true));
+    let poll_unconfirmed = unconfirmed.clone();
+    let _ = ask_tx.send(state.next_offset());
     let poll_stop = stop.clone();
     let poll_timeout = config.poll_timeout_secs;
     let poll_backoff = config.poll_error_backoff;
-    let poll_handle = thread::Builder::new()
+    // Never joined: it sits in a long poll. What that still brings is not confirmed, so the next
+    // run gets it.
+    thread::Builder::new()
         .name("telegram-group-poll".into())
         .spawn(move || {
             poll_updates_loop(
                 poll_bot,
-                initial_offset,
                 poll_timeout,
                 poll_backoff,
+                ask_rx,
+                &poll_unconfirmed,
                 poll_tx,
                 poll_stop,
             );
@@ -373,7 +383,8 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
     let (action_tx, action_rx) = mpsc::channel::<ActionJob>();
     let (outcome_tx, outcome_rx) = mpsc::channel::<ActionOutcome>();
-    let action_stop = stop.clone();
+    let gate = Arc::new(SendGate::new(stop.clone()));
+    let action_gate = gate.clone();
     let action_bot = bot.clone_client()?;
     let media_cache = PhotoCache::new(state.media_dir())?;
     let action_typing_interval = config.typing_interval;
@@ -393,19 +404,24 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                     resume_wait: action_resume_wait,
                     resume_poll: action_resume_poll,
                 },
-                action_stop,
+                &action_gate,
             );
         })
         .context("Start Telegram group actions thread")?;
 
     let result = (|| -> Result<()> {
-        while !terminating() && !stop.load(Ordering::Relaxed) {
+        while !gate.stopping() {
             heartbeat.beat();
             ensure!(!feed.closed(), "Control connection closed");
 
             // 1. Process inbound Telegram updates from the poller thread.
             while let Ok(updates) = poll_rx.try_recv() {
+                unconfirmed.store(true, Ordering::Release);
                 for update in updates {
+                    if gate.stopping() {
+                        // The rest is not confirmed: the next run gets it.
+                        break;
+                    }
                     heartbeat.beat();
                     let decoded = decode_update(
                         &update,
@@ -510,6 +526,8 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         }
                     }
                 }
+                // Asking confirms what the batch brought: all of it is taken and saved.
+                let _ = ask_tx.send(state.next_offset());
             }
 
             // 1b. Flush completed albums whose quiet window or max deadline has elapsed.
@@ -879,63 +897,98 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
     stop.store(true, Ordering::Release);
     drop(action_tx);
-    let _ = action_handle.join();
-    let _ = poll_handle.join();
-    while let Ok(outcome) = outcome_rx.try_recv() {
-        if let ActionOutcome::Submitted {
-            conversation_key,
-            baseline_cursor,
-            prompt_hashes,
-            prompt_before,
-            listed,
-            ..
-        } = outcome
-        {
-            if let Some(cursor) = baseline_cursor {
-                cursors.entry(conversation_key.clone()).or_insert(cursor);
+    // Only a prompt being sent is waited for, to know its outcome. A download or a resume before
+    // it is not: past the gate its prompt never goes.
+    if gate.close() {
+        let _ = action_handle.join();
+    }
+    for outcome in outcome_rx.try_iter() {
+        match outcome {
+            ActionOutcome::Submitted {
+                conversation_key,
+                baseline_cursor,
+                prompt_hashes,
+                prompt_before,
+                listed,
+                ..
+            } => {
+                waiting.sent.remove(&conversation_key);
+                if let Some(cursor) = baseline_cursor {
+                    cursors.entry(conversation_key.clone()).or_insert(cursor);
+                }
+                if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                    turn.idle_since = None;
+                    turn.submitted = true;
+                    turn.prompt_hashes = prompt_hashes;
+                    turn.prompt_before = prompt_before;
+                    turn.listed = listed;
+                }
             }
-            if let Some(turn) = active_turns.get_mut(&conversation_key) {
-                turn.idle_since = None;
-                turn.submitted = true;
-                turn.prompt_hashes = prompt_hashes;
-                turn.prompt_before = prompt_before;
-                turn.listed = listed;
+            // Its agent may have it: asked for again, it could be sent twice.
+            ActionOutcome::Uncertain {
+                conversation_key, ..
             }
+            | ActionOutcome::Failed {
+                conversation_key,
+                offered: true,
+                ..
+            } => {
+                waiting.sent.remove(&conversation_key);
+            }
+            ActionOutcome::Rejected { .. } | ActionOutcome::Failed { .. } => {}
         }
     }
     let _ = sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue);
+    // Another worker taking the lease, which has not this one's state, would get what is not
+    // confirmed again. A crash still leaves that.
+    let confirm = state
+        .next_offset()
+        .filter(|_| unconfirmed.load(Ordering::Acquire));
+    if let Err(err) = say_unsent(&bot, &unsent(&waiting, &pending_albums), confirm) {
+        eprintln!("vendetta-telegram-group: could not say what was not sent: {err:#}");
+    }
     result
 }
 
+/// Answers each offset `asked` with the next updates from it. Asking confirms every update below
+/// the offset, which Telegram then forgets, so nothing is polled past what was asked. Its answer
+/// clears `unconfirmed`.
 fn poll_updates_loop(
     bot: BotClient,
-    mut next_offset: Option<i64>,
     timeout_secs: u64,
     error_backoff: Duration,
+    asked: mpsc::Receiver<Option<i64>>,
+    unconfirmed: &AtomicBool,
     tx: mpsc::Sender<Vec<Value>>,
     stop: Arc<AtomicBool>,
 ) {
-    while !stop.load(Ordering::Relaxed) && !terminating() {
-        match get_updates_long_poll(&bot, next_offset, timeout_secs) {
-            Ok(updates) => {
-                if let Some(max_id) = updates.iter().filter_map(|u| u["update_id"].as_i64()).max() {
-                    next_offset = Some(max_id.saturating_add(1));
-                }
-                if !updates.is_empty() && tx.send(updates).is_err() {
-                    break;
+    while let Ok(offset) = asked.recv() {
+        let updates = loop {
+            if stop.load(Ordering::Relaxed) || terminating() {
+                return;
+            }
+            let polled = get_updates_long_poll(&bot, offset, timeout_secs);
+            if polled.is_ok() {
+                unconfirmed.store(false, Ordering::Release);
+            }
+            match polled {
+                Ok(updates) if updates.is_empty() => {}
+                Ok(updates) => break updates,
+                Err(err) => {
+                    if stop.load(Ordering::Relaxed) || terminating() {
+                        return;
+                    }
+                    eprintln!("vendetta-telegram-group: getUpdates error: {err:#}");
+                    if vendetta_telegram_bot::api::wait_until(Instant::now() + error_backoff, &stop)
+                        .is_err()
+                    {
+                        return;
+                    }
                 }
             }
-            Err(err) => {
-                if stop.load(Ordering::Relaxed) || terminating() {
-                    break;
-                }
-                eprintln!("vendetta-telegram-group: getUpdates error: {err:#}");
-                if vendetta_telegram_bot::api::wait_until(Instant::now() + error_backoff, &stop)
-                    .is_err()
-                {
-                    break;
-                }
-            }
+        };
+        if tx.send(updates).is_err() {
+            return;
         }
     }
 }
