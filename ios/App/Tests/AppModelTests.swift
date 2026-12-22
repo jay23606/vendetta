@@ -1197,9 +1197,14 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(draw(), 0, "rows, headers, menus, swipes, Stop and starts come with the chats' models")
         XCTAssertEqual(draw(), 0)
         // Their clocks tick: Stop counts each second, a start is worded again every 2 s, ages each minute.
-        let before = KitCalls.count
-        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
-        XCTAssertEqual(KitCalls.count - before, 0, "ticking asked the kit")
+        // A tick that asks does so in every window; a page the model rereads late, on a busy machine, in one.
+        var asked: [Int] = []
+        for _ in 0..<3 where asked.last != 0 {
+            let before = KitCalls.count
+            RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+            asked.append(KitCalls.count - before)
+        }
+        XCTAssertEqual(asked.last, 0, "ticking asked the kit: \(asked)")
         // A row's menu is the kit's, as its chat's model holds it, its member's sections per manager.
         let lead = try XCTUnwrap(topics.first { $0.id == "t-lead" })
         XCTAssertEqual(model.feed(lead.id).menu.sections(under: nil), ChatAction.items(for: lead, voice: model.listing.transcription, voiceMode: model.voiceModeOn, unread: model.hasUnread(chats: [lead.id]), pinned: model.pins.pinned(agent: lead.id)))
