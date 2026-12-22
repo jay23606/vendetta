@@ -39,9 +39,8 @@ counts from `VENDETTA_SLOTS`, `VENDETTA_GATE_SLOTS`, `VENDETTA_INTEGRATION_SLOTS
 
 ## Which checks run where
 
-`tests/run.py` skips a check whose `needs` (in `tests/map.toml`) names a program not installed;
-a check exiting 77 is skipped, not failed. Podman, Docker, VM, Hyprland, Kitty, PipeWire, `bwrap`,
-and isim checks are Linux only.
+Podman, Docker, VM, Hyprland, Kitty, PipeWire, `bwrap`, and isim checks are Linux only; `tests/run.py`
+names each check it skips for a missing program.
 
 macOS CI runs `cargo test`, all of a crate's tests in one process (Linux's nextest runs each alone).
 Process-wide state (env vars, PATH, statics holding stand-ins) breaks there: use thread-local test

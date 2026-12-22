@@ -5,20 +5,8 @@
 Each Deploy round runs `tests/run.py --tier deploy --changed LAST --round --run` on the owner's host, where LAST is
 the commit the round before installed (`~/.local/bin/.vendetta-commit`). It runs the gate's checks for the
 round's diff, less those with `deploy = false` (`tests/rust-tests`: each branch ran it in its gate), and
-every round, the deploy smoke:
-
-| Check | Why it gates a ship |
-| --- | --- |
-| `tmux_smoke.py` | the worker and the chooser on tmux, the main surface |
-| `no_tmux.py` | agents outside tmux, listed and controlled |
-| `chats.py` | the Master starts in Chats; agents created from the CLI |
-| `owner_check.py` | who counts as the owner: the approvals invariant |
-| `plugin_shipped_start.py` | a shipped plugin starts once its binary arrives |
-| `install_plugins.py`, `install_binary.py` | what `install.sh` resolves and how it replaces binaries |
-| `claude_master.py`, `claude_master_start.py` | the Claude Master launches |
-| `claude_approval.py` | the owner answers a real Claude Code permission dialog |
-| `coordinator_setup.py` | the coordinator's setup |
-| `cd web && bun run check` | the web client typechecks |
+every round, the deploy smoke: the checks at `tier = "deploy"` in `tests/map.toml`, each a surface that must
+work for a build to ship.
 
 A deploy check slower than ten seconds goes to nightly.
 
@@ -29,10 +17,7 @@ after the push (`deploy = "after"`, `--after`), the iOS app's (`linux-check.sh`,
 ## Nightly
 
 `.github/workflows/nightly.yml` runs every other check at 01:00 UTC on main, on GitHub's hosted runners,
-and by hand. Its jobs run `run.py --tier nightly --hosted --group GROUP --shard K/N`:
-`lint` and `rust` in one job (the whole workspace, doc tests too, in Fedora 43 for the HUD's GTK), `web`,
-`containers`, `vm` (KVM, two shards), `desktop` (Kitty under Xvfb, PipeWire), `other` (four shards),
-and `ios` (`ios/scripts/ci.sh` on a simulator).
+and by hand (`only` names jobs). Its setup is ci.yml's: `.github/actions/`.
 
 ## No logins
 
