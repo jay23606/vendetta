@@ -146,3 +146,127 @@ fn of_two_chats_of_one_session_the_live_one_opens() {
     assert_eq!(shown(&ended).conversation, shown(&live).conversation);
     assert_ne!(shown(&ended).fleet_key, shown(&live).fleet_key);
 }
+
+/// Two chats of one session on `ARCH`, the host's and its sandbox's, and the
+/// Master's, on an app that knows the workers `known`.
+fn copies(known: &[&str]) -> (tempfile::TempDir, Arc<Hub>, [String; 3]) {
+    let (directory, hub, mut app) = hub();
+    let group = app.create_group("shop", "shop").unwrap();
+    let mut chat = |name: &str| app.create(name, Some(&group)).unwrap().thread.unwrap();
+    let chats = [
+        chat("▶ shop / CTO"),
+        chat("■ shop / CTO"),
+        chat("▶ shop / CEO"),
+    ];
+    let master = vendetta_protocol::serialized_key("conversation", &["claude", "master"]);
+    let mut state = hub.lock();
+    let ids: Vec<String> = known.iter().map(|id| (*id).to_owned()).collect();
+    state.set_worker_names(ids.clone(), ids);
+    state.set_chats(vec![
+        bound(&chats[0], &on(ARCH, &own())),
+        BoundChat {
+            sandbox: Some(wire::AgentSandbox {
+                name: "shop".into(),
+                state: wire::SandboxState::Running,
+            }),
+            ..bound(&chats[1], &on(ARCH, &boxed()))
+        },
+        BoundChat {
+            master: true,
+            ..bound(&chats[2], &on(OTHER, &master))
+        },
+    ]);
+    drop(state);
+    (directory, hub, chats)
+}
+
+#[test]
+fn a_removed_workers_chat_is_opened_by_no_link() {
+    let hash = conversation_hash(&own());
+    let (_directory, hub, _) = copies(&[OTHER]);
+    assert_eq!(hub.lock().linked_chat(&hash, None), None);
+    // One listed copy opens, though the removed worker's still reads live.
+    let (_directory, hub, [live, ended, _]) = copies(&[OTHER, ARCH]);
+    let mut state = hub.lock();
+    assert_eq!(state.linked_chat(&hash, None), Some(&live));
+    state.set_chats(vec![
+        bound(&live, &on(ARCH, &own())),
+        bound(&ended, &on(OTHER, &boxed())),
+    ]);
+    state.set_worker_names(vec![OTHER.into()], vec![OTHER.into()]);
+    assert_eq!(state.linked_chat(&hash, None), Some(&ended));
+    // Nor is a deleted chat.
+    state.persisted.topics.get_mut(&ended).unwrap().deleted = true;
+    assert_eq!(state.linked_chat(&hash, None), None);
+}
+
+#[test]
+fn a_member_shows_under_its_own_manager_never_the_managers_copy() {
+    let (_directory, hub, [host, boxed_chat, member]) = copies(&[ARCH, OTHER]);
+    let mut state = hub.lock();
+    let mut managed = |managers: &[String], chats: &[(&str, String)]| {
+        let mut bound: Vec<BoundChat> = chats.iter().map(|(chat, key)| bound(chat, key)).collect();
+        bound.push(BoundChat {
+            managers: managers.to_vec(),
+            ..self::bound(&member, "member")
+        });
+        state.set_chats(bound);
+        state.wire_topic(state.topic(&member).unwrap()).managers
+    };
+    let both = [(&*host, own()), (&*boxed_chat, boxed())];
+    assert_eq!(managed(&[own()], &both), [host.clone()]);
+    assert_eq!(managed(&[boxed()], &both), [boxed_chat.clone()]);
+    assert!(managed(&[boxed()], &both[..1]).is_empty());
+}
+
+/// The Master acts on whom the owner looks at: one of two copies is named
+/// apart, by its key as the Master's worker lists it and by its place.
+#[test]
+fn looking_at_a_copy_names_that_copy_to_the_master() {
+    let (_directory, hub, [host, boxed_chat, master]) = copies(&[ARCH, OTHER]);
+    let mut state = hub.lock();
+    let mut marker = |looking_at: String| {
+        state.set_command(1, true, Some(looking_at));
+        state.command_marker(1, None).unwrap()
+    };
+    let told = |hash: String, place: &str| {
+        format!(
+            " Looking at \"CTO\" ({}), the copy {place}.]",
+            link(&hash, None)
+        )
+    };
+    let (host_key, boxed_key) = (on(ARCH, &own()), on(ARCH, &boxed()));
+    let said = marker(key_hash(&host_key));
+    assert!(
+        said.ends_with(&told(
+            key_hash(&host_key),
+            &format!("in no sandbox on worker \"{ARCH}\"")
+        )),
+        "{said}"
+    );
+    let said = marker(key_hash(&boxed_key));
+    assert!(
+        said.ends_with(&told(
+            key_hash(&boxed_key),
+            &format!("in sandbox \"shop\" on worker \"{ARCH}\"")
+        )),
+        "{said}"
+    );
+    // A Master on the same worker lists them without the worker's id.
+    let nearby = vendetta_protocol::serialized_key("conversation", &["claude", "near"]);
+    state.set_chats(vec![
+        bound(&host, &host_key),
+        bound(&boxed_chat, &boxed_key),
+        BoundChat {
+            master: true,
+            ..bound(&master, &on(ARCH, &nearby))
+        },
+    ]);
+    let said = state.command_marker(1, None).unwrap();
+    assert!(said.contains(&link(&key_hash(&boxed()), None)), "{said}");
+    // With one chat of the session, the link every place writes.
+    state.set_chats(vec![bound(&boxed_chat, &boxed_key)]);
+    let said = state.command_marker(1, None).unwrap();
+    let plain = format!("({}).]", link(&conversation_hash(&own()), None));
+    assert!(said.ends_with(&plain), "{said}");
+}

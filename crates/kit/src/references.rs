@@ -86,7 +86,10 @@ pub fn clean(refs: Vec<wire::Ref>) -> Option<Vec<wire::Ref>> {
 
 /// The chat held here that a conversation hash names: the one the tapped
 /// message's `linked` refs give, else the chat of that conversation, else one
-/// any other message's refs give, newest first.
+/// any other message's refs give, newest first. Of a session's copies the live
+/// one opens, then the one in the fewest places around it, then the first, as
+/// the server chooses (`vendetta_app_wire::conversation::opened`); the copy in
+/// the place the link was written in is the server's to say, in `linked`.
 pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<String> {
     let hash = hash.to_ascii_lowercase();
     let named = |refs: &[wire::Ref]| {
@@ -106,7 +109,11 @@ pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<Strin
         .topics
         .values()
         .filter(|t| t.conversation.as_deref() == Some(hash.as_str()))
-        .min_by_key(|t| t.state == crate::models::AgentState::Exited)
+        .min_by_key(|t| {
+            let exited = t.state == crate::models::AgentState::Exited;
+            let around = [t.sandbox.is_some(), t.worker.is_some(), t.shared.is_some()];
+            (exited, around.into_iter().filter(|is| *is).count(), &t.id)
+        })
     {
         return Some(topic.id.clone());
     }
@@ -263,5 +270,36 @@ mod tests {
             Some("4")
         );
         assert_eq!(reply(&state, Some("t1"), &"0".repeat(16)), None);
+    }
+
+    #[test]
+    fn of_a_sessions_copies_the_live_then_the_nearest_opens() {
+        let topic = |id: &str, state: &str, extra: Value| {
+            let mut topic = json!({"id": id, "title": id, "state": state, "group": "g", "master": false,
+                "manager": false, "read": "0", "created_ms": 1, "muted": false, "kept": false,
+                "ephemeral": false, "reload_pending": false, "conversation": HASH});
+            let extra = extra.as_object().unwrap().clone();
+            topic.as_object_mut().unwrap().extend(extra);
+            topic
+        };
+        let boxed = json!({"sandbox": {"name": "shop", "state": "running"}});
+        let away = json!({"sandbox": {"name": "shop", "state": "running"},
+            "worker": {"id": "00112233aabbccdd", "name": "arch"}});
+        let opened = |topics: Value| {
+            let state = state(&[
+                json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d1",
+                "features": {}, "groups": [], "root_read": "0", "queues": [], "older": [],
+                "topics": topics, "messages": []}),
+            ]);
+            topic_of(&state, HASH, &[])
+        };
+        let host = topic("t3", "idle", json!({}));
+        let (away, boxed) = (topic("t1", "idle", away), topic("t2", "idle", boxed));
+        assert_eq!(opened(json!([away, boxed, host])).as_deref(), Some("t3"));
+        assert_eq!(opened(json!([away, boxed])).as_deref(), Some("t2"));
+        let ended = topic("t0", "exited", json!({}));
+        assert_eq!(opened(json!([ended, away])).as_deref(), Some("t1"));
+        let twin = topic("t4", "idle", json!({}));
+        assert_eq!(opened(json!([twin, host])).as_deref(), Some("t3"));
     }
 }

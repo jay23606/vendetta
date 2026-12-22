@@ -134,11 +134,11 @@ Events (`type`):
   `{place, path, name, branch?, cwd?}` is the checkout or worktree its agent works in, `name` its folder's, `branch` the branch it has out (a detached one's short commit), `cwd` the agent's own folder with the home folder written `~`:
   apps group a project's chats by it (`place` and `path`), absent in Chats and for another
   person's chats. `conversation` is
-  the 32-hex hash of the chat's conversation, as `vendetta://conversation/HASH` and
-  `command {looking_at}` name it ([References](#references)), absent while the chat has no
-  conversation bound;
-  `fleet_key`, absent then too, names it alike on every endpoint of a coordinator's fleet
-  ([Workers](#workers)). `created_ms` is when the chat's conversation was created, as the
+  the 32-hex hash of the chat's conversation, as `vendetta://conversation/HASH`
+  names it ([References](#references)), absent while the chat has no conversation bound:
+  only links go by it, since a session's copies in other places share it;
+  `fleet_key`, absent then too, names this chat alone, alike on every endpoint of a
+  coordinator's fleet ([Workers](#workers)), and `command {looking_at}` names it by that. `created_ms` is when the chat's conversation was created, as the
   worker's listings give it ([`created_ms`](/building/protocol/#methods)), else when the chat was made.
   A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
   agent, never its name, and stays once given, as a Master that exits before its first message
@@ -1495,8 +1495,8 @@ browser has no recognition of its own.
 ### Command mode
 
 `command {on, looking_at?}` puts the device in command mode (`on: true`) or takes it
-out, and is sent again whenever `looking_at` changes: the `conversation_key` hash (32
-hex) of the agent open beside the Master in the command screen, absent when none. It
+out, and is sent again whenever `looking_at` changes: the `fleet_key`, else the
+`conversation`, of the chat open beside the Master in the command screen, absent when none. It
 holds for the connection: a dropped connection is `on: false`. The server calls the
 worker's [`set_command_mode`](/building/protocol/#command-mode) for the device, and sends it
 again after reconnecting to the worker. While a device is on:
@@ -1510,7 +1510,9 @@ again after reconnecting to the worker. While a device is on:
   ```
 
   The "Looking at" sentence comes only with `looking_at`; `TITLE` is that agent's
-  title, quoted as untrusted data, one line of at most 80 characters. The server
+  title, quoted as untrusted data, one line of at most 80 characters. When its session has
+  a copy in another place, `HASH` is that of its key as the Master's worker lists it, and
+  the place follows: `…HASH), the copy in sandbox "NAME" on worker "NAME".` The server
   takes the command feed's waiting events from the worker
   ([`command_feed_take`](/building/protocol/#command-mode)) and puts their notice after the
   owner's words, separated by a blank line, so the Master answers with everything

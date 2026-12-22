@@ -1933,13 +1933,14 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	/// the agent's state, and queue what the owner writes meanwhile.
 	public let start: WireStart?
 	/// The hash of the chat's conversation, as `vendetta://conversation/HASH`
-	/// and command mode's `looking_at` name it; absent while none is bound.
+	/// names it; a session's copies in other places share it, so only links
+	/// go by it. Absent while none is bound.
 	public let conversation: String?
 	/// The chat's conversation as every endpoint of a coordinator's fleet
 	/// names it alike, its worker's id with it: the coordinator's app and
 	/// each worker's give the same chat their own `id`, so a client that
-	/// switches endpoints finds its chats again by this. Absent while none is
-	/// bound.
+	/// switches endpoints finds its chats again by this, and what acts on one
+	/// chat names it by this. Absent while none is bound.
 	public let fleet_key: String?
 	/// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
 	public let provider: String?

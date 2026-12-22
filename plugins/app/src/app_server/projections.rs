@@ -102,9 +102,14 @@ pub(super) fn linked_chat(shared: &Shared, hash: &str) -> Result<wire::LinkedCha
     let bound = shared.hub.lock().linked_chat(hash, None).cloned();
     // Until the router first reports its chats, as after a restart, its file names them.
     let topic = bound.or_else(|| {
-        let (_, chat) = cached.chats.iter().find(|(key, _)| names(key))?;
-        let hub = shared.hub.lock();
-        hub.topic(chat).is_some().then(|| chat.clone())
+        let mut named: Vec<(&String, &str)> = cached
+            .chats
+            .iter()
+            .filter(|(key, _)| names(key))
+            .map(|(key, chat)| (chat, key.as_str()))
+            .collect();
+        named.sort_unstable();
+        shared.hub.lock().opened(named, None).cloned()
     });
     if topic.is_some() {
         return Ok(wire::LinkedChat {

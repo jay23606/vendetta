@@ -144,6 +144,10 @@ pub(super) fn progress_plan() -> Value {
         let mut state = hub.lock();
         for (link, chat) in [(LOGIN, "t-login"), (TESTS, "t-tests"), (DOCS, "t-docs")] {
             let hash = vendetta_protocol::reference::parse(link).unwrap().hash;
+            let mut meta = state.persisted.topics[&chat_topic].clone();
+            meta.id = chat.into();
+            state.persisted.topics.insert(chat.into(), meta);
+            state.conversation_keys.insert(chat.into(), chat.into());
             state.links.insert(hash, vec![chat.into()]);
         }
     }

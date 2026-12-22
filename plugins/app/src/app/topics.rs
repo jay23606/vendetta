@@ -167,7 +167,7 @@ impl State {
         };
         let mut managers: Vec<String> = Vec::new();
         for key in keys {
-            if let Some(manager) = self.chat_of(key)
+            if let Some(manager) = self.chats.get(key)
                 && *manager != topic.id
                 && shown(manager)
                 && !managers.contains(manager)
@@ -273,29 +273,39 @@ impl State {
             .map_or(key.into(), Into::into)
     }
 
-    /// The chat of the conversation `key`, as this place or another names it.
-    fn chat_of(&self, key: &str) -> Option<&String> {
-        self.chats.get(key).or_else(|| {
-            self.linked_chat(&vendetta_protocol::reference::conversation_hash(key), None)
+    /// The very chat a client names by its `fleet_key`.
+    pub(crate) fn chat_with_fleet_key(&self, fleet_key: &str) -> Option<&String> {
+        self.conversation_keys.keys().find(|topic| {
+            self.topic(topic).is_some()
+                && !self.worker_gone(topic)
+                && self.topic_fleet_key(topic).as_deref() == Some(fleet_key)
         })
     }
 
     /// The chat a link's `hash` opens, for a link written in chat `from`.
+    /// Opening only: what acts on a chat's agent finds it by its own key, as
+    /// the hash also names the session's copies in other places.
     pub(crate) fn linked_chat(&self, hash: &str, from: Option<&str>) -> Option<&String> {
-        let named = self.links.get(&hash.to_ascii_lowercase())?;
-        if let [only] = named.as_slice() {
-            return Some(only);
-        }
         let key = |topic: &str| self.conversation_keys.get(topic).map(String::as_str);
-        vendetta_protocol::reference::opened(
-            named.iter().filter_map(|topic| {
-                let live = self
-                    .topic(topic)
-                    .is_some_and(|meta| self.topic_state(meta) != TopicState::Exited);
-                Some((topic, key(topic)?, live))
-            }),
+        let named = self.links.get(&hash.to_ascii_lowercase())?;
+        self.opened(
+            named.iter().filter_map(|topic| Some((topic, key(topic)?))),
             from.and_then(key),
         )
+    }
+
+    /// Which of `chats`, each with its conversation's key, a link written in
+    /// the conversation `from` opens: one the apps show.
+    pub(crate) fn opened<'c>(
+        &self,
+        chats: impl IntoIterator<Item = (&'c String, &'c str)>,
+        from: Option<&str>,
+    ) -> Option<&'c String> {
+        let shown = chats.into_iter().filter_map(|(topic, key)| {
+            let meta = self.topic(topic).filter(|_| !self.key_gone(key))?;
+            Some((topic, key, self.topic_state(meta) != TopicState::Exited))
+        });
+        vendetta_protocol::reference::opened(shown, from)
     }
 
     /// A conversation `key` as every endpoint of the fleet names it, hashed:
@@ -1150,6 +1160,13 @@ impl State {
                 .is_some_and(|id| !self.worker_ids.contains(id))
     }
 
+    /// Whether the conversation `key` is such a worker's.
+    fn key_gone(&self, key: &str) -> bool {
+        !self.worker_ids.is_empty()
+            && vendetta_protocol::worker_identity(key)
+                .is_some_and(|(id, _)| !self.worker_ids.iter().any(|known| known == id))
+    }
+
     /// On the coordinator's own app, the worker it is relayed through.
     pub(crate) fn own_worker(&self) -> Option<&wire::TopicWorker> {
         self.own_worker.as_ref()
@@ -1208,10 +1225,13 @@ impl State {
                 wire::OriginKind::Agent => wire::clean_title(name, None),
                 _ => name.clone(),
             }),
-            topic: origin
-                .conversation_key
-                .as_ref()
-                .and_then(|key| self.chat_of(key).cloned()),
+            topic: origin.conversation_key.as_ref().and_then(|key| {
+                let hash = || vendetta_protocol::reference::conversation_hash(key);
+                self.chats
+                    .get(key)
+                    .or_else(|| self.linked_chat(&hash(), None))
+                    .cloned()
+            }),
             via: origin.via.clone(),
         }
     }
