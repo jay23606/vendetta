@@ -461,6 +461,7 @@ final class ScreenRowTests: XCTestCase {
         }
         func tall(_ window: UIWindow) -> CGFloat {
             func scrolls(_ view: UIView) -> [UIScrollView] { [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls) }
+            window.rootViewController?.view.setNeedsLayout()
             window.rootViewController?.view.layoutIfNeeded()
             return scrolls(window).map(\.contentSize.height).max() ?? 0
         }
@@ -488,7 +489,10 @@ final class ScreenRowTests: XCTestCase {
         // One that ends with its outcome still unknown changes in its runs alone: they are read with every list.
         let reads = MockPlanner.runReads
         model.refreshSchedules()
-        for _ in 0..<200 where MockPlanner.runReads < reads + 2 { try await Task.sleep(nanoseconds: 25_000_000) }
+        for _ in 0..<200 where MockPlanner.runReads < reads + 2 {
+            _ = (tall(left), tall(fresh))
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
         XCTAssertEqual(MockPlanner.runReads, reads + 2, "by both that are open")
         _ = await model.changeSchedule("delete", ["id": .string(id)])
     }
