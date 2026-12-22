@@ -14,7 +14,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc, slice};
 
 /// What the first screen spends on hunks before later files come on request.
 const FIRST: usize = 200 * 1024;
@@ -23,7 +23,7 @@ const FIRST_FILES: usize = 40;
 /// What a page spends on hunks at most, files the owner opened included.
 const MOST: usize = 1800 * 1024;
 /// Commits a list shows at a time.
-const COMMITS: usize = 200;
+pub(crate) const COMMITS: usize = if cfg!(test) { 10 } else { 200 };
 /// Files a view shows at a time.
 const FILES: usize = 300;
 
@@ -436,14 +436,16 @@ impl Plugin {
             .cache
             .commits(mirror, &revision.merge_base, &revision.tip)?;
         let limit = self.more.get(page).copied().unwrap_or(COMMITS);
+        let shown = &commits[..limit.min(commits.len())];
+        let counts = self.cache.line_counts(mirror, shown)?;
         let mut nodes = Vec::new();
         let mut keys = Vec::new();
-        for commit in commits.iter().take(limit) {
+        for (commit, (add, del)) in shown.iter().zip(counts) {
             let short = &commit.sha[..12.min(commit.sha.len())];
             let key = format!("commit:{short}");
             let spans = vec![
                 json!({"text": &commit.sha[..8.min(commit.sha.len())], "mono": true, "faint": true}),
-                json!({"text": format!("+{} −{}", commit.add, commit.del), "mono": true}),
+                json!({"text": format!("+{add} −{del}"), "mono": true}),
                 json!({"time": commit.time_ms, "style": "age"}),
             ];
             nodes.push((
@@ -527,11 +529,19 @@ impl Plugin {
         }
         let sha = sha.context("That commit is in none of the change's revisions")?;
         let parent = mirror.parent(&sha);
-        let stat = self
+        let logged = self
             .cache
             .commits(mirror, &revision.merge_base, &revision.tip)
             .ok()
             .and_then(|all| all.iter().find(|c| c.sha == sha).cloned());
+        let (add, del) = logged
+            .as_ref()
+            .and_then(|c| self.cache.line_counts(mirror, slice::from_ref(c)).ok())
+            .and_then(|counts| counts.first().copied())
+            .unwrap_or_default();
+        let (subject, author) = logged
+            .map(|c| (c.subject, c.author))
+            .unwrap_or_else(|| (sha.clone(), String::new()));
         let local = if change.repo.remote.is_some() {
             Some(self.cache.not_on_remote(mirror, &revision.tip)?)
         } else {
@@ -587,9 +597,6 @@ impl Plugin {
                 None
             }
         });
-        let (subject, author, add, del) = stat
-            .map(|s| (s.subject, s.author, s.add, s.del))
-            .unwrap_or_else(|| (sha.clone(), String::new(), 0, 0));
         let mut header = json!({"kind": "header", "title": subject,
             "subtitle": format!("{short8} · {author} · +{add} −{del}"), "trailing": []});
         let mut notices = Vec::new();
