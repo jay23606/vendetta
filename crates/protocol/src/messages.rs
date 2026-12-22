@@ -209,6 +209,8 @@ pub enum InputBlockReason {
     Working,
     /// A dialog in the agent's terminal waits for an answer there.
     TerminalPrompt,
+    /// The agent's terminal could not be read, so a dialog could be open there.
+    ScreenUnread,
     /// The command opens a panel only the agent's terminal shows; never run.
     TerminalOnly,
     /// Send now found the message already taken into the running turn, which
@@ -248,6 +250,9 @@ impl InputBlockReason {
             Self::Working => "The agent is working on a turn; try again once it is idle.",
             Self::TerminalPrompt => {
                 "A dialog in the agent's terminal holds its input; answer it from its card here, or in the terminal."
+            }
+            Self::ScreenUnread => {
+                "Vendetta could not read the agent's terminal, so it cannot tell whether a dialog is open there. Try again, or type it in the terminal."
             }
             Self::Taken => {
                 "The agent already took this message into its turn, which goes on with it."

@@ -228,7 +228,8 @@ fn send_once(
     Ok(serde_json::to_value(receipt)?)
 }
 
-/// Captures `before`, refuses `Busy` without typing if `typing_lock` was
+/// Captures `before`, refuses `ScreenUnread` without typing if it could not
+/// be, or `Busy` if `typing_lock` was
 /// preempted by an owner Stop right before `target.submit`, marks the active
 /// paste across `target.submit`, and confirms the typed input.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -260,13 +261,13 @@ pub(in crate::control::methods) fn submit_guarded(
 }
 
 pub(in crate::control::methods) fn submit_guarded_with(
-    before: impl FnOnce() -> Option<(String, vendetta_harness::native::Typed)>,
+    before: impl FnOnce() -> Result<Option<(String, vendetta_harness::native::Typed)>>,
     target: &dyn vendetta_agents::terminals::terminal::Input,
     text: &str,
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
     confirm: impl FnOnce(Option<(String, vendetta_harness::native::Typed)>) -> Result<()>,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
-    let before = before();
+    let before = before().map_err(|_| InputBlockReason::ScreenUnread)?;
     if typing_lock.is_some_and(vendetta_agents::agents::screen_input::TypingLock::preempted) {
         return Err(InputBlockReason::Busy);
     }
@@ -412,6 +413,8 @@ pub(super) fn set_agent_choice(
                             unfinished = true;
                             follow_switch(control, &id, &current, &choice, first, command);
                         }
+                        // Sent already: a screen that cannot be read now is no
+                        // failure of it.
                         if inspection.is_some_and(|inspection| {
                             vendetta_agents::agents::dialogs::inspected(
                                 &inspection,
@@ -419,7 +422,7 @@ pub(super) fn set_agent_choice(
                                 pane.as_ref(),
                                 &*control.terminals,
                             )
-                            .is_some()
+                            .is_ok_and(|open| open.is_some())
                         }) {
                             return reject(InputBlockReason::TerminalPrompt);
                         }
@@ -672,6 +675,7 @@ pub(super) fn interrupt_agent(
         )? {
             Stop::Sent => {}
             Stop::Busy => return reject(InputBlockReason::Busy),
+            Stop::Unread => return reject(InputBlockReason::ScreenUnread),
             // Nothing typed: the caller settles at once, nothing uncertain.
             Stop::Refused(why) => {
                 eprintln!("vendetta: interrupt of {} refused: {why}", args.id);

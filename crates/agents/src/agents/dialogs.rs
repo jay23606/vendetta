@@ -1,6 +1,6 @@
 //! The owner's answer to a dialog an agent's terminal shows that its bridge
-//! did not raise (docs/dev/agents.md): typed into the agent's tmux pane as
-//! keys, then seen closed by its Mod. One its Mod could not describe is read
+//! did not raise (docs/dev/agents.md): typed into the agent's pane as keys,
+//! then seen closed by its Mod. One its Mod could not describe is read
 //! off the screen (`Blocker`): its numbered options, Esc, or leaving it.
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{KeyPress, Pane, Terminal};
@@ -51,24 +51,18 @@ fn remember_unclosed(id: &str) {
     }
 }
 
-/// Whether `pane` is a live tmux pane: keys are typed there alone, never into
-/// another host's terminal or an agent outside every host.
-pub(crate) fn in_tmux(pane: Option<&Pane>) -> bool {
-    pane.is_some_and(|pane| {
-        !pane.dead
-            && vendetta_protocol::pane::server_kind(&pane.server)
-                == Some(vendetta_protocol::pane::TMUX)
-    })
+/// `pane` while it is live, whichever terminal it is of: screens are read and
+/// keys typed there. An agent outside every terminal has none.
+pub(crate) fn live(pane: Option<&Pane>) -> Option<&Pane> {
+    pane.filter(|pane| !pane.dead)
 }
 
-/// What holds the agent's terminal, read off `screen` by its harness.
-pub fn blocker(provider: &str, screen: &str) -> Option<Blocker> {
-    crate::agents::harness_link::link(provider)
-        .ok()?
+/// What holds the agent's terminal, read off `screen` by its harness; an
+/// error when its harness could not be asked.
+pub fn blocker(provider: &str, screen: &str) -> Result<Option<Blocker>> {
+    crate::agents::harness_link::link(provider)?
         .get()
         .blocker(screen)
-        .ok()
-        .flatten()
 }
 
 fn clear_key_of(provider: &str, screen: &str) -> Option<String> {
@@ -85,17 +79,29 @@ fn clear_key_of(provider: &str, screen: &str) -> Option<String> {
         .flatten()
 }
 
-/// What holds the agent's tmux pane now, read off its screen.
-pub fn pane_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Option<Blocker> {
-    let pane = pane.filter(|_| in_tmux(pane))?;
-    let screen = host.capture(pane, 0).ok()?;
-    blocker(agent.provider.as_str(), &screen)
+/// What holds the agent's pane now, read off its screen: the same check in
+/// every terminal. An error when the screen could not be read, which says
+/// nothing of what is open there.
+pub fn pane_blocker(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Result<Option<Blocker>> {
+    let Some(pane) = live(pane) else {
+        return Ok(None);
+    };
+    blocker(agent.provider.as_str(), &host.capture(pane, 0)?)
 }
 
 /// What holds the agent's terminal once its screen has settled: a screen read
 /// mid-redraw (agy repaints whole after a resize) can lack its prompt for a
 /// moment, so a blocker counts only once it stays across a second of reads.
-pub fn settled_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Option<Blocker> {
+/// An error when a read failed: nothing may be typed.
+pub fn settled_blocker(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Result<Option<Blocker>> {
     settled_blocker_with(|| pane_blocker(agent, pane, host), std::thread::sleep)
 }
 
@@ -106,11 +112,13 @@ pub fn settled_undismissible_blocker(
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
-) -> Option<Blocker> {
+) -> Result<Option<Blocker>> {
     settled_blocker_with(
         || {
-            let pane = pane.filter(|_| in_tmux(pane))?;
-            let screen = host.capture(pane, 0).ok()?;
+            let Some(pane) = live(pane) else {
+                return Ok(None);
+            };
+            let screen = host.capture(pane, 0)?;
             blocker_ignoring_clearable(
                 &screen,
                 |s| blocker(agent.provider.as_str(), s),
@@ -123,26 +131,26 @@ pub fn settled_undismissible_blocker(
 
 fn blocker_ignoring_clearable(
     screen: &str,
-    read_blocker: impl FnOnce(&str) -> Option<Blocker>,
+    read_blocker: impl FnOnce(&str) -> Result<Option<Blocker>>,
     clear_key: impl FnOnce(&str) -> Option<String>,
-) -> Option<Blocker> {
+) -> Result<Option<Blocker>> {
     let blocker = read_blocker(screen)?;
-    if clear_key(screen).is_some() {
-        return None;
-    }
-    Some(blocker)
+    Ok(blocker.filter(|_| clear_key(screen).is_none()))
 }
 
 fn settled_blocker_with(
-    mut read: impl FnMut() -> Option<Blocker>,
+    mut read: impl FnMut() -> Result<Option<Blocker>>,
     sleep: impl Fn(Duration),
-) -> Option<Blocker> {
+) -> Result<Option<Blocker>> {
     let mut blocker = read()?;
     for _ in 0..4 {
+        if blocker.is_none() {
+            break;
+        }
         sleep(SETTLE);
         blocker = read()?;
     }
-    Some(blocker)
+    Ok(blocker)
 }
 
 /// Clears what holds the agent's idle prompt before input is typed, by the
@@ -158,7 +166,7 @@ pub fn clear_prompt(
     if !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts {
         return Ok(false);
     }
-    let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
+    let Some(pane) = live(pane) else {
         return Ok(false);
     };
     let mut own_lock = None;
@@ -220,17 +228,19 @@ fn bridged(agent: &Agent) -> bool {
     crate::agents::harness::capabilities(agent.provider.as_str()).has_mod
 }
 
-/// `unseen`, which its bridge cannot tell from the progress of the command
-/// that may open it, where the agent's tmux pane shows it asks: progress is
-/// never a choice under that question, and a screen that cannot be read says
-/// nothing.
+/// Whether the agent's pane shows that `unseen` asks, which its bridge cannot
+/// tell from the progress of the command that may open it: progress is never
+/// a choice under that question. An error when that is not known.
 pub(crate) fn on_pane(
     unseen: &Dialog,
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
-) -> bool {
-    asks_unseen(unseen, pane_blocker(agent, pane, host).as_ref())
+) -> Result<bool> {
+    Ok(asks_unseen(
+        unseen,
+        pane_blocker(agent, pane, host)?.as_ref(),
+    ))
 }
 
 fn asks_unseen(unseen: &Dialog, blocker: Option<&Blocker>) -> bool {
@@ -256,10 +266,12 @@ pub fn open_dialog(
     host: &dyn Terminal,
 ) -> Result<Option<Dialog>> {
     if bridged(agent) {
-        let inspection = crate::agents::interactive::inspect(agent, start)?;
-        return Ok(inspection.and_then(|inspection| inspected(&inspection, agent, pane, host)));
+        return match crate::agents::interactive::inspect(agent, start)? {
+            Some(inspection) => inspected(&inspection, agent, pane, host),
+            None => Ok(None),
+        };
     }
-    if agent.question_pending || pane_blocker(agent, pane, host).is_none() {
+    if agent.question_pending || !matches!(pane_blocker(agent, pane, host), Ok(Some(_))) {
         return Ok(None);
     }
     let base = Dialog {
@@ -276,25 +288,28 @@ pub fn open_dialog(
     }))
 }
 
-/// The open dialog of a bridged agent, by what its bridge just said of it.
+/// The open dialog of a bridged agent, by what its bridge just said of it. An
+/// error when its bridge names one for the screen to show, and the screen
+/// could not be read.
 pub fn inspected(
     inspection: &crate::agents::interactive::Inspection,
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
-) -> Option<Dialog> {
-    inspection.dialog.clone().or_else(|| {
-        inspection
-            .unseen
-            .clone()
-            .filter(|unseen| on_pane(unseen, agent, pane, host))
+) -> Result<Option<Dialog>> {
+    if inspection.dialog.is_some() {
+        return Ok(inspection.dialog.clone());
+    }
+    Ok(match &inspection.unseen {
+        Some(unseen) if on_pane(unseen, agent, pane, host)? => Some(unseen.clone()),
+        _ => None,
     })
 }
 
 /// Whether the owner can answer the dialog `id` from an app: shown in a
-/// tmux pane, and never typed into already.
+/// terminal's pane, and never typed into already.
 fn answerable(id: &str, pane: Option<&Pane>) -> bool {
-    in_tmux(pane) && !unclosed(id)
+    live(pane).is_some() && !unclosed(id)
 }
 
 /// A dialog its bridge could not describe, filled in from what `blocker`
@@ -335,10 +350,10 @@ fn screen_id(dialog: &Dialog) -> String {
 
 /// The dialog as `read_agent_dialog` shows it, filled in from the screen
 /// where its bridge could not describe it; its answer left out where the
-/// owner cannot give one from an app (no tmux pane, or typed once already).
+/// owner cannot give one from an app (no pane, or typed once already).
 pub fn shown(dialog: Dialog, agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Dialog {
-    let blocker = if dialog.answer.is_none() && in_tmux(pane) {
-        pane_blocker(agent, pane, host)
+    let blocker = if dialog.answer.is_none() {
+        pane_blocker(agent, pane, host).ok().flatten()
     } else {
         None
     };
@@ -421,7 +436,7 @@ fn press(key: &str) -> KeyPress {
 }
 
 /// Types the owner's `choice` into the dialog `dialog_id` the agent shows in
-/// its tmux pane, once, and waits for its Mod to see it closed. Refused,
+/// its pane, once, and waits for its Mod to see it closed. Refused,
 /// typing nothing, unless that dialog is still open, takes that answer, and
 /// shows on the pane's screen.
 pub fn answer(
@@ -432,7 +447,7 @@ pub fn answer(
     dialog_id: &str,
     choice: &DialogChoice,
 ) -> Result<Outcome> {
-    let _typing_lock = match pane.filter(|_| in_tmux(pane)) {
+    let _typing_lock = match live(pane) {
         Some(pane) => match crate::agents::screen_input::try_lock_pane(pane) {
             Some(lock) => Some(lock),
             None => return Ok(Outcome::Refused("not_on_screen")),
@@ -446,10 +461,10 @@ pub fn answer(
             .filter(|dialog| dialog.validate().is_ok())
     };
     let screen_blocker = || {
-        pane.filter(|_| in_tmux(pane))
+        live(pane)
             .and_then(|pane| host.capture(pane, 0).ok())
             .map(|screen| {
-                let read = blocker(agent.provider.as_str(), &screen);
+                let read = blocker(agent.provider.as_str(), &screen).ok().flatten();
                 (screen, read)
             })
     };
@@ -476,8 +491,8 @@ pub fn answer(
     if dialog.leaves(choice) {
         return Ok(Outcome::Left);
     }
-    let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
-        return Ok(Outcome::Refused("no_tmux"));
+    let Some(pane) = live(pane) else {
+        return Ok(Outcome::Refused("no_terminal"));
     };
     let shown = || {
         screen_blocker()
@@ -523,7 +538,7 @@ pub fn answer(
     }
 }
 
-/// Closes the read-only panel holding the agent's tmux pane (`/mcp`,
+/// Closes the read-only panel holding the agent's pane (`/mcp`,
 /// settings) with Esc, for the owner's message that arrives meanwhile: only
 /// once its screen has shown that panel past Claude's opening grace, and only
 /// a panel, never a dialog that asks. Its name once its Mod sees the keys
@@ -535,13 +550,13 @@ pub fn close_panel(
     host: &dyn Terminal,
     typing_lock: Option<&mut Option<crate::agents::screen_input::TypingLock>>,
 ) -> Result<Option<String>> {
-    let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
+    let Some(pane) = live(pane) else {
         return Ok(None);
     };
     let mut own_lock = None;
     crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane)?;
     let panel = || match pane_blocker(agent, Some(pane), host) {
-        Some(Blocker::Panel { name }) => Some(name),
+        Ok(Some(Blocker::Panel { name })) => Some(name),
         _ => None,
     };
     let Some(name) = panel() else {
@@ -799,7 +814,7 @@ mod tests {
     fn a_dialog_typed_into_once_that_stayed_open_is_the_terminals() {
         let mut open = dialog(DialogAnswer::Confirm, &["Accept", "Decline"]);
         open.id = "b".repeat(32);
-        assert!(!answerable(&open.id, None), "no tmux pane");
+        assert!(!answerable(&open.id, None), "no pane");
         remember_unclosed(&open.id);
         assert!(unclosed(&open.id));
         let failed = remember_unclosed_on_failure(&"c".repeat(32), || anyhow::bail!("gone"));
@@ -862,26 +877,26 @@ mod tests {
         let survey = blocker_ignoring_clearable(
             "survey",
             |_| {
-                Some(Blocker::Panel {
+                Ok(Some(Blocker::Panel {
                     name: "survey".into(),
-                })
+                }))
             },
             |s| (s == "survey").then(|| "0".into()),
         );
-        assert!(survey.is_none());
+        assert_eq!(survey.unwrap(), None);
 
         // A real permission prompt (`clear_key` = None) still blocks.
         let prompt = blocker_ignoring_clearable(
             "allow?",
             |_| {
-                Some(Blocker::Panel {
+                Ok(Some(Blocker::Panel {
                     name: "allow".into(),
-                })
+                }))
             },
             |_| None,
         );
         assert_eq!(
-            prompt,
+            prompt.unwrap(),
             Some(Blocker::Panel {
                 name: "allow".into()
             })

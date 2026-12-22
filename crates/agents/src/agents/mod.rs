@@ -5,6 +5,8 @@
 pub mod above;
 pub mod agent_cli;
 pub mod annotations;
+#[cfg(test)]
+mod any_terminal_tests;
 pub mod auto_delete;
 pub mod bindings;
 pub mod builds;

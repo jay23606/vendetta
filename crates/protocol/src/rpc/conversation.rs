@@ -562,7 +562,7 @@ pub struct ApprovalAnswered {
 
 /// The owner's answer to the dialog `dialog_id` an agent's terminal shows
 /// that its bridge did not raise: one of its options by index, or the text
-/// its field takes. Typed into the agent's tmux pane, then seen closed.
+/// its field takes. Typed into the agent's pane, then seen closed.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerAgentDialog {

@@ -62,7 +62,7 @@ pub(super) fn read_agent_approval(
 /// not raise (Claude's own confirmations, an MCP server's request), for the
 /// owner to read: `{id, dialog}`, `dialog` null when none is open. Its
 /// `answer` says how the owner can answer it from an app, absent where only
-/// the terminal can: an agent in no tmux pane, or a dialog typed into once.
+/// the terminal can: an agent in no pane, or a dialog typed into once.
 pub(super) fn read_agent_dialog(
     control: &mut Control,
     _name: &str,

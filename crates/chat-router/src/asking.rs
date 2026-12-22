@@ -10,7 +10,7 @@ fn refused_as(reason: &Value) -> Option<Answerable> {
     match reason.as_str()? {
         "exited" => Some(Answerable::message(Why::Exited)),
         "closed" => Some(Answerable::no_longer(Why::Closed)),
-        "unreachable" | "unavailable" | "terminal_only" | "no_tmux" => {
+        "unreachable" | "unavailable" | "terminal_only" | "no_terminal" => {
             Some(Answerable::no_longer(Why::Unreachable))
         }
         _ => None,

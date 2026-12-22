@@ -1,5 +1,5 @@
 //! What a harness tells of only on its screen (`screen_prompts`, agy): a
-//! running agent quiet for a second has its tmux pane read, at most once a
+//! running agent quiet for a second has its pane read, at most once a
 //! second. A picker of numbered options, its permission prompt, makes it
 //! input, "Permission needed", so the apps put its dialog to the owner
 //! (`read_agent_dialog`); its prompt waiting with nothing running, as after
@@ -9,10 +9,12 @@
 //! background task its screen shows makes it running. An agent whose Mod says
 //! its command may open a dialog the Mod cannot see (`unseen`: Claude's model
 //! switch) is read once a second while that command runs, and is input while
-//! the dialog shows. Reading types nothing.
+//! the dialog shows. A pane that cannot be read keeps what it last showed, and
+//! is read again after 10 s. Reading types nothing.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Pane, Terminal};
+use anyhow::Result;
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -25,8 +27,9 @@ use vendetta_protocol::State;
 const QUIET_MS: i64 = 1000;
 /// How often one running agent's pane is read.
 const EVERY: Duration = Duration::from_secs(1);
-/// How often an idle one's is: a turn agy ends fully idle can leave a
-/// background task running, which only its screen shows.
+/// How often an idle one's is, as a turn agy ends fully idle can leave a
+/// background task running, which only its screen shows; and one that could
+/// not be read, as each try may wait out its terminal.
 const EVERY_IDLE: Duration = Duration::from_secs(10);
 /// How long a reading is kept for an agent no longer asked about.
 const KEPT: Duration = Duration::from_secs(60);
@@ -42,10 +45,17 @@ enum Shown {
     Neither,
 }
 
+/// A reading of a pane: when, what it showed, or showed last when it could
+/// not be read, and whether it could.
+struct Reading {
+    at: Instant,
+    shown: Shown,
+    read: bool,
+}
+
 /// The last reading of each agent's pane, by its PID, pane (and the dialog
-/// looked for), and the time of its status, so a new status reads it again: when, and
-/// what it showed.
-type Readings = HashMap<(u32, String, i64), (Instant, Shown)>;
+/// looked for), and the time of its status, so a new status reads it again.
+type Readings = HashMap<(u32, String, i64), Reading>;
 vendetta_instance::instance_local! {
     static READ: Mutex<Option<Readings>> = Mutex::new(None);
 }
@@ -60,11 +70,8 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal, unseen: &HashMap<u32, Dialog>
             // One with its own question or approval open is told that alone.
             if matches!(agent.state, State::Idle | State::Running | State::Limited)
                 && shown(&pane.id, agent, &unseen.id, EVERY, || {
-                    if crate::agents::dialogs::on_pane(unseen, agent, Some(pane), host) {
-                        Shown::Prompt
-                    } else {
-                        Shown::Neither
-                    }
+                    let asks = crate::agents::dialogs::on_pane(unseen, agent, Some(pane), host)?;
+                    Ok(if asks { Shown::Prompt } else { Shown::Neither })
                 }) == Shown::Prompt
             {
                 let detail = native::detail(agent.provider.as_str(), "input");
@@ -91,55 +98,61 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal, unseen: &HashMap<u32, Dialog>
     }
 }
 
-/// What `agent`'s pane shows, read at most once `every`, for the dialog
+/// What `agent`'s pane shows, read at most once in `every`, for the dialog
 /// `unseen` names apart: one command's is never taken for the next one's.
 fn shown(
     pane: &str,
     agent: &Agent,
     unseen: &str,
     every: Duration,
-    read: impl FnOnce() -> Shown,
+    read: impl FnOnce() -> Result<Shown>,
 ) -> Shown {
     let key = (agent.pid, format!("{pane} {unseen}"), agent.updated_ms);
-    let cached = {
-        let mut read = READ.lock().unwrap_or_else(|poison| poison.into_inner());
-        let read = read.get_or_insert_with(HashMap::new);
-        read.retain(|_, (at, _)| at.elapsed() < KEPT);
-        read.get(&key)
-            .filter(|(at, _)| at.elapsed() < every)
-            .map(|(_, shown)| shown.clone())
+    let last = {
+        let mut known = READ.lock().unwrap_or_else(|poison| poison.into_inner());
+        let known = known.get_or_insert_with(HashMap::new);
+        known.retain(|_, reading| reading.at.elapsed() < KEPT);
+        match known.get(&key) {
+            Some(last) if last.at.elapsed() < if last.read { every } else { EVERY_IDLE } => {
+                return last.shown.clone();
+            }
+            last => last.map(|last| last.shown.clone()),
+        }
     };
-    cached.unwrap_or_else(|| {
-        let shown = read();
-        READ.lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .get_or_insert_with(HashMap::new)
-            .insert(key, (Instant::now(), shown.clone()));
-        shown
-    })
+    let now = read();
+    let read = now.is_ok();
+    let shown = now.unwrap_or_else(|_| last.unwrap_or(Shown::Neither));
+    READ.lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(
+            key,
+            Reading {
+                at: Instant::now(),
+                shown: shown.clone(),
+                read,
+            },
+        );
+    shown
 }
 
-fn read(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Shown {
-    if !crate::agents::dialogs::in_tmux(Some(pane)) {
-        return Shown::Neither;
+fn read(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {
+    if pane.dead {
+        return Ok(Shown::Neither);
     }
-    let Ok(screen) = host.capture(pane, 0) else {
-        return Shown::Neither;
-    };
+    let screen = host.capture(pane, 0)?;
     let provider = agent.provider.as_str();
-    if let Some(Blocker::Choice { .. }) = crate::agents::dialogs::blocker(provider, &screen) {
-        return Shown::Prompt;
+    if let Some(Blocker::Choice { .. }) = crate::agents::dialogs::blocker(provider, &screen)? {
+        return Ok(Shown::Prompt);
     }
-    crate::agents::harness_link::link(provider)
-        .ok()
-        .and_then(|link| link.get().screen_status(&screen).ok().flatten())
-        .map_or(Shown::Neither, |status| {
-            if status.idle {
-                Shown::Idle(status.detail)
-            } else {
-                Shown::Running(status.detail)
-            }
-        })
+    let status = crate::agents::harness_link::link(provider)?
+        .get()
+        .screen_status(&screen)?;
+    Ok(match status {
+        Some(status) if status.idle => Shown::Idle(status.detail),
+        Some(status) => Shown::Running(status.detail),
+        None => Shown::Neither,
+    })
 }
 
 /// A running agent whose status has not changed for a second.
@@ -201,7 +214,7 @@ mod tests {
                 ("next", Shown::Neither),
                 ("first", Shown::Neither)
             ]
-            .map(|(unseen, now)| shown("%1", &agent, unseen, EVERY_IDLE, || now)),
+            .map(|(unseen, now)| shown("%1", &agent, unseen, EVERY_IDLE, || Ok(now))),
             [Shown::Prompt, Shown::Neither, Shown::Prompt],
             "one command's dialog was taken for the next one's"
         );

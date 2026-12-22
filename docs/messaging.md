@@ -162,11 +162,11 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   what was accepted. Answering locally removes the buttons.
 - **Approvals** are never offered in Telegram or Discord: answer a permission dialog in
   the terminal, or a Claude Code or omp one in the [apps](apps.md#questions-and-approvals).
-  Antigravity's permission prompt, read off its tmux pane, comes to every chat as a
+  Antigravity's permission prompt, read off its terminal, comes to every chat as a
   card with its own options, as below.
 - **Claude's own prompts** in its terminal, such as its offer to switch models after a
   flagged message, its usage-credit consent, or an MCP server's request, come to every
-  chat as a question card when Claude runs in a tmux pane: pick an
+  chat as a question card when Claude runs in tmux or Kitty: pick an
   option, or reply to the card with one, or with the text an MCP form's field asks
   for. A form's checkbox is ticked when you press Accept. Vendetta types your answer into Claude's terminal and checks the dialog closed;
   if it stayed open, the chat says so and you answer it there. Messages you send
@@ -177,10 +177,11 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   numbered options becomes a card with those options and Cancel (Esc). Anything else
   Claude reports, and Codex's `/resume` list, shows the terminal's text with Dismiss
   (Esc) and Leave it. Your message waits until it closes; nothing is typed into it. A
-  screen Vendetta does not recognise holds nothing. In omp and OpenCode your
+  screen Vendetta does not recognise holds nothing. If Vendetta cannot read the terminal at
+  all, your message is not sent and the chat says why; send it again, or type it there. In omp and OpenCode your
   messages go past anything open in their terminal; only a slash command waits behind one of
   their selectors or dialogs, on a card with its text, Dismiss (Esc), and Leave it. Other MCP forms, such as one of
-  several fields or a number, and Claude outside tmux get a message instead,
+  several fields or a number, and Claude outside tmux and Kitty get a message instead,
   "Claude is asking in its terminal:", with the question and its choices; answer it there.
   Once it closes, the message says so. A panel left open while Claude works is never told
   as a question.

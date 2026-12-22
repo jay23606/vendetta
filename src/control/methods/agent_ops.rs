@@ -167,16 +167,19 @@ impl Control {
         {
             return Err(InputBlockReason::QuestionPending);
         }
-        if inspection.as_ref().is_some_and(|inspection| {
-            vendetta_agents::agents::dialogs::inspected(
+        if let Some(inspection) = &inspection {
+            match vendetta_agents::agents::dialogs::inspected(
                 inspection,
                 &agent,
                 pane.as_ref(),
                 &*self.terminals,
-            )
-            .is_some()
-        }) {
-            return Err(InputBlockReason::TerminalPrompt);
+            ) {
+                Ok(None) => {}
+                Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
+                // Its command may have asked, and nobody could look: even
+                // native input waits until its screen, or its Mod, tells.
+                Err(_) => return Err(InputBlockReason::ScreenUnread),
+            }
         }
         if vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod
             && !inspection
@@ -227,12 +230,18 @@ impl Control {
                 &*self.terminals,
             )
         } else {
-            None
+            Ok(None)
         };
         // Typed input with a picker or dialog on screen would go to it, the
-        // Enter picking (Codex's model picker, omp's /tree); native input goes.
-        if blocker.is_some() {
-            return Err(InputBlockReason::TerminalPrompt);
+        // Enter picking (Codex's model picker, omp's /tree), and so may input
+        // typed into a screen that could not be read; native input goes.
+        match blocker {
+            Ok(None) => {}
+            Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
+            Err(error) => {
+                eprintln!("vendetta: reading the terminal of {id} before typing: {error:#}");
+                return Err(InputBlockReason::ScreenUnread);
+            }
         }
         let target = match &pane {
             _ if native => None,

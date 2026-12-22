@@ -69,6 +69,8 @@ pub enum Stop {
     Busy,
     /// Nothing was typed: why the screen allows no stop.
     Refused(String),
+    /// Nothing was typed: its screen could not be read.
+    Unread,
     /// Its first key went; the rest go on their own thread.
     Sent,
 }
@@ -398,7 +400,7 @@ pub fn interrupt(
     host: std::sync::Arc<dyn Terminal>,
     input: Box<dyn Input>,
 ) -> Result<Stop> {
-    let Some(link) = harness(agent).filter(|_| crate::agents::dialogs::in_tmux(Some(pane))) else {
+    let Some(link) = harness(agent).filter(|_| !pane.dead) else {
         return Ok(Stop::Leaves);
     };
     let Ok(lock) = stop_lock_pane(pane) else {
@@ -427,7 +429,9 @@ fn interrupt_locked(
     input: Box<dyn Input>,
     waits: (Duration, Duration, Duration),
 ) -> Result<Stop> {
-    let screen = capture()?;
+    let Ok(screen) = capture() else {
+        return Ok(Stop::Unread);
+    };
     let Some(step) = step_of(&screen) else {
         return Ok(Stop::Leaves);
     };
@@ -508,7 +512,7 @@ fn finish(
 /// Whether `agent`'s screen shows something an interrupt stops, though its
 /// status says it is not running: a background task its last turn left.
 pub fn runs_on_screen(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> bool {
-    let Some(pane) = pane.filter(|pane| crate::agents::dialogs::in_tmux(Some(pane))) else {
+    let Some(pane) = crate::agents::dialogs::live(pane) else {
         return false;
     };
     let Some(link) = harness(agent) else {
@@ -537,18 +541,20 @@ fn queued_now(typed: &Typed, was: &Typed) -> bool {
 }
 
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell
-/// an identical earlier one from it.
+/// an identical earlier one from it; `None` for a harness that cannot tell.
+/// An error when the screen could not be read: nothing may be typed.
 pub fn before(
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
     text: &str,
-) -> Option<(String, Typed)> {
-    let pane = pane.filter(|pane| crate::agents::dialogs::in_tmux(Some(pane)))?;
-    let link = harness(agent)?;
-    let screen = host.capture(pane, 0).ok()?;
-    let typed = link.get().typed(&screen, text).ok().flatten()?;
-    Some((screen, typed))
+) -> Result<Option<(String, Typed)>> {
+    let (Some(pane), Some(link)) = (crate::agents::dialogs::live(pane), harness(agent)) else {
+        return Ok(None);
+    };
+    let screen = host.capture(pane, 0)?;
+    let typed = link.get().typed(&screen, text)?;
+    Ok(typed.map(|typed| (screen, typed)))
 }
 
 /// Confirms `text`, just typed into `agent`'s prompt and submitted, was
