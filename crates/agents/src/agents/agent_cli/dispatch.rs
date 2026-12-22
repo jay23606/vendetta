@@ -414,6 +414,7 @@ fn run(client: &Client, command: Command) -> Result<Value> {
                     ("prompt", json!(prompt)),
                     ("ephemeral", json!(ephemeral.then_some(true))),
                     ("role", json!(role)),
+                    ("caller", json!(super::named_agent())),
                     (
                         "team",
                         json!(
@@ -567,6 +568,7 @@ fn run(client: &Client, command: Command) -> Result<Value> {
                 Err(_) if vendetta_protocol::conversation_identity(&agent).is_some() => agent,
                 Err(error) => return Err(error),
             },
+            caller: super::named_agent(),
         })?,
         Command::Options => typed(LaunchOptions {})?,
         Command::Resume { conversation } => typed(ResumeAgent {
