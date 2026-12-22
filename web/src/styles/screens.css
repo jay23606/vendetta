@@ -283,19 +283,6 @@
   text-align: left;
   white-space: normal;
 }
-/* A command to allow, or code in passing. */
-.card__code {
-  display: block;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--code);
-  color: var(--ink);
-  font: 400 var(--text-xs) / 1.55 var(--font-mono);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 /* A chat that waits on the owner: the list's row opened up, all its words on one edge, the answers under them. */
 .ask-card {
   grid-template-columns: var(--glyph) minmax(0, 1fr);
@@ -335,10 +322,6 @@ a.card__title:hover {
 }
 .ask-card__place ~ * {
   margin-top: 9px;
-}
-.ask-card .card__code {
-  max-height: 6.6em;
-  overflow-y: auto;
 }
 
 @media (max-width: 640px) {

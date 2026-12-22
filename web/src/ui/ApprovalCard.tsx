@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronUp, CircleCheck, CircleMinus, CircleX, File, Info } from "lucide-react";
+import { CircleCheck, CircleMinus, CircleX, Info } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
-import type { Message } from "../kit/models";
+import type { ApprovalCard as Card } from "../kit/approval";
+import type { Choice, Message } from "../kit/models";
 import { store } from "../model/store";
 import { useAnswerGuard } from "./answerGuard";
-import { Button, QuietLine, StateGlyph, cx } from "./common";
+import { ApprovalCall, PartialNote } from "./ApprovalCall";
+import { Button, ConfirmDialog, QuietLine, StateGlyph, cx } from "./common";
 import { ToolIcon } from "./Markdown";
 
 /** The first line of a card that waits for the owner's word: the approval's sign, and what is of note at its end. */
@@ -20,8 +21,8 @@ export function ApprovalHead({ children }: { children?: ReactNode }) {
 
 /**
  * A provider's permission dialog as a card: what the call is for and its tool,
- * its command or edit folded to a few lines, why the provider asks, and the
- * dialog's own buttons. Once answered it is one quiet line saying how it
+ * the call itself, why the provider asks, and the dialog's own buttons; one
+ * that can't show all of its call says so, and allowing it asks first. Once answered it is one quiet line saying how it
  * ended, which opens on a click; one that can no longer be answered from here
  * says how it still can be, or why not.
  * `buttons`: whether its buttons show (`showsButtons`); in another person's chat they stay the sharer's.
@@ -35,6 +36,12 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
   const [held, answers] = useAnswerGuard(answerable ? message.id : undefined);
   const buttons = message.buttons.flat();
   const primary = buttons.find((b) => b.role !== "cancel");
+  /** What was pressed on a card that can't show all of its call: it goes once the owner says so again. */
+  const [asked, setAsked] = useState<Choice>();
+  const press = (button: Choice) => {
+    setPressed(button.data);
+    store.press(button, message);
+  };
   return (
     <section className={cx("approval-card", card.open ? "chat-card" : "is-settled", full && "is-full")} data-testid={card.open ? "approval-card" : "approval-settled"} aria-label={card.open ? `Approval needed: ${card.tool}` : `${card.outcome}: ${card.tool}`}>
       {card.open ? (
@@ -50,15 +57,9 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
       {full && (
         <div className={cx("approval-card__body", !card.open && "chat-card")}>
           <h3 className="approval-card__title">{card.title}</h3>
-          {card.path && card.path !== card.title && (
-            <div className="approval-card__path" title={card.path}>
-              <File size={12} aria-hidden />
-              <span>{card.path}</span>
-            </div>
-          )}
-          {card.code && <Code code={card.code} folded={card.code_folded} />}
-          {card.diff.length > 0 && <Diff lines={card.diff} folded={card.diff_folded} />}
+          <ApprovalCall call={card} under={card.title} />
           {card.reason && <p className="approval-card__reason">{card.reason}</p>}
+          {card.open && <PartialNote call={card} />}
           {answerable && buttons.length > 0 && (
             <div ref={answers} className="chat-card__actions">
               {buttons.map((button) => (
@@ -68,10 +69,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
                   disabled={pressed !== null}
                   busy={pressed === button.data}
                   held={held}
-                  onClick={() => {
-                    setPressed(button.data);
-                    store.press(button, message);
-                  }}
+                  onClick={() => (card.partial && button.role !== "cancel" ? setAsked(button) : press(button))}
                 >
                   {button.text}
                 </Button>
@@ -81,6 +79,12 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
         </div>
       )}
       {card.note && <AnswerableNote note={card.note} />}
+      {asked && answerable && card.partial && (
+        <ConfirmDialog
+          confirmation={{ title: card.partial.confirm, message: card.partial.note, confirm: asked.text, request: message.id, onConfirm: () => press(asked) }}
+          onClose={() => setAsked(undefined)}
+        />
+      )}
     </section>
   );
 }
@@ -99,49 +103,4 @@ function Outcome({ outcome }: { outcome: string | null }) {
   if (outcome?.startsWith("Allowed")) return <CircleCheck size={14} className="quiet-line__mark is-allowed" aria-hidden />;
   if (outcome === "Denied") return <CircleX size={14} className="quiet-line__mark is-denied" aria-hidden />;
   return <CircleMinus size={14} className="quiet-line__mark" aria-hidden />;
-}
-
-function lineCount(text: string) {
-  return text.split("\n").length;
-}
-
-/** Shows what a long command or edit keeps folded, saying how much that is. */
-function Fold({ open, hidden, onToggle }: { open: boolean; hidden: number; onToggle: () => void }) {
-  return (
-    <button type="button" className="approval-card__fold" aria-expanded={open} onClick={onToggle}>
-      {open ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
-      {open ? "Show less" : `Show ${hidden} more lines`}
-    </button>
-  );
-}
-
-function Code({ code, folded }: { code: string; folded: string | null }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="approval-card__code">
-      <pre data-testid="approval-code">{open || folded === null ? code : folded}</pre>
-      {folded !== null && <Fold open={open} hidden={lineCount(code) - lineCount(folded)} onToggle={() => setOpen((o) => !o)} />}
-    </div>
-  );
-}
-
-function Diff({ lines, folded }: { lines: DiffLine[]; folded: number }) {
-  const [open, setOpen] = useState(false);
-  const shown = open ? lines : lines.slice(0, folded);
-  return (
-    <div className="approval-card__code approval-card__diff" data-testid="approval-diff">
-      <pre>
-        {shown.map((line, i) => (
-          <span key={i} className={cx("approval-card__diff-line", line.sign === "+" ? "is-added" : line.sign === "-" ? "is-removed" : "is-kept")}>
-            <span className="approval-card__sign" aria-label={line.sign === "+" ? "added" : line.sign === "-" ? "removed" : undefined}>
-              {line.sign}
-            </span>
-            {line.text || " "}
-            {"\n"}
-          </span>
-        ))}
-      </pre>
-      {lines.length > folded && <Fold open={open} hidden={lines.length - folded} onToggle={() => setOpen((o) => !o)} />}
-    </div>
-  );
 }

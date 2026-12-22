@@ -22,11 +22,13 @@ type ButtonProps = {
   pressed?: boolean;
   label?: string;
   id?: string;
+  ref?: React.Ref<HTMLButtonElement>;
 };
 
-export function Button({ children, icon, variant = "secondary", size = "md", busy, disabled, held, onClick, title, className, type = "button", pressed, label, id }: ButtonProps) {
+export function Button({ children, icon, variant = "secondary", size = "md", busy, disabled, held, onClick, title, className, type = "button", pressed, label, id, ref }: ButtonProps) {
   return (
     <button
+      ref={ref}
       id={id}
       type={type}
       className={cx("btn", `btn--${variant}`, `btn--${size}`, !children && "btn--icon", busy && "is-busy", className)}

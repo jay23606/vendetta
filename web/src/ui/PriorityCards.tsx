@@ -50,6 +50,8 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
   const pending = useApp((s) => (s.commandLine?.pending?.card.message === card.message ? s.commandLine.pending : undefined));
   const open = useApp((s) => s.command?.lookingAt === card.topic);
   const approval = card.kind === "approval";
+  /** It can't be allowed here: Open stands where Allow would. */
+  const opens = approval && !card.allow;
   const message = () => chat.find(store.state, card.topic, card.message);
   const look = () => store.lookAt(open ? undefined : card.topic);
   return (
@@ -57,12 +59,14 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
       topic={card.topic}
       state={approval ? "approval" : "question"}
       says={card.text}
-      code={approval ? card.code : undefined}
+      call={card.call}
       data-testid="priority-card"
       end={
-        <Button size="sm" variant="ghost" pressed={open} onClick={look}>
-          {open ? "Close" : "Open"} <ChevronRight size={14} aria-hidden />
-        </Button>
+        (open || !opens) && (
+          <Button size="sm" variant="ghost" pressed={open} onClick={look}>
+            {open ? "Close" : "Open"} <ChevronRight size={14} aria-hidden />
+          </Button>
+        )
       }
     >
       {pending ? (
@@ -87,12 +91,17 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
                   {card.allow.text} {keys && <kbd className="key-hint">A</kbd>}
                 </Button>
               )}
+              {opens && !open && (
+                <Button size="sm" variant="secondary" onClick={look}>
+                  Open
+                </Button>
+              )}
               {card.deny && (
                 <Button size="sm" variant="secondary" held={held} onClick={() => store.commandLine?.answer(card, false)}>
                   {card.deny.text} {keys && <kbd className="key-hint">D</kbd>}
                 </Button>
               )}
-              <span className="priority-card__hint">or say allow or deny</span>
+              <span className="priority-card__hint">{opens ? (card.deny ? "Say deny, or open its chat." : "") : card.deny ? "or say allow or deny" : "or say allow"}</span>
             </>
           ) : (
             <>

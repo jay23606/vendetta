@@ -1,0 +1,90 @@
+// The call an approval asks about, drawn the same wherever it is answered: its chat, Home and command mode. Nothing in it
+// is cut: long lines wrap, and a part of many lines folds, saying how many it hides.
+import { ChevronDown, ChevronUp, File, Info } from "lucide-react";
+import { useState } from "react";
+import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
+import { cx } from "./common";
+
+/** Its file, command, changed lines and other arguments, each a part of its own. `under`: the title over them, which a path doesn't repeat. */
+export function ApprovalCall({ call, under }: { call: Card; under?: string }) {
+  return (
+    <>
+      {call.path && call.path !== under && (
+        <div className="approval-card__path" data-testid="approval-path">
+          <File size={12} aria-hidden />
+          <span>{call.path}</span>
+        </div>
+      )}
+      {call.code && <Text text={call.code} folded={call.code_folded} testid="approval-code" />}
+      {call.diff.length > 0 && <Diff lines={call.diff} folded={call.diff_folded} />}
+      {call.args && <Text text={call.args} folded={call.args_folded} testid="approval-args" named />}
+    </>
+  );
+}
+
+/** Says that some of the call is not here, over its answers. */
+export function PartialNote({ call }: { call: Card }) {
+  if (!call.partial) return null;
+  return (
+    <p className="answerable-note is-ask" data-testid="approval-partial">
+      <Info size={13} aria-hidden />
+      <span>{call.partial.note}</span>
+    </p>
+  );
+}
+
+function lineCount(text: string) {
+  return text.split("\n").length;
+}
+
+/** Shows what a long command or edit keeps folded, saying how much that is. */
+function Fold({ open, hidden, onToggle }: { open: boolean; hidden: number; onToggle: () => void }) {
+  return (
+    <button type="button" className="approval-card__fold" aria-expanded={open} onClick={onToggle}>
+      {open ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
+      {open ? "Show less" : `Show ${hidden} more lines`}
+    </button>
+  );
+}
+
+/** `named`: a name begins each line, so the rest of a long one is set in under it. */
+function Text({ text, folded, testid, named }: { text: string; folded: string | null; testid: string; named?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const shown = open || folded === null ? text : folded;
+  return (
+    <div className="approval-card__code">
+      <pre data-testid={testid}>
+        {named
+          ? shown.split("\n").map((line, i, all) => (
+              <span key={i} className="approval-card__arg">
+                {line}
+                {i < all.length - 1 && "\n"}
+              </span>
+            ))
+          : shown}
+      </pre>
+      {folded !== null && <Fold open={open} hidden={lineCount(text) - lineCount(folded)} onToggle={() => setOpen((o) => !o)} />}
+    </div>
+  );
+}
+
+function Diff({ lines, folded }: { lines: DiffLine[]; folded: number }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? lines : lines.slice(0, folded);
+  return (
+    <div className="approval-card__code approval-card__diff" data-testid="approval-diff">
+      <pre>
+        {shown.map((line, i) => (
+          <span key={i} className={cx("approval-card__diff-line", line.sign === "+" ? "is-added" : line.sign === "-" ? "is-removed" : "is-kept")}>
+            <span className="approval-card__sign" aria-label={line.sign === "+" ? "added" : line.sign === "-" ? "removed" : undefined}>
+              {line.sign}
+            </span>
+            {line.text || " "}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+      {lines.length > folded && <Fold open={open} hidden={lines.length - folded} onToggle={() => setOpen((o) => !o)} />}
+    </div>
+  );
+}

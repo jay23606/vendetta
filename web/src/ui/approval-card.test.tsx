@@ -1,7 +1,8 @@
-// An approval's card: a command or an edit shows whole, and one far longer says how many lines it keeps folded.
-import { fireEvent, render, screen } from "@testing-library/react";
+// An approval's card: all of its call shows, a part of many lines saying how many it keeps folded, wherever it is answered;
+// one that can't show all of its call asks before it is allowed.
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { openApp } from "../test/app";
+import { all, mock, openApp, poll, sentFrames, waitFor, within } from "../test/app";
 
 /** The card of an approval still open, drawn alone. */
 async function card(approval: object) {
@@ -9,7 +10,9 @@ async function card(approval: object) {
   const [{ ApprovalCard }, { cardOf }] = await Promise.all([import("./ApprovalCard"), import("../kit/approval")]);
   type Props = Parameters<typeof ApprovalCard>[0];
   const message = { id: "1", topic: "t3", buttons: [], approval } as unknown as Props["message"];
-  return render(<ApprovalCard card={cardOf(message.approval)!} message={message} buttons={false} />);
+  const drawn = render(<ApprovalCard card={cardOf(message.approval)!} message={message} buttons={false} />);
+  // Home behind it shows one too.
+  return { ...drawn, ...within(drawn.container) };
 }
 const lines = (count: number, of = "echo") => Array.from({ length: count }, (_, i) => `${of} ${i + 1}`).join("\n");
 
@@ -34,4 +37,98 @@ test("a long edit folds the same", async () => {
   expect(folded).toBe(12);
   fireEvent.click(edit.getByRole("button", { name: /^Show \d+ more lines$/ }));
   expect(shown()).toBeGreaterThanOrEqual(20);
+});
+
+test("its other arguments show under the rest, folded by themselves", async () => {
+  const args = await card({ tool: "send_mail", code: "team@example.com", args: `cc: press@example.com\nbody:\n${lines(20, "  line")}` });
+  expect(args.getByTestId("approval-code").compareDocumentPosition(args.getByTestId("approval-args")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(args.getByTestId("approval-args").textContent).toMatch(/^cc: press@example\.com\nbody:\n {2}line 1\n/);
+  expect(args.getByTestId("approval-args")).toHaveTextContent(/line 10$/);
+  fireEvent.click(args.getByRole("button", { name: "Show 10 more lines" }));
+  expect(args.getByTestId("approval-args")).toHaveTextContent(/line 20$/);
+});
+
+test("what can't show all of its call says so, and only a second press, on a dialog, allows it", async () => {
+  const app = await openApp("#/topic/t4");
+  const presses = sentFrames(["press"]);
+  await mock("/command-approval?topic=t4&call=partial");
+  const open = await waitFor(() => screen.getByTestId("approval-card"));
+  const { partial } = (await import("../kit/approval")).cardOf({ tool: "Bash", partial: true })!;
+  expect(within(open).getByTestId("approval-partial")).toHaveTextContent(partial!.note);
+  const allow = () => app.user.click(within(open).getByRole("button", { name: "Allow once" }));
+  await allow();
+  const dialog = screen.getByRole("dialog", { name: partial!.confirm });
+  expect(dialog).toHaveTextContent(partial!.note);
+  await app.user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(presses).toHaveLength(0);
+  await allow();
+  await app.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Allow once" }));
+  await poll(() => presses.map((p) => String(p.data)), (data) => expect(data).toEqual([expect.stringMatching(/:allow$/)]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Deny asks nothing first", async () => {
+  const app = await openApp("#/topic/t4");
+  const presses = sentFrames(["press"]);
+  await mock("/command-approval?topic=t4&call=partial");
+  const open = await waitFor(() => screen.getByTestId("approval-card"));
+  await app.user.click(within(open).getByRole("button", { name: "Deny" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await poll(() => presses.map((p) => String(p.data)), (data) => expect(data).toEqual([expect.stringMatching(/:deny$/)]));
+});
+
+/** Checkout copy's card among `cards`, once its approval stands there. */
+const checkout = (cards: string) => waitFor(() => all(cards).find((el) => el.getAttribute("aria-label")?.startsWith("Checkout copy") && within(el).queryByRole("button", { name: "Deny" }))!, {}).then((el) => {
+  expect(el).toBeDefined();
+  return el;
+});
+
+test("Home: a call shows whole, its changed lines too, and is allowed there", async () => {
+  await openApp("#/");
+  await mock("/command-approval?topic=t4&call=edit");
+  await waitFor(async () => expect(within(await checkout(".ask-card")).getByTestId("approval-diff")).toBeInTheDocument());
+  const edit = await checkout(".ask-card");
+  expect(within(edit).getByTestId("approval-path")).toHaveTextContent("/home/me/notes/config/retries.toml");
+  expect(within(edit).getByRole("button", { name: /^Show \d+ more lines$/ })).toBeInTheDocument();
+  expect(within(edit).getByRole("button", { name: "Allow once" })).toBeInTheDocument();
+});
+
+test("Home: what can't show all of its call opens where it would be allowed", async () => {
+  const { user } = await openApp("#/");
+  await mock("/command-approval?topic=t4&call=partial");
+  await waitFor(() => expect(all(".ask-card").some((el) => within(el).queryByTestId("approval-partial"))).toBe(true));
+  const partial = await checkout(".ask-card");
+  expect(all(".card__actions button", partial).map((b) => b.textContent)).toEqual(["Open", "Deny"]);
+  await user.click(within(partial).getByRole("button", { name: "Open" }));
+  await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
+});
+
+test("Command mode: nor is it allowed there, by its button, its key or its words", async () => {
+  const { store, user } = await openApp("#/");
+  const presses = sentFrames(["press"]);
+  await mock("/command-approval?topic=t4&call=partial");
+  act(() => store.enterCommand());
+  await waitFor(() => expect(all("[data-testid='priority-card']").some((el) => within(el).queryByTestId("approval-partial"))).toBe(true));
+  const card = await checkout("[data-testid='priority-card']");
+  expect(all(".card__actions button", card).map((b) => b.textContent?.trim())).toEqual(["Open", "Deny"]);
+  expect(card).toHaveTextContent("Say deny, or open its chat.");
+  await user.click(within(card).getByRole("button", { name: "Open" }));
+  // Its chat stands beside it: the card closes it again, and still offers no Allow.
+  await waitFor(() => expect(within(card).getByRole("button", { name: "Close" })).toBeInTheDocument());
+  expect(within(card).queryByRole("button", { name: /^(Open|Allow)/ })).toBeNull();
+  fireEvent.keyDown(document.body, { key: "a", code: "KeyA" });
+  await user.click(within(card).getByRole("button", { name: /^Deny/ }));
+  await poll(() => presses.map((p) => String(p.data)), (data) => expect(data).toEqual([expect.stringMatching(/:deny$/)]));
+});
+
+test("Overview: a card whose line doesn't say all of the request only opens its chat", async () => {
+  await openApp("#/p/dashboard/overview");
+  const answers = () => all(".dash-card").filter((el) => el.getAttribute("aria-label")?.startsWith("Checkout copy")).flatMap((el) => all(".dash-card__answers button", el).map((b) => b.textContent));
+  await mock("/command-approval?topic=t4");
+  await waitFor(() => expect(answers()).toEqual(["Allow once", "Deny"]));
+  for (const call of ["edit", "partial"]) {
+    await mock(`/command-approval?topic=t4&call=${call}`);
+    await waitFor(() => expect(answers()).toEqual(["Open"]));
+  }
 });

@@ -1,16 +1,18 @@
 // A chat that waits on the owner, as a card wherever it is answered away from its chat: Home and command mode.
 import type { ReactNode } from "react";
 import * as chat from "../kit/chatState";
+import type { ApprovalCard } from "../kit/approval";
 import type { AgentState } from "../kit/models";
 import { useApp } from "../model/store";
+import { ApprovalCall, PartialNote } from "./ApprovalCall";
 import { ChatPicture, PlaceLine, StateGlyph, usePlace } from "./common";
 
-/** The list's row opened up: its state, its title, what it asks and where it runs, then the command it wants to run and the answers. */
-export function AskCard({ topic, state, says, code, href, end, children, ...rest }: {
+/** The list's row opened up: its state, its title, what it asks and where it runs, then the call it wants to make and the answers. */
+export function AskCard({ topic, state, says, call, href, end, children, ...rest }: {
   topic: string;
   state: AgentState;
   says?: string;
-  code?: string;
+  call?: ApprovalCard;
   /** Makes the title a link. */
   href?: string;
   /** What stands at the title's end: a time, or a button. */
@@ -39,7 +41,8 @@ export function AskCard({ topic, state, says, code, href, end, children, ...rest
         </header>
         {says && <p className="ask-card__says">{says}</p>}
         <PlaceLine parts={place} provider={info?.provider} className="ask-card__place" />
-        {code && <code className="card__code">{code}</code>}
+        {call && <ApprovalCall call={call} />}
+        {call && <PartialNote call={call} />}
         {children}
       </div>
     </article>
