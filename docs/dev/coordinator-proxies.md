@@ -24,6 +24,10 @@ These rules are the owner's: change them only when asked.
 - The worker mirrors each target's folder: `gitconfig` copied whole, sockets 0600 in 0700 folders,
   this account only; the tools plugin's `shared/` is never the mirror's. Git sockets stay across
   link drops and restarts; a connection while unlinked ends at once. Leaving removes them.
+- The worker keeps the coordinator's whole word (`Word`), targets it does not know yet
+  included: the coordinator says each folder once a link, and a person's sandboxes are known
+  only once their worker lists them. `refresh` serves a target, files too, while this worker has
+  it, and where its targets cannot be read keeps those it had.
 - `claude.sock` is bound only for targets whose login is the coordinator's, linked or not, so an
   agent started just after the link finds it. A connection waits up to 30 s (`PROXY_TOLD`) for the
   link and the coordinator's folder to have the socket, so it rides through a relink or restart;
