@@ -1452,7 +1452,7 @@ final class AppModelTests: XCTestCase {
         let first = model()
         first.start()
         _ = await wait { first.isOnline && first.synced }
-        // Deploy waits on approval: the mock refuses its voice notes, as the router does.
+        // Deploy waits on approval: the mock refuses its voice notes.
         first.send(text: "", topic: "t-approval", attachments: [voiceNote()])
         let refused = await wait {
             first.state.messages["t-approval"]?.last { $0.kind == .voice }?.delivery == .rejected
