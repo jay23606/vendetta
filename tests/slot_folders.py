@@ -49,6 +49,10 @@ EXTRA = {}
 # own programs.
 STAY = 'import time; time.sleep(60)'  # sleep-ok: as above
 
+# On macOS the program a framework's `python3` starts, which keeps the name it is called by.
+FRAMEWORK = Path(sys.base_prefix, 'Resources/Python.app/Contents/MacOS/Python')
+PYTHON = str(FRAMEWORK) if FRAMEWORK.exists() else sys.executable
+
 CHECK = r'''
 import json, os, subprocess, sys
 from pathlib import Path
@@ -71,7 +75,7 @@ print(json.dumps(seen))
 
 def slot_env(locks, **more):
     env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
-           'VENDETTA_MAX_LOAD': '100000', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50', 'PYTHON': sys.executable, 'STAY': STAY,
+           'VENDETTA_MAX_LOAD': '100000', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50', 'PYTHON': PYTHON, 'STAY': STAY,
            **EXTRA, 'VENDETTA_SLOT_LOCKS': str(locks), **more}
     # An outer run's mark would leave the ending to it.
     for name in ('VENDETTA_SLOT', 'VENDETTA_SLOT_HELD', 'VENDETTA_TEST_RUN'):
@@ -94,9 +98,7 @@ import os, shutil, subprocess, sys
 state = "/tmp/" + "s" * (int(sys.argv[1]) - 5)
 core, argv = os.path.join(sys.argv[2], sys.argv[1], "vendetta"), ["vendetta", "60"]
 if sys.platform == "darwin":
-    # The program a framework's `python3` starts, under a name of its own.
-    core, argv = os.path.join(sys.base_prefix, "Resources/Python.app/Contents/MacOS/Python"), ["vendetta", "-c", os.environ["STAY"]]
-    core = core if os.path.exists(core) else sys.executable
+    core, argv = os.environ["PYTHON"], ["vendetta", "-c", os.environ["STAY"]]
 else:
     os.mkdir(os.path.dirname(core))
     shutil.copy(shutil.which("sleep"), core)
@@ -128,7 +130,7 @@ def git_config(real, locks, state, config, mode):
 
 
 # Says what the test may look at and waits for its word; then leaves processes behind: one of its own,
-# one it started to stay, and two daemons others share, Podman's network under its two names.
+# one it started to stay, and two called as daemons others share.
 LEAVES = r'''
 echo running
 read -r _
@@ -136,11 +138,15 @@ exec 3>&1 >/dev/null 2>&1 </dev/null
 "$PYTHON" -c "$STAY" 3>&- &
 echo "left $!" >&3
 env -u VENDETTA_TEST_RUN sh -c '"$PYTHON" -c "$STAY" 3>&- & echo "kept $!" >&3'
-"$PROGRAMS/sccache" 60 3>&- &
-echo "shared $!" >&3
-bash -c 'exec -a pasta "$PROGRAMS/passt.avx2" 60' 3>&- &
+bash -c 'exec -a sccache "$PYTHON" -c "$STAY"' 3>&- &
+shared=$!
+echo "shared $shared" >&3
+bash -c 'exec -a pasta "$PYTHON" -c "$STAY"' 3>&- &
 echo "network $!" >&3
-until [ "$(ps -A -o args= | grep -cE "^($PROGRAMS/sccache|pasta) 60")" -ge 2 ]; do :; done
+tries=0
+until [ "$(ps -o args= -p "$shared,$!" | grep -cE "^(sccache|pasta) ")" = 2 ]; do
+  tries=$((tries + 1)); [ $tries -lt 2000 ] || exit 1
+done
 exit 200
 '''
 
@@ -156,6 +162,14 @@ KINDS = {
     'web': (SCRIPT, ['--integration'], '# bun run e2e', {'web'}, True),
     'ios': (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}, True),
 }
+
+
+class Started(subprocess.Popen):
+    """Is killed when the test fails, which would else wait for it."""
+    def __exit__(self, kind, *rest):
+        if kind:
+            self.kill()
+        super().__exit__(kind, *rest)
 
 
 def held(locks):
@@ -181,14 +195,12 @@ def leaves(directory, kind):
     argv, flags, mark, taken, ends = KINDS[kind]
     locks, programs = directory / f'locks-{kind}', directory / f'programs-{kind}'
     programs.mkdir()
-    for name in ('sccache', 'passt.avx2'):
-        shutil.copy(shutil.which('sleep'), programs / name)
     (programs / 'cargo').write_text(f'#!/bin/sh{LEAVES}')
     (programs / 'cargo').chmod(0o755)
-    env = slot_env(locks, PROGRAMS=str(programs), RUSTC_WRAPPER='true')
+    env = slot_env(locks, RUSTC_WRAPPER='true')
     env['PATH'] = f'{programs}:{env["PATH"]}'
-    with subprocess.Popen([str(ROOT / 'tests/slot'), *flags, *argv[:-1], argv[-1] + mark], cwd=directory, env=env,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+    with Started([str(ROOT / 'tests/slot'), *flags, *argv[:-1], argv[-1] + mark], cwd=directory, env=env,
+                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
         assert process.stdout.readline() == 'running\n', (kind, process.communicate())
         during = held(locks)
         out, err = process.communicate('\n', timeout=60)
@@ -270,8 +282,8 @@ def cut_off(directory, how, flags):
         command = [*(['timeout', '60'] if how == 'timeout' else []), str(ROOT / 'tests/slot'), *flags, *command]
     env = slot_env(locks, RUSTC_WRAPPER='true')
     env['PATH'] = f'{folder}:{env["PATH"]}'
-    with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          text=True, start_new_session=True) as process:
+    with Started(command, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                 text=True, start_new_session=True) as process:
         # Less what tests/run.py says.
         lines = (line.split() for line in process.stdout if line.startswith(('command ', 'left ')))
         pids = dict(next(lines) for _ in range(2))
@@ -313,6 +325,7 @@ def nested(directory):
 def main():
     # Started in the background of a shell, this would ignore it, and so would what it starts.
     signal.signal(signal.SIGINT, signal.default_int_handler)
+    sys.stdout.reconfigure(line_buffering=True)
     if sys.argv[1:] == ['--portable']:
         with tempfile.TemporaryDirectory(prefix='vt-path-') as directory:
             EXTRA.update(PATH=stub_path(Path(directory) / 'bin'), VENDETTA_PORTABLE='1')
