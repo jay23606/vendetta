@@ -2,11 +2,10 @@
 //! the worker's `plugin_call`, which tells it which agent asks, and prints
 //! the answer for a person or, with `--json`, as it came.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
-use vendetta_protocol_rt::Client;
 
 #[derive(Parser)]
 #[command(
@@ -104,9 +103,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         Command::Forget { id } => ("forget", json!({"id": id})),
     };
     let args = without_nulls(args);
-    let socket = vendetta_protocol_rt::socket_path()?;
-    let client = Client::connect(&socket, "vendetta-diff-cli")
-        .context("The Vendetta worker is not running")?;
+    let client = vendetta_protocol_rt::worker("vendetta-diff-cli")?;
     let answer = client.call_timeout(
         "plugin_call",
         json!({"plugin": "diff", "action": action, "args": args}),

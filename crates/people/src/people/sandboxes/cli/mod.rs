@@ -202,6 +202,10 @@ pub enum AttachedCommand {
     },
 }
 
+/// How a project becomes one a sandbox runs.
+pub(super) const ADD_PROJECT: &str =
+    "Add one with `vendetta sandbox project add --existing FOLDER` (or NAME --new, or --clone URL)";
+
 #[derive(Clone)]
 pub struct Sandboxes {
     pub settings: Settings,
@@ -436,6 +440,11 @@ pub fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
         return Ok(());
     }
     let context = Sandboxes::load(config)?;
+    if let Some(name) = named(&command)
+        && !context.settings.projects.contains_key(name)
+    {
+        bail!("{}", unknown(name, context.settings.projects.keys()));
+    }
     match command {
         Command::Image {
             command: ImageCommand::Build { local, claude },
@@ -532,6 +541,35 @@ pub fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
         | Command::Detach { .. }
         | Command::Attached { .. } => unreachable!(),
     }
+}
+
+/// The sandbox `command` names.
+fn named(command: &Command) -> Option<&str> {
+    match command {
+        Command::Create { name }
+        | Command::Start { name, .. }
+        | Command::Stop { name, .. }
+        | Command::Recreate { name, .. }
+        | Command::Remove { name, .. }
+        | Command::Login { name }
+        | Command::Fetch { name, .. }
+        | Command::Update { name, .. }
+        | Command::Shell { name } => Some(name),
+        Command::Status { name, .. } => name.as_deref(),
+        _ => None,
+    }
+}
+
+/// Why `name` names no sandbox here: the ones there are, and how to add one.
+fn unknown<'a>(name: &str, projects: impl Iterator<Item = &'a String>) -> String {
+    let mut there: Vec<&str> = projects.map(String::as_str).collect();
+    there.sort_unstable();
+    let there = if there.is_empty() {
+        String::new()
+    } else {
+        format!(": yours are {}", there.join(", "))
+    };
+    format!("{name} is not a sandbox project{there}. {ADD_PROJECT}")
 }
 
 /// Refuses what only the host's own Vendetta does to an attached sandbox.

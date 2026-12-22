@@ -91,9 +91,7 @@ pub enum Command {
 }
 
 fn worker() -> Result<Client> {
-    let socket = vendetta_protocol_rt::socket_path()?;
-    Client::connect(&socket, "cli")
-        .context("The Vendetta worker is not running; start it with `vendetta notify start`")
+    vendetta_protocol_rt::worker("cli")
 }
 
 /// Asks `question` at the terminal; refused without one.

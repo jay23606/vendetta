@@ -138,11 +138,7 @@ impl System {
                 ensure!(poll(30, || endpoint_up(port)), "Gave up after 30 s: {wait}");
             }
             Wait::Tailnet { id, served } => {
-                let client = vendetta_protocol_rt::Client::connect(
-                    &vendetta_protocol_rt::socket_path()?,
-                    "instance",
-                )
-                .context("The worker is not running")?;
+                let client = vendetta_protocol_rt::worker("instance")?;
                 client.call("expose_sync", serde_json::json!({}))?;
                 let deadline = Instant::now() + Duration::from_secs(60);
                 loop {

@@ -1,7 +1,7 @@
 ---
 title: "Notifications"
 description: "The worker alerts you when an agent finishes a turn, asks a question, requests approval, or fails."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -22,7 +22,7 @@ label = ""            # optional host name shown in each alert
 ```sh
 vendetta notify start   # the worker, detached; repeated starts are harmless
 vendetta notify status  # its plugins, and whether an install replaced its binary or an attach pane's
-vendetta notify test    # a test to every destination
+vendetta notify test    # a test to every destination, and which plugins delivered it
 vendetta notify memory  # what holds the worker's heap, by the code that allocated it
 vendetta notify stop
 vendetta notify run     # foreground, for a service manager

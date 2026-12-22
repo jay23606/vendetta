@@ -693,7 +693,23 @@ impl App {
                         )
                     }
                 } else if compact {
-                    "No matches".into()
+                    if self.filtered() {
+                        "No matches"
+                    } else {
+                        "No agents"
+                    }
+                    .into()
+                } else if !self.filtered() {
+                    let start = self.config.keys.label(Action::NewAgent);
+                    if self.agent_filter == View::All {
+                        format!(" No agents yet. {start} starts one.")
+                    } else {
+                        // The view leaves out what has no agent.
+                        format!(
+                            " No agents in this view. {start} starts one; {} shows every project.",
+                            self.config.keys.label(Action::Cancel)
+                        )
+                    }
                 } else if self.hidden_matches && self.attention_only {
                     // Esc would also clear the search that found them.
                     format!(

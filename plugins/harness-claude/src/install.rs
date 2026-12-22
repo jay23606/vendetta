@@ -1,6 +1,6 @@
 //! Installing the native Claude Mod and its exact-root helper into Claude's folder.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::{
     fs,
@@ -126,10 +126,13 @@ pub(crate) fn install() -> Result<()> {
 /// Install the Mod into the Claude config directory `config`, checking the
 /// version of the `claude` executable and pointing the Mod at `executable`.
 pub(super) fn install_into(claude: &Path, config: &Path, executable: &Path) -> Result<PathBuf> {
-    let version = Command::new(claude)
-        .arg("--version")
-        .output()
-        .context("Claude Code 2.1.333 or newer is required")?;
+    let version = match Command::new(claude).arg("--version").output() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => bail!(
+            "Claude Code is not installed, or `{}` is not on your PATH; install 2.1.333 or newer, then run `vendetta install claude` again",
+            claude.display()
+        ),
+        output => output.context("Run `claude --version`")?,
+    };
     ensure!(
         version.status.success(),
         "Cannot determine Claude Code version"

@@ -101,8 +101,7 @@ pub enum VmCommand {
 }
 
 fn worker() -> Result<vendetta_protocol_rt::Client> {
-    crate::people::sandboxes::updates::worker()
-        .context("The worker is not running: start it with vendetta worker")
+    vendetta_protocol_rt::worker("cli")
 }
 
 /// Follows job `job` until it ends, printing each step: on worker `at`

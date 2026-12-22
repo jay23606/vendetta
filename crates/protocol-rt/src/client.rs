@@ -79,6 +79,36 @@ fn write_wait() -> Duration {
     deadline("CONTROL_WRITE", Duration::from_secs(60))
 }
 
+/// What a command says when no worker of this user's runs.
+pub const WORKER_STOPPED: &str =
+    "The Vendetta worker is not running; start it with `vendetta notify start`";
+
+/// A command's connection to this user's worker, as `label`. With none
+/// running the error is [`WORKER_STOPPED`] alone: the socket's path and errno
+/// tell the person at the terminal nothing more.
+pub fn worker(label: &str) -> Result<Client> {
+    Client::connect(&crate::socket_path()?, label).map_err(|error| {
+        if nobody_listens(&error) {
+            anyhow::Error::msg(WORKER_STOPPED)
+        } else {
+            error
+        }
+    })
+}
+
+/// Whether a connect failed because no process serves the socket.
+pub fn nobody_listens(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .is_some_and(|error| {
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            )
+        })
+}
+
 impl Client {
     /// Connect to the socket named by `VENDETTA_CONTROL_SOCKET`.
     pub fn from_env(plugin: &str) -> Result<Self> {

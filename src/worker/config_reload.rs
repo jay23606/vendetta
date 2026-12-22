@@ -125,12 +125,7 @@ pub(crate) fn command(config: Option<PathBuf>, command: Option<Command>) -> Resu
 
 /// Has the running worker apply its config file now; what that changed.
 fn reload() -> Result<String> {
-    let reply = vendetta_protocol_rt::Client::connect(
-        &vendetta_protocol_rt::socket_path()?,
-        "config-reload",
-    )
-    .context("The worker applies the config; start it with `vendetta notify start`")?
-    .call_timeout(
+    let reply = vendetta_protocol_rt::worker("config-reload")?.call_timeout(
         "config_reload",
         json!({}),
         ASKED_WAIT + Duration::from_secs(5),
