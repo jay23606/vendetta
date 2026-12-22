@@ -289,7 +289,8 @@ span.about__change {
   color: var(--ink-2);
 }
 .model-picks__why {
-  color: var(--tone-alarm-ink);
+  flex-basis: 100%;
+  color: var(--ink-2);
 }
 .model-picks__typed {
   flex-basis: 100%;

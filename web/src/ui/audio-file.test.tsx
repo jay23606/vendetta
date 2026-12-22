@@ -2,6 +2,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Blob } from "../kit/models";
+import { keptMedia } from "../model/kept";
 import { store } from "../model/store";
 import { screen, waitFor } from "../test/app";
 import { AudioFile } from "./Media";
@@ -41,6 +42,8 @@ test("Play loads a sound again after it failed", async () => {
 
 test("a sound that plays on keeps its controls when its next URL can't be had", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Its copy kept for next time asks for URLs of its own.
+  vi.spyOn(keptMedia, "keep").mockImplementation(async () => undefined as never);
   const asks = urls({ url: "data:audio/wav,1", expires: Date.now() + 10 * 60_000 });
   render(<AudioFile blob={blob} />);
   await press("Play");
