@@ -22,9 +22,14 @@ impl Router {
         );
         let result = self.call("list_agents", json!({}))?;
         // Which worker this endpoint is in its fleet now: unwrapped keys are its.
-        // Asked only where another worker's key is in play, listed or held; a
+        // Asked only where a key of another place (a worker, a sandbox, a person)
+        // is in play, listed or held, as only then a conversation has two; a
         // status not read keeps the one known.
-        let wrapped = |key: &str| vendetta_protocol::worker_identity(key).is_some();
+        let wrapped = |key: &str| {
+            vendetta_protocol::worker_identity(key).is_some()
+                || vendetta_protocol::sandbox_identity(key).is_some()
+                || vendetta_protocol::peer_identity(key).is_some()
+        };
         let fleet = result["agents"].as_array().is_some_and(|agents| {
             agents
                 .iter()

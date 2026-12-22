@@ -249,6 +249,46 @@ fn a_link_from_inside_a_sandbox_goes_to_its_agents_channel() {
     );
 }
 
+/// A session on a host and in its sandbox, each with its own channel: a link
+/// naming one copy (`fleet_key`), as the Master is given when there are two,
+/// goes to that copy's channel, on a worker joined to a coordinator or not.
+#[test]
+fn a_link_naming_one_of_two_copies_goes_to_that_copys_channel() {
+    use vendetta_protocol::reference::{conversation_hash, link, place_hash};
+    const OWN: &str = "00112233aabbccdd";
+    for joined in [None, Some(OWN)] {
+        let (_directory, harness, mut router) = fixture("idle");
+        let host = vendetta_protocol::serialized_key("conversation", &["omp", "session-a"]);
+        let boxed = vendetta_protocol::sandbox_key("shop", &host).unwrap();
+        {
+            let mut harness = harness.lock();
+            harness.status_enabled = true;
+            harness.fleet_id = joined.map(str::to_owned);
+            harness.agents[0]["conversation_key"] = json!(host);
+            let mut copy = project_agent("shop", "b");
+            copy["conversation_key"] = json!(boxed);
+            harness.agents.push(copy);
+        }
+        router.tick().unwrap();
+        let channel = |key: &str| {
+            let mut topics = router.state.topics.iter();
+            let topic = topics.find(|topic| topic.conversation_key == key).unwrap();
+            let thread = topic.destination.clone().unwrap().thread.unwrap();
+            format!("https://discord.com/channels/1/{thread}")
+        };
+        assert_ne!(channel(&host), channel(&boxed));
+        for key in [&host, &boxed] {
+            let text = format!("[a]({})", link(&place_hash(key, joined), None));
+            let wanted = format!("[a]({})", channel(key));
+            assert_eq!(router.outbound_references(&text), wanted, "{joined:?}");
+        }
+        // The hash both share opens the nearest.
+        let text = format!("[a]({})", link(&conversation_hash(&host), None));
+        let wanted = format!("[a]({})", channel(&host));
+        assert_eq!(router.outbound_references(&text), wanted, "{joined:?}");
+    }
+}
+
 fn sent_with_quiet(harness: &Arc<Mutex<Harness>>) -> Vec<(String, bool)> {
     let harness = harness.lock();
     harness

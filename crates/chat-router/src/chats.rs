@@ -497,7 +497,9 @@ impl Router {
                 .iter()
                 .rev()
                 .filter(|topic| {
-                    bound(topic) && reference::names(&topic.conversation_key, &wanted.hash)
+                    let own = self.fleet_id.as_deref();
+                    bound(topic)
+                        && reference::names_here(&topic.conversation_key, own, &wanted.hash)
                 })
                 .map(|topic| {
                     let live = self
