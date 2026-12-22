@@ -91,38 +91,6 @@ impl Signals {
 /// The connections a listener serves now, by a number of their own.
 pub type Connections = Arc<Mutex<std::collections::HashMap<u64, UnixStream>>>;
 
-/// The open-files limit raised to its hard limit, so a burst of connections
-/// is not refused at a low soft limit.
-pub fn raise_open_files() {
-    let mut limit = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: getrlimit writes one rlimit into `limit`; setrlimit reads it.
-    unsafe {
-        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < ceiling(&limit)
-        {
-            limit.rlim_cur = ceiling(&limit);
-            if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
-                eprintln!(
-                    "{}: could not raise the open-files limit: {}",
-                    crate::program(),
-                    std::io::Error::last_os_error()
-                );
-            }
-        }
-    }
-}
-
-/// The highest soft limit: the hard one, which on macOS is at most
-/// `OPEN_MAX` (`<sys/syslimits.h>`), since it refuses an unlimited one.
-fn ceiling(limit: &libc::rlimit) -> libc::rlim_t {
-    #[cfg(target_os = "macos")]
-    return limit.rlim_max.min(10_240);
-    #[cfg(not(target_os = "macos"))]
-    limit.rlim_max
-}
-
 /// The connections open, in all and per person.
 pub struct Slots {
     limits: Limits,
