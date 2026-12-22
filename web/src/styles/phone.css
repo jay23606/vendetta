@@ -234,6 +234,15 @@
     height: 34px;
     margin: 0 2px 0 5px;
   }
+  /* Drawn smaller than the finger that presses it. */
+  .composer__row :is(.send-button, .stop-button):not(.queue-button) {
+    position: relative;
+  }
+  .composer__row :is(.send-button, .stop-button):not(.queue-button)::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
   .composer__row .queue-button:not(.send-button) {
     width: 40px;
     height: 44px;
