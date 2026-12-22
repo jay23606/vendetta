@@ -22,7 +22,7 @@ use vendetta_base::link::{Link, SCHEDULE_TIME, ask, link};
 use vendetta_people::people::remote::{
     SECTIONS, extend, restore_id, sort_history, sort_overview, text,
 };
-use vendetta_protocol::{Event, worker_identity};
+use vendetta_protocol::{Event, rpc::agents::HISTORY_LIMIT, worker_identity};
 
 /// What the coordinator's link needs of the control server.
 pub struct Hooks {
@@ -676,12 +676,32 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
     Ok(listing)
 }
 
-/// Whether `list_history` with `args` lists every conversation: no limit, no
-/// chosen ones.
-fn whole_history(args: &Value) -> bool {
-    ["limit", "conversation_key", "conversation_keys"]
+/// Those of `answered`, workers that listed `added`, whose `list_history` with
+/// `args` named every conversation they have: none was chosen, and they had
+/// fewer than its limit.
+fn whole_histories(args: &Value, answered: Vec<String>, added: &[Value]) -> Vec<String> {
+    let chosen = ["conversation_key", "conversation_keys"]
         .iter()
-        .all(|field| args[field].is_null() || args[field] == json!([]))
+        .any(|field| !args[field].is_null() && args[field] != json!([]));
+    if chosen {
+        return Vec::new();
+    }
+    let limit = args["limit"]
+        .as_u64()
+        .map_or(HISTORY_LIMIT, |limit| limit as usize);
+    let listed = |worker: &str| {
+        let theirs = |entry: &&Value| {
+            entry["conversation_key"]
+                .as_str()
+                .and_then(worker_identity)
+                .is_some_and(|(id, _)| id == worker)
+        };
+        added.iter().filter(theirs).count()
+    };
+    answered
+        .into_iter()
+        .filter(|worker| listed(worker) < limit)
+        .collect()
 }
 
 fn listing(
@@ -696,12 +716,17 @@ fn listing(
     let (added, answered) = adopted(control, link, method, args, list, history);
     // A whole history of a worker that answered names all its conversations:
     // pictures this worker drew for others of its are of deleted ones.
-    if history && whole_history(args) {
+    let whole = if history {
+        whole_histories(args, answered, &added)
+    } else {
+        Vec::new()
+    };
+    if !whole.is_empty() {
         let listed: std::collections::HashSet<String> = added
             .iter()
             .filter_map(|entry| entry["conversation_key"].as_str().map(str::to_owned))
             .collect();
-        vendetta_agents::agents::pictures::prune_workers(&answered, &listed);
+        vendetta_agents::agents::pictures::prune_workers(&whole, &listed);
     }
     extend(&mut listing, list, added);
     if history {
@@ -727,6 +752,12 @@ fn adopted(
             added.push(adopt(control, &id, &name, entry, history));
         }
         answered.push(id);
+    }
+    if !history {
+        let live = added
+            .iter()
+            .filter_map(|entry| entry["conversation_key"].as_str());
+        vendetta_agents::agents::pictures::live_elsewhere(&answered, live);
     }
     (added, answered)
 }
@@ -1491,6 +1522,25 @@ mod tests {
                 "tmux_session_id": "", "worker": {"id": "w2", "name": "studio", "pid": 7,
                 "pane": "%1", "window": "@2", "session": "$3"}})
         );
+    }
+
+    #[test]
+    fn a_history_cut_at_its_limit_names_not_every_conversation() {
+        let (cut, whole) = ("00112233aabbccdd", "ffeeddccbbaa9988");
+        let entry = |worker: &str, n: usize| {
+            let session = n.to_string();
+            let inner = vendetta_protocol::conversation_key("b", "claude", 1, "1", &session);
+            json!({"conversation_key": vendetta_protocol::worker_key(worker, &inner).unwrap()})
+        };
+        let listed = |args: Value, count: usize| {
+            let mut added: Vec<Value> = (0..count).map(|n| entry(cut, n)).collect();
+            added.push(entry(whole, 0));
+            whole_histories(&args, vec![cut.into(), whole.into()], &added)
+        };
+        assert_eq!(listed(json!({}), HISTORY_LIMIT - 1), [cut, whole]);
+        assert_eq!(listed(json!({}), HISTORY_LIMIT), [whole]);
+        assert_eq!(listed(json!({"limit": 2000}), HISTORY_LIMIT), [cut, whole]);
+        assert!(listed(json!({"conversation_keys": ["a"]}), 1).is_empty());
     }
 
     #[test]

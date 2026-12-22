@@ -10,12 +10,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 /// A picture's most bytes.
@@ -28,6 +29,8 @@ const LIMIT: usize = 16384;
 const INDEX: &str = "pictures.json";
 const FOLDER: &str = "pictures";
 const PREFIX: &str = "gen-";
+/// How often pictures nothing records any more are looked for.
+const SWEEP: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// One conversation's picture.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +69,16 @@ vendetta_instance::instance_local! {
 vendetta_instance::instance_local! {
     /// The index, read once from the state folder it was read from.
     static LOADED: Mutex<Option<(PathBuf, Index)>> = Mutex::new(None);
+}
+
+vendetta_instance::instance_local! {
+    /// Each other worker's live conversations, by its id, as it last listed them.
+    static LIVE: Mutex<HashMap<String, BTreeSet<String>>> = Mutex::new(HashMap::new());
+}
+
+vendetta_instance::instance_local! {
+    /// When this worker last looked for pictures nothing records any more.
+    static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
 }
 
 type Publisher = Box<dyn Fn(&vendetta_protocol::Event) + Send + Sync>;
@@ -350,15 +363,36 @@ pub fn forget(gone: &[String]) -> bool {
     })
 }
 
+/// Remembers that `listed`, wrapped keys, are the live conversations of
+/// `workers`, other workers that each answered a listing of them.
+pub fn live_elsewhere<'a>(workers: &[String], listed: impl Iterator<Item = &'a str>) {
+    let mut live = LIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for worker in workers {
+        live.insert(worker.clone(), BTreeSet::new());
+    }
+    for key in listed {
+        if let Some(keys) =
+            vendetta_protocol::worker_identity(key).and_then(|(worker, _)| live.get_mut(worker))
+        {
+            keys.insert(key.to_owned());
+        }
+    }
+}
+
 /// Forgets the pictures of conversations of `workers` (other workers, which
 /// each answered a whole history) that `listed`, their wrapped keys, no longer
-/// holds: they were deleted there. Their files go once no conversation has
-/// them; whether any went.
-pub fn prune_workers(workers: &[String], listed: &std::collections::HashSet<String>) -> bool {
+/// holds and that are not live there, where a new agent's comes to the history
+/// only later: they were deleted there. A worker whose live agents were never
+/// listed keeps its own. Their files go once no conversation has them; whether
+/// any went.
+pub fn prune_workers(workers: &[String], listed: &HashSet<String>) -> bool {
+    let live = LIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let gone_from = |key: &str| {
-        vendetta_protocol::worker_identity(key)
-            .is_some_and(|(worker, _)| workers.iter().any(|id| id == worker))
-            && !listed.contains(key)
+        !listed.contains(key)
+            && vendetta_protocol::worker_identity(key).is_some_and(|(worker, _)| {
+                workers.iter().any(|id| id == worker)
+                    && live.get(worker).is_some_and(|keys| !keys.contains(key))
+            })
     };
     let mut gone: BTreeSet<String> = SEEN
         .lock()
@@ -377,6 +411,47 @@ pub fn prune_workers(workers: &[String], listed: &std::collections::HashSet<Stri
     }
     forget(&gone.into_iter().collect::<Vec<_>>());
     true
+}
+
+/// Once a [`SWEEP`], forgets the pictures of this worker's own conversations
+/// that no listing showed and no journal of any age, which `recorded` reads,
+/// holds any more: they can come back nowhere. One only past the history's
+/// week keeps its picture for when it is resumed.
+pub fn sweep(recorded: impl FnOnce() -> HashSet<String>) {
+    {
+        let mut swept = SWEPT
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if swept.is_some_and(|at| at.elapsed() < SWEEP) {
+            return;
+        }
+        *swept = Some(Instant::now());
+    }
+    let recorded = recorded();
+    // Nothing at all: the journals could not be read.
+    if recorded.is_empty() {
+        return;
+    }
+    let seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut gone = Vec::new();
+    let _ = with_index(|_, index| {
+        gone.extend(
+            index
+                .keys()
+                .filter(|key| {
+                    // A sandbox's, a person's or a worker's is not in these journals.
+                    let own = vendetta_protocol::conversation_identity(key).is_some()
+                        || vendetta_protocol::process_identity(key).is_some();
+                    own && !seen.conversations.contains_key(*key) && !recorded.contains(*key)
+                })
+                .cloned(),
+        );
+        Ok(())
+    });
+    drop(seen);
+    if !gone.is_empty() {
+        forget(&gone);
+    }
 }
 
 /// Remembers the conversations `entries` list, for [`targets`], and adds
@@ -536,7 +611,12 @@ mod tests {
             .collect();
 
         // Worker b's whole history lists two of its three; c did not answer.
-        let listed = [kept.clone(), shared.clone()].into_iter().collect();
+        let listed: HashSet<String> = [kept.clone(), shared.clone()].into_iter().collect();
+        // Not listed live yet, or live there and not in its history yet.
+        assert!(!prune_workers(&[b.into()], &listed));
+        live_elsewhere(&[b.into()], [deleted.as_str(), kept.as_str()].into_iter());
+        assert!(!prune_workers(&[b.into()], &listed), "it runs there");
+        live_elsewhere(&[b.into()], [kept.as_str()].into_iter());
         assert!(prune_workers(&[b.into()], &listed));
         assert!(!prune_workers(&[b.into()], &listed), "already gone");
         let (left, _) = targets("v1").unwrap();
@@ -552,6 +632,7 @@ mod tests {
         deleted_again[0].as_object_mut().unwrap().remove("picture");
         mark(&mut deleted_again);
         assert!(deleted_again[0].get("picture").is_none());
+        live_elsewhere(&[b.into()], std::iter::empty());
         assert!(prune_workers(&[b.into()], &Default::default()));
         assert!(read(&ids[1]).is_err(), "no conversation has it now");
         assert_eq!(read(&ids[3]).unwrap(), png(64, 3));
@@ -583,6 +664,39 @@ mod tests {
         assert_eq!(take(), ["Agents", "History"]);
         configure(&plugins(""));
         assert!(take().is_empty(), "still off");
+    }
+
+    #[test]
+    fn a_picture_goes_once_nothing_records_its_conversation() {
+        isolated(|| {
+            set_drawing(true);
+            let key =
+                |session: &str| vendetta_protocol::conversation_key("b", "claude", 1, "1", session);
+            let boxed = vendetta_protocol::sandbox_key("shop", &key("boxed")).unwrap();
+            let [aged, resumable, listed] = [key("aged"), key("resumable"), key("listed")];
+            let keys = [&aged, &resumable, &listed, &boxed];
+            let entries = keys.map(|key| json!({"conversation_key": key, "project_id": "p"}));
+            mark(&mut entries.to_vec());
+            targets("v1").unwrap();
+            let ids: Vec<String> = (0u8..)
+                .zip(keys)
+                .map(|(salt, key)| report(key, "v1", &png(64, salt)).unwrap().0)
+                .collect();
+            // The worker restarted; its listings show one of them.
+            *SEEN.lock().unwrap() = Seen::default();
+            mark(&mut [entries[2].clone()]);
+            sweep(HashSet::new);
+            assert!(read(&ids[0]).is_ok(), "unreadable journals say nothing");
+            let recorded = || HashSet::from([resumable.clone()]);
+            sweep(recorded);
+            assert!(read(&ids[0]).is_ok(), "looked for once a day");
+            *SWEPT.lock().unwrap() = None;
+            sweep(recorded);
+            assert!(read(&ids[0]).is_err(), "nothing records it");
+            for id in &ids[1..] {
+                assert!(read(id).is_ok(), "{id}");
+            }
+        });
     }
 
     #[test]

@@ -3,10 +3,10 @@
 use super::*;
 use vendetta_protocol::rpc::agents::{
     AgentInWindow, AgentText, BindSessionProfile, CloseAgent, CloseIdleAgent, Conversation,
-    ConversationCommands, ConversationInfo, Gone, HistoryListing, IdleAgentStatus, InputCheck,
-    KillAgent, KnownProject, LaunchChoices, LaunchOptions, ListHistory, ListTmuxSessions,
-    ProcessGone, ProcessReplaced, ProfileBound, ProjectItem, ReadAgent, RenameAgent, Renamed,
-    Replaced, Screen, TmuxSessions, WaitForAgent, Waited,
+    ConversationCommands, ConversationInfo, Gone, HISTORY_LIMIT, HistoryListing, IdleAgentStatus,
+    InputCheck, KillAgent, KnownProject, LaunchChoices, LaunchOptions, ListHistory,
+    ListTmuxSessions, ProcessGone, ProcessReplaced, ProfileBound, ProjectItem, ReadAgent,
+    RenameAgent, Renamed, Replaced, Screen, TmuxSessions, WaitForAgent, Waited,
 };
 use vendetta_protocol::rpc::control::{AdoptDeclared, Done, ProjectFiles, SetDeclared};
 use vendetta_protocol::rpc::harnesses::HarnessLogo;
@@ -1034,7 +1034,7 @@ fn live_working(
 
 fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: ListHistory = serde_json::from_value(arguments)?;
-    let limit = args.limit.unwrap_or(256);
+    let limit = args.limit.unwrap_or(HISTORY_LIMIT);
     ensure!((1..=2000).contains(&limit), "limit must be 1 to 2000");
     let (_, panes) = control.snapshot()?;
     let names = vendetta_agents::agents::names::owner();

@@ -896,6 +896,16 @@ pub fn recorded(key: &str) -> Vec<Entry> {
     recorded_in(&directory(), key, chrono::Utc::now().timestamp_millis())
 }
 
+/// The key of every conversation the journals record, at any age; empty when
+/// they cannot be read.
+pub fn recorded_keys() -> std::collections::HashSet<String> {
+    let now = chrono::Utc::now().timestamp_millis();
+    load_newest(&directory(), now, usize::MAX, Window::Any)
+        .iter()
+        .map(Entry::conversation)
+        .collect()
+}
+
 fn recorded_in(dir: &Path, key: &str, now: i64) -> Vec<Entry> {
     load_newest_where(dir, now, usize::MAX, Window::Any, |entry| {
         entry.is_conversation(key)

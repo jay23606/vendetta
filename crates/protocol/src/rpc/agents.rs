@@ -667,6 +667,9 @@ pub struct Described {
     pub created_ms: Option<i64>,
 }
 
+/// The most conversations [`ListHistory`] lists when it names no `limit`.
+pub const HISTORY_LIMIT: usize = 256;
+
 /// The history's conversations, newest first.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
