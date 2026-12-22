@@ -32,7 +32,7 @@ In the chooser, select `atlas-api` and press <kbd>n</kbd> to start an agent ther
 then do the same in `atlas-web`. Give each its task in its pane, or with
 <kbd>i</kbd> on its overview card.
 
-From the phone, **New Agent** does the same: pick the project, write the first
+From the phone, **New agent** does the same: pick the project, write the first
 message, and choose the provider, model, and effort or leave the provider's own.
 
 ## Leave the desk

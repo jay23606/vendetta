@@ -66,7 +66,7 @@ card. A message you send while it asks waits until you answer.
 
 ## Start something new
 
-Tap **New Agent**, pick a project, write what it should do, and tap **Start**.
+Tap **New agent**, pick a project, write what it should do, and tap **Start**.
 
 ## Pages
 
