@@ -25,7 +25,7 @@ use vendetta_tools::{
         vault::{Hosted, Vault},
     },
     library::{self, Service, consume::Consumer, serve},
-    listen::{Spot, raise_open_files},
+    listen::Spot,
     settings::Settings,
     share::{self, Picked, Sharing},
 };
@@ -212,7 +212,7 @@ const CALLER_CHECK: Duration = Duration::from_secs(10);
 fn run() -> Result<()> {
     let cli = Cli::parse();
     vendetta_protocol_rt::supervise()?;
-    raise_open_files();
+    vendetta_protocol_rt::raise_open_files();
     let config = plugin_table::<Settings>(cli.config.as_deref(), "tools")?;
     let person = config.person;
     let settings = config.settings.unwrap_or_default();

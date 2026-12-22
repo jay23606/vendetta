@@ -8,6 +8,7 @@ pub mod config;
 pub mod deletion;
 pub mod dirs;
 pub mod idle;
+mod open_files;
 pub mod poller;
 pub mod process;
 pub mod programs;
@@ -23,6 +24,7 @@ pub use chats::{
 };
 pub use client::{Client, Uncertain, uncertain};
 pub use dirs::config_path;
+pub use open_files::raise_open_files;
 pub use retried::{RETRIED, ask_once, valid_request_id, with_request_id};
 pub use state::{
     Atomic, StateCache, bind_private_socket, keep_state_private, launch_lock, load_json,
