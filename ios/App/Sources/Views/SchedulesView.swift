@@ -342,6 +342,8 @@ struct ScheduleDetailView: View {
             if model.schedules == nil { model.refreshSchedules() }
             loadHistory()
         }
+        // A run that a webhook or the clock started shows with the list that says so.
+        .onChange(of: schedule?.lastOutcome) { loadHistory() }
         .task(id: schedule?.conversation?.conversationKey) {
             // History names the reused agent's chat.
             if schedule?.conversation != nil { await model.refreshHistory() }
