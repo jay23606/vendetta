@@ -342,8 +342,8 @@ fn started(name: &str, config_path: &Path) {
 }
 
 /// Where the worker logs.
-fn log() -> String {
-    if cfg!(target_os = "linux") && service_runs() {
+pub(crate) fn log() -> String {
+    if cfg!(target_os = "linux") && service("is-active") {
         return "`journalctl --user -u vendetta-notify`".to_owned();
     }
     vendetta_protocol_rt::notifications_directory()
@@ -352,10 +352,20 @@ fn log() -> String {
         .to_string()
 }
 
-/// Whether the worker runs as its systemd unit, which logs to the journal.
-fn service_runs() -> bool {
+/// Whether the worker's unit `is`: `is-active`, when it logs to the journal, or `is-enabled`,
+/// when it starts at login. On macOS, whether launchd has its job, which is both.
+pub(crate) fn service(is: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        let job = format!("gui/{}/dev.vendetta.notify", rustix::process::getuid());
+        return vendetta_instance::command("launchctl")
+            .args(["print", &job])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+    }
     vendetta_instance::command("systemctl")
-        .args(["--user", "is-active", "--quiet", "vendetta-notify.service"])
+        .args(["--user", is, "--quiet", "vendetta-notify.service"])
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
