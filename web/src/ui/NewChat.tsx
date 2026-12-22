@@ -5,6 +5,7 @@ import { Camera, ChevronDown, Crown, ImagePlus, Mic, Paperclip, Plus, Search, X 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readPaste } from "../kit/clipboard";
 import { type LaunchProject, defaultProject, idleWords, launchKey, launchProjects, launchTitle, rankProjects, sharedProjects } from "../kit/launch";
+import { agentToast } from "../kit/agentToasts";
 import { NEW_AGENT_WORDS, type ProjectRow } from "../kit/newAgent";
 import { withDraft } from "../kit/forward";
 import { duration } from "../kit/media";
@@ -27,6 +28,23 @@ const DRAFT = "newChatDraft";
 const PANEL = 420;
 const GAP = 8;
 
+/** What a form held that closed while it started and was refused. */
+interface Held {
+  text: string;
+  attachments: Outgoing[];
+  note?: VoiceNote;
+  kind: "agent" | "manager";
+  ephemeral: boolean;
+}
+/** Those, the oldest first: each next form opens with one. */
+let refusedForms: Held[] = [];
+
+/** A form's opening text: a refused one's, then what else was left typed. */
+const leftTyped = (back?: Held) => {
+  const kept = readLocal(DRAFT, "");
+  return !back?.text || back.text === kept ? kept : [back.text, kept].filter((words) => words.trim()).join("\n");
+};
+
 /**
  * `draft`, from a page's New agent, leads the first message, before what was
  * left typed here; `project` is picked when it is one of the list's.
@@ -45,15 +63,19 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   // The manager whose team it joins.
   const lead = useApp((s) => (inTeam ? s.state.topics[inTeam]?.title : undefined));
 
-  const [text, setText] = useState(() => withDraft(readLocal(DRAFT, ""), draft));
-  const [attachments, setAttachments] = useState<Outgoing[]>([]);
+  const [back] = useState<Held | undefined>(refusedForms[0]);
+  const [text, setText] = useState(() => withDraft(leftTyped(back), draft));
+  const [attachments, setAttachments] = useState<Outgoing[]>(back?.attachments ?? []);
+  /** How many picks are being made ready to attach. */
+  const [preparing, setPreparing] = useState(0);
+  const closed = useRef(false);
   /** The attached photo open in the editor, by its place. */
   const [editing, setEditing] = useState<number>();
   const [picked, setPicked] = useState<LaunchProject>();
   /** A voice note whose start was refused, kept to be sent once one can. */
-  const [note, setNote] = useState<VoiceNote>();
-  const [ephemeral, setEphemeral] = useState(false);
-  const [kind, setKind] = useState<"agent" | "manager">("agent");
+  const [note, setNote] = useState<VoiceNote | undefined>(back?.note);
+  const [ephemeral, setEphemeral] = useState(back?.ephemeral ?? false);
+  const [kind, setKind] = useState<"agent" | "manager">(back?.kind ?? "agent");
   const [pickingPlace, setPickingPlace] = useState(false);
   const [busy, setBusy] = useState<"start" | "master" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +99,13 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     dialog.current?.showModal();
     // The keyboard comes up with the field, as on iOS.
     field.current?.focus();
-    return () => void recorder.finish(true);
-  }, [recorder]);
+    closed.current = false;
+    refusedForms = refusedForms.filter((held) => held !== back);
+    return () => {
+      closed.current = true;
+      void recorder.finish(true);
+    };
+  }, [recorder, back]);
   // Asked on every opening, as on iOS: a new model may have come since.
   useEffect(() => {
     if (online) void store.refreshLaunchOptions();
@@ -99,7 +126,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   /** The place or project itself is why, said under the choices. */
   const blocked = !!refused && refused === form.note;
   const both = !!note && filled;
-  const canStart = (filled || !!note) && !both && !refused && busy === null;
+  const canStart = (filled || !!note) && !both && !refused && busy === null && preparing === 0;
   // What a start was refused for may be past once it starts elsewhere, or what refuses it changes.
   const where = JSON.stringify(form.create);
   useEffect(() => setError(null), [where, form.refused]);
@@ -110,7 +137,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   };
 
   const start = async (voice = note) => {
-    if (!project || busy !== null || (!voice && !filled)) return;
+    if (!project || busy !== null || preparing || (!voice && !filled)) return;
     if (refused) return setError(refused);
     if (voice && filled) return;
     setBusy("start");
@@ -121,15 +148,18 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     const launch = { ...form.create, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice, attachments: attachments.length ? attachments : undefined };
     const outcome = await store.createAgent({ ...launch, ...(managing ? { manager: true, members: [], task: typed } : { prompt: typed || undefined }) });
     setBusy(null);
-    if (outcome.kind === "failed") {
-      writeLocal(DRAFT, text);
-      return setError(outcome.message);
+    if (outcome.kind !== "done") {
+      if (closed.current) refusedForms.push({ text, attachments, note: voice, kind, ephemeral });
+      // Where a later form holds words of its own, they stay the draft.
+      if (!closed.current || !readLocal(DRAFT, "")) writeLocal(DRAFT, text);
+      return setError(outcome.kind === "failed" ? outcome.message : (agentToast("create", "uncertain", outcome.message)?.text ?? outcome.message));
     }
-    finish();
+    // Closed meanwhile, the draft and the screen are a later form's.
+    if (!closed.current) finish();
   };
 
   const toMaster = () => {
-    if (!master || busy !== null || both) return;
+    if (!master || busy !== null || preparing || both) return;
     if (note) store.sendVoice(master, note);
     else {
       if (!filled) return;
@@ -149,8 +179,15 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   );
 
   const attach = async (list: File[]) => {
-    const prepared = await prepareFiles(list, attachments.length);
-    setAttachments((a) => attachAll(a, prepared));
+    // What is being sent takes nothing more.
+    if (busy !== null) return;
+    setPreparing((n) => n + 1);
+    try {
+      const prepared = await prepareFiles(list, attachments.length);
+      setAttachments((a) => attachAll(a, prepared));
+    } finally {
+      setPreparing((n) => n - 1);
+    }
   };
 
   const toMessage = () => field.current?.focus();
@@ -294,7 +331,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
             </div>
           )}
           {busy === "start" && uploading !== undefined && <p role="status">Uploading {Math.floor(uploading * 100)}%</p>}
-          {busy === "start" && uploading === undefined && text.trim() && !managing && <p>It gets your message once it is ready.</p>}
+          {busy === "start" && uploading === undefined && text.trim() && <p>It gets your message once it is ready.</p>}
           {both && <p className="new-chat__refused">A voice note goes alone: clear the message, or remove the note.</p>}
           {error && error !== form.note && (
             <p className="new-chat__error" role="alert">
@@ -303,12 +340,12 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           )}
         </div>
         <footer className="new-chat__foot">
-          <Button variant="ghost" label="Attach" icon={<Plus size={18} />} onClick={attachMenu.fromButton} disabled={recording} />
+          <Button variant="ghost" label="Attach" icon={<Plus size={18} />} onClick={attachMenu.fromButton} disabled={recording || busy !== null} />
           <FormatBar field={field} className="new-chat__format" />
           <span className="new-chat__spacer" />
           {/* Always there for an agent, waiting for something to send. */}
           {master && !managing && !inTeam && (
-            <Button variant="ghost" className="new-chat__master" icon={<Crown size={15} />} onClick={toMaster} disabled={!(filled || note) || both || busy !== null || recording} label={NEW_AGENT_WORDS.to_master_said} title="Send this to the Master's chat instead">
+            <Button variant="ghost" className="new-chat__master" icon={<Crown size={15} />} onClick={toMaster} disabled={!(filled || note) || both || busy !== null || preparing > 0 || recording} label={NEW_AGENT_WORDS.to_master_said} title="Send this to the Master's chat instead">
               {NEW_AGENT_WORDS.to_master}
             </Button>
           )}

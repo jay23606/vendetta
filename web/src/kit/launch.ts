@@ -290,7 +290,7 @@ export function sharedProjects(groups: Readonly<Record<string, ProjectGroup>>): 
 export const CHATS_PROJECT: LaunchProject = { name: CHATS, cwd: "", chats: true };
 
 /** A project a new agent can start in; one another person shares names its `group` here and who shares it; `chats` is Chats. */
-export type LaunchProject = ProjectSession & { group?: string; by?: string; chats?: true; /** Picked, and no longer listed since. */ gone?: true };
+export type LaunchProject = ProjectSession & { group?: string; by?: string; chats?: true; /** Picked, and no longer listed since. */ gone?: true; /** Its sharer shares it no more. */ unshared?: boolean };
 
 /** A project's key among those offered: a shared one may have an own one's name. */
 export const launchKey = (p: LaunchProject) => p.group ?? p.name;

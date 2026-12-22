@@ -1,6 +1,7 @@
 import AVFoundation
 import VendettaKit
 import Observation
+import ShareQueue
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -2417,6 +2418,39 @@ final class AppModelTests: XCTestCase {
         guard case .topic(let id?) = model.path.last else { return XCTFail("the chat did not open") }
         let shown = await wait { model.state.latest(id)?.text == "Ship it" }
         XCTAssertTrue(shown)
+    }
+
+    /// A file opened in Vendetta is kept on disk until its form is done with it: the app may end first.
+    func testAnOpenedFileIsKeptUntilItsFormIsDone() async throws {
+        let model = model()
+        let queue = ShareQueue(root: directory.appendingPathComponent("Share"))
+        let notes = directory.appendingPathComponent("notes.txt")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("Plan".utf8).write(to: notes)
+        model.receiveShared(notes, queue: queue)
+        let shared = await wait { model.shared != nil && model.preparing == 0 }
+        XCTAssertTrue(shared)
+        XCTAssertEqual(model.shared?.map(\.fileName), ["notes.txt"])
+        XCTAssertEqual(model.sharedTaken.count, 1)
+        // As the next launch finds it, had this one ended.
+        queue.restore()
+        let kept = try XCTUnwrap(queue.pendingShares().first)
+        XCTAssertEqual(kept.files.map(\.name), ["notes.txt"])
+        XCTAssertEqual(kept.target, .newChat(project: nil))
+    }
+
+    /// A form takes what one message has room for; the rest waits for the next.
+    func testWhatAMessageHasNoRoomForWaits() {
+        let model = model()
+        func file(_ index: Int) -> OutgoingAttachment {
+            OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("x".utf8), fileName: "\(index).txt")
+        }
+        model.shared = (0..<12).map(file)
+        XCTAssertEqual(model.takeShared(room: 9, bytes: 0).map(\.fileName), (0..<9).map { "\($0).txt" })
+        XCTAssertEqual(model.shared?.count, 3)
+        XCTAssertEqual(model.takeShared(room: 0, bytes: 0), [])
+        XCTAssertEqual(model.takeShared(room: 10, bytes: 0).count, 3)
+        XCTAssertNil(model.shared)
     }
 
     /// What another app shares opens the new agent form, unless one is being filled in: that takes it.

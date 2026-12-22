@@ -574,7 +574,9 @@ final class VendettaUITests: XCTestCase {
                 XCTAssertTrue(words.waitForExistence(timeout: 5))
                 words.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
             }
-            let record = full ? app.buttons["Record a voice message"] : app.buttons["record"]
+            // The chat behind the full composer has a microphone of the same name.
+            let named = app.buttons.matching(NSPredicate(format: "label == 'Record a voice message'"))
+            let record = full ? named.element(boundBy: named.count - 1) : app.buttons["record"]
             XCTAssertTrue(record.waitForExistence(timeout: 5))
             let at = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
@@ -611,7 +613,7 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
         line.tap()
-        let note = app.descendants(matching: .any).matching(identifier: "page-note").firstMatch
+        let note = app.descendants(matching: .any).matching(identifier: "page-note-field").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
         note.typeText("Why twice?")

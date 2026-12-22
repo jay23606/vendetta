@@ -100,7 +100,7 @@ function json(value: object | undefined): string {
   return text;
 }
 
-const projectOf = (p: LaunchProject, sandbox: boolean) => ({ name: p.name, cwd: p.cwd, record: p.id, group: p.group, by: p.by, default_place: p.defaultPlace ?? "", places: placesOf(p), chats: !!p.chats, sandbox, gone: !!p.gone });
+const projectOf = (p: LaunchProject, sandbox: boolean) => ({ name: p.name, cwd: p.cwd, record: p.id, group: p.group, by: p.by, default_place: p.defaultPlace ?? "", places: placesOf(p), chats: !!p.chats, sandbox, gone: !!p.gone, unshared: !!p.unshared });
 const askOf = (ask: Ask) =>
   JSON.stringify({ project: ask.project && projectOf(ask.project, !!ask.sandbox), place: ask.place, seen: ask.seen, provider: ask.provider, picked_for: ask.pickedFor, login: ask.login, pick: ask.pick, team: ask.team, manager: ask.manager, own: ask.own });
 

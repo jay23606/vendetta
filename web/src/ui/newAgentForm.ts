@@ -12,11 +12,11 @@ const wire = (c: Choice): Wire.LaunchChoice => ({ ...(c.model ? { model: c.model
 const choiceOf = (p: { model: string | null; effort: string | null }): Choice => ({ model: p.model ?? "", effort: p.effort ?? "" });
 const same = (a: Choice, b: Choice) => a.model === b.model && a.effort === b.effort;
 
-/** The project picked, as now listed; once it no longer is, as it was, gone. */
+/** The project picked, as now listed; once it no longer is, as it was, gone. A share its sharer is only away from is still held. */
 function heldProject(projects: readonly LaunchProject[] | undefined, picked: LaunchProject | undefined): LaunchProject | undefined {
   if (!picked) return undefined;
   const key = launchKey(picked);
-  return projects?.find((p) => launchKey(p) === key) ?? (projects ? { ...picked, gone: true } : picked);
+  return projects?.find((p) => launchKey(p) === key) ?? (projects ? { ...picked, gone: true, unshared: !!picked.group && !store.state.groups[picked.group] } : picked);
 }
 
 /** The project the form starts in: the one picked, else the `first` it opened on, held as `picked` is when it opened `from` one. */

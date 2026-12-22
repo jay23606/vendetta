@@ -88,7 +88,14 @@ final class FormDrafts {
     }
 
     /// The form of a send is still on screen, to say how it ended.
-    func stands(_ send: Sending) -> Bool { send.ids.contains { open[$0] != nil } }
+    func stands(_ send: Sending) -> Bool { send.ids.contains { open[$0]?.closing() == false } }
+
+    /// Keeps the `draft` a refused send went with, for a `form` its owner closed meanwhile; one a link
+    /// closed is kept already.
+    func giveBack(_ draft: Any, of send: Sending, for form: String) {
+        guard !stands(send), !kept.contains(where: { send.ids.contains($0.id) }) else { return }
+        keep(draft, for: form)
+    }
 }
 
 /// Stands behind a form while it is on screen, so a link that closes it knows what it holds and
@@ -212,6 +219,11 @@ extension UIApplication {
 }
 
 extension AppModel {
+    /// Whether one of the app's own screens a link may open stands over the chats, the new agent form aside.
+    var coverAsked: Bool {
+        searchOpen || inspection != nil || forwardAsk != nil || snoozing != nil || pageViewAsk != nil || command != nil
+    }
+
     /// Closes every sheet, dialog and picture that stands over the app's own screen, then runs `then`,
     /// at once when nothing does. Their forms keep what was typed. Asked again before that, only the
     /// later one's `then` runs.
@@ -251,7 +263,10 @@ extension AppModel {
     private func letStandingForms(_ turn: Int) {
         Task {
             try? await Task.sleep(for: .seconds(1))
-            if turn == coverings { forms.letStanding() }
+            guard turn == coverings else { return }
+            forms.letStanding()
+            // What was shared meanwhile may have lost its turn to a link; what that opened closes first.
+            if !coverAsked { openShared() }
         }
     }
 

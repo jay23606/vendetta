@@ -5289,6 +5289,7 @@ dependencies = [
  "pulldown-cmark",
  "serde_json",
  "tempfile",
+ "vendetta-protocol",
  "vendetta-protocol-rt",
 ]
 

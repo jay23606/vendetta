@@ -11,18 +11,21 @@ public struct NewAgentForm: Equatable, Sendable {
         public var listed: Bool
         /// The owner's projects whose chats run in a sandbox, by name.
         public var sandboxed: Set<String>
+        /// The groups of what others share while their Vendetta does not answer.
+        public var away: Set<String>
         public var options: LaunchOptions?
         public var harnesses: [WireHarness]
         /// The app's own computer by name, when known.
         public var own: String?
 
         public init(
-            projects: [ProjectSession] = [], listed: Bool = false, sandboxed: Set<String> = [], options: LaunchOptions? = nil,
-            harnesses: [WireHarness] = [], own: String? = nil
+            projects: [ProjectSession] = [], listed: Bool = false, sandboxed: Set<String> = [], away: Set<String> = [],
+            options: LaunchOptions? = nil, harnesses: [WireHarness] = [], own: String? = nil
         ) {
             self.projects = projects
             self.listed = listed
             self.sandboxed = sandboxed
+            self.away = away
             self.options = options
             self.harnesses = harnesses
             self.own = own
@@ -223,11 +226,12 @@ public struct NewAgentForm: Equatable, Sendable {
             gone = known.listed && now == nil && from != nil
             project = now ?? from
         }
+        let unshared = project?.group.map { !known.away.contains($0) } ?? false
         let listed = chosen.flatMap { name in project?.places.first { $0.place == name } }
         if let listed { seen = listed }
         shown = newAgentForm(
             ask: Self.json(Ask(
-                project: project.map { $0.launch(sandbox: inSandbox($0), gone: gone) }, place: chosen, seen: seen,
+                project: project.map { $0.launch(sandbox: inSandbox($0), gone: gone, unshared: gone && unshared) }, place: chosen, seen: seen,
                 provider: provider, picked_for: pickedFor, login: login, pick: pick, team: team, manager: manager, own: known.own)) ?? "{}",
             options: optionsJSON, harnesses: harnessesJSON)
         // What the form dropped stays dropped, back where it would stand too. In a sandbox the harness is the

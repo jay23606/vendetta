@@ -641,4 +641,241 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(ScheduleAgenda.untimed([never, timed]).map(\.title), ["No next run"])
         XCTAssertTrue(ScheduleAgenda.untimed([timed]).isEmpty)
     }
+
+    /// `view` at `size`, no wider than `width` leaves it: its size as it asks for it.
+    private func asked(_ view: some View, _ size: DynamicTypeSize, width: CGFloat) -> CGSize {
+        UIHostingController(rootView: view.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: width, height: 4000))
+    }
+
+    private func skipInIsim() throws {
+        #if targetEnvironment(simulator) && arch(x86_64)
+            throw XCTSkip("isim measures the largest letters as the default ones, and its rows of tabs don't scroll")
+        #endif
+    }
+
+    /// A change's file count and "Wrap lines" share a line while both fit it, and stand one above the other in the
+    /// largest letters, inside the narrowest phone.
+    func testAChangesFileCountNeverRunsOverTheWrapSwitch() throws {
+        try skipInIsim()
+        for flat in [false, true] {
+            let heading = FilesHeading(files: 12, added: 1204, removed: 318, flat: flat)
+            let bare = FilesHeading(files: 12, added: 1204, removed: 318, wraps: false)
+            let line = asked(bare, .large, width: 370).height
+            XCTAssertEqual(asked(heading, .large, width: 370).height, flat ? line : asked(WrapSwitch(), .large, width: 370).height, accuracy: 1)
+            for width in [CGFloat(288), 370] {
+                let large = asked(heading, .accessibility5, width: width)
+                XCTAssertLessThanOrEqual(large.width, width + 0.5)
+                XCTAssertGreaterThanOrEqual(
+                    large.height,
+                    asked(bare, .accessibility5, width: width).height + asked(WrapSwitch(), .accessibility5, width: width).height - 1)
+            }
+        }
+    }
+
+    /// In the largest letters a changed file's name, folder, note and counts all stay inside its row, whole.
+    func testAChangedFilesRowKeepsItsWordsInTheLargestLetters() throws {
+        try skipInIsim()
+        func row(_ path: String, note: (String, Color)? = nil) -> CGSize {
+            asked(FileChange(path: path, added: 1204, removed: 1318, note: note), .accessibility5, width: 264)
+        }
+        let short = row("src/a.rs"), noted = row("src/a.rs", note: ("untracked", .red))
+        XCTAssertLessThanOrEqual(noted.width, 264.5)
+        XCTAssertGreaterThan(noted.height, short.height, "the note has a line of its own")
+        let folder = "crates/a-long-folder-name/with/another/one/under/it/"
+        XCTAssertGreaterThan(row(folder + "a.rs").height, short.height * 1.3, "the folder goes on")
+        XCTAssertGreaterThan(row("src/a_generated_adapter_name_without_any_break_in_it.rs").height, short.height * 1.2, "the name goes on")
+    }
+
+    /// Deep indentation leaves a wrapped line its words' room in the largest letters.
+    func testADeeplyIndentedLineKeepsRoomForItsWords() {
+        func height(_ indent: Int) -> CGFloat {
+            let line = HunkLine(index: 0, op: .added, text: String(repeating: " ", count: indent) + "self.serve(connection).await.unwrap_or_default();")
+            return asked(Code(line: line), .accessibility5, width: 270).height
+        }
+        XCTAssertLessThan(height(20), height(0) * 4)
+    }
+
+    /// In the largest letters a setting's value stands under its name, not cut beside it.
+    func testASettingsValueStandsUnderItsNameInTheLargestLetters() {
+        let picker = SettingsPicker("Theme", symbol: "circle.lefthalf.filled", selection: .constant("System"), options: ["System", "Dark"]) { $0 }
+        let label = SettingsLabel("Theme", symbol: "circle.lefthalf.filled")
+        XCTAssertGreaterThan(asked(picker, .accessibility5, width: 320).height, asked(label, .accessibility5, width: 320).height * 1.5)
+    }
+
+    /// Of tabs wider than the screen the selected one is in sight, also once another comes before it.
+    func testTheSelectedTabStaysInSight() throws {
+        try skipInIsim()
+        struct Bar: View {
+            let tabs: ShownTabs
+            var body: some View { UnderlinedTabs(tabs: tabs.all) { _ in } }
+        }
+        let tabs = ShownTabs()
+        let last = UnderlinedTabs.Tab(id: "branch", label: "Branch", selected: true)
+        tabs.all = [last]
+        _ = show(Bar(tabs: tabs).environment(\.dynamicTypeSize, .accessibility5))
+        tabs.all = [.init(id: "turn", label: "This turn", selected: false), .init(id: "work", label: "Uncommitted", selected: false), last]
+        func scroll(_ view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(scroll).first }
+        let view = try XCTUnwrap(window?.rootViewController?.view.flatMap(scroll))
+        draw { view.contentOffset.x > 0 }
+        XCTAssertGreaterThan(view.contentOffset.x + view.bounds.width, view.contentSize.width - 60)
+    }
+
+    /// An approval that doesn't say what it is for names its tool once: waiting, answered, opened and to VoiceOver.
+    func testAnApprovalWithoutATitleNamesItsToolOnce() throws {
+        func card(_ title: String?) throws -> ApprovalCard {
+            var fields: [String: JSON] = ["tool": "Deploy", "decision": "allowed"]
+            if let title { fields["title"] = .string(title) }
+            let approval = try JSONDecoder().decode(WireApproval.self, from: JSONEncoder().encode(JSON.object(fields)))
+            return try XCTUnwrap(Approvals.card(approval))
+        }
+        let bare = try card(nil)
+        XCTAssertFalse(bare.titled)
+        XCTAssertEqual([bare.settled(opened: false), bare.settled(opened: true)], ["Deploy", ""])
+        XCTAssertEqual(bare.spoken.components(separatedBy: "Deploy").count, 2)
+        let titled = try card("Ship the shop")
+        XCTAssertEqual([titled.settled(opened: false), titled.settled(opened: true)], ["Deploy · Ship the shop", "Deploy"])
+        XCTAssertTrue(titled.spoken.hasSuffix("Deploy, Ship the shop"))
+    }
+
+    /// In the largest letters what an answered approval says is whole, however long the tool's name.
+    func testAnAnsweredApprovalKeepsALongToolNameWhole() {
+        func height(_ what: String) -> CGFloat {
+            show(QuietLine(symbol: "checkmark.circle", lead: "Allowed", what: what) {}.environment(\.dynamicTypeSize, .accessibility5)).height
+        }
+        let name = "mcp__storefront_reports__send_weekly_report_to_every_region"
+        XCTAssertGreaterThan(height(name + name), height(name) * 1.4)
+    }
+
+
+    /// A day's hours: at the default size each 56 points, what starts at a time at its line. A taller item moves the
+    /// hours after it down, and never reaches the line an hour on.
+    func testADaysHoursGrowWhereWhatStartsInThemNeedsTheRoom() {
+        let plain = DayHours(beside: [540, 560, 690].map { .init(minute: $0, height: 44.8) }, hour: 56)
+        for (hour, y) in plain.hours.enumerated() { XCTAssertEqual(y, CGFloat(hour) * 56, accuracy: 0.01) }
+        for (minute, y) in zip([540, 560, 690], plain.tops) { XCTAssertEqual(y, CGFloat(minute) / 60 * 56, accuracy: 0.01) }
+        XCTAssertEqual(plain.place(1005), 938, accuracy: 0.01, "16:45")
+        XCTAssertEqual(plain.height, 1344, accuracy: 0.01)
+
+        let tall = DayHours(beside: [540, 560, 690].map { .init(minute: $0, height: 200) }, hour: 80)
+        XCTAssertEqual(tall.hours[9], 720, accuracy: 0.01, "nothing before it")
+        XCTAssertGreaterThanOrEqual(tall.hours[10], tall.tops[0] + 200)
+        XCTAssertGreaterThanOrEqual(tall.place(620), tall.tops[1] + 200)
+        XCTAssertGreaterThanOrEqual(tall.tops[2], tall.hours[11])
+        XCTAssertEqual(tall.hours[16] - tall.hours[15], 80, accuracy: 0.01)
+
+        let late = DayHours(beside: [.init(minute: 1410, height: 44.8)], hour: 56)
+        XCTAssertGreaterThanOrEqual(late.height, late.tops[0] + 44.8, "23:30 ends inside the grid")
+    }
+
+    /// Between the hours: no item over another, over an hour, or under the time now.
+    func testADaysItemsBetweenItsHoursCoverNothing() {
+        let minutes = [0, 540, 540, 560, 599, 690, 1439]
+        let day = DayHours(between: minutes.map { .init(minute: $0, height: 200) }, hour: 100, label: 50)
+        let hours = day.hours.enumerated().map { (minute: $0.offset * 60, top: $0.element, bottom: $0.element + 50) }
+        let items = zip(minutes, day.tops).map { (minute: $0, top: $1, bottom: $1 + 200) }
+        let all = (hours + items).sorted { $0.top < $1.top }
+        XCTAssertEqual(all.map(\.minute), all.map(\.minute).sorted())
+        for (above, below) in zip(all, all.dropFirst()) { XCTAssertGreaterThanOrEqual(below.top, above.bottom) }
+        XCTAssertGreaterThanOrEqual(day.height, all.last?.bottom ?? .infinity)
+        for minute in 0..<1440 {
+            let now = day.place(minute)
+            XCTAssertFalse(items.contains { $0.top < now + 1 && now < $0.bottom }, "\(minute)")
+            XCTAssertLessThanOrEqual(now, day.place(minute + 1))
+        }
+    }
+
+    /// On the task calendar the hours grow with the text, and one with a long title further.
+    func testTheTaskCalendarGrowsWithTheText() throws {
+        let zone = "Europe/Athens"
+        let calendar = Calendar.gregorian(try XCTUnwrap(TimeZone(identifier: zone)))
+        let start = calendar.startOfDay(for: Date())
+        func entry(_ title: String, _ minute: Int) -> AgendaEntry {
+            let time = start.addingTimeInterval(Double(minute * 60))
+            return AgendaEntry(
+                task: PersonalTask(id: title, hash: "", title: title, deadline: .moment(time, zone: zone)), kind: .deadline, time: time)
+        }
+        let long = "Read the new office contract and write down what is still open before the meeting on Thursday"
+        func height(_ entries: [AgendaEntry], _ size: DynamicTypeSize) -> CGFloat {
+            let view = TaskTimeline(entries: entries, calendar: calendar, zone: zone, day: start.addingTimeInterval(-86_400), now: start) { _ in }
+            return show(view.environment(\.dynamicTypeSize, size), width: 402).height
+        }
+        let hours = height([], .large)
+        XCTAssertEqual(height([entry(long, 540), entry("b", 560)], .large), hours, accuracy: 1, "the default keeps its hours")
+        XCTAssertGreaterThan(height([], .xxxLarge), hours * 1.2)
+        for size in [DynamicTypeSize.xxxLarge, .accessibility1, .accessibility5] {
+            let short = height([entry("b", 540)], size), whole = height([entry(long, 540)], size)
+            XCTAssertGreaterThan(whole, short, "\(size): the hour grows for a long title")
+            XCTAssertGreaterThan(height([entry(long, 540), entry(long + "!", 560)], size), whole, "\(size): two within an hour")
+        }
+    }
+
+    /// An hour's label beside the items fits its column on one line, on a clock of 24 hours or of 12.
+    func testTheCalendarsHoursFitTheirColumn() {
+        XCTAssertEqual(TaskTimeline.label(14, twelve: false), "14:00")
+        for size in DynamicTypeSize.allCases where !size.isAccessibilitySize {
+            for twelve in [false, true] {
+                // The simulator's own clock may be of 24 hours.
+                let labels = twelve ? ["12 AM", "10 PM", "12 PM"] : (0..<24).map { TaskTimeline.label($0, twelve: false) }
+                let widest = labels.map { label in
+                    UIHostingController(
+                        rootView: Text(label).font(Quiet.Fonts.time).fixedSize()
+                            .environment(\.dynamicTypeSize, size)
+                    ).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width
+                }.max() ?? 0
+                XCTAssertGreaterThan(widest, 20)
+                XCTAssertLessThanOrEqual(widest, TaskTimeline.labelWidth(size, twelve: twelve) + 0.5, "\(size) \(twelve)")
+            }
+        }
+    }
+
+    /// Items share the width by the clock's minutes: in the night an hour comes twice, both its rounds stand side by side.
+    func testTheCalendarsColumnsGoByTheClock() throws {
+        let zone = "Europe/Athens"
+        let calendar = Calendar.gregorian(try XCTUnwrap(TimeZone(identifier: zone)))
+        // 25 October 2026: at 04:00 the clocks go back to 03:00, at 01:00 UTC.
+        let back = Date(timeIntervalSince1970: 1_792_890_000)
+        func entry(_ id: String, _ minutes: Double) -> AgendaEntry {
+            let time = back.addingTimeInterval(minutes * 60)
+            return AgendaEntry(task: PersonalTask(id: id, hash: "", title: id, deadline: .moment(time, zone: zone)), kind: .deadline, time: time)
+        }
+        let entries = TaskTimeline.byClock([entry("first", -30), entry("second", 30), entry("four", 60), entry("later", 200)], calendar)
+        XCTAssertEqual(entries.map { TaskTimeline.minute($0.time!, calendar) }, [210, 210, 240, 380])
+        let columns = TaskTimeline.columns(entries, calendar: calendar)
+        XCTAssertEqual(entries.map { columns[$0.id]?.0 }, [0, 1, 2, 0])
+        XCTAssertEqual(entries.map { columns[$0.id]?.1 }, [3, 3, 3, 1])
+        XCTAssertFalse(TaskTimeline.between(.large, columns), "the default keeps three beside each other")
+        XCTAssertTrue(TaskTimeline.between(.xLarge, columns))
+        XCTAssertFalse(TaskTimeline.between(.xxxLarge, ["a": (0, 2)]))
+        XCTAssertTrue(TaskTimeline.between(.accessibility1, [:]))
+    }
+
+    /// The week, its month and the way back to today fit the narrowest phone at every text size, whatever the month.
+    func testTheCalendarsWeekFitsASmallPhone() {
+        let tasks = TaskList(available: true, timezone: "Europe/Athens")
+        // 15 January 2026, noon UTC; the year's other months follow it.
+        let january = Date(timeIntervalSince1970: 1_768_478_400)
+        for size in [DynamicTypeSize.large, .xLarge, .accessibility1, .accessibility5] {
+            for month in 0..<12 {
+                let day = january.addingTimeInterval(Double(month) * 30.4 * 86_400)
+                let strip = WeekStrip(tasks: tasks, now: day.addingTimeInterval(40 * 86_400), day: .constant(day)).environment(\.dynamicTypeSize, size)
+                let fits = UIHostingController(rootView: strip).sizeThatFits(in: CGSize(width: 320, height: 800))
+                XCTAssertLessThanOrEqual(fits.width, 320.5, "\(size) \(month)")
+                XCTAssertLessThan(fits.height, 260, "\(size) \(month)")
+            }
+        }
+    }
+
+    /// The week's days are the hub's, wherever the phone is.
+    func testTheCalendarsWeekIsNamedInTheHubsZone() {
+        // 31 December 2026, 23:30 UTC.
+        let late = Date(timeIntervalSince1970: 1_798_759_800)
+        func year(_ zone: String) -> String { WeekStrip.words(late, .dateTime.year(), in: TimeZone(identifier: zone)!) }
+        XCTAssertEqual(year("Pacific/Kiritimati"), "2027")
+        XCTAssertEqual(year("Pacific/Honolulu"), "2026")
+    }
+}
+
+/// Tabs that change while they show.
+@Observable private final class ShownTabs {
+    var all: [UnderlinedTabs.Tab] = []
 }

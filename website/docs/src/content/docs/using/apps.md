@@ -1,7 +1,7 @@
 ---
 title: "iOS and web apps"
 description: "The iPhone app and the web client show the Master and each project's agents as chats: live state, replies as they stream, questions and approvals as cards, voice notes, photos, videos, audio…"
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -185,7 +185,8 @@ included) and Vendetta's.
 Videos and files over 20 MB upload first, up to 256 MB each, with progress, × to stop, and
 **Send again** to go on. On iPhone, Vendetta is in the share sheet: share photos, videos,
 files (up to ten), a link, or text to the Master, a recent chat, or a **New agent** in a
-project.
+project. A share for a new agent joins the form you have open; what one message has no room
+for opens a form of its own after it, and nothing shared goes until you start or cancel.
 
 ## Questions and approvals
 
@@ -231,7 +232,7 @@ A host, sandbox or shared project the form is on that goes away stays there, and
 or you pick another. A project none of whose places takes the harness you picked shows grayed, with why.
 
 **Start** starts it. A voice note sent where the start is refused stays, to be sent again or removed. **To Master** sends the text to the Master's chat instead. Its title's menu makes
-it a manager: the text is then its request, and its team gets a model and effort of its own. **Ephemeral**,
+it a manager: the message and its files are then its request, and its team gets a model and effort of its own. **Ephemeral**,
 a switch on the web and the flame on iPhone, makes the chat [ephemeral](/using/agents/#ephemeral-chats). Choosing chats and then **New manager** opens
 the manager's sheet with them as its team. **New agent in team** in a manager's chat menu opens it in the
 manager's project: the agent, or a manager under it, starts in that team, muted, and shows beneath

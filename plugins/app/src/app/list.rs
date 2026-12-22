@@ -134,7 +134,7 @@ impl State {
         if inputs == self.list_inputs && !self.list.is_empty() {
             return;
         }
-        let titles: Vec<String> = groups.iter().map(title).collect();
+        let titles: Vec<String> = groups.iter().map(wire::Group::title).collect();
         let group_pairs: Vec<(&str, &str)> = groups
             .iter()
             .zip(&titles)
@@ -188,7 +188,7 @@ impl State {
             by_name
                 .iter()
                 .filter(|g| g.shared_by.is_some())
-                .map(|g| (g.id.clone(), title(g))),
+                .map(|g| (g.id.clone(), g.title())),
         );
         let known = &self.known_projects;
         out.extend(known.sandboxes.iter().map(|name| (own(name), name.clone())));
@@ -221,7 +221,7 @@ pub(crate) fn topics_list(topics: &[wire::Topic], groups: &[wire::Group]) -> wir
             exited: topic.state == TopicState::Exited,
         })
         .collect();
-    let titles: Vec<String> = groups.iter().map(title).collect();
+    let titles: Vec<String> = groups.iter().map(wire::Group::title).collect();
     let group_pairs: Vec<(&str, &str)> = groups
         .iter()
         .zip(&titles)
@@ -236,15 +236,6 @@ pub(crate) fn topics_list(topics: &[wire::Topic], groups: &[wire::Group]) -> wir
         },
     );
     wire_list(&built, &chats)
-}
-
-/// A project's title in the list, and its name among the pins: one another
-/// person shares says whose it is, as this person may have one of its name.
-fn title(group: &wire::Group) -> String {
-    match &group.shared_by {
-        Some(by) => format!("{} · {by}", group.name),
-        None => group.name.clone(),
-    }
 }
 
 /// The Chats section's ID: one's own group named Chats, else `chats`.

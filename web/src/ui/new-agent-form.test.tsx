@@ -118,6 +118,10 @@ test("a shared project whose sharer unlinks stays picked, and nothing starts", a
   await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("Ana's Vendetta is unreachable"));
   expect(button("Project: soup")).toBeInTheDocument();
   expect(button("Start the agent in soup")).toBeDisabled();
+  // Ana shares it no more: nothing to wait for.
+  store.state.groups = groups;
+  store.changed();
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("soup is no longer shared with you"));
 });
 
 test("a form opened on a shared project stays on it while its sharer is away", async () => {
