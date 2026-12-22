@@ -248,6 +248,18 @@ struct LaneTabs: View {
     @Namespace private var underline
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            tabs
+            // Names too long to stand side by side scroll, the open one in sight.
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) { tabs }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: lane, initial: true) { withAnimation(.dashboardMove) { proxy.scrollTo(lane) } }
+            }
+        }
+    }
+
+    private var tabs: some View {
         HStack(spacing: 0) {
             ForEach(lanes, id: \.self) { tab in
                 let node = scope.node(tab)
@@ -281,6 +293,7 @@ struct LaneTabs: View {
                         }
                     }
                     .padding(.top, 8)
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottom)
                     .contentShape(Rectangle())
                 }

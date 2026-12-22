@@ -135,12 +135,10 @@ struct UiFilterBar: View {
             }
             let narrows = scope.filter.without(toggles).narrows
             ActiveFilters(facets: facets, filter: scope.filter, set: scope.setFilter, kept: Set(toggles.map(\.id)))
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.side : 16)
+                .padding(.horizontal, Quiet.Metrics.side)
                 .padding(.bottom, narrows ? 10 : 0)
                 .padding(.top, narrows ? 8 : 0)
         }
-        // A phone's document has the page's margin already: the bar scrolls to the screen's edges.
-        .padding(.horizontal, scope.wide || scope.layout.lanes != nil ? 0 : -Quiet.Metrics.side)
     }
 }
 

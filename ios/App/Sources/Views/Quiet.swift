@@ -683,6 +683,7 @@ private struct RoundGlass: ViewModifier {
 /// Names about a thing in one muted line: `atlas-api · opus · main`. Empty parts drop out.
 struct MetaLine: View {
     var parts: [String?]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ parts: [String?]) { self.parts = parts }
     init(_ parts: String?...) { self.parts = parts }
@@ -695,7 +696,7 @@ struct MetaLine: View {
         Text(text)
             .font(Quiet.Fonts.meta)
             .foregroundStyle(Quiet.muted)
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             .truncationMode(.tail)
     }
 }

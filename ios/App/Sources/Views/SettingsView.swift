@@ -137,7 +137,7 @@ struct SettingsView: View {
             RuledRow("Build", Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—", mono: true, divider: false)
                 .quietSettingsRow()
             Button(role: .destructive) { confirmUnpair = true } label: {
-                Text("Unpair this device").foregroundStyle(Quiet.alarmInk).frame(minHeight: 44)
+                Text("Unpair this device").foregroundStyle(Quiet.alarmInk).frame(minHeight: 36)
             }
                 .quietSettingsRow()
             note("Removes the device token and local history. Revoke it on the server with `vendetta app revoke`.")
@@ -295,7 +295,7 @@ struct SettingsLabel: View {
 extension View {
     /// A row of the quiet settings list: the side margin, the page's paper, a hairline under it.
     func quietSettingsRow(separator: Bool = true) -> some View {
-        frame(minHeight: separator ? 48 : 0).listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
+        padding(.vertical, separator ? 6 : 0).frame(minHeight: separator ? 48 : 0).listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
             .listRowBackground(Quiet.paper)
             .listRowSeparator(separator ? .visible : .hidden)
             .listRowSeparatorTint(Quiet.rule)
