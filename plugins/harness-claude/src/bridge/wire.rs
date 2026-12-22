@@ -1,6 +1,6 @@
 //! Wire protocol messages, snapshots, and pending command state for the Claude Mod bridge.
 
-use super::limit;
+use super::{MAX_APPROVALS_BYTES, limit};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

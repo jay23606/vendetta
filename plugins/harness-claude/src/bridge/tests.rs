@@ -62,7 +62,7 @@ fn host() -> Host {
             subagents: Vec::new(),
             usage: None,
             stopped: false,
-            approval: None,
+            approvals: Vec::new(),
             dialog: None,
             unseen: None,
             switch: None,
@@ -963,6 +963,7 @@ fn a_send_now_the_turn_does_not_stop_for_is_refused_with_why() {
             dispatched: true,
             queued: None,
             submit: false,
+            approval: None,
         });
         let settle = format!(
             r#"{{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"{status}"}}"#
@@ -992,6 +993,7 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
         dispatched: true,
         queued: None,
         submit: true,
+        approval: None,
     });
     host.control("/settle", br#"{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"terminal"}"#).unwrap();
     assert!(host.pending.is_none());
@@ -1073,6 +1075,7 @@ fn settlement_requires_dispatch_and_never_replays() {
         dispatched: false,
         queued: None,
         submit: false,
+        approval: None,
     });
     let accepted = br#"{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"accepted"}"#;
     assert!(host.control("/settle", accepted).is_err());
@@ -1104,6 +1107,7 @@ fn an_answer_the_mod_refuses_is_invalid_and_rejected() {
         dispatched: true,
         queued: None,
         submit: false,
+        approval: None,
     });
     host.control(
         "/settle",
@@ -1136,6 +1140,7 @@ fn an_accepted_prompt_names_its_fate_which_the_mod_reports_later() {
             dispatched: true,
             queued: None,
             submit,
+            approval: None,
         });
         let settle = format!(
             r#"{{"v":1,"id":"{id}","session_id":"session","status":"accepted","delivery":"waiting"}}"#
@@ -1215,6 +1220,7 @@ fn expired_dispatch_cannot_be_accepted() {
         dispatched: true,
         queued: None,
         submit: false,
+        approval: None,
     });
     assert!(host.control("/settle", br#"{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"accepted"}"#).is_err());
     host.finish(Settlement::Uncertain, None, None);
@@ -1422,6 +1428,7 @@ fn poll_never_dispatches_an_expired_queued_command() {
         dispatched: false,
         queued: None,
         submit: false,
+        approval: None,
     });
     let response = host
         .control("/poll", br#"{"v":1,"session_id":"session"}"#)
@@ -1481,6 +1488,7 @@ fn expired_busy_submit_is_accepted_only_by_one_new_native_enqueue_row() {
             dispatched: true,
             queued: Some(queued),
             submit: false,
+            approval: None,
         });
         host.expire();
         assert!(host.pending.is_none());
@@ -1577,6 +1585,7 @@ fn listener_deadline_tracks_pending_and_freshness_before_health() {
         dispatched: true,
         queued: None,
         submit: false,
+        approval: None,
     });
     assert_eq!(wake_deadline(&host, health), expiry);
     let sooner = Instant::now();
@@ -1598,6 +1607,7 @@ fn helper_shutdown_preserves_uncertain_effects_and_rejects_queued_work() {
             dispatched,
             queued: None,
             submit: false,
+            approval: None,
         });
         host.invalidate();
         host.persist().unwrap();
@@ -1869,6 +1879,7 @@ fn a_command_the_mod_answered_or_refused_carries_its_output() {
             dispatched: true,
             queued: None,
             submit: true,
+            approval: None,
         });
         let body = json!({"v":1,"id":id,"session_id":"session",
             "status":status,"output":output});
