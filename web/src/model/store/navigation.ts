@@ -61,7 +61,7 @@ export class NavigationSlice {
       if (this.pendingPush !== pending) return;
       this.pendingPush = undefined;
       if (location.hash !== pending.from) return;
-      this.showToast(this.isOnline ? "That chat is no longer in Vendetta" : "Couldn’t reach Vendetta to open that chat", true);
+      this.showToast(this.isOnline ? "That chat is no longer in Vendetta" : "Couldn't reach Vendetta to open that chat", true);
     }, testMs("PUSH_WAIT", 30_000));
   }
 
@@ -127,16 +127,16 @@ export class NavigationSlice {
         const outcome = await this.call("agents", "conversation", { hash }, 8);
         if (outcome.kind === "done") {
           const { topic, reason } = outcome.value as LinkedChat;
-          if (!topic) return this.showToast(reason ?? "Vendetta can’t find that conversation", true);
+          if (!topic) return this.showToast(reason ?? "Vendetta can't find that conversation", true);
           if (this.state.topics[topic]) return this.focusChat(topic, anchor);
           // Its `topic` event may be on its way; a chat this client is never told of can't open here.
           named ??= Date.now();
-          if (Date.now() - named >= 5_000) return this.showToast("Vendetta can’t find that conversation", true);
+          if (Date.now() - named >= 5_000) return this.showToast("Vendetta can't find that conversation", true);
         } else if (outcome.kind === "failed" && outcome.message !== REQUESTS.offline) return this.showToast(outcome.message, true);
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    this.showToast("Couldn’t reach Vendetta to open that conversation", true);
+    this.showToast("Couldn't reach Vendetta to open that conversation", true);
   }
 
   /** `#/voice` talks to Master from wherever you are; `#/voice/<topic>` opens that chat to talk there. */

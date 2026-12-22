@@ -253,7 +253,7 @@ struct InfoUnread: View {
         if let failure = reader.failure {
             Text(failure).foregroundStyle(Quiet.muted)
         } else {
-            Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 13, height: 13).accessibilityLabel("Reading the agent’s records")
+            Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 13, height: 13).accessibilityLabel("Reading the agent's records")
         }
     }
 }
@@ -271,7 +271,7 @@ struct InfoSource: View {
                     TimelineView(.everyMinute) { context in
                         let now = Int64(context.date.timeIntervalSince1970 * 1000)
                         let old = reader.info?.asOfMs.map { " · as of \(wordsRecordedAgo(atMs: $0, nowMs: now))" } ?? ""
-                        Text("From the agent’s own records\(old)")
+                        Text("From the agent's own records\(old)")
                     }
                 }
             }

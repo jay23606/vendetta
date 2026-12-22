@@ -109,10 +109,10 @@ test("a shared project whose sharer unlinks stays picked, and nothing starts", a
   soup("linked");
   await newAgent(user);
   await pickProject(user, "soup");
-  expect(form().getByRole("group", { name: "Host: Ana’s sandbox" })).toBeInTheDocument();
+  expect(form().getByRole("group", { name: "Host: Ana's sandbox" })).toBeInTheDocument();
   await user.type(form().getByRole("textbox", { name: "First message" }), "Hello");
   soup("unreachable");
-  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("Ana’s Vendetta is unreachable"));
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("Ana's Vendetta is unreachable"));
   expect(button("Project: soup")).toBeInTheDocument();
   expect(button("Start the agent in soup")).toBeDisabled();
 });

@@ -231,7 +231,7 @@
           "title": "Unmute"
         },
         "unkeep": {
-          "title": "Don’t keep"
+          "title": "Don't keep"
         },
         "notEphemeral": {
           "title": "Not ephemeral"
@@ -338,7 +338,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from A very long manager nam…’s team"
+          "title": "Remove from A very long manager nam…'s team"
         }
       }
     },
@@ -378,7 +378,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from Other’s team"
+          "title": "Remove from Other's team"
         }
       }
     },

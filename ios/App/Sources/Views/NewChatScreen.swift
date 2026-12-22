@@ -90,7 +90,7 @@ struct NewChatScreen: View {
         ) {
             topBar
             if let inTeam {
-                Text("Joins \(model.listing.displayName(inTeam))’s team")
+                Text("Joins \(model.listing.displayName(inTeam))'s team")
                     .font(Quiet.Fonts.meta)
                     .foregroundStyle(Quiet.muted)
                     .lineLimit(1)
@@ -454,7 +454,7 @@ struct NewChatScreen: View {
                 .accessibilityIdentifier("new-chat-both")
         }
         if filesRefused {
-            line("A manager’s request is text or a voice note: remove the attachments, or start an Agent.", refused: true)
+            line("A manager's request is text or a voice note: remove the attachments, or start an Agent.", refused: true)
                 .accessibilityIdentifier("new-chat-files-refused")
         }
     }

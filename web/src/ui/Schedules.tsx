@@ -112,7 +112,7 @@ function ScheduleRow({ schedule, selected, project }: { schedule: Schedule; sele
           {schedule.file && (
             <>
               {" · "}
-              <span className="declared-mark" title="From the project’s vendetta.toml: edit the file to change it; you can pause it and run it now">
+              <span className="declared-mark" title="From the project's vendetta.toml: edit the file to change it; you can pause it and run it now">
                 vendetta.toml
               </span>
             </>
@@ -264,7 +264,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
     if (!outcome) return "The last run did not finish cleanly. Check whether its prompt reached the agent.";
     return outcome.status === "failed"
       ? `The last run (${when(outcome.at)}) failed. Check the agent before you go on.`
-      : `The last run (${when(outcome.at)}) may or may not have reached the agent. Check the agent’s conversation before you go on.`;
+      : `The last run (${when(outcome.at)}) may or may not have reached the agent. Check the agent's conversation before you go on.`;
   };
   // The owner looked at the last run: what turning it on again does, then that.
   const startAgain = () =>
@@ -695,9 +695,9 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
               {pinned
                 ? "The agent is locked until you check its last run, so it stays with the original conversation."
                 : mode === "reuse"
-                  ? `${terminal ? "The first run starts an agent in the project’s Agents window" : "The first run starts an agent"}; later runs prompt that same one, resuming it if it exited. ${original?.reuse && original.conversation ? "Changing the harness or folder starts a new one." : ""}`.trim()
+                  ? `${terminal ? "The first run starts an agent in the project's Agents window" : "The first run starts an agent"}; later runs prompt that same one, resuming it if it exited. ${original?.reuse && original.conversation ? "Changing the harness or folder starts a new one." : ""}`.trim()
                   : terminal
-                    ? "New and resumed agents open in the project’s Agents window. Approvals still need you at the terminal."
+                    ? "New and resumed agents open in the project's Agents window. Approvals still need you at the terminal."
                     : "Each run starts an agent in the project, or resumes one."}
             </span>
           </fieldset>

@@ -42,7 +42,7 @@ pub struct NewAgentAsk {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct KitHostWords {
-    /// "vm", "This computer"; for a shared project "Ana’s sandbox".
+    /// "vm", "This computer"; for a shared project "Ana's sandbox".
     pub host: String,
     /// "shop", "new sandbox", or "sandbox" where its name is not known.
     pub sandbox: Option<String>,
@@ -249,7 +249,7 @@ fn ruled(shown: Option<&ProjectPlace>, sandbox: bool) -> Option<&str> {
 /// Why a project no longer listed starts nothing.
 fn gone(project: &LaunchProject) -> Option<String> {
     project.gone.then(|| match shared_by(project) {
-        Some(by) => format!("{by}’s Vendetta is unreachable"),
+        Some(by) => format!("{by}'s Vendetta is unreachable"),
         None => format!("{} is no longer listed", project.name),
     })
 }
@@ -261,7 +261,7 @@ fn host_words(
     own: Option<&str>,
 ) -> KitHostWords {
     if let Some(by) = project.and_then(shared_by) {
-        let host = format!("{by}’s sandbox");
+        let host = format!("{by}'s sandbox");
         return KitHostWords {
             said: host.clone(),
             host,

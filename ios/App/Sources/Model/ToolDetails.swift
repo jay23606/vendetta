@@ -57,7 +57,8 @@ final class ToolDetails {
 
 extension AppModel {
     /// The owner tapped a tool line: its detail opens, read from the worker when it is not held.
-    func toggleToolDetail(topic: String?, key: String) {
+    /// `arriving` is told as the answer is about to show, however long it took.
+    func toggleToolDetail(topic: String?, key: String, arriving: (@MainActor () -> Void)? = nil) {
         let id = ToolDetails.id(topic, key)
         guard toolDetails.toggle(id) else { return }
         Task { [weak self] in
@@ -70,17 +71,18 @@ extension AppModel {
             } else {
                 entry = .unavailable
             }
-            arrived.append((id, entry))
+            arrived.append((id, entry, arriving))
             // Answers within a short window land together: All opens every call at once.
             if flushing == nil {
                 flushing = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: Self.answerWindow)
                     guard let self else { return }
-                    let answers = arrived
+                    // Closed meanwhile: the answer is dropped with it.
+                    let answers = arrived.filter { toolDetails.isOpen($0.id) }
                     arrived = []
                     flushing = nil
-                    // Closed meanwhile: the answer is dropped with it.
-                    toolDetails.settle(answers.filter { toolDetails.isOpen($0.0) })
+                    for answer in answers { answer.arriving?() }
+                    toolDetails.settle(answers.map { ($0.id, $0.entry) })
                 }
             }
         }

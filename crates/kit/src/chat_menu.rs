@@ -180,7 +180,7 @@ pub fn title(action: &str) -> &'static str {
         "settle" => "Settle",
         "unsettle" => "Unsettle",
         "keep" => "Keep",
-        "unkeep" => "Don’t keep",
+        "unkeep" => "Don't keep",
         "ephemeral" => "Make ephemeral",
         "notEphemeral" => "Not ephemeral",
         "usage" => "Usage & context",
@@ -385,7 +385,7 @@ fn item(
             None => "Remove from every team".to_owned(),
             Some(from) => match title_of(from) {
                 Some(name) => format!(
-                    "Remove from {}’s team",
+                    "Remove from {}'s team",
                     team::shortened(&name, team::NAME_LIMIT)
                 ),
                 None => title(action).to_owned(),

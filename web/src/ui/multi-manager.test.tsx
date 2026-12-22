@@ -70,11 +70,11 @@ test("Remove from a manager beneath it leaves that team alone; removing in Manag
   // The row beneath Release notes: its menu leaves Release notes.
   const underRelease = await waitFor(() => beneath("Release notes")!);
   await rightClick(user, underRelease);
-  await user.click(await screen.findByRole("menuitem", { name: "Remove from Release notes’s team" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Remove from Release notes's team" }));
   await waitFor(() => expect(titled("Web client parity")).toHaveLength(1));
   // Still in Fix the HUD resize's team; Managers… removes that one too.
   await rightClick(user, titled("Web client parity")[0]);
-  expect(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize’s team" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize's team" })).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Managers…" }));
   await user.click(await waitFor(() => its()[0]));
   await waitFor(() => expect(its()[0]).toHaveAttribute("aria-checked", "false"));

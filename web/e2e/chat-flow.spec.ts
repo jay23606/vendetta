@@ -53,7 +53,7 @@ test("an entry that is no pairing code says so", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Pairing code or link").fill("not a code");
   await page.getByRole("button", { name: "Pair", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText("That isn’t a Vendetta pairing code.");
+  await expect(page.getByRole("alert")).toHaveText("That isn't a Vendetta pairing code.");
 });
 
 test("orders Master first, then live agents newest first with each team beneath its manager, whatever they wait on, and badges unread", async ({ page }) => {
@@ -294,7 +294,7 @@ test("shows a tool call in flight above the composer and on the overview card, n
   await found.getByRole("radio", { name: "All" }).click();
   await expect(found.getByRole("listbox")).toHaveAttribute("aria-busy", "false");
   await expect(found.getByRole("option")).toHaveCount(0);
-  await expect(found).toContainText("Nothing matches.");
+  await expect(found).toContainText("No matches");
   await page.keyboard.press("Escape");
   await expect(row(page, "Web client parity")).toBeVisible();
   // Nor does another chat, the overview, or history.

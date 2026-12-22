@@ -1374,24 +1374,50 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
-    /// A long reply below a request that waits, folded: the chat stays where the fold took it.
+    /// A tool call opened at the end shows "Loading", then its answer, within the second its tap held the place or long
+    /// after: a tall one grows down from where its line stands, a short one leaves the chat following.
+    func testAnAnswerThatComesAfterItsRowOpenedLeavesTheRowInPlace() {
+        for (delay, tall) in [(0.7, true), (1.5, true), (0.7, false), (1.5, false)] {
+            let chat = Chat(rows: 40)
+            chat.append(1, height: 300)
+            func grow(to height: CGFloat) {
+                chat.scroll.holdPlace()
+                chat.resize("n40", to: height)
+                chat.scroll.reveal(row: "n40")
+            }
+            grow(to: 345)
+            RunLoop.main.run(until: Date().addingTimeInterval(delay))
+            grow(to: tall ? 1500 : 420)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+            chat.settle()
+            XCTAssertGreaterThanOrEqual(chat.screenY("n40")!, chat.insets.top, "\(delay) \(tall)")
+            XCTAssertEqual(chat.scroll.following, !tall, "\(delay) \(tall)")
+            if !tall { XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(delay)") }
+        }
+    }
+
+    /// A long reply below a request that waits, folded: the chat stays where the fold took it, however soon the scroll
+    /// there begins.
     func testAReplyFoldedBelowARequestDoesNotLeapBack() {
-        let chat = Chat(rows: 40)
-        chat.asks = ["n40"]
-        chat.append(1, height: 200)
-        chat.append(1, height: 60)
-        chat.resize("n41", to: 900)
-        XCTAssertGreaterThan(chat.end - chat.offset, 800)
-        chat.scroll.holdPlace()
-        chat.resize("n41", to: 300)
-        chat.scroll.scroll(to: "n41", center: true, animated: true, keeps: true)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
-        let place = chat.screenY("n41")!
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        chat.settle()
-        XCTAssertTrue(chat.scroll.following)
-        XCTAssertEqual(chat.screenY("n41")!, place, accuracy: 0.5)
+        for late in [false, true] {
+            let chat = Chat(rows: 40)
+            chat.asks = ["n40"]
+            chat.append(1, height: 200)
+            chat.append(1, height: 60)
+            chat.resize("n41", to: 900)
+            XCTAssertGreaterThan(chat.end - chat.offset, 800)
+            chat.scroll.holdPlace()
+            chat.resize("n41", to: 300)
+            if late { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            chat.scroll.scroll(to: "n41", center: true, animated: true, keeps: true)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(late)")
+            let place = chat.screenY("n41")!
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            chat.settle()
+            XCTAssertTrue(chat.scroll.following, "\(late)")
+            XCTAssertEqual(chat.screenY("n41")!, place, accuracy: 0.5, "\(late)")
+        }
     }
 
     /// The keyboard up within a second of a fold keeps the end above it; of a row opened past the end, it moves nothing.

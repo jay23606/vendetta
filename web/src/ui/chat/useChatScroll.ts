@@ -255,7 +255,7 @@ export function useChatScroll({
     void (async () => {
       const id = focus.anchor ? await store.findReply(topic, focus.anchor) : undefined;
       if (!id) {
-        if (focus.anchor) store.showToast("That reply isn’t in this chat; showing its end", true);
+        if (focus.anchor) store.showToast("That reply isn't in this chat; showing its end", true);
         bottom.current = true;
         scrollToBottom();
         return;
@@ -320,6 +320,11 @@ export function useChatScroll({
     if (found.length) jumpTo(found[found.length - 1], foundRuns.get(found[found.length - 1]));
   }, [found, foundRuns, jumpTo, setMatch]);
 
+  /** The reader opened or closed a row, or what they opened is about to show: it grows where it stands. */
+  const holdOnToggle = useCallback(() => {
+    held.current = Date.now() + 1000;
+  }, []);
+
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     stood.current = el.scrollTop;
@@ -347,9 +352,7 @@ export function useChatScroll({
     loadingOlder,
     flash,
     jumpTo,
-    holdOnToggle: () => {
-      held.current = Date.now() + 1000;
-    },
+    holdOnToggle,
     jumpToLatest: () => {
       bottom.current = true;
       scrollToBottom(true);

@@ -419,7 +419,7 @@
    },
    "form": {
     "sandbox": true,
-    "said": "Ana’s sandbox",
+    "said": "Ana's sandbox",
     "place": null,
     "refused": null,
     "notes": []
@@ -443,8 +443,8 @@
     }
    },
    "form": {
-    "refused": "Ana’s Vendetta is unreachable",
-    "note": "Ana’s Vendetta is unreachable"
+    "refused": "Ana's Vendetta is unreachable",
+    "note": "Ana's Vendetta is unreachable"
    },
    "create": {
     "project": "soup",

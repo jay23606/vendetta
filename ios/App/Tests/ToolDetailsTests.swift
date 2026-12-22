@@ -103,6 +103,18 @@ extension AppModelTests {
         XCTAssertTrue(model.toolDetails.isOpen(id))
     }
 
+    /// Whoever opened a line hears of its answer before it shows; closed meanwhile, of none.
+    func testAnAnswerIsToldBeforeItShows() async throws {
+        let model = await toolDetailsModel()
+        let id = ToolDetails.id("t-running", "kc1")
+        var told: [ToolDetails.Entry?] = []
+        model.toggleToolDetail(topic: "t-running", key: "kg1") { told.append(nil) }
+        model.toggleToolDetail(topic: "t-running", key: "kg1")
+        model.toggleToolDetail(topic: "t-running", key: "kc1") { told.append(model.toolDetails.entry(id)) }
+        _ = await wait { model.toolDetails.entry(id) != .loading }
+        XCTAssertEqual(told, [.loading])
+    }
+
     func testAChatsDetailsAreForgottenWhenItCloses() async throws {
         let model = await toolDetailsModel()
         model.toggleToolDetail(topic: "t-running", key: "kc1")

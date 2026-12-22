@@ -529,7 +529,7 @@ export function Composer({
         {/* At the end what ends the message or the turn: Send, or Stop while the turn runs with nothing typed (in the chat's menu too).
             Starting: Queue alone; photos, files, and voice notes wait until it has started. */}
         {recording || (queuing && queues) ? null : stops ? (
-          <button type="button" className="stop-button" onClick={() => void store.interruptAgent(topic!)} disabled={interrupting} aria-label="Stop" title="Stop: end the agent’s turn">
+          <button type="button" className="stop-button" onClick={() => void store.interruptAgent(topic!)} disabled={interrupting} aria-label="Stop" title="Stop: end the agent's turn">
             <Square size={13} fill="currentColor" />
           </button>
         ) : queuing ? (

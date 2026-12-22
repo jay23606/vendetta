@@ -531,8 +531,8 @@
         "args": null,
         "args_folded": null,
         "partial": {
-          "note": "Not all of this request is shown here. The agent’s terminal shows it whole.",
-          "confirm": "Allow a request you can’t see all of?"
+          "note": "Not all of this request is shown here. The agent's terminal shows it whole.",
+          "confirm": "Allow a request you can't see all of?"
         },
         "reason": null,
         "open": true,

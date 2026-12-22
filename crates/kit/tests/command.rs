@@ -269,7 +269,7 @@ fn a_call_not_all_on_its_card_is_only_denied_there() {
     );
     let mut line = open();
     line.start(0, vec![card]);
-    let told = "Not all of Member’s request shows here. Open its chat to allow it.";
+    let told = "Not all of Member's request shows here. Open its chat to allow it.";
     assert_eq!(
         said(&say(&mut line, "allow", None, &[]).unwrap()),
         vec![told]

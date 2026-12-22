@@ -46,7 +46,7 @@ export class AgentsSlice {
   }
 
   trustProject(this: AppStore, file: ProjectFile, trusted: boolean): Promise<RequestOutcome> {
-    return fileAction(this, file.folder, "trust_project", { folder: file.folder, trusted, hash: file.hash }, trusted ? `Trusted ${file.project}’s vendetta.toml` : `No longer trusting ${file.project}’s vendetta.toml`);
+    return fileAction(this, file.folder, "trust_project", { folder: file.folder, trusted, hash: file.hash }, trusted ? `Trusted ${file.project}'s vendetta.toml` : `No longer trusting ${file.project}'s vendetta.toml`);
   }
 
   approveProjectItem(this: AppStore, file: ProjectFile, kind: string, id: string): Promise<RequestOutcome> {
@@ -493,14 +493,14 @@ export class AgentsSlice {
   async snoozeAgent(this: AppStore, topic: string, untilMs: number): Promise<RequestOutcome> {
     const outcome = await this.call("agents", "snooze", { topic, until_ms: untilMs }, 20);
     const at = new Date(untilMs).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-    this.lifecycleToast(outcome, `Snoozed ${displayName(this.state, topic)} until ${at}`, "Couldn’t snooze");
+    this.lifecycleToast(outcome, `Snoozed ${displayName(this.state, topic)} until ${at}`, "Couldn't snooze");
     return outcome;
   }
 
   /** Brings a snoozed chat back now. */
   async unsnoozeAgent(this: AppStore, topic: string): Promise<RequestOutcome> {
     const outcome = await this.call("agents", "unsnooze", { topic }, 20);
-    this.lifecycleToast(outcome, `${displayName(this.state, topic)} is back`, "Couldn’t unsnooze");
+    this.lifecycleToast(outcome, `${displayName(this.state, topic)} is back`, "Couldn't unsnooze");
     return outcome;
   }
 
@@ -508,7 +508,7 @@ export class AgentsSlice {
   async settleAgent(this: AppStore, topic: string, settled: boolean): Promise<RequestOutcome> {
     const outcome = await this.call("agents", settled ? "settle" : "unsettle", { topic }, 20);
     const name = displayName(this.state, topic);
-    this.lifecycleToast(outcome, settled ? `Settled ${name}` : `${name} is back`, settled ? "Couldn’t settle" : "Couldn’t unsettle");
+    this.lifecycleToast(outcome, settled ? `Settled ${name}` : `${name} is back`, settled ? "Couldn't settle" : "Couldn't unsettle");
     return outcome;
   }
 

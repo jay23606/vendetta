@@ -331,7 +331,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
         />
       )}
       <div className="switcher__list" role="listbox" id="switcher-list" aria-label="Chats, projects, and messages" aria-busy={busy} ref={list}>
-        {!options.length && !busy && <Empty title={doing ? "No such action." : all.length || query ? "Nothing matches." : "No chats yet."}>{doing ? "Try part of its name." : searching && scope === "titles" ? "Search All to look in messages too." : query ? "Try fewer letters, or > for actions." : undefined}</Empty>}
+        {!options.length && !busy && <Empty title={doing ? "No such action" : all.length || query ? "No matches" : "No chats yet"}>{doing ? "Try part of its name." : searching && scope === "titles" ? "Search All to look in messages too." : query ? "Try fewer letters, or > for actions." : undefined}</Empty>}
         {options.map((o, i) => {
           const number = numbered.get(i);
           const common = {

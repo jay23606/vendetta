@@ -73,7 +73,7 @@ test.describe("on a computer", () => {
     // Escape closes it, and nothing opens.
     await page.keyboard.press("Control+k");
     await page.keyboard.type("zzzz");
-    await expect(page.getByRole("dialog", { name: "Search" })).toContainText("Nothing matches.");
+    await expect(page.getByRole("dialog", { name: "Search" })).toContainText("No matches");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Search" })).toHaveCount(0);
   });
@@ -180,7 +180,7 @@ test.describe("on a computer", () => {
     await expect(overview.getByRole("alert")).toHaveText("Alt ↓ is already Next chat.");
     await expect(overview).toContainText("Press the keys");
     await page.keyboard.press("Control+l");
-    await expect(overview).toContainText("It replaces the browser’s own: it goes to the address bar.");
+    await expect(overview).toContainText("It replaces the browser's own: it goes to the address bar.");
     await overview.getByRole("button", { name: "Reset Mark as read" }).click();
     await expect(overview).toContainText("Alt R");
     await expect(overview.locator(".shortcut__note")).toHaveCount(0);

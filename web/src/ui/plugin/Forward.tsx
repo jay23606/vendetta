@@ -23,7 +23,7 @@ export async function copyToClipboard(text: string): Promise<void> {
     field.select();
     const copied = document.execCommand("copy");
     field.remove();
-    store.showToast(copied ? "Copied" : "Couldn’t copy", !copied);
+    store.showToast(copied ? "Copied" : "Couldn't copy", !copied);
   }
 }
 

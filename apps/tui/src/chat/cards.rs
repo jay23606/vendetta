@@ -663,7 +663,7 @@ mod tests {
                 "┃ │ cwd: /etc                                │",
                 "┃ ╰──────────────────────────────────────────╯",
                 "┃ ⓘ Not all of this request is shown here. The",
-                "┃   agent’s terminal shows it whole.",
+                "┃   agent's terminal shows it whole.",
                 "┃ 1 [Allow…]   2 [Deny]",
             ]
         );

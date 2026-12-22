@@ -267,7 +267,7 @@ export class PresenceSlice {
     if (this.pushProblem) return this.changed();
     const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
     if (permission !== "granted") {
-      this.pushProblem = permission === "denied" ? "Blocked in the browser’s site settings." : "Notifications were not allowed.";
+      this.pushProblem = permission === "denied" ? "Blocked in the browser's site settings." : "Notifications were not allowed.";
       return this.changed();
     }
     this.pushEnabled = true;
@@ -293,7 +293,7 @@ export class PresenceSlice {
       return this.changed();
     }
     if (webPush.unsupported() || Notification.permission !== "granted") {
-      this.pushProblem = Notification.permission === "denied" ? "Blocked in the browser’s site settings." : webPush.unsupported();
+      this.pushProblem = Notification.permission === "denied" ? "Blocked in the browser's site settings." : webPush.unsupported();
       return this.changed();
     }
     try {
@@ -302,7 +302,7 @@ export class PresenceSlice {
       this.sendFrame({ type: "web_push_subscribe", key, subscription });
       this.pushProblem = undefined;
     } catch {
-      this.pushProblem = "The browser’s push service could not be reached. It is tried again on the next connection.";
+      this.pushProblem = "The browser's push service could not be reached. It is tried again on the next connection.";
     }
     this.changed();
   }

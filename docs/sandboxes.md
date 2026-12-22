@@ -93,8 +93,7 @@ runtime = "podman"            # or "docker", on the host
 vendetta sandbox project add --existing ~/projects/groceries --host lab
 ```
 
-In the apps, New Sandbox Project offers each host as where the project runs. Then
-agents start there from the chooser and the apps as in any sandbox.
+Agents then start there from the chooser and the apps as in any sandbox.
 
 A launch or schedule by project can make it there too: with `host`, a project with no
 sandbox yet gets one on that host, cloned from its origin, as it starts
@@ -384,8 +383,7 @@ own: a full VM (QEMU in your libvirt session, `vendetta-provision-vm`) or a micr
 Hypervisor, `vendetta-provision-microvm`, booting in about 2 s). Both run rootless, need
 a writable `/dev/kvm` and `passt`, and boot the same image: the sandbox image's `guest`
 target, from CI as `-guest` beside the sandbox image, or built with `image build --local`.
-`vendetta sandbox runtimes` lists which runtimes run here, and why one does not; so do the
-apps' "New Sandbox Project".
+`vendetta sandbox runtimes` lists which runtimes run here, and why one does not.
 
 Their folder, disk budget, and default sizes are `[vms]` ([The VM folder](hosts.md#the-vm-folder)).
 

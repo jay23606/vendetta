@@ -197,7 +197,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           </h2>
           {inTeam && (
             <p className="new-chat__team" data-testid="new-chat-in-team">
-              Joins {lead ?? "the manager"}’s team
+              Joins {lead ?? "the manager"}'s team
             </p>
           )}
           <span className="new-chat__spacer" />
@@ -301,7 +301,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           {busy === "start" && uploading !== undefined && <p role="status">Uploading {Math.floor(uploading * 100)}%</p>}
           {busy === "start" && uploading === undefined && text.trim() && !managing && <p>It gets your message once it is ready.</p>}
           {both && <p className="new-chat__refused">A voice note goes alone: clear the message, or remove the note.</p>}
-          {filesRefused && <p className="new-chat__refused">A manager’s request is text or a voice note: remove the attachments, or start an Agent.</p>}
+          {filesRefused && <p className="new-chat__refused">A manager's request is text or a voice note: remove the attachments, or start an Agent.</p>}
           {error && error !== form.note && (
             <p className="new-chat__error" role="alert">
               {error}
@@ -315,7 +315,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           <span className="new-chat__spacer" />
           {/* Always there for an agent, waiting for something to send. */}
           {master && !managing && !inTeam && (
-            <Button variant="ghost" className="new-chat__master" icon={<Crown size={15} />} onClick={toMaster} disabled={!(filled || note) || both || busy !== null || recording} label={NEW_AGENT_WORDS.to_master_said} title="Send this to the Master’s chat instead">
+            <Button variant="ghost" className="new-chat__master" icon={<Crown size={15} />} onClick={toMaster} disabled={!(filled || note) || both || busy !== null || recording} label={NEW_AGENT_WORDS.to_master_said} title="Send this to the Master's chat instead">
               {NEW_AGENT_WORDS.to_master}
             </Button>
           )}

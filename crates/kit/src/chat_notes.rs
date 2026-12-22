@@ -62,7 +62,7 @@ fn declared_note(declared: &HeldDeclared) -> String {
         declared.failed.as_deref(),
     );
     match state {
-        None => "Always runs: its project’s vendetta.toml declares it".to_owned(),
+        None => "Always runs: its project's vendetta.toml declares it".to_owned(),
         Some(state) if declared.idle_stopped && declared.failed.is_none() && !declared.paused => {
             format!("{state}: a prompt, a schedule or a team update starts it")
         }
@@ -96,7 +96,7 @@ mod tests {
                 "Muted: only its own alerts reach you",
                 "Kept: never deleted automatically",
                 "Shared with Ana and Bo",
-                "Always runs: its project’s vendetta.toml declares it",
+                "Always runs: its project's vendetta.toml declares it",
                 "Loads its new tools when it is idle",
             ]
         );

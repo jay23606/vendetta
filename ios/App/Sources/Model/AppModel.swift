@@ -577,7 +577,7 @@ final class AppModel {
     /// The tool calls expanded in the open chat, in memory only.
     @ObservationIgnored let toolDetails = ToolDetails()
     /// Tool detail answers gathered before they show together, and the wait that shows them.
-    @ObservationIgnored var arrived: [(String, ToolDetails.Entry)] = []
+    @ObservationIgnored var arrived: [(id: String, entry: ToolDetails.Entry, arriving: (@MainActor () -> Void)?)] = []
     @ObservationIgnored var flushing: Task<Void, Never>?
     @ObservationIgnored var narrations: [String: @MainActor (Data, TimeInterval?) -> Void] = [:]
 

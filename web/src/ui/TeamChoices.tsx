@@ -247,7 +247,7 @@ export function TeamChoicesDialog({ topic, onClose }: { topic: string; onClose: 
   return (
     <Dialog title="Team model & effort" className="dialog--team" onClose={onClose}>
       <p className="dialog__lead">
-        What the agents <strong>{name}</strong> starts run on, unless it names others. Default is your workflows’ team setting.
+        What the agents <strong>{name}</strong> starts run on, unless it names others. Default is your workflows' team setting.
       </p>
       {error && !loaded ? (
         <Empty title="Team settings unavailable" action={<Button onClick={() => setReading((n) => n + 1)}>Try again</Button>}>

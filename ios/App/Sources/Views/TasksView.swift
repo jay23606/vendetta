@@ -34,7 +34,7 @@ struct TasksView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { if tab { header } }
-        .navigationTitle(project.map { "\($0) tasks" } ?? "Tasks")
+        .navigationTitle(project.map { "\($0) tasks" } ?? (calendar ? "Calendar" : "Tasks"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(tab ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
@@ -912,7 +912,7 @@ struct EntryBlock: View {
                             .monospacedDigit()
                             .foregroundStyle(Quiet.ink2)
                     }
-                    Text(entry.kind == .deadline ? "Due" : "Start")
+                    Text(entry.kind == .deadline ? "Due" : "Starts")
                         .font(Quiet.Fonts.meta)
                         .foregroundStyle(entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarmInk : Quiet.muted)
                 }
@@ -1038,12 +1038,14 @@ struct EntryRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var late: Bool { entry.kind == .deadline && entry.task.overdue(at: Date()) }
+
     private var word: String {
-        if let from = entry.carriedFrom { return "Planned \(HubTimeText.describe(from))" }
-        return entry.kind == .deadline ? "Due" : "Start"
+        // Its hour stands before the title, when it has one.
+        if late, entry.time == nil, let deadline = entry.task.deadline { return "Due \(HubTimeText.within(HubTimeText.describe(deadline)))" }
+        if let from = entry.carriedFrom { return "Planned \(HubTimeText.within(HubTimeText.describe(from)))" }
+        return entry.kind == .deadline ? "Due" : "Starts"
     }
 
-    private var tone: Color {
-        entry.kind == .deadline && entry.task.overdue(at: Date()) ? Quiet.alarmInk : Quiet.muted
-    }
+    private var tone: Color { late ? Quiet.alarmInk : Quiet.muted }
 }

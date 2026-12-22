@@ -186,7 +186,7 @@ describe("a conversation link no chat here is known by", () => {
       await vi.advanceTimersByTimeAsync(500);
     }
     await done;
-    expect(toasts).toEqual(["Vendetta can’t find that conversation"]);
+    expect(toasts).toEqual(["Vendetta can't find that conversation"]);
     expect(asked().length).toBeLessThan(13);
   });
 });
@@ -1165,7 +1165,7 @@ describe("a frame the client cannot apply", () => {
     // Again soon after: said, and no loop.
     store.frameFailed(new Error("still unreadable"), { type: "snapshot" });
     expect(resyncs).toBe(1);
-    expect(store.toast).toMatchObject({ error: true, text: "Couldn’t read a snapshot update from Vendetta: still unreadable" });
+    expect(store.toast).toMatchObject({ error: true, text: "Couldn't read a snapshot update from Vendetta: still unreadable" });
     vi.unstubAllGlobals();
   });
 });

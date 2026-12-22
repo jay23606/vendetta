@@ -301,7 +301,7 @@ test("reads a Claude agent's model, context, session, and limits from its chat m
   await user.click(within(screen.getByRole("main", { name: "Web client parity" })).getByRole("button", { name: "More" }));
   await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Web client parity" }));
-  expect(await dialog().findByText("Reading the agent’s records")).toBeInTheDocument();
+  expect(await dialog().findByText("Reading the agent's records")).toBeInTheDocument();
   const model = () => dialog().getByRole("region", { name: "Model" });
   await waitFor(() => expect(model().querySelector(".model-picks__name")).toHaveTextContent("Opus 5.5"));
   expect(model().querySelector(".model-picks__effort")).toHaveTextContent(/^xhigh$/);
@@ -332,7 +332,7 @@ test("reads a Claude agent's model, context, session, and limits from its chat m
   expect(limits[1].querySelector(".limits__reset")).toHaveTextContent(/^in 3d 4h$/);
   expect(dialog().getByRole("meter", { name: "Weekly · Opus" })).toHaveAttribute("data-fill", "low");
   expect(dialog().getByRole("region", { name: "Limits" })).toHaveTextContent("Max 20x plan");
-  expect(screen.getByRole("dialog", { name: "Web client parity" })).toHaveTextContent("From the agent’s own records · as of 2 min ago");
+  expect(screen.getByRole("dialog", { name: "Web client parity" })).toHaveTextContent("From the agent's own records · as of 2 min ago");
   // Refresh asks again, keeping what it shows until the answer comes.
   await user.click(dialog().getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(dialog().getByRole("button", { name: "Refresh" })).toBeDisabled());
@@ -386,7 +386,7 @@ test("reads a Codex agent's limits from the chat list, and says when a provider 
   await rightClick(user, row("Product photos"));
   await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const unsupported = () => within(screen.getByRole("dialog", { name: "Product photos" }));
-  expect(await unsupported().findByText("Vendetta can’t read usage for OpenCode agents yet.")).toBeInTheDocument();
+  expect(await unsupported().findByText("Vendetta can't read usage for OpenCode agents yet.")).toBeInTheDocument();
   expect(unsupported().queryByRole("region")).toBeNull();
 });
 

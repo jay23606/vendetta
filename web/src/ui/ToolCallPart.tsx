@@ -1,10 +1,11 @@
 // One tool-call line inside a shown response: expands on demand via `tool_detail`
 // to show pretty-printed input, capped tail output, status, and truncation notes.
 import { AlertCircle, Check, ChevronRight, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { parseToolLine } from "../kit/models";
 import type * as Wire from "../kit/wire";
 import { store, useApp } from "../model/store";
+import { HoldPlace } from "./chat/holdPlace";
 import { cx } from "./common";
 import { ToolLine } from "./Markdown";
 
@@ -49,6 +50,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
   }, [everything, toolKey, topic]);
 
   const expandRef = useRef<() => Promise<void>>(async () => {});
+  const holdPlace = useContext(HoldPlace);
 
   if (!toolKey) {
     return (
@@ -73,6 +75,8 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
     setLoading(true);
     const fetched = await store.fetchToolDetail(topic, toolKey);
     if (seq.current !== req) return;
+    // It may come long after the press held the chat's place.
+    if (!autoOpened.current) holdPlace?.();
     setLoading(false);
     setDetail(fetched);
   };

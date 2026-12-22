@@ -595,7 +595,7 @@ fn show(card: &PriorityCard) -> CommandAction {
 fn no_button(card: &PriorityCard, allow: bool) -> String {
     if allow {
         return format!(
-            "Not all of {}’s request shows here. Open its chat to allow it.",
+            "Not all of {}'s request shows here. Open its chat to allow it.",
             card.title
         );
     }

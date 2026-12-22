@@ -454,7 +454,7 @@ button{font:inherit;min-height:40px;padding:0 16px;border-radius:999px;border:1p
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 #status{margin:12px 0 0;min-height:1.4em;font-size:13px}
 </style></head><body>
-<h1>Today’s sets</h1><p>Log each set as you finish it, then send the session to your coach.</p>
+<h1>Today's sets</h1><p>Log each set as you finish it, then send the session to your coach.</p>
 <ol id="sets" aria-label="Sets"></ol>
 <div class="fields"><label>Exercise<input id="exercise" value="Squat"></label><label>Reps<input id="reps" type="number" inputmode="numeric" value="8"></label><label>kg<input id="weight" type="number" inputmode="decimal" value="80"></label></div>
 <div class="actions"><button id="log" class="primary">Log set</button><button id="send">Send to coach</button></div>

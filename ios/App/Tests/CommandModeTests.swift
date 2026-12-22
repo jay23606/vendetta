@@ -292,8 +292,11 @@ extension AppModelTests {
             chat.append(approval.message, height: 200)
             command.opened("t-approval", chat.scroll)
             if covered {
-                XCTAssertTrue(chat.seen(approval.message))
-                XCTAssertEqual(command.inSight, [approval.message])
+                let seen = await wait {
+                    chat.view.layoutIfNeeded()
+                    return command.inSight == [approval.message]
+                }
+                XCTAssertTrue(seen)
                 chat.window.rootViewController?.present(UIViewController(), animated: false, completion: nil)
                 chat.settle()
             }

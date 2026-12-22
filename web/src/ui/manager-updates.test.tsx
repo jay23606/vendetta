@@ -15,7 +15,7 @@ test("the Manager updates switch reads the setting and writes it", async () => {
   const { user } = await openApp("#/");
   go("#/settings");
   const toggle = await screen.findByRole("switch", { name: "Manager updates" });
-  expect(screen.getByText(/A manager’s replies to its team’s updates alert you too\./)).toBeInTheDocument();
+  expect(screen.getByText(/A manager's replies to its team's updates alert you too\./)).toBeInTheDocument();
   await waitFor(() => expect(toggle).toBeEnabled());
   expect(toggle).toHaveAttribute("aria-checked", "false");
   await user.click(toggle);
