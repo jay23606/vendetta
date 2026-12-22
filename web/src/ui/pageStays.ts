@@ -6,6 +6,28 @@ import { movedOurselves, scrollOurselves } from "./answerGuard";
 const NEAR = 100;
 /** The owner's scrolling goes on this long after its last sign, in ms. */
 const HANDS = 150;
+/** Each lasts this many drawn frames at least: a busy app hears of both late, but draws none meanwhile. */
+const FRAMES = 6;
+
+/** Whether something was so just now: `ms` ago at most, or `FRAMES` frames. */
+function lately(ms: number) {
+  let left = 0;
+  let at = 0;
+  let frame = 0;
+  const next = () => {
+    left -= 1;
+    frame = left > 0 || performance.now() - at < ms ? requestAnimationFrame(next) : 0;
+  };
+  return {
+    mark() {
+      left = FRAMES;
+      at = performance.now();
+      frame ||= requestAnimationFrame(next);
+    },
+    holds: () => frame !== 0,
+    stop: () => cancelAnimationFrame(frame),
+  };
+}
 
 /** The nearest ancestor that scrolls, else the window (null). */
 export function scroller(element: HTMLElement): HTMLElement | null {
@@ -28,9 +50,10 @@ export function usePageStays(frame: React.RefObject<HTMLElement | null>): (word:
     if (!box) return;
     const look = () => ({ top: box.scrollTop, room: box.scrollHeight - box.clientHeight, ours: movedOurselves(box) });
     let stood = look();
-    let told = -Infinity;
-    let hands = -Infinity;
-    let moved: { at: number; by: number; end: boolean } | undefined;
+    const told = lately(NEAR);
+    const hands = lately(HANDS);
+    const jumped = lately(NEAR);
+    let moved: { by: number; end: boolean } | undefined;
     const undo = ({ by, end }: { by: number; end: boolean }) => {
       moved = undefined;
       scrollOurselves(box, () => box.scrollTo({ top: end ? box.scrollHeight : box.scrollTop - by, behavior: "instant" }));
@@ -38,37 +61,40 @@ export function usePageStays(frame: React.RefObject<HTMLElement | null>): (word:
     };
     const scrolled = (event: Event) => {
       const was = stood;
-      const now = performance.now();
       stood = look();
       const by = stood.top - was.top - (stood.ours - was.ours);
       // Shorter than where it stood, the browser puts it at its end.
       const cut = by < 0 && stood.room < was.room && stood.top >= stood.room - 1;
       if (Math.abs(by) < 1 || cut) return;
-      const owners = now - hands < HANDS;
-      if (owners) hands = now;
+      const owners = hands.holds();
+      if (owners) hands.mark();
       // A leap in the middle of their scrolling is no part of it.
       if (owners && Math.abs(by) <= box.clientHeight / 2) return;
-      const jump = { at: now, by, end: was.room - was.top < 80 };
-      if (now - told >= NEAR) return void (moved = owners ? undefined : jump);
+      const jump = { by, end: was.room - was.top < 80 };
+      if (!told.holds()) {
+        moved = owners ? undefined : jump;
+        return jumped.mark();
+      }
       // Nothing else hears of it.
       event.stopImmediatePropagation();
       undo(jump);
     };
-    const held = () => void (hands = performance.now());
+    const held = () => hands.mark();
     const keyed = (event: KeyboardEvent) => {
       const typing = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]");
       if (!typing && /^( |Page|Home|End|Arrow)/.test(event.key)) held();
     };
     hear.current = (word) => {
       if (word === "held") return held();
-      told = performance.now();
-      if (moved && told - moved.at < NEAR) undo(moved);
+      told.mark();
+      if (moved && jumped.holds()) undo(moved);
     };
     box.addEventListener("scroll", scrolled, { capture: true, passive: true });
     for (const kind of ["wheel", "touchmove", "pointerdown"]) box.addEventListener(kind, held, { passive: true });
     window.addEventListener("keydown", keyed, true);
     return () => {
       hear.current = () => undefined;
+      for (const mark of [told, hands, jumped]) mark.stop();
       box.removeEventListener("scroll", scrolled, { capture: true });
       for (const kind of ["wheel", "touchmove", "pointerdown"]) box.removeEventListener(kind, held);
       window.removeEventListener("keydown", keyed, true);
