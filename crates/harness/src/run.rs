@@ -48,7 +48,15 @@ pub fn run(plugin: &'static dyn Plugin) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error:#}");
+            // The person who typed `vendetta install ID` reads these two.
+            if matches!(
+                arguments.first().map(String::as_str),
+                Some("install" | "uninstall")
+            ) {
+                vendetta_protocol_rt::print_error(&error);
+            } else {
+                eprintln!("{error:#}");
+            }
             ExitCode::FAILURE
         }
     }

@@ -360,6 +360,16 @@ pub fn command(command: Command) -> Result<()> {
                 return print_json(&answer);
             }
             let audit: AuditAnswer = serde_json::from_value(answer)?;
+            if audit.entries.is_empty() {
+                println!(
+                    "{}",
+                    if before.is_some() {
+                        "Nothing older."
+                    } else {
+                        "No secret was asked for yet."
+                    }
+                );
+            }
             for entry in &audit.entries {
                 let items: Vec<String> = entry
                     .items

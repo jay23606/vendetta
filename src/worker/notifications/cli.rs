@@ -98,7 +98,21 @@ pub(crate) fn command(
                 "Notification test failed for {}; check its connectivity and credentials (delivery after an uncertain response is not exactly-once)",
                 failed.join(", ")
             );
-            println!("Notification test delivered through all configured backends");
+            if deliveries.is_empty() {
+                let enable: Vec<String> = vendetta_plugins::shipped_alert_plugins()
+                    .map(|name| format!("`vendetta plugin enable {name}`"))
+                    .collect();
+                println!(
+                    "Test alert sent, but no plugin reported delivering it. The HUD, or a plugin that only listens for alerts, may still show it. For alerts on your phone or desktop, {}.",
+                    enable.join(" or ")
+                );
+                return Ok(());
+            }
+            let through: Vec<&str> = deliveries
+                .iter()
+                .filter_map(|delivery| delivery["plugin"].as_str())
+                .collect();
+            println!("Test alert delivered through {}", through.join(", "));
             Ok(())
         }
     }

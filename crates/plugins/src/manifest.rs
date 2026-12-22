@@ -328,6 +328,14 @@ pub fn shipped_with_settings() -> impl Iterator<Item = &'static str> {
         .map(|(name, _)| *name)
 }
 
+/// The plugins Vendetta ships that deliver alerts.
+pub fn shipped_alert_plugins() -> impl Iterator<Item = &'static str> {
+    SHIPPED
+        .iter()
+        .filter(|(_, manifest)| manifest.delivers_alerts)
+        .map(|(name, _)| *name)
+}
+
 /// The manifest of a plugin Vendetta ships.
 pub fn shipped_manifest(name: &str) -> Option<Manifest> {
     SHIPPED

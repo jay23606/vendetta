@@ -25,7 +25,9 @@ pub use config::{
     validate, with_commands, with_defaults, without_host_plugins,
 };
 pub use demand::{demand, is_enabled, on_demand, secrets_plugin, secrets_plugins};
-pub use manifest::{APP, LEASES, Manifest, SPEECH, shipped_manifest, shipped_with_settings};
+pub use manifest::{
+    APP, LEASES, Manifest, SPEECH, shipped_alert_plugins, shipped_manifest, shipped_with_settings,
+};
 pub use supervision::{Elsewhere, HarnessHooks, LeaseGate, Supervised, Supervision};
 pub use supervisor::{Changes, Supervisor};
 

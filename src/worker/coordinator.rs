@@ -1164,6 +1164,7 @@ const JOIN_BUDGET: Duration = Duration::from_secs(45);
 /// code it redeemed, so an answer lost on a loaded host costs no new code.
 fn join_answer(url: &str, join: &Join) -> Result<Own> {
     let deadline = Instant::now() + JOIN_BUDGET;
+    let mut said = String::new();
     loop {
         // Dialing and answering each take at most what is left.
         let left = deadline.saturating_duration_since(Instant::now()) / 2;
@@ -1173,10 +1174,20 @@ fn join_answer(url: &str, join: &Join) -> Result<Own> {
             left.min(Duration::from_secs(15)),
         ) {
             Err(error) if Instant::now() + Duration::from_secs(2) < deadline => {
-                eprintln!("The coordinator: {error:#}; asking again");
+                // Once per reason, not once a second.
+                let why = format!("{error:#}");
+                if why != said {
+                    let left = deadline.saturating_duration_since(Instant::now()).as_secs();
+                    eprintln!(
+                        "No answer from {url}: {why}\nTrying for {left} s more. Ctrl-C stops; nothing has changed here."
+                    );
+                    said = why;
+                }
                 thread::sleep(Duration::from_secs(1));
             }
-            answer => return answer,
+            answer => {
+                return answer.with_context(|| format!("{url} did not answer"));
+            }
         }
     }
 }

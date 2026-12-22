@@ -115,7 +115,13 @@ pub(crate) fn focus_previous_agent(terminals: &Terminals, viewport: Option<&str>
     })?;
     match found.location {
         Some(target) => terminals.show(viewport.as_deref(), &target),
-        None => Ok(()),
+        None => {
+            // tmux shows what a key binding prints over the pane.
+            if vendetta_protocol_rt::person_reads(&std::io::stdout()) {
+                println!("No other agent is running");
+            }
+            Ok(())
+        }
     }
 }
 

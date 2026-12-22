@@ -48,7 +48,15 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error:#}");
+            // The person who typed `vendetta install claude` reads these two.
+            if matches!(
+                std::env::args().nth(1).as_deref(),
+                Some("install" | "uninstall")
+            ) {
+                vendetta_protocol_rt::print_error(&error);
+            } else {
+                eprintln!("{error:#}");
+            }
             ExitCode::FAILURE
         }
     }
