@@ -178,7 +178,10 @@ pub fn connect(path: &std::path::Path) -> Result<UnixStream> {
 
 fn connect_within(path: &std::path::Path, wait: std::time::Duration) -> Result<UnixStream> {
     // A listener that never accepts, its queue full, would hold a connect forever.
-    let stream = vendetta_protocol_rt::bounded::connect(path, std::time::Instant::now() + wait)?;
+    let stream = vendetta_protocol_rt::bounded::connect(
+        path,
+        std::time::Instant::now() + vendetta_protocol_rt::deadline::within(wait),
+    )?;
     // Only this account's workers are peers.
     let (_, uid) = vendetta_protocol_rt::process::peer(&stream)?;
     ensure!(

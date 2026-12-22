@@ -297,11 +297,12 @@ pub(crate) struct State {
     /// Each bound chat's managers' conversations as the worker lists its
     /// agent: its place until `teams` has it. Never persisted.
     listed_managers: HashMap<String, Vec<String>>,
-    /// Each bound chat by its conversation's reference hash, as the router
-    /// last reported them. Never persisted.
+    /// Each bound chat by its conversation's key, as the router last
+    /// reported them. Never persisted.
     chats: HashMap<String, String>,
-    /// Each bound chat's conversation hash, by chat: the reverse of `chats`
-    /// without shared keys. Never persisted.
+    /// The bound chats each link's hash may name. Never persisted.
+    links: HashMap<String, Vec<String>>,
+    /// The hash a link names each bound chat by. Never persisted.
     conversations: HashMap<String, String>,
     /// What this process knows of each new agent's start, by chat.
     starts: HashMap<String, Run>,
@@ -381,6 +382,9 @@ pub(crate) struct State {
     live_states: HashMap<String, Live>,
     /// On a worker's own app, its id in its coordinator's fleet, while it has one.
     pub(crate) worker_id: Option<String>,
+    /// Whether `worker_id` was read since this app started: `None` then says
+    /// this worker has joined no coordinator.
+    pub(crate) worker_read: bool,
     /// Each project record's name by id, as `list_projects` last gave it.
     project_names: HashMap<String, String>,
     /// The checkout of each chat whose agent works in one.
@@ -445,8 +449,6 @@ pub(crate) struct BoundChat {
     pub checkout: Option<wire::TopicCheckout>,
     pub declared: Option<wire::Declared>,
     pub shared: Option<wire::SharedFrom>,
-    /// The sharer's own conversation key: their reference links name it.
-    pub shared_key: Option<String>,
     pub shares: Vec<wire::ShareTo>,
     pub reload_pending: bool,
     pub stale_ms: Option<i64>,
@@ -582,6 +584,7 @@ impl Hub {
                 teams: HashMap::new(),
                 listed_managers: HashMap::new(),
                 chats: HashMap::new(),
+                links: HashMap::new(),
                 conversations: HashMap::new(),
                 starts: HashMap::new(),
                 muted,
@@ -618,6 +621,7 @@ impl Hub {
                 conversation_keys: HashMap::new(),
                 live_states: HashMap::new(),
                 worker_id: None,
+                worker_read: false,
                 checkouts: HashMap::new(),
                 project_names: HashMap::new(),
                 shared: HashMap::new(),

@@ -1,39 +1,37 @@
 //! References to an agent's chat and to one final reply in it:
 //! `vendetta://conversation/HASH` and `vendetta://conversation/HASH/reply/ANCHOR`.
 //!
-//! `HASH` names a conversation by its key alone, and `ANCHOR` a final reply by
-//! its text, so every client and transport can find both without asking.
+//! `HASH` names a conversation by its key inside every wrapper
+//! (`vendetta_app_wire::conversation`), and `ANCHOR` a final reply by its
+//! text, so every client and transport can find both without asking.
 
 use sha2::{Digest, Sha256};
 
 /// What every reference link starts with.
 pub const PREFIX: &str = "vendetta://conversation/";
 
-/// Hex digits in a conversation hash.
-pub const HASH_LEN: usize = 32;
-/// Hex digits in a reply anchor.
-pub const ANCHOR_LEN: usize = 16;
+pub use vendetta_app_wire::conversation::{
+    ANCHOR_LEN, HASH_LEN, conversation_hash, key_hash, link_hashes, names, opened, place_hash,
+    reply_anchor,
+};
+
+/// Each hash a link may name `key`'s conversation by on worker `own`: every
+/// [`link_hashes`], and its [`place_hash`], also the one from before the worker
+/// joined, as an alert still on a phone has it.
+pub fn hashes_here(key: &str, own: Option<&str>) -> impl Iterator<Item = String> {
+    link_hashes(key).chain([place_hash(key, own), place_hash(key, None)])
+}
+
+/// Whether a link's `hash` names the conversation `key` of worker `own`.
+pub fn names_here(key: &str, own: Option<&str>, hash: &str) -> bool {
+    !key.is_empty() && hashes_here(key, own).any(|name| name.eq_ignore_ascii_case(hash))
+}
 
 /// A parsed reference: a conversation, and maybe one final reply in it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Reference {
     pub hash: String,
     pub anchor: Option<String>,
-}
-
-/// The first 32 lowercase hex digits of SHA-256 over a conversation key.
-pub fn conversation_hash(key: &str) -> String {
-    hex(&Sha256::digest(key.as_bytes()), HASH_LEN)
-}
-
-/// The first 16 lowercase hex digits of SHA-256 over `"agent\n"` and the
-/// final reply's trimmed text: the text `vendetta agent messages` returns,
-/// before any transport renders it.
-pub fn reply_anchor(text: &str) -> String {
-    hex(
-        &Sha256::digest(format!("agent\n{}", text.trim())),
-        ANCHOR_LEN,
-    )
 }
 
 /// Lowercase hex SHA-256 over a prompt's trimmed text: how the worker's
@@ -116,14 +114,40 @@ mod tests {
         assert_eq!(reply_anchor("Done.").len(), ANCHOR_LEN);
     }
 
+    /// The host's own agent, its session's copies in a sandbox and on another
+    /// worker, and one a person shares: no two places share a name, joined or
+    /// not, and none is the one links use.
     #[test]
-    fn an_anchor_hashes_the_trimmed_reply_as_the_agents() {
-        // SHA-256("agent\nhi") begins with these 16 digits.
-        let expected = "971c04ef6119d2da";
-        assert_eq!(reply_anchor("hi"), expected);
-        assert_eq!(reply_anchor("\n  hi \n"), expected);
-        assert_ne!(reply_anchor("hi there"), expected);
-        assert_ne!(reply_anchor("Hi"), expected);
+    fn a_place_names_its_conversation_alone_joined_or_not() {
+        let own = crate::serialized_key("conversation", &["claude", "s"]);
+        let boxed = crate::sandbox_key("shop", &own).unwrap();
+        let shared = crate::peer_key("ana", &boxed).unwrap();
+        let (a, b) = ("90f3161ee73892d5", "55e5406ca6170074");
+        let theirs = crate::worker_key(b, &own).unwrap();
+        let mut all = Vec::new();
+        for joined in [None, Some(a)] {
+            let names = [&own, &boxed, &shared, &theirs].map(|key| place_hash(key, joined));
+            for (at, name) in names.iter().enumerate() {
+                assert!(!names[..at].contains(name), "{joined:?} {at}");
+                assert_ne!(*name, conversation_hash(&own), "{joined:?} {at}");
+            }
+            all.push(names);
+        }
+        // Another worker's agent is named here as it names itself; the worker's
+        // own change with its id.
+        assert_eq!(all[1][3], place_hash(&own, Some(b)));
+        assert_eq!(all[0][2..], all[1][2..]);
+        assert_ne!(all[0][0], all[1][0]);
+
+        // An alert opens its agent's chat, one from before joining too, and no copy's.
+        for alert in [&all[0][0], &all[1][0]] {
+            assert!(names_here(&own, Some(a), alert));
+            assert!(!names_here(&boxed, Some(a), alert));
+            assert!(!names_here(&theirs, Some(a), alert));
+        }
+        for key in [&own, &boxed, &theirs] {
+            assert!(names_here(key, Some(a), &conversation_hash(&own)));
+        }
     }
 
     #[test]

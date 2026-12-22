@@ -523,20 +523,20 @@ impl Router {
             .collect();
         let platform = self.transport.platform();
         for (key, label) in now.difference(&self.unconfirmed) {
-            let hash = vendetta_protocol::reference::conversation_hash(key);
+            let hash = vendetta_protocol::reference::key_hash(key);
             eprintln!(
                 "{platform} messaging: conversation {hash} holds an unconfirmed {label}, never repeated; only its chat waits"
             );
         }
         for (key, label) in self.unconfirmed.difference(&now) {
-            let hash = vendetta_protocol::reference::conversation_hash(key);
+            let hash = vendetta_protocol::reference::key_hash(key);
             eprintln!("{platform} messaging: conversation {hash}'s unconfirmed {label} settled");
         }
         self.unconfirmed = now;
     }
 
     pub(crate) fn trouble(&mut self, key: &str, error: Option<&anyhow::Error>) {
-        let hash = vendetta_protocol::reference::conversation_hash(key);
+        let hash = vendetta_protocol::reference::key_hash(key);
         let platform = self.transport.platform();
         match error {
             Some(error) => {

@@ -167,7 +167,7 @@ export class PresenceSlice {
   /** The chat presence names; null, the root chat, and none, a screen of chats, hold back every push. */
   presenceTopic(this: AppStore): string | null | undefined {
     if (this.route.kind === "topic") return this.route.topic ?? null;
-    if (this.route.kind === "command") return this.command?.lookingAt?.topic ?? this.masterTopic ?? null;
+    if (this.route.kind === "command") return this.command?.lookingAt ?? this.masterTopic ?? null;
     return undefined;
   }
 

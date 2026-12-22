@@ -2,7 +2,7 @@
 //! its keys, and what it hands back to the chooser's own screens: New agent,
 //! the overview, tasks, schedules, and an agent's terminal pane.
 use super::*;
-use crate::chat::{ChatView, Outcome};
+use crate::chat::{ByChat, ChatName, ChatView, KeyNames, Outcome};
 
 impl App {
     /// Shows the Chats view, starting its link the first time.
@@ -82,14 +82,34 @@ impl App {
         })
     }
 
+    /// What `by` keeps for the chat of the agent `key` names.
+    pub(super) fn of_chat<'a, T>(&self, by: &'a ByChat<T>, key: &str) -> Option<&'a T> {
+        by.get(&KeyNames::of(key, self.chats_own_worker()))
+    }
+
     /// Unread replies in the chat of the agent `key` names, from
-    /// `ChatView::unread_by_conversation`.
-    pub(super) fn chat_unread(&self, unread: &HashMap<String, usize>, key: &str) -> usize {
-        let own = self.chats.as_ref().and_then(ChatView::own_worker);
-        crate::chat::conversation_hashes(key, own)
-            .iter()
-            .find_map(|hash| unread.get(hash).copied())
-            .unwrap_or(0)
+    /// `ChatView::unread_by_chat`.
+    pub(super) fn chat_unread(&self, unread: &ByChat<usize>, key: &str) -> usize {
+        self.of_chat(unread, key).copied().unwrap_or(0)
+    }
+
+    /// The conversation key of a live agent: a sandbox's, a shared one's or
+    /// another worker's as wrapped here, since its session alone may also be
+    /// this host's.
+    fn agent_key(&self, agent: &vendetta_protocol::agent::Agent) -> String {
+        match self.sandbox(agent.pid) {
+            Some(sandbox) => sandbox.conversation_key.clone(),
+            None => {
+                self.teams.key(agent).map(str::to_owned).unwrap_or_else(|| {
+                    live_key(agent.provider.as_str(), agent.pid, &agent.session_id)
+                })
+            }
+        }
+    }
+
+    /// Whether `chat` is of this very agent, not of its session's copy elsewhere.
+    fn is_chat_of(&self, chat: &ChatName, agent: &vendetta_protocol::agent::Agent) -> bool {
+        KeyNames::of(&self.agent_key(agent), self.chats_own_worker()).is(chat)
     }
 
     /// `o` on an agent: its chat in the Chats view.
@@ -105,54 +125,40 @@ impl App {
         }
     }
 
-    /// The pane of the agent whose conversation a chat names by `hashes`.
-    pub(super) fn chat_pane(&self, hashes: &[String]) -> Option<TerminalRef> {
+    /// The pane of the agent whose chat is `chat`.
+    pub(super) fn chat_pane(&self, chat: &ChatName) -> Option<TerminalRef> {
         self.panes
             .iter()
-            .find(|pane| {
-                pane.agents.iter().any(|agent| {
-                    crate::chat::conversation_hashes(
-                        &live_key(agent.provider.as_str(), agent.pid, &agent.session_id),
-                        self.chats_own_worker(),
-                    )
-                    .iter()
-                    .any(|hash| hashes.contains(hash))
-                })
-            })
+            .find(|pane| pane.agents.iter().any(|agent| self.is_chat_of(chat, agent)))
             .map(Pane::location)
     }
 
-    /// The team model and effort dialog for the manager a chat names by
-    /// `hashes`, over the screen showing, by its conversation as the worker
-    /// lists it: wherever it runs, in a pane or not.
+    /// The team model and effort dialog for the manager whose chat is `chat`,
+    /// over the screen showing, by its conversation as the worker lists it:
+    /// wherever it runs, in a pane or not.
     pub(super) fn chat_team_choices(
         &mut self,
-        hashes: &[String],
+        chat: &ChatName,
         name: String,
         terminals: &Terminals,
     ) {
-        let own = self.chats_own_worker().map(str::to_owned);
-        let found = self.teams.managers.iter().find(|key| {
-            crate::chat::conversation_hashes(key, own.as_deref())
-                .iter()
-                .any(|hash| hashes.contains(hash))
-        });
-        // Its project's workflows decide what Default shows.
-        let named = |agent: &vendetta_protocol::agent::Agent| {
-            crate::chat::conversation_hashes(
-                &live_key(agent.provider.as_str(), agent.pid, &agent.session_id),
-                own.as_deref(),
-            )
+        let own = self.chats_own_worker();
+        let found = self
+            .teams
+            .managers
             .iter()
-            .any(|hash| hashes.contains(hash))
-        };
+            .find(|key| KeyNames::of(key, own).is(chat));
+        // Its project's workflows decide what Default shows.
         let project = self
             .panes
             .iter()
-            .find(|pane| pane.agents.iter().any(named))
+            .find(|pane| pane.agents.iter().any(|agent| self.is_chat_of(chat, agent)))
             .map(|pane| pane.project().to_owned())
             .or_else(|| {
-                let agent = self.unplaced.iter().find(|agent| named(agent))?;
+                let agent = self
+                    .unplaced
+                    .iter()
+                    .find(|agent| self.is_chat_of(chat, agent))?;
                 Some(self.unplaced_project(agent))
             })
             .unwrap_or_default();
@@ -204,7 +210,7 @@ impl App {
         let unread = self
             .chats
             .as_ref()
-            .map(ChatView::unread_by_conversation)
+            .map(ChatView::unread_by_chat)
             .unwrap_or_default();
         let shown = waiting_state;
         let waiting = |id: String, agent: &vendetta_protocol::agent::Agent| {
@@ -266,17 +272,13 @@ impl App {
     }
 
     /// Selects in the switcher the agent outside this host's terminals whose
-    /// chat `hashes` names, with its screen in the preview: false when there
-    /// is none, or no screen to read.
-    pub(super) fn show_worker_screen(&mut self, hashes: &[String]) -> bool {
-        let own = self.chats_own_worker().map(str::to_owned);
+    /// chat is `chat`, with its screen in the preview: false when there is
+    /// none, or no screen to read.
+    pub(super) fn show_worker_screen(&mut self, chat: &ChatName) -> bool {
         let Some(index) = self.unplaced.iter().position(|agent| {
-            self.sandbox(agent.pid).is_some_and(|sandbox| {
-                !sandbox.paneless
-                    && crate::chat::conversation_hashes(&sandbox.conversation_key, own.as_deref())
-                        .iter()
-                        .any(|hash| hashes.contains(hash))
-            })
+            self.sandbox(agent.pid)
+                .is_some_and(|sandbox| !sandbox.paneless)
+                && self.is_chat_of(chat, agent)
         }) else {
             return false;
         };
@@ -298,34 +300,24 @@ impl App {
         true
     }
 
-    /// Selects the agent of the chat `hashes` names, where the switcher
-    /// lists it: its pane, else its row outside every terminal.
-    fn select_chat_agent(&mut self, hashes: &[String]) {
-        if hashes.is_empty() {
+    /// Selects the agent of `chat`, where the switcher lists it: its pane,
+    /// else its row outside every terminal.
+    fn select_chat_agent(&mut self, chat: Option<&ChatName>) {
+        let Some(chat) = chat else {
             return;
-        }
-        let own = self.chats_own_worker().map(str::to_owned);
-        let names = |key: &str| {
-            crate::chat::conversation_hashes(key, own.as_deref())
-                .iter()
-                .any(|hash| hashes.contains(hash))
         };
-        if let Some(target) = self.chat_pane(hashes)
+        if let Some(target) = self.chat_pane(chat)
             && let Some(index) = self.panes.iter().position(|pane| pane.location() == target)
             && self.reveal(index)
         {
             self.focus = Focus::Tree;
             return;
         }
-        let Some(index) = self.unplaced.iter().position(|agent| {
-            names(&live_key(
-                agent.provider.as_str(),
-                agent.pid,
-                &agent.session_id,
-            )) || self
-                .sandbox(agent.pid)
-                .is_some_and(|sandbox| names(&sandbox.conversation_key))
-        }) else {
+        let Some(index) = self
+            .unplaced
+            .iter()
+            .position(|agent| self.is_chat_of(chat, agent))
+        else {
             return;
         };
         let project = self.unplaced_project(&self.unplaced[index]);
@@ -339,6 +331,13 @@ impl App {
             self.focus = Focus::Tree;
             self.selected = row;
             self.keep_visible();
+        }
+    }
+
+    /// Tells Chats this worker's id, once the worker says it.
+    pub(super) fn name_chats_worker(&mut self) {
+        if let (Some(chats), Some(id)) = (self.chats.as_mut(), &self.teams.own_worker_id) {
+            chats.set_own_worker(id);
         }
     }
 
@@ -380,9 +379,9 @@ impl App {
             match self.config.keys.action(key) {
                 // Back to the switcher at the open chat's agent.
                 Some(Action::Chats) => {
-                    let chat = chats.open_hashes();
+                    let chat = chats.open_name();
                     self.chats_shown = false;
-                    self.select_chat_agent(&chat);
+                    self.select_chat_agent(chat.as_ref());
                     return Ok(None);
                 }
                 // Text in the box goes first, as a shell clears its line.
@@ -408,17 +407,12 @@ impl App {
                 self.show_chats();
                 return self.chat_event(Event::Key(key), terminals, launch_terminal);
             }
-            Outcome::Terminal {
-                conversation,
-                fleet_key,
-                worker,
-            } => {
-                let hashes: Vec<String> = conversation.into_iter().chain(fleet_key).collect();
-                match self.chat_pane(&hashes) {
+            Outcome::Terminal { chat, worker } => {
+                match self.chat_pane(&chat) {
                     Some(target) => return Ok(Some(Flow::Exit(Some(target)))),
                     // A sandbox's, a shared one's, or another worker's: its
                     // screen, read-only, in the switcher's preview.
-                    None if self.show_worker_screen(&hashes) => {}
+                    None if self.show_worker_screen(&chat) => {}
                     None => {
                         self.error = match worker {
                             Some(worker) => format!("This agent runs on {}", clean(&worker)),
@@ -436,7 +430,7 @@ impl App {
             }
             Outcome::Hide { chat } => {
                 self.chats_shown = false;
-                self.select_chat_agent(&chat);
+                self.select_chat_agent(chat.as_ref());
             }
             Outcome::Switcher => {
                 self.chats_shown = false;
@@ -448,14 +442,7 @@ impl App {
                     self.focus = Focus::History;
                 }
             }
-            Outcome::TeamChoices {
-                conversation,
-                fleet_key,
-                name,
-            } => {
-                let hashes: Vec<String> = conversation.into_iter().chain(fleet_key).collect();
-                self.chat_team_choices(&hashes, name, terminals);
-            }
+            Outcome::TeamChoices { chat, name } => self.chat_team_choices(&chat, name, terminals),
             Outcome::Page { plugin, page } => self.open_plugin_page(&plugin, &page, terminals),
             Outcome::Overview => {
                 self.overview = Some(crate::pages_ui::Screen::new(

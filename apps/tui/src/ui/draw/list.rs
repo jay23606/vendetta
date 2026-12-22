@@ -127,7 +127,7 @@ impl App {
         let unread = self
             .chats
             .as_ref()
-            .map(|chats| chats.unread_by_conversation())
+            .map(|chats| chats.unread_by_chat())
             .unwrap_or_default();
         let count_icons: Vec<(&str, Color)> = STATES
             .iter()

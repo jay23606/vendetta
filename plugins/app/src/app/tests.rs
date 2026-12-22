@@ -93,6 +93,7 @@ fn normalized(message: &Value) -> Value {
 
 mod avatars;
 mod lifecycle;
+mod links;
 mod list;
 mod media;
 mod person_sidebar;

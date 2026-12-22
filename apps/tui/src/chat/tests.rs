@@ -300,6 +300,50 @@ fn an_agents_chat_is_found_by_its_conversation_hash() {
     assert!(view.model.wanted.is_some());
 }
 
+/// One session on the host and in a sandbox has one link hash; each place's
+/// agent still opens its own chat.
+#[test]
+fn one_session_in_two_places_opens_each_places_chat() {
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
+    let own = vendetta_protocol::serialized_key("conversation", &["claude", "one"]);
+    let boxed = vendetta_protocol::sandbox_key("shop", &own).unwrap();
+    let mut frames = fixture("sync.json")[..1].to_vec();
+    for (at, key) in [(1, &own), (2, &boxed)] {
+        frames[0]["topics"][at]["conversation"] = json!(conversation_hash(key));
+        frames[0]["topics"][at]["fleet_key"] = json!(place_hash(key, None));
+    }
+    let ids = [1, 2].map(|at| frames[0]["topics"][at]["id"].as_str().unwrap().to_owned());
+    let mut view = view(&frames);
+    // What is kept for each chat is found by its own agent alone.
+    let unread = |view: &ChatView, key: &str| view.unread_by_chat().get(&view.names(key)).copied();
+    let topic = |view: &ChatView, key: &str| {
+        let chats = view.lifecycle_by_chat();
+        chats.get(&view.names(key)).map(|chat| chat.topic.clone())
+    };
+    for (key, id) in [(&own, &ids[0]), (&boxed, &ids[1])] {
+        assert_eq!(topic(&view, key).as_ref(), Some(id));
+    }
+    for (key, id, other) in [(&own, &ids[0], &boxed), (&boxed, &ids[1], &own)] {
+        let before = unread(&view, other);
+        assert!(view.mark_conversation_read(key));
+        assert_eq!(unread(&view, key), None);
+        assert_eq!(unread(&view, other), before);
+        assert!(view.open_conversation(key));
+        assert_eq!(view.model.open.as_ref(), Some(id));
+    }
+    // A third place whose chat isn't listed opens neither of them, now or
+    // when one of theirs changes.
+    let third = vendetta_protocol::sandbox_key("other", &own).unwrap();
+    let open = view.model.open.clone();
+    assert!(!view.open_conversation(&third));
+    let again = json!({"type": "topic", "seq": 900, "topic": frames[0]["topics"][1]});
+    view.model.apply(session::Incoming::Frame(again));
+    assert_eq!(view.model.open, open);
+    assert!(view.model.wanted.is_some());
+    assert_eq!(unread(&view, &third), None);
+    assert_eq!(topic(&view, &third), None);
+}
+
 #[test]
 fn the_link_says_hello_inflates_frames_and_carries_requests() {
     use std::io::Write;
@@ -592,15 +636,7 @@ fn chords_act_from_the_message_box_and_plain_keys_type() {
     assert_eq!(
         view.key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)),
         Outcome::Hide {
-            chat: {
-                let topic = view.open().unwrap();
-                topic
-                    .conversation
-                    .iter()
-                    .chain(topic.fleet_key.iter())
-                    .cloned()
-                    .collect()
-            }
+            chat: view.open().map(crate::chat::ChatName::of)
         }
     );
     assert!(matches!(
@@ -834,6 +870,48 @@ fn a_draft_outlives_the_chooser_and_shows_on_its_row() {
     press(&mut view, KeyCode::Enter);
     press(&mut view, KeyCode::Enter);
     assert!(drafts::Drafts::at(path).kept.is_empty());
+}
+
+/// A draft is its chat's whether the worker joined a coordinator or left one
+/// since: a chooser started after either has it, one sent meanwhile never comes
+/// back, and the session's copy in a sandbox never shows it.
+#[test]
+fn a_draft_stays_with_its_chat_as_the_worker_joins_and_leaves() {
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("state").join(drafts::FILE);
+    let host = vendetta_protocol::serialized_key("conversation", &["claude", "s"]);
+    let boxed = vendetta_protocol::sandbox_key("shop", &host).unwrap();
+    // A chooser started while the worker is `joined`, on the host's chat.
+    let started = |joined: Option<&str>| {
+        let mut frames = fixture("sync.json")[..1].to_vec();
+        for (at, key) in [&host, &boxed].into_iter().enumerate() {
+            let topic = &mut frames[0]["topics"][at];
+            topic["conversation"] = json!(conversation_hash(key));
+            topic["fleet_key"] = json!(place_hash(key, joined));
+        }
+        let ids = [0, 1].map(|at| frames[0]["topics"][at]["id"].as_str().unwrap().to_owned());
+        let mut view = view(&frames);
+        view.drafts = drafts::Drafts::at(path.clone());
+        view.rebuild();
+        view.open_chat(&ids[1]);
+        assert_eq!(view.composer.text(), "", "{joined:?}: the copy's");
+        view.open_chat(&ids[0]);
+        view.focus = Focus::Composer;
+        view
+    };
+    let (alone, joined) = (None, Some("00112233aabbccdd"));
+    for (then, now) in [(joined, alone), (alone, joined)] {
+        // Written before the change, there after it.
+        typed(&mut started(then), "half a thought");
+        let mut view = started(now);
+        assert_eq!(view.composer.text(), "half a thought", "{then:?} {now:?}");
+        // Sent after it, gone for good.
+        press(&mut view, KeyCode::Enter);
+        assert_eq!(view.composer.text(), "");
+        drop(view);
+        assert_eq!(started(then).composer.text(), "", "{then:?} {now:?}");
+    }
 }
 
 fn queued(count: usize, paused: bool) -> ChatView {

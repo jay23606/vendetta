@@ -68,6 +68,22 @@ fn a_sandbox_agent_is_listed_filed_and_scheduled_as_the_hosts_view_of_it() {
         "{agent}"
     );
     assert_eq!(agent["project"], NAME, "{agent}");
+    // A link its own sandbox writes names it here, and so does one the host
+    // wrote before links read the same everywhere; another names nothing.
+    let key = agent["conversation_key"].as_str().unwrap();
+    let (_, inside) = vendetta_protocol::sandbox_identity(key).unwrap();
+    for (key, broken) in [(inside, 0), (key, 0), ("another", 1)] {
+        use vendetta_protocol::reference::{key_hash, link};
+        let checked = host
+            .worker
+            .call("check_links", json!({"text": link(&key_hash(key), None)}))
+            .unwrap();
+        assert_eq!(
+            checked["unresolved"].as_array().unwrap().len(),
+            broken,
+            "{key}: {checked}"
+        );
+    }
     // The container's processes never show as the host's own agents.
     let listed = host.worker.call("list_agents", json!({})).unwrap();
     assert!(

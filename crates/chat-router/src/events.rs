@@ -77,9 +77,8 @@ pub(super) struct History {
     checkouts: HashMap<String, crate::app_wire::TopicCheckout>,
     /// The project file that declares each declared conversation.
     declared: HashMap<String, crate::app_wire::Declared>,
-    /// Each conversation another person shares with this one, and the
-    /// sharer's own key for it.
-    shared: HashMap<String, (crate::app_wire::SharedFrom, String)>,
+    /// Each conversation another person shares with this one.
+    shared: HashMap<String, crate::app_wire::SharedFrom>,
     /// Who sees each conversation this person shares.
     shares: HashMap<String, Vec<crate::app_wire::ShareTo>>,
     /// The Master's conversations.
@@ -269,8 +268,7 @@ impl Router {
                     local: history.listed.contains(key) && !history.workers.contains_key(key),
                     checkout: history.checkouts.get(key).cloned(),
                     declared: history.declared.get(key).cloned(),
-                    shared: history.shared.get(key).map(|(shared, _)| shared.clone()),
-                    shared_key: history.shared.get(key).map(|(_, key)| key.clone()),
+                    shared: history.shared.get(key).cloned(),
                     shares: history.shares.get(key).cloned().unwrap_or_default(),
                     master: has_master && history.masters.contains(key),
                     // Exited: nothing to reload, no status to go stale.
@@ -357,12 +355,7 @@ impl Router {
                 shared: entries
                     .iter()
                     .filter_map(|entry| {
-                        let shared = crate::app_wire::shared_from_entry(entry)?;
-                        let own = entry["shared"]["key"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned();
-                        Some((key(entry)?, (shared, own)))
+                        Some((key(entry)?, crate::app_wire::shared_from_entry(entry)?))
                     })
                     .collect(),
                 shares: entries

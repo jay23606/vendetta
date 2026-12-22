@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The store reads the page's address, focus, and events when it is made.
 const { winEmit, docEmit, clearListeners } = vi.hoisted(() => {
@@ -119,6 +119,126 @@ describe("stops and interrupts", () => {
     expect(await done).toMatchObject({ kind: "uncertain" });
     link(store, "online");
     expect(asked(sent, "rename")).toHaveLength(1);
+  });
+});
+
+describe("a conversation link no chat here is known by", () => {
+  const link = (store: AppStore, kind: "online" | "connecting") => (store as unknown as { linkChanged: (s: { kind: string }) => void }).linkChanged({ kind });
+  const hash = "0123456789abcdef0123456789abcdef";
+  const topic = { id: "t1", title: "CTO", state: "idle", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false };
+  /** A store asked to open the link: its questions to the server, the toasts it showed, and how to answer the last one. */
+  function opening() {
+    vi.useFakeTimers();
+    const { store, sent, receive } = connected();
+    link(store, "online");
+    const toasts: string[] = [];
+    store.showToast = ((text: string) => void toasts.push(text)) as AppStore["showToast"];
+    const done = store.openConversation(hash);
+    const asked = () => sent.filter((frame) => frame.type === "agents" && frame.action === "conversation");
+    const answer = async (fields: Record<string, unknown>) => {
+      receive({ type: "agents_result", request: asked().at(-1)!.request, action: "conversation", ...fields });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { store, receive, toasts, done, asked, answer };
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+    location.hash = "";
+  });
+
+  it("ends at a refusal, in its own words, as from an older server", async () => {
+    const { toasts, done, asked, answer } = opening();
+    await answer({ ok: false, message: "Unsupported agent action" });
+    await done;
+    expect(toasts).toEqual(["Unsupported agent action"]);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("ends at the server's reason, as for a removed worker's chat", async () => {
+    const { toasts, done, asked, answer } = opening();
+    await answer({ ok: true, value: { reason: "Vendetta can't find that conversation" } });
+    await done;
+    expect(toasts).toEqual(["Vendetta can't find that conversation"]);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("asks again when no answer came, or the connection dropped", async () => {
+    const { store, receive, toasts, done, asked, answer } = opening();
+    await vi.advanceTimersByTimeAsync(8_600);
+    expect(asked()).toHaveLength(2);
+    link(store, "connecting");
+    await vi.advanceTimersByTimeAsync(600);
+    link(store, "online");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(asked()).toHaveLength(3);
+    receive({ type: "topic", seq: 1, topic });
+    await answer({ ok: true, value: { topic: "t1" } });
+    await done;
+    expect(toasts).toEqual([]);
+    expect(store.focus).toMatchObject({ topic: "t1" });
+  });
+
+  it("says it can't find a chat the server names and never tells of", async () => {
+    const { toasts, done, asked, answer } = opening();
+    for (let tries = 0; !toasts.length && tries < 20; tries++) {
+      await answer({ ok: true, value: { topic: "hidden" } });
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    await done;
+    expect(toasts).toEqual(["Vendetta can’t find that conversation"]);
+    expect(asked().length).toBeLessThan(13);
+  });
+});
+
+describe("a tapped alert", () => {
+  it("opens its agent's own chat offline, from the chats held", async () => {
+    const { store, sent, receive } = connected();
+    const chat = (id: string, fleet_key: string) => ({ id, title: id, state: "idle", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false, conversation: "a".repeat(32), fleet_key });
+    const topics = [chat("boxed", "b".repeat(32)), chat("host", "c".repeat(32))];
+    receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics, messages: [], root_read: "0", queues: [] });
+    for (const [topic, name] of [["host", "c"], ["boxed", "b"]]) {
+      await store.openReferenced({ hash: name.repeat(32) });
+      expect(store.focus).toMatchObject({ topic });
+    }
+    expect(sent.filter((frame) => frame.type === "agents")).toEqual([]);
+    location.hash = "";
+  });
+});
+
+describe("a tapped mention", () => {
+  it("opens the copy it names offline, never the session's other one", () => {
+    const { store, sent, receive } = connected();
+    const chat = (id: string, fleet_key: string) => ({ id, title: id, state: "idle", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false, conversation: "a".repeat(32), fleet_key });
+    const copies = [["host", "b"], ["boxed", "c"]] as const;
+    const messages = copies.map(([topic, name], at) => ({
+      id: String(at + 1), topic: "lead", from: "owner", ts: at + 1, kind: "text", format: "plain", rev: 0,
+      text: `ask @Helper\n\nVendetta references:\n- @Helper: Vendetta agent (claude), link vendetta://conversation/${name.repeat(32)}, conversation_key ${topic}`,
+    }));
+    receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics: [chat("lead", "d".repeat(32)), ...copies.map(([id, name]) => chat(id, name.repeat(32)))], messages, root_read: "0", queues: [] });
+    for (const [at, [topic]] of copies.entries()) {
+      const message = store.state.messages.lead[at];
+      store.openReference(message.mentions![0].link, message.refs);
+      expect(store.focus).toMatchObject({ topic });
+    }
+    expect(sent.filter((frame) => frame.type === "agents")).toEqual([]);
+    location.hash = "";
+  });
+});
+
+describe("the chat looked at in command mode", () => {
+  it("is named by its own key, never the hash its session's copy shares", () => {
+    const { store, sent, receive } = connected();
+    const chat = (id: string, fleet_key?: string) => ({ id, title: id, state: "idle", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false, conversation: "a".repeat(32), ...(fleet_key && { fleet_key }) });
+    const topics = [chat("host", "b".repeat(32)), chat("boxed", "c".repeat(32)), chat("plain")];
+    receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics, messages: [], root_read: "0", queues: [] });
+    store.command = { since: 1 };
+    const told = () => sent.filter((frame) => frame.type === "command").at(-1);
+    for (const [topic, name] of [["boxed", "c"], ["host", "b"], ["plain", "a"]]) {
+      store.lookAt(topic);
+      expect(told()).toEqual({ type: "command", on: true, looking_at: name.repeat(32) });
+    }
+    store.lookAt(undefined);
+    expect(told()).toEqual({ type: "command", on: true });
   });
 });
 

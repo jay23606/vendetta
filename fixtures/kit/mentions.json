@@ -439,13 +439,33 @@
           {
             "at" : [
               [
+                4,
+                12
+              ]
+            ],
+            "id" : "k1",
+            "kind" : "agent",
+            "link" : "vendetta://conversation/0123456789abcdef0123456789abcdef",
+            "name" : "plugins"
+          }
+        ],
+        "text" : "ask @plugins"
+      },
+      "text" : "ask @plugins\n\nVendetta references:\n- @plugins: Vendetta agent in project vendetta (claude), link vendetta://conversation/0123456789abcdef0123456789abcdef, conversation_key k1"
+    },
+    {
+      "shown" : {
+        "mentions" : [
+          {
+            "at" : [
+              [
                 0,
                 10
               ]
             ],
             "id" : "vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
             "kind" : "agent",
-            "link" : "vendetta://conversation/7244c5684937f896b9e8603016462bcd",
+            "link" : "vendetta://conversation/dc47a45c943054ff58ce69d4a1880bb2",
             "name" : "plugins-h"
           }
         ],

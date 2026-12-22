@@ -687,6 +687,47 @@ pub(crate) fn others(
     entries
 }
 
+/// The other workers' live and recorded conversations, and whether that is
+/// all of them: false while an enrolled worker or the coordinator does not
+/// answer in the time left ([`vendetta_protocol_rt::deadline`]).
+pub(crate) fn conversations(control: &mut Control) -> (Vec<Value>, bool) {
+    let Some(link) = link() else {
+        return (
+            Vec::new(),
+            !vendetta_projects::projects::registry::coordinated(),
+        );
+    };
+    let mut whole = true;
+    let mut entries = Vec::new();
+    for (method, args, list, history) in [
+        ("list_agents", json!({}), "agents", false),
+        ("list_history", json!({"limit": 2000}), "entries", true),
+    ] {
+        // Unlike [`asked`]: a coordinator that says nothing leaves it unsure
+        // though it has named no other worker here yet.
+        let Ok((answered, unanswered)) = listed(&link, method, &args) else {
+            return (entries, false);
+        };
+        whole &= unanswered.is_empty()
+            && enrolled()
+                .iter()
+                .all(|(id, _)| answered.iter().any(|(answered, ..)| answered == id));
+        for (id, name, result) in answered {
+            for entry in result[list].as_array().cloned().unwrap_or_default() {
+                entries.push(adopt(control, &id, &name, entry, history));
+            }
+        }
+    }
+    (entries, whole)
+}
+
+/// What another worker's `method` reads of the agent or entry `args` names
+/// by its handle here.
+pub(crate) fn read_by(control: &mut Control, method: &str, args: &Value) -> Result<Value> {
+    let link = link().context("The coordinator is not linked")?;
+    by_id(control, &link, method, args)?.context("No other worker's agent has that id")
+}
+
 /// This worker's sandboxes, then each other linked worker's, marked with it.
 fn sandboxes(control: &mut Control, link: &Arc<Link>, args: &Value) -> Result<Value> {
     use vendetta_protocol::rpc::people as wire;

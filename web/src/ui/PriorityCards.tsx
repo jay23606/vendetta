@@ -42,11 +42,11 @@ export function PriorityCards() {
 
 function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
   const pending = useApp((s) => (s.commandLine?.pending?.card.message === card.message ? s.commandLine.pending : undefined));
-  const open = useApp((s) => s.command?.lookingAt?.topic === card.topic);
+  const open = useApp((s) => s.command?.lookingAt === card.topic);
   const title = useApp((s) => chat.displayName(s.state, card.topic));
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
-  const look = () => store.lookAt(open ? undefined : { topic: card.topic, hash: store.hashOfTopic(card.topic) });
+  const look = () => store.lookAt(open ? undefined : card.topic);
   return (
     <article className={cx("priority-card", approval ? "is-approval" : "is-question", pending && "is-pending")} data-testid="priority-card" aria-label={`${title} ${approval ? "needs approval" : "asks"}`}>
       <header className="priority-card__head">

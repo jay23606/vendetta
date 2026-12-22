@@ -93,7 +93,7 @@ impl Message {
         Some(Self {
             title: heading,
             body,
-            chat: Some(chat_link(key)),
+            chat: Some(opens(key)),
         })
     }
 }
@@ -448,7 +448,7 @@ fn manager_left(happened: &Happened, left: usize, settings: &Settings) -> Alert 
         message: Arc::new(Message {
             title: format!("{name} · exited with {members} left"),
             body,
-            chat: Some(chat_link(&happened.key)),
+            chat: Some(opens(&happened.key)),
         }),
         hud: None,
         expiry: happened.expiry,
@@ -615,7 +615,7 @@ impl Router<'_> {
             if quiet && happened.background == 0 {
                 awaiting
                     .quiet_ended
-                    .push((chat_link(&happened.key), happened.updated_ms));
+                    .push((held_by(&happened.key), happened.updated_ms));
             }
             return !quiet;
         }
@@ -871,7 +871,15 @@ pub(crate) fn excerpt(text: &str) -> String {
     excerpt
 }
 
-/// A conversation's hash, as the app and reference links match it.
-pub(super) fn chat_link(key: &str) -> String {
-    vendetta_protocol::reference::conversation_hash(key)
+/// What a conversation's alerts hold back its next ones by: its key's own
+/// hash, which joining or leaving a coordinator between two does not change.
+pub(super) fn held_by(key: &str) -> String {
+    vendetta_protocol::reference::key_hash(key)
+}
+
+/// What a tapped alert opens: this very agent's chat, on any endpoint of the
+/// fleet, never its session's copy elsewhere.
+fn opens(key: &str) -> String {
+    let own = vendetta_base::enrollment::worker_id();
+    vendetta_protocol::reference::place_hash(key, own.as_deref())
 }

@@ -1,5 +1,5 @@
 //! List ordering/holding, draft persistence, conversation lookup, and panel state for `ChatView`.
-use super::{ChatView, Focus, Lifecycle, composer, conversation_hashes, drafts, hold, list};
+use super::{ByChat, ChatName, ChatView, Focus, KeyNames, Lifecycle, composer, drafts, hold, list};
 use vendetta_kit::models::Topic;
 
 impl ChatView {
@@ -114,28 +114,21 @@ impl ChatView {
         self.selected = crate::select::within(self.selected, self.rows.len());
     }
 
-    /// Each chat's unread replies, by its conversation's hash and its fleet
-    /// key's, for the switcher's rows.
-    pub(crate) fn unread_by_conversation(&self) -> std::collections::HashMap<String, usize> {
-        let mut out = std::collections::HashMap::new();
+    /// Each chat's unread replies, for the switcher's rows.
+    pub(crate) fn unread_by_chat(&self) -> ByChat<usize> {
+        let mut out = ByChat::default();
         for topic in self.model.chat.state.topics.values() {
             let unread = self.model.unread(&topic.id);
-            if unread == 0 {
-                continue;
-            }
-            for hash in [&topic.conversation, &topic.fleet_key]
-                .into_iter()
-                .flatten()
-            {
-                out.insert(hash.clone(), unread);
+            if unread > 0 {
+                out.insert(ChatName::of(topic), unread);
             }
         }
         out
     }
 
-    /// What the owner did with each chat, and its git, by conversation.
-    pub(crate) fn lifecycle_by_conversation(&self) -> std::collections::HashMap<String, Lifecycle> {
-        let mut out = std::collections::HashMap::new();
+    /// What the owner did with each chat, and its git.
+    pub(crate) fn lifecycle_by_chat(&self) -> ByChat<Lifecycle> {
+        let mut out = ByChat::default();
         for topic in self.model.chat.state.topics.values() {
             let lifecycle = Lifecycle {
                 topic: topic.id.clone(),
@@ -143,38 +136,36 @@ impl ChatView {
                 settled: topic.settled.is_some(),
                 git: topic.git,
             };
-            for hash in [&topic.conversation, &topic.fleet_key]
-                .into_iter()
-                .flatten()
-            {
-                out.insert(hash.clone(), lifecycle.clone());
-            }
+            out.insert(ChatName::of(topic), lifecycle);
         }
         out
     }
 
     /// This worker's id in its coordinator's fleet, once known.
     pub(crate) fn own_worker(&self) -> Option<&str> {
-        self.own_worker.as_deref()
+        self.model.own_worker.as_deref()
+    }
+
+    /// The worker's id as last read: one it had not learned when Chats
+    /// started, or that changed since.
+    pub(crate) fn set_own_worker(&mut self, id: &str) {
+        if self.own_worker() != Some(id) {
+            self.model.own_worker = Some(id.to_owned());
+        }
+    }
+
+    /// The names of the agent whose conversation is `key`.
+    pub(crate) fn names(&self, key: &str) -> KeyNames {
+        KeyNames::of(key, self.own_worker())
     }
 
     pub(crate) fn open(&self) -> Option<&Topic> {
         self.model.topic(self.model.open.as_deref()?)
     }
 
-    /// The open chat's conversation hashes, by its key and its fleet key:
-    /// none with no chat open.
-    pub(crate) fn open_hashes(&self) -> Vec<String> {
-        self.open()
-            .map(|topic| {
-                topic
-                    .conversation
-                    .iter()
-                    .chain(topic.fleet_key.iter())
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// What names the open chat's agent: none with no chat open.
+    pub(crate) fn open_name(&self) -> Option<ChatName> {
+        self.open().map(ChatName::of)
     }
 
     /// The message to write in the owner's editor, once Alt+Shift+E asked.
@@ -265,16 +256,14 @@ impl ChatView {
                 .map(|m| (m.kind.to_owned(), m.id.clone(), m.name.clone()))
                 .collect(),
         };
-        if let Some(chat) = self.model.topic(topic) {
-            self.drafts.set(drafts::key(chat), draft);
+        if self.model.topic(topic).is_some() {
+            self.drafts.set(topic, draft);
         }
     }
 
     /// Drops `topic`'s kept draft, as it went.
     pub(super) fn forget_draft(&mut self, topic: &str) {
-        if let Some(chat) = self.model.topic(topic) {
-            self.drafts.set(drafts::key(chat), drafts::Draft::default());
-        }
+        self.drafts.set(topic, drafts::Draft::default());
     }
 
     /// Puts the drafts kept from an earlier run into the chats that have none.
@@ -287,8 +276,8 @@ impl ChatView {
             .chat
             .state
             .topics
-            .values()
-            .filter_map(|t| Some((t.id.clone(), self.drafts.get(&drafts::key(t))?.clone())))
+            .keys()
+            .filter_map(|id| Some((id.clone(), self.drafts.get(id)?.clone())))
             .collect();
         for (topic, draft) in found {
             let mentioned: Vec<composer::Mention> = draft
@@ -341,18 +330,7 @@ impl ChatView {
     /// key, and on a coordinator its worker's id: false when no chat has it yet.
     /// The chat of the conversation `key` names, when the app lists it.
     pub(super) fn conversation_topic(&self, key: &str) -> Option<String> {
-        let hashes = conversation_hashes(key, self.own_worker.as_deref());
-        self.model
-            .chat
-            .state
-            .topics
-            .values()
-            .find(|t| {
-                hashes.iter().any(|hash| {
-                    t.conversation.as_deref() == Some(hash) || t.fleet_key.as_deref() == Some(hash)
-                })
-            })
-            .map(|t| t.id.clone())
+        self.model.topic_of(&self.names(key))
     }
 
     /// Marks the chat of the conversation `key` names as read: false when
@@ -380,12 +358,7 @@ impl ChatView {
                 true
             }
             None => {
-                if let Some(hash) = conversation_hashes(key, self.own_worker.as_deref())
-                    .into_iter()
-                    .next()
-                {
-                    self.model.want(hash);
-                }
+                self.model.want(self.names(key));
                 false
             }
         }

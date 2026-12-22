@@ -546,8 +546,9 @@ fn read_worker(
     let history_listed = std::cell::Cell::new(false);
     // When the read under way began: its replies may predate a change made since.
     let asked = std::cell::Cell::new(None);
-    // This worker's name in its fleet, which its own agents' places name.
-    let own_worker: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    // This worker's name and id in its fleet, which its own agents' places and
+    // chats name.
+    let own_worker: std::cell::RefCell<[Option<String>; 2]> = Default::default();
     let publish = |raw: &Replies, files_error: &Option<String>| {
         let mut worker = WorkerRead::new(raw.clone());
         if files_error.is_some() {
@@ -555,7 +556,7 @@ fn read_worker(
         }
         worker.history_listed = history_listed.get();
         worker.asked = asked.get();
-        worker.teams.own_worker = own_worker.borrow().clone();
+        [worker.teams.own_worker, worker.teams.own_worker_id] = own_worker.borrow().clone();
         *state.lock().unwrap() = Some(worker);
         let _ = read.try_send(());
     };
@@ -611,10 +612,12 @@ fn read_worker(
                 if (records || due)
                     && let Ok(status) = connection.call("coordinator_status", serde_json::json!({}))
                 {
-                    *own_worker.borrow_mut() = status["worker_name"]
-                        .as_str()
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_owned);
+                    *own_worker.borrow_mut() = ["worker_name", "worker_id"].map(|field| {
+                        status[field]
+                            .as_str()
+                            .filter(|value| !value.is_empty())
+                            .map(str::to_owned)
+                    });
                 }
                 // Pins and the list order before the agents, which they
                 // order; a worker that cannot say keeps the last.

@@ -117,7 +117,7 @@ impl State {
         self.idle_stops.retain(|stop| {
             let kept = owned(&topics, &stop.conversation_key, &stop.destination);
             if !kept {
-                let hash = vendetta_protocol::reference::conversation_hash(&stop.conversation_key);
+                let hash = vendetta_protocol::reference::key_hash(&stop.conversation_key);
                 eprintln!("{platform} messaging: dropped conversation {hash}'s inactivity stop, which names no topic of its");
             }
             kept
@@ -125,7 +125,7 @@ impl State {
         self.held_inputs.retain(|receipt| {
             let kept = owned(&topics, &receipt.conversation_key, &receipt.destination);
             if !kept {
-                let hash = vendetta_protocol::reference::conversation_hash(&receipt.conversation_key);
+                let hash = vendetta_protocol::reference::key_hash(&receipt.conversation_key);
                 eprintln!("{platform} messaging: dropped conversation {hash}'s held prompts, which name no topic of theirs");
             }
             kept

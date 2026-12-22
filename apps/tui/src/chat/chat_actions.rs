@@ -499,8 +499,7 @@ impl ChatView {
             }
             Act::TeamChoices => {
                 return Outcome::TeamChoices {
-                    conversation: chat.conversation.clone(),
-                    fleet_key: chat.fleet_key.clone(),
+                    chat: super::ChatName::of(&chat),
                     name,
                 };
             }

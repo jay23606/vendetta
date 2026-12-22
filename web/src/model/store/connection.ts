@@ -8,7 +8,6 @@ import { parseProjectFiles } from "../../kit/projectFiles";
 import * as kit from "../../kit/rust";
 import { historyMoved } from "../../kit/support";
 import type * as Wire from "../../kit/wire";
-import { commandFrame } from "../command";
 import { keptMedia } from "../kept";
 import * as webPush from "../push";
 import { type Credentials, type LinkState, type NetworkPath, Session, pathReconnects } from "../session";
@@ -236,7 +235,7 @@ export class ConnectionSlice {
       // Agents may have changed while away: each chat asks again for its commands.
       this.dropCommands();
       // A dropped connection took this device out of command mode.
-      if (this.command) this.sendFrame(commandFrame(true, this.command.lookingAt?.hash));
+      if (this.command) this.sendCommand();
       this.sendPresence();
       this.sendKeys();
       if (this.pageLink) void this.openPageLink(this.pageLink);

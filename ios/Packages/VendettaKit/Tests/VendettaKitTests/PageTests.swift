@@ -358,3 +358,20 @@ final class PageLinkFixtureTests: XCTestCase {
         }
     }
 }
+
+/// A conversation link's hash is the same wherever its conversation is seen from.
+final class ConversationLinkFixtureTests: XCTestCase {
+    func testEveryPlaceHashesAConversationAlike() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/conversation_links.json").standardized
+        let links = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        let seen = links["seen"].array ?? []
+        XCTAssertFalse(seen.isEmpty)
+        for place in seen {
+            XCTAssertEqual(conversationHash(key: place["key"].string ?? ""), links["hash"].string, place["at"].string ?? "")
+        }
+        for key in links["others"].array ?? [] {
+            XCTAssertNotEqual(conversationHash(key: key.string ?? ""), links["hash"].string, key.string ?? "")
+        }
+    }
+}

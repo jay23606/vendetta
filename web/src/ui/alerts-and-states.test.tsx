@@ -358,7 +358,7 @@ test("a deep link opens the chat and reply it names, and a reply or chat it cann
   expect(highlighted).toEqual([]);
   // A conversation Vendetta does not know: nothing opens.
   await openApp(`?conversation=${"0".repeat(32)}`);
-  await poll(() => toasts, (t) => expect(t).toContain("That conversation is no longer in Vendetta’s history"));
+  await poll(() => toasts, (t) => expect(t).toContain("Vendetta can't find that conversation"));
 });
 
 const alertCard = (text: string) => screen.getAllByRole("group", { name: /^(Alert|Timer)$/ }).find((el) => el.textContent?.includes(text));

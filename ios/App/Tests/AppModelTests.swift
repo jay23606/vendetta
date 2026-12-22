@@ -1383,7 +1383,7 @@ final class AppModelTests: XCTestCase {
         let findings = try XCTUnwrap(model.state.messages["t-running"]?.first { $0.anchor == MockSocket.findingsAnchor })
         XCTAssertEqual(model.referenceTarget?.message, findings.id)
         XCTAssertEqual(model.referenceTarget?.topic, "t-running")
-        // A chat only history names, by its conversation's hash.
+        // A chat the message's refs do not name, by its conversation's hash.
         await model.openReference(try XCTUnwrap(Reference(link: refs[1].link)), refs: refs, from: "t-running")
         XCTAssertEqual(model.path.last, .topic("t-docs"))
         XCTAssertNil(model.referenceTarget?.message)
@@ -1403,11 +1403,29 @@ final class AppModelTests: XCTestCase {
         await model.openReference(try XCTUnwrap(Reference(link: refs[0].link)))
         XCTAssertEqual(model.path, [.topic("t-running")])
         XCTAssertEqual(model.referenceTarget?.message, findings.id)
-        // A conversation no one knows opens nothing.
+        // One written before links read the same everywhere: the server finds its chat.
+        model.toast = nil
+        await model.openReference(try XCTUnwrap(Reference.named(hash: MockSocket.oldHash("t-coach"))))
+        XCTAssertEqual(model.path, [.topic("t-coach")])
+        XCTAssertNil(model.toast)
+        model.show(.topic("t-running"))
+        // A deleted conversation says it was; one the server cannot find is never called gone.
+        MockSocket.deletedTopics.insert("t-gone")
+        defer { MockSocket.deletedTopics.remove("t-gone") }
+        await model.openReference(try XCTUnwrap(Reference.named(hash: MockSocket.conversationHash("t-gone"))))
+        XCTAssertEqual(model.toast?.text, "That conversation was deleted")
         model.toast = nil
         await model.openReference(try XCTUnwrap(Reference.named(hash: String(repeating: "ab", count: 16))))
         XCTAssertEqual(model.path, [.topic("t-running")])
-        XCTAssertEqual(model.toast?.text, "That conversation is no longer in Vendetta's history")
+        XCTAssertEqual(model.toast?.text, "Vendetta can't find that conversation")
+        // An older server refuses to look: said in its words at once, not asked again.
+        MockSocket.unsupported = ["conversation"]
+        defer { MockSocket.unsupported = [] }
+        let began = Date()
+        await model.openReference(try XCTUnwrap(Reference.named(hash: MockSocket.oldHash("t-coach"))))
+        XCTAssertEqual(model.path, [.topic("t-running")])
+        XCTAssertEqual(model.toast?.text, "Unsupported agent action")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 20)
     }
 
     func voiceNote() -> OutgoingAttachment {
@@ -3207,6 +3225,31 @@ extension AppModelTests {
         // Its id here naming another chat does not open that one.
         model.openPush(["topic": "t-lead", "fleet_key": coach, "message": "1"])
         XCTAssertEqual(model.path, [.topic("t-coach")])
+    }
+
+    /// A tapped alert names its agent's chat by `fleet_key`: that copy of its session opens from
+    /// the chats held, with no answer from Vendetta.
+    func testATappedAlertOpensItsChatFromThoseHeld() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let socket = try XCTUnwrap(MockSocket.live)
+        let keys = ["t-host": String(repeating: "b", count: 32), "t-boxed": String(repeating: "c", count: 32)]
+        for (id, key) in keys {
+            guard case .object(var topic) = MockSocket.topic(id, id, "idle", group: "g-mux") else { return XCTFail("a topic") }
+            topic["conversation"] = .string(MockSocket.conversationHash("t-running"))
+            topic["fleet_key"] = .string(key)
+            socket.event(["type": "topic", "topic": .object(topic)])
+        }
+        let told = await wait { keys.keys.allSatisfy { model.state.topics[$0] != nil } }
+        XCTAssertTrue(told)
+        MockSocket.unsupported = ["conversation"]
+        defer { MockSocket.unsupported = [] }
+        for (id, key) in keys {
+            await model.openReference(try XCTUnwrap(Reference.named(hash: key)))
+            XCTAssertEqual(model.path, [.topic(id)])
+        }
+        XCTAssertNil(model.toast)
     }
 
     /// Direct to desk, whose app names no other worker's chat, vm's chat is still vm's: out of

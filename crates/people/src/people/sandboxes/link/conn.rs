@@ -206,7 +206,7 @@ impl Conn {
         receiver: mpsc::Receiver<Reply>,
         timeout: Duration,
     ) -> Result<Value> {
-        match receiver.recv_timeout(timeout) {
+        match receiver.recv_timeout(vendetta_protocol_rt::deadline::within(timeout)) {
             Ok(Reply::Done(value)) => Ok(value),
             Ok(Reply::Refused(error)) => Err(anyhow!(error)),
             Ok(Reply::Uncertain(error)) => Err(Uncertain(error).into()),

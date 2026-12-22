@@ -1249,15 +1249,17 @@ export interface Topic {
 	start?: Start;
 	/**
 	 * The hash of the chat's conversation, as `vendetta://conversation/HASH`
-	 * and command mode's `looking_at` name it; absent while none is bound.
+	 * names it; a session's copies in other places share it, so only links
+	 * go by it. Absent while none is bound.
 	 */
 	conversation?: string;
 	/**
-	 * The chat's conversation as every endpoint of a coordinator's fleet
-	 * names it alike, its worker's id with it: the coordinator's app and
-	 * each worker's give the same chat their own `id`, so a client that
-	 * switches endpoints finds its chats again by this. Absent while none is
-	 * bound.
+	 * The chat's conversation in its own place, which no copy of its session
+	 * elsewhere shares; every endpoint of a coordinator's fleet names it alike,
+	 * though each gives the chat its own `id`. A client that switches endpoints
+	 * finds its chats again by this, and what acts on one chat names it by
+	 * this. It changes when the worker joins or leaves a coordinator. Absent
+	 * while none is bound.
 	 */
 	fleet_key?: string;
 	/** The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound. */
@@ -1694,6 +1696,14 @@ export interface Welcome {
 	list?: ChatList;
 }
 
+/** What a conversation link opens: what `agents` `conversation` answers. */
+export interface LinkedChat {
+	/** The app chat of the conversation the link names. */
+	topic?: string;
+	/** Without one, why, in words to show. */
+	reason?: string;
+}
+
 /** A conversation from Vendetta's activity history. */
 export interface HistoryEntry {
 	/** A handle valid until the server lists history again. */
@@ -1705,7 +1715,7 @@ export interface HistoryEntry {
 	updated_ms: number;
 	/** The app chat of this conversation, when it has one. */
 	topic?: string;
-	/** Vendetta's identity for the conversation, which notification links hash. */
+	/** Vendetta's identity for the conversation as this endpoint sees it. */
 	conversation_key: string;
 	/**
 	 * The agent is muted, by the owner or its manager: History lists it

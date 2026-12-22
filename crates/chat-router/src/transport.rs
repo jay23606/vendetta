@@ -719,8 +719,6 @@ pub struct Chat {
     pub declared: Option<crate::app_wire::Declared>,
     /// Another person shares it with this one.
     pub shared: Option<crate::app_wire::SharedFrom>,
-    /// The sharer's own conversation key, which their reference links hash.
-    pub shared_key: Option<String>,
     /// Who this person shares it with.
     pub shares: Vec<crate::app_wire::ShareTo>,
     /// Its session reloads for the admin's new tools once idle.

@@ -3,14 +3,14 @@ import * as chat from "../../kit/chatState";
 import { type CarryTopic } from "../../kit/connect";
 import { type Ref, type Reference, parseReference, withoutReferenceLink } from "../../kit/references";
 import { chatVisit, projectVisit, withVisit } from "../../kit/switcher";
-import { type HistoryEntry, conversationHash, parseHistory } from "../../kit/support";
 import { above } from "../../kit/teams";
+import type { LinkedChat } from "../../kit/wire";
 import { workerIcon } from "../../kit/workers";
 import * as webPush from "../push";
 import { writeLocal } from "../storage";
 import { testMs } from "../words";
 import type { AppStore } from "../store";
-import { type Route, nextFocusId, parseRoute, routePath } from "./types";
+import { REQUESTS, type Route, nextFocusId, parseRoute, routePath } from "./types";
 
 export class NavigationSlice {
   /** `#/conversation/<hash>[/reply/<anchor>]`, as ntfy alerts name a conversation: opens its chat. */
@@ -70,13 +70,13 @@ export class NavigationSlice {
     void this.openReferenced(reference);
   }
 
-  /** A `vendetta://conversation/…` link a message holds: the chat its `refs` give, else the one history names. */
+  /** A `vendetta://conversation/…` link a message holds: the chat its `refs` give, else as `openReferenced`. */
   openReference(this: AppStore, link: string, refs?: Ref[]) {
     const reference = parseReference(link);
     if (reference) void this.openReferenced(reference, chat.referenceTopic(this.state, reference.hash, refs));
   }
 
-  /** Opens the chat a reference names, at its reply when it names one: `topic` when the tapped message named it, else one held here, else the one history names. */
+  /** Opens the chat a reference names, at its reply when it names one: `topic` when the tapped message named it, else one held here, else the one the server finds. */
   async openReferenced(this: AppStore, reference: Reference, topic?: string) {
     const known = topic ?? chat.referenceTopic(this.state, reference.hash);
     if (known) return this.focusChat(known, reference.anchor);
@@ -101,35 +101,28 @@ export class NavigationSlice {
     return chat.referenceReply(this.state, topic, anchor);
   }
 
+  /** Opens the chat of a conversation by its hash; one this client knows no chat by, as in a link written before links read the same everywhere, the server finds. */
   async openConversation(this: AppStore, hash: string, anchor?: string) {
-    const match = async (entries: HistoryEntry[]) => {
-      for (const entry of entries) if (entry.conversationKey && (await conversationHash(entry.conversationKey)) === hash) return entry;
-      return undefined;
-    };
-    const open = (entry: HistoryEntry) => {
-      if (entry.topic && this.state.topics[entry.topic]) this.focusChat(entry.topic, anchor);
-      else this.showToast("That conversation has no chat in the app", true);
-    };
-    // The history already loaded may know it, even before the connection is back.
-    const known = await match(this.history ?? []);
-    if (known) return open(known);
-    // Otherwise load it; an empty or failed load must not read as "gone".
+    // A tap may come before the connection is back: a request no answer came to is asked again; an answer, a refusal too, ends it.
     const deadline = Date.now() + 30_000;
-    let loaded: HistoryEntry[] | undefined;
-    while (!loaded && Date.now() < deadline) {
+    let named: number | undefined;
+    while (Date.now() < deadline) {
+      const held = chat.referenceTopic(this.state, hash);
+      if (held) return this.focusChat(held, anchor);
       if (this.isOnline) {
-        const outcome = await this.call("agents", "history", undefined, 8);
-        if (outcome.kind === "done") loaded = parseHistory(outcome.value);
+        const outcome = await this.call("agents", "conversation", { hash }, 8);
+        if (outcome.kind === "done") {
+          const { topic, reason } = outcome.value as LinkedChat;
+          if (!topic) return this.showToast(reason ?? "Vendetta can’t find that conversation", true);
+          if (this.state.topics[topic]) return this.focusChat(topic, anchor);
+          // Its `topic` event may be on its way; a chat this client is never told of can't open here.
+          named ??= Date.now();
+          if (Date.now() - named >= 5_000) return this.showToast("Vendetta can’t find that conversation", true);
+        } else if (outcome.kind === "failed" && outcome.message !== REQUESTS.offline) return this.showToast(outcome.message, true);
       }
-      if (!loaded) await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 500));
     }
-    if (!loaded) return this.showToast("Couldn’t reach Vendetta to open that conversation", true);
-    this.history = loaded;
-    this.historyError = undefined;
-    this.changed();
-    const entry = await match(loaded);
-    if (entry) open(entry);
-    else this.showToast("That conversation is no longer in Vendetta’s history", true);
+    this.showToast("Couldn’t reach Vendetta to open that conversation", true);
   }
 
   /** `#/voice` talks to Master from wherever you are; `#/voice/<topic>` opens that chat to talk there. */
@@ -344,7 +337,7 @@ export class NavigationSlice {
 
   isViewing(this: AppStore, topic?: string): boolean {
     if (!this.foreground) return false;
-    if (this.route.kind === "command") return !!topic && (topic === this.masterTopic || topic === this.command?.lookingAt?.topic);
+    if (this.route.kind === "command") return !!topic && (topic === this.masterTopic || topic === this.command?.lookingAt);
     if (this.route.kind === "page_view") return !!topic && topic === this.pageViewChat;
     return this.route.kind === "topic" && this.route.topic === topic;
   }

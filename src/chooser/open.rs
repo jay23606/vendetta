@@ -13,18 +13,20 @@ pub(crate) fn command(terminals: &Terminals, client: Option<&str>, link: &str) -
     let worker =
         vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "open")
             .context("The Vendetta worker is not running; start it with `vendetta notify start`")?;
+    let own = vendetta_base::enrollment::worker_id();
     let names = |entry: &&Value| {
         entry["conversation_key"]
             .as_str()
-            .is_some_and(|key| reference::conversation_hash(key) == wanted.hash)
+            .is_some_and(|key| reference::names_here(key, own.as_deref(), &wanted.hash))
     };
     let listing = worker.call("list_agents", json!({}))?;
-    let Some(agent) = listing["agents"]
+    let named = listing["agents"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(names)
-    else {
+        .filter(names)
+        .filter_map(|agent| Some((agent, agent["conversation_key"].as_str()?, true)));
+    let Some(agent) = reference::opened(named, None) else {
         let history = worker.call("list_history", json!({"limit": 2000}))?;
         match history["entries"]
             .as_array()

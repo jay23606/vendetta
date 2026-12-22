@@ -441,7 +441,7 @@ impl ChatView {
             }
             ChatAction::ToggleView => {
                 return Outcome::Hide {
-                    chat: self.open_hashes(),
+                    chat: self.open_name(),
                 };
             }
             ChatAction::OpenPane => return self.terminal(),
@@ -825,7 +825,7 @@ impl ChatView {
         }
         match self.keys.action(key, self.focus == Focus::Composer) {
             // Closing it, or going back, returns to the agents.
-            Some(ChatAction::CloseChat | ChatAction::Back) => Outcome::Hide { chat: Vec::new() },
+            Some(ChatAction::CloseChat | ChatAction::Back) => Outcome::Hide { chat: None },
             // The list's keys have no list here: the Chats view takes them.
             Some(
                 ChatAction::Chats

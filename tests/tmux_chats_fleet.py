@@ -14,6 +14,9 @@ named, opens it, and sends a message that reaches B's agent once and is answered
 Ctrl+o on B's chat goes to the switcher with B's agent selected, its preview the
 screen B reads through the coordinator, labelled read-only; Alt+v switches it to the
 agent's chat. A second chooser on A, paired with A itself, lists B's chat read-only.
+Then A leaves the coordinator and joins it again: a chooser started on A while joined,
+after leaving, and after joining again shows A's agent's own chat beside it, and Ctrl+o
+on that chat goes to the agent's terminal.
 """
 import contextlib
 import json
@@ -231,6 +234,55 @@ def main():
                   description='B\'s chat on A did not read as read-only')
         print('PASS a chooser paired with A stays on A and shows B\'s chat read-only')
         own.keys('q')
+
+        def goes_both_ways(when):
+            """A chooser started on A now: its agent's chat from the switcher, its terminal from the chat."""
+            target = subprocess.run(
+                [*a['tmux'], 'new-window', '-P', '-F', '#{pane_id}', '-t', 'home:', '-n', 'fresh',
+                 shlex.join([str(TUI), '--socket', str(a['sock']), '--config', str(a['config']), '--chats'])],
+                env=a['env'], capture_output=True, text=True, check=True).stdout.strip()
+            fresh = Pane(a['tmux'], target, client)
+            text = fresh.until(lambda text: row_of(text, 'a-project'),
+                               lambda: f'{when}: the chooser did not list A\'s chat: {log("a")}', 60_000)
+            fresh.keys(re.match(r'^\s*(\d)', row_of(text, 'a-project')).group(1))
+            fresh.shows('Send a prompt to start.', description=f'{when}: A\'s chat did not open')
+            fresh.keys('C-g')
+            fresh.shows('VENDETTA', description=f'{when}: Ctrl+g did not go to the switcher')
+            fresh.keys('/')
+            fresh.type('a-project')
+            fresh.keys('Enter')
+            fresh.keys('Right')
+            fresh.keys('M-v')
+            fresh.until(lambda text: 'write · Alt+v terminal' in text,
+                        lambda: f'{when}: A\'s agent did not show its own chat: {log("a")}')
+            fresh.keys('C-g')
+            fresh.until(lambda text: 'VENDETTA' not in text and 'Send a prompt to start.' in text,
+                        f'{when}: Ctrl+g did not go back to the chat')
+            fresh.keys('C-o')
+            wait(lambda: subprocess.run([*a['tmux'], 'display-message', '-p', '-t', 'home:', '#{pane_id}'],
+                                        env=a['env'], capture_output=True, text=True).stdout.strip()
+                 == agents['a']['pane'] or agents['a']['pane'] in subprocess.run(
+                     [*a['tmux'], 'list-clients', '-F', '#{pane_id}'], env=a['env'], capture_output=True,
+                     text=True).stdout.split(),
+                 lambda: f'{when}: Ctrl+o on A\'s chat did not go to its terminal:\n{fresh.screen()}')
+            print(f'PASS {when}, a new chooser goes from A\'s agent to its chat and from the chat to its terminal')
+
+        def state_of(name):
+            return workers[name]['control'].call('coordinator_status')
+
+        goes_both_ways('joined')
+        left = cli(a['env'], a['config'], 'coordinator', 'leave')
+        assert left.returncode == 0, left
+        wait(lambda: state_of('a')['state'] == 'off' and not state_of('a').get('worker_id'),
+             lambda: f'A did not leave: {log("a")}', 60_000)
+        goes_both_ways('after leaving')
+        invited = subprocess.run([str(BINARY), 'coordinator', 'invite'], env=coordinator_env,
+                                 capture_output=True, text=True, timeout=30)
+        assert invited.returncode == 0, invited
+        joined = cli(a['env'], a['config'], 'coordinator', 'join', url, invited.stdout.strip(), '--name', 'a')
+        assert joined.returncode == 0, joined
+        wait(lambda: state_of('a')['state'] == 'linked', lambda: f'A did not link again: {log("a")}', 60_000)
+        goes_both_ways('after joining again')
     print('tmux chats fleet passed')
 
 

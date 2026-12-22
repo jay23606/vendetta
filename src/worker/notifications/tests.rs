@@ -469,7 +469,7 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
         &listing(&[("a", "idle", false, ""), ("b", "idle", false, "")]),
         start + HOLD / 2,
     );
-    transitions.alerted(Some(chat_link("conversation-a")), start + HOLD / 2, 0);
+    transitions.alerted(Some(held_by("conversation-a")), start + HOLD / 2, 0);
     assert_eq!(
         kinds(transitions.due(start + HOLD)),
         [("b".to_owned(), Activity::Completed as u8)]
@@ -478,6 +478,26 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
         transitions.due(start + HOLD * 2).is_empty(),
         "a's hook alert won"
     );
+}
+
+#[test]
+fn an_alert_holds_back_none_of_its_sessions_copy_elsewhere() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let host = vendetta_protocol::serialized_key("conversation", &["claude", "one"]);
+    let boxed = vendetta_protocol::sandbox_key("shop", &host).unwrap();
+    for (told, alerts) in [(&boxed, 1), (&host, 0)] {
+        let mut transitions = Transitions::default();
+        let at = |state: &str| {
+            let mut agents = listing(&[("a", state, false, "")]);
+            agents[0]["conversation_key"] = host.as_str().into();
+            agents
+        };
+        transitions.observe(&at("running"), start);
+        transitions.observe(&at("idle"), start);
+        transitions.alerted(Some(held_by(told)), start, 0);
+        assert_eq!(transitions.due(start + HOLD).len(), alerts, "{told}");
+    }
 }
 
 /// The repeat window counts when events happened: a notifier behind takes
@@ -508,7 +528,7 @@ fn questions_apart_in_time_alert_though_seen_together() {
         ]
     );
     // Its hook told this one already: no second alert.
-    transitions.alerted(Some(chat_link("conversation-a")), start + HOLD, 9_000);
+    transitions.alerted(Some(held_by("conversation-a")), start + HOLD, 9_000);
     transitions.observe(&asking("idle", false, 9_010), start + HOLD);
     transitions.observe(&asking("input", true, 9_020), start + HOLD);
     assert!(transitions.due(start + HOLD * 2).is_empty());
@@ -727,6 +747,53 @@ fn finished_alerts_show_the_reply_as_plain_text() {
 }
 
 #[test]
+fn a_tapped_alert_opens_its_own_agent_never_its_sessions_copy_elsewhere() {
+    use vendetta_protocol::reference::{conversation_hash, names_here, place_hash};
+    vendetta_layers_testing::serve();
+    let (_dir, instance) = crate::world::worker::folders("alerts");
+    let key = "vendetta:conversation:v1/7:fixture/12:019a-session";
+    let boxed = vendetta_protocol::sandbox_key("shop", key).unwrap();
+    let (own, other) = ("90f3161ee73892d5", "55e5406ca6170074");
+    let away = vendetta_protocol::worker_key(other, key).unwrap();
+    let mut event = entry(Some(Activity::Completed), 1001);
+    event.session_id = "019a-session".into();
+    let told = |joined: Option<&str>| {
+        let hash = instance
+            .run(|| {
+                let folder = vendetta_base::enrollment::directory();
+                std::fs::create_dir_all(&folder).unwrap();
+                let file = folder.join("enrollment.json");
+                match joined {
+                    Some(id) => std::fs::write(
+                        file,
+                        serde_json::json!({"worker_id": id, "token": "t"}).to_string(),
+                    )
+                    .unwrap(),
+                    None => drop(std::fs::remove_file(file)),
+                }
+                Message::from_entry(&event, None, &Settings::default())
+            })
+            .unwrap()
+            .chat
+            .unwrap();
+        assert_eq!(hash, place_hash(key, joined));
+        assert_ne!(hash, conversation_hash(key), "{joined:?}");
+        assert!(names_here(key, joined, &hash), "{joined:?}");
+        for copy in [&boxed, &away] {
+            assert!(!names_here(copy, joined, &hash), "{joined:?} {copy}");
+        }
+        hash
+    };
+    let alone = told(None);
+    let joined = told(Some(own));
+    assert_eq!(told(None), alone, "left");
+    // On another worker of the fleet, it is this one's agent, not its own.
+    let here = vendetta_protocol::worker_key(own, key).unwrap();
+    assert!(names_here(&here, Some(other), &joined));
+    assert!(!names_here(key, Some(other), &joined));
+}
+
+#[test]
 fn app_links_name_the_conversation_by_hash_alone() {
     vendetta_layers_testing::serve();
     let mut event = entry(Some(Activity::Completed), 1001);
@@ -742,7 +809,10 @@ fn app_links_name_the_conversation_by_hash_alone() {
     );
     assert_eq!(
         chat,
-        chat_link("vendetta:conversation:v1/7:fixture/12:019a-session")
+        vendetta_protocol::reference::place_hash(
+            "vendetta:conversation:v1/7:fixture/12:019a-session",
+            None
+        )
     );
     event.pid += 1;
     assert_eq!(

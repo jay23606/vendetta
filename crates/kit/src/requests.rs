@@ -24,6 +24,7 @@ pub fn is_read(kind: &str, action: &str) -> bool {
         "agents" => matches!(
             action,
             "history"
+                | "conversation"
                 | "projects"
                 | "options"
                 | "project_files"

@@ -19,6 +19,12 @@ final class MentionLinkTests: XCTestCase {
         XCTAssertEqual(links.map(\.0), ["@Fix flaky tests", "https://example.com", "@Standup"])
         XCTAssertTrue(links[0].1.hasPrefix("vendetta://conversation/"))
         XCTAssertEqual(links[2].1, "vendetta://task/task-standup")
+        // An agent's own link, as its line has it, names that very copy of its session.
+        let own = "vendetta://conversation/\(String(repeating: "c", count: 32))"
+        let copy = "ask @Deploy\n\nVendetta references:\n- @Deploy: Vendetta agent (codex), link \(own), conversation_key conv-deploy"
+        let mention = try XCTUnwrap(MentionLink.shown(copy)?.mentions.first)
+        XCTAssertEqual(mention.link, own)
+        XCTAssertEqual(mention.id, "conv-deploy")
         // The start of a long message links only the names it holds whole.
         let start = Linkify.mentioned("@Fix flaky tests is idle, see https://example.com, then @Stan…", shown.mentions)
         XCTAssertEqual(start.runs.filter { $0.link?.scheme == "vendetta" }.count, 1)
