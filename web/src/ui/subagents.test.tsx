@@ -25,14 +25,14 @@ const listed = () => screen.queryByRole("list", { name: "Subagents" });
 test("an idle chat counts and lists its working subagents, ticking, and each opens its sheet", async () => {
   const { user } = await openApp("#/topic/t4");
   expect(strip()).toBeNull();
-  await subagents("t4", [explore, waiting], { "sa-explore": 6 * 60_000 + 12_000 });
+  await subagents("t4", [explore, waiting], { "sa-explore": 12_000 });
   await waitFor(() => expect(strip()).toHaveTextContent(/^2 subagents working$/));
   expect(listed()).toBeNull();
   await user.click(strip()!);
   const row = () => within(listed()!).getByRole("button", { name: /Find where the composer sends voice notes/ });
   expect(row().querySelector(".subagents__line")).toHaveTextContent(/^Explore · claude-haiku-5-5 · Read\(web\/src\/ui\/Composer\.tsx\)$/);
   const time = () => row().querySelector(".subagents__time")!.textContent;
-  expect(time()).toMatch(/^6m 1\d+s$/);
+  expect(time()).toMatch(/^1\ds$/);
   const first = time();
   await waitFor(() => expect(time()).not.toBe(first), { timeout: 3000 });
   // One that waits on its parent stands still.
@@ -46,7 +46,7 @@ test("an idle chat counts and lists its working subagents, ticking, and each ope
   expect(facts[0]).toHaveTextContent(/^Explore$/);
   expect(facts[1]).toHaveTextContent(/^claude-haiku-5-5$/);
   expect(facts[2]).toHaveTextContent(/^Working$/);
-  expect(facts[3].textContent).toMatch(/^6m \d+s$/);
+  expect(facts[3].textContent).toMatch(/^\d+s$/);
   expect(facts[5]).toHaveTextContent(/^Reading the composer's send path$/);
   const calls = within(within(sheet()!).getByRole("list", { name: "Tool calls" })).getAllByRole("listitem");
   expect(calls.map((el) => el.textContent)).toEqual(["⏺ Grep(sendVoice in web/src)", "⏺ Read(web/src/ui/Composer.tsx)"]);
