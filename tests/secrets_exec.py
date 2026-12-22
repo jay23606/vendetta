@@ -12,9 +12,13 @@ sweeps one a killed CLI left, never following a link; an undecided call exits 75
 and `--request` picks the decision up, only while its grant stands (a once grant
 used, or a revoked one, runs nothing); a denied one runs nothing; `save` puts
 a value from stdin or `--from` into a vault without it reaching the agent,
-minting once even when `--request` picks the decision up,
-asking the owner unless `save_vaults` names the vault, and the owner may pick
-another vault; a read-only vault refuses; `ask` hands a value the owner typed on the
+minting once and only when the save will be taken: a vault that is missing,
+unseen, read-only, locked, or named alike in two providers, a bad title, and an
+undecided or denied card each run no command and say why; a save that fails
+after the command keeps the value in the worker for `--request`, also when the
+worker restarts meanwhile, and prints no more than its code of what a provider
+said; `save` asks the owner unless `save_vaults` names the vault, and the owner
+may pick another vault; `ask` hands a value the owner typed on the
 agent's card to one command, once, and an agent's `confirm` with nothing pending asks
 nothing; the owner's own exec needs no card;
 a script's is refused; `--github-app` signs with an App's key to mint an
@@ -48,8 +52,12 @@ SAVED = 'vt-fixture-saved-Nb6Tx1Kw8Pz3Rd5Q'
 PICKED = 'vt-fixture-picked-Ue2Hm9Ls4Wc7Jy0V'
 MINTED = 'vt-fixture-minted-Vg5Cq0Xn3Bt8Ma6K'
 MINTED_TWICE = 'vt-fixture-minted-once-Sd8Fh2Jk5Lq1'
+KEPT = 'vt-fixture-kept-Lm3Xd7Gu9Sa2Fj6R'
+RESTARTED = 'vt-fixture-restarted-Ce8Vb4Ni0Hy5'
+HELD = 'vt-fixture-held-Tq7Og1Zw6Dk3Up9S'
 ASKED = 'vt-fixture-asked-Pw4Rz8Qe1Ty6Ko3M'
-NEW = {'saved': SAVED, 'picked': PICKED, 'minted': MINTED, 'minted-once': MINTED_TWICE, 'asked': ASKED}
+NEW = {'saved': SAVED, 'picked': PICKED, 'minted': MINTED, 'minted-once': MINTED_TWICE, 'asked': ASKED,
+       'kept': KEPT, 'restarted': RESTARTED, 'held': HELD}
 PENDING_EXIT = 75
 APP = 'test://Agents/GitHub App'
 APP_TOKEN = 'vt-fixture-app-token-Rk4Wn8Pz1Hc6'
@@ -102,11 +110,14 @@ time.sleep(float(sys.argv[1]) if len(sys.argv) > 1 else 0)
 
 # Mints a token as a real command would: from somewhere of its own (a file
 # here), never its arguments; counts its runs.
+# Prints its source's text and logs that it ran; with a third path, once that exists.
 MINT = r'''
-import pathlib, sys
-source, runs = map(pathlib.Path, sys.argv[1:3])
+import pathlib, sys, time
+source, runs, *until = map(pathlib.Path, sys.argv[1:])
 with open(runs, "a") as log:
     log.write("ran\n")
+while until and not until[0].exists():
+    time.sleep(.05)
 sys.stdout.write(source.read_text())
 '''
 
@@ -199,9 +210,17 @@ def main():
         (world.vault / 'items.json').write_text(json.dumps({'vaults': fake.VAULTS, 'items': fake.ITEMS + [
             {'id': 'i-app', 'vault': 'v-agents', 'title': 'GitHub App', 'kind': 'note',
              'fields': {'password': key}}]}))
+        # A second password manager, with an Agents of its own.
+        other = world.root / 'other'
+        other.mkdir()
+        (other / 'items.json').write_text(json.dumps({'items': [], 'vaults': [
+            {'id': 'o-agents', 'name': 'Agents', 'writable': True},
+            {'id': 'o-spare', 'name': 'Spare', 'writable': True}]}))
+        world.write_config(fake.table(other, 'other-secrets', 'other'))
         github = GitHub(public)
         world.stack.callback(github.close)
         world.start()
+        world.trust('other')
         a1 = world.agent('a1', 'alpha')
         scripts = world.root / 'bin'
         scripts.mkdir()
@@ -482,7 +501,9 @@ def main():
             result = a1.cli(mint[0], '--wait', '0', *mint[1:])
             clean(result)
             assert result['code'] == PENDING_EXIT, result
+            assert not runs.exists(), 'the minting command ran before the owner decided'
             [request] = world.requests()
+            assert request['save']['title'] == 'Minted once', request
             world.owner('secret_decide', {'request': request['id'], 'allow': True})
             result = a1.cli(mint[0], '--request', request['id'], *mint[1:])
             clean(result)
@@ -495,8 +516,92 @@ def main():
             assert runs.read_text().count('ran') == 1, 'the minting command ran for a spent request'
             [saved] = [call for call in fake.calls(world.vault, 'save') if call['args']['title'] == 'Minted once']
             assert saved['args']['fields']['password']['sha256'] in (sha(MINTED_TWICE), sha(MINTED_TWICE + '\n'))
-        world.check('save --from keeps a minted value from the agent, and --request never mints again',
+            # Denied: nothing is minted at all.
+            runs.unlink()
+            result = a1.cli(mint[0], '--wait', '0', *mint[1:])
+            assert result['code'] == PENDING_EXIT, result
+            [request] = world.requests()
+            world.owner('secret_decide', {'request': request['id'], 'allow': False})
+            result = a1.cli(mint[0], '--request', request['id'], *mint[1:])
+            assert result['code'] not in (0, PENDING_EXIT) and 'the owner said no' in result['stderr'], result
+            assert not runs.exists(), 'the minting command ran for a denied save'
+        world.check('save --from keeps a minted value from the agent, and mints once the owner allows it',
                     save_from)
+
+        source, runs = world.root / 'mint-source', world.root / 'mint-runs'
+
+        def mint(title, *arguments, until=None):
+            """A `save --from` whose command logs that it ran."""
+            return ['save', '--title', title, *arguments, '--from', '--', python, scripts / 'mint.py',
+                    source, runs, *([until] if until else [])]
+
+        def kept_request(result):
+            """The request a failed save's value waits under."""
+            clean(result)
+            assert result['code'] not in (0, PENDING_EXIT), result
+            _, found = result['stderr'].split('`--request ', 1)
+            return found.split('`', 1)[0]
+
+        def save_checked_first():
+            world.reset()
+            world.policy(agent_vaults=['test://Agents', 'test://Shared', 'other://Agents', 'other://Spare'],
+                         save_vaults=['test://Agents', 'test://Shared', 'other://Agents', 'other://Spare'])
+            source.write_text(MINTED)
+            runs.unlink(missing_ok=True)
+            before = len(fake.calls(world.vault, 'save')) + len(fake.calls(other, 'save'))
+
+            def refused(words, *arguments, title='Never'):
+                result = a1.cli(*mint(title, *arguments))
+                clean(result)
+                assert result['code'] not in (0, PENDING_EXIT), result
+                assert all(word in result['stderr'] for word in words), (words, result)
+                assert not runs.exists(), f'the command ran before {words} was refused'
+                return result['stderr']
+            refused(['secrets_ambiguous', 'other://Agents, test://Agents'], '--vault', 'Agents')
+            # Personal is there and not this agent's: it reads as any name nothing has.
+            unseen = refused(['secrets_not_found', 'no vault named'], '--vault', 'Personal')
+            assert unseen.replace('Personal', 'Nowhere') == refused(['secrets_not_found'], '--vault', 'Nowhere')
+            assert 'test' not in unseen and 'other' not in unseen, unseen
+            refused(['secrets_read_only', 'takes no new items'], '--vault', 'Shared')
+            refused(['title is 1 to 256 bytes'], '--vault', 'Spare', title='two\nlines')
+            fake.set_state(other, 'locked')
+            refused(['secrets_locked', 'other://', 'is locked'], '--vault', 'Spare')
+            refused(['secrets_locked', 'is locked'], '--vault', 'other://Spare')
+            fake.set_state(other, 'ready')
+            assert len(fake.calls(world.vault, 'save')) + len(fake.calls(other, 'save')) == before
+            result = a1.cli(*mint('Spare · 2026', '--vault', 'Spare', '--note', 'Pages: write · CI'))
+            clean(result)
+            assert result['code'] == 0 and 'other://Spare/Spare · 2026' in result['stdout'], result
+            assert runs.read_text().count('ran') == 1
+            # The owner has every vault, so two by one name are both named.
+            done = world.cli('save', '--vault', 'Agents', '--title', 'Never', stdin=MINTED)
+            assert done.returncode != 0 and 'other://Agents, test://Agents' in done.stderr, world.redact(done.stderr)
+        world.check('save --from runs its command only once the vault, by its plain name, takes the save',
+                    save_checked_first)
+
+        def save_fails_after():
+            world.reset()
+            world.policy(agent_vaults=['test://Agents', 'other://Spare'],
+                         save_vaults=['test://Agents', 'other://Spare'])
+            source.write_text(KEPT)
+            runs.unlink(missing_ok=True)
+            # A provider's own words could hold what it was given: only the code shows.
+            (other / 'fail_save').write_text(f'secrets_failed: could not store {KEPT}')
+            result = a1.cli(*mint('Kept', '--vault', 'Spare'))
+            request = kept_request(result)
+            assert 'secrets_failed: the password manager failed' in result['stderr'], result
+            assert 'could not store' not in result['stderr'], result
+            assert not [item for item in fake.calls(other, 'reveal')]
+            # The same command goes on with it, elsewhere too, and mints nothing.
+            result = a1.cli(*mint('Kept', '--vault', 'Agents', '--request', request))
+            clean(result)
+            assert result['code'] == 0 and 'test://Agents/Kept' in result['stdout'], result
+            saved = fake.calls(world.vault, 'save')[-1]
+            assert saved['args']['fields']['password']['sha256'] == sha(KEPT), 'another value was saved'
+            result = a1.cli(*mint('Kept', '--vault', 'Agents', '--request', request))
+            assert result['code'] not in (0, PENDING_EXIT) and 'secrets_expired' in result['stderr'], result
+            assert runs.read_text().count('ran') == 1, 'the minting command ran again'
+        world.check('a save that fails after its command keeps the value for --request', save_fails_after)
 
         def owner_gate():
             world.reset()
@@ -587,6 +692,44 @@ def main():
             assert not (world.root / 'ran').exists(), 'a command ran without its token'
         world.check('exec --github-app mints an installation token with the App key; only the token, '
                     'redacted, reaches the command; an App not installed runs nothing', github_app)
+
+        def save_over_a_restart():
+            world.reset()
+            world.policy(agent_vaults=['test://Agents'], save_vaults=['test://Agents'])
+            # The worker restarts while the command runs.
+            source.write_text(RESTARTED)
+            runs.unlink(missing_ok=True)
+            until = world.root / 'mint-until'
+            running = a1.start([BINARY, 'secret', *mint('Restarted', '--vault', 'Agents', until=until)])
+            wait(runs.exists, 'the command did not run')
+            world.restart()
+            a1.listed()
+            until.write_text('')
+            result = a1.finish(running)
+            clean(result)
+            assert result['code'] == 0 and 'test://Agents/Restarted' in result['stdout'], result
+            # It restarts with the save under way: saved or not, the value is kept, never sent again.
+            source.write_text(HELD)
+            runs.unlink()
+            sent = len(fake.calls(world.vault, 'save'))
+            until.unlink()
+            running = a1.start([BINARY, 'secret', *mint('Held', '--vault', 'Agents', until=until)])
+            wait(runs.exists, 'the command did not run')
+            (world.vault / 'hold_save').write_text('')
+            until.write_text('')
+            wait(lambda: len(fake.calls(world.vault, 'save')) > sent, 'the save did not reach the provider')
+            world.stop()
+            (world.vault / 'hold_save').unlink()
+            world.start()
+            result = a1.finish(running)
+            request = kept_request(result)
+            assert 'search before saving it again' in result['stderr'], result
+            assert len(fake.calls(world.vault, 'save')) == sent + 1, 'the save was sent twice'
+            result = a1.cli(*mint('Held', '--vault', 'Agents', '--request', request))
+            clean(result)
+            assert result['code'] == 0 and runs.read_text().count('ran') == 1, result
+            assert fake.calls(world.vault, 'save')[-1]['args']['fields']['password']['sha256'] == sha(HELD)
+        world.check('a worker that restarts during a save loses no value', save_over_a_restart)
 
         def nothing_kept():
             assert world.leaks({**NEW, 'app-token': APP_TOKEN}) == [], world.leaks(NEW)

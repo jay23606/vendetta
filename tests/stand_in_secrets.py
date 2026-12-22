@@ -13,6 +13,9 @@ DIR is the test's, outside the worker's state:
 - `hold`: while it exists at start, services are not declared yet.
 - `items.json`: `{vaults, items}` in the shape of `VAULTS` and `ITEMS`, to replace them.
 - `delay_ms`: how long each call waits before answering.
+- `hold_save`: while it exists, a save is taken and not answered.
+- `fail_save`: the next save that would succeed answers this text as its error
+  instead; removed once used.
 - `calls.jsonl`: one line per call: method, caller, and arguments, with a
   save's values as their SHA-256 and a reveal's answer left out.
 
@@ -341,6 +344,11 @@ def serve(directory, scheme, plugin, open_callers):
                 raise Refused('secrets_failed: an item needs a value')
             if any(len(text.encode()) > MAX_VALUE for text in args['fields'].values()):
                 raise Refused('secrets_too_large')
+            failing = directory / 'fail_save'
+            if failing.exists():
+                text = failing.read_text()
+                failing.unlink()
+                raise Refused(text)
             with lock:
                 ident = f'i-saved-{sum(item["id"].startswith("i-saved-") for item in items) + 1}'
                 item = {'id': ident, 'vault': vault['id'], 'title': args['title'],
@@ -371,6 +379,8 @@ def serve(directory, scheme, plugin, open_callers):
             delay = directory / 'delay_ms'
             if delay.exists():
                 time.sleep(int(delay.read_text()) / 1000)  # sleep-ok: the stand-in provider's delay as told
+            while method == 'save' and (directory / 'hold_save').exists():
+                time.sleep(0.05)  # sleep-ok: polls for the test's file
             reply = {'result': answer(method, args)}
         except Refused as refused:
             reply = {'error': str(refused.args[0])}

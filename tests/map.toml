@@ -1681,7 +1681,7 @@ note = "The coordinator's local-secrets provider with no worker linked: a plugin
 [[test]]
 run = "python3 tests/secrets_exec.py"
 tier = "nightly"
-paths = ["crates/people/src/secrets/**", "crates/secrets/**", "crates/secret-exec/**", "tests/secrets_exec.py"]
+paths = ["crates/people/src/secrets/**", "crates/secrets/**", "crates/secret-exec/**", "tests/stand_in_secrets.py", "tests/secrets_exec.py"]
 before = ["itest"]
 note = "vendetta secret exec and save as agents run them, with the stand-in password manager (tests/stand_in_secrets.py). A check the worker does not serve is PENDING, which fails unless SECRETS_ALLOW_PENDING=1."
 
