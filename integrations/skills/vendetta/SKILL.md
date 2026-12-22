@@ -265,9 +265,13 @@ vendetta secret grants                   # what you may read; `vendetta secret r
   say so.
 - A grant usually covers this conversation, so later commands run at once.
 - `save` makes a new item from stdin, or with `--from -- CMD` from that command's
-  output, which you never see: use it for a token you mint. It prints the new reference;
-  the owner may have put it in another vault, so use what it prints. It never changes an
-  existing item.
+  output, which you never see: use it for a token you mint. CMD runs only once the vault
+  takes the save and the owner allowed it. `--vault Agents` is enough unless it says
+  several have that name; then use one it names, such as `--vault pass://Agents`. It prints
+  the new reference; the owner may have put it in another vault, so use what it prints. It
+  never changes an existing item. If it fails after CMD ran, it prints a request that keeps
+  the value for 10 minutes: run the same command with `--request ID` (another `--vault` if
+  needed), which does not run CMD. If it says the item may be saved, `search` first.
 - A value only the owner has now (a 2FA, SMS, or email code, a PIN, a password not in a
   vault): `ask` shows them a card with `--label` and `--reason` and a masked field, and
   hands what they type to the command as `exec` does (`--env NAME`, `--stdin`,
