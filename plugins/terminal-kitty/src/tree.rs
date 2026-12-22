@@ -72,8 +72,9 @@ pub struct LayoutState {
 
 #[derive(Debug, Deserialize)]
 pub struct WindowsState {
+    /// Its place in the tab's groups; negative while the tab has none.
     #[serde(default)]
-    pub active_group_idx: Option<usize>,
+    pub active_group_idx: Option<i64>,
 }
 
 /// Kitty's layout that shows one window of a tab at a time.
@@ -90,11 +91,10 @@ impl Tab {
     /// of a group only the last window. A chooser over a window leaves it in
     /// sight: it is that window's popup. False when Kitty does not say.
     pub fn behind(&self, id: u64) -> bool {
-        let active = self
-            .layout_state
-            .all_windows
-            .as_ref()
-            .and_then(|state| self.groups.get(state.active_group_idx?));
+        let active = self.layout_state.all_windows.as_ref().and_then(|state| {
+            self.groups
+                .get(usize::try_from(state.active_group_idx?).ok()?)
+        });
         let group = self.groups.iter().find(|group| group.windows.contains(&id));
         let (true, Some(active), Some(group)) = (self.zoomed(), active, group) else {
             return false;
@@ -382,7 +382,7 @@ mod tests {
     /// The windows of 1 to 5 out of sight in a tab laid out as `layout`, its
     /// active group the `active`th: 1 and 2 beside each other, 3 over 2,
     /// 4 docked to 2's group, 5 to the tab. 3 is a chooser when `chooser`.
-    fn behind(layout: &str, active: usize, chooser: bool) -> Vec<u64> {
+    fn behind(layout: &str, active: i64, chooser: bool) -> Vec<u64> {
         let variables = if chooser {
             json!({"vendetta_chooser": "1"})
         } else {
@@ -412,6 +412,7 @@ mod tests {
         assert_eq!(behind("tall", 0, false), [0; 0]);
         // A Kitty that does not say which group is active.
         assert_eq!(behind("stack", 9, false), [0; 0]);
+        assert_eq!(behind("stack", -1, false), [0; 0]);
         assert!(!listing()[0].tabs[0].behind(9));
     }
 
