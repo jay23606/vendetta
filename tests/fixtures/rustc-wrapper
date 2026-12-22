@@ -3,7 +3,8 @@
 #
 # Our crates (incremental: cargo runs them in the checkout) go to tests/fixtures/crate_cache.py,
 # which compiles them with the checkout at one fixed path and shares their compiles between
-# checkouts. Everything else goes to VENDETTA_SCCACHE (the shared sccache server).
+# checkouts. Everything else goes to VENDETTA_SCCACHE (the shared sccache server), and to rustc
+# itself when that server goes away meanwhile.
 #
 # A dependency with a build script (OUT_DIR set) whose output folder is in a checkout of this
 # repository compiles with that checkout's path read as the fixed path (--remap-path-prefix): a
@@ -23,5 +24,10 @@ case ${OUT_DIR:-} in
       set -- "$@" "--remap-path-prefix=$root=$fixed"
     fi ;;
 esac
-[ -n "${VENDETTA_SCCACHE:-}" ] && exec "$VENDETTA_SCCACHE" "$@"
+if [ -n "${VENDETTA_SCCACHE:-}" ]; then
+  "$VENDETTA_SCCACHE" "$@"; rc=$?
+  # sccache's own failure; rustc's are 1 and 101.
+  [ "$rc" -ne 2 ] && exit "$rc"
+  echo "rustc-wrapper: the compile cache failed; compiling without it" >&2
+fi
 exec "$@"
