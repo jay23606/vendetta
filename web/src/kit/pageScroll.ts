@@ -11,12 +11,13 @@ const SMOOTH_FOR = 1_500;
  * that is no scroll, a key). At any other time its script says `moves` as it calls what can scroll,
  * and the host puts the chat back (`ui/pageStays.ts`); inside the page all goes as the browser does
  * it. It says `held` while the owner turns the wheel over the page and `swiped` while they swipe it,
- * which the host cannot see. A frame the page writes itself (`srcdoc`) runs this too, and speaks
- * through the page: also of a press in it (`pressed`), as the page's own.
+ * which the host cannot see, and `pressed` at a press, from which what the page called before
+ * counts no more. A frame the page writes itself (`srcdoc`) runs this too, and speaks
+ * through the page: also of a press in it, as the page's own.
  *
- * `tell` takes the words. The function runs as text, in the page: it uses nothing from here.
+ * `tell` takes the words, `target` is `pageTarget`. The function runs as text, in the page: it uses nothing from here.
  */
-function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number) {
+function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number, target: typeof pageTarget) {
   const native = { now: Date.now, apply: Reflect.apply };
   let press = 0;
   let held = 0;
@@ -24,6 +25,7 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
   let called = 0;
   const pressed = () => {
     press = native.now();
+    called = 0;
     tell("pressed");
   };
   for (const kind of ["pointerdown", "pointerup", "click", "keydown"])
@@ -60,27 +62,20 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
   const w = window as unknown as Record<string, { prototype: object } | undefined>;
   says(Element.prototype, ["scrollIntoView", "scrollIntoViewIfNeeded"]);
   for (const kind of ["HTMLElement", "SVGElement", "MathMLElement"]) says(w[kind]?.prototype, ["focus"]);
-  says(HTMLElement.prototype, ["click", "showPopover", "togglePopover"]);
+  says(HTMLElement.prototype, ["showPopover", "togglePopover"]);
   says(w.HTMLDialogElement?.prototype, ["show", "showModal"]);
   for (const kind of ["Form", "Input", "Select", "TextArea", "Button", "Output", "FieldSet", "Object"]) says(w[`HTML${kind}Element`]?.prototype, ["reportValidity"]);
   says(w.ElementInternals?.prototype, ["reportValidity"]);
   says(HTMLFormElement.prototype, ["requestSubmit"]);
   says(window, ["find"]);
-  addEventListener("hashchange", () => {
-    const id = location.hash.slice(1);
-    let named = id;
-    try {
-      named = decodeURIComponent(id);
-    } catch {
-      // As it is written, then.
-    }
-    if (document.getElementById(id) ?? document.getElementById(named)) moves();
-  });
+  // A click the page makes opens, focuses or follows what a press would.
+  addEventListener("click", (e) => void (e.isTrusted || moves()), true);
+  addEventListener("hashchange", () => void (target(location.hash) && moves()));
   // A smooth one goes on after its call, the chat with it.
   addEventListener("scroll", () => void (native.now() - called < SMOOTH && tell("moves")), { capture: true, passive: true });
 
   const MARK = "/*vendetta-scroll*/";
-  const nested = `<script>${MARK}(${pageScroll})(function(word){parent.postMessage({vendettaScroll:word},"*")},${WINDOW},${SMOOTH})${["<", "/script>"].join("")}`;
+  const nested = `<script>${MARK}(${pageScroll})(function(word){parent.postMessage({vendettaScroll:word},"*")},${WINDOW},${SMOOTH},${target})${["<", "/script>"].join("")}`;
   const frames = (root: ParentNode) => {
     for (const frame of root.querySelectorAll<HTMLIFrameElement>("iframe[srcdoc]")) if (!frame.srcdoc.includes(MARK)) frame.srcdoc = frame.srcdoc.replace(/^\s*(<!doctype[^>]*>)?/i, (start) => start + nested);
   };
@@ -99,5 +94,18 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
   );
 }
 
-/** Runs in the first script, which has `port`. */
-export const PAGE_SCROLL = `(${pageScroll})(function(word){if(word!=="pressed")port.postMessage({method:word})},${PAGE_SCROLL_WINDOW},${SMOOTH_FOR});`;
+/** What a `#…` names, as a browser finds it: an ID, a link's name, else the page itself for its top. Runs as text too. */
+function pageTarget(hash: string): Element | null {
+  const written = hash.slice(1);
+  let id = written;
+  try {
+    id = decodeURIComponent(written);
+  } catch {
+    // As it is written, then.
+  }
+  const named = () => [...document.querySelectorAll<HTMLAnchorElement>("a[name]")].find((a) => a.name === id) ?? null;
+  return document.getElementById(written) ?? document.getElementById(id) ?? named() ?? (/^(top)?$/i.test(id) ? document.documentElement : null);
+}
+
+/** Runs in the first script, which has `port`. Leaves it `pageTarget` as `target`. */
+export const PAGE_SCROLL = `var target=${pageTarget};(${pageScroll})(function(word){port.postMessage({method:word})},${PAGE_SCROLL_WINDOW},${SMOOTH_FOR},target);`;

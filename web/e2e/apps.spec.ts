@@ -178,6 +178,10 @@ for (const size of [
         const dialog = document.body.appendChild(document.createElement("dialog"));
         dialog.innerHTML = "<button>OK</button>";
         dialog.showModal();
+        const popover = document.body.appendChild(document.createElement("div"));
+        popover.popover = "auto";
+        popover.innerHTML = "<input autofocus>";
+        popover.showPopover();
       });
       expect(await review.locator(".page-preview").evaluate((preview) => preview.scrollTop)).toBe(0);
       expect(await review.evaluate((card) => [card.closest(".ui-scroll")!.scrollTop, document.activeElement!.tagName])).toEqual([at, "BODY"]);

@@ -164,7 +164,7 @@ var handler={postMessage:function(m){if(m&&typeof m.reply==="string")send(m.repl
 window.webkit=window.webkit||{};window.webkit.messageHandlers=window.webkit.messageHandlers||{};
 window.webkit.messageHandlers.vendetta=handler;
 function size(){if(!innerWidth)return;port.postMessage({method:"height",height:Math.ceil(document.documentElement.getBoundingClientRect().height)})}
-document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href");if(/^(https?|mailto|tel):/i.test(h)){a.target="_blank";a.rel="noopener noreferrer";return}e.preventDefault();if(h.charAt(0)==="#"){var t=h.length>1&&document.getElementById(decodeURIComponent(h.slice(1)));if(t)t.scrollIntoView()}},true);
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href");if(/^(https?|mailto|tel):/i.test(h)){a.target="_blank";a.rel="noopener noreferrer";return}e.preventDefault();if(h.charAt(0)==="#"){var t=target(h);if(t===document.documentElement)scrollTo(0,0);else if(t)t.scrollIntoView()}},true);
 document.addEventListener("submit",function(e){var b=e.submitter,m=b&&b.getAttribute("formmethod")||Element.prototype.getAttribute.call(e.target,"method")||"";if(m.toLowerCase()!=="dialog")e.preventDefault()},true);
 addEventListener("load",function(){size();new ResizeObserver(size).observe(document.documentElement)});
 })();`;
@@ -172,10 +172,10 @@ addEventListener("load",function(){size();new ResizeObserver(size).observe(docum
 
 /**
  * A page as it runs: sandboxed with no network, an opaque origin, inline code
- * only, and the script above ahead of anything the page has.
+ * only, and the script above, then `first`, ahead of anything the page has.
  */
-export function pageDocument(html: string, token: string): string {
-  const head = `<meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><script>${pageScript(token)}</script>`;
+export function pageDocument(html: string, token: string, first = ""): string {
+  const head = `<meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><script>${pageScript(token)}</script>${first}`;
   // `<head>`, never `<header>`.
   if (/<head(\s[^>]*)?>/i.test(html)) return html.replace(/<head(\s[^>]*)?>/i, (m) => m + head);
   if (/<html(\s[^>]*)?>/i.test(html)) return html.replace(/<html(\s[^>]*)?>/i, (m) => `${m}<head>${head}</head>`);

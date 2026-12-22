@@ -35,10 +35,11 @@ export function bring(el: Element) {
   above.forEach((up, i) => scrolledItself(up, up.scrollTop - from[i]));
 }
 
-/** How far each scroller has moved without the reader, and those the app is gliding now. */
+/** How far each scroller has moved without the reader, and those the app is gliding now, with what takes them there. */
 const moves = new WeakMap<Element, number>();
-const gliding = new WeakSet<Element>();
-const GLIDE_ENDS = ["scrollend", "wheel", "touchmove"];
+const gliding = new WeakMap<Element, Glide>();
+type Glide = (behavior: ScrollBehavior) => void;
+const TAKES_OVER = ["wheel", "touchmove"];
 
 /** `el` was scrolled `by` so much, and not by the reader: the answers it moved hold still. */
 export function scrolledItself(el: Element, by: number) {
@@ -48,22 +49,47 @@ export function scrolledItself(el: Element, by: number) {
 /** How far `el` has moved so far without the reader. */
 export const movedOurselves = (el: Element): number => moves.get(el) ?? 0;
 
-/** Whether the app is gliding `el` now. */
-export const glides = (el: Element): boolean => gliding.has(el);
+/** What takes `el` where the app is gliding it now. */
+export const glideOf = (el: Element): Glide | undefined => gliding.get(el);
 
 /** Scrolls `el` by `run`, as the app's own move and not the reader's. */
-export function scrollOurselves(el: Element, run: () => void, smooth = false) {
+export function scrollOurselves(el: Element, run: () => void) {
   const before = el.scrollTop;
   run();
   scrolledItself(el, el.scrollTop - before);
-  if (!smooth || gliding.has(el)) return;
-  gliding.add(el);
-  // It ends on its own, or as the reader takes over.
+}
+
+/** Glides `el` to where `run` takes it, as the app's own move. */
+export function glideOurselves(el: Element, run: Glide) {
+  const from = el.scrollTop;
+  run("instant");
+  // It stands there already: no glide begins, so none ends.
+  if (Math.abs(el.scrollTop - from) < 1) return;
+  el.scrollTo({ top: from, behavior: "instant" });
+  run("smooth");
+  scrolledItself(el, el.scrollTop - from);
+  const going = gliding.has(el);
+  gliding.set(el, run);
+  if (going) return;
+  // It ends as it stands still, or as the reader takes over.
   const end = () => {
     gliding.delete(el);
-    for (const type of GLIDE_ENDS) el.removeEventListener(type, end);
+    el.removeEventListener("scrollend", ended);
+    for (const type of TAKES_OVER) el.removeEventListener(type, end);
   };
-  for (const type of GLIDE_ENDS) el.addEventListener(type, end, { passive: true });
+  // A scroll before the glide may say its own end only now: the glide's own is where nothing moves any more.
+  const ended = () => still(el, () => gliding.has(el) && end());
+  el.addEventListener("scrollend", ended, { passive: true });
+  for (const type of TAKES_OVER) el.addEventListener(type, end, { passive: true });
+}
+
+/** Calls `then` if `el` does not scroll for a few frames. */
+function still(el: Element, then: () => void, frames = 3, from = el.scrollTop) {
+  requestAnimationFrame(() => {
+    if (el.scrollTop !== from) return;
+    if (frames > 1) still(el, then, frames - 1, from);
+    else then();
+  });
 }
 
 /** Where an element stands on the screen, and how far what it is in is scrolled: by whom, and how much further it goes. */

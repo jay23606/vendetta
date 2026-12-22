@@ -152,20 +152,21 @@ function Drawn({ blob, aspect, width, fallback }: { blob: string; aspect: number
 
 /**
  * Holds the page still, and what is around it: what a page brings into view or focuses would scroll the gallery it is
- * drawn in and take the focus from it. A dialog opens as a picture of itself.
+ * drawn in and take the focus from it. A dialog opens as a picture of itself, a popover without its autofocus.
  */
 const STILL =
   "<style>html,body{overflow:hidden!important;scrollbar-width:none}*{animation-play-state:paused!important;caret-color:transparent}</style>" +
   "<script>(function(E,D){E.scrollIntoView=E.scrollIntoViewIfNeeded=HTMLElement.prototype.focus=SVGElement.prototype.focus=function(){};" +
   "D.show=D.showModal=function(){this.setAttribute('open','')}" +
-  "})(Element.prototype,HTMLDialogElement.prototype)</script>";
+  "})(Element.prototype,HTMLDialogElement.prototype);" +
+  "addEventListener('beforetoggle',function(e){[e.target].concat([].slice.call(e.target.querySelectorAll('[autofocus]'))).forEach(function(n){n.removeAttribute('autofocus')})},true)</script>";
 
 /** The page in a sandboxed frame that only reads its starting state. */
 function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blob: string; mode: "light" | "dark"; scale: number; height: number; onShown: () => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const token = useMemo(() => crypto.randomUUID(), []);
   const pageStays = usePageStays(ref);
-  const srcDoc = useMemo(() => pageDocument(html.replace(/<\/head>/i, (m) => STILL + m), token), [html, token]);
+  const srcDoc = useMemo(() => pageDocument(html, token, STILL), [html, token]);
   useLayoutEffect(() => {
     let port: MessagePort | undefined;
     const listen = (event: MessageEvent) => {
@@ -179,7 +180,7 @@ function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blo
         if (data.method === "load") {
           const outcome = await store.loadPageState(blob);
           reply(outcome.kind === "done" ? { ok: true, value: outcome.value ?? null } : { ok: false, message: outcome.message });
-        } else if (data.method === "moves" || data.method === "held" || data.method === "swiped") {
+        } else if (data.method === "moves" || data.method === "held" || data.method === "swiped" || data.method === "pressed") {
           pageStays(data.method);
         } else if (data.method === "send" || data.method === "save") {
           reply({ ok: false, message: "This is a preview" });
