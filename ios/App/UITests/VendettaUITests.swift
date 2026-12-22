@@ -280,6 +280,28 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Show less"].waitForExistence(timeout: 5))
     }
 
+    /// Allowing a call the card does not show whole asks first, and only the dialog's own Allow lets it go.
+    func testAllowingAPartialCallAsksFirst() {
+        let app = launch()
+        app.launchEnvironment["MUX_APPROVAL"] = "partial"
+        app.launch()
+        openChat(app, "topic-t-approval")
+        let allow = app.buttons["approval-Allow once"]
+        press(allow)
+        let dialog = app.alerts["Allow a request you can’t see all of?"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        screenshot(app, "approval-partial")
+        dialog.buttons["Cancel"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        press(allow)
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        // Its Allow holds as the card's does.
+        Thread.sleep(forTimeInterval: 1)
+        dialog.buttons["Allow once"].tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(dialog.exists)
+    }
+
     func testAStoppedSandboxsCardsTakeNoAnswer() {
         let app = launch()
         app.launchEnvironment["MUX_SANDBOX_DOWN"] = "t-approval,t-question"

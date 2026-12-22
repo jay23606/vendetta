@@ -15,6 +15,9 @@ struct ApprovalCardView: View {
     var buttons = true
     @State private var opened = false
     @State private var pressed: String?
+    /// The Allow that waits on the dialog of a call not shown whole, and since when it asks.
+    @State private var allowing: Choice?
+    @State private var asksSince = ContinuousClock.now
 
     var body: some View {
         Group {
@@ -27,7 +30,22 @@ struct ApprovalCardView: View {
             }
         }
         .frame(maxWidth: 520, alignment: .leading)
-        .onChange(of: message.buttons) { _, _ in pressed = nil }
+        .onChange(of: message.buttons) { _, _ in (pressed, allowing) = (nil, nil) }
+        .onChange(of: card) { _, _ in allowing = nil }
+        .onChange(of: buttons) { _, _ in allowing = nil }
+        .alert(
+            card.partial?.confirm ?? "", isPresented: Binding(get: { allowing != nil }, set: { if !$0 { allowing = nil } }),
+            presenting: allowing
+        ) { choice in
+            Button(choice.text) {
+                // Held as the card's answers are: a second tap on Allow answers nothing here.
+                if Self.stood(since: asksSince) { press(choice) }
+            }
+            .accessibilityIdentifier("approval-partial-confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(card.partial?.note ?? "")
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(card.open ? "approval-card" : "approval-settled")
         .onAppear { if card.open && message.edited == nil { Haptics.attention() } }
@@ -37,33 +55,20 @@ struct ApprovalCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             call
+            if let partial = card.partial { ApprovalNote(text: partial.note, tone: Quiet.askInk) }
             if buttons { ChatAnswers(request: message.id) { actions } }
             if let note = card.note { ApprovalNote(text: note) }
         }
     }
 
-    /// What the provider asked to run: its title, its file, its command or edit, and why.
+    /// What the provider asked to run: its title, the call, and why.
     @ViewBuilder private var call: some View {
         Text(card.title)
             .font(.callout.weight(.semibold))
             .foregroundStyle(Quiet.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("approval-title")
-        if let path = card.path, card.title != path {
-            Label {
-                Text(path).font(.system(.footnote, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-            } icon: {
-                Image(systemName: "doc").font(.caption)
-            }
-            .foregroundStyle(Quiet.ink2)
-            .labelStyle(.titleAndIcon)
-        }
-        if let code = card.code {
-            ApprovalCode(code: code, folded: card.codeFolded)
-        }
-        if !card.diff.isEmpty {
-            ApprovalDiff(lines: card.diff, folded: Int(card.diffFolded))
-        }
+        ApprovalCall(card: card)
         if let reason = card.reason {
             Text(reason)
                 .font(.footnote)
@@ -86,7 +91,7 @@ struct ApprovalCardView: View {
         return HStack(spacing: 8) {
             ForEach(buttons, id: \.self) { button in
                 let role = ChoiceRole(button)
-                Button(button.text, role: role == .destructive ? .destructive : role == .cancel ? .cancel : nil) { press(button) }
+                Button(button.text, role: role == .destructive ? .destructive : role == .cancel ? .cancel : nil) { answer(button) }
                     .buttonStyle(ChatButtonStyle(primary: button == primary, dimmed: pressed != nil))
                 .disabled(pressed != nil)
                 .accessibilityIdentifier("approval-\(button.text)")
@@ -129,6 +134,21 @@ struct ApprovalCardView: View {
         }
     }
 
+    private func answer(_ button: Choice) {
+        guard Self.asksFirst(button, card) else { return press(button) }
+        asksSince = .now
+        allowing = button
+    }
+
+    /// Whether `button` lets a call go that the card does not show whole. A refusal goes at once.
+    static func asksFirst(_ button: Choice, _ card: ApprovalCard) -> Bool {
+        card.partial != nil && ChoiceRole(button) != .cancel && ChoiceRole(button) != .destructive && !button.data.hasSuffix(":deny")
+    }
+
+    static func stood(since: ContinuousClock.Instant) -> Bool {
+        ContinuousClock.now - since >= .milliseconds(Kit.constants.answerGuardMs)
+    }
+
     private func press(_ button: Choice) {
         pressed = button.data
         model.press(button, on: message)
@@ -137,6 +157,34 @@ struct ApprovalCardView: View {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             if pressed == button.data { pressed = nil }
         }
+    }
+}
+
+/// A call as every screen draws it, whole: its file, its command, an edit's lines, then its other arguments,
+/// each folded by itself.
+struct ApprovalCall: View {
+    let card: ApprovalCard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let path = card.path {
+                Label {
+                    Text(path)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("approval-path")
+                } icon: {
+                    Image(systemName: "doc").font(.caption)
+                }
+                .foregroundStyle(Quiet.ink2)
+                .labelStyle(.titleAndIcon)
+            }
+            if let code = card.code { ApprovalCode(code: code, folded: card.codeFolded) }
+            if !card.diff.isEmpty { ApprovalDiff(lines: card.diff, folded: Int(card.diffFolded)) }
+            if let args = card.args { ApprovalCode(code: args, folded: card.argsFolded, id: "approval-args") }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -197,28 +245,31 @@ struct AskHeader<Asks: View>: View {
 /// How a card that lost its buttons can still be answered, or why not.
 struct ApprovalNote: View {
     let text: String
+    /// Its colour where it warns.
+    var tone: Color?
 
     var body: some View {
         Label {
             Text(text)
                 .font(.footnote)
-                .foregroundStyle(Quiet.ink2)
+                .foregroundStyle(tone ?? Quiet.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "info.circle")
                 .font(.footnote)
-                .foregroundStyle(Quiet.muted)
+                .foregroundStyle(tone ?? Quiet.muted)
         }
         .labelStyle(.titleAndIcon)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("answerable-note")
+        .accessibilityIdentifier(tone == nil ? "answerable-note" : "partial-note")
     }
 }
 
-/// A command, monospaced, folded to its first lines until opened.
+/// A command or a call's arguments, monospaced, folded to its first lines until opened.
 struct ApprovalCode: View {
     let code: String
     let folded: String?
+    var id = "approval-code"
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
 
@@ -230,7 +281,7 @@ struct ApprovalCode: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("approval-code")
+                .accessibilityIdentifier(id)
             if let folded {
                 FoldToggle(open: open, hidden: Self.lines(code) - Self.lines(folded)) {
                     scroll?.holdPlace()
