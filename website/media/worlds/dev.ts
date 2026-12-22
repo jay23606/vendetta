@@ -160,7 +160,7 @@ export default function dev(m: Mock) {
   w.queues.t1 = { items: [{ id: "q1", text: "Then run clippy and fix what it finds." }, { id: "q2", text: "Open a PR when the suite is green." }, { id: "q3", text: "Add a line to the changelog." }], paused: false };
 
   // The checkout agent's screenshot of the page it built, to mark.
-  const shot = w.blob("image/png", readFileSync(join(import.meta.dir, "assets/checkout.png")).toString("base64"), { width: 1680, height: 1050, file_name: "checkout-v2.png" });
+  const shot = m.media.keep(readFileSync(join(import.meta.dir, "assets/checkout.png")), "image/png", "checkout-v2.png", { width: 1680, height: 1050 });
   m.custom.beats.screenshot = () => {
     t.live({ topic: "t5", from: "agent", kind: "image", text: "", format: "plain", blob: shot });
     t.live({ topic: "t5", from: "agent", text: "The new checkout on staging, at 1120 wide. Mark anything that looks off." });
@@ -273,10 +273,8 @@ export default function dev(m: Mock) {
     m.engine.emit({ type: "message", message: card });
     return "ok";
   };
+  // Titles first: the names below are also words in them.
   const issues = {
-    "me/vendetta": "atlas/web", "me/peak-coach": "atlas/api", "me/homelab": "atlas/infra", "me/notes": "atlas/runbooks",
-    vendetta: "atlas-web", "peak-coach": "atlas-api", homelab: "infra", notes: "hub",
-    ana: "ines", bo: "theo", cy: "noor",
     "Rest timer keeps running after the training ends": "Rate limiter counts a retry twice",
     "Move backups to the new NAS": "Move backups to the new region",
     "Dark mode colours in the sidebar": "Dark mode colours in the account menu",
@@ -284,6 +282,9 @@ export default function dev(m: Mock) {
     "Log sets with a single tap": "Send Retry-After with every 429",
     "Faster startup when many chats are kept": "Faster first load of the dashboard",
     "Same on the iPhone app.": "Same on my phone.",
+    "me/vendetta": "atlas/web", "me/peak-coach": "atlas/api", "me/homelab": "atlas/infra", "me/notes": "atlas/runbooks",
+    vendetta: "atlas-web", "peak-coach": "atlas-api", homelab: "infra", notes: "hub",
+    ana: "ines", bo: "theo", cy: "noor",
   };
   m.custom.pageFilter = (plugin: string, _page: string, built: J) => (plugin === "forges" ? swapWords(built, issues) : built);
 

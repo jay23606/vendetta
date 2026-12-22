@@ -306,9 +306,10 @@ export class Clip {
     await page.evaluate(POINTER.replace("__TOUCH__", String(!!o.phone)));
     clip.x = o.crop ? o.crop.x + o.crop.w * 0.62 : (o.w ?? 1440) * 0.62;
     clip.y = o.crop ? o.crop.y + o.crop.h * 0.66 : (o.h ?? 900) * 0.6;
-    await page.mouse.move(clip.x, clip.y);
+    // A finger rests nowhere, so nothing starts hovered.
+    if (!o.phone) await page.mouse.move(clip.x, clip.y);
     await page.evaluate(([x, y]: number[]) => (window as any).__pointer(x, y), [clip.x, clip.y]);
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20));
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
     return clip;
   }
   /** One frame: time moves on by 1/fps, animations with it, then a screenshot. */

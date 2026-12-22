@@ -1,5 +1,5 @@
 // The web clips, recorded frame by frame: bun media/capture/web/clips.ts [slug ...]
-import { Clip, FULL, LANES, MAIN, PANEL, PHONE, main, SMALL, type OpenOptions, checkLeaks, down, launch, open, up, beat, hook, sleep } from "./lib";
+import { Clip, FULL, LANES, lanes, MAIN, PANEL, PHONE, main, SMALL, type OpenOptions, checkLeaks, down, launch, open, up, beat, hook, sleep } from "./lib";
 
 const web = { surface: "web", frame: "browser" } as const;
 const phone = { surface: "web-phone", frame: "phone" } as const;
@@ -130,8 +130,8 @@ clips["schedule-history"] = {
     await c.run(0.4);
     c.hold(0.8);
     await c.click(c.page.getByRole("dialog").getByRole("button", { name: "Start again" }), 0.7);
-    await c.untilGone(c.page.getByRole("dialog"));
-    await c.untilGone(".toast");
+    await c.untilGone(c.page.getByText("Paused: check the last run"));
+    await c.untilGone(c.page.getByText("Started again"));
     await c.pointer(false);
     await c.run(0.4);
     c.hold(2);
@@ -286,9 +286,12 @@ clips["webhook-run"] = {
     await c.moveTo(c.page.getByText("Prompt", { exact: true }), 0.6);
     await c.scroll(420, 1);
     c.hold(1.4);
+    const runs = c.page.getByText(/^Run by webhook/);
+    const before = await runs.count();
     await beat("webhook");
     await c.click(c.page.getByRole("button", { name: "Refresh" }).first(), 0.9);
-    await c.run(1.2);
+    await c.until(async () => (await runs.count()) > before, 8);
+    await c.run(0.4);
     c.hold(1.6);
     if (v === FULL) await c.click(c.page.locator(".rail").getByRole("button", { name: /^Overview/ }), 0.9);
     else {

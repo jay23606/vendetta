@@ -51,7 +51,7 @@ async function overview(browser: any, world: string, hero: string[]) {
   for (const id of Object.keys(cards)) {
     await page.locator(`.dash-card[data-card="agent:${id}"]`).screenshot({ path: join(dir, `card-${id}.png`) });
   }
-  await page.addStyleTag({ content: ".dash-card{visibility:hidden !important}" });
+  await page.addStyleTag({ content: ".dash-card,.dash-tree__toggle{visibility:hidden !important}" });
   await page.waitForTimeout(200);
   await page.screenshot({ path: join(dir, "backplate.png") });
   await page.context().close();
