@@ -369,7 +369,10 @@ fn short(pid: u32) -> Option<libc::proc_bsdshortinfo> {
 }
 
 pub fn owner(pid: u32) -> Option<u32> {
-    bsd(pid).map(|info| info.pbi_uid)
+    // Another user's process, such as one `sudo` runs, tells only the short form.
+    bsd(pid)
+        .map(|info| info.pbi_uid)
+        .or_else(|| short(pid).map(|info| info.pbsi_uid))
 }
 
 pub fn same_pid_namespace(_pid: u32) -> bool {
@@ -704,6 +707,13 @@ pub fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_users_process_names_its_owner() {
+        // launchd.
+        assert_eq!(owner(1), Some(0));
+        assert_eq!(owner(std::process::id()), Some(crate::process::uid()));
+    }
 
     #[test]
     fn process_arguments_split_into_arguments_and_environment() {
