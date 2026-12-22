@@ -82,8 +82,6 @@ fn a_link_passes_while_a_worker_that_may_hold_it_does_not_answer() {
     says("with every worker answering", &[&elsewhere, malformed]);
 
     let other = StandIn::join(&coordinator, "other");
-    says("with one not linked", &[malformed]);
-
     let empty = other.link(
         &coordinator,
         Arc::new(|method, _| match method {
@@ -92,9 +90,13 @@ fn a_link_passes_while_a_worker_that_may_hold_it_does_not_answer() {
             _ => bail!("The stand-in serves no {method}"),
         }),
     );
-    says("with it answering", &[&elsewhere, malformed]);
+    // As every worker does once linked, which names it to the others.
+    empty
+        .call("projects_sync", json!({"places": [{"place": "host"}]}))
+        .unwrap();
+    says("with another answering", &[&elsewhere, malformed]);
     empty.close();
-    says("with it gone again", &[malformed]);
+    says("with it not linked", &[malformed]);
 
     // It hangs until released: the answer comes first, with A's own words.
     let (asked, released) = (
