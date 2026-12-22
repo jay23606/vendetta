@@ -3,7 +3,7 @@
 
 use super::auth::{
     Peer, caller_agent, expose_role, filler_process, git_proxy_role, pictures_role, proxy_role,
-    secrets_caller, secrets_plugin, service_caller, tools_role,
+    secrets_caller, secrets_plugin, service_caller, tools_caller, tools_role,
 };
 use super::connection::Writer;
 use super::hub::{Hub, actions, deliver_notifications, notification_delivered, test_notification};
@@ -625,15 +625,7 @@ pub(super) fn try_handle(
             tools_role(peer, "tools_caller")?;
             let args: vendetta_protocol::rpc::ui::ToolsCaller =
                 serde_json::from_value(params).context("tools_caller takes {target, token}")?;
-            let named = vendetta_people::secrets::worker()
-                .caller_process(&args.token)
-                .and_then(|key| caller_agent(&mut *control, &key))
-                .is_some_and(|(place, _)| place == args.target);
-            anyhow::ensure!(
-                named,
-                "secrets_denied: the caller token names no running agent of {}",
-                args.target
-            );
+            tools_caller(&mut *control, &args.token, &args.target)?;
             Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
         })(),
         "tools_report" => (|| -> Result<Value> {

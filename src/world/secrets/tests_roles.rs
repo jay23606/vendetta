@@ -310,3 +310,31 @@ fn a_fill_reads_for_a_live_agent_on_its_items_site_alone() {
     );
     assert_eq!(world.leaks(&vault, &[]), Vec::<(PathBuf, String)>::new());
 }
+
+/// Rule 36: a gateway session's target is the socket it came on, and the worker
+/// lets it go on only for a token naming a running agent of that very target. A
+/// host agent's token opens the host's (`agents`) and no sandbox's; a forged
+/// one opens none.
+#[test]
+fn a_caller_token_opens_only_its_own_targets_tools() {
+    let world = World::new();
+    let agent = world.spawn(&world.project("alpha"), "a1");
+    let token = world.caller_token(&agent);
+    let mut control = Control::new(world.terminals.clone()).owner(Owner::Always);
+    let host = vendetta_people::claude_proxy::HOST_TOOLS;
+    crate::control::server::tools_caller(&mut control, &token, host).unwrap();
+    let refused = |control: &mut Control, token: &str, target: &str| {
+        let error = crate::control::server::tools_caller(control, token, target)
+            .expect_err(target)
+            .to_string();
+        assert!(error.starts_with("secrets_denied"), "{error}");
+    };
+    refused(
+        &mut control,
+        &token,
+        &vendetta_protocol::sandbox_target("shop"),
+    );
+    refused(&mut control, &token, "person:alice");
+    let forged = format!("{}AAA", &token[..token.len() - 3]);
+    refused(&mut control, &forged, host);
+}
