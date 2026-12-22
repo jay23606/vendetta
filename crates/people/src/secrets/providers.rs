@@ -9,6 +9,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+use vendetta_plugins::services::NotCalled;
 use vendetta_protocol::secrets::{
     DESCRIBE, DescribeArgs, Described, ErrorCode, ProviderStatus, REVEAL, RevealArgs, Revealed,
     SAVE, SEARCH, SERVICE_PREFIX, STATUS, SearchArgs, SearchResult, SecretRef, service_for,
@@ -75,7 +76,15 @@ pub(crate) fn unclear(method: &str) -> &'static str {
 /// What a failed call of `method` answers: the provider's code, with its words only where
 /// they are `fixed`, else the code's own. A provider's refusal is never told as the
 /// owner's, nor as what became of a request.
-fn failure(service: &str, method: &str, text: &str, fixed: bool) -> anyhow::Error {
+fn failure(service: &str, method: &str, error: &anyhow::Error, fixed: bool) -> anyhow::Error {
+    let text = &format!("{error:#}");
+    if error.is::<NotCalled>() {
+        return if text.starts_with("service_unknown") {
+            coded(ErrorCode::Unavailable, &format!("{service} stopped"))
+        } else {
+            coded(ErrorCode::Failed, text)
+        };
+    }
     if let Some(code) = ErrorCode::of(text) {
         let words = text
             .strip_prefix(code.as_str())
@@ -89,9 +98,6 @@ fn failure(service: &str, method: &str, text: &str, fixed: bool) -> anyhow::Erro
             _ => "",
         };
         return coded(code, words);
-    }
-    if text.starts_with("service_unknown") {
-        return coded(ErrorCode::Unavailable, &format!("{service} stopped"));
     }
     let unclear = unclear(method);
     if text.starts_with("service_gone") {
@@ -163,7 +169,7 @@ fn call_for<A: Serialize, R: DeserializeOwned>(
     )
     .map_err(|error| {
         let fixed = method == SAVE && words_are_fixed(scheme);
-        failure(&service, method, &format!("{error:#}"), fixed)
+        failure(&service, method, &error, fixed)
     })?;
     serde_json::from_value::<R>(answer).map_err(|_| {
         coded(
@@ -287,7 +293,9 @@ mod tests {
 
     #[test]
     fn a_failed_save_says_why_and_never_what_another_plugin_printed() {
-        let said = |text: &str, fixed: bool| failure("secrets-x", SAVE, text, fixed).to_string();
+        let said = |text: &str, fixed: bool| {
+            failure("secrets-x", SAVE, &anyhow::anyhow!(text.to_owned()), fixed).to_string()
+        };
         let down = "secrets_failed: Proton Pass is unreachable";
         assert_eq!(said(down, true), down);
         // Another's words may hold anything it was given.
@@ -302,7 +310,26 @@ mod tests {
             let refused = said(&format!("{code}: fixture-value may not write"), false);
             assert_eq!(refused, format!("{code}: the password manager refused it"));
         }
-        for text in ["service_gone: its plugin stopped", "fixture-value"] {
+        // Refused before the provider was asked: nothing was saved.
+        for (text, code) in [
+            ("service_unknown: no service", "secrets_unavailable"),
+            ("service_busy: 4 calls under way", "secrets_failed"),
+            ("service_too_large: takes at most 1 bytes", "secrets_failed"),
+            ("service_refused: not for this caller", "secrets_failed"),
+        ] {
+            let error = NotCalled(text.to_owned()).into();
+            let refused = failure("secrets-x", SAVE, &error, false).to_string();
+            assert!(refused.starts_with(code), "{refused}");
+            assert!(!refused.contains("may have saved"), "{refused}");
+        }
+        // The same words from a provider that ran are its answer.
+        for text in [
+            "service_gone: its plugin stopped",
+            "service_too_large: answers at most 1 bytes",
+            "service_timeout: it did not answer in time",
+            "service_cancelled: the caller went",
+            "fixture-value",
+        ] {
             let unclear = said(text, true);
             assert!(unclear.contains("may have saved"), "{unclear}");
             assert!(!unclear.contains("fixture-value"), "{unclear}");
