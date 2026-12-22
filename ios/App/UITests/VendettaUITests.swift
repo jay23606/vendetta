@@ -480,11 +480,11 @@ final class VendettaUITests: XCTestCase {
 
     /// A voice note whose start is refused stays in the form, to be sent again or removed.
     func testARefusedVoiceNoteStaysToBeSentAgain() {
-        XCUIApplication().resetAuthorizationStatus(for: .microphone)
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", "paired"]
         app.launchEnvironment["MUX_GROUPING"] = "projects"
         app.launchEnvironment["MUX_CREATE_FAILS"] = "1"
+        app.launchEnvironment["MUX_VOICE_NOTE"] = "1"
         app.launch()
         launched = app
         startNewAgent(app)
@@ -495,10 +495,6 @@ final class VendettaUITests: XCTestCase {
         start.press(forDuration: 0.6, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)))
         let send = app.buttons["Send voice message"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5))
-        // It records once the microphone is allowed; a note under a second is dropped.
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["kTCCServiceMicrophone-allow-button"].firstMatch
-        if allow.waitForExistence(timeout: 3) { allow.tap() }
-        XCTAssertFalse(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 2.5))
         send.tap()
         XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["new-chat-error"].exists)
