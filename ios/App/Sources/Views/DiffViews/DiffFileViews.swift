@@ -162,13 +162,11 @@ struct DiffFileSection: View {
         case .fileNote:
             if let mark = UiMark(doc.page.nodes[key]) { NoteComposer(doc: doc, mark: mark).padding(12) }
         case .hunkHead(let hunk):
-            HunkHead(header: doc.node(hunk)["header"].string ?? "")
+            HunkHead(header: doc.node(hunk)["header"].string ?? "", first: hunk == doc.hunks(of: key).first)
         case .line(let hunk, let index):
             UnifiedLine(doc: doc, hunk: hunk, index: index, marks: marks)
         case .hunk(let hunk):
-            HunkLines(lines: doc.lines(hunk)) {
-                ForEach(doc.lines(hunk).indices, id: \.self) { UnifiedLine(doc: doc, hunk: hunk, index: $0, marks: marks) }
-            }
+            HunkLines(doc: doc, hunk: hunk) { UnifiedLine(doc: doc, hunk: hunk, index: $0, marks: marks) }
         case .pair(let hunk, let index):
             SplitLine(doc: doc, hunk: hunk, index: index, marks: marks)
         case .loading:
@@ -223,7 +221,7 @@ private struct FileActions: View {
 /// A file's header: open or closed, its name, its folder after it, a word where its status says
 /// something, the old name when renamed, its marks' numbers, why it starts closed, its counts,
 /// and a button to comment on the whole file.
-private struct DiffFileHeader: View {
+struct DiffFileHeader: View {
     @Environment(AppModel.self) private var model
     var key: String
     var doc: DiffDocument
@@ -257,8 +255,7 @@ private struct DiffFileHeader: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(
-                    "\(open ? "Collapse" : "Expand") \(path)\(old.map { ", from \($0)" } ?? note(node, renamed: false).map { ", \($0.0)" } ?? "")")
+                .accessibilityLabel(Self.spoken(node, path: path, old: old, note: note(node, renamed: old != nil)?.0, open: open))
                 .accessibilityIdentifier("diff-file-\(key)")
                 ForEach(pins, id: \.element.id) { number, draft in
                     Button {
@@ -274,7 +271,7 @@ private struct DiffFileHeader: View {
                         doc.markNode(key)
                     } label: {
                         Image(systemName: "text.bubble").secondFont().foregroundStyle(Quiet.ink2)
-                            .frame(width: 32, height: 32).contentShape(Rectangle())
+                            .frame(width: 32, height: 32).tapArea(above: 6, below: 6, sides: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Comment on \(path)")
@@ -288,6 +285,12 @@ private struct DiffFileHeader: View {
         }
         .background(Quiet.paper)
         .overlay(alignment: .top) { Hairline() }
+    }
+
+    /// The header read out: its path, its old name, why it starts closed or what its status says, and its counts.
+    static func spoken(_ node: JSON, path: String, old: String?, note: String?, open: Bool) -> String {
+        let counts = LinesChanged.spoken(added: node["add"].int ?? 0, removed: node["del"].int ?? 0)
+        return ["\(open ? "Collapse" : "Expand") \(path)", old.map { "from \($0)" }, note, counts].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Why the file starts closed, else what its status says.

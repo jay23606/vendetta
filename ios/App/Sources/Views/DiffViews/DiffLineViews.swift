@@ -68,21 +68,28 @@ struct WrapSwitch: View {
     }
 }
 
-/// A hunk's lines, wrapped, or on one line each in a box that scrolls sideways.
-struct HunkLines<Rows: View>: View {
+/// A hunk's lines, wrapped, or on one line each in a box that scrolls sideways. Only those near the
+/// screen are built, however long the hunk.
+struct HunkLines<Row: View>: View {
     @AppStorage(WrapSwitch.key) private var wraps = true
-    let lines: [HunkLine]
-    @ViewBuilder var rows: Rows
+    let doc: DiffDocument
+    let hunk: String
+    @ViewBuilder var row: (Int) -> Row
     @State private var room: CGFloat = 0
+    private let scale = CodeScale()
 
     var body: some View {
+        let count = doc.lines(hunk).count
         if wraps {
-            VStack(spacing: 0) { rows }
+            LazyVStack(spacing: 0) { ForEach(0..<count, id: \.self, content: row) }
         } else {
             ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 0) { rows }
-                    // Every line's ground as wide as the longest: number, sign, then its words.
-                    .frame(width: max(room, (lines.map { Code.width($0.text) }.max() ?? 0) + 72))
+                // A lazy stack in a box that scrolls sideways builds every line: its parts watch the screen themselves.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(LinePart<EmptyView>.parts(count), id: \.self) { LinePart(lines: $0, row: row) }
+                }
+                // Every line's ground as wide as the longest: number, sign, then its words.
+                .frame(width: max(room, (doc.width(hunk) + 72) * scale.value))
             }
             .environment(\.codeWraps, false)
             .environment(\.codeRoom, room > 0 ? room : nil)
@@ -91,8 +98,52 @@ struct HunkLines<Rows: View>: View {
     }
 }
 
-private let codeFont = Font.system(size: 12, design: .monospaced)
-private let numberFont = Font.system(size: 11, design: .monospaced)
+/// Some lines of a hunk that scrolls sideways: built while near the screen, else the room they take.
+struct LinePart<Row: View>: View {
+    let lines: Range<Int>
+    @ViewBuilder var row: (Int) -> Row
+    @State private var near = false
+    /// Their height as built, with what stands under them.
+    @State private var height: CGFloat?
+    private let scale = CodeScale()
+
+    var body: some View {
+        Group {
+            if near || lines.lowerBound == 0 {
+                VStack(alignment: .leading, spacing: 0) { ForEach(lines, id: \.self, content: row) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            } else {
+                Color.clear.frame(height: height ?? CGFloat(lines.count) * CodeLine.height * scale.value)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { proxy in
+            let frame = proxy.frame(in: .global)
+            // A screen's height more than what any phone shows, either way.
+            return frame.maxY > -1000 && frame.minY < 2000
+        } action: { near = $0 }
+    }
+}
+
+extension LinePart where Row == EmptyView {
+    /// A hunk's lines in parts of 40.
+    static func parts(_ count: Int) -> [Range<Int>] {
+        stride(from: 0, to: count, by: 40).map { $0..<min(count, $0 + 40) }
+    }
+}
+
+/// How much larger code stands as the owner's text does: twice at most, where a line still holds some words.
+struct CodeScale: DynamicProperty {
+    @ScaledMetric(relativeTo: .footnote) private var scaled: CGFloat = 100
+
+    var value: CGFloat { min(scaled / 100, 2) }
+    var font: Font { .system(size: 12 * value, design: .monospaced) }
+    var numbers: Font { .system(size: 11 * value, design: .monospaced) }
+    /// What stands between two lines.
+    var between: CGFloat { CodeLine.between * value }
+    /// The room a line's number takes.
+    var gutter: CGFloat { 34 * value }
+}
 
 /// A comment's number in a diff: small, faint text, not a disc.
 struct MarkNumber: View {
@@ -124,6 +175,9 @@ private func sign(_ op: HunkLine.Op) -> String {
 /// What a hunk's `@@` line says beyond its numbers: the function its lines are in. Its numbers are for VoiceOver.
 struct HunkHead: View {
     let header: String
+    /// Right under its file's head, whose rule is the only one.
+    var first = false
+    private let scale = CodeScale()
 
     /// `@@ -10,5 +12,8 @@ fn send(` as its numbers and what follows them.
     static func parts(_ header: String) -> (numbers: String, place: String) {
@@ -138,11 +192,13 @@ struct HunkHead: View {
     var body: some View {
         let (numbers, place) = Self.parts(header)
         Group {
-            if place.isEmpty {
+            if place.isEmpty, first {
+                Color.clear.frame(height: 1)
+            } else if place.isEmpty {
                 Hairline().padding(.vertical, 6)
             } else {
                 Text(place)
-                    .font(codeFont)
+                    .font(scale.font)
                     .foregroundStyle(Quiet.muted)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -160,6 +216,7 @@ struct HunkHead: View {
 struct Code: View {
     var line: HunkLine?
     @Environment(\.codeWraps) private var wraps
+    private let scale = CodeScale()
 
     /// The spaces a line starts with, a tab as four, and the rest of it.
     static func split(_ text: String) -> (indent: String, rest: String) {
@@ -172,7 +229,7 @@ struct Code: View {
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     private static let character = ("0" as NSString).size(withAttributes: [.font: font]).width
 
-    /// How wide a line's words are drawn on one line: plain ones by their count, others measured, as a
+    /// How wide a line's words are drawn on one line at the standard text size: plain ones by their count, others measured, as a
     /// wide script takes more than one place.
     static func width(_ text: String) -> CGFloat {
         let (indent, rest) = split(text)
@@ -189,16 +246,16 @@ struct Code: View {
             if !indent.isEmpty { Text(indent).fixedSize().accessibilityHidden(true) }
             Text(rest).foregroundStyle(Quiet.ink).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
         }
-        .font(codeFont)
+        .font(scale.font)
         // Lines stand 21 points apart, wrapped or not.
-        .lineSpacing(CodeLine.between)
+        .lineSpacing(scale.between)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, CodeLine.between / 2)
+        .padding(.vertical, scale.between / 2)
         .padding(.trailing, 8)
     }
 }
 
-/// How code stands in a diff: 12 points, a line every 21.
+/// How code stands in a diff at the standard text size: 12 points, a line every 21.
 private enum CodeLine {
     static let height: CGFloat = 21
     static let between = height - UIFont.monospacedSystemFont(ofSize: 12, weight: .regular).lineHeight
@@ -212,14 +269,16 @@ private struct Gutter: View {
     var line: HunkLine
     var number: Int?
     var marks: Bool
+    private let scale = CodeScale()
 
     var body: some View {
         let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
         let digits = Text(number.map(String.init) ?? "")
-        .frame(width: 34, alignment: .trailing)
-        .font(numberFont)
+        .lineLimit(1)
+        .frame(width: scale.gutter, alignment: .trailing)
+        .font(scale.numbers)
         .foregroundStyle(state.selected ? Quiet.ink : Quiet.muted)
-        .padding(.top, CodeLine.between / 2 + 1)
+        .padding(.top, scale.between / 2 + 1)
         .padding(.trailing, 8)
         .overlay(alignment: .leading) {
             if let pin = state.pin { MarkNumber(number: pin).offset(x: -2) }
@@ -299,6 +358,7 @@ struct SplitLine: View {
     var hunk: String
     var index: Int
     var marks: Bool
+    private let scale = CodeScale()
 
     var body: some View {
         let rows = doc.read(hunk).split
@@ -324,8 +384,8 @@ struct SplitLine: View {
             if let line, gutter {
                 Gutter(doc: doc, hunk: hunk, line: line, number: number, marks: marks)
             } else {
-                Text(number.map(String.init) ?? "").font(numberFont).foregroundStyle(Quiet.muted)
-                    .frame(width: 34, alignment: .trailing).padding(.trailing, 8).padding(.top, CodeLine.between / 2 + 1)
+                Text(number.map(String.init) ?? "").font(scale.numbers).foregroundStyle(Quiet.muted)
+                    .frame(width: scale.gutter, alignment: .trailing).padding(.trailing, 8).padding(.top, scale.between / 2 + 1)
             }
             Code(line: line)
         }

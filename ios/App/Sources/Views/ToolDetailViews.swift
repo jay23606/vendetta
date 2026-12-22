@@ -92,8 +92,7 @@ struct ThoughtLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: ToolIcon.thinking).font(.system(size: 13)).foregroundStyle(Quiet.thinking)
-                .frame(width: ToolIcon.side)
+            KindIcon(symbol: ToolIcon.thinking, color: Quiet.thinking)
             RichText(RenderedMarkdown.inline(text), font: TextFont(style: .subheadline), secondary: true)
         }
         .accessibilityElement(children: .combine)
@@ -112,6 +111,7 @@ struct ToolPartLine: View {
     let key: String
     let name: String
     let detail: String?
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         let id = ToolDetails.id(topic, key)
@@ -125,7 +125,7 @@ struct ToolPartLine: View {
                 HStack(spacing: 6) {
                     ToolCallLine(name: name, detail: detail)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .symbolSize(10, .semibold)
                         .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
@@ -154,7 +154,7 @@ struct ToolPartLine: View {
             }
             if open {
                 ToolDetailCard(entry: model.toolDetails.entry(id) ?? .loading)
-                    .padding(.leading, ToolIcon.side + 8)
+                    .padding(.leading, ToolIcon.side * min(scale, 2) + 8)
             }
         }
     }
@@ -163,6 +163,7 @@ struct ToolPartLine: View {
 /// A call's status, input and output, bounded as the worker sent them.
 struct ToolDetailCard: View {
     let entry: ToolDetails.Entry
+    private let scale = CodeScale()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -197,10 +198,10 @@ struct ToolDetailCard: View {
                 Spinner(color: Quiet.live, lineWidth: 1.5).frame(width: 11, height: 11)
                 Text("Running").foregroundStyle(Quiet.ink2)
             case .ok:
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.live)
+                Image(systemName: "checkmark").symbolSize(10, .semibold).foregroundStyle(Quiet.live)
                 Text("Done").foregroundStyle(Quiet.ink2)
             case .failed:
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.alarm)
+                Image(systemName: "xmark").symbolSize(10, .semibold).foregroundStyle(Quiet.alarm)
                 Text("Failed").foregroundStyle(Quiet.alarmInk)
             }
             Spacer(minLength: 0)
@@ -227,7 +228,7 @@ struct ToolDetailCard: View {
                 Text(cut).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).accessibilityIdentifier("tool-detail-truncated-output")
             }
             let body = Text(text)
-                .font(.system(size: 12, design: .monospaced))
+                .font(scale.font)
                 .foregroundStyle(Quiet.ink)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,13 +276,13 @@ struct ToolRunLine: View {
                         }
                     }
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.muted)
+                        .symbolSize(10, .semibold).foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .font(.footnote)
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                .contentShape(Rectangle())
+                .tapArea(above: 6, below: 6)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
@@ -300,7 +301,7 @@ struct ToolRunLine: View {
     private var counts: some View {
         ForEach(run.work, id: \.kind) { work in
             HStack(spacing: 4) {
-                Image(systemName: ToolIcon.symbol(work.kind)).font(.system(size: 13))
+                Image(systemName: ToolIcon.symbol(work.kind)).symbolSize(13)
                     .foregroundStyle(Color(uiColor: Quiet.kindUI(work.kind)))
                 Text("\(work.count)").foregroundStyle(Quiet.ink2)
             }
@@ -347,8 +348,10 @@ struct LinesChanged: View {
         .monospacedDigit()
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(added) added, \(removed) removed")
+        .accessibilityLabel(Self.spoken(added: Int(added), removed: Int(removed)))
     }
+
+    static func spoken(added: Int, removed: Int) -> String { "\(added) added, \(removed) removed" }
 }
 
 /// A manager's routine team updates folded into one line, "3 routine team updates", styled
@@ -369,11 +372,11 @@ struct RoutineRunRow: View {
                 HStack(spacing: 6) {
                     Text(run.title).font(.footnote).foregroundStyle(Quiet.ink2)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.muted)
+                        .symbolSize(10, .semibold).foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                .contentShape(Rectangle())
+                .tapArea(above: 6, below: 6)
             }
             .buttonStyle(.plain)
             .accessibilityHint(open ? "Folds the updates" : "Shows the updates")
