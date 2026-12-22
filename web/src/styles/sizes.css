@@ -20,7 +20,7 @@
     border-inline: 1px solid var(--line);
   }
 }
-@media (max-width: 1200px) {
+@media (min-width: 900px) and (max-width: 1200px) {
   .screen__body--split {
     grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
   }
@@ -28,12 +28,6 @@
 @media (max-width: 900px) {
   .chat__column {
     padding-inline: var(--space-md);
-  }
-  .screen__body--split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .screen__body--split .schedules__detail:empty {
-    display: none;
   }
 }
 @media (max-width: 900px), (pointer: coarse) {

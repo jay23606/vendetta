@@ -4,7 +4,7 @@ import { ContextAccent } from "./ui/ContextAccent";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { store, useApp } from "./model/store";
+import { routePath, store, useApp } from "./model/store";
 import { AlertBanner } from "./ui/AlertBanner";
 import { PluginScreen } from "./ui/plugin/PluginPage";
 import { Chat } from "./ui/Chat";
@@ -90,7 +90,7 @@ export function App() {
 
   // A page in the viewer goes back to where it was opened from.
   const pageViewFrom = useApp((s) => (route.kind === "page_view" ? s.pageViewFrom : undefined));
-  const back = route.kind === "page_view" && pageViewFrom ? { href: pageViewFrom, label: "Back" } : { href: "#/", label: "Chats" };
+  const back = route.kind === "page_view" && pageViewFrom ? { href: pageViewFrom, label: "Back" } : route.kind === "schedule" ? { href: `#/${routePath({ kind: "schedules", project: route.project })}`, label: "Schedules" } : { href: "#/", label: "Chats" };
   // Back, from the keyboard: the screen's own back button, then where the back link goes.
   useShortcut("back", () => {
     const seen = (el: Element | null) => !!el && el.getClientRects().length > 0;

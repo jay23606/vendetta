@@ -445,11 +445,6 @@
   margin-right: 5px;
   align-self: center;
 }
-/* In running text, as on a schedule's line. */
-.schedule-row__bar {
-  margin-right: 5px;
-  vertical-align: -1px;
-}
 
 /* MARK: Stepper (iOS's Stepper): the label, the figure in mono, − and + */
 
