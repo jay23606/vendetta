@@ -47,7 +47,7 @@ EXTRA = {}
 
 # A process to leave behind, which tests/slot or the test ends. Not `sleep`: macOS shows no mark of its
 # own programs.
-STAY = 'import time; time.sleep(60)'  # sleep-ok: as above
+STAY = 'import time; time.sleep(300)'  # sleep-ok: as above
 
 # On macOS the program a framework's `python3` starts, which keeps the name it is called by.
 FRAMEWORK = Path(sys.base_prefix, 'Resources/Python.app/Contents/MacOS/Python')
@@ -197,7 +197,7 @@ def leaves(directory, kind):
     programs.mkdir()
     (programs / 'cargo').write_text(f'#!/bin/sh{LEAVES}')
     (programs / 'cargo').chmod(0o755)
-    env = slot_env(locks, RUSTC_WRAPPER='true')
+    env, began = slot_env(locks, RUSTC_WRAPPER='true'), time.monotonic()
     env['PATH'] = f'{programs}:{env["PATH"]}'
     with Started([str(ROOT / 'tests/slot'), *flags, *argv[:-1], argv[-1] + mark], cwd=directory, env=env,
                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
@@ -210,7 +210,7 @@ def leaves(directory, kind):
         assert during == taken, (kind, during)
         freed(locks)
         alive = {name for name, pid in pids.items() if procs.alive(pid)}
-        assert alive == {'kept', 'shared', 'network'} | (set() if ends else {'left'}), (kind, alive, err)
+        assert alive == {'kept', 'shared', 'network'} | (set() if ends else {'left'}), (kind, alive, err, time.monotonic() - began)
         assert (f'{pids["left"]} ' in err) == ends, (kind, err)
     finally:
         for pid in pids.values():
