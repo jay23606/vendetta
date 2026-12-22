@@ -499,6 +499,19 @@ def every_connection_has_the_shared_options(r: Remote) -> None:
     assert all("ssh_options" in c for c in calls), [c for c in calls if "ssh_options" not in c]
 
 
+def a_host_without_a_target_builds_there(r: Remote) -> None:
+    r.stand_in("ssh", 'while [ "$1" = -o ]; do shift 2; done; shift; cd "$T/mac"; '
+               'HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin" exec bash -c "$*"')
+    r.stand_in("cargo", 'mkdir -p target/release; cp ios/app target/release/vendetta; chmod +x target/release/vendetta')
+    (r.repo / "integrations" / "sandbox").mkdir(parents=True)
+    (r.repo / "integrations" / "sandbox" / "sources.sh").write_text("echo sources\n")
+    r.commit("the checkout")
+    res = run(["bash", str(SCRIPTS / "build_ssh.sh"), str(r.repo), "one", "", "", "~/src/vendetta-remote", "~/.local/bin",
+               "vendetta"], env=r.env, timeout=30)
+    assert res.returncode == 0 and "ssh-build-done" in res.stdout, res.stdout + res.stderr
+    assert r.read("bin/.vendetta.new") == "the checkout", "the binary built there is not staged"
+
+
 def the_round_verifies_every_host(r: Remote) -> None:
     cfg = {"hosts": {"one": {"role": "ssh", "ssh": "one"}}}
 
@@ -783,6 +796,7 @@ REMOTE_TESTS = [
     the_round_says_what_did_not_start,
     the_round_reaches_every_host,
     every_connection_has_the_shared_options,
+    a_host_without_a_target_builds_there,
     the_round_verifies_every_host,
     a_rollback_names_what_failed,
     a_check_that_reads_nothing_fails,

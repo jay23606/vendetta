@@ -44,12 +44,12 @@ if [ -n "$target" ]; then
     bin_names=$(printf '%s ' "${bins[@]##*/}")
     ssh "${ssh_options[@]}" "$ssh_dest" "cd $remote_stage && for b in $bin_names; do rm -f $remote_bin/.\$b.new; cmp -s \$b $remote_bin/\$b || { cp -f \$b $remote_bin/.\$b.new && echo staged remote \$b; }; done"
 else
-    # Remote native build over SSH using git archive (tar xzmf resets mtime so cargo rebuilds cleanly).
+    # Remote native build over SSH using git archive (tar xmf resets mtime so cargo rebuilds cleanly).
     pkg_args=""
     for p in "${packages[@]}"; do
         pkg_args="$pkg_args -p $p"
     done
-    git archive HEAD | ssh "${ssh_options[@]}" "$ssh_dest" "rm -rf $remote_stage && mkdir -p $remote_stage && tar xzmf - -C $remote_stage"
+    git archive HEAD | ssh "${ssh_options[@]}" "$ssh_dest" "rm -rf $remote_stage && mkdir -p $remote_stage && tar xmf - -C $remote_stage"
     ssh "${ssh_options[@]}" "$ssh_dest" "cd $remote_stage && VENDETTA_REVISION=$VENDETTA_REVISION VENDETTA_IMAGE_SOURCES=$VENDETTA_IMAGE_SOURCES cargo build --release --locked $pkg_args"
     ssh "${ssh_options[@]}" "$ssh_dest" "cd $remote_stage/target/release && for b in *; do [ -x \"\$b\" ] && [ -f \"\$b\" ] || continue; rm -f $remote_bin/.\$b.new; cmp -s \$b $remote_bin/\$b || { cp -f \$b $remote_bin/.\$b.new && echo staged remote \$b; }; done"
 fi
