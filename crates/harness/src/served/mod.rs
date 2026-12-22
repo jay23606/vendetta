@@ -174,6 +174,7 @@ impl Harness for Served {
                 reset: false,
                 local_root: None,
                 path: None,
+                held_until_ms: None,
             });
         }
         let result = transcripts::read(
@@ -193,6 +194,7 @@ impl Harness for Served {
                 .as_deref()
                 .and_then(|path| self.kit.local_root(path)),
             path: result.path,
+            held_until_ms: result.held_until_ms,
         })
     }
 

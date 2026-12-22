@@ -40,6 +40,7 @@ pub(crate) struct ReadResult {
     pub(crate) has_more: bool,
     pub(crate) reset: bool,
     pub(crate) path: Option<PathBuf>,
+    pub(crate) held_until_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -344,6 +345,7 @@ pub(crate) fn read(
                 has_more: false,
                 reset: false,
                 path: None,
+                held_until_ms: None,
             });
         }
         Err(error) if initial_deferred_baseline.is_some() && missing_file(&error) => {
@@ -358,6 +360,7 @@ pub(crate) fn read(
                 has_more: false,
                 reset: false,
                 path: None,
+                held_until_ms: None,
             });
         }
         Err(error) => return Err(error),
@@ -456,6 +459,7 @@ pub(crate) fn read(
         has_more: scan.has_more,
         reset,
         path: Some(path),
+        held_until_ms: scan.held_until_ms,
     })
 }
 
@@ -475,6 +479,8 @@ pub(super) struct Scan {
     pub(super) awaiting_user_since_ms: Option<i64>,
     pub(super) schedule_run: Option<String>,
     pub(super) claude_final: Option<(String, u64)>,
+    /// It stopped at a record still held back: when that is shown (Unix ms).
+    pub(super) held_until_ms: Option<i64>,
 }
 
 /// When a record was written: its `timestamp`, or agy's `created_at`.

@@ -54,6 +54,29 @@ pub(super) const RESOLVE_RETRY: Duration = Duration::from_secs(10);
 /// writing one, and each reply in it waits on the lookup.
 pub(super) const RESOLVE_RUNNING: Duration = Duration::from_secs(1);
 
+vendetta_instance::instance_local! {
+    /// When a read of an agent's transcript gives a reply it holds back now
+    /// (Unix ms), by process key: nothing written tells of it.
+    static HELD: Mutex<BTreeMap<String, i64>> = Mutex::new(BTreeMap::new());
+}
+
+/// A read of `process_key`'s transcript held a reply back until `until_ms`:
+/// the transcript is reported as changed then, once, or before by a write.
+pub(crate) fn held_until(process_key: &str, until_ms: i64) {
+    HELD.lock()
+        .unwrap()
+        .insert(process_key.to_owned(), until_ms);
+}
+
+/// A `transcript` event for each agent whose held reply a read now gives.
+pub(crate) fn held_events(now_ms: i64) -> Vec<Event> {
+    HELD.lock()
+        .unwrap()
+        .extract_if(.., |_, until_ms| *until_ms <= now_ms)
+        .map(|(process_key, _)| Event::Transcript { process_key })
+        .collect()
+}
+
 /// What the publisher last observed for one agent's transcript.
 pub(super) struct Transcript {
     pub(super) session_id: String,
@@ -157,6 +180,9 @@ pub(super) fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBo
         if full {
             swept = Some(started);
             fire_alerts(hub);
+            for event in held_events(chrono::Utc::now().timestamp_millis()) {
+                hub.lock().unwrap().publish(&event);
+            }
         }
         if hub.lock().unwrap().active() {
             if control.is_none() {
@@ -353,6 +379,8 @@ pub(super) fn transcript_events(observed: &mut Observed) -> Vec<Event> {
         };
         if transcript.stamp.replace(stamp) != Some(stamp) {
             trace(format_args!("{key} changed"));
+            // Read again now, which says anew what it still holds back.
+            HELD.lock().unwrap().remove(key);
             events.push(Event::Transcript {
                 process_key: key.clone(),
             });
