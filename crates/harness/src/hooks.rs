@@ -65,13 +65,21 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
     let tree = vendetta_protocol_rt::process::table();
     // Its own rules first; the program its worker runs it through only when
     // they find none, so most hooks read no file.
-    let Some(pid) =
-        ancestor(std::process::id(), &tree, plugin, &declaration.detect).or_else(|| {
-            let detect = detect::own(plugin)?;
-            ancestor(std::process::id(), &tree, plugin, &detect)
-        })
-    else {
-        return Ok(None);
+    let holder = holder(std::process::id(), &tree, plugin, &declaration.detect).or_else(|| {
+        let detect = detect::own(plugin)?;
+        holder(std::process::id(), &tree, plugin, &detect)
+    });
+    let pid = match holder {
+        Some(Holder::Agent(pid)) => pid,
+        // Above the server is whichever client started it, not the one whose
+        // conversation this is.
+        Some(Holder::Server(server)) => {
+            match plugin.conversation_client(server, session_id, &tree)? {
+                Some(pid) => pid,
+                None => return Ok(None),
+            }
+        }
+        None => return Ok(None),
     };
     let start = vendetta_protocol_rt::process::process_start(pid);
     ensure!(!start.is_empty(), "Missing process start time");
@@ -115,14 +123,22 @@ fn word(value: &Value) -> Option<String> {
     .then(|| text.to_owned())
 }
 
-/// The process among `pid` and its ancestors in `tree` (pid to parent and
-/// name) that is `plugin`'s agent, by `detect`, and may record its hooks.
-pub fn ancestor(
+/// What runs a hook: an agent, or the background server its agents share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    Agent(u32),
+    Server(u32),
+}
+
+/// The nearest process among `pid` and its ancestors in `tree` (pid to parent
+/// and name) that is, by `detect`, `plugin`'s agent that may record its hooks,
+/// or the server its agents share.
+pub fn holder(
     mut pid: u32,
     tree: &HashMap<u32, (u32, String)>,
     plugin: &dyn Plugin,
     detect: &Detect,
-) -> Option<u32> {
+) -> Option<Holder> {
     for _ in 0..128 {
         let (parent, name) = tree.get(&pid)?;
         let needs_command_line = Runtime::of(name).is_some()
@@ -136,7 +152,10 @@ pub fn ancestor(
         if detect::identifies(detect, name, &command_line)
             && plugin.records_hooks(name, &command_line)
         {
-            return Some(pid);
+            return Some(Holder::Agent(pid));
+        }
+        if detect::is_shared_server(detect, name, &command_line) {
+            return Some(Holder::Server(pid));
         }
         if *parent == pid {
             break;

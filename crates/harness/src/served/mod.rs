@@ -382,6 +382,15 @@ impl Harness for Served {
         central::import(&self.kit, request)
     }
 
+    fn clients(&self, query: &ClientsQuery) -> Result<Vec<Client>> {
+        ensure!(
+            self.kit.declaration().detect.shared_server.is_some(),
+            "unsupported: {} shares no server",
+            self.kit.id
+        );
+        self.kit.clients(query)
+    }
+
     fn watch(&self, agents: &[Watched]) -> Result<()> {
         ensure!(
             self.kit.capabilities.transcript_status,

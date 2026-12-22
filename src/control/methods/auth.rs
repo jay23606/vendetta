@@ -33,14 +33,20 @@ pub(super) fn claimed_origin(origin: &vendetta_agents::agents::prompts::Origin) 
 
 /// `pid` and its ancestors up to init, as a process table holds them, read
 /// now: the few reads a walk up from a caller needs, not the whole table
-/// (~2,300 opens on the owner's host).
+/// (~2,300 opens on the owner's host). Above a server that agents' terminals
+/// share stands the one whose conversation the caller runs for.
 pub(crate) fn ancestors(pid: u32) -> HashMap<u32, (u32, String)> {
     let mut chain = HashMap::new();
     let mut current = pid;
+    let mut below = Vec::new();
     for _ in 0..128 {
-        let Some((parent, name)) = vendetta_protocol_rt::process::info(current) else {
+        let Some((mut parent, name)) = vendetta_protocol_rt::process::info(current) else {
             break;
         };
+        if let Some(client) = discovery::above_server(current, &name, &below) {
+            parent = client;
+        }
+        below.push(current);
         chain.insert(current, (parent, name));
         if parent == 0 || parent == current {
             break;

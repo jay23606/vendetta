@@ -177,6 +177,7 @@ impl Plugin for Claude {
                     },
                 ],
                 python_modules: Vec::new(),
+                shared_server: None,
                 services: None,
             },
             efforts: owned(&["low", "medium", "high", "xhigh", "max"]),

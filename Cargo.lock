@@ -5076,6 +5076,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml_edit",
+ "tungstenite",
  "vendetta-harness",
  "vendetta-protocol",
  "vendetta-protocol-rt",

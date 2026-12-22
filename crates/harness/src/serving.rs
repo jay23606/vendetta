@@ -31,6 +31,11 @@ pub fn listeners(pid: u32) -> HashSet<u64> {
     imp::listeners(pid)
 }
 
+/// The TCP ports process `pid` itself listens on.
+pub fn ports(pid: u32) -> HashSet<u16> {
+    imp::ports(pid)
+}
+
 /// The child processes of `pid`.
 pub fn children(pid: u32) -> Vec<u32> {
     imp::children(pid)
@@ -91,15 +96,27 @@ fn rows(table: &str) -> Vec<Vec<&str>> {
 
 /// The listening sockets' inodes in a namespace's `/proc/net/tcp` tables.
 pub fn listening(tcp: &[&str]) -> HashSet<u64> {
-    let mut inodes = HashSet::new();
+    listening_ports(tcp).into_keys().collect()
+}
+
+/// The listening sockets of a namespace's `/proc/net/tcp` tables: each
+/// one's port by its inode.
+fn listening_ports(tcp: &[&str]) -> HashMap<u64, u16> {
+    let mut ports = HashMap::new();
     for table in tcp {
         for row in rows(table) {
-            if row.len() > 9 && row[3] == "0A" {
-                inodes.extend(row[9].parse::<u64>().ok().filter(|inode| *inode != 0));
+            if row.len() > 9
+                && row[3] == "0A"
+                && let Some(inode) = row[9].parse::<u64>().ok().filter(|inode| *inode != 0)
+                && let Some(port) = row[1]
+                    .rsplit_once(':')
+                    .and_then(|(_, port)| u16::from_str_radix(port, 16).ok())
+            {
+                ports.insert(inode, port);
             }
         }
     }
-    inodes
+    ports
 }
 
 /// `pid` and its descendants at most [`MAX_DEPTH`] levels below it, at most
@@ -143,7 +160,7 @@ fn listening_tcp(family: i32, protocol: i32, options: i16, handle: u64) -> Optio
 #[cfg(target_os = "linux")]
 mod imp {
     use super::{MAX_DESCRIPTORS, tree};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::fs;
 
     /// The most threads of one process whose children are read.
@@ -193,17 +210,34 @@ mod imp {
         inodes
     }
 
+    /// The listening sockets of `pid`'s network namespace.
+    fn listening(pid: u32) -> HashMap<u64, u16> {
+        let table =
+            |name: &str| fs::read_to_string(format!("/proc/{pid}/net/{name}")).unwrap_or_default();
+        let (tcp, tcp6) = (table("tcp"), table("tcp6"));
+        super::listening_ports(&[&tcp, &tcp6])
+    }
+
     pub fn listeners(pid: u32) -> HashSet<u64> {
         let mut held = sockets(&tree(pid, children));
         if held.is_empty() {
             return held;
         }
-        let table =
-            |name: &str| fs::read_to_string(format!("/proc/{pid}/net/{name}")).unwrap_or_default();
-        let (tcp, tcp6) = (table("tcp"), table("tcp6"));
-        let listening = super::listening(&[&tcp, &tcp6]);
-        held.retain(|inode| listening.contains(inode));
+        let listening = listening(pid);
+        held.retain(|inode| listening.contains_key(inode));
         held
+    }
+
+    pub fn ports(pid: u32) -> HashSet<u16> {
+        let held = sockets(&[pid]);
+        if held.is_empty() {
+            return HashSet::new();
+        }
+        listening(pid)
+            .into_iter()
+            .filter(|(inode, _)| held.contains(inode))
+            .map(|(_, port)| port)
+            .collect()
     }
 }
 
@@ -226,7 +260,7 @@ mod imp {
     }
 
     /// The start of `struct socket_fdinfo`: its file, then `socket_info` up to
-    /// `soi_options`. The kernel writes the whole struct, so it reads into
+    /// its `in_sockinfo`'s ports. The kernel writes the whole struct, so it reads into
     /// [`SOCKET_BUFFER`] bytes.
     #[allow(dead_code)]
     #[repr(C)]
@@ -239,10 +273,22 @@ mod imp {
         protocol: c_int,
         family: c_int,
         options: i16,
+        /// `soi_linger` to `soi_timeo`, then `soi_error`.
+        queue: [i16; 7],
+        oob_mark: u32,
+        /// `soi_rcv` and `soi_snd`.
+        buffers: [u32; 12],
+        info: c_int,
+        reserved: u32,
+        foreign_port: c_int,
+        /// In network byte order.
+        local_port: c_int,
     }
 
     const _: () = assert!(mem::offset_of!(SocketPrefix, handle) == 160);
     const _: () = assert!(mem::offset_of!(SocketPrefix, options) == 188);
+    const _: () = assert!(mem::offset_of!(SocketPrefix, info) == 256);
+    const _: () = assert!(mem::offset_of!(SocketPrefix, local_port) == 268);
 
     /// More than `sizeof(struct socket_fdinfo)` (792 bytes).
     const SOCKET_BUFFER: usize = 2048;
@@ -293,7 +339,8 @@ mod imp {
         (fds.len(), sockets)
     }
 
-    fn listening(pid: u32, fd: c_int) -> Option<u64> {
+    /// The handle and port of descriptor `fd` when it is a listening TCP socket.
+    fn listening(pid: u32, fd: c_int) -> Option<(u64, u16)> {
         let mut buffer = [0_u64; SOCKET_BUFFER / 8];
         // SAFETY: the kernel writes at most SOCKET_BUFFER bytes into the buffer.
         let written = unsafe {
@@ -317,6 +364,7 @@ mod imp {
             socket.options,
             socket.handle,
         )
+        .map(|handle| (handle, u16::from_be(socket.local_port as u16)))
     }
 
     pub fn listeners(pid: u32) -> HashSet<u64> {
@@ -328,9 +376,23 @@ mod imp {
             }
             let (read, sockets) = socket_fds(pid, room);
             room = room.saturating_sub(read.max(1));
-            held.extend(sockets.into_iter().filter_map(|fd| listening(pid, fd)));
+            held.extend(
+                sockets
+                    .into_iter()
+                    .filter_map(|fd| listening(pid, fd))
+                    .map(|(handle, _)| handle),
+            );
         }
         held
+    }
+
+    pub fn ports(pid: u32) -> HashSet<u16> {
+        socket_fds(pid, MAX_DESCRIPTORS)
+            .1
+            .into_iter()
+            .filter_map(|fd| listening(pid, fd))
+            .map(|(_, port)| port)
+            .collect()
     }
 }
 
@@ -343,11 +405,24 @@ mod imp {
     pub fn listeners(_pid: u32) -> HashSet<u64> {
         HashSet::new()
     }
+    pub fn ports(_pid: u32) -> HashSet<u16> {
+        HashSet::new()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_listens_on_its_own_ports_alone() {
+        let first = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = first.local_addr().unwrap().port();
+        assert!(ports(std::process::id()).contains(&port));
+        assert!(!ports(std::os::unix::process::parent_id()).contains(&port));
+        drop(first);
+        assert!(!ports(std::process::id()).contains(&port));
+    }
 
     #[test]
     fn listening_sockets_are_read_from_the_tcp_tables() {

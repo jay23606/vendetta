@@ -114,6 +114,11 @@ pub trait Harness: Send + Sync {
     fn watch(&self, _agents: &[Watched]) -> Result<()> {
         unsupported("watch")
     }
+    /// What each of `query.clients` that is a client of a shared server
+    /// shows; one that runs its own conversation is left out.
+    fn clients(&self, _query: &ClientsQuery) -> Result<Vec<Client>> {
+        unsupported("clients")
+    }
 
     // Launch.
 

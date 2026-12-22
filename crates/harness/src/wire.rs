@@ -214,6 +214,54 @@ pub struct Watched {
     pub path: PathBuf,
 }
 
+/// A process by its pid and start time, so a pid used again is never it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Process {
+    pub pid: u32,
+    pub start: String,
+}
+
+impl Process {
+    /// Whether it still runs.
+    pub fn alive(&self) -> bool {
+        !self.start.is_empty()
+            && vendetta_protocol_rt::process::process_start(self.pid) == self.start
+    }
+}
+
+/// The live processes of a harness that shares a server (`shared_server`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientsQuery {
+    /// Its services: a shared server among them.
+    pub servers: Vec<Process>,
+    /// Its agents.
+    pub clients: Vec<Process>,
+}
+
+/// A client of a shared server and what it shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Client {
+    pub process: Process,
+    /// The conversation it certainly shows; none when that is not certain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<Shown>,
+}
+
+/// A conversation a shared server runs for a client.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shown {
+    pub server: Process,
+    pub session_id: String,
+    /// Its transcript, once it has one: a new conversation has none before
+    /// its first prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<PathBuf>,
+}
+
 /// A model and an effort, each already checked against the declaration.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

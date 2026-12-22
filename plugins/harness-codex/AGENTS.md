@@ -9,6 +9,11 @@ The owner's rules: change them only when asked; add new ones here.
 
 - A hook records no prompt, answer, tool name, or tool argument, and never reports another
   thread's event. Sub-agents are read from their rollouts in memory, never written anywhere.
+- Terminals share a background server (`codex app-server`, 0.179 on) that runs their
+  conversations, hooks, and tools. Which one a terminal shows comes from the server alone
+  (`server.rs`), never from the folder, the newest rollout, or the server's parent and
+  environment, which are the first terminal's. Not certain is none.
+- Never stop the server, start it, or change the owner's `daemon_auto_start`.
 - Installing hooks keeps every hook it did not write and replaces Vendetta's earlier ones.
 - install.sh points the hooks at this binary before it replaces `vendetta`: a hook must never
   fail, since a PreToolUse hook that exits 2 blocks the call.
@@ -20,4 +25,4 @@ The owner's rules: change them only when asked; add new ones here.
 ## Validation
 
 `cargo test -p vendetta-harness-codex`. Integration tests run at Deploy or nightly
-(`tests/codex_unblock.py`), not in the gate: run them by hand when you change this.
+(`tests/codex_unblock.py`, `tests/codex_server.py`), not in the gate: run them by hand when you change this.

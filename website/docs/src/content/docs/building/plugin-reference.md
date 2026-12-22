@@ -488,7 +488,12 @@ agents' status is their transcript declares `transcript_status` and
 `open_transcript_prefix` and gives `status_records`: the worker sends it each agent's
 open transcript (`watch`), whole set each time and again after a restart, and the harness
 writes the agent's status from the transcript's tail at once, then as it grows. A harness
-that declares `completes` gives `complete_command`: the command that answers one prompt
+whose terminals share a background server that runs their conversations declares it as
+`detect.shared_server`, with the variable that names a tool's conversation: it is never
+listed as an agent. The worker asks `clients` which conversation each terminal shows, and
+a hook under the server asks `conversation_client` for its terminal; a terminal not known
+for certain is answered with none, and shown with none. `interrupt_step` then answers what
+Ctrl+C opens instead of ending the turn. A harness that declares `completes` gives `complete_command`: the command that answers one prompt
 headless and prints the answer as plain text as it is written; narration runs it. One
 that declares `talks` gives `talk_command`: a voice call's model process, warm for the
 call, that reads turns and writes text and ends as JSON lines (`wire::TalkCommand`); the

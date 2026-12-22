@@ -444,6 +444,27 @@ pub trait Plugin: Send + Sync {
         true
     }
 
+    /// What each of `query.clients` that is a client of one of
+    /// `query.servers` shows, for a harness that declares `shared_server`:
+    /// none where that is not certain. One that runs its own conversation is
+    /// left out. Bounded below the call's deadline.
+    fn clients(&self, _query: &crate::wire::ClientsQuery) -> Result<Vec<crate::wire::Client>> {
+        Ok(Vec::new())
+    }
+
+    /// The process among `processes` (pid to parent and name) of the client
+    /// that shared server `server` runs conversation `session_id` for: what a
+    /// hook, which runs under the server, reports for. None when none is
+    /// certain. A hook waits on it, so bounded within a second.
+    fn conversation_client(
+        &self,
+        _server: u32,
+        _session_id: &str,
+        _processes: &std::collections::HashMap<u32, (u32, String)>,
+    ) -> Result<Option<u32>> {
+        Ok(None)
+    }
+
     /// Its slash commands, and whether they came from the running agent.
     fn commands(
         &self,

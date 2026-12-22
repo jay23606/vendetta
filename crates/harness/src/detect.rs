@@ -214,6 +214,15 @@ pub fn is_service(detect: &Detect, command_line: &[u8]) -> bool {
         .is_some_and(|services| starts_service(services, command_line))
 }
 
+/// A process named `name` with `command_line` is the background server
+/// `detect`'s agents share, which runs their conversations.
+pub fn is_shared_server(detect: &Detect, name: &str, command_line: &[u8]) -> bool {
+    let name = started_as(name, command_line);
+    detect.shared_server.is_some()
+        && detect.names.iter().any(|own| own == name)
+        && is_service(detect, command_line)
+}
+
 fn starts_service(services: &Services, command_line: &[u8]) -> bool {
     let has = |list: &[String], argument: &str| list.iter().any(|item| item == argument);
     let mut args = command_line.split(|byte| *byte == 0).skip(1).peekable();

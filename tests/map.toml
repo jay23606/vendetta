@@ -1143,6 +1143,13 @@ exclusive = "kitty"  # an owned hidden Kitty on the real display
 note = "The same in an owned hidden Kitty, and with its window scrolled back into its history."
 
 [[test]]
+run = "python3 tests/codex_server.py"
+tier = "nightly"
+paths = ["plugins/harness-codex/src/**", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/discovery/**", "crates/agents/src/agents/harness/**", "crates/agents/src/agents/owner.rs", "crates/harness/src/**", "crates/protocol/src/harness.rs", "src/control/methods/auth.rs", "tests/codex_server.py"]
+before = ["itest"]
+note = "Stand-ins for Codex 0.179 on an owned worker: two terminals of one folder share a background server. Each is listed with its own state, conversation, and title, the server is not; a tool the server runs is its conversation's agent; after /new none shows until the one before is let go; closing one terminal leaves the server and the other; nothing outlives the server."
+
+[[test]]
 run = "python3 tests/claude_unblock.py"
 tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/blocker.rs", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs", "crates/protocol/src/harness.rs", "tests/claude_unblock.py"]

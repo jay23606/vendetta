@@ -408,11 +408,14 @@ fn agents_started_by_another_agent_are_not_listed() {
         })
     };
     // 30 runs `claude -p` (50) from a Bash tool shell (40); 60 is separate.
-    let kept = without_nested(vec![
-        found(50, vec![50, 40, 30, 20, 1]),
-        found(30, vec![30, 20, 1]),
-        found(60, vec![60, 20, 1]),
-    ]);
+    let kept = without_nested(
+        vec![
+            found(50, vec![50, 40, 30, 20, 1]),
+            found(30, vec![30, 20, 1]),
+            found(60, vec![60, 20, 1]),
+        ],
+        &HashSet::new(),
+    );
     let pids: Vec<_> = kept.iter().map(|found| found.agent.pid).collect();
     assert_eq!(pids, [30, 60]);
 }
@@ -858,4 +861,207 @@ fn another_workers_agent_is_never_watched_so_no_record_of_it_lands_here() {
         leaked.is_empty(),
         "another worker's agent was watched here: {leaked:?}"
     );
+}
+
+/// A stand-in of the harness whose clients share a server, or the server.
+fn shared_agent(dir: &std::path::Path, server: bool) -> std::process::Child {
+    let program = dir.join(if server { "server" } else { "client" });
+    fs::create_dir_all(&program).unwrap();
+    let copy = program.join("shared-agent");
+    let idle = idler(&program, (!copy.exists()).then_some("shared-agent"));
+    let mut command = vendetta_instance::command(copy);
+    if server {
+        command.arg(vendetta_layers_testing::SERVES);
+    }
+    if !server || cfg!(target_os = "macos") {
+        command.args(idle.get_args());
+    }
+    for (key, value) in idle.get_envs() {
+        if let Some(value) = value {
+            command.env(key, value);
+        }
+    }
+    let child = command.current_dir(dir).spawn().unwrap();
+    environment(&child);
+    child
+}
+
+/// Clients of one background server, as Codex 0.179's terminals are: each
+/// shows the conversation its harness says it does, and no other, whatever
+/// records name; one that is not certain shows none; the server is no agent.
+#[test]
+fn clients_of_one_server_each_show_their_own_conversation_or_none() {
+    use vendetta_harness::wire::Shown;
+    use vendetta_layers_testing::{SHARED, SHOWN};
+    vendetta_layers_testing::serve();
+    vendetta_base::serving();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let mut server = shared_agent(dir.path(), true);
+    let (mut first, mut second) = (
+        shared_agent(dir.path(), false),
+        shared_agent(dir.path(), false),
+    );
+    let (one, two) = (first.id(), second.id());
+    let shows = |session: &str, state: Option<&str>| {
+        let transcript = state.map(|state| {
+            let path = dir.path().join(format!("watched-{session}.jsonl"));
+            fs::write(
+                &path,
+                format!("{{\"id\":\"{session}\"}}\n{{\"state\":\"{state}\"}}\n"),
+            )
+            .unwrap();
+            path
+        });
+        Some(Shown {
+            server: Process {
+                pid: server.id(),
+                start: process_start(server.id()),
+            },
+            session_id: session.into(),
+            transcript,
+        })
+    };
+    let mut monitor = Monitor::default();
+    let mut until = |what: &str, met: &dyn Fn(&Agent, &Agent) -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let found: HashMap<u32, Agent> = monitor
+                .discover()
+                .into_iter()
+                .filter(|found| found.agent.provider == SHARED)
+                .map(|found| (found.agent.pid, found.agent))
+                .collect();
+            if let (Some(first), Some(second), 2) = (found.get(&one), found.get(&two), found.len())
+                && met(first, second)
+            {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "{what}: {found:#?}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let is = |agent: &Agent, session: &str, state: State| {
+        agent.session_id == session && agent.state == state
+    };
+
+    // Two conversations in one folder, the second before its first prompt.
+    *SHOWN.lock().unwrap() = [(one, shows("a", Some("running"))), (two, shows("b", None))].into();
+    until("each its own", &|first, second| {
+        is(first, "a", State::Running) && is(second, "", State::Idle)
+    });
+
+    // Records that name another conversation than the one a client shows,
+    // as of one it has left, say nothing of it, however new.
+    let state = crate::agents::hooks::directory();
+    let record = |pid: u32, session: &str| {
+        let value = serde_json::json!({
+            "provider": SHARED, "pid": pid, "process_start": process_start(pid),
+            "session_id": session, "state": "approval", "detail": "Permission requested",
+            "updated_ms": chrono::Utc::now().timestamp_millis(),
+        });
+        fs::write(
+            state.join(format!("{pid}-{session}.json")),
+            value.to_string(),
+        )
+        .unwrap();
+    };
+    record(one, "left");
+    record(two, "b");
+    until("the shown one's records", &|first, second| {
+        is(first, "a", State::Running) && is(second, "b", State::Approval)
+    });
+
+    // Not certain any more: no conversation, and no state of one.
+    SHOWN.lock().unwrap().insert(two, None);
+    until("not certain", &|first, second| {
+        is(first, "a", State::Running) && is(second, "", State::Unknown)
+    });
+
+    // Its server gone, what a client showed is not known, and its last
+    // record never speaks for it again.
+    server.kill().unwrap();
+    server.wait().unwrap();
+    until("the server gone", &|first, _| is(first, "", State::Unknown));
+    for _ in 0..3 {
+        let found = Monitor::default().discover();
+        let left = found.iter().find(|found| found.agent.pid == one).unwrap();
+        assert!(is(&left.agent, "", State::Unknown), "{:?}", left.agent);
+    }
+    for child in [&mut first, &mut second] {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+}
+
+/// A tool of a conversation the server runs belongs to the client showing
+/// it, never to the client that happened to start the server.
+#[test]
+fn above_a_shared_server_stands_the_client_whose_conversation_asks() {
+    use vendetta_harness::wire::Shown;
+    use vendetta_layers_testing::{SHARED_SESSION, SHOWN};
+    vendetta_layers_testing::serve();
+    vendetta_base::serving();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let mut server = shared_agent(dir.path(), true);
+    let mut client = shared_agent(dir.path(), false);
+    let tool = |session: &str| {
+        let child = idler(dir.path(), None)
+            .env(SHARED_SESSION, session)
+            .spawn()
+            .unwrap();
+        environment(&child);
+        child
+    };
+    let (mut asks, mut other) = (tool("a"), tool("b"));
+    let shown = Shown {
+        server: Process {
+            pid: server.id(),
+            start: process_start(server.id()),
+        },
+        session_id: "a".into(),
+        transcript: None,
+    };
+    *SHOWN.lock().unwrap() = [(client.id(), Some(shown))].into();
+    let above = |below: &[u32]| above_server(server.id(), "shared-agent", below);
+    let mut monitor = Monitor::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while above(&[asks.id()]) != Some(client.id()) {
+        assert!(std::time::Instant::now() < deadline, "never tied");
+        monitor.discover();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // A conversation no client certainly shows, or none named: no agent's.
+    assert_eq!(above(&[other.id()]), Some(1));
+    assert_eq!(above(&[]), Some(1));
+    // Another client, not asked about since it connected: its hooks said so.
+    let mut fresh = shared_agent(dir.path(), false);
+    let record = serde_json::json!({
+        "provider": "shared", "pid": fresh.id(), "process_start": process_start(fresh.id()),
+        "session_id": "b", "state": "running", "detail": "", "updated_ms": 1,
+    });
+    let state = crate::agents::hooks::directory();
+    std::fs::create_dir_all(&state).unwrap();
+    let path = state.join(format!("{}-b.json", fresh.id()));
+    std::fs::write(&path, record.to_string()).unwrap();
+    assert_eq!(above(&[other.id()]), Some(fresh.id()));
+    fresh.kill().unwrap();
+    fresh.wait().unwrap();
+    assert_eq!(above(&[other.id()]), Some(1), "it ended");
+    std::fs::remove_file(&path).unwrap();
+    // Any other process keeps its own parent.
+    assert_eq!(
+        above_server(client.id(), "shared-agent", &[asks.id()]),
+        None
+    );
+    // What runs under the server is an agent's, not the owner's.
+    let table = HashMap::from([
+        (server.id(), (1, "shared-agent".to_owned())),
+        (asks.id(), (server.id(), "sh".to_owned())),
+    ]);
+    let runs = crate::agents::owner::agent_among(asks.id(), &table);
+    assert_eq!(runs, Some((server.id(), "shared".to_owned())));
+    for child in [&mut asks, &mut other, &mut client, &mut server] {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 }

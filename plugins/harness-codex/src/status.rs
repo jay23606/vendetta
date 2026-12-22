@@ -32,9 +32,11 @@ impl StatusRecords for Rollout {
     fn header(&mut self, record: &Value) -> Option<(String, bool)> {
         let payload = &record["payload"];
         let id = payload["id"].as_str()?.to_owned();
+        // A terminal's own conversation is `cli`, or `vscode` where the shared
+        // server runs it; a sub-agent's source is an object.
         let root = payload["source"]
             .as_str()
-            .is_some_and(|source| matches!(source, "cli" | "exec"));
+            .is_some_and(|source| matches!(source, "cli" | "exec" | "vscode"));
         Some((id, root))
     }
 
@@ -386,16 +388,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_cli_or_exec_rollout_is_the_agents_own() {
+    fn a_sub_agents_rollout_is_not_the_agents_own() {
         let mut rollout = Rollout::default();
         let header =
             |source: &str| json!({"type":"session_meta","payload":{"id":"t","source":source}});
         assert_eq!(rollout.header(&header("cli")), Some(("t".into(), true)));
         assert_eq!(rollout.header(&header("exec")), Some(("t".into(), true)));
-        assert_eq!(
-            rollout.header(&header("subagent")),
-            Some(("t".into(), false))
-        );
+        // As the shared server writes a terminal's.
+        assert_eq!(rollout.header(&header("vscode")), Some(("t".into(), true)));
+        let sub_agent = json!({"type":"session_meta","payload":{"id":"t","source":
+            {"subagent":{"thread_spawn":{"parent_thread_id":"p","depth":1}}}}});
+        assert_eq!(rollout.header(&sub_agent), Some(("t".into(), false)));
         assert_eq!(rollout.header(&json!({"type":"other"})), None);
     }
 

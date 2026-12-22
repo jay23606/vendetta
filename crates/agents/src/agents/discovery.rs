@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
-use vendetta_harness::wire::Watched;
+use vendetta_harness::wire::{Process, Watched};
 
 pub use vendetta_protocol::State;
 pub use vendetta_ui_common::process::process_start;
@@ -178,6 +178,9 @@ pub struct Monitor {
     /// By pid, the dialog each agent's Mod says its command may open
     /// ([`vendetta_harness::status::HookRecord::unseen`]).
     unseen: HashMap<u32, vendetta_harness::native::Dialog>,
+    /// The background servers the last discovery found, which harnesses'
+    /// agents share.
+    servers: HashSet<u32>,
 }
 
 /// The whole reads' table, kept between them (see
@@ -341,9 +344,14 @@ pub use vendetta_protocol_rt::project;
 
 /// An agent started by another agent's tool, such as a one-shot run of a
 /// harness from a shell call, belongs to that agent's turn: it is never an
-/// agent of its own.
-fn without_nested(discovered: Vec<Discovered>) -> Vec<Discovered> {
-    let pids: HashSet<u32> = discovered.iter().map(|found| found.agent.pid).collect();
+/// agent of its own. So does one started by a conversation that one of the
+/// shared `servers` runs.
+fn without_nested(discovered: Vec<Discovered>, servers: &HashSet<u32>) -> Vec<Discovered> {
+    let pids: HashSet<u32> = discovered
+        .iter()
+        .map(|found| found.agent.pid)
+        .chain(servers.iter().copied())
+        .collect();
     discovered
         .into_iter()
         .filter(|found| !found.ancestry.iter().skip(1).any(|pid| pids.contains(pid)))
@@ -396,6 +404,7 @@ impl Monitor {
             for agent in &mut pane.agents {
                 if agent.session_id.is_empty()
                     && agent.pid == pane.pid
+                    && !shared::unsure(agent.provider.as_str(), agent.pid)
                     && let Some(id) = crate::agents::launch::resumed_session(
                         &pane.server,
                         &agent.provider,
@@ -422,7 +431,8 @@ impl Monitor {
 
     /// Every agent process of this user, wherever it runs.
     pub(super) fn discover(&mut self) -> Vec<Discovered> {
-        without_nested(self.all_agents())
+        let agents = self.all_agents();
+        without_nested(agents, &self.servers)
     }
 
     /// Lets discoveries reuse the last whole process table while it is
@@ -490,6 +500,9 @@ impl Monitor {
         let mut watched: BTreeMap<String, Vec<Watched>> = BTreeMap::new();
         let mut titled = HashSet::new();
         let mut discovered = Vec::new();
+        let mut scans: BTreeMap<String, shared::Scanned> = BTreeMap::new();
+        // Agents, by place in `discovered`, that may be a server's clients.
+        let mut unasked: Vec<usize> = Vec::new();
         let known_foreign = foreign()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -559,8 +572,24 @@ impl Monitor {
             // Exclude services before hook fallback: old hook records must not
             // turn a provider's explicitly non-conversational process into an agent.
             if named && detected.is_none() {
+                if let Some(harness) = detect::shared_server(name, &command_line)
+                    && !elsewhere(&reported_environment(pid, &processes), &state)
+                {
+                    let scanned = scans.entry(harness.id().to_string()).or_default();
+                    scanned.query.servers.push(Process { pid, start });
+                }
                 continue;
             }
+            let process = Process {
+                pid,
+                start: start.clone(),
+            };
+            let shares =
+                |harness: &registry::Harness| harness.declaration.detect.shared_server.is_some();
+            let tie = match detected {
+                Some(harness) if shares(harness) => shared::tie(harness.id().as_str(), &process),
+                _ => shared::Tie::Own,
+            };
             let hook = hooks
                 .get(&pid)
                 .into_iter()
@@ -571,6 +600,13 @@ impl Monitor {
                         && registry::get(&hook.provider).is_some()
                         && detected.is_none_or(|harness| hook.provider == harness.id().as_str())
                 })
+                .inspect(|hook| {
+                    if !tie.admits(hook) {
+                        let scanned = scans.entry(hook.provider.clone()).or_default();
+                        scanned.recorded_ms = scanned.recorded_ms.max(hook.updated_ms);
+                    }
+                })
+                .filter(|hook| tie.admits(hook))
                 .max_by_key(|hook| hook.updated_ms);
             let Some(harness) =
                 detected.or_else(|| hook.and_then(|hook| registry::get(&hook.provider)))
@@ -590,8 +626,9 @@ impl Monitor {
                 continue;
             }
             // The transcripts it holds open by its harness's prefix: its
-            // harness reads its status from them.
-            let transcripts: Vec<PathBuf> = harness
+            // harness reads its status from them. A server's client holds
+            // none: the server does.
+            let mut transcripts: Vec<PathBuf> = harness
                 .declaration
                 .open_transcript_prefix
                 .as_deref()
@@ -602,6 +639,23 @@ impl Monitor {
                         .collect()
                 })
                 .unwrap_or_default();
+            if let shared::Tie::Shows(shown) = &tie {
+                transcripts.extend(shown.transcript.clone());
+            }
+            if shares(harness) {
+                let scanned = scans.entry(harness.id().to_string()).or_default();
+                scanned.query.clients.push(process);
+                // It may have become a server's client since it was asked about.
+                if transcripts.is_empty()
+                    && !matches!(tie, shared::Tie::Shows(_))
+                    && let Some(hook) = hook
+                {
+                    scanned.recorded_ms = scanned.recorded_ms.max(hook.updated_ms);
+                }
+                if tie == shared::Tie::Unasked && hook.is_none() && transcripts.is_empty() {
+                    unasked.push(discovered.len());
+                }
+            }
             if harness.capabilities.transcript_status {
                 watched.entry(harness.id().to_string()).or_default().extend(
                     transcripts.iter().map(|path| Watched {
@@ -654,9 +708,16 @@ impl Monitor {
                         chrono::Utc::now().timestamp_millis(),
                     );
                 }
+            } else if tie == shared::Tie::Unsure {
+                signal.detail = shared::UNSURE.into();
             } else if harness.capabilities.idle_until_recorded {
                 signal.state = State::Idle;
                 signal.detail = "Ready for a prompt".into();
+                if let shared::Tie::Shows(shown) = &tie
+                    && shown.transcript.is_some()
+                {
+                    session_id = shown.session_id.clone();
+                }
             }
             let now = chrono::Utc::now().timestamp_millis();
             let signal = limit_shown(signal, now);
@@ -742,6 +803,20 @@ impl Monitor {
                 conversation_title,
             });
         }
+        // Where a server runs, one not asked about may be its client.
+        for index in unasked {
+            let agent = &mut discovered[index].agent;
+            let shares = |scanned: &shared::Scanned| !scanned.query.servers.is_empty();
+            if scans.get(agent.provider.as_str()).is_some_and(shares) {
+                agent.state = State::Unknown;
+                agent.detail = shared::UNSURE.into();
+            }
+        }
+        self.servers = scans
+            .values()
+            .flat_map(|scanned| scanned.query.servers.iter().map(|server| server.pid))
+            .collect();
+        shared::ask(scans);
         live::watch(watched);
         live::keep_titles(&titled);
         // A pid gone, or running something else, is read afresh.
@@ -779,10 +854,12 @@ impl Monitor {
 }
 
 mod live;
+mod shared;
 mod turns;
 
 pub use live::rewatch;
 pub use turns::failed as failed_turn;
+pub use shared::above_server;
 
 /// Whether open file `path` is a live transcript named by `prefix`: the
 /// start of its name, or with a `/`, of its folder's name and its own

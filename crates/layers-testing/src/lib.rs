@@ -7,8 +7,12 @@
 pub mod fixture;
 pub mod reaper;
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, Once};
-use vendetta_harness::Plugin;
+use vendetta_harness::{
+    Plugin,
+    wire::{Client, ClientsQuery, Shown},
+};
 use vendetta_protocol::Declaration;
 
 /// The harness the tests of what the worker does for a harness with a native
@@ -47,6 +51,19 @@ pub const SCREENED: &str = "screened";
 /// The conversations whose titles were read of [`TITLED`], in order.
 pub static TITLES_ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The harness the tests of what the worker does for a harness whose agents
+/// may be clients of one background server (`shared_server`, as Codex) reach:
+/// [`WATCHED`]'s transcripts, and what [`SHOWN`] says each client shows. A
+/// process given [`SERVES`] is the server; [`SHARED_SESSION`] is in a tool's
+/// environment.
+pub const SHARED: &str = "shared";
+pub const SERVES: &str = "31";
+pub const SHARED_SESSION: &str = "FIXTURE_SHARED_SESSION";
+
+/// By pid, what each client of [`SHARED`]'s server shows, none where that is
+/// not certain.
+pub static SHOWN: Mutex<BTreeMap<u32, Option<Shown>>> = Mutex::new(BTreeMap::new());
+
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
 /// harness, tmux, or the plugins calls it first; later calls do nothing.
@@ -62,6 +79,7 @@ pub fn serve() {
             &Stored,
             &Titled,
             &Screened,
+            &Shared,
         ])
     });
 }
@@ -285,6 +303,45 @@ impl Plugin for Stored {
     }
     fn title_files(&self) -> Vec<std::path::PathBuf> {
         stored_titles().into_iter().collect()
+    }
+}
+
+struct Shared;
+
+impl Plugin for Shared {
+    fn id(&self) -> &'static str {
+        SHARED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": SHARED,
+            "name": "Shared",
+            "icon": {"glyph": "S", "fallback": "Shared", "color": "#789abc"},
+            "capabilities": ["transcript_status", "idle_until_recorded"],
+            "detect": {
+                "names": ["shared-agent"],
+                "services": {"commands": [SERVES]},
+                "shared_server": {"session_variable": SHARED_SESSION},
+            },
+            "open_transcript_prefix": "watched-",
+        }))
+        .unwrap()
+    }
+    fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
+        Some(Box::new(WatchedRecords(None)))
+    }
+    fn clients(&self, query: &ClientsQuery) -> anyhow::Result<Vec<Client>> {
+        let shown = SHOWN.lock().unwrap();
+        Ok(query
+            .clients
+            .iter()
+            .filter_map(|client| {
+                Some(Client {
+                    process: client.clone(),
+                    shows: shown.get(&client.pid)?.clone(),
+                })
+            })
+            .collect())
     }
 }
 

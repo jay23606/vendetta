@@ -173,7 +173,10 @@ fn workflows_go_in_as_developer_instructions_one_toml_string() {
 #[test]
 fn a_hook_run_under_the_configured_program_or_plain_codex_is_codexs_agent() {
     use std::collections::{BTreeMap, HashMap};
-    use vendetta_harness::{Plugin, detect, hooks::ancestor};
+    use vendetta_harness::{
+        Plugin, detect,
+        hooks::{Holder, holder},
+    };
     let tree = |agent: &str| {
         HashMap::from([
             (1, (1, "systemd".to_owned())),
@@ -195,14 +198,17 @@ fn a_hook_run_under_the_configured_program_or_plain_codex_is_codexs_agent() {
     let configured = detect::own(&Codex).expect("the worker's configured program");
     // A program named other than the harness is its agent only through
     // the command its worker runs it as.
-    assert_eq!(ancestor(30, &tree("codex-b"), &Codex, &declared), None);
+    assert_eq!(holder(30, &tree("codex-b"), &Codex, &declared), None);
     assert_eq!(
-        ancestor(30, &tree("codex-b"), &Codex, &configured),
-        Some(20)
+        holder(30, &tree("codex-b"), &Codex, &configured),
+        Some(Holder::Agent(20))
     );
     // A plain codex Vendetta did not start still is.
-    assert_eq!(ancestor(30, &tree("codex"), &Codex, &declared), Some(20));
-    assert_eq!(ancestor(30, &tree("other"), &Codex, &configured), None);
+    assert_eq!(
+        holder(30, &tree("codex"), &Codex, &declared),
+        Some(Holder::Agent(20))
+    );
+    assert_eq!(holder(30, &tree("other"), &Codex, &configured), None);
     // A permission request its hook reports reads as one.
     assert_eq!(
         Codex

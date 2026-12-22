@@ -116,14 +116,16 @@ impl fmt::Display for Refusal {
 
 type Processes = HashMap<u32, (u32, String)>;
 
-/// Rule 1: the agent of this worker's among `pid` and its ancestors. A
+/// Rule 1: the agent of this worker's among `pid` and its ancestors, or the
+/// background server that runs agents' conversations, and their tools. A
 /// provider whose environment names another state directory is another
 /// worker's, as an owned test's are; the walk goes on past it.
 pub(crate) fn agent_among(pid: u32, processes: &Processes) -> Option<(u32, String)> {
     let state = vendetta_protocol_rt::state_directory();
     agent_among_with(pid, processes, |pid, name| {
         let command_line = vendetta_protocol_rt::process::command_line(pid).unwrap_or_default();
-        let harness = crate::agents::harness::detect::harness(name, &command_line)?;
+        let harness = crate::agents::harness::detect::harness(name, &command_line)
+            .or_else(|| crate::agents::harness::detect::shared_server(name, &command_line))?;
         let environment = vendetta_protocol_rt::process::environment(pid).unwrap_or_default();
         (!elsewhere(&environment, &state)).then(|| harness.id().to_string())
     })

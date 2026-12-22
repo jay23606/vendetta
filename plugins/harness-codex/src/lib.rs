@@ -5,6 +5,7 @@ mod blocker;
 mod commands;
 mod hooks;
 mod models;
+mod server;
 mod status;
 mod subagents;
 mod tools;
@@ -23,10 +24,13 @@ use vendetta_harness::{
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, PaneTitle,
-    ProviderId, TitleStep,
+    ProviderId, Services, SharedServer, TitleStep,
 };
 
 pub struct Codex;
+
+/// The id of the conversation a tool runs for, in its environment.
+const THREAD_VARIABLE: &str = "CODEX_THREAD_ID";
 
 impl Plugin for Codex {
     fn tools_home(&self) -> Result<std::path::PathBuf> {
@@ -64,8 +68,26 @@ impl Plugin for Codex {
     }
 
     fn hook_status(&self, event: &str, value: &Value) -> Option<HookStatus> {
-        let thread = std::env::var("CODEX_THREAD_ID").ok();
+        let thread = std::env::var(THREAD_VARIABLE).ok();
         hooks::status(event, value, thread.as_deref())
+    }
+
+    fn clients(
+        &self,
+        query: &vendetta_harness::wire::ClientsQuery,
+    ) -> Result<Vec<vendetta_harness::wire::Client>> {
+        server::clients(query)
+    }
+
+    fn conversation_client(
+        &self,
+        server: u32,
+        session_id: &str,
+        processes: &std::collections::HashMap<u32, (u32, String)>,
+    ) -> Result<Option<u32>> {
+        let agents =
+            vendetta_harness::detect::own(self).unwrap_or_else(|| self.declaration().detect);
+        server::conversation_client(server, session_id, processes, &agents)
     }
 
     fn declaration(&self) -> Declaration {
@@ -99,6 +121,29 @@ impl Plugin for Codex {
             ],
             detect: Detect {
                 names: vendetta_harness::owned(&["codex"]),
+                // `codex app-server`: the server its terminals share, what
+                // keeps it up to date, or an editor's.
+                services: Some(Services {
+                    commands: vendetta_harness::owned(&["app-server"]),
+                    ends: vendetta_harness::owned(&["--", "--help", "-h", "--version", "-V"]),
+                    value_options: vendetta_harness::owned(&[
+                        "-c", "-i", "-m", "-p", "-s", "-C", "-a",
+                    ]),
+                    switches: vendetta_harness::owned(&[
+                        "--strict-config",
+                        "--oss",
+                        "--approve-for-me",
+                        "--dangerously-bypass-approvals-and-sandbox",
+                        "--dangerously-bypass-hook-trust",
+                        "--search",
+                        "--no-alt-screen",
+                        "--no-daemon",
+                    ]),
+                    ..Services::default()
+                }),
+                shared_server: Some(SharedServer {
+                    session_variable: THREAD_VARIABLE.into(),
+                }),
                 ..Detect::default()
             },
             efforts: vendetta_harness::owned(&["minimal", "low", "medium", "high", "xhigh"]),

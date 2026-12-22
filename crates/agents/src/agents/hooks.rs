@@ -132,6 +132,24 @@ fn load_paths(
     (hooks, observed)
 }
 
+/// The running agents' records of conversation `session_id`.
+pub(super) fn of_conversation(session_id: &str) -> Vec<HookRecord> {
+    let end = format!("-{session_id}.json");
+    let named = |path: &std::path::Path| {
+        path.file_name()
+            .is_some_and(|name| name.to_string_lossy().ends_with(&end))
+    };
+    vendetta_base::listing::list(&directory(), named)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(path, _)| parsed(&path))
+        .filter(|hook| {
+            hook.session_id == session_id
+                && vendetta_protocol_rt::process::process_start(hook.pid) == hook.process_start
+        })
+        .collect()
+}
+
 /// The record at `path`, parsed again only once the file is rewritten: by
 /// its inode, size, and modification time. Most JSON files in the state
 /// directory are not records, and each listing reads every one.

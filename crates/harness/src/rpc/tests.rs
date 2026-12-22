@@ -181,6 +181,20 @@ impl Harness for Echo {
     fn watch(&self, _agents: &[Watched]) -> Result<()> {
         Ok(())
     }
+    fn clients(&self, query: &crate::wire::ClientsQuery) -> Result<Vec<crate::wire::Client>> {
+        let shown = query.servers.first().map(|server| crate::wire::Shown {
+            server: server.clone(),
+            session_id: "s1".into(),
+            transcript: Some("/t/s1.jsonl".into()),
+        });
+        let clients = query.clients.iter().enumerate();
+        Ok(clients
+            .map(|(at, client)| crate::wire::Client {
+                process: client.clone(),
+                shows: shown.clone().filter(|_| at == 0),
+            })
+            .collect())
+    }
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
         Ok(Arguments {
             arguments: launch
@@ -465,6 +479,19 @@ fn every_call_answers_over_the_socket_as_in_process() {
             local.titles(&titles).unwrap()
         );
         harness.watch(&watched).unwrap();
+        let process = |pid: u32| crate::wire::Process {
+            pid,
+            start: format!("{pid}00"),
+        };
+        let mut clients = crate::wire::ClientsQuery {
+            servers: vec![process(1)],
+            clients: vec![process(2), process(3)],
+        };
+        let shown = harness.clients(&clients).unwrap();
+        assert_eq!(shown, local.clients(&clients).unwrap());
+        assert!(shown[0].shows.is_some() && shown[1].shows.is_none());
+        clients.clients = vec![process(2); MAX_WATCHED];
+        assert!(harness.clients(&clients).is_err(), "one too many");
         assert_eq!(
             harness.launch(&launch).unwrap(),
             local.launch(&launch).unwrap()

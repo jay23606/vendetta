@@ -426,6 +426,19 @@ pub struct Detect {
     /// Its executable's processes that are services, not agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub services: Option<Services>,
+    /// Its services run its agents' conversations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_server: Option<SharedServer>,
+}
+
+/// A harness whose terminals may be clients of one background server that
+/// runs their conversations: one of its `services`. Its hooks and tools then
+/// run under the server, and the harness says which conversation each
+/// terminal shows (`clients`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SharedServer {
+    /// The environment variable a conversation's tools run with, its id.
+    pub session_variable: String,
 }
 
 /// A script a runtime runs: the runtime's family, the script's file name,
