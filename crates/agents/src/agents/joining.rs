@@ -10,7 +10,7 @@
 //! the one joining (`sandbox_member`).
 use crate::agents::{mutes::Mutes, teams::Teams};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{Arc, Condvar, Mutex},
     thread::{self, ThreadId},
     time::{Duration, Instant},
@@ -111,9 +111,29 @@ impl Drop for Joining {
     }
 }
 
+vendetta_instance::instance_local! {
+    /// The conversation each process key's agent was last listed under.
+    static NAMED: Mutex<HashMap<String, String>> = Mutex::new(HashMap::new());
+}
+/// Past this many, the conversations of processes long gone are dropped.
+const MAX_NAMED: usize = 4096;
+
+/// The conversation a listing already named for the agent `process`, for a
+/// listing whose scan is older: its team and mute are saved under that.
+pub fn named(process: &str) -> Option<String> {
+    NAMED.lock().unwrap().get(process).cloned()
+}
+
 /// A joining agent's process key follows it to the conversation its
 /// provider named, as the saved teams' and mutes' keys do.
 pub fn rename(named: &[(String, String)]) {
+    {
+        let mut known = NAMED.lock().unwrap();
+        if known.len() > MAX_NAMED {
+            known.clear();
+        }
+        known.extend(named.iter().cloned());
+    }
     let mut pending = PENDING.lock().unwrap();
     for entry in &mut pending.entries {
         if let Some((_, conversation)) = named

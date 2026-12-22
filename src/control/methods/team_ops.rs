@@ -120,11 +120,18 @@ pub(super) fn place(
     kept: &vendetta_agents::agents::kept::Kept,
     value: &mut Value,
 ) {
-    let key = value["conversation_key"]
+    let mut key = value["conversation_key"]
         .as_str()
         .unwrap_or_default()
         .to_owned();
     let process = value["process_key"].as_str().unwrap_or_default().to_owned();
+    // Listed from a scan older than one that named its conversation, which
+    // its team and mute moved to.
+    if key == process
+        && let Some(named) = vendetta_agents::agents::joining::named(&process)
+    {
+        key = named;
+    }
     let muted = vendetta_agents::agents::mutes::muted(mutes, &key, &process);
     value["manager"] = json!(teams.is_manager(&key));
     value["managers"] = json!(teams.managers_of(&key));
