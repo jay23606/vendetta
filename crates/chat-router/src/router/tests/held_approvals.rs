@@ -235,9 +235,10 @@ fn a_message_waits_when_an_approval_opens_before_the_chats_first_read() {
     let (_directory, harness, mut router) = fixture("idle");
     router.tick().unwrap();
     router.state.topics[0].cursor = None;
-    update(&mut router, &harness, 1, "early sentinel", false);
+    let mut message = rich_update(1, router.state.topics[0].destination.clone().unwrap());
+    message.text = Some("early sentinel".into());
     harness.lock().after_baseline = Some(vec![agent("approval")]);
-    router.tick().unwrap();
+    router.handle(&message).unwrap();
     assert!(harness.lock().after_baseline.is_none(), "it opened there");
     assert!(mutations(&harness).is_empty());
     assert_eq!(router.held_prompts.len(), 1);
