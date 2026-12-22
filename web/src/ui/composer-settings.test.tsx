@@ -366,7 +366,7 @@ test("sizes the chat list's rows from Settings and keeps the choice", async () =
 test("shows a task's notes and edits them", async () => {
   const { user } = await openApp("#/tasks");
   const trip = () => messages(".task", "Plan the trip")[0];
-  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights for 13–17 Mar\s+- Hotel near the venue/));
+  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/^Flights for 13–17 Mar$/));
   await user.click(trip().querySelector<HTMLElement>(".task__body")!);
   const dialog = within(await screen.findByRole("dialog"));
   const notes = dialog.getByLabelText("Notes");
@@ -374,7 +374,9 @@ test("shows a task's notes and edits them", async () => {
   await user.clear(notes);
   await user.type(notes, "- Flights booked\n- Hotel near the venue\n");
   await user.click(dialog.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights booked\s+- Hotel near the venue$/));
+  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/^Flights booked$/));
+  await user.click(trip().querySelector<HTMLElement>(".task__body")!);
+  expect(within(await screen.findByRole("dialog")).getByLabelText("Notes")).toHaveValue("- Flights booked\n- Hotel near the venue");
 });
 
 /** The conversation hash a notification names a chat by. */
