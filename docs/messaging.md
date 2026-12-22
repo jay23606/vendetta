@@ -175,7 +175,7 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   that only shows in Claude (`/mcp`, settings, `/memory`, `/hooks`, `/help`) is closed
   with Esc and your message sent, with one line saying so. A picker or dialog with
   numbered options becomes a card with those options and Cancel (Esc). Anything else
-  Claude reports, and Codex's `/resume` list, shows the terminal's text with Dismiss
+  Claude reports, and Codex's `/resume` list or agents overview, shows its text with Dismiss
   (Esc) and Leave it. Your message waits until it closes; nothing is typed into it. A
   screen Vendetta does not recognise holds nothing. If Vendetta cannot read the terminal, a
   message it has to type is not sent and the chat says why; send it again, or type it there.
