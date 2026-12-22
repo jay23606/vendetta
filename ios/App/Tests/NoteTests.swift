@@ -417,7 +417,11 @@ extension AppModelTests {
             window.rootViewController = host
             window.makeKeyAndVisible()
             for _ in 0..<50 where place.height <= 0 { settle() }
-            // The insets and the bar over a chat are each phone's own.
+            give(room)
+        }
+
+        /// The insets and the bar over a chat are each phone's own.
+        func give(_ room: CGFloat) {
             window.frame.size.height += room - place.height
             settle()
         }
@@ -499,9 +503,15 @@ extension AppModelTests {
         }
     }
 
-    /// With no room at all it has no height, rather than going beneath the title.
-    func testTheMentionListHasNoHeightWithNoRoom() async throws {
-        _ = try await roomyChat(width: 852, room: 40) { $0.list != nil && $0.frame.height == 0 }
+    /// With no room at all it isn't there, rather than beneath the title, and is back with it.
+    func testTheMentionListIsNotThereWithNoRoom() async throws {
+        let chat = try await roomyChat(width: 852, room: 100)
+        chat.give(40)
+        let gone = await wait { chat.settle(); return chat.list == nil }
+        XCTAssertTrue(gone, chat.looks)
+        chat.give(100)
+        let back = await wait { chat.settle(); return chat.fits }
+        XCTAssertTrue(back, chat.looks)
     }
 
     /// Another word's list opens at its first match, wherever the last one was scrolled.

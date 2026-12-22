@@ -159,9 +159,9 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
+                // The bar above stands on the screen's own ground: messages stop under its edge.
+                Hairline()
                 VStack(spacing: 0) {
-                    // The bar above stands on the screen's own ground: messages stop under its edge.
-                    Hairline()
                     if finding != nil {
                         FindBar(
                             query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
@@ -256,7 +256,10 @@ struct ChatView: View {
         }
         // Its place between the title and the keyboard, however tall what stands in it: what doesn't fit goes over its top.
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pickerSpace.place = $0 }
+        // The line under the title always stands: a list that touched the title's edge would scroll beneath it.
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global).inset(by: UIEdgeInsets(top: Quiet.Metrics.hairline, left: 0, bottom: 0, right: 0))
+        } action: { pickerSpace.place = $0 }
         .onChange(of: !calls && gone == nil && info?.ended == nil, initial: true) { _, written in pickerSpace.written = written }
             ,
             title: title, running: running, messages: messages)

@@ -24,7 +24,7 @@ final class PickerSpace {
     /// One row, the least that shows of the messages or a list before anything gives way to them.
     static let row: CGFloat = 44
 
-    /// The chat's place on the screen: from its title down to the keyboard.
+    /// The chat's place on the screen: from the line under its title down to the keyboard.
     var place = CGRect.zero
     /// The top of the message box's text, where a list stands.
     var box: CGFloat?
@@ -122,7 +122,8 @@ struct PickerRoom: ViewModifier {
         let room = space?.height(most: most ?? .infinity) ?? most ?? .infinity
         VStack(spacing: 0) {
             if most != nil {
-                content.frame(maxHeight: room)
+                // With no room at all it isn't there: SwiftUI would stretch its scroll view under the title.
+                if room > 0 { content.frame(maxHeight: room) }
             } else {
                 OwnHeight(most: room) { content }.clipped()
             }
