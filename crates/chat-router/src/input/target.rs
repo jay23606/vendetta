@@ -212,11 +212,7 @@ impl Router {
         if self.held_prompts.contains_key(&key) && prompt && !second_pass {
             // A dialog left open has its card again.
             self.left_dialogs.remove(&key);
-            let mut update = update.clone();
-            if queued {
-                update.text = Some(text.to_owned());
-            }
-            return done(self.hold_followup_prompt(&update, &key));
+            return done(self.hold_followup_prompt(update, &key));
         }
         if command == Some("/status")
             && let Some(summary) = self.idle_topic_status(&self.state.topics[index])

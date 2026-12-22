@@ -232,6 +232,11 @@ impl Router {
                 let inspection = self.question_state(&current);
                 self.input_preflight(update, inspection)?.question.is_some()
             };
+            // A queued prompt is typed, but waits behind a card of the terminal
+            // as a message does.
+            if question && queue && self.dialogs.contains_key(&key) {
+                return done(self.hold_behind_question(update, &current));
+            }
             if question {
                 self.rejected_input(
                     update,

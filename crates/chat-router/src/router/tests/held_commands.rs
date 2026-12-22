@@ -140,6 +140,53 @@ fn a_queued_prompt_keeps_the_order_too() {
     );
 }
 
+/// omp types `/queue`, so a card of its terminal holds it, alone or not: it
+/// waits, never refused, and goes by its full name.
+#[test]
+fn a_queued_prompt_waits_behind_a_card_with_nothing_held_before_it() {
+    for unread in [false, true] {
+        let (_directory, harness, mut router, destination) = held_command("omp", false, true);
+        cancel(&harness, 2, &destination, 1);
+        router.tick().unwrap();
+        if unread {
+            harness.lock().unread_terminals = vec!["live-a".into()];
+        }
+        say(&harness, 3, &destination, "/q for the next turn");
+        ticks(&mut router, 3);
+        assert_eq!(texts(&harness), ["/compact"], "{unread}");
+        assert_eq!(said(&harness, "Resolve the current native question"), 0);
+        assert_eq!(router.held_prompts.len(), 1);
+        harness.lock().unread_terminals.clear();
+        closed(&harness);
+        ticks(&mut router, 3);
+        assert_eq!(
+            texts(&harness),
+            ["/compact", "/queue for the next turn"],
+            "{unread}"
+        );
+    }
+}
+
+/// One the terminal refused is tried again by its full name too.
+#[test]
+fn a_held_alias_is_sent_by_its_full_name() {
+    let (_directory, harness, mut router) = fixture("idle");
+    harness.lock().agents[0]["provider"] = json!("omp");
+    harness.lock().holds_behind_questions = true;
+    router.tick().unwrap();
+    harness.lock().dialog_on_input = Some(screen_dialog(&"e".repeat(32)));
+    say(
+        &harness,
+        1,
+        &destination_of(&router),
+        "/q for the next turn",
+    );
+    ticks(&mut router, 2);
+    closed(&harness);
+    ticks(&mut router, 3);
+    assert_eq!(texts(&harness), ["/queue for the next turn"; 2]);
+}
+
 fn destination_of(router: &Router) -> Destination {
     router.state.topics[0].destination.clone().unwrap()
 }

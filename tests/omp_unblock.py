@@ -128,8 +128,9 @@ def main():
             assert takes()['input_ready'] is True, takes()
             print('PASS a message goes natively past an open selector, which no chat is told of')
 
-            refused = call('send_message', {'id': settled(), 'text': '/session'})
-            assert refused.get('rejected') is True and refused.get('reason') == 'terminal_prompt', refused
+            for text in ('/session', '/queue LATER'):
+                refused = call('send_message', {'id': settled(), 'text': text})
+                assert refused.get('rejected') is True and refused.get('reason') == 'terminal_prompt', refused
             assert 'Session Tree' in screen(), f'the refused command reached the selector:\n{screen()}'
             shown = wait_for(lambda: dialog(screen=True), lambda: f'No dialog read:\n{screen()}')
             assert [o['label'] for o in shown['options']] == ['Dismiss (Esc)', 'Leave it'], shown

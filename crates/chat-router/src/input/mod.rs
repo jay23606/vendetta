@@ -158,12 +158,12 @@ impl Router {
             return done(self.rejected_input(update, Refusal::MixedVoice, "Send voice notes separately from text, photos, and question answers. Nothing was submitted."));
         }
         let raw_text = update.text.as_deref().unwrap_or_default();
-        let parsed = if initial.is_some() {
-            commands::Parsed::Plain
-        } else {
-            commands::parse(raw_text, self.transport.bot_username())
-        };
+        let parsed = commands::parse(raw_text, self.transport.bot_username());
         let (local, normalized, arguments, slash) = match parsed {
+            // Released to its agent: no command of this chat, but by its full
+            // name, as omp's own `/q` quits.
+            commands::Parsed::Slash { text, .. } if initial.is_some() => (None, text, "", false),
+            _ if initial.is_some() => (None, std::borrow::Cow::Borrowed(raw_text), "", false),
             commands::Parsed::Plain => (None, std::borrow::Cow::Borrowed(raw_text), "", false),
             commands::Parsed::OtherBot => return Ok(None),
             commands::Parsed::Invalid(message) => {
