@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""The throwaway cluster (tests/fixtures/cluster.py) starts, is reached only through its own kubectl
+helper, and is removed whole, killed test or not; and what docs/dev/plans/kubernetes-facts.md says of a
+real cluster, as far as it takes seconds.
+
+    python3 tests/cluster_fixture.py [--runtime podman|docker]
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+
+from fixtures import cluster as clusters
+from fixtures import waiting
+
+USER = 1000
+VOLUMES = ('clone', 'state', 'claude', 'share')
+COPIED = ('skills', 'providers')
+SPACE = 'sandboxes'
+
+# Decision 12 of the plan, and nothing more.
+ROLE = [
+    {'apiGroups': ['apps'], 'resources': ['statefulsets'], 'verbs': ['create', 'get', 'list', 'delete']},
+    {'apiGroups': ['apps'], 'resources': ['statefulsets/scale'], 'verbs': ['get', 'update']},
+    {'apiGroups': [''], 'resources': ['pods'], 'verbs': ['create', 'get', 'list', 'delete']},
+    {'apiGroups': [''], 'resources': ['pods/exec'], 'verbs': ['create', 'get']},
+    {'apiGroups': [''], 'resources': ['persistentvolumeclaims'], 'verbs': ['create', 'get', 'list', 'delete', 'patch']},
+    {'apiGroups': [''], 'resources': ['events'], 'verbs': ['list']},
+    {'apiGroups': ['metrics.k8s.io'], 'resources': ['pods'], 'verbs': ['list']},
+]
+
+# A container that fails leaves its last 2 KB of output in the pod's status: the Role reads no logs.
+LAST_WORDS = {'terminationMessagePolicy': 'FallbackToLogsOnError'}
+
+# The init container: a folder per volume and per copied folder, the user's own and without setgid,
+# and a file that must still be 0600 at the next start.
+FOLDERS = '''set -eu
+for folder in VOLUMES; do
+  mkdir -p "$folder"
+  chmod u=rwx,go=,g-s "$folder"
+  [ "$(stat -c '%u %a' "$folder")" = "$(id -u) 700" ] || { echo "$folder: $(stat -c '%u %a' "$folder")"; exit 1; }
+done
+probe=/disk/.private
+[ -e "$probe" ] || { : > "$probe"; chmod 600 "$probe"; }
+[ "$(stat -c '%u %a' "$probe")" = "$(id -u) 600" ] || { echo "a private file became $(stat -c '%u %a' "$probe")"; exit 1; }
+'''.replace('VOLUMES', ' '.join([f'/disk/{name}' for name in VOLUMES] + [f'/copied/{name}' for name in COPIED]))
+
+
+def claim(name, storage='shared', size='1Gi', volume=None):
+    return {'apiVersion': 'v1', 'kind': 'PersistentVolumeClaim', 'metadata': {'name': name}, 'spec': {
+        'accessModes': ['ReadWriteOnce'], 'storageClassName': storage, **({'volumeName': volume} if volume else {}),
+        'resources': {'requests': {'storage': size}}}}
+
+
+def sandbox(name, image, replicas=1, memory=128 << 20, folders=FOLDERS, command=('sleep', 'infinity'), spec=None):
+    """The StatefulSet of decision 3 over claim `name`."""
+    locked = {'allowPrivilegeEscalation': False, 'capabilities': {'drop': ['ALL']}}
+    resources = {'requests': {'cpu': '10m', 'memory': str(memory)}, 'limits': {'memory': str(memory)}}
+    small = {'requests': {'cpu': '5m', 'memory': str(32 << 20)}, 'limits': {'memory': str(32 << 20)}}
+    copied = [{'name': 'copied', 'mountPath': f'/run/copied/{folder}', 'subPath': folder} for folder in COPIED]
+    labels = {'app.kubernetes.io/managed-by': 'vendetta', 'dev.vendetta.name': name}
+    return {'apiVersion': 'apps/v1', 'kind': 'StatefulSet', 'metadata': {'name': name, 'labels': labels}, 'spec': {
+        'replicas': replicas, 'selector': {'matchLabels': labels}, 'template': {
+            'metadata': {'labels': labels, 'annotations': {'cluster-autoscaler.kubernetes.io/safe-to-evict': 'false'}},
+            'spec': {
+                'automountServiceAccountToken': False, 'enableServiceLinks': False, 'terminationGracePeriodSeconds': 10,
+                'securityContext': {'runAsNonRoot': True, 'runAsUser': USER, 'runAsGroup': USER, 'fsGroup': USER,
+                                    'fsGroupChangePolicy': 'OnRootMismatch', 'seccompProfile': {'type': 'RuntimeDefault'}},
+                'nodeSelector': {'kubernetes.io/os': 'linux', 'kubernetes.io/arch': 'amd64'},
+                'initContainers': [{'name': 'volumes', 'image': image, 'command': ['sh', '-c', folders], 'securityContext': locked,
+                                    'resources': small, **LAST_WORDS, 'volumeMounts': [{'name': 'disk', 'mountPath': '/disk'},
+                                                                         {'name': 'copied', 'mountPath': '/copied'}]}],
+                'containers': [
+                    {'name': 'sandbox', 'image': image, 'command': [clusters.INIT, '--', *command], 'securityContext': locked,
+                     'resources': resources, **LAST_WORDS, 'volumeMounts': [
+                         *({'name': 'disk', 'mountPath': f'/home/agent/{folder}', 'subPath': folder} for folder in VOLUMES),
+                         *({**mount, 'readOnly': True} for mount in copied)]},
+                    {'name': 'files', 'image': image, 'command': [clusters.INIT, '--', 'sleep', 'infinity'],
+                     'securityContext': locked, 'resources': small, **LAST_WORDS, 'volumeMounts': copied}],
+                'volumes': [{'name': 'disk', 'persistentVolumeClaim': {'claimName': name}}, {'name': 'copied', 'emptyDir': {}}],
+                **(spec or {})}}}}
+
+
+def listed(*objects):
+    return json.dumps({'apiVersion': 'v1', 'kind': 'List', 'items': list(objects)})
+
+
+def namespace(made):
+    """The sandboxes' namespace with the `restricted` label, the Role, and the kubeconfig context
+    `vendetta`, whose client certificate the Role is bound to."""
+    made.apply({'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {
+        'name': SPACE, 'labels': {'pod-security.kubernetes.io/enforce': 'restricted'}}})
+    made.apply({'apiVersion': 'rbac.authorization.k8s.io/v1', 'kind': 'Role', 'metadata': {'name': 'vendetta'}, 'rules': ROLE},
+               {'apiVersion': 'rbac.authorization.k8s.io/v1', 'kind': 'RoleBinding', 'metadata': {'name': 'vendetta'},
+                'roleRef': {'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role', 'name': 'vendetta'},
+                'subjects': [{'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'User', 'name': 'vendetta'}]}, namespace=SPACE)
+    made.login('vendetta')
+    made.namespace = SPACE
+
+
+# The end mark of decision 6: the last bytes of stdout, kept until the reader has it.
+MARK = '<end 0123456789abcdef>'
+WRAPPER = '"$@" </dev/null; code=$?; printf "%s%03d" "$0" "$code"; read -r _ || :'
+
+
+class Sandboxes:
+    """The namespace as the plan's provisioner sees it: every call as the Role's user."""
+
+    def __init__(self, made):
+        self.made = made
+
+    def call(self, *args, **options):
+        return self.made.kubectl(*args, context='vendetta', **options)
+
+    def create(self, name, image=None, **options):
+        storage = {key: options.pop(key) for key in ('storage', 'volume', 'size') if key in options}
+        self.call('create', '-f', '-', input=listed(claim(name, **storage), sandbox(name, image or self.made.standin, **options)))
+
+    def pod(self, name):
+        done = self.call('get', 'pod', f'{name}-0', '-o', 'json', '--ignore-not-found')
+        return json.loads(done.stdout) if done.stdout.strip() else None
+
+    def container(self, name, container='sandbox'):
+        """The container's status, or {}."""
+        status = (self.pod(name) or {}).get('status', {})
+        return next((each for each in (*status.get('initContainerStatuses', ()), *status.get('containerStatuses', ()))
+                     if each['name'] == container), {})
+
+    def ready(self, name, timeout=90):
+        def up():
+            pod = self.pod(name)
+            return pod and 'deletionTimestamp' not in pod['metadata'] and any(
+                each['type'] == 'Ready' and each['status'] == 'True' for each in pod['status'].get('conditions', ()))
+        waiting.wait(up, lambda: f'{name} is not ready: {json.dumps(self.pod(name))[-3000:]}', timeout=timeout)
+
+    def scale(self, name, replicas):
+        """Stops or starts it, with the version read: without one kubectl patches, which the Role lacks."""
+        version = self.call('get', 'statefulset', name, '-o', 'jsonpath={.metadata.resourceVersion}').stdout
+        self.call('scale', f'statefulset/{name}', f'--replicas={replicas}', f'--resource-version={version}')
+        if replicas:
+            self.ready(name)
+        else:
+            waiting.wait(lambda: not self.pod(name), f'{name} did not stop', timeout=60)
+
+    def sh(self, name, script, container='sandbox', **options):
+        return self.call('exec', f'{name}-0', '-c', container, '--', 'sh', '-c', script, **options)
+
+    def start(self, name, *command, **options):
+        """`kubectl exec -i` of `command`, its pipes the caller's."""
+        return self.call('exec', '-i', f'{name}-0', '-c', 'sandbox', '--', *command,
+                         start={'stdin': subprocess.PIPE, 'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE}, **options)
+
+    def marked(self, name, *command, spdy=False):
+        """`command` under the end mark: its output, its own exit code, and kubectl's."""
+        process = self.start(name, 'sh', '-c', WRAPPER, MARK, *command, spdy=spdy)
+        output, tail, size = [], b'', len(MARK) + 3
+        while not tail.startswith(MARK.encode()) and (chunk := process.stdout.read1(65536)):
+            output.append(chunk)
+            tail = (tail + chunk)[-size:]
+        process.stdin.close()
+        own = process.wait(30)
+        process.stdout.close()
+        process.stderr.close()
+        return b''.join(output)[:-size], int(tail[-3:]) if tail.startswith(MARK.encode()) else None, own
+
+
+def helper():
+    """No call leaves the kubectl helper without the cluster's kubeconfig, context and namespace."""
+    with tempfile.TemporaryDirectory(prefix='vt-kh-') as folder:
+        stand_in = Path(folder) / 'kubectl'
+        stand_in.write_text('#!/bin/sh\nprintf "%s\\n" "$@"; echo ==; env\n')
+        stand_in.chmod(0o755)
+        made = clusters.Cluster(runtime='podman')
+        others = {'PATH': f'{folder}:{os.environ["PATH"]}', 'KUBECONFIG': '/other', 'KUBERC': '/other',
+                  'KUBECTL_EXTERNAL_DIFF': 'other', 'HTTPS_PROXY': 'http://other'}
+        with mock.patch.dict(os.environ, others):
+            flags = [f'--kubeconfig=/tmp/{made.mark}/kubeconfig', f'--context={made.mark}', '--namespace=default']
+            for words in (['get', 'pods'], [], ['exec', '-it', 'pod', '--', 'sh', '-n', '--context=other']):
+                argv, env = made.kubectl(*words).stdout.split('\n==\n', 1)
+                assert argv.split('\n') == flags + words, argv
+                assert 'KUBERC=off' in env.split('\n') and '/other' not in env and '//other' not in env \
+                    and 'KUBECONFIG=' not in env and 'KUBECTL_' not in env, env
+            started = made.kubectl('get', 'pods', start={'stdout': subprocess.PIPE, 'text': True})
+            assert started.communicate(timeout=10)[0].split('\n')[:3] == flags
+            refused = ('--context=other', '--context', '--kubeconfig=/other', '--namespace=other', '-n', '-nother', '-itn', '-A',
+                       '--all-namespaces', '-s', '-shttps://other', '--server=https://other', '--cluster=other', '--user=other',
+                       '--token=other', '--kuberc=/other')
+            for word in refused:
+                for options in ({}, {'start': {}}):
+                    try:
+                        made.kubectl('get', 'pods', word, 'other', **options)
+                    except ValueError:
+                        continue
+                    raise AssertionError(f'kubectl ran with {word}')
+        assert not made.folder.exists()
+    print('PASS kubectl runs only with the cluster\'s own kubeconfig, context and namespace')
+
+
+def volumes(boxes):
+    """Decision 3 on each volume kind: folders, owners and modes, and the same after a stop and a start."""
+    made = boxes.made
+    made.shared_volume('static')
+    kinds = {'shared': {}, 'node': {'storage': 'node'}, 'static': {'storage': 'static', 'volume': 'static'}}
+    if (why := made.ext4_volume('ext4')):
+        print(f'SKIP ext4 on a loop device: {why}')
+    else:
+        kinds['ext4'] = {'storage': 'static', 'volume': 'ext4', 'size': '32Mi'}
+    if made.runtime.podman:
+        print('SKIP a claim that grows: on Docker only')
+    else:
+        made.growing_class()
+        kinds['growing'] = {'storage': 'growing'}
+    for name, options in kinds.items():
+        boxes.create(name, **options)
+    look = 'stat -c "%u:%g %a" ~/clone ~/clone/open ~/clone/secret /run/copied/skills'
+    for name in kinds:
+        boxes.ready(name)
+        boxes.sh(name, 'echo a > ~/clone/open; umask 077; echo b > ~/clone/secret')
+        assert boxes.sh(name, look).stdout.split('\n')[:4] == ['1000:1000 700', '1000:1000 644', '1000:1000 600', '1000:1000 700'], name
+        boxes.scale(name, 0)
+        boxes.scale(name, 1)
+        assert boxes.sh(name, f'cat ~/clone/secret; {look.replace(" /run/copied/skills", "")}').stdout.split('\n')[:4] \
+            == ['b', '1000:1000 700', '1000:1000 644', '1000:1000 600'], name
+        print(f'PASS {name}: the user\'s own folders, a private file private, before and after a stop, by the Role alone')
+    if 'growing' in kinds:
+        grow(boxes)
+    folder = '/run/copied/skills'
+    boxes.sh('shared', f'cd {folder}; mkdir one .next; echo 1 > one/f; echo 2 > .next/f; mv one .old; mv .next one; rm -r .old', 'files')
+    assert boxes.sh('shared', f'cat {folder}/one/f').stdout == '2\n'
+    assert boxes.sh('shared', f'echo 3 > {folder}/one/f', check=False).returncode != 0
+    print('PASS a copied folder is swapped from one container and read-only in the other')
+
+
+def grow(boxes):
+    """A claim grows under a running pod and a stopped one."""
+    def size():
+        return json.loads(boxes.call('get', 'pvc', 'growing', '-o', 'json').stdout)['status']['capacity']['storage']
+    for size_wanted, running in (('2Gi', True), ('3Gi', False)):
+        if not running:
+            boxes.scale('growing', 0)
+        boxes.call('patch', 'pvc', 'growing', '-p', json.dumps({'spec': {'resources': {'requests': {'storage': size_wanted}}}}))
+        if not running:
+            boxes.scale('growing', 1)
+        waiting.wait(lambda: size() == size_wanted, lambda: f'the claim is still {size()}', timeout=90)
+    print('PASS a claim grows while its pod runs, and by the next start when it was stopped')
+
+
+def execs(boxes):
+    """Exec: whose child it is, the end mark on both transports, and what a killed kubectl leaves."""
+    said = boxes.sh('shared', 'tr "\\0" " " < /proc/1/cmdline; echo; stat -c %u /proc/1; echo $PPID $HOME; echo $PATH').stdout.split('\n')
+    assert said[0].startswith(clusters.INIT) and said[1:3] == ['1000', '0 /home/agent'] and said[3].startswith('/usr/local/bin:'), said
+    for spdy in (False, True):
+        output, code, own = boxes.marked('shared', 'sh', '-c', 'head -c 20000000 /dev/zero; echo tail; exit 7', spdy=spdy)
+        assert (len(output), output[-5:], code, own) == (20000005, b'tail\n', 7, 0), (len(output), output[-5:], code, own)
+    print('PASS an exec has parent 0, and its 20 MB, code and end mark arrive over WebSocket and SPDY')
+
+    # An upload whose kubectl dies ends inside as a whole one does: only its length tells.
+    process = boxes.start('shared', 'sh', '-c', 'echo ready; cat > ~/clone/upload && echo whole > ~/clone/verdict')
+    assert process.stdout.readline() == b'ready\n'
+    process.stdin.write(b'x' * 100000)
+    process.stdin.flush()
+    waiting.wait(lambda: boxes.sh('shared', 'stat -c %s ~/clone/upload').stdout == '100000\n', 'the upload did not arrive')
+    process.kill()
+    process.wait()
+    waiting.wait(lambda: boxes.sh('shared', 'cat ~/clone/verdict', check=False).stdout == 'whole\n', 'the cut upload did not end')
+    print('PASS an upload cut by a killed kubectl reads as whole inside')
+
+
+def reasons(boxes):
+    """Why a pod is not up, in the fields the Role may read."""
+    boxes.create('vast', memory=1 << 42)
+    boxes.create('imageless', image='registry:5000/none:1')
+    boxes.create('crashing', command=('sh', '-c', 'echo the last words >&2; exit 3'))
+    boxes.create('hungry', memory=64 << 20)
+
+    def unscheduled():
+        return next((each.get('message', '') for each in boxes.pod('vast')['status'].get('conditions', ())
+                     if each['type'] == 'PodScheduled' and each.get('reason') == 'Unschedulable'), '')
+    waiting.wait(lambda: 'Insufficient memory' in unscheduled(), 'nothing says no node has the memory', timeout=60)
+    waiting.wait(lambda: 'not found' in boxes.container('imageless', 'volumes').get('state', {}).get('waiting', {}).get('message', ''),
+                 lambda: f'nothing says the image is missing: {boxes.container("imageless", "volumes")}', timeout=60)
+
+    def ended(name):
+        status = boxes.container(name)
+        return status.get('state', {}).get('terminated') or status.get('lastState', {}).get('terminated') or {}
+    waiting.wait(lambda: ended('crashing').get('message') == 'the last words\n' and ended('crashing')['exitCode'] == 3,
+                 lambda: f'the crash left no last words: {boxes.container("crashing")}', timeout=60)
+    boxes.ready('hungry')
+    assert boxes.sh('hungry', 'tail /dev/zero', check=False).returncode == 137
+    waiting.wait(lambda: ended('hungry').get('reason') == 'OOMKilled', lambda: f'not OOMKilled: {boxes.container("hungry")}', timeout=60)
+    print('PASS the pod says no memory on any node, no image, a crash and its last words, out of memory by an exec')
+
+
+def pull_secret(boxes):
+    """The namespace's default service account pulls with its secret; its token is in no pod."""
+    made = boxes.made
+    made.push(f'localhost/{made.mark}-standin', 'standin:1', private=True)
+    made.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'pull'}, 'type': 'kubernetes.io/dockerconfigjson',
+                'stringData': {'.dockerconfigjson': json.dumps({'auths': {'private:5000': {
+                    'username': clusters.PRIVATE_USER, 'password': clusters.PRIVATE_PASSWORD}}})}})
+    made.kubectl('patch', 'serviceaccount/default', '-p', json.dumps({'imagePullSecrets': [{'name': 'pull'}]}))
+    boxes.create('private', image='private:5000/standin:1')
+    boxes.ready('private')
+    assert boxes.sh('private', 'ls /var/run/secrets/kubernetes.io', check=False).returncode != 0
+    print('PASS a private image comes by the service account\'s pull secret, and the pod has no token')
+
+
+def killed(runtime, bystander):
+    """A cluster whose test is killed goes; the one beside it stays."""
+    process = subprocess.Popen([sys.executable, __file__, '--runtime', runtime, '--start-only'], stdout=subprocess.PIPE, text=True)
+    mark = process.stdout.readline().strip()
+    run = clusters.Runtime(runtime)
+    waiting.wait(lambda: any(name.endswith('-server') for name in run.carrying(mark).get('container', ())),
+                 'the second cluster made no node', timeout=120)
+    before = run.carrying(bystander.mark)
+    process.send_signal(signal.SIGKILL)
+    process.wait()
+    process.stdout.close()
+    waiting.wait(lambda: not run.carrying(mark) and not clusters.folder(mark).exists(),
+                 lambda: f'left after a killed test: {run.carrying(mark)}', timeout=90)
+    assert run.carrying(bystander.mark) == before and bystander._ready()
+    print('PASS a killed test\'s cluster is removed, and the one beside it is untouched')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--runtime', choices=('podman', 'docker'), default=None)
+    parser.add_argument('--start-only', action='store_true', help=argparse.SUPPRESS)
+    options = parser.parse_args()
+    made = clusters.Cluster(runtime=options.runtime, private=not options.start_only)
+    if options.start_only:
+        print(made.mark, flush=True)
+        with made:
+            signal.pause()
+    helper()
+    with made:
+        print(f'PASS a cluster on {made.runtime.name} in {made.took["ready"]:.0f} s '
+              f'(images {made.took["images"]:.0f} s, containers {made.took["containers"]:.0f} s)')
+        namespace(made)
+        boxes = Sandboxes(made)
+        volumes(boxes)
+        execs(boxes)
+        reasons(boxes)
+        pull_secret(boxes)
+        killed(made.runtime.name, made)
+    assert not made.runtime.carrying(made.mark) and not made.folder.exists()
+    print(f'PASS nothing of the cluster is left, {made.took["remove"]:.0f} s')
+
+
+if __name__ == '__main__':
+    main()

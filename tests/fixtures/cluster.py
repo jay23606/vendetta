@@ -446,15 +446,19 @@ class Cluster:
     def start_k3s(self, name):
         self.node(name, 'rm', '-f', '/run/k3s.hold')
 
-    def kubectl(self, *args, namespace=None, context=None, check=True, timeout=60, input=None, start=None):
+    def kubectl(self, *args, namespace=None, context=None, check=True, timeout=60, input=None, start=None,
+                spdy=False):
         """Runs kubectl on this cluster: the only way a test runs it. `context` is one this
-        cluster's kubeconfig has. `start` is the keywords of a `Popen` to return at once instead."""
+        cluster's kubeconfig has. `start` is the keywords of a `Popen` to return at once instead. `spdy`: over
+        kubectl's older transport, which it falls back to where a proxy refuses WebSocket."""
         if (word := names_elsewhere(args)):
             raise ValueError(f'kubectl {word}: where a call goes is the fixture\'s to say')
         argv = ['kubectl', f'--kubeconfig={self.kubeconfig}', f'--context={context or self.context}',
                 f'--namespace={namespace or self.namespace}', *args]
         env = {'PATH': os.environ['PATH'], 'HOME': str(self.folder), 'KUBECACHEDIR': str(self.folder / 'cache'),
                'KUBERC': 'off', 'LANG': 'C.UTF-8'}
+        if spdy:
+            env['KUBECTL_REMOTE_COMMAND_WEBSOCKETS'] = 'false'
         if start is not None:
             return subprocess.Popen(argv, env=env, **start)
         done = subprocess.run(argv, env=env, input=input, stdin=subprocess.DEVNULL if input is None else None,
@@ -471,6 +475,27 @@ class Cluster:
     def apply(self, *objects, **options):
         self.kubectl('apply', '-f', '-', input=json.dumps(
             {'apiVersion': 'v1', 'kind': 'List', 'items': list(objects)}), **options)
+
+    def login(self, user, seconds=86400):
+        """A client certificate for `user`, made as an owner makes one: a signing request the cluster's
+        administrator approves. The kubeconfig gets a context of the user's name. Returns its PEM."""
+        key, request = self.folder / f'{user}.key', self.folder / f'{user}.csr'
+        subprocess.run(['openssl', 'req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+                        '-keyout', str(key), '-out', str(request), '-subj', f'/CN={user}'], check=True, capture_output=True, timeout=30)
+        key.chmod(0o600)
+        name = f'{user}-{secrets.token_hex(3)}'
+        self.apply({'apiVersion': 'certificates.k8s.io/v1', 'kind': 'CertificateSigningRequest', 'metadata': {'name': name}, 'spec': {
+            'request': base64.b64encode(request.read_bytes()).decode(), 'signerName': 'kubernetes.io/kube-apiserver-client',
+            'expirationSeconds': seconds, 'usages': ['client auth']}})
+        self.kubectl('certificate', 'approve', name)
+        signed = waiting.wait(lambda: self.get('csr', name)['status'].get('certificate'), f'{name} was not signed')
+        config = json.loads(self.kubectl('config', 'view', '--raw', '-o', 'json').stdout)
+        for kind, entry in (('users', {'user': {'client-certificate-data': signed,
+                                                'client-key-data': base64.b64encode(key.read_bytes()).decode()}}),
+                            ('contexts', {'context': {'cluster': self.mark, 'user': user}})):
+            config[kind] = [had for had in config[kind] if had['name'] != user] + [{'name': user, **entry}]
+        self._write_private(self.kubeconfig, json.dumps(config))
+        return base64.b64decode(signed).decode()
 
     # Volumes
 
@@ -494,7 +519,8 @@ class Cluster:
                     'serviceAccountName': 'local-path', 'nodeSelector': {'kubernetes.io/hostname': 'server'},
                     'containers': [{
                         'name': 'local-path', 'image': 'rancher/local-path-provisioner:v0.0.38',
-                        'command': ['local-path-provisioner', 'start', '--config', '/etc/config/config.json'],
+                        'command': ['local-path-provisioner', 'start', '--config', '/etc/config/config.json',
+                                    '--service-account-name', 'local-path'],
                         'env': [{'name': 'POD_NAMESPACE', 'value': 'kube-system'}, {'name': 'CONFIG_MOUNT_PATH', 'value': '/etc/config/'}],
                         'volumeMounts': [{'name': 'config', 'mountPath': '/etc/config/'}]}],
                     'volumes': [{'name': 'config', 'configMap': {'name': 'local-path-config'}}]}}}},
@@ -523,10 +549,15 @@ class Cluster:
         image = self.folder / f'{name}.ext4'
         with open(image, 'wb') as file:
             file.truncate(megabytes << 20)
-        subprocess.run(['mkfs.ext4', '-q', str(image)], check=True, capture_output=True, timeout=60)
+        # Debian keeps it off a user's PATH.
+        mkfs = shutil.which('mkfs.ext4', path=f'{os.environ["PATH"]}:/usr/sbin:/sbin')
+        subprocess.run([mkfs, '-q', str(image)], check=True, capture_output=True, timeout=60)
         self.runtime('cp', str(image), f'{self.mark}-server:/shared/{name}.ext4')
-        # `-o loop` frees the device with the last mount, so it goes with the node's container.
-        self.node('server', 'sh', '-c', f'mkdir -p /mnt/{name} && mount -o loop -t ext4 /shared/{name}.ext4 /mnt/{name}')
+        # A container's /dev lacks the device the kernel just made. `-o loop` frees it with the last
+        # mount, so it goes with the node's container.
+        self.node('server', 'sh', '-ec', f'''
+            device=$(losetup -f); [ -e "$device" ] || mknod "$device" b 7 "${{device#/dev/loop}}"
+            mkdir -p /mnt/{name}; mount -o loop -t ext4 /shared/{name}.ext4 /mnt/{name}''')
         self.static_volume(name, f'/mnt/{name}', nodes=('server',), size=f'{megabytes}Mi')
         return None
 
@@ -564,7 +595,9 @@ class Cluster:
                         container('resizer', resizer, ['--csi-address=/csi/csi.sock'], 'socket')],
                     'volumes': [{'name': name, 'hostPath': {'path': path, 'type': 'DirectoryOrCreate'}}
                                 for name, (path, _) in hosts.items()]}}}},
-            {**storage_class('growing', 'hostpath.csi.k8s.io'), 'allowVolumeExpansion': True}, namespace='kube-system')
+            {**storage_class('growing', 'hostpath.csi.k8s.io'), 'allowVolumeExpansion': True,
+             'allowedTopologies': [{'matchLabelExpressions': [{'key': 'topology.hostpath.csi/node', 'values': ['server']}]}]},
+            namespace='kube-system')
         self.kubectl('rollout', 'status', 'deployment/growing', '--timeout=120s', namespace='kube-system', timeout=130)
 
 
