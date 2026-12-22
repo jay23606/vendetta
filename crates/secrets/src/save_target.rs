@@ -68,16 +68,30 @@ fn matching<'a>(vaults: &[&'a Vault], named: &str) -> Vec<&'a Vault> {
     }
 }
 
-/// `SCHEME://VAULT` as `--vault` takes it, by the vault's id when others in
-/// `among` share its name.
-fn written(scheme: &str, vault: &Vault, among: &[&Vault]) -> String {
+/// `vault` by its name, unless others in `among` share it, else by its id: the
+/// first that `fits`.
+fn named<T>(vault: &Vault, among: &[&Vault], fits: impl Fn(&str) -> Option<T>) -> Option<T> {
     let unique = among.iter().filter(|one| one.name == vault.name).count() < 2;
-    let part = if unique { &vault.name } else { &vault.id };
-    VaultSelector {
-        scheme: scheme.to_owned(),
-        vault: Some(part.clone()),
-    }
-    .to_string()
+    let by_name = if unique { fits(&vault.name) } else { None };
+    by_name.or_else(|| fits(&vault.id))
+}
+
+/// `SCHEME://VAULT` as `--vault` takes it, if either its name or its id can be
+/// written there.
+fn written(scheme: &str, vault: &Vault, among: &[&Vault]) -> Option<String> {
+    named(vault, among, |part| {
+        VaultSelector {
+            scheme: scheme.to_owned(),
+            vault: Some(part.to_owned()),
+        }
+        .written()
+    })
+}
+
+/// [`written`] in a list of choices.
+fn choice(scheme: &str, vault: &Vault, among: &[&Vault]) -> String {
+    written(scheme, vault, among)
+        .unwrap_or_else(|| format!("one of {scheme}:// that no reference can name"))
 }
 
 fn several(named: &str, mut choices: Vec<String>) -> anyhow::Error {
@@ -199,7 +213,7 @@ impl Secrets {
             ref found => {
                 let choices: Vec<String> = found
                     .iter()
-                    .map(|vault| written(scheme, vault, &seen))
+                    .map(|vault| choice(scheme, vault, &seen))
                     .collect();
                 return Err(several(named, choices));
             }
@@ -271,17 +285,17 @@ impl Secrets {
                 .collect();
             for vault in matching(&seen, named) {
                 found.push((
-                    written(&scheme, vault, &seen),
+                    choice(&scheme, vault, &seen),
                     Target::new(&scheme, &status, vault.clone(), &seen),
                 ));
             }
         }
         if found.len() > 1 {
-            let choices: Vec<String> = found.into_iter().map(|(written, _)| written).collect();
+            let choices: Vec<String> = found.into_iter().map(|(choice, _)| choice).collect();
             return Err(several(named, choices));
         }
         let short = cut(named, 80);
-        let Some((written, target)) = found.pop() else {
+        let Some((choice, target)) = found.pop() else {
             let Some(first) = silent.first() else {
                 return Err(error(
                     ErrorCode::NotFound,
@@ -311,7 +325,7 @@ impl Secrets {
             return Err(error(
                 other.code,
                 &format!(
-                    "“{short}” is a vault of {scheme}:// too, which does not answer: {why}. To save to the other, name it {written}",
+                    "“{short}” is a vault of {scheme}:// too, which does not answer: {why}. To save to the other, name it {choice}",
                     scheme = other.scheme,
                     why = other.why,
                 ),

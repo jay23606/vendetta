@@ -1264,21 +1264,27 @@ impl VaultSelector {
             vault: Some(reference.vault().to_owned()),
         })
     }
-}
 
-impl fmt::Display for VaultSelector {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// Its text, when a reference can hold its vault: a provider may name one
+    /// longer than that, or with control characters.
+    pub fn written(&self) -> Option<String> {
         match &self.vault {
-            None => write!(out, "{}://*", self.scheme),
+            None => Some(format!("{}://*", self.scheme)),
             // A vault named `*` is written so it never reads as every vault.
-            Some(vault) if vault == "*" => write!(out, "{}://%2A", self.scheme),
+            Some(vault) if vault == "*" => Some(format!("{}://%2A", self.scheme)),
             Some(vault) => {
-                let reference = SecretRef::new(&self.scheme, vault, "-", None)
-                    .map_err(|_| fmt::Error)?
-                    .to_string();
-                out.write_str(reference.strip_suffix("/-").ok_or(fmt::Error)?)
+                let reference = SecretRef::new(&self.scheme, vault, "-", None).ok()?;
+                reference.to_string().strip_suffix("/-").map(str::to_owned)
             }
         }
+    }
+}
+
+/// Fails, so `to_string` panics, on a vault that was not parsed and has no
+/// [`VaultSelector::written`] form: ask for that one instead.
+impl fmt::Display for VaultSelector {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(&self.written().ok_or(fmt::Error)?)
     }
 }
 

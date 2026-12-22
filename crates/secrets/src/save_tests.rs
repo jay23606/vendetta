@@ -157,6 +157,43 @@ fn vaults_named_alike_in_one_provider_are_named_by_id() {
     );
 }
 
+/// Beside `test`, `bw` with `vaults` by id and name, all of them agents'.
+fn odd(vaults: &[(&str, &str)]) -> Setup {
+    let setup = providers(ProviderState::Ready, &[]);
+    let vaults = vaults.iter().map(|(id, name)| vault(id, name)).collect();
+    let bw = (ProviderState::Ready, vaults);
+    setup.others.lock().unwrap().insert("bw".into(), bw);
+    policy(
+        &setup,
+        r#"agent_vaults = ["test://Agents", "bw://*"]
+save_vaults = ["bw://*"]"#,
+    );
+    setup
+}
+
+#[test]
+fn a_vault_whose_name_no_reference_can_hold_is_named_by_its_id() {
+    let long = "я".repeat(144);
+    let setup = odd(&[("long", &long), ("tab", "two\tparts"), ("star", "*")]);
+    for who in [me(), Who::Owner] {
+        for (named, id) in [
+            ("long", "long"),
+            (&*long, "long"),
+            ("tab", "tab"),
+            ("two\tparts", "tab"),
+        ] {
+            assert_eq!(check(&setup, &who, args(named)).unwrap().vault.id, id);
+        }
+    }
+    // Named in a list of choices the same way, whatever can be written of each.
+    let setup = odd(&[("one", &long), ("t\tid", &long), ("Agents", "x")]);
+    let text = words(check(&setup, &me(), args(&long)));
+    assert!(
+        text.ends_with("bw://one, one of bw:// that no reference can name"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_provider_that_does_not_answer_is_said_in_place_of_no_such_vault() {
     let setup = providers(ProviderState::Locked, &[]);
