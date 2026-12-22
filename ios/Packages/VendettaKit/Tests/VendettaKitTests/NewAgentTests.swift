@@ -47,7 +47,7 @@ final class NewAgentTests: XCTestCase {
         let home = options.loginRow("omp", place: "host")
         XCTAssertEqual(
             home.logins.map(\.label),
-            ["Claude · This worker", "Claude · Coordinator", "Codex · Coordinator", "omp's own login"])
+            ["Claude on this computer", "Claude on the coordinator", "Codex on the coordinator", "omp's own login"])
         XCTAssertEqual(home.preselected?.id, "claude=own")
         XCTAssertEqual(home.login("native=own")?.wire, ["provider": "native", "source": "own"])
         let gpu = options.loginRow("omp", place: "gpu-box")
@@ -56,7 +56,7 @@ final class NewAgentTests: XCTestCase {
         XCTAssertTrue(gpu.refuses("claude=own"))
         XCTAssertEqual(gpu.login("claude=own")?.id, "codex=coordinator")
         XCTAssertEqual(gpu.login("claude=coordinator")?.id, "claude=coordinator")
-        XCTAssertEqual(options.loginRow("claude", place: nil).preselected?.label, "Claude · This worker")
+        XCTAssertEqual(options.loginRow("claude", place: nil).preselected?.label, "Claude on this computer")
     }
 
     /// A refused harness says why, and the sheet moves to an allowed one.
@@ -73,9 +73,9 @@ final class NewAgentTests: XCTestCase {
     func testPlacementNotesSayWhatThePlaceRefuses() throws {
         let options = try XCTUnwrap(LaunchOptions(Self.placed))
         XCTAssertEqual(
-            options.placementNotes("omp", place: "gpu-box") { $0 },
+            options.placementNotes("omp", place: "gpu-box", host: "gpu-box") { $0 },
             ["claude can't start here: Claude stays off the GPU box",
-             "Claude · This worker can't be used here: Own Claude stays home"])
+             "Claude on gpu-box can't be used here: Own Claude stays home"])
         XCTAssertEqual(options.placementNotes("omp", place: "host") { $0 }, [])
     }
 
@@ -94,7 +94,7 @@ final class NewAgentTests: XCTestCase {
             ["provider": "claude", "source": "coordinator"], ["provider": "codex", "source": "own"],
         ]]
         let info = try reply.decode(AgentInfo.self)
-        XCTAssertEqual(info.loginsLine, "Claude: Coordinator · Codex: This worker")
+        XCTAssertEqual(info.loginsLine(on: "desk"), "Claude on the coordinator · Codex on desk")
     }
 
     /// Without a query the server's order stays: most recently used first.
@@ -396,10 +396,10 @@ final class NewAgentTests: XCTestCase {
             refused: nil, reason: nil)
         let host = WireProjectPlace(place: "host", kind: nil, on: nil, os: "linux", tags: [], checkout: "/h/shop", clonable: false, refused: nil, reason: nil)
         XCTAssertEqual(shown(fresh, project: "shop").name, "New sandbox for shop")
-        XCTAssertEqual(shown(fresh, project: "shop").chip, "In a new sandbox")
-        XCTAssertEqual(shown(fresh).detail, "On this host · Linux")
+        XCTAssertEqual(shown(fresh, project: "shop").sandboxName, "new sandbox")
+        XCTAssertEqual(shown(fresh).detail, "On this computer · Linux")
         XCTAssertEqual(shown(fresh).status, "Made first, with its own clone")
-        XCTAssertEqual(shown(fresh, project: "shop").note, "Makes a sandbox for shop on this host first")
+        XCTAssertEqual(shown(fresh, project: "shop").note, "Makes a sandbox for shop first")
         XCTAssertEqual(shown(made, project: "shop").name, "shop")
         XCTAssertEqual(shown(made).detail, "Sandbox on mac · Linux")
         XCTAssertEqual(ProjectPlace.symbol(shown(made)), "shippingbox")
@@ -422,7 +422,7 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(shop.place("nowhere")?.place, "gpu")
         // Its default place has no checkout yet: its folder is its first.
         XCTAssertEqual(shop.shortPath, "~/work/shop")
-        XCTAssertEqual(ProjectPlace.title("host"), "This host")
+        XCTAssertEqual(ProjectPlace.title("host"), "This computer")
         XCTAssertEqual(shown(shop.places[0]).detail, "Linux · gpu, big")
         XCTAssertEqual(shown(list[2].places[0]).detail, "")
         XCTAssertEqual(shown(shop.places[0]).status, "Clones it there first")

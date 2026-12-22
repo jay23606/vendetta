@@ -67,7 +67,11 @@ struct UITestScenario {
         // `MUX_NEW_AGENT=PROJECT` starts on that project's New agent, `MUX_NEW_AGENT_DRAFT` (its `_` read as spaces) typed.
         if let project = environment["MUX_NEW_AGENT"] {
             let draft = environment["MUX_NEW_AGENT_DRAFT"]?.replacingOccurrences(of: "_", with: " ")
-            model.newAgentAsk = NewAgentAsk(project: project, draft: draft)
+            Task { @MainActor in
+                // Once online, as a person opens it: the form reads its projects as it opens.
+                while !model.synced { try? await Task.sleep(for: .milliseconds(100)) }
+                model.newAgentAsk = NewAgentAsk(project: project, draft: draft)
+            }
         }
         if let draft = environment["MUX_DRAFT"] { model.setDraft(draft, for: environment["MUX_DRAFT_CHAT"] ?? "t-running") }
         return model

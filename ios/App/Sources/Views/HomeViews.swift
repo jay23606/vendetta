@@ -319,7 +319,7 @@ struct NewAgentSheet: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search projects")
             .onChange(of: query, initial: true) { search.query = query }
             .onChange(of: launchProjects, initial: true) { search.projects = launchProjects }
-            .navigationTitle(managing ? "New Manager" : "New Agent")
+            .navigationTitle(managing ? "New manager" : "New agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -397,7 +397,7 @@ struct NewAgentSheet: View {
         }
     }
 
-    /// The sheet's sections: type, provider, model and effort, and a manager's request and team.
+    /// The sheet's sections: type, project, host, what it runs on, and a manager's request and team.
     @ViewBuilder
     private func advanced(managing: Bool) -> some View {
         Section {
@@ -408,24 +408,28 @@ struct NewAgentSheet: View {
             .accessibilityIdentifier("new-agent-type")
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
-            launchChoices
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: managing ? 8 : 0, trailing: 0))
-            if managing {
-                teamChoices
+            // An agent starts at a tap on its project: what it runs on comes first.
+            if !managing {
+                launchChoices
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
-            }
-        } footer: {
-            if managing {
-                Text(
-                    "A manager runs other agents in its project for you, with standing instructions like the Master's and your request. "
-                        + "The agents it starts run on the team model and effort unless it picks others.")
             }
         }
         projectSection
         placeSection
         if managing {
+            Section {
+                launchChoices
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
+                teamChoices
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            } footer: {
+                Text(
+                    "A manager runs other agents in its project for you, with standing instructions like the Master's and your request. "
+                        + "The agents it starts run on the team model and effort unless it picks others.")
+            }
             Section {
                 TextField("What should it get done? Optional.", text: $request, axis: .vertical)
                     .lineLimit(3...8)
@@ -453,23 +457,23 @@ struct NewAgentSheet: View {
 
     /// Whether the chosen project's place refuses the start, which then waits for another.
     private var placeRefuses: Bool {
-        guard let session = chosenSession, !session.isChats, session.group == nil, let place = session.place(chosenPlace)
+        guard let session = chosenSession, session.group == nil, let place = session.place(chosenPlace)
         else { return false }
         return !session.view(place).starts
     }
 
-    /// Where the chosen project's agent starts: its place, which opens the
-    /// project's places, and what starting there does, or why it cannot.
+    /// The computer the chosen project's agent starts on, which opens the
+    /// project's places where it has several.
     @ViewBuilder
     private var placeSection: some View {
-        if let session = chosenSession, !session.isChats, session.group == nil, !session.places.isEmpty,
-            let place = session.place(chosenPlace)
-        {
+        if let session = chosenSession {
             Section {
-                PlaceButton(project: session, place: place) { pickingPlace = true }
-                    .disabled(starting != nil)
+                HostRow(project: session, place: session.group == nil ? session.place(chosenPlace) : nil, sandbox: inSandbox(session)) {
+                    pickingPlace = true
+                }
+                .disabled(starting != nil)
             } header: {
-                ListLabel("Place")
+                ListLabel("Host")
             }
         }
     }
@@ -481,11 +485,16 @@ struct NewAgentSheet: View {
         return session.place(chosenPlace)?.place
     }
 
+    /// That place's computer by name, when known.
+    private var hostName: String? {
+        chosenSession.flatMap { model.hostWords($0.group == nil ? $0.place(chosenPlace) : nil, in: $0).name }
+    }
+
     /// The chosen harness's Login row on the chosen place; none in a sandbox
     /// project, whose logins its Sharing decides.
     private var loginRow: LoginRow? {
         guard !inSandbox, chosenSession.map { inSandbox($0) } != true, let options = model.launchOptions else { return nil }
-        let row = options.loginRow(provider, place: placeName)
+        let row = options.loginRow(provider, place: placeName, host: hostName)
         return row.logins.isEmpty ? nil : row
     }
 
@@ -526,8 +535,8 @@ struct NewAgentSheet: View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
-            LaunchChoice(title: "Provider", value: providerLabel, id: "new-agent-provider") {
-                Picker("Provider", selection: $provider) {
+            LaunchChoice(title: "Harness", value: providerLabel, id: "new-agent-provider") {
+                Picker("Harness", selection: $provider) {
                     // A sandbox project's sandbox runs only the harnesses with `sandboxes`: those are all it offers.
                     if inSandbox {
                         ForEach(model.harnesses.inSandboxes.map(\.id), id: \.self) {
@@ -540,14 +549,14 @@ struct NewAgentSheet: View {
             }
             .id(model.logos.generation)
             .task(id: model.harnesses) { model.logos.want(model.harnesses.launchable, dark: scheme == .dark) }
-            if let loginRow {
+            if let loginRow, loginRow.logins.count > 1 {
                 LoginChoice(row: loginRow, picked: $login) { value, items in
                     LaunchChoice(title: "Login", value: value, id: "new-agent-login") { items }
                 }
             }
         }
         if let options, !inSandbox, chosenSession.map({ inSandbox($0) }) != true {
-            let notes = options.placementNotes(provider, place: placeName, name: model.harnessName)
+            let notes = options.placementNotes(provider, place: placeName, host: hostName, name: model.harnessName)
             if !notes.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(notes, id: \.self) { Text($0) }

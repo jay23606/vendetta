@@ -41,9 +41,9 @@ new_chat() {
   until_has "menu-OMP"; to "tapid menu-OMP"
   until_says "only from the coordinator"
   look omp; to "shot $out/omp-login-chip.png; tapid new-chat-login"
-  until_has "menu-Codex · Coordinator"
-  look login; to "shot $out/login-row.png; tapid menu-Codex · Coordinator"
-  until_says "Codex · Coordinator"
+  until_has "menu-Codex on the coordinator"
+  look login; to "shot $out/login-row.png; tapid menu-Codex on the coordinator"
+  until_says "Codex on the coordinator"
   to "tapid new-chat-model"
   until_has "menu-GPT-5.5"
   look models; to "shot $out/models-on-chatgpt.png"
@@ -57,7 +57,7 @@ place() {
   wait_for codex_line_gone
   look host; to "shot $out/place-host.png; tapid new-chat-provider"
   until_has "menu-Codex"; to "tapid menu-Codex"
-  until_says "Codex · This worker"
+  until_says "Codex on "
   look codex; to "shot $out/place-host-codex.png"
 }
 manager() {
@@ -70,7 +70,7 @@ manager() {
   until_has "menu-OMP"; to "tapid menu-OMP"
   until_says "only from the coordinator"
   to "tapid new-agent-login"
-  until_has "menu-Codex · Coordinator"
+  until_has "menu-Codex on the coordinator"
   look manager-login; to "shot $out/manager-login.png"
 }
 want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
@@ -85,19 +85,19 @@ cases_done
 if want new-chat; then
   check says shop "Codex can't start here: Codex stays off the GPU box"
   check says harness-kept "Claude"
-  check says omp "Claude · Coordinator"
-  check says login "Claude · This worker"
+  check says omp "Claude on the coordinator"
+  check says login "Claude on "
   check has models "menu-GPT-5.5"
   check not has models "menu-Opus 5.5"
 fi
 if want place; then
   check says gpu "Codex can't start here"
   check not says host "Codex can't start here"
-  check says codex "Codex · This worker"
+  check says codex "Codex on "
 fi
 if want manager; then
   check says sheet "Codex can't start here"
-  check says manager-login "Claude · Coordinator"
+  check says manager-login "Claude on the coordinator"
 fi
 
 [ -n "${SHOTS:-}" ] && mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/

@@ -1756,7 +1756,7 @@ RustBuffer uniffi_vendetta_kit_fn_func_logins_models(RustBuffer options, RustBuf
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_ROW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_ROW
-RustBuffer uniffi_vendetta_kit_fn_func_logins_row(RustBuffer options, RustBuffer place, RustBuffer provider, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_func_logins_row(RustBuffer options, RustBuffer place, RustBuffer provider, RustBuffer host, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MANAGER_COLOR
@@ -2766,14 +2766,9 @@ RustBuffer uniffi_vendetta_kit_fn_func_words_file_size(uint64_t bytes, RustCallS
 RustBuffer uniffi_vendetta_kit_fn_func_words_limit_resets(RustBuffer resets_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_NAME
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_NAME
-RustBuffer uniffi_vendetta_kit_fn_func_words_login_name(RustBuffer provider, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_SOURCE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_SOURCE
-RustBuffer uniffi_vendetta_kit_fn_func_words_login_source(RustBuffer source, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN
+RustBuffer uniffi_vendetta_kit_fn_func_words_login(RustBuffer provider, RustBuffer source, RustBuffer host, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_PLAN_NAME
@@ -4765,15 +4760,9 @@ uint16_t uniffi_vendetta_kit_checksum_func_words_limit_resets(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_NAME
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_NAME
-uint16_t uniffi_vendetta_kit_checksum_func_words_login_name(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_SOURCE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_SOURCE
-uint16_t uniffi_vendetta_kit_checksum_func_words_login_source(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN
+uint16_t uniffi_vendetta_kit_checksum_func_words_login(void
     
 );
 #endif
