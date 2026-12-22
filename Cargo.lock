@@ -5316,6 +5316,7 @@ dependencies = [
  "vendetta-harness",
  "vendetta-instance",
  "vendetta-layers-testing",
+ "vendetta-library",
  "vendetta-link",
  "vendetta-media",
  "vendetta-plugins",

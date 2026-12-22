@@ -434,7 +434,7 @@ pub(super) fn remove(
                 entry.state = State::Removing;
                 true
             }),
-            Internal::Targets => remove_tree(&root.join("targets")),
+            Internal::Targets => vendetta_library::store::remove_tree(&root.join("targets")),
             Internal::Folders => {
                 match &archive {
                     Some(archive) => {
@@ -442,11 +442,15 @@ pub(super) fn remove(
                         std::fs::rename(&root, archive)
                             .with_context(|| format!("Move {}", root.display()))?;
                     }
-                    None => remove_tree(&root)?,
+                    None => vendetta_library::store::remove_tree(&root)?,
                 }
                 let runtime = crate::people::person::admin_runtime()?;
-                remove_tree(&crate::people::person::runtime(&runtime, name))?;
-                remove_tree(&crate::people::person::links_root(&runtime).join(name))
+                vendetta_library::store::remove_tree(&crate::people::person::runtime(
+                    &runtime, name,
+                ))?;
+                vendetta_library::store::remove_tree(
+                    &crate::people::person::links_root(&runtime).join(name),
+                )
             }
             Internal::Forget => {
                 crate::people::sharing::store::change(
@@ -470,16 +474,4 @@ pub(super) fn remove(
         None => println!("Removed {name}."),
     }
     Ok(())
-}
-
-/// Removes a folder of Vendetta's, never following a link out of it.
-fn remove_tree(path: &Path) -> Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => {
-            std::fs::remove_dir_all(path).with_context(|| format!("Remove {}", path.display()))
-        }
-        Ok(_) => std::fs::remove_file(path).with_context(|| format!("Remove {}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
 }
