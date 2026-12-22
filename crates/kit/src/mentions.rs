@@ -277,8 +277,9 @@ pub struct Link {
     /// The agent's conversation key, the task's ID, or the photo's number.
     pub id: String,
     /// What it opens: `vendetta://conversation/HASH`, the reference link to
-    /// that very agent's chat, never a copy of its session elsewhere, `vendetta://task/ID`, or `vendetta://photo/N`, the
-    /// message's own Nth attachment.
+    /// that very agent's chat, never a copy of its session elsewhere,
+    /// `vendetta://task/ID`, or `vendetta://photo/N`, the message's own Nth
+    /// attachment.
     pub link: String,
     /// Where the shown text has `@Name`, as UTF-16 start and end offsets.
     pub at: Vec<[u32; 2]>,
