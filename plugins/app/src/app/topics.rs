@@ -1193,8 +1193,8 @@ impl State {
     }
 
     /// Who sent a prompt in the owner's place, with the sending agent's chat:
-    /// by its key as the place it was sent from has it, whatever wraps it here,
-    /// so never a copy of its session the key does not name.
+    /// the one its key names here, or another worker's by the key that worker
+    /// has for it, never its session's copy in a sandbox or on the host.
     pub(super) fn wire_origin(&self, origin: &crate::PromptOrigin) -> wire::Origin {
         wire::Origin {
             kind: origin.kind,
@@ -1203,14 +1203,26 @@ impl State {
                 _ => name.clone(),
             }),
             topic: origin.conversation_key.as_ref().and_then(|key| {
-                let hash = || vendetta_protocol::reference::key_hash(key);
                 self.chats
                     .get(key)
-                    .or_else(|| self.linked_chat(&hash(), None))
+                    .or_else(|| self.other_workers_chat(key))
                     .cloned()
             }),
             via: origin.via.clone(),
         }
+    }
+
+    /// The chat of the agent another worker lists as `key`.
+    fn other_workers_chat(&self, key: &str) -> Option<&String> {
+        let named = self
+            .links
+            .get(&vendetta_protocol::reference::key_hash(key))?;
+        let theirs = named.iter().filter_map(|topic| {
+            let held = self.conversation_keys.get(topic)?;
+            let (_, inner) = vendetta_protocol::worker_identity(held)?;
+            (inner == key).then_some((topic, held.as_str()))
+        });
+        self.opened(theirs, None)
     }
 
     /// Points each reference at the app chat of its conversation.
@@ -1229,7 +1241,7 @@ impl State {
                 }
             }
         }
-        if message.from == wire::Sender::Owner && self.own_id().is_none() {
+        if message.from == wire::Sender::Owner && self.worker_read && self.own_id().is_none() {
             self.link_mentions(message);
         }
     }

@@ -167,8 +167,44 @@ fn a_prompts_sender_is_never_its_sessions_copy() {
     // Another worker's agent, as that worker lists it.
     assert!(sender(&on(OTHER, &own()), &own()));
     assert!(sender(&on(OTHER, &boxed()), &boxed()));
-    // The sandbox's sender gone, the host's copy is not it.
+    // The sandbox's sender gone, the host's copy is not it, nor the other way
+    // round, on this worker or another.
     assert!(!sender(&own(), &boxed()));
+    assert!(!sender(&boxed(), &own()));
+    assert!(!sender(&on(OTHER, &boxed()), &own()));
+}
+
+/// Before the first status read this worker may be joined: a mention of another
+/// worker's copy opens nothing here then, as after it.
+#[test]
+fn a_mention_of_a_copy_elsewhere_opens_nothing_before_the_workers_id_is_read() {
+    let (_directory, hub, mut app) = hub();
+    let mut chat = || app.create("✓ shop / CTO", None).unwrap().thread.unwrap();
+    let (reader, host) = (chat(), chat());
+    let mut state = hub.lock();
+    state.set_chats(vec![bound(&host, &own())]);
+    let name = link(&place_hash(&own(), Some(OTHER)), None);
+    let text = format!(
+        "ask @CTO\n\nVendetta references:\n- @CTO: Vendetta agent, link {name}, conversation_key {}",
+        own()
+    );
+    let mut message = wire::Message::new(
+        "1".into(),
+        Some(reader),
+        wire::Sender::Owner,
+        1,
+        wire::Kind::Text,
+        text,
+    );
+    crate::app_wire::derive(&mut message);
+    for read in [false, true] {
+        if read {
+            state.set_worker_id(Some(ARCH.to_owned()));
+        }
+        state.link_refs(&mut message);
+        assert_eq!(message.refs.len(), 1);
+        assert_eq!(message.refs[0].topic, None, "{read}");
+    }
 }
 
 /// A mention's link has its agent's `fleet_key` when it was sent. It opens that
