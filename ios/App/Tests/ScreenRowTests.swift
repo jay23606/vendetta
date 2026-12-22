@@ -318,41 +318,80 @@ final class ScreenRowTests: XCTestCase {
         ])
     }
 
+    /// `code` as drawn, 300 wide.
+    private func picture(_ code: ApprovalCode, _ size: DynamicTypeSize = .large) throws -> UIImage {
+        let width: CGFloat = 300
+        let view = code.frame(width: width).background(Color.white).environment(\.colorScheme, .light).dynamicTypeSize(size)
+            .frame(height: 400, alignment: .top).clipped()
+        let host = UIHostingController(rootView: view)
+        host.view.backgroundColor = .white
+        host.view.frame = CGRect(x: 0, y: 0, width: width, height: 400)
+        let shown = UIWindow(frame: host.view.frame)
+        shown.rootViewController = host
+        shown.makeKeyAndVisible()
+        window = shown
+        for _ in 0..<4 {
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        // Eight bits a colour, on a screen of wide colour too.
+        let format = UIGraphicsImageRendererFormat.default()
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+    }
+
+    /// How many rows have ink between `from` and `to`, at first in the first letter's column inside the block's margin of 10.
+    private func inkedRows(_ code: ApprovalCode, from: CGFloat = 11, to: CGFloat = 17, darker: Int = 400) throws -> Int {
+        let image = try picture(code)
+        let cg = try XCTUnwrap(image.cgImage)
+        let data = try XCTUnwrap(cg.dataProvider?.data), bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+        let columns = Int(from * image.scale)..<Int(to * image.scale)
+        let inked = (0..<cg.height).map { y in
+            columns.contains { x in
+                let at = y * cg.bytesPerRow + x * cg.bitsPerPixel / 8
+                return Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < darker
+            }
+        }
+        // Letters of one row stand together; the gap between rows is wider than any inside these letters.
+        var rows = 0, gap = Int.max / 2
+        for ink in inked { if ink { if gap > Int(3 * image.scale) { rows += 1 }; gap = 0 } else { gap += 1 } }
+        return rows
+    }
+
+    /// Each line of a command stands beside its number, and what wraps goes on under its words.
+    func testACommandOfSeveralLinesNumbersThem() throws {
+        func rows(_ code: String, folded: String? = nil, from: CGFloat = 11, to: CGFloat = 17) throws -> Int {
+            try inkedRows(ApprovalCode(code: code, folded: folded), from: from, to: to, darker: 620)
+        }
+        let long = "# " + Array(repeating: "words", count: 24).joined(separator: " ")
+        let edges = try rows("x") - 1
+        XCTAssertGreaterThanOrEqual(edges, 0)
+        XCTAssertEqual(try rows(long + "\nrm -rf x\nls"), edges + 3, "a number each, none beside what wraps")
+        XCTAssertGreaterThan(try rows(long + "\nrm -rf x\nls", from: 31, to: 37), edges + 5, "the words beside them")
+        XCTAssertEqual(try rows("ls\n\nls"), edges + 3, "an empty line has its own")
+        XCTAssertGreaterThan(try rows(long), edges + 2, "one line wraps to the edge")
+
+        XCTAssertNil(ApprovalCode(code: long, folded: nil).digits)
+        let lines = Array(repeating: "ls", count: 120)
+        let (whole, first) = (lines.joined(separator: "\n"), lines.prefix(12).joined(separator: "\n"))
+        XCTAssertEqual(ApprovalCode(code: whole, folded: first).digits, 3)
+        XCTAssertEqual(ApprovalCode(code: whole, folded: nil).digits, 3)
+        // The first lines stand in one place folded and open, past the room of three digits.
+        func start(_ code: String, _ folded: String?) throws -> Data? {
+            let image = try picture(ApprovalCode(code: code, folded: folded))
+            let crop = CGRect(x: 4 * image.scale, y: 0, width: 60 * image.scale, height: 120 * image.scale)
+            return UIImage(cgImage: try XCTUnwrap(image.cgImage?.cropping(to: crop))).pngData()
+        }
+        let opened = try XCTUnwrap(start(whole, nil))
+        XCTAssertEqual(try start(whole, first), opened)
+        XCTAssertNotEqual(try start(first, nil), opened, "two digits take less")
+    }
+
     /// Only an argument's name stands at the edge: a value that wraps, padded or not, is set in.
     func testAPaddedValueNeverStartsARowAtTheEdge() throws {
-        func rowsAtEdge(_ args: String) throws -> Int {
-            let width: CGFloat = 300
-            let view = ApprovalCode(code: args, folded: nil, arguments: true)
-                .frame(width: width).background(Color.white).environment(\.colorScheme, .light)
-            let host = UIHostingController(rootView: view)
-            host.view.backgroundColor = .white
-            host.view.frame = CGRect(x: 0, y: 0, width: width, height: 400)
-            let shown = UIWindow(frame: host.view.frame)
-            shown.rootViewController = host
-            shown.makeKeyAndVisible()
-            window = shown
-            for _ in 0..<4 {
-                host.view.layoutIfNeeded()
-                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
-            }
-            let image = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
-                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
-            }
-            let cg = try XCTUnwrap(image.cgImage)
-            let data = try XCTUnwrap(cg.dataProvider?.data), bytes = try XCTUnwrap(CFDataGetBytePtr(data))
-            // The first letter's column, inside the block's margin of 10.
-            let columns = Int(11 * image.scale)..<Int(17 * image.scale)
-            let inked = (0..<cg.height).map { y in
-                columns.contains { x in
-                    let at = y * cg.bytesPerRow + x * cg.bitsPerPixel / 8
-                    return Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 400
-                }
-            }
-            // Letters of one row stand together; a row's gap is wider than any inside a letter of these names.
-            var rows = 0, gap = Int.max / 2
-            for ink in inked { if ink { if gap > Int(3 * image.scale) { rows += 1 }; gap = 0 } else { gap += 1 } }
-            return rows
-        }
+        func rowsAtEdge(_ args: String) throws -> Int { try inkedRows(ApprovalCode(code: args, folded: nil, arguments: true)) }
         // The block's own edges may count, the same in every one.
         let edges = try rowsAtEdge("a: b") - 1
         XCTAssertGreaterThanOrEqual(edges, 0)

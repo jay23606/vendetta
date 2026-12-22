@@ -60,13 +60,19 @@ extension MockSocket {
         ]),
     ]
 
-    /// `MUX_APPROVAL=command|edit|long|args|padded|path|partial`: what Deploy's open dialog asks instead.
+    /// `MUX_APPROVAL=command|lines|edit|long|args|padded|path|partial`: what Deploy's open dialog asks instead.
     nonisolated(unsafe) static var openApproval = ProcessInfo.processInfo.environment["MUX_APPROVAL"]
 
     static let openApprovals: [String: [String: JSON]] = [
         "command": [
             "tool": "Bash", "title": "Check every service, then release",
             "code": .string((1...60).map { "curl -fsS https://shop.example/health/\($0) >> checks.txt &&" }.joined(separator: "\n") + "\n./release.sh"),
+        ],
+        "lines": [
+            "tool": "Bash", "title": "Clear the old builds",
+            "code": .string((["# Keeps the three newest builds of every region, then clears what the last release left behind", "cd ~/shop/builds", ""]
+                + (1...9).map { "rm -r region-\($0)/old" }).joined(separator: "\n")),
+            "reason": "Deleting files needs approval.",
         ],
         "long": [
             "tool": "Bash", "title": "Release every region",

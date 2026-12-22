@@ -268,7 +268,8 @@ struct ApprovalNote: View {
     }
 }
 
-/// A command or a call's arguments, monospaced, folded to its first lines until opened.
+/// A command or a call's arguments, monospaced, folded to its first lines until opened. A command of several lines
+/// numbers them, so a wrapped line never reads as the next.
 struct ApprovalCode: View {
     let code: String
     let folded: String?
@@ -302,16 +303,58 @@ struct ApprovalCode: View {
 
     @ViewBuilder private func words(_ text: String) -> some View {
         if arguments {
-            VStack(alignment: .leading, spacing: 0) {
+            rows(text) {
                 ForEach(Array(ApprovalArgument.all(text).enumerated()), id: \.offset) { ApprovalArgumentRow(argument: $1) }
             }
-            .accessibilityElement(children: .combine)
+        } else if let digits {
+            rows(text) {
+                ForEach(Array(Self.split(text).enumerated()), id: \.offset) { ApprovalCodeRow(number: $0 + 1, digits: digits, line: $1) }
+            }
         } else {
             Text(text)
         }
     }
 
-    static func lines(_ text: String) -> Int { text.split(separator: "\n", omittingEmptySubsequences: false).count }
+    /// Read as the one text it is.
+    private func rows(_ text: String, @ViewBuilder _ rows: () -> some View) -> some View {
+        // As far apart as a wrapped line's own.
+        VStack(alignment: .leading, spacing: 2, content: rows)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// How wide the line numbers are, folded or open; nil for a command of one line, which has none.
+    var digits: Int? {
+        let lines = Self.lines(code)
+        return lines > 1 ? String(lines).count : nil
+    }
+
+    static func split(_ text: String) -> [String] {
+        text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
+    }
+
+    static func lines(_ text: String) -> Int { split(text).count }
+}
+
+/// A command's line beside its number: a wrapped one goes on under its words.
+private struct ApprovalCodeRow: View {
+    let number: Int
+    let digits: Int
+    let line: String
+    @ScaledMetric(relativeTo: .footnote) private var gap: CGFloat = 12
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(verbatim: String(repeating: "0", count: digits)).hidden()
+                .overlay(alignment: .trailing) { Text(verbatim: "\(number)").foregroundStyle(Quiet.faint) }
+                .fixedSize()
+                // The largest letters leave their room to the words.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.trailing, min(gap, 16))
+            Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }
 
 /// One argument of a call: its name, and its value's lines.
@@ -324,7 +367,7 @@ struct ApprovalArgument: Equatable {
     /// Those of `text`: `name: value` a line, or `name:` over lines that begin with two spaces.
     static func all(_ text: String) -> [Self] {
         var all: [Self] = []
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in ApprovalCode.split(text) {
             if !all.isEmpty, line.hasPrefix("  ") || line.isEmpty {
                 all[all.count - 1].value += pieces(line.dropFirst(2))
                 all[all.count - 1].beneath = true
@@ -333,7 +376,7 @@ struct ApprovalArgument: Equatable {
                 let lines = value.isEmpty ? [] : pieces(value.hasPrefix(" ") ? value.dropFirst() : value)
                 all.append(.init(name: String(line[...colon]), value: lines, beneath: lines.count > 1))
             } else {
-                all.append(.init(name: "", value: pieces(line)))
+                all.append(.init(name: "", value: pieces(line[...])))
             }
         }
         return all
@@ -362,7 +405,7 @@ private struct ApprovalArgumentRow: View {
     }
 
     private var beneath: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
             if !argument.name.isEmpty { Text(argument.name).fixedSize(horizontal: false, vertical: true) }
             ForEach(Array(argument.value.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
