@@ -24,7 +24,9 @@ says() { grep -q "text=.*$2" "$out/$1.txt"; }
 chat() {
   until_says Master; look list; to "shot $out/list.png"
   to "openurl vendetta://topic/t-thinking"; until_has composer
-  to "tapid composer; type Smoke check from isim"; until_has send
+  # Typed before the field has the focus, the words go nowhere.
+  to "tapid composer"; wait_for grep -q 'id=composer .*(editing)'
+  to "type Smoke check from isim"; until_has send
   to "tapid send"
   until_says "Smoke check from isim"; look chat; to "shot $out/chat.png"
 }
