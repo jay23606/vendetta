@@ -276,7 +276,7 @@ extension AppModel {
     }
 
     /// Works out the menus, swipes and Stop of chats `ids` and their managers
-    /// again, for those whose facts changed: the chat, its unread, its worker's
+    /// again, for those whose facts changed: the chat, its unread, its agent's
     /// reach, its pin, voice, its managers' names, and the owner's changes on
     /// their way.
     func refreshMenus(_ ids: some Sequence<String>) {
@@ -288,7 +288,7 @@ extension AppModel {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             let facts = RowMenu.Facts(
                 topic: topic, unread: feed.homeUnread > 0, marked: hasUnread(chats: [id]),
-                away: unreachableWorker(topic) != nil, pinned: pins.pinned(agent: id), voice: listing.transcription,
+                away: outOfReach(topic) != nil, pinned: pins.pinned(agent: id), voice: listing.transcription,
                 voiceMode: voiceModeOn,
                 names: Dictionary(
                     topic.managers.compactMap { manager in listing.topics[manager].map { (manager, $0.title) } },

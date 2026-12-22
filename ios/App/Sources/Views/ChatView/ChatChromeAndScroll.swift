@@ -59,7 +59,7 @@ struct ChatMenu: View {
 extension ChatMenu {
     /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach.
     private func restartable(_ info: Topic) -> Bool {
-        info.state != .exited && !info.starting && info.access.manages && model.unreachableWorker(info) == nil
+        info.state != .exited && !info.starting && info.access.manages && model.outOfReach(info) == nil
     }
 }
 

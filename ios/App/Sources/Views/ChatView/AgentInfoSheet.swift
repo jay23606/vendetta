@@ -516,7 +516,7 @@ struct AgentInfoSheet: View {
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("agent-info-usage")
                 }
-                if info.state != .exited, !info.starting, info.access.manages, model.unreachableWorker(info) == nil {
+                if info.state != .exited, !info.starting, info.access.manages, model.outOfReach(info) == nil {
                     SheetButton(title: "Restart", busy: model.restarting.contains(topic)) {
                         requestRestart(topic, asking: $restartAsking, model: model)
                     }

@@ -248,8 +248,8 @@ extension AppModel {
         guard let topic else { return nil }
         if let host = unreachableWorker(topic) { return .host(host) }
         if let note = topic.access.composerNote { return .share(note: note) }
-        if let sandbox = topic.sandbox, let down = sandbox.stateLabel, shownState(topic) != .exited {
-            return .sandbox(name: sandbox.name, down: down)
+        if let sandbox = topic.sandbox, sandbox.stateLabel != nil, shownState(topic) != .exited {
+            return .sandbox(name: sandbox.name)
         }
         return nil
     }
@@ -289,7 +289,7 @@ extension AppModel {
         switch gone {
         case .host(let worker): unreachableNote(worker.name)
         case .share(let note): note
-        case .sandbox(let name, let down): "\(name) is \(down), so this chat is read-only."
+        case .sandbox(let name): sandboxDownNote(name: name)
         }
     }
 
@@ -834,7 +834,7 @@ extension AppModel {
 enum OutOfReach: Equatable {
     case host(WireTopicWorker)
     case share(note: String)
-    case sandbox(name: String, down: String)
+    case sandbox(name: String)
 
     var host: WireTopicWorker? {
         if case .host(let worker) = self { worker } else { nil }

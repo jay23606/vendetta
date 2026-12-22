@@ -34,7 +34,7 @@ struct ChatBarMenuItems: View {
         } ?? []
         let sections = ChatAction.items(
             .bar, for: chat, voiceMode: model.voiceModeOn, unread: topic.map { model.hasUnread(chats: [$0]) } ?? false,
-            unreachable: model.unreachableWorker(info) != nil, pinned: topic.map { model.pins.pinned(agent: $0) } ?? false,
+            unreachable: model.outOfReach(info) != nil, pinned: topic.map { model.pins.pinned(agent: $0) } ?? false,
             pending: pending)
         Picker("View", selection: $mode) {
             ForEach(ChatViewMode.allCases) { mode in

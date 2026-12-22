@@ -349,7 +349,7 @@ struct ChatMenuSections: View {
     var perform: (ChatAction) -> Void
 
     var body: some View {
-        let away = model.unreachableWorker(topic) != nil
+        let away = model.outOfReach(topic) != nil
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
             if index == sections.count - 1 && !away {

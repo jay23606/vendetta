@@ -3230,8 +3230,14 @@ extension AppModelTests {
         let model = try await sharedModel()
         func gone(_ id: String) throws -> OutOfReach? { model.outOfReach(try XCTUnwrap(model.state.topics[id])) }
         let stopped = try XCTUnwrap(gone("t-approval"))
-        XCTAssertEqual(stopped, .sandbox(name: "home", down: "stopped"))
-        XCTAssertEqual(model.note(stopped), "home is stopped, so this chat is read-only.")
+        XCTAssertEqual(stopped, .sandbox(name: "home"))
+        XCTAssertEqual(model.note(stopped), "This chat is read-only until home runs again.")
+        // Read-only in its row's menu too: nothing its agent would have to do.
+        func offers(_ id: String) -> Set<ChatAction> { Set(model.feed(id).menu.sections(under: nil).joined().map(\.action)) }
+        let acts: Set<ChatAction> = [.restart, .stop, .terminal, .delete]
+        XCTAssertTrue(acts.isSubset(of: offers("t-question")))
+        XCTAssertTrue(acts.isDisjoint(with: offers("t-approval")), "\(offers("t-approval"))")
+        XCTAssertTrue(offers("t-approval").contains(.mute))
         // Nobody knows what it waits on now: neither its state nor its words ask.
         XCTAssertEqual(model.headState(try XCTUnwrap(model.state.topics["t-approval"])), .unknown)
         XCTAssertNil(model.feed("t-approval").words.ask)
