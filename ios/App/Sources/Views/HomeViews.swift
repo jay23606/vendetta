@@ -127,7 +127,7 @@ struct HistoryList: View {
             if canKeep(entry) {
                 let kept = model.shown(entry).kept
                 Button { Task { await model.setKept(entry, !kept) } } label: {
-                    kept ? Label("Don’t keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
+                    kept ? Label("Don't keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
                 }
                 .tint(Quiet.muted)
             }
@@ -143,7 +143,7 @@ struct HistoryList: View {
             if canKeep(entry) {
                 let kept = model.shown(entry).kept
                 Button { Task { await model.setKept(entry, !kept) } } label: {
-                    kept ? Label("Don’t keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
+                    kept ? Label("Don't keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
                 }
                 .disabled(model.keeping.contains(model.keepKey(entry)) || model.deletingAgents.contains(entry.id))
                 .accessibilityIdentifier("history-keep")

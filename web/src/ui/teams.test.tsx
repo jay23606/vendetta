@@ -94,7 +94,7 @@ test("New agent in team starts one in the manager's project and team, beneath it
   await user.click(await waitFor(() => main("Fix the HUD resize").getByRole("button", { name: "More" })));
   await user.click(await screen.findByRole("menuitem", { name: "New agent in team…" }));
   const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
-  expect(chat.getByTestId("new-chat-in-team")).toHaveTextContent(/^Joins Fix the HUD resize’s team$/);
+  expect(chat.getByTestId("new-chat-in-team")).toHaveTextContent(/^Joins Fix the HUD resize's team$/);
   // Sent to its manager's team, never to the Master.
   expect(chat.queryByRole("button", { name: "Send to Master" })).toBeNull();
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Check the HUD on a second monitor");
@@ -301,9 +301,9 @@ test("a sub-manager leaves its team keeping its own, and a manager never joins a
   expect(one(docs(), "Web client parity")).toHaveAttribute("data-depth", "2");
   // A sub-manager's menu offers leaving its team, never dissolving its own.
   await rightClick(user, one(docs(), "API reference lead"));
-  await screen.findByRole("menuitem", { name: "Remove from Docs lead’s team" });
+  await screen.findByRole("menuitem", { name: "Remove from Docs lead's team" });
   expect(screen.queryByRole("menuitem", { name: "Stop managing" })).toBeNull();
-  await user.click(screen.getByRole("menuitem", { name: "Remove from Docs lead’s team" }));
+  await user.click(screen.getByRole("menuitem", { name: "Remove from Docs lead's team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Docs lead's team$/));
   await waitFor(() => expect(one(docs(), "API reference lead")).not.toHaveClass("row--member"));
   expect(managerTag(one(docs(), "API reference lead"))).toHaveAccessibleName("Hide 2 agents");
@@ -384,7 +384,7 @@ test("removes agents from their manager, and confirms before dissolving a team",
   const { user } = await openApp();
   // A member's own menu.
   await rightClick(user, byTitle("Resumed audit"));
-  await user.click(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize’s team" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize's team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Fix the HUD resize's team$/));
   await waitFor(() => expect(byTitle("Resumed audit")).not.toHaveClass("row--member"));
   await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-fold[title="Hide 1 agent"]`)).not.toBeNull());

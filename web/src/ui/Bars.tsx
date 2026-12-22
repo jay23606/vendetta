@@ -70,7 +70,7 @@ function DirectBanner({ name }: { name: string }) {
       {open && (
         <Dialog title={`Direct to ${name}`} onClose={() => setOpen(false)}>
           <p>
-            Your coordinator isn’t answering, so this browser talks to {name} directly. It moves back once the coordinator answers.
+            Your coordinator isn't answering, so this browser talks to {name} directly. It moves back once the coordinator answers.
           </p>
         </Dialog>
       )}
@@ -172,7 +172,7 @@ export function QueueDialog({ topic, onClose }: { topic: string; onClose: () => 
         </div>
       )}
       {queue?.sending && <p className="muted small">A queued message is with the agent; the next waits for its turn to end.</p>}
-      <p className="section-label">Sent in order, each after the agent’s turn ends</p>
+      <p className="section-label">Sent in order, each after the agent's turn ends</p>
       {items.length === 0 && <p className="muted">Nothing is waiting.</p>}
       <ol className="queue-list">
         {items.map((item, index) => (

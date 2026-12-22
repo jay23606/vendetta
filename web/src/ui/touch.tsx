@@ -450,7 +450,7 @@ export function usePullUpToRefresh(refresh: () => Promise<boolean>, scroller: Re
     ) : phase.kind === "done" ? (
       <div className={cx("pull-up pull-up--pill", phase.ok ? "is-ok" : "is-failed")} role="status">
         {phase.ok ? <CircleCheck size={15} aria-hidden /> : <CircleAlert size={15} aria-hidden />}
-        {phase.ok ? "Up to date" : "Couldn’t reach Vendetta"}
+        {phase.ok ? "Up to date" : "Couldn't reach Vendetta"}
       </div>
     ) : pull > 6 ? (
       <div className={cx("pull-up pull-up--ring", progress >= 1 && "is-full")} style={{ opacity: progress, bottom: `calc(100% + ${Math.max(6, (pull - 30) / 2)}px)`, scale: String(0.6 + 0.4 * progress) }} aria-hidden>

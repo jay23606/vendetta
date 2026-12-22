@@ -182,7 +182,7 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
   await waitFor(() => expect(toast()).toHaveTextContent("Starting Billing lead"));
   expect([...started]).toEqual([{ folder: "/home/demo/billing", id: "lead" }]);
   await waitFor(() => expect(within(head()).queryByRole("button", { name: "Start" })).toBeNull());
-  expect(await openAbout(user, "Billing lead")).toHaveTextContent("Always runs: its project’s vendetta.toml declares it");
+  expect(await openAbout(user, "Billing lead")).toHaveTextContent("Always runs: its project's vendetta.toml declares it");
 });
 
 test("a schedule from a project's file is marked and read-only: pause and run now, never edit or delete", async () => {

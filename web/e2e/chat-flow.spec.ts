@@ -53,7 +53,7 @@ test("an entry that is no pairing code says so", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Pairing code or link").fill("not a code");
   await page.getByRole("button", { name: "Pair", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText("That isn’t a Vendetta pairing code.");
+  await expect(page.getByRole("alert")).toHaveText("That isn't a Vendetta pairing code.");
 });
 
 test("orders Master first, then live agents newest first with each team beneath its manager, whatever they wait on, and badges unread", async ({ page }) => {

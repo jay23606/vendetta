@@ -255,7 +255,7 @@ export function useChatScroll({
     void (async () => {
       const id = focus.anchor ? await store.findReply(topic, focus.anchor) : undefined;
       if (!id) {
-        if (focus.anchor) store.showToast("That reply isn’t in this chat; showing its end", true);
+        if (focus.anchor) store.showToast("That reply isn't in this chat; showing its end", true);
         bottom.current = true;
         scrollToBottom();
         return;

@@ -12,7 +12,7 @@ import { Button, TeamTags, cx } from "./common";
 function phaseText(phase: VoicePhase, heard: boolean): { status: string; hint: string; tone: string } {
   switch (phase) {
     case "listening":
-      return { status: heard ? "Listening" : "Speak now", hint: heard ? "Pause when you’re done; it sends by itself." : "Start talking.", tone: heard ? "live" : "ready" };
+      return { status: heard ? "Listening" : "Speak now", hint: heard ? "Pause when you're done; it sends by itself." : "Start talking.", tone: heard ? "live" : "ready" };
     case "sending":
       return { status: "Sending", hint: "Its reply will be read aloud.", tone: "quiet" };
     case "waiting":
@@ -170,17 +170,17 @@ function callText(phase: CallPhase, name: string, working: boolean): { status: s
     case "connecting":
       return { status: "Connecting", hint: "Allow the microphone if asked.", tone: "quiet" };
     case "hearing":
-      return { status: "Listening", hint: "Pause when you’re done.", tone: "live" };
+      return { status: "Listening", hint: "Pause when you're done.", tone: "live" };
     case "thinking":
       return { status: "Thinking", hint: working ? `${name} is working.` : "", tone: "quiet" };
     case "speaking":
       return { status: "Speaking", hint: "Talk over it to cut in.", tone: "live" };
     case "muted":
-      return { status: "Muted", hint: "It doesn’t hear you. It still speaks.", tone: "quiet" };
+      return { status: "Muted", hint: "It doesn't hear you. It still speaks.", tone: "quiet" };
     case "ended":
       return { status: "Ended", hint: "", tone: "quiet" };
     default:
-      return { status: "Listening", hint: working ? `${name} is working. Ask how it’s going.` : "Talk any time.", tone: "ready" };
+      return { status: "Listening", hint: working ? `${name} is working. Ask how it's going.` : "Talk any time.", tone: "ready" };
   }
 }
 

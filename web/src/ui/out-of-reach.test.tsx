@@ -91,9 +91,9 @@ test("while its sandbox is down a chat's menus and window offer nothing its agen
 test("an approval only its terminal answers says so while its agent waits here", async () => {
   await openApp("#/topic/t9");
   await mock("/state?topic=t9&state=approval");
-  await waitFor(() => expect(screen.getByText("Answer it in the agent’s terminal.")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText("Answer it in the agent's terminal.")).toBeInTheDocument());
   await mock("/sandbox?name=groceries&state=unreachable");
-  await waitFor(() => expect(screen.queryByText("Answer it in the agent’s terminal.")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Answer it in the agent's terminal.")).toBeNull());
 });
 
 test("another person's approval is theirs to give, and never asks for their agent's terminal", async () => {
@@ -101,7 +101,7 @@ test("another person's approval is theirs to give, and never asks for their agen
   try {
     await mock("/state?topic=ts1&state=approval");
     await waitFor(() => expect(strip()).toHaveTextContent("Waiting for Ana's approval"));
-    expect(screen.queryByText("Answer it in the agent’s terminal.")).toBeNull();
+    expect(screen.queryByText("Answer it in the agent's terminal.")).toBeNull();
   } finally {
     await mock("/sharing?off");
   }

@@ -180,7 +180,7 @@ test.describe("on a computer", () => {
     await expect(overview.getByRole("alert")).toHaveText("Alt ↓ is already Next chat.");
     await expect(overview).toContainText("Press the keys");
     await page.keyboard.press("Control+l");
-    await expect(overview).toContainText("It replaces the browser’s own: it goes to the address bar.");
+    await expect(overview).toContainText("It replaces the browser's own: it goes to the address bar.");
     await overview.getByRole("button", { name: "Reset Mark as read" }).click();
     await expect(overview).toContainText("Alt R");
     await expect(overview.locator(".shortcut__note")).toHaveCount(0);

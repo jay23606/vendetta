@@ -115,7 +115,7 @@ function Session({ session }: { session: SessionUsage }) {
 function Details({ info, now, topic, reread }: { info: AgentInfo; now: number; topic: string; reread: () => void }) {
   const host = useApp((s) => s.workerNameOf(s.state.topics[topic]?.worker));
   if (!info.supported) {
-    return <p className="usage__unsupported">Vendetta can’t read usage for {providerName(info.provider)} agents yet.</p>;
+    return <p className="usage__unsupported">Vendetta can't read usage for {providerName(info.provider)} agents yet.</p>;
   }
   const { model, context, session, limits, plan, credits } = info;
   const percent = context?.window ? percentOf(context.used, context.window) : undefined;
@@ -253,7 +253,7 @@ function Source({ info, error, readAt, asked, now }: { info?: AgentInfo; error?:
       {info?.supported && (
         <>
           {readAt !== undefined && " · "}
-          From the agent’s own records
+          From the agent's own records
           {info.asOfMs ? ` · as of ${recordedAgo(info.asOfMs, now)}` : ""}
         </>
       )}
@@ -267,7 +267,7 @@ function Body({ topic, info, error, asked, now, refresh }: { topic: string; info
     <div className="usage" aria-busy={asked || (!info && !error) || undefined}>
       {error && (
         <div className="usage__error" role="alert">
-          <p>{info ? `Couldn’t refresh: ${error}` : error}</p>
+          <p>{info ? `Couldn't refresh: ${error}` : error}</p>
           {!info && (
             <Button size="sm" onClick={refresh} busy={asked}>
               Try again
@@ -280,7 +280,7 @@ function Body({ topic, info, error, asked, now, refresh }: { topic: string; info
       ) : (
         !error && (
           <div className="inspection-state" role="status">
-            <Spinner /> Reading the agent’s records
+            <Spinner /> Reading the agent's records
           </div>
         )
       )}

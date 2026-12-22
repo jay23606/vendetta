@@ -9137,7 +9137,7 @@ public func FfiConverterTypeKitHint_lower(_ value: KitHint) -> RustBuffer {
  */
 public struct KitHostWords {
     /**
-     * "vm", "This computer"; for a shared project "Ana’s sandbox".
+     * "vm", "This computer"; for a shared project "Ana's sandbox".
      */
     public var host: String
     /**
@@ -9153,7 +9153,7 @@ public struct KitHostWords {
     // declare one manually.
     public init(
         /**
-         * "vm", "This computer"; for a shared project "Ana’s sandbox".
+         * "vm", "This computer"; for a shared project "Ana's sandbox".
          */host: String, 
         /**
          * "shop", "new sandbox", or "sandbox" where its name is not known.

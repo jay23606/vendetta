@@ -147,7 +147,7 @@ test("photos and files go with an agent's first message, an admin's project too;
   await page.getByRole("menuitemradio", { name: /^Manager/ }).click();
   await expect(screen(page).getByRole("button", { name: "Attach" })).toHaveCount(0);
   await expect(screen(page).getByRole("button", { name: "Start the manager in Chats" })).toBeDisabled();
-  await expect(screen(page).locator(".new-chat__refused")).toHaveText("A manager’s request is text or a voice note: remove the attachments, or start an Agent.");
+  await expect(screen(page).locator(".new-chat__refused")).toHaveText("A manager's request is text or a voice note: remove the attachments, or start an Agent.");
   await shot(page, "new-chat-manager-attachments");
   // An agent takes them, in the one create request.
   await screen(page).getByRole("button", { name: "Type: Manager" }).click();

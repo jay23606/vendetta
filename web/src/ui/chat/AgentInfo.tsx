@@ -199,7 +199,7 @@ function Runs({ topic, info, provider }: { topic: string; info: Topic; provider?
               {info.staleBuild && <UpdateNote topic={info} />}
             </Row>
           )}
-          <Row label="Model">{facts?.supported ? <ModelPicks topic={topic} info={facts} reread={() => void refresh()} /> : facts || error ? <span className="about__aside">{error ?? "Not recorded"}</span> : <Spinner size={13} label="Reading the agent’s records" />}</Row>
+          <Row label="Model">{facts?.supported ? <ModelPicks topic={topic} info={facts} reread={() => void refresh()} /> : facts || error ? <span className="about__aside">{error ?? "Not recorded"}</span> : <Spinner size={13} label="Reading the agent's records" />}</Row>
           {info.permissionMode && <Row label="Permissions">{permissionModeLabel(info.permissionMode) ?? info.permissionMode}</Row>}
           {context && (
             <Row label="Context">

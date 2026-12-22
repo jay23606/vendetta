@@ -153,12 +153,12 @@ struct VoiceCallBar: View {
         let working = call.agent == .running
         switch phase {
         case .starting, .connecting: return "Allow the microphone if asked."
-        case .hearing: return "Pause when you’re done."
+        case .hearing: return "Pause when you're done."
         case .thinking: return working ? "\(name) is working." : nil
         case .speaking: return "Talk over it to cut in."
-        case .muted: return "It doesn’t hear you. It still speaks."
+        case .muted: return "It doesn't hear you. It still speaks."
         case .ended: return nil
-        case .listening: return working ? "\(name) is working. Ask how it’s going." : "Talk any time."
+        case .listening: return working ? "\(name) is working. Ask how it's going." : "Talk any time."
         }
     }
 }

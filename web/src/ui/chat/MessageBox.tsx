@@ -249,7 +249,7 @@ function TerminalAnswer({ topic, info }: { topic: string; info: Topic }) {
   return (
     <div className="box__approval" role="alert">
       {call && <code>{toolText(call)}</code>}
-      <p>Answer it in the agent’s terminal.</p>
+      <p>Answer it in the agent's terminal.</p>
       <Button size="sm" icon={<SquareTerminal size={14} />} onClick={() => store.inspect(topic)}>
         Open terminal
       </Button>

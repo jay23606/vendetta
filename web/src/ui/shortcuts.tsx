@@ -596,7 +596,7 @@ function ListHelp({ pages }: { pages: string[] }) {
   return (
     <div className="list-help">
       <p>
-        <Caps keys="1" />–<Caps keys="9" /> open a list’s first nine rows
+        <Caps keys="1" />–<Caps keys="9" /> open a list's first nine rows
         {first && (
           <>
             , <Caps keys={first} /> and a digit the next nine ({first}1–{first}9){second && <>, <Caps keys={second} /> and a digit the nine after</>}

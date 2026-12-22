@@ -370,7 +370,7 @@ extension AppModel {
             self.pendingPush = nil
             guard self.current == from else { return }
             self.toast = Toast(
-                text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn’t reach Vendetta to open that chat",
+                text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn't reach Vendetta to open that chat",
                 isError: true)
         }
         pendingPush = (target, from, expiry)

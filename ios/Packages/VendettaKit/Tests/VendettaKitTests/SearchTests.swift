@@ -11,7 +11,7 @@ func largeState(chats: Int = 200, messages: Int = 500, accented: Int = 50) -> Ch
     let words = [
         "deploy", "cache", "tests", "release", "notes", "checkout", "anchor", "build", "pipeline", "schema",
         "migration", "the", "and", "with", "fixes", "panel", "server", "client", "socket", "worker", "queue",
-        "review", "branch", "merge", "commit", "Swift", "Rust", "React", "layout", "—", "→", "it’s", "“done”", "🚀",
+        "review", "branch", "merge", "commit", "Swift", "Rust", "React", "layout", "—", "→", "it's", "“done”", "🚀",
     ]
     var seed: UInt64 = 42
     func next() -> Int {

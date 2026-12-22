@@ -21,7 +21,7 @@ export function TerminalView({ text, action }: { text: string; action?: ReactNod
   return (
     <div className="terminal">
       <p className="terminal__note">
-        <Eye size={13} aria-hidden /> Read-only snapshot of the agent’s screen
+        <Eye size={13} aria-hidden /> Read-only snapshot of the agent's screen
         {action}
       </p>
       <pre ref={ref} tabIndex={0} aria-label="Terminal snapshot">
@@ -95,7 +95,7 @@ export function Inspector({ topic }: { topic?: string }) {
   if (!topic || !info) {
     return (
       <aside className="inspector" aria-label="Details">
-        <p className="inspector__root muted">This chat takes Vendetta’s own commands: type / to see them.</p>
+        <p className="inspector__root muted">This chat takes Vendetta's own commands: type / to see them.</p>
       </aside>
     );
   }

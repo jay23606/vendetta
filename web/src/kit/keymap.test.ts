@@ -126,7 +126,7 @@ describe("the keymap", () => {
     expect(reserved("Alt+2", true)).toBeUndefined();
     expect(refusal("Ctrl+W", false)).toBe("The browser keeps Ctrl W: it closes the tab.");
     expect(refusal("Ctrl+L", false)).toBeUndefined();
-    expect(warning("Ctrl+L", false)).toBe("It replaces the browser’s own: it goes to the address bar.");
+    expect(warning("Ctrl+L", false)).toBe("It replaces the browser's own: it goes to the address bar.");
   });
 });
 

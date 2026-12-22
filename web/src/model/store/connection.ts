@@ -299,7 +299,7 @@ export class ConnectionSlice {
     const what = frame?.type ? `a ${String(frame.type)} update` : "an update";
     const now = Date.now();
     if (now - this.startedOver < 60_000) {
-      this.showToast(`Couldn’t read ${what} from Vendetta: ${error instanceof Error ? error.message : String(error)}`, true);
+      this.showToast(`Couldn't read ${what} from Vendetta: ${error instanceof Error ? error.message : String(error)}`, true);
       return;
     }
     this.startedOver = now;

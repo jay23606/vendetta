@@ -270,7 +270,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           // Create replied before the chat arrived: it starts, as its own chat will say.
           <Empty icon={<Spinner size={22} label={opening.title} />} title={opening.title} />
         ) : synced && !carrying ? (
-          <Empty title="This chat is gone">The agent’s chat was removed. Pick another from the list.</Empty>
+          <Empty title="This chat is gone">The agent's chat was removed. Pick another from the list.</Empty>
         ) : (
           <Empty icon={<Spinner size={22} label="Loading the chat" />} title="Loading the chat" />
         )}

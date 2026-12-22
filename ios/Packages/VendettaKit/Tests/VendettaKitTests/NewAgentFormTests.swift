@@ -126,7 +126,7 @@ final class NewAgentFormTests: XCTestCase {
         XCTAssertEqual(form.create, ["project": "soup", "cwd": "", "group": "g1", "provider": "claude"])
         form.know(try known([chats, shop]))
         XCTAssertEqual(form.project?.name, "soup")
-        XCTAssertEqual(form.shown.refused, "Ana’s Vendetta is unreachable")
+        XCTAssertEqual(form.shown.refused, "Ana's Vendetta is unreachable")
     }
 
     /// Model, effort, and team are the harness's they were picked for, whatever changes it.

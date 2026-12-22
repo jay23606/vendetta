@@ -215,9 +215,9 @@ pub fn card(approval: &Approval) -> ApprovalCard {
         args_folded: folded(args.as_deref()),
         args,
         partial: approval.partial.then(|| PartialWords {
-            note: "Not all of this request is shown here. The agent’s terminal shows it whole."
+            note: "Not all of this request is shown here. The agent's terminal shows it whole."
                 .into(),
-            confirm: "Allow a request you can’t see all of?".into(),
+            confirm: "Allow a request you can't see all of?".into(),
         }),
         reason: text(&approval.reason),
         open: approval.decision.is_none(),

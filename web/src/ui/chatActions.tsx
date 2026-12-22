@@ -64,7 +64,7 @@ export const stopConfirmation = (topic: Topic): Confirmation =>
     ? {
         // Its file keeps it running: the owner's stop pauses it until Start.
         title: `Pause ${chat.displayName(store.state, topic.id)}?`,
-        message: "Its project’s vendetta.toml keeps it running, so stopping it pauses it: the process exits, its conversation is kept, and it stays stopped until you start it again.",
+        message: "Its project's vendetta.toml keeps it running, so stopping it pauses it: the process exits, its conversation is kept, and it stays stopped until you start it again.",
         confirm: "Pause agent",
         danger: true,
         onConfirm: () => void store.stopAgent(topic.id),

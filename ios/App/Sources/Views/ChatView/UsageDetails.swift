@@ -74,7 +74,7 @@ struct UsageDetails: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let info = reader.info {
                     if info.supported == false {
-                        Text("Vendetta can’t read usage for \(info.providerName) agents yet.").secondLine()
+                        Text("Vendetta can't read usage for \(info.providerName) agents yet.").secondLine()
                             .padding(.horizontal, Quiet.Metrics.side).padding(.top, 16)
                     } else {
                         content(info)

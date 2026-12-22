@@ -29,7 +29,7 @@ export function Pairing() {
   }, [error]);
   const pair = (target: PairingLink | undefined) => {
     if (!target) {
-      store.pairingError = "That isn’t a Vendetta pairing code.";
+      store.pairingError = "That isn't a Vendetta pairing code.";
       store.changed();
       return;
     }
@@ -267,11 +267,11 @@ export function Settings({ section }: { section?: "shortcuts" }) {
                 />
               }
             >
-              How tall the chat list’s rows are.
+              How tall the chat list's rows are.
             </SettingRow>
             <AccentPicker />
             <SettingRow title="Match project colors" control={<Switch checked={matchProjects} label="Match project colors" onChange={(on) => store.setMatchProjects(on)} />}>
-              A chat takes its team’s color, or its project’s, and a project’s pages take the project’s.
+              A chat takes its team's color, or its project's, and a project's pages take the project's.
             </SettingRow>
           </SettingGroup>
           <SettingGroup title="Chats" note={HERE}>
@@ -290,10 +290,10 @@ export function Settings({ section }: { section?: "shortcuts" }) {
               How many each project lists before See all.
             </SettingRow>
             <SettingRow title="Projects follow the open chat" control={<Switch checked={followProjects} label="Projects follow the open chat" onChange={(on) => store.setFollowProjects(on)} />}>
-              The open chat’s project lists all its agents, and the others fold to their names.
+              The open chat's project lists all its agents, and the others fold to their names.
             </SettingRow>
             <SettingRow title="Show thinking" control={<Switch checked={showThinking} label="Show thinking" onChange={(on) => store.setShowThinking(on)} />}>
-              The agent’s reasoning between replies. It is never read aloud.
+              The agent's reasoning between replies. It is never read aloud.
             </SettingRow>
             <SettingRow title="Show tool calls" control={<Switch checked={showToolCalls} label="Show tool calls" onChange={(on) => store.setShowToolCalls(on)} />}>
               A line for each, between the replies.
@@ -318,7 +318,7 @@ export function Settings({ section }: { section?: "shortcuts" }) {
               }
             >
               {permission === "denied"
-                ? "Blocked in the browser’s site settings."
+                ? "Blocked in the browser's site settings."
                 : permission === "unsupported"
                   ? "This browser has no notifications."
                   : "New messages while this tab is hidden or on another chat. A focused tab also quiets the phone."}
@@ -340,7 +340,7 @@ export function Settings({ section }: { section?: "shortcuts" }) {
               {pushProblem ? <span className="push-problem">{pushProblem}</span> : "Messages, questions, and alerts reach this browser with no tab open. A click opens the chat."}
             </SettingRow>
             <SettingRow title="Manager updates" control={<Switch checked={!!managerUpdates} label="Manager updates" disabled={managerUpdates === undefined} onChange={(on) => void store.setManagerUpdates(on)} />}>
-              A manager’s replies to its team’s updates alert you too. While off, they fold in its chat. Each manager’s menu can override this.
+              A manager's replies to its team's updates alert you too. While off, they fold in its chat. Each manager's menu can override this.
             </SettingRow>
           </SettingGroup>
           <SettingGroup title="Alerts" note={HERE}>
@@ -372,14 +372,14 @@ export function Settings({ section }: { section?: "shortcuts" }) {
               {permission === "granted"
                 ? "An alert also shows as a notification while this tab is hidden."
                 : permission === "denied"
-                  ? "Blocked in the browser’s site settings."
+                  ? "Blocked in the browser's site settings."
                   : permission === "unsupported"
                     ? "This browser has no notifications."
                     : "Allow notifications so an alert also shows while this tab is hidden."}
             </SettingRow>
           </SettingGroup>
           <SettingGroup title="Listening">
-            <SettingRow title="Voice">{narration ? "The server’s voice reads replies. This browser keeps them, so a replay is instant." : "The server has no voice service, so the browser’s own voice reads replies."}</SettingRow>
+            <SettingRow title="Voice">{narration ? "The server's voice reads replies. This browser keeps them, so a replay is instant." : "The server has no voice service, so the browser's own voice reads replies."}</SettingRow>
           </SettingGroup>
           <SettingGroup title="This browser">
             <SettingRow

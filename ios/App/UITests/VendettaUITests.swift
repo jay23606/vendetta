@@ -288,7 +288,7 @@ final class VendettaUITests: XCTestCase {
         openChat(app, "topic-t-approval")
         let allow = app.buttons["approval-Allow once"]
         press(allow)
-        let dialog = app.alerts["Allow a request you can’t see all of?"]
+        let dialog = app.alerts["Allow a request you can't see all of?"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
         screenshot(app, "approval-partial")
         dialog.buttons["Cancel"].firstMatch.tap()
