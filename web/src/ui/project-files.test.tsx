@@ -336,11 +336,11 @@ test("a project's search opens the folded team that holds the match, with nothin
   const found = () => all(".row__title", agents()).map(norm);
   await waitFor(() => expect(found()).toContain("Billing lead"));
   expect(found()).not.toContain("Ledger tests");
-  expect(all(".team-fold:enabled", agents())).not.toHaveLength(0);
+  expect(all(".team-fold", agents()).filter((b) => !(b as HTMLButtonElement).disabled)).not.toHaveLength(0);
   const search = main.getByRole("searchbox", { name: "Search billing" });
   await user.type(search, "ledger");
   await waitFor(() => expect(found()).toEqual(["Billing lead", "Ledger tests"]));
-  expect(all(".team-fold:enabled", agents())).toHaveLength(0);
+  expect(all(".team-fold", agents()).filter((b) => !(b as HTMLButtonElement).disabled)).toHaveLength(0);
   await user.clear(search);
   await waitFor(() => expect(found()).not.toContain("Ledger tests"));
 });
