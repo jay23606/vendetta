@@ -107,28 +107,26 @@ def _marked(name, token):
 
 def kill_marked(name, token, grace=3.0):
     """Stops every process of this user whose environment has `name=token`: SIGTERM once,
-    as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds after the first.
+    as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds later.
     Returns the command name of each process it signalled, by PID."""
-    signalled = {}
-    deadline = None
-    while True:
-        found = _marked(name, token)
-        if not found:
-            return signalled
-        # Not before listing them, which takes `ps` seconds on a loaded Mac.
-        deadline = deadline or time.monotonic() + grace
-        number = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
+    signalled, asked = {}, {}
+    while found := _marked(name, token):
+        # Each has its own time: `ps` can take seconds on a loaded Mac, and miss one at first.
+        now = time.monotonic()
+        if all(now - asked.get(pid, now) > grace + 2 for pid in found):
+            break
         for pid, comm in found.items():
-            if number == signal.SIGTERM and pid in signalled:
+            if pid in asked and now - asked[pid] < grace:
                 continue
+            number = signal.SIGKILL if pid in asked else signal.SIGTERM
             signalled[pid] = comm
+            asked.setdefault(pid, now)
             try:
                 os.kill(pid, number)
             except OSError:
                 pass
-        if number == signal.SIGKILL and time.monotonic() > deadline + 2:
-            return signalled
         time.sleep(0.1)
+    return signalled
 
 
 def _tmux_socket(argv):
