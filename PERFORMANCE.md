@@ -142,10 +142,10 @@ change) or `model.feed(topic)` (one chat's latest message, queue, and progress).
   `WorkedOut` keeps what a screen lists until the listing (told apart by identity, not chat by
   chat) or the words change; counts over all chats are `Listing.roll`, worked out once per
   listing. At 600 chats (`ManyChatsTests.testWhatRedrawsCostEachScreen`, debug), a redraw with
-  the same chats: the @ list 5.8 → 1.1 ms, a manager's sheet 12.3 → 4.9 ms, Send to agent
-  8.2 → 5.1 ms, the other forms as before; a chat's change on a project's screen 43.8 → 27.2 ms.
-  Working lists out in `onChange` and
-  setting state instead draws the screen twice for each change of a chat.
+  the same chats: the @ list 5.8 → 1.1 and 1.5 ms (two runs after), a manager's sheet 12.3 → 4.9
+  and 4.3 ms; a chat's change on a project's screen 43.8 → 27.2 and 28.3 ms. The other screens
+  show no gain: on a busier computer they measured the same or slower. Working lists out in
+  `onChange` and setting state instead draws the screen twice for each change of a chat.
 - An alert's sound set up `AVAudioSession` and `AVAudioPlayer` on the main thread; a simulator
   without audio held it ~25 s per call (a 30 s freeze in the UI tests). They run on their own queue.
 
