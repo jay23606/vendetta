@@ -26,7 +26,7 @@ import { useMinute } from "../minute";
 import { copyToClipboard } from "../plugin/Forward";
 import { useRowWords } from "../rowWords";
 import { isTextField, usePhone } from "../viewport";
-import { Since, useStrip } from "./strip";
+import { Since, useStanding, useStrip } from "./strip";
 
 /** Team members listed before "Show all". */
 const MEMBERS = 6;
@@ -80,7 +80,7 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
       ...(here && !away ? [{ label: `New ${project} agent on ${name}`, icon: <Plus size={15} />, disabled: !!refused, detail: refused, onSelect: () => setStarting(true) }] : []),
       ...(here && !away && agents.length ? [separator] : []),
       ...agents.map((t): MenuItem => ({ label: t.master ? "Master" : t.title, icon: <TopicGlyph topic={t} state={away ? "unknown" : t.state} size={14} />, detail: t.group ? store.state.groups[t.group]?.name : undefined, onSelect: () => store.show({ kind: "topic", topic: t.id }) })),
-      ...(!agents.length && !here ? [{ label: `Nothing else runs on ${name}`, disabled: true }] : []),
+      ...(!agents.length && (!here || away) ? [{ label: `Nothing else runs on ${name}`, disabled: true }] : []),
     ];
   };
   return (
@@ -326,17 +326,15 @@ function Notes({ info }: { info: Topic }) {
 
 /** What it is at, in words and since when, with what it asks or the step in hand; of one ready or ended, when it last did something. */
 function State({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
-  const at = useStrip(topic);
+  const { strip, state, dimmed } = useStanding(topic, info);
   const doing = useStrip(topic, true);
   const { ask } = useRowWords(info);
-  const strip = info.state === "exited" && !away ? null : at;
   const active = useApp((s) => chat.activity(s.state, info));
   useMinute();
-  const state = away ? "unknown" : info.start ? "starting" : info.state;
   const words = strip?.text ?? stateLabel[state];
-  const says = away || info.start ? undefined : ask ?? (info.state === "running" ? doing?.text : undefined);
+  const says = away || state === "unknown" || info.start ? undefined : ask ?? (info.state === "running" ? doing?.text : undefined);
   return (
-    <div className="about__state">
+    <div className={cx("about__state", dimmed && "is-dimmed")}>
       <ChatPicture avatar={info.avatar} size={32} />
       <StateGlyph state={state} size={16} />
       {info.start ? <StartStatus start={info.start} /> : <strong>{words}</strong>}
@@ -430,8 +428,8 @@ export function AgentInfoWindow({ name, under, onClose, onUsage, onConfirm, ...a
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector(".menu-layer, dialog[open]")) return;
-      // A field in it, a model's name being typed, takes its own Escape.
-      if (event.target instanceof Element && isTextField(event.target)) return;
+      // A model's name being typed takes its own Escape; a picker has none to take.
+      if (event.target instanceof HTMLInputElement && isTextField(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       onClose(true);

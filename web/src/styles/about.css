@@ -57,6 +57,10 @@
   font-size: var(--text-sm);
 }
 
+.about__state.is-dimmed .chat-picture {
+  opacity: 0.55;
+}
+
 /* What it asks, or the step in hand: three lines at most. */
 .about__says {
   display: -webkit-box;
@@ -283,6 +287,9 @@ span.about__change {
 }
 .model-picks span.model-picks__effort {
   color: var(--ink-2);
+}
+.model-picks__why {
+  color: var(--tone-alarm-ink);
 }
 .model-picks__typed {
   flex-basis: 100%;

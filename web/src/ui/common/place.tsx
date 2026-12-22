@@ -20,8 +20,10 @@ export const SANDBOX_DOWN: Record<Exclude<SandboxState, "running">, string> = {
 
 /** A chat's line. `without`: what is said elsewhere on the screen, as the project under its own heading. */
 export function usePlace(topic: Topic | undefined, without?: readonly PlacePart["kind"][]): PlacePart[] {
-  const away = useApp((s) => !!topic && !!unreachableWorker(topic, s.endpoints));
-  const host = useApp((s) => s.workerNameOf(topic?.worker));
+  // A shared chat runs at its sharer's, named only while they are out of reach: its project says whose it is.
+  const sharer = topic?.shared && topic.shared.state !== "linked" ? topic.shared.by : undefined;
+  const away = useApp((s) => !!sharer || (!!topic && !!unreachableWorker(topic, s.endpoints)));
+  const host = useApp((s) => sharer ?? s.workerNameOf(topic?.worker));
   const project = useApp((s) => (topic?.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
   const manager = useApp((s) => (topic ? s.managerNameOf(topic.id) : undefined));
   return useMemo(() => {
