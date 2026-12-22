@@ -942,7 +942,7 @@ final class AppModelTests: XCTestCase {
                 let known = await wait { model.offersKnown && model.synced }
                 XCTAssertTrue(known)
                 let listens = { model.voiceMode != nil || model.command != nil }
-                screen.present(UIViewController(), animated: false)
+                screen.present(UIViewController(), animated: false, completion: nil)
                 ask(model)
                 XCTAssertNotNil(model.asked, "\(index)")
                 if !inTime {
@@ -950,7 +950,7 @@ final class AppModelTests: XCTestCase {
                     XCTAssertTrue(over, "\(index)")
                 }
                 XCTAssertFalse(listens(), "\(index)")
-                screen.dismiss(animated: false)
+                screen.dismiss(animated: false, completion: nil)
                 let closed = await wait { screen.presentedViewController == nil }
                 XCTAssertTrue(closed, "\(index)")
                 if inTime {

@@ -117,6 +117,8 @@ def run_one(test, host, bundle, app_dir, results, env, timeout):
         "ISIM_XCTEST_ONLY": f"{BUNDLE}/{test}",
         "ISIM_XCTEST_SKIP": "",
         "ISIM_XCTEST_JUNIT": os.path.join(results, f"{name}.junit.xml"),
+        # As under Xcode, the app knows it hosts tests and asks for no permission: the question would cover its screen.
+        "XCTestConfigurationFilePath": bundle,
         # What the test ran, from the app's profile counters, on a line of its log (isim-coverage.c).
         "VENDETTA_ISIM_COVERAGE": "1",
     })
