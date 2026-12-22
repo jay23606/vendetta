@@ -41,9 +41,9 @@ Closed), project, and agent, or search it. It shows the most recent changes; `ve
 has the rest. On the phone, changes waiting for review sit in the chat list's Review section.
 
 While open changes belong to deleted chats, a button over the list says how many and lists them,
-and **Deleted chat** filters them by **Branch gone** and **Branch still there, or not known** (a
-fixed range, or a repository that can't be read). **Close**, beside it, closes those with no
-branch, or all of them, after asking you once. Only you can. It reads the branches again first,
+and the **Chat** filter tells **Deleted, branch gone** from **Deleted, branch there or not known**
+(a fixed range, or a repository that can't be read). **Close**, beside the button, closes those with
+no branch, or all of them, after asking you once. Only you can. It reads the branches again first,
 and closes nothing when the list changed or a repository doesn't answer in time. Closing deletes no
 branch, work tree, or commit. A closed change stays under Closed and can't be opened again; while
 its branch exists, `vendetta diff open` starts a new change on it, without the old revisions and

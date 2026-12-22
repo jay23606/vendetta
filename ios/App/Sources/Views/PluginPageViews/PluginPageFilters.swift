@@ -232,10 +232,11 @@ struct FacetMenu: View {
         } label: {
             HStack(spacing: 4) {
                 if let symbol = facet.symbol { Image(systemName: UiSymbol.system(symbol)).imageScale(.small) }
-                if picked.count == 1 {
-                    UiOptionLabel(option: facet.option(picked[0]))
+                if let first = picked.first {
+                    UiOptionLabel(option: facet.option(first))
+                    if picked.count > 1 { Text("+\(picked.count - 1)") }
                 } else {
-                    Text(picked.isEmpty ? facet.all : "\(picked.count) \(facet.label.lowercased())s")
+                    Text(facet.all)
                 }
                 Image(systemName: "chevron.down").imageScale(.small)
             }

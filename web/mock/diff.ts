@@ -822,7 +822,7 @@ function changeRow(c: Change): J {
     title: c.title,
     project: { name: c.project },
     spans: [
-      STATE[c.state],
+      ofDeleted(c) && c.deleted === "gone" ? { text: "Branch gone", tone: "alarm" } : STATE[c.state],
       ...(open ? [{ text: plural(open, "comment"), tone: "ask" }] : []),
       ...(ofDeleted(c) ? [{ text: "Chat deleted", faint: true }] : []),
       ...(titleOf(c.topic) === c.title ? [] : [{ text: titleOf(c.topic), faint: true }]),
@@ -863,7 +863,7 @@ function listPage(): J {
     nodes["deleted-list"] = list;
     nodes[key] = close;
     nodes.top.children.splice(2, 0, "deleted");
-    nodes.filters.facets.push({ id: "chat", label: "Deleted chat", style: "menu", options: [{ value: "gone", label: "Branch gone" }, { value: "there", label: "Branch still there, or not known" }] });
+    nodes.filters.facets.push({ id: "chat", label: "Chat", style: "menu", options: [{ value: "gone", label: "Deleted, branch gone" }, { value: "there", label: "Deleted, branch there or not known" }] });
   }
   return { title: "Changes", root: "top", nodes };
 }

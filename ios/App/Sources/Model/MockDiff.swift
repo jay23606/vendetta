@@ -536,8 +536,8 @@ extension MockSocket {
                         "note": "This counts every project. No branch, work tree or commit is deleted. A closed change can't be opened again; it stays listed under Closed.",
                         "cancel": "Cancel", "choices": .array(all == 2 ? [gone, every] : [every])],
             ]
-            facets.append(["id": "chat", "label": "Deleted chat", "style": "menu", "options": [
-                ["value": "gone", "label": "Branch gone"], ["value": "there", "label": "Branch still there, or not known"]]])
+            facets.append(["id": "chat", "label": "Chat", "style": "menu", "options": [
+                ["value": "gone", "label": "Deleted, branch gone"], ["value": "there", "label": "Deleted, branch there or not known"]]])
             top.insert("deleted", at: 2)
         }
         nodes["filters"] = ["kind": "filter_bar", "facets": .array(facets)]

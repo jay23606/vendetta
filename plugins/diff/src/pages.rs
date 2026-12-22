@@ -293,8 +293,8 @@ pub fn changes(all: &BTreeMap<String, Change>, context: &Context) -> Value {
     ];
     if deleted.count() > 0 {
         facets.push(
-            json!({"id": CHAT, "label": "Deleted chat", "style": "menu", "options": [
-            {"value": GONE, "label": "Branch gone"}, {"value": THERE, "label": "Branch still there, or not known"}]}),
+            json!({"id": CHAT, "label": "Chat", "style": "menu", "options": [
+            {"value": GONE, "label": "Deleted, branch gone"}, {"value": THERE, "label": "Deleted, branch there or not known"}]}),
         );
     }
     nodes.insert(

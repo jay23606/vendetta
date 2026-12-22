@@ -812,6 +812,12 @@ button.ui-row--card:hover .page-preview__frame {
 .dash-chip:focus-visible {
   outline-offset: -2px;
 }
+/* A menu's pick: a long one leaves the line to the others; its chip below says it whole. */
+.dash-chip__name {
+  overflow: hidden;
+  max-width: 180px;
+  text-overflow: ellipsis;
+}
 .dash-chip > .lucide-chevron-down {
   margin: 0 -3px 0 -2px;
   color: var(--ink-3);

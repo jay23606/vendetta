@@ -114,7 +114,8 @@ function FacetMenu({ facet, chosen, onChange }: { facet: Facet; chosen: string[]
     <>
       <button ref={button} type="button" className={cx("dash-chip", chosen.length > 0 && "is-on")} onClick={menu.fromButton} aria-haspopup="menu" disabled={!facet.options.length && !chosen.length}>
         {facet.icon && <UiIcon icon={facet.icon} size={13} />}
-        {chosen.length ? chosen.map(name).join(", ") : any}
+        <span className="dash-chip__name">{chosen.length ? name(chosen[0]) : any}</span>
+        {chosen.length > 1 && `+${chosen.length - 1}`}
         <ChevronDown size={13} aria-hidden />
       </button>
       {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} within={button.current?.closest("dialog")} />}
@@ -188,15 +189,14 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
   );
 }
 
-/** Every pick that narrows the page as a chip that removes it, and Clear. */
+/** Every pick that narrows the page as a chip that removes it, in the bar's order, and Clear. */
 export function ActiveFilters({ facets, filter, onChange, sheet = false }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void; sheet?: boolean }) {
   if (!narrowsMore(facets, filter)) return null;
-  const label = (id: string) => facets.find((f) => f.id === id)?.label ?? id;
   const name = (id: string, v: string) => facets.find((f) => f.id === id)?.options.find((o) => o.value === v)?.label ?? v;
   const without = (id: string, value: string) => onChange({ ...filter, facets: { ...filter.facets, [id]: (filter.facets[id] ?? []).filter((v) => v !== value) } });
   return (
     <div className={cx("dash-filters dash-actives", sheet && "is-sheet")} role="group" aria-label="Active filters">
-      {Object.entries(filter.facets).filter(([id]) => !isToggle(facets, id)).flatMap(([id, values]) => values.map((v) => <FilterChip key={`${id}-${v}`} label={`${label(id)}: ${name(id, v)}`} onRemove={() => without(id, v)} />))}
+      {facets.filter(({ id }) => !isToggle(facets, id)).flatMap(({ id, label }) => (filter.facets[id] ?? []).map((v) => <FilterChip key={`${id}-${v}`} label={`${label}: ${name(id, v)}`} onRemove={() => without(id, v)} />))}
       {filter.query.trim() && <FilterChip label={`Search: ${filter.query.trim()}`} onRemove={() => onChange({ ...filter, query: "" })} />}
       <button type="button" className="dash-clear" onClick={() => onChange(cleared(facets, filter))}>
         Clear
