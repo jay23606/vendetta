@@ -682,16 +682,22 @@ impl ChatView {
             .iter()
             .rev()
             .find_map(|row| match row {
-                list::Row::Section { title, .. } => Some(title.clone()),
+                list::Row::Section { id, .. } => Some(id.clone()),
                 list::Row::Chat { .. } => None,
             });
-        let project = topic
+        // The section of chats in no project, and Chats with none yet, name no group.
+        let group = topic
             .as_ref()
-            .and_then(|t| t.group.as_ref())
-            .and_then(|g| self.model.chat.state.groups.get(g))
-            .map(|g| g.name.clone())
+            .and_then(|t| t.group.clone())
             .or(section)
-            .unwrap_or_default();
+            .and_then(|id| self.model.chat.state.groups.get(&id));
+        if let Some((name, by)) = group.and_then(|g| Some((&g.name, g.shared_by.as_ref()?))) {
+            return Outcome::NewSharedAgent {
+                project: name.clone(),
+                by: by.clone(),
+            };
+        }
+        let project = group.map(|g| g.name.clone()).unwrap_or_default();
         let cwd = topic
             .and_then(|t| t.checkout)
             .map(|c| c.path)

@@ -795,7 +795,16 @@ impl App {
                 .filter(|shared| shared.person == person)
                 .map(|shared| shared.state == vendetta_protocol::SharedState::Unreachable)
                 .peekable();
-            if states.peek().is_some() {
+            if states.peek().is_none() {
+                let share = teams
+                    .received
+                    .iter()
+                    .find(|share| share.person == person && share.project == project);
+                if let Some(share) = share {
+                    let gone = share.state == vendetta_protocol::SharedState::Unreachable;
+                    dialog.sharer_gone(gone);
+                }
+            } else {
                 let gone = states.all(|unreachable| unreachable);
                 dialog.sharer_gone(gone);
             }

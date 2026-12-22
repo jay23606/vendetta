@@ -4394,7 +4394,7 @@ fn shared_agents_list_apart_and_refuse_what_their_sharer_keeps() {
     };
     // The received agent is under its own project row, never this person's.
     let own_project = row_of(&app, "project");
-    let received = row_of(&app, "project ⇄ Georgi");
+    let received = row_of(&app, "project · Georgi");
     assert_eq!(app.rows[own_project].agents, vec![0]);
     assert_eq!(app.rows[received].agents, vec![1]);
     let badge = |app: &App, row: usize| {
@@ -4421,7 +4421,16 @@ fn shared_agents_list_apart_and_refuse_what_their_sharer_keeps() {
     let theirs = badge(&app, agent_row(&app, 1));
     assert!(theirs.contains(received_glyph), "{theirs}");
     let screen = rendered(&mut app, 160, 30);
-    assert!(screen.contains("project ⇄ Georgi"), "{screen}");
+    assert!(screen.contains("project · Georgi"), "{screen}");
+
+    // A page's or the Chats view's New agent finds theirs by its title, agents or none.
+    app.teams.received = serde_json::from_value(serde_json::json!([
+        {"id": "s-1", "project": "project", "by": "Georgi", "person": "georgi", "state": "unreachable"}
+    ]))
+    .unwrap();
+    let theirs = app.teams.shared_project("project · Georgi").unwrap();
+    assert_eq!((theirs.person.as_str(), theirs.gone), ("georgi", true));
+    assert!(app.teams.shared_project("project").is_none());
 
     // The preview names the sharer.
     app.selected = agent_row(&app, 1);

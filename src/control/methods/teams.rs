@@ -303,7 +303,10 @@ pub(crate) fn list_order_of(
     let text = |entry: &Value, field: &str| entry[field].as_str().unwrap_or_default().to_owned();
     let projects: Vec<String> = entries
         .iter()
-        .map(|(_, entry, _)| text(entry, "project"))
+        .map(|(_, entry, _)| match text(entry, "project") {
+            name if name.is_empty() => name,
+            name => vendetta_app_wire::project_title(&name, entry["shared"]["by"].as_str()),
+        })
         .collect();
     let managers: Vec<Vec<String>> = entries
         .iter()
@@ -345,7 +348,7 @@ pub(crate) fn list_order_of(
             pinned: &strs(&pins.agents),
             projects: &strs(&pins.projects),
             empty: &[],
-            // Sections are by project name: Chats's is its name.
+            // Sections are by project title: Chats's is its name.
             chats: vendetta_protocol::CHATS,
         },
     );

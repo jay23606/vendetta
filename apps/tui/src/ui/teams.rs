@@ -53,6 +53,8 @@ pub(in crate::ui) struct Teams {
     pub(super) sandbox_projects: Vec<crate::sandboxes_ui::Project>,
     /// The worker said which there are.
     pub(super) sandboxes_read: bool,
+    /// The projects other people share with this one, agents or none.
+    pub(super) received: Vec<vendetta_protocol::rpc::people::ReceivedShare>,
     /// Conversations a project file declares, by conversation.
     pub(super) declared: HashMap<String, crate::project_file_ui::Mark>,
     /// Every project file and its declared agents, as `project_files` lists them.
@@ -83,6 +85,19 @@ pub(in crate::ui) struct Teams {
 }
 
 impl Teams {
+    /// The project another person shares that lists call `title`.
+    pub(super) fn shared_project(&self, title: &str) -> Option<crate::launch_ui::SharedProject> {
+        let share = self.received.iter().find(|share| {
+            vendetta_app_wire::project_title(&share.project, Some(&share.by)) == title
+        })?;
+        Some(crate::launch_ui::SharedProject {
+            person: share.person.clone(),
+            project: share.project.clone(),
+            by: share.by.clone(),
+            gone: share.state == vendetta_protocol::SharedState::Unreachable,
+        })
+    }
+
     /// Takes `list_projects`'s records and indexes them.
     pub(super) fn set_projects(&mut self, projects: Vec<ListedProject>) {
         self.project_ids = projects

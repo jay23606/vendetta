@@ -691,6 +691,13 @@ fn overview_outcome(
         Outcome::Act(action, entry) => app.overview_action(action, entry, terminals.socket()),
         // The launch dialog, over the overview, in the project the page named.
         Outcome::NewAgent { project, draft } => {
+            let shared = project
+                .as_deref()
+                .and_then(|title| app.teams.shared_project(title));
+            if let Some(shared) = shared {
+                keys::new_shared_agent(app, shared, draft);
+                return Ok(None);
+            }
             if let Some(project) = project {
                 app.select_session(&project);
             }
