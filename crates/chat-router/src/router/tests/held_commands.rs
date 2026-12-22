@@ -387,6 +387,15 @@ fn a_terminal_that_stays_unread_says_what_waits_and_lets_it_be_dropped() {
     ticks(&mut router, 2);
     assert_eq!(texts(&harness), ["/compact", "goes natively"]);
 
+    // Mid-turn it stops the turn, and says what still waits.
+    let (_directory, harness, mut router, destination) = held_command("omp", false, false);
+    harness.lock().agents[0]["state"] = json!("running");
+    say(&harness, 2, &destination, "/stop");
+    router.tick().unwrap();
+    assert_eq!(said(&harness, "Interrupt sent."), 1);
+    assert_eq!(said(&harness, "Your message still waits for the dialog"), 1);
+    assert_eq!(router.held_prompts.len(), 1);
+
     // Telegram: `/stop` ends the agent, a card or not.
     let (_directory, harness, mut router, destination) = held_command("omp", true, false);
     harness.lock().unread_terminals = vec!["live-a".into()];

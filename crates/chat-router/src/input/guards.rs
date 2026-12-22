@@ -220,9 +220,18 @@ impl Router {
                     &not_interrupted(why),
                 ));
             }
+            let waits = match self.held_prompts.get(&key).map_or(0, |held| held.len()) {
+                held if held == 0 || !self.terminal_holds(&key) => "",
+                1 => {
+                    " Your message still waits for the dialog in its terminal; /stop once the agent is idle drops it."
+                }
+                _ => {
+                    " Your messages still wait for the dialog in its terminal; /stop once the agent is idle drops them."
+                }
+            };
             return done(self.notice(
                 &update.destination,
-                "Interrupt sent. This does not approve any terminal prompt.",
+                &format!("Interrupt sent. This does not approve any terminal prompt.{waits}"),
             ));
         }
         if slash {
