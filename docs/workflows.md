@@ -10,7 +10,7 @@ vendetta workflow review OWNER/REPO/FOLDER     # print it whole; installs nothin
 vendetta workflow install OWNER/REPO/FOLDER    # review, confirm, install at that commit
 vendetta workflow install ~/my-workflow --live # a folder of yours, read as you edit it
 vendetta workflow list
-vendetta workflow show --project shop --role manager   # what a manager there reads
+vendetta workflow show shop --role manager   # what a manager there reads
 ```
 
 A source is `OWNER/REPO[/FOLDER]` on GitHub, `HOST/OWNER/REPO[/FOLDER]`, or any git URL or

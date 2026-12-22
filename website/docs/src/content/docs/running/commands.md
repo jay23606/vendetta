@@ -3745,12 +3745,17 @@ Arguments:
 What applies in a project to a role: the text, in order, and the team settings with where each comes from
 
 ```text
-vendetta workflow show [OPTIONS] --project <PROJECT>
+vendetta workflow show [OPTIONS] [NAME]
+```
+
+```text
+Arguments:
+  [NAME]  The project, by name
 ```
 
 ```text
 Options:
-      --project <PROJECT>  
+      --project <PROJECT>  The project, by name
       --role <ROLES>       [default: agent]
       --json               
 ```
