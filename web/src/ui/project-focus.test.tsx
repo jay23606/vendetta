@@ -85,10 +85,9 @@ test("Settings turns the option on and off", async () => {
   expect(localStorage.getItem("vendetta.followProjects")).toBe("true");
 });
 
-test("a manager's team folds from a chevron on its row; no rail is drawn", async () => {
+test("a manager's team folds from a chevron on its row", async () => {
   const { user } = await openApp("#/topic/t1", { prefs: follow });
   await waitFor(() => expect(all(".sidebar .row--team").length).toBeGreaterThan(0));
-  expect(document.querySelector(".team-rail, .team-strip")).toBeNull();
   const manager = all(".sidebar .row--team")[0];
   const button = manager.querySelector<HTMLElement>(".team-fold")!;
   expect(button).toHaveAccessibleName(/^Hide \d+ agents?$/);

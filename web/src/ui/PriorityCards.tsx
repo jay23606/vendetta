@@ -67,9 +67,11 @@ function Card({ card, only }: { card: PriorityCard; only: boolean }) {
   const stands = useRef<HTMLElement>(null);
   const answered = useAnswered(card.message);
   const going = !!pending;
-  // Called to the screen, it is read from its top; its countdown always shows, with its Cancel.
+  // Called to the screen, it is brought once, now or as it mounts, and read from its top; its countdown always shows, with its Cancel.
   useLayoutEffect(() => {
-    if (called && stands.current) bring(stands.current);
+    if (!called || !stands.current) return;
+    bring(stands.current);
+    store.commandLine?.brought(called);
   }, [called]);
   useLayoutEffect(() => {
     const countdown = going && stands.current?.querySelector(".priority-card__pending");

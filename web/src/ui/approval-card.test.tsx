@@ -30,6 +30,21 @@ test("a command shows up to fourteen lines whole; a longer one shows twelve and 
   expect(long.getByTestId("approval-code")).toHaveTextContent(/echo 12$/);
 });
 
+test("several lines are numbered, as wide as the last number of them all; one line and arguments are not", async () => {
+  const code = async (approval: object, id = "approval-code") => {
+    const drawn = await card(approval);
+    const pre = drawn.getByTestId(id);
+    const says = { numbered: pre.classList.contains("is-numbered"), digits: pre.style.getPropertyValue("--digits"), lines: all(".code-lines__line", pre).length };
+    drawn.unmount();
+    return says;
+  };
+  expect(await code({ tool: "Bash", code: lines(3) })).toEqual({ numbered: true, digits: "1", lines: 3 });
+  // Twelve of a hundred show.
+  expect(await code({ tool: "Bash", code: lines(100) })).toEqual({ numbered: true, digits: "3", lines: 12 });
+  expect(await code({ tool: "Bash", code: "echo 1" })).toEqual({ numbered: false, digits: "", lines: 0 });
+  expect(await code({ tool: "send_mail", args: "cc: press@example.com\nsubject: Notes" }, "approval-args")).toEqual({ numbered: false, digits: "", lines: 2 });
+});
+
 test("a long edit folds the same", async () => {
   const edit = await card({ tool: "Edit", path: "notes.md", old: "", new: lines(20, "line") });
   const shown = () => edit.container.querySelectorAll(".approval-card__diff-line").length;
@@ -114,6 +129,8 @@ test("Command mode: nor is it allowed there, by its button, its key or its words
   expect(all(".card__actions button", card).map((b) => b.textContent?.trim())).toEqual(["Open", "Deny"]);
   // Another's approval waits too.
   expect(card).toHaveTextContent("Say deny with its name, or open its chat.");
+  act(() => expect(store.commandLine!.intercept("allow checkout copy")).toBe(true));
+  expect(store.commandLine!.pending).toBeUndefined();
   await user.click(within(card).getByRole("button", { name: "Open" }));
   // Its chat stands beside it: the card closes it again, and still offers no Allow.
   await waitFor(() => expect(within(card).getByRole("button", { name: "Close" })).toBeInTheDocument());

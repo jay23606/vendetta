@@ -28,10 +28,10 @@ test("on a fleet every chat names where it runs, search finds it by that, and sa
   await user.keyboard("vm");
   await within(search).findByText("Checkout copy");
   await user.keyboard("{Escape}");
-  // Two acme-art.shop projects: one on vm, one on desk; project headers carry no host icons.
+  // Two acme-art.shop projects: one on vm, one on desk; a project's header names no host.
   const shops = screen.getAllByRole("region", { name: "acme-art.shop" }).filter((el) => el.closest(".sidebar"));
   expect(shops).toHaveLength(2);
-  for (const shop of shops) expect(shop.querySelector(".project .worker-mark")).toBeNull();
+  for (const shop of shops) expect(shop.querySelector(".project")).not.toHaveTextContent(/\b(vm|desk)\b/);
   const on = (title: string) => shops.find((shop) => within(shop).queryByText(title));
   expect(on("Checkout copy")).toBeTruthy();
   const here = on("Product photos")!;

@@ -67,6 +67,7 @@
   text-indent: 0;
 }
 .is-numbered > .code-lines__line::before {
+  content: counter(line);
   content: counter(line) / "";
   position: absolute;
   left: 0;

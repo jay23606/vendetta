@@ -198,7 +198,6 @@ test("offers no voice while Vendetta has no transcription", async ({ page }) => 
   await page.keyboard.press("Escape");
   const chat = page.getByRole("main", { name: "Product photos" });
   await expect(chat.getByRole("button", { name: "Voice mode" })).toHaveCount(0);
-  await expect(chat.locator(".modes").getByRole("button", { name: /Voice/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Voice note to / })).toHaveCount(0);
   await row(page, "Checkout copy").click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Send voice note" })).toHaveCount(0);

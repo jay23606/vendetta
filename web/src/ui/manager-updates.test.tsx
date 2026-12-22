@@ -44,7 +44,7 @@ test("a chat that manages no team has no team-update item", async () => {
   const { user } = await openApp("#/");
   await rightClick(user, row("Checkout copy"));
   await screen.findByRole("menuitem", { name: "Mute" });
-  expect(screen.queryByRole("menuitem", { name: /Team Updates/ })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: /team updates/i })).toBeNull();
 });
 
 test("the open manager chat's bar menu sends the same request", async () => {

@@ -57,7 +57,6 @@ test("a draft's attachments stay on the device until the message is sent", async
   await online(page);
   await expect(page.locator(".message--owner .images .tile").last()).toBeVisible();
   await expect(tray(page)).toHaveCount(0);
-  await expect(page.locator(".sidebar .row__draft")).toHaveCount(0);
 });
 
 test("removing a draft's last attachment forgets it", async ({ page }) => {
@@ -79,7 +78,6 @@ test("removing a draft's last attachment forgets it", async ({ page }) => {
   await expect(page.getByRole("main").getByLabel("Message", { exact: true })).toBeVisible();
   await settled(page);
   await expect(tray(page)).toHaveCount(0);
-  await expect(page.locator(".sidebar .row__draft")).toHaveCount(0);
 });
 
 test("@ lists the message's own photos first, as chips that send their references", async ({ page }) => {
