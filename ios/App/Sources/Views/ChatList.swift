@@ -704,8 +704,11 @@ final class ChatScroll: NSObject {
     /// Holds placed by the reader opening rows, and whether the last has yet to decide if the chat follows.
     @ObservationIgnored var holds = 0
     @ObservationIgnored var held = false
-    /// Whether the chat stood at its rest once the row of the last hold settled.
+    /// Whether the chat stood at its rest, but for `written`, once the row of the last hold settled.
     @ObservationIgnored var stood = false
+    /// How far below what shows a turn wrote on while a hold kept a chat that stood at its rest in place: until the
+    /// chat is at its rest again, it stands there as long as nothing else took it off.
+    @ObservationIgnored var written: CGFloat = 0
     @ObservationIgnored var revealing: (line: RowLine, until: Date)?
     static let revealWait: TimeInterval = 10
 

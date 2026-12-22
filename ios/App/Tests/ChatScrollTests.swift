@@ -1412,6 +1412,59 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// The same where the reader opens a row between, past the end, and closes it, within the second or after it.
+    func testARowOpenedAndClosedAfterAFoldAsAReplyGrowsKeepsTheFollowing() {
+        for open in [0.3, 1.4] {
+            let chat = Chat(rows: 40)
+            for _ in 0..<2 { chat.append(1, height: 250) }
+            chat.append(1, height: 60)
+            chat.scroll.holdPlace()
+            chat.resize("n40", to: 60)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            chat.resize("n42", to: 300)
+            let read = chat.screenY("n41")!
+            chat.scroll.holdPlace()
+            chat.resize("n41", to: 1500)
+            RunLoop.main.run(until: Date().addingTimeInterval(open))
+            chat.settle()
+            if open > 1 { XCTAssertFalse(chat.scroll.following, "the open row reaches past the end") }
+            XCTAssertEqual(chat.screenY("n41")!, read, accuracy: 0.5, "\(open)")
+            chat.scroll.holdPlace()
+            chat.resize("n41", to: 250)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+            chat.settle()
+            XCTAssertTrue(chat.scroll.following, "\(open)")
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(open)")
+        }
+    }
+
+    /// A long reply folded second, and scrolled to well above the end, stays in view as after a single fold.
+    func testAReplyFoldedSecondAndScrolledToStaysInView() {
+        for second in [false, true] {
+            let chat = Chat(rows: 40)
+            chat.append(1, height: 250)
+            chat.append(1, height: 900)
+            for _ in 0..<4 { chat.append(1, height: 120) }
+            chat.append(1, height: 60)
+            if second {
+                chat.scroll.holdPlace()
+                chat.resize("n40", to: 60)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                chat.resize("n46", to: 260)
+            }
+            chat.scroll.holdPlace()
+            // Scrolled to before the fold settles, as the app does.
+            chat.resize("n41", to: 100, settling: false)
+            chat.scroll.scroll(to: "n41", center: true, animated: true, keeps: true)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            chat.settle()
+            XCTAssertFalse(chat.scroll.following, "\(second)")
+            let reply = chat.screenY("n41")!
+            XCTAssertGreaterThan(reply, chat.insets.top, "\(second)")
+            XCTAssertLessThan(reply, chat.view.bounds.height - chat.insets.bottom, "\(second)")
+        }
+    }
+
     /// A tool call opened at the end shows "Loading", then its answer, within the second its tap held the place or long
     /// after: a tall one grows down from where its line stands, a short one leaves the chat following.
     func testAnAnswerThatComesAfterItsRowOpenedLeavesTheRowInPlace() {
