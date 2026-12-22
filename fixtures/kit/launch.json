@@ -2,7 +2,7 @@
  "titles": [
   [
    "host",
-   "This host"
+   "This computer"
   ],
   [
    "vm",
@@ -42,10 +42,11 @@
    },
    "project": "vendetta",
    "view": {
-    "name": "This host",
-    "chip": "On This host",
+    "name": "This computer",
+    "host": null,
+    "sandbox_name": null,
     "detail": "Linux",
-    "note": "In ~/projects/vendetta",
+    "note": "",
     "status": "In ~/projects/vendetta",
     "starts": true,
     "glyph": "desktop"
@@ -61,7 +62,7 @@
    "project": "vendetta",
    "view": {
     "name": "mac",
-    "chip": "On mac",
+    "host": "mac",
     "detail": "macOS",
     "note": "Clones vendetta there first",
     "status": "Clones it there first",
@@ -84,9 +85,10 @@
    "project": "vendetta",
    "view": {
     "name": "vendetta",
-    "chip": "In sandbox vendetta",
+    "host": "vm",
+    "sandbox_name": "vendetta",
     "detail": "Sandbox on vm · Linux · gpu, big",
-    "note": "In /work/vendetta",
+    "note": "",
     "sandbox": true,
     "new_sandbox": false,
     "glyph": "sandbox"
@@ -103,8 +105,9 @@
    "project": "vendetta",
    "view": {
     "name": "New sandbox for vendetta",
-    "chip": "In a new sandbox",
-    "detail": "On this host · Linux",
+    "host": null,
+    "sandbox_name": "new sandbox",
+    "detail": "On this computer · Linux",
     "note": "Can't start here: No checkout there",
     "starts": false,
     "new_sandbox": true
@@ -120,7 +123,7 @@
    },
    "project": "vendetta",
    "view": {
-    "note": "Makes a sandbox for vendetta on this host first",
+    "note": "Makes a sandbox for vendetta first",
     "status": "Made first, with its own clone"
    }
   },
@@ -149,6 +152,7 @@
    },
    "project": "vendetta",
    "view": {
+    "note": "box2 is unreachable",
     "status": "Box is asleep"
    }
   },
@@ -163,7 +167,7 @@
    "project": "Chats",
    "chats": true,
    "view": {
-    "note": "In a folder of its own there",
+    "note": "",
     "status": "In a folder of its own there",
     "starts": true
    }

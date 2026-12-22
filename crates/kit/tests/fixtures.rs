@@ -327,21 +327,20 @@ fn the_login_row_and_placement_read_as_every_app_shows_them() {
         let verdict = placement::verdict(&options, place, provider);
         assert_eq!(verdict.denied, case["denied"] == true, "{case}");
         assert_eq!(verdict.reason.as_deref(), case["reason"].as_str(), "{case}");
-        assert_eq!(verdict.logins, logins::row(&options, place, provider));
+        let row = logins::row(&options, place, provider, case["host"].as_str());
+        if let Some(labels) = case["labels"].as_array() {
+            let named: Vec<_> = row.iter().map(|entry| entry.label.as_str()).collect();
+            assert_eq!(named, labels.iter().map(str_of).collect::<Vec<_>>());
+        }
         let key = |entry: &logins::KitLoginEntry| format!("{}/{}", entry.provider, entry.source);
-        let selected: Vec<_> = verdict
-            .logins
-            .iter()
-            .filter(|e| e.selected)
-            .map(key)
-            .collect();
+        let selected: Vec<_> = row.iter().filter(|e| e.selected).map(key).collect();
         assert_eq!(
             selected.first().map(String::as_str),
             case["selected"].as_str(),
             "{case}"
         );
         assert!(selected.len() <= 1);
-        for entry in &verdict.logins {
+        for entry in &row {
             let denied = case["denials"][key(entry)].as_str();
             assert_eq!(entry.reason.as_deref(), denied, "{case} {}", key(entry));
             assert_eq!(entry.allowed, denied.is_none());
