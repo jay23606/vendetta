@@ -23,7 +23,7 @@ for (const size of [
       // Focused, ready to type.
       await waitFor(() => expect(field).toHaveFocus());
       // Nothing typed: To Master and Start wait for text, the mic between them.
-      expect(chat().getByRole("button", { name: /^Start in / })).toBeDisabled();
+      expect(await chat().findByRole("button", { name: /^Start in / })).toBeDisabled();
       expect(chat().getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
       expect(chat().getByRole("button", { name: "To Master" })).toBeDisabled();
       // The project dropdown: Chats, first in its list; another is picked from it.

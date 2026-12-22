@@ -267,14 +267,14 @@ test("a place that denies the chosen harness moves it to one it allows", async (
 });
 
 test("the host is always in words: a project with one place shows it with nothing to pick, and one login shows none", async () => {
-  const { user } = await project("vendetta");
+  const { user } = await project("Chats");
   await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   expect(await chat.findByRole("group", { name: "Host: This computer" })).toHaveTextContent(/^This computer$/);
   expect(chat.queryByRole("button", { name: /^Host: / })).toBeNull();
   await user.click(await chat.findByRole("button", { name: /^Harness: / }));
-  await user.click(await screen.findByRole("menuitemradio", { name: "Grok" }));
-  await chat.findByRole("button", { name: "Harness: Grok" });
+  await user.click(await screen.findByRole("menuitemradio", { name: "OpenCode" }));
+  await chat.findByRole("button", { name: "Harness: OpenCode" });
   expect(chat.queryByRole("button", { name: /^Login: / })).toBeNull();
 });
 

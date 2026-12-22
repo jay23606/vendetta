@@ -99,8 +99,8 @@ describe("project records", () => {
     expect(createArgs(chats, "vm")).toEqual({ project_id: "chats", place: "vm" });
     expect(createArgs(chats, "mac")).toEqual({});
     expect(createArgs(chats)).toEqual({});
-    // With only this host's, it shows no place.
-    expect(shownPlace(parseProjects(records)[0])).toBeUndefined();
+    // With only this host's, it still says where.
+    expect(shownPlace(parseProjects(records)[0])?.place).toBe("host");
   });
 
   it("starts Chats naming nothing, a record by its id and its place away from the default, an unlisted project by its folder", () => {
