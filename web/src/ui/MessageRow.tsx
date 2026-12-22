@@ -29,7 +29,7 @@ import { AnsweredCard, ChoiceButtons, QuestionCard, ResolvedQuestion } from "./Q
 import { ApprovalCard } from "./ApprovalCard";
 import { SecretCard } from "./SecretCard";
 import { ProgressCard, ProgressItemQuote, ProgressUpdateLine } from "./Progress";
-import { type GroupPlace, cardOf } from "../kit/approval";
+import { cardOf } from "../kit/approval";
 import { canShare, shareText } from "./share";
 
 /** Collapsed long messages show about this much; they start expanded. */
@@ -645,7 +645,6 @@ export const MessageRow = memo(function MessageRow({
   onRead,
   onJump,
   preview,
-  place = "none",
   shared,
 }: {
   message: Message;
@@ -661,8 +660,6 @@ export const MessageRow = memo(function MessageRow({
   onRead?: (m: Message) => void;
   onJump?: (id: string) => void;
   preview?: boolean;
-  /** Where a permission dialog sits among the approvals next to it. */
-  place?: GroupPlace;
   /** The chat's share, in another person's chat: approvals stay the sharer's. */
   shared?: SharedFrom;
 }) {
@@ -790,7 +787,7 @@ export const MessageRow = memo(function MessageRow({
       if (message.secret) bubble = <SecretCard card={message.secret} message={message} />;
       break;
     case "approval":
-      if (approval) bubble = <ApprovalCard card={approval} message={message} place={place} buttons={buttons} />;
+      if (approval) bubble = <ApprovalCard card={approval} message={message} buttons={buttons} />;
       break;
   }
   if (look.kind === "bubble" && !card) {

@@ -7,7 +7,6 @@ import { type Message, type Pin, rowMessages, stateLabel, unreachableWorker } fr
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import { type RowFacts, rowLook } from "../kit/rowLook";
 import { type ChatAction as ShareAction, allows, inputBlocked } from "../kit/sharing";
-import { groupPlaces } from "../kit/approval";
 import type * as Wire from "../kit/wire";
 import { type Outgoing, store, useApp, voiceModeOn } from "../model/store";
 import { chatMedia } from "../model/viewer";
@@ -173,7 +172,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   }, [finding, messages, drawn]);
 
   // Approvals in a row share one panel.
-  const places = useMemo(() => groupPlaces(rows.map((row) => ("message" in row ? row.message : {}))), [rows]);
 
   useEffect(() => {
     store.clearToolDetails();
@@ -379,7 +377,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             </Empty>
           )}
           {rows.map((row, index) => {
-            const rowPlace = places[index] ?? "none";
             const first = rowMessages(row)[0];
             const newDay = drawn.days[index];
             const run = "message" in row ? drawn.routine.get(row.message.id) : undefined;
@@ -397,7 +394,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                   onReply={onReply}
                   onRead={onRead}
                   onJump={scroll.jumpTo}
-                  place={"message" in row && row.message === message ? rowPlace : "none"}
                   shared={shared}
                 />
               );

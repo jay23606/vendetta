@@ -1,7 +1,7 @@
 // Native cards for the router's question menus, the answers the agent took,
 // and plain button rows. Every click sends exactly the router's own button;
 // nothing is answered automatically.
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, CircleHelp, CircleMinus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
@@ -9,7 +9,7 @@ import type { AnswerReceipt, MessageLook } from "../kit/chatState";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
-import { Button, cx } from "./common";
+import { Button, StateGlyph, cx } from "./common";
 import { takeDigits } from "./questionKeys";
 import { stepWaiting } from "./shortcuts";
 import { isTextField } from "./viewport";
@@ -101,13 +101,12 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     return () => window.removeEventListener("keydown", onKey);
   }, [keys]);
   return (
-    <section className="question" aria-label={card.review ? "Review answers" : "Question"}>
-      <header className="question__head">
-        <span className="question__label">
-          {card.review ? "Review answers" : "Question"}
-        </span>
+    <section className="chat-card question" aria-label={card.review ? "Review answers" : "Question"}>
+      <header className="ask-head tone-ask">
+        <StateGlyph state="question" />
+        <span className="ask-head__words">{card.review ? "Review answers" : "Question"}</span>
         {card.step !== undefined && card.steps !== undefined && card.steps > 1 && (
-          <span className="question__step num">
+          <span className="ask-head__end question__step num">
             {card.step} of {card.steps}
           </span>
         )}
@@ -129,10 +128,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
                 data-number={option.number}
                 onClick={() => pick(option)}
               >
-                <span className={cx("option__mark", card.multi ? "is-box" : "is-round")} aria-hidden />
-                <span className="option__number num" aria-hidden>
-                  {option.number}
-                </span>
+                {card.multi && <span className="option__mark" aria-hidden>{ticked && <Check size={12} strokeWidth={3} />}</span>}
                 <span className="option__text">
                   <span className="option__label">
                     {option.label}
@@ -140,6 +136,11 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
                   </span>
                   {option.detail && <span className="option__detail">{option.detail}</span>}
                 </span>
+                {keys && option.key !== undefined && (
+                  <kbd className="kbd option__number" aria-hidden>
+                    {option.number}
+                  </kbd>
+                )}
               </button>
             );
           })}
@@ -150,9 +151,9 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
           {extra}
         </p>
       ))}
-      {buttons && card.actions.length > 0 && (
+      {((buttons && card.actions.length > 0) || keys) && (
         <div className="question__actions">
-          {card.actions.map((button) => {
+          {buttons && card.actions.map((button) => {
             const primary = button.text === "Submit" || button.text === "Done";
             return (
               <Button key={button.data} size="sm" variant={primary ? "primary" : "ghost"} className={primary ? undefined : "question__text-button"} disabled={pending !== null} busy={pending === button.data} onClick={() => tap(button)}>
@@ -160,12 +161,12 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
               </Button>
             );
           })}
+          {keys && (
+            <span className="question__keys">
+              <kbd className="kbd">Ctrl+Enter</kbd> answers and opens the next
+            </span>
+          )}
         </div>
-      )}
-      {keys && card.options.length > 0 && (
-        <p className="question__keys">
-          <span className="mono">{card.options.length > 1 ? `1–${Math.min(9, card.options.length)}` : "1"}</span> answers · <span className="mono">Ctrl+Enter</span> answers and opens the next agent waiting on you
-        </p>
       )}
       {!buttons && note && <AnswerableNote note={note} />}
     </section>
@@ -216,16 +217,16 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
   const note = answerableNote(run.at(-1)?.question?.answerable);
   return (
     <section className={cx("asked", open && "is-open", highlighted && "is-found")} aria-label={`Question ${ended}`}>
-      <button type="button" className="asked__line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="asked__mark" aria-hidden />
-        <span className="asked__label">Question · {ended}</span>
-        <span className="asked__title">{titles.join(" · ")}</span>
+      <button type="button" className="quiet-line asked__line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <CircleHelp size={14} className="quiet-line__mark" aria-hidden />
+        <span className="quiet-line__lead asked__label">Question · {ended}</span>
+        <span className="quiet-line__what asked__title">{titles.join(" · ")}</span>
         {count > 1 && <span className="asked__count">{count} questions</span>}
         <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
       </button>
       {note && <AnswerableNote note={note} />}
       {open && (
-        <div className="asked__pages">
+        <div className="chat-card asked__pages">
           {asked.map(({ page, replies }, index) => (
             <AskedPage key={index} page={page}>
               {replies.map((reply) => (
@@ -261,24 +262,25 @@ export function AnsweredCard({ answered, pages, highlighted, receipt }: { answer
   return (
     <section className={cx("answered", cancelled && "is-cancelled", !cancelled && "is-receipt", open && "is-open", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       {cancelled ? (
-        <>
-          <span className="answered__label">Question cancelled</span>
-          {items.length > 0 && <p className="answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</p>}
-        </>
+        <p className="quiet-line">
+          <CircleMinus size={14} className="quiet-line__mark" aria-hidden />
+          <span className="quiet-line__lead answered__label">Question cancelled</span>
+          {items.length > 0 && <span className="quiet-line__what answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</span>}
+        </p>
       ) : (
         <>
           {/* One quiet line: what was asked and what was picked; opened, every question with its answer. */}
-          <button type="button" className="answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <Check size={14} className="answered__tick" aria-hidden />
-            <span className="answered__lead">{lead}</span>
-            {asking && <span className="answered__what">{asking}</span>}
-            {asking && <span className="answered__sep">·</span>}
+          <button type="button" className="quiet-line answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Check size={14} className="quiet-line__mark" aria-hidden />
+            <span className="quiet-line__lead answered__lead">{lead}</span>
+            {asking && <span className="quiet-line__what">{asking}</span>}
+            {asking && <span aria-hidden>·</span>}
             <span className="answered__pick">{firstAnswer}</span>
             {count > 1 && <span className="answered__more num">+{count - 1}</span>}
             <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
           </button>
           {open && (
-            <ol className="answered__items">
+            <ol className="chat-card answered__items">
               {items.map((item, index) => (
                 <li className="answered__item" key={index}>
                   {item.header && <span className="answered__header">{item.header}</span>}
@@ -314,7 +316,7 @@ export function AnsweredCard({ answered, pages, highlighted, receipt }: { answer
             <ChevronDown size={14} className={cx("asked__chevron", askedOpen && "is-open")} aria-hidden />
           </button>
           {askedOpen && (
-            <div className="answered__asked-pages">
+            <div className="chat-card answered__asked-pages">
               {asked.map((page, index) => (
                 <AskedPage key={index} page={page} />
               ))}
