@@ -43,17 +43,19 @@ export function ChoicePicker({
   defaults?: { model?: string; effort?: string; title?: string };
   disabled?: boolean;
 }) {
-  // A model it does not suggest was typed.
-  const [typing, setTyping] = useState(() => !!choice.model && !suggests(provider, choice.model));
+  /** Other… is picked, whatever its field holds. */
+  const [other, setOther] = useState(false);
+  // So is a model it does not suggest: typed before, or picked before a newer list dropped it.
+  const typing = other || (!!choice.model && !suggests(provider, choice.model));
   /** Other… was just picked: its field takes the focus. */
   const [asked, setAsked] = useState(false);
   const problem = typing ? modelProblem(choice.model) : undefined;
   const title = defaults?.title ?? `${providerName(provider.provider)}’s own default`;
   const pickModel = (value: string) => {
-    const other = value === OTHER_MODEL;
-    setTyping(other);
-    setAsked(other);
-    onChange({ ...choice, model: other ? "" : value }, other ? "type" : "pick");
+    const typed = value === OTHER_MODEL;
+    setOther(typed);
+    setAsked(typed);
+    onChange({ ...choice, model: typed ? "" : value }, typed ? "type" : "pick");
   };
   return (
     <>
@@ -78,7 +80,10 @@ export function ChoicePicker({
             <input
               className="mono"
               value={choice.model}
-              onChange={(e) => onChange({ ...choice, model: e.target.value }, "type")}
+              onChange={(e) => {
+                setOther(true);
+                onChange({ ...choice, model: e.target.value }, "type");
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
