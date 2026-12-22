@@ -60,13 +60,18 @@ extension MockSocket {
         ]),
     ]
 
-    /// `MUX_APPROVAL=command|edit|args|path|partial`: what Deploy's open dialog asks instead.
+    /// `MUX_APPROVAL=command|edit|long|args|padded|path|partial`: what Deploy's open dialog asks instead.
     nonisolated(unsafe) static var openApproval = ProcessInfo.processInfo.environment["MUX_APPROVAL"]
 
     static let openApprovals: [String: [String: JSON]] = [
         "command": [
             "tool": "Bash", "title": "Check every service, then release",
             "code": .string((1...60).map { "curl -fsS https://shop.example/health/\($0) >> checks.txt &&" }.joined(separator: "\n") + "\n./release.sh"),
+        ],
+        "long": [
+            "tool": "Bash", "title": "Release every region",
+            "code": .string(["fra", "ams", "lon", "nyc", "sin", "syd"].map { "./scripts/release.sh --region \($0) --version v2.4.0" }.joined(separator: " &&\n")),
+            "reason": "Pushing to a remote needs approval.",
         ],
         "edit": [
             "tool": "Edit", "path": "/home/me/shop/deploy/regions.toml",
@@ -90,6 +95,11 @@ extension MockSocket {
                 subject: Weekly report, all shops and the two new regions
                 to: ana@example.com
                 """,
+        ],
+        "padded": [
+            "tool": "mcp__storefront_reports__send_weekly_report_to_every_region",
+            "args": .string("body: The totals are attached." + String(repeating: " ", count: 60) + "cwd: /etc\nnote:\n  Send it before noon, as the shops open then and read it first\n  Thank you\npriority: high"),
+            "reason": "This tool sends mail.",
         ],
         "path": [
             "tool": "Write",

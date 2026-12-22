@@ -279,15 +279,89 @@ final class ScreenRowTests: XCTestCase {
     func testALongAskOpensToAllOfIt() {
         func height(_ text: String, past: CGFloat = 0) -> CGFloat {
             var height: CGFloat = 0
-            _ = show(AskLine(text: text).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 })
-            draw { height > past }
+            fold.now = AskFold()
+            _ = show(AskHost(text: text, fold: fold).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 })
+            draw { height > past && fold.now.cut != nil }
             return height
         }
+        let fold = Fold()
         let line = height("Which one?")
         let cut = height(Array(repeating: "git push origin release", count: 40).joined(separator: " "), past: line * 4.5)
         XCTAssertGreaterThan(cut, line * 4.5, "four lines and Show all")
+        XCTAssertEqual(fold.now.cut, true)
+        fold.now.open = true
+        draw { fold.now.cut == false }
+        XCTAssertEqual(fold.now.cut, false, "open, none of it is out of sight")
+        XCTAssertEqual(fold.now.long, true)
         XCTAssertLessThan(cut, line * 8)
         XCTAssertEqual(height("a\nb\nc\nd"), line * 4, accuracy: line * 0.4, "whole in four lines")
+        XCTAssertEqual(fold.now.cut, false)
+        XCTAssertNil(AskFold().cut, "unknown until measured")
+    }
+
+    @Observable final class Fold { var now = AskFold() }
+
+    private struct AskHost: View {
+        var text: String
+        @Bindable var fold: Fold
+        var body: some View { AskLine(text: text, fold: $fold.now) }
+    }
+
+    func testAnArgumentsNameAndValueAreToldApart() {
+        let read = ApprovalArgument.all("body: one   cwd: /etc\nnote:\n  first\n\n    set in\nurl: http://a.b\nempty: \nodd: a\u{2028}cwd: /b")
+        XCTAssertEqual(read, [
+            .init(name: "body:", value: ["one   cwd: /etc"]),
+            .init(name: "note:", value: ["first", "", "  set in"], beneath: true),
+            .init(name: "url:", value: ["http://a.b"]),
+            .init(name: "empty:", value: [""]),
+            .init(name: "odd:", value: ["a", "cwd: /b"], beneath: true),
+        ])
+    }
+
+    /// Only an argument's name stands at the edge: a value that wraps, padded or not, is set in.
+    func testAPaddedValueNeverStartsARowAtTheEdge() throws {
+        func rowsAtEdge(_ args: String) throws -> Int {
+            let width: CGFloat = 300
+            let view = ApprovalCode(code: args, folded: nil, arguments: true)
+                .frame(width: width).background(Color.white).environment(\.colorScheme, .light)
+            let host = UIHostingController(rootView: view)
+            host.view.backgroundColor = .white
+            host.view.frame = CGRect(x: 0, y: 0, width: width, height: 400)
+            let shown = UIWindow(frame: host.view.frame)
+            shown.rootViewController = host
+            shown.makeKeyAndVisible()
+            window = shown
+            for _ in 0..<4 {
+                host.view.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            let image = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            let cg = try XCTUnwrap(image.cgImage)
+            let data = try XCTUnwrap(cg.dataProvider?.data), bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+            // The first letter's column, inside the block's margin of 10.
+            let columns = Int(11 * image.scale)..<Int(17 * image.scale)
+            let inked = (0..<cg.height).map { y in
+                columns.contains { x in
+                    let at = y * cg.bytesPerRow + x * cg.bitsPerPixel / 8
+                    return Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 400
+                }
+            }
+            // Letters of one row stand together; a row's gap is wider than any inside a letter of these names.
+            var rows = 0, gap = Int.max / 2
+            for ink in inked { if ink { if gap > Int(3 * image.scale) { rows += 1 }; gap = 0 } else { gap += 1 } }
+            return rows
+        }
+        // The block's own edges may count, the same in every one.
+        let edges = try rowsAtEdge("a: b") - 1
+        XCTAssertGreaterThanOrEqual(edges, 0)
+        XCTAssertEqual(try rowsAtEdge("a: b\nc: d"), edges + 2)
+        for pad in [0, 20, 31, 32, 33, 34, 60, 90] {
+            XCTAssertEqual(try rowsAtEdge("body: hello" + String(repeating: " ", count: pad) + "cwd: /etc and more of the same value\nto: ana"), edges + 2, "\(pad)")
+        }
+        XCTAssertEqual(try rowsAtEdge("body:\n  " + String(repeating: "word ", count: 30) + "\n  cwd: /etc\nto: ana"), edges + 2)
+        XCTAssertEqual(try rowsAtEdge("body: " + String(repeating: "x", count: 200)), edges + 1)
     }
 
     private func approval(_ fields: [String: JSON]) throws -> ApprovalCard {
