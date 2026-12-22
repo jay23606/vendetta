@@ -158,6 +158,8 @@ struct HistoryList: View {
 struct HistoryRow: View {
     @Environment(AppModel.self) private var model
     let entry: HistoryEntry
+    /// On its project's own screen, which names it.
+    var inProject = false
 
     var body: some View {
         let state = model.shownState(entry)
@@ -165,7 +167,8 @@ struct HistoryRow: View {
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
         AgentRow(
-            topic: topic, title: entry.title, state: state, picture: entry.picture, place: entry.place, provider: entry.provider
+            topic: topic, title: entry.title, state: state, picture: entry.picture,
+            place: entry.place.filter { !inProject || $0.kind != .project }, provider: entry.provider
         ) {
             if entry.muted { MutedMark() }
             KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
@@ -627,18 +630,16 @@ struct HarnessItems: View {
     @Binding var form: NewAgentForm
 
     var body: some View {
-        Picker("Harness", selection: Binding(get: { form.shown.provider }, set: { form.pick(provider: $0) })) {
-            ForEach(form.shown.harnesses, id: \.id) { harness in
-                Group {
-                    if harness.id.isEmpty {
-                        MenuItemText(title: harness.name, detail: harness.reason)
-                    } else {
-                        ProviderIcon.item(harness.id, in: model, title: harness.name, detail: harness.reason)
-                    }
+        // Toggles, as a picker takes no tap on the one it shows, which in a sandbox may not be the one picked.
+        ForEach(form.shown.harnesses, id: \.id) { harness in
+            Toggle(isOn: Binding(get: { form.shown.provider == harness.id }, set: { _ in form.pick(provider: harness.id) })) {
+                if harness.id.isEmpty {
+                    MenuItemText(title: harness.name, detail: harness.reason)
+                } else {
+                    ProviderIcon.item(harness.id, in: model, title: harness.name, detail: harness.reason)
                 }
-                .tag(harness.id)
-                .disabled(harness.reason != nil)
             }
+            .disabled(harness.reason != nil)
         }
     }
 }

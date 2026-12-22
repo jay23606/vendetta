@@ -781,7 +781,7 @@ export const MessageRow = memo(function MessageRow({
       if (message.progressUpdate) bubble = <ProgressUpdateLine update={message.progressUpdate} highlighted={highlighted} />;
       break;
     case "secret":
-      if (message.secret) bubble = <SecretCard card={message.secret} message={message} />;
+      if (message.secret) bubble = <SecretCard card={message.secret} message={message} readOnly={readOnly} />;
       break;
     case "approval":
       if (approval) bubble = <ApprovalCard card={approval} message={message} buttons={buttons} />;

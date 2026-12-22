@@ -204,7 +204,8 @@ impl App {
 
     /// Alt+Shift+↓/↑: the next (previous) agent needing the owner, by the
     /// kit's `waiting::next` over every agent here, whatever the tree shows:
-    /// a question or approval, then unread replies, never a muted one's.
+    /// a question, an approval or a usage limit, then unread replies, never a
+    /// muted one's.
     pub(super) fn step_waiting(&mut self, forward: bool) {
         use vendetta_kit::waiting::{Waiting, next};
         let unread = self

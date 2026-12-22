@@ -65,7 +65,7 @@ actions! {
     ByState: "Show the agents by what they need from you (needs you, review, working), or return to the projects" => ["U"],
     Peek: "Peek at the selected agent's question or approval and answer it in place with 1-9" => ["K"],
     ApproveTagged: "Allow the tagged agents' open approvals once, after listing them" => ["B"],
-    NextWaiting: "The next agent needing you: a question or approval, then unread replies" => ["Alt+Shift+Down"],
+    NextWaiting: "The next agent needing you: a question, an approval or a usage limit, then unread replies" => ["Alt+Shift+Down"],
     PreviousWaiting: "The previous agent needing you" => ["Alt+Shift+Up"],
     NewAgent: "Launch a new agent in its project's Agents tab" => ["n"],
     NewSession: "Create and open an ordinary tmux session" => ["N"],

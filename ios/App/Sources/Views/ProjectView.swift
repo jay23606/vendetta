@@ -74,9 +74,12 @@ struct ProjectView: View {
                             } : nil)
                         }
                     } header: {
-                        ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count) {
-                            Text(standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
-                                .accessibilityIdentifier("project-standing")
+                        let label = ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count)
+                        let said = Text(standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                            .accessibilityIdentifier("project-standing")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { label; said }
+                            VStack(alignment: .leading, spacing: 0) { label; said }
                         }
                             .modifier(QuietHeader())
                             .accessibilityIdentifier("project-agents")
@@ -85,7 +88,7 @@ struct ProjectView: View {
                 if !resumable.isEmpty {
                     Section {
                         ForEach(resumable) { entry in
-                            Button { resuming = entry } label: { HistoryRow(entry: entry) }
+                            Button { resuming = entry } label: { HistoryRow(entry: entry, inProject: true) }
                                 .buttonStyle(.plain)
                                 .listRowInsets(TopicRow.insets)
                         }

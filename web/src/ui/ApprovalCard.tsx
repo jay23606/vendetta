@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
 import type { Message } from "../kit/models";
 import { store } from "../model/store";
+import { useAnswerGuard } from "./answerGuard";
 import { Button, QuietLine, StateGlyph, cx } from "./common";
 import { ToolIcon } from "./Markdown";
 
@@ -30,6 +31,8 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
   const [pressed, setPressed] = useState<string | null>(null);
   useEffect(() => setPressed(null), [message.buttons]);
   const full = card.open || opened;
+  const answerable = card.open && shown;
+  const held = useAnswerGuard(answerable ? message.id : undefined);
   const buttons = message.buttons.flat();
   const primary = buttons.find((b) => b.role !== "cancel");
   return (
@@ -56,7 +59,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
           {card.code && <Code code={card.code} folded={card.code_folded} />}
           {card.diff.length > 0 && <Diff lines={card.diff} folded={card.diff_folded} />}
           {card.reason && <p className="approval-card__reason">{card.reason}</p>}
-          {card.open && shown && buttons.length > 0 && (
+          {answerable && buttons.length > 0 && (
             <div className="chat-card__actions">
               {buttons.map((button) => (
                 <Button
@@ -64,6 +67,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
                   variant={button === primary ? (button.role === "destructive" ? "danger" : "primary") : "secondary"}
                   disabled={pressed !== null}
                   busy={pressed === button.data}
+                  held={held}
                   onClick={() => {
                     setPressed(button.data);
                     store.press(button, message);

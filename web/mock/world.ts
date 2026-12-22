@@ -972,12 +972,6 @@ export function demoWorld() {
       "A failure this rare with no code change points at timing, not logic. The session expiry test is the only one that sleeps, so that's where to look first. " +
       "It fails about one run in five: `session_expires` races the lease timer. The test sleeps for the lease's exact length, so whichever wakes first wins.\n\n⏺ Bash(cargo test auth:: --no-fail-fast)\n⏺ Read(src/auth/lease.rs)\n⏺ Edit(tests/auth/session.rs)",
     thinking: [1],
-    plan: plan([
-      ["Reproduce the failure", "done"],
-      ["Find the race", "done"],
-      ["Fix the race", "active"],
-      ["Run the suite 50 times", "pending"],
-    ]),
   });
 
   said("t1", 1, "owner", "Also check the token refresh test while you're in there.", { receipt: "waiting", cancellable: true });
@@ -1005,7 +999,16 @@ export function demoWorld() {
   said("t4", 90, "agent", "I reviewed the four open PRs:\n\n| PR | Verdict | Why |\n| --- | --- | --- |\n| #412 Retry budget | Merge | Tests cover the new limit |\n| #415 Tracing spans | Merge | No behavior change |\n| #418 Token refresh | Changes | Refresh races on expiry |\n| #421 Bulk import | Hold | Needs the new index first |\n\nI left comments on #418 and #421.");
 
   said("t3", 16, "owner", "Ship the new checkout behind the flag.");
-  said("t3", 12, "agent", "The redesign is ready behind `checkout_v2`, and the suite passes. I need to run `git push origin checkout-v2`; it's waiting for your approval in the terminal.");
+  said("t3", 13, "agent", "The redesign is ready behind `checkout_v2`, and the suite passes. Pushing the branch opens its pull request.");
+  add({
+    topic: "t3",
+    from: "agent",
+    ts: now - 12 * minute,
+    text: "Approval needed\n\nBash: git push origin checkout-v2\nPush the checkout branch",
+    format: "plain",
+    approval: { tool: "Bash", title: "Push the checkout branch", code: "git push origin checkout-v2", reason: "Pushing to a remote needs approval." },
+    buttons: [[{ text: "Allow once", data: "a:t3checkout:allow" }, { text: "Deny", data: "a:t3checkout:deny", role: "cancel" }]],
+  });
 
   said("t5", 30, "owner", "Upgrade to React 19 and fix whatever breaks.");
   add({
@@ -1014,11 +1017,6 @@ export function demoWorld() {
     ts: now - 4 * minute,
     format: "progress",
     text: "The upgrade itself was clean. Two components still pass `ref` through `forwardRef` in a way 19 warns about, so I'm moving them to plain props.\n\n⏺ Bash(pnpm test)\n⏺ Edit(src/ui/Field.tsx)",
-    plan: plan([
-      ["Bump React and types", "done"],
-      ["Fix ref warnings", "active"],
-      ["Run the browser tests", "pending"],
-    ]),
   });
 
   said("t6", 40, "owner", "Plan the Postgres 17 upgrade and rehearse it on staging.");
@@ -1028,12 +1026,6 @@ export function demoWorld() {
     ts: now - 6 * minute,
     format: "progress",
     text: "Staging is restored from last night's backup. Running the compatibility check before the rehearsal.\n\n⏺ Bash(pg_upgrade --check)",
-    plan: plan([
-      ["Restore staging", "done"],
-      ["Compatibility check", "active"],
-      ["Rehearse the upgrade", "pending"],
-      ["Write the runbook", "pending"],
-    ]),
   });
 
   said("t8", 26, "owner", "You manage agents in atlas-api. Your team: Add rate limiting, Review open PRs.\n\nThe owner asks:\nGet 2.4 ready to ship by Friday.");
@@ -1043,15 +1035,45 @@ export function demoWorld() {
     ts: now - 3 * minute,
     format: "progress",
     text: "Rate limiting is waiting on your call about the backend; the PR review is done. Checking which reviewed PRs block the release.\n\n⏺ Bash(vendetta agent team)",
-    plan: plan([
-      ["Read the team's progress", "done"],
-      ["Sort out what blocks 2.4", "active"],
-      ["Report to the owner", "pending"],
-    ]),
   });
 
   said("t7", 300, "owner", "Run the dependency audit and report anything new.", { history: true });
   said("t7", 295, "agent", "One new advisory since yesterday: `tar` 7.4 has a path traversal fix in 7.4.3. It only runs at build time, so the risk is low. I opened #427 with the bump.");
+
+  // What each works through, as the server builds a plan: its strip, Plan tab and card.
+  const planned = (topic: string, steps: [string, "pending" | "active" | "done"][]) => {
+    const items = steps.map(([text, status], i) => ({ id: String(i + 1), text, status }));
+    const count = (status: string) => items.filter((item) => item.status === status).length;
+    const first = (status: string) => items.find((item) => item.status === status);
+    const summary = { total: items.length, done: count("done"), active: count("active"), pending: count("pending"), blocked: 0, abandoned: 0, now: first("active"), next: first("pending"), last_done: items.findLast((item) => item.status === "done") };
+    progress[topic] = { id: `demo-${topic}`, rev: 1, phases: [{ name: "Plan", items }], summary };
+    todos[topic] = { done: summary.done, total: summary.total };
+  };
+  for (const k of Object.keys(todos)) delete todos[k];
+  for (const k of Object.keys(startedBy)) delete startedBy[k];
+  startedBy.t7 = "nightly-audit";
+  planned("t1", [
+    ["Reproduce the failure", "done"],
+    ["Find the race", "done"],
+    ["Fix the race", "active"],
+    ["Run the suite 50 times", "pending"],
+  ]);
+  planned("t5", [
+    ["Bump React and types", "done"],
+    ["Fix ref warnings", "active"],
+    ["Run the browser tests", "pending"],
+  ]);
+  planned("t6", [
+    ["Restore staging", "done"],
+    ["Compatibility check", "active"],
+    ["Rehearse the upgrade", "pending"],
+    ["Write the runbook", "pending"],
+  ]);
+  planned("t8", [
+    ["Read the team's progress", "done"],
+    ["Sort out what blocks 2.4", "active"],
+    ["Report to the owner", "pending"],
+  ]);
 
   // The owner's own to-dos, and how they sit on a calendar.
   const task = (id: string, title: string, fields: J) => ({ id, hash: `h-${id}`, title, status: "open", priority: "normal", ...fields });

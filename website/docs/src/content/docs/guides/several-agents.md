@@ -58,7 +58,7 @@ note reaches the agent as its transcript, which needs
 [transcription](/using/voice/) set up on the host.
 
 A message to a working agent is a normal prompt. The mark under it says whether the
-agent has taken it: **Waiting**, **Read**, **Not delivered**, or **Cancelled**
+agent has taken it: **Queued**, **Read**, **Not delivered**, or **Cancelled**
 ([what each means](/using/apps/#sending)).
 
 To hold messages until the agent's turn ends, use the :term[queue]. It keeps up to 50,

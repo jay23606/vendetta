@@ -110,8 +110,8 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const managing = kind === "manager";
   // A project is chosen for a manager, for an agent whose project was named, and once one that asks where is.
   const picking = managing || project !== undefined || (!!chosenProject && offersPlaces(chosenProject));
-  const { form, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam, formFor } = useNewAgent({ project: chosenProject, manager: managing });
-  const rowOf = useProjectRows(projects, form.provider);
+  const { form, provider, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam, formFor } = useNewAgent({ project: chosenProject, manager: managing });
+  const rowOf = useProjectRows(projects, provider, form.provider);
   /** Whether a press on a project's row picks it; else it starts an agent there. */
   const picks = (p: LaunchProject) => managing || offersPlaces(p);
   const refusal = (p: LaunchProject) => (picks(p) ? rowOf(p).no_pick : rowOf(p).no_start);
@@ -147,203 +147,205 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
     }
   };
   return (
-    <Dialog
-      title={managing ? "New manager" : "New agent"}
-      className="dialog--create"
-      onClose={onClose}
-      footer={
-        // A manager always waits for Start; an agent does when its project was named.
-        picking && (
-          <>
-            {managing && starting !== null && <span className="muted small dialog__note">It reads its brief before Vendetta answers.</span>}
-            <Button onClick={onClose}>{starting !== null ? "Close" : "Cancel"}</Button>
-            <Button
-              variant="primary"
-              busy={starting !== null}
-              disabled={!chosenProject || !!form.refused || starting !== null}
-              label={chosenProject && `Start the ${managing ? "manager" : "agent"} in ${chosenProject.name}`}
-              onClick={() => chosenProject && start(chosenProject)}
-            >
-              Start
-            </Button>
-          </>
-        )
-      }
-    >
-      {!members.length && (
-        <Segmented
-          label="Type"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "agent", label: "Agent" },
-            { value: "manager", label: "Manager", title: "An agent that runs a team of agents in a project" },
-          ]}
-        />
-      )}
-      <label className="field">
-        <span className="field__label">{projectLabel}</span>
-        <span className="search">
-          <Search size={15} aria-hidden />
-          <input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            ref={projectField}
-            onKeyDown={findKeys}
-            placeholder={lone ? "Find another project" : "Find a project by name or folder"}
-            aria-label="Find a project"
-            role="combobox"
-            aria-expanded
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={shown.length ? `${listId}-${highlighted}` : undefined}
+    <>
+      <Dialog
+        title={managing ? "New manager" : "New agent"}
+        className="dialog--create"
+        onClose={onClose}
+        footer={
+          // A manager always waits for Start; an agent does when its project was named.
+          picking && (
+            <>
+              {managing && starting !== null && <span className="muted small dialog__note">It reads its brief before Vendetta answers.</span>}
+              <Button onClick={onClose}>{starting !== null ? "Close" : "Cancel"}</Button>
+              <Button
+                variant="primary"
+                busy={starting !== null}
+                disabled={!chosenProject || !!form.refused || starting !== null}
+                label={chosenProject && `Start the ${managing ? "manager" : "agent"} in ${chosenProject.name}`}
+                onClick={() => chosenProject && start(chosenProject)}
+              >
+                Start
+              </Button>
+            </>
+          )
+        }
+      >
+        {!members.length && (
+          <Segmented
+            label="Type"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "agent", label: "Agent" },
+              { value: "manager", label: "Manager", title: "An agent that runs a team of agents in a project" },
+            ]}
           />
-        </span>
-      </label>
-      <div className={cx("project-picker", (lone || short) && "is-whole")} id={listId} role="listbox" aria-label="Projects">
-        {!projects &&
-          (projectsError && !projectsLoading ? (
-            <Empty title="Projects unavailable" action={<Button onClick={() => store.refreshProjects()}>Try again</Button>}>
-              {projectsError}
-            </Empty>
-          ) : (
-            <div className="center">
-              <Spinner label="Loading projects" />
-            </div>
-          ))}
-        {projects && !shown.length && searching && <p className="project-picker__none">No project matches “{query.trim()}”.</p>}
-        {projects && !projects.length && !searching && (
-          <Empty title="No projects yet">An agent starts in a project.</Empty>
         )}
-        {shown.map((p, i) => {
-          return (
-            <ProjectOption
-              key={launchKey(p)}
-              id={`${listId}-${i}`}
-              project={p}
-              row={rowOf(p)}
-              refused={refusal(p)}
-              query={query}
-              live={counts.get(p.name)}
-              active={i === highlighted}
-              chosen={picking && chosenKey === launchKey(p)}
-              selected={picks(p) ? chosenKey === launchKey(p) : i === highlighted}
-              disabled={starting !== null}
-              onPoint={() => i !== highlighted && setActive(i)}
-              onPick={() => pick(p)}
-            >
-              {!managing && starting === launchKey(p) ? (
-                <Spinner label={`Starting an agent in ${p.name}`} />
-              ) : !managing && p === from && !offersPlaces(p) ? (
-                <span className="project-option__start">Start</span>
-              ) : undefined}
-            </ProjectOption>
-          );
-        })}
-      </div>
-      {projects && lone && (
-        <button type="button" className="project-picker__more" disabled={starting !== null} onClick={() => setOthers(true)}>
-          <ChevronDown size={15} aria-hidden /> Another project…
-        </button>
-      )}
-      {short && (
-        <button type="button" className="project-picker__more" onClick={() => setAll(true)}>
-          <ChevronDown size={15} aria-hidden /> Show all {found.length} projects
-        </button>
-      )}
-      <div className="picks">
-        {chosenProject && picking && (
-          <div className="field is-wide">
-            <span className="field__label" aria-hidden>
-              Host
-            </span>
-            <HostPick field project={chosenProject} form={form} onOpen={() => setPickingPlace(true)} />
-            {form.note && (
-              <p className={cx("field__help", blocked && "is-error")} role={blocked ? "alert" : undefined}>
-                {form.note}
-              </p>
-            )}
-            {form.notes.length > 0 && (
-              <div className="placement field__help" data-testid="new-agent-placement">
-                {form.notes.map((note) => (
-                  <p key={note}>{note}</p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <PickField label="Harness" wide={form.logins.length < 2}>
-          <ProviderMenu field form={form} onChange={pickProvider} />
-        </PickField>
-        {form.logins.length > 1 && (
-          <PickField label="Login">
-            <LoginMenu field form={form} onPick={pickLogin} />
-          </PickField>
-        )}
-      </div>
-      {choices && (
-        <div className="picks">
-          <ChoicePicker key={choices.provider} provider={choices} choice={choice} onChange={setChoice} onModelEnter={toProject} />
-        </div>
-      )}
-      {managing && (
-        <>
-          <label className="field">
-            <span className="field__label">Request</span>
-            <textarea
-              value={request}
-              onChange={(e) => setRequest(e.target.value)}
-              rows={2}
-              placeholder="What should the team get done? Optional."
-              disabled={starting !== null}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && chosenProject && starting === null) {
-                  e.preventDefault();
-                  void start(chosenProject);
-                }
+        <label className="field">
+          <span className="field__label">{projectLabel}</span>
+          <span className="search">
+            <Search size={15} aria-hidden />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActive(0);
               }}
+              ref={projectField}
+              onKeyDown={findKeys}
+              placeholder={lone ? "Find another project" : "Find a project by name or folder"}
+              aria-label="Find a project"
+              role="combobox"
+              aria-expanded
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={shown.length ? `${listId}-${highlighted}` : undefined}
             />
-          </label>
-          <div className="field">
-            <span className="field__label">Team</span>
-            {members.length ? (
-              <ul className="rows" aria-label="Team">
-                {members.map((id) => {
-                  const topic = live.topics[id];
-                  const name = chat.displayName(live, id);
-                  return (
-                    <li key={id} className="item">
-                      {topic ? <AgentPick topic={topic} title={name} /> : <span className="item__body item__title">{name}</span>}
-                      <span className="item__control">
-                        <Button variant="ghost" size="sm" label={`Remove ${name}`} icon={<X size={14} />} disabled={starting !== null} onClick={() => setMembers(members.filter((m) => m !== id))} />
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+          </span>
+        </label>
+        <div className={cx("project-picker", (lone || short) && "is-whole")} id={listId} role="listbox" aria-label="Projects">
+          {!projects &&
+            (projectsError && !projectsLoading ? (
+              <Empty title="Projects unavailable" action={<Button onClick={() => store.refreshProjects()}>Try again</Button>}>
+                {projectsError}
+              </Empty>
             ) : (
-              <p className="field__help">{NEW_AGENT_WORDS.team_empty}</p>
-            )}
-          </div>
-        </>
-      )}
-      {managing && choices && (
-        <div className="picks">
-          <ChoicePicker
-            key={`team-${choices.provider}`}
-            provider={choices}
-            choice={team}
-            onChange={setTeam}
-            onModelEnter={toProject}
-            names={{ model: "Team model", effort: "Team effort" }}
-            defaults={teamDefaults(choices, options, chosenProject?.name ?? project)}
-          />
+              <div className="center">
+                <Spinner label="Loading projects" />
+              </div>
+            ))}
+          {projects && !shown.length && searching && <p className="project-picker__none">No project matches “{query.trim()}”.</p>}
+          {projects && !projects.length && !searching && (
+            <Empty title="No projects yet">An agent starts in a project.</Empty>
+          )}
+          {shown.map((p, i) => {
+            return (
+              <ProjectOption
+                key={launchKey(p)}
+                id={`${listId}-${i}`}
+                project={p}
+                row={rowOf(p)}
+                refused={refusal(p)}
+                query={query}
+                live={counts.get(p.name)}
+                active={i === highlighted}
+                chosen={picking && chosenKey === launchKey(p)}
+                selected={picks(p) ? chosenKey === launchKey(p) : i === highlighted}
+                disabled={starting !== null}
+                onPoint={() => i !== highlighted && setActive(i)}
+                onPick={() => pick(p)}
+              >
+                {!managing && starting === launchKey(p) ? (
+                  <Spinner label={`Starting an agent in ${p.name}`} />
+                ) : !managing && p === from && !offersPlaces(p) ? (
+                  <span className="project-option__start">Start</span>
+                ) : undefined}
+              </ProjectOption>
+            );
+          })}
         </div>
-      )}
+        {projects && lone && (
+          <button type="button" className="project-picker__more" disabled={starting !== null} onClick={() => setOthers(true)}>
+            <ChevronDown size={15} aria-hidden /> Another project…
+          </button>
+        )}
+        {short && (
+          <button type="button" className="project-picker__more" onClick={() => setAll(true)}>
+            <ChevronDown size={15} aria-hidden /> Show all {found.length} projects
+          </button>
+        )}
+        <div className="picks">
+          {chosenProject && picking && (
+            <div className="field is-wide">
+              <span className="field__label" aria-hidden>
+                Host
+              </span>
+              <HostPick field project={chosenProject} form={form} onOpen={() => setPickingPlace(true)} />
+              {form.note && (
+                <p className={cx("field__help", blocked && "is-error")} role={blocked ? "alert" : undefined}>
+                  {form.note}
+                </p>
+              )}
+              {form.notes.length > 0 && (
+                <div className="placement field__help" data-testid="new-agent-placement">
+                  {form.notes.map((note) => (
+                    <p key={note}>{note}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <PickField label="Harness" wide={form.logins.length < 2}>
+            <ProviderMenu field form={form} onChange={pickProvider} />
+          </PickField>
+          {form.logins.length > 1 && (
+            <PickField label="Login">
+              <LoginMenu field form={form} onPick={pickLogin} />
+            </PickField>
+          )}
+        </div>
+        {choices && (
+          <div className="picks">
+            <ChoicePicker key={choices.provider} provider={choices} choice={choice} onChange={setChoice} onModelEnter={toProject} />
+          </div>
+        )}
+        {managing && (
+          <>
+            <label className="field">
+              <span className="field__label">Request</span>
+              <textarea
+                value={request}
+                onChange={(e) => setRequest(e.target.value)}
+                rows={2}
+                placeholder="What should the team get done? Optional."
+                disabled={starting !== null}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && chosenProject && starting === null) {
+                    e.preventDefault();
+                    void start(chosenProject);
+                  }
+                }}
+              />
+            </label>
+            <div className="field">
+              <span className="field__label">Team</span>
+              {members.length ? (
+                <ul className="rows" aria-label="Team">
+                  {members.map((id) => {
+                    const topic = live.topics[id];
+                    const name = chat.displayName(live, id);
+                    return (
+                      <li key={id} className="item">
+                        {topic ? <AgentPick topic={topic} title={name} /> : <span className="item__body item__title">{name}</span>}
+                        <span className="item__control">
+                          <Button variant="ghost" size="sm" label={`Remove ${name}`} icon={<X size={14} />} disabled={starting !== null} onClick={() => setMembers(members.filter((m) => m !== id))} />
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="field__help">{NEW_AGENT_WORDS.team_empty}</p>
+              )}
+            </div>
+          </>
+        )}
+        {managing && choices && (
+          <div className="picks">
+            <ChoicePicker
+              key={`team-${choices.provider}`}
+              provider={choices}
+              choice={team}
+              onChange={setTeam}
+              onModelEnter={toProject}
+              names={{ model: "Team model", effort: "Team effort" }}
+              defaults={teamDefaults(choices, options, chosenProject?.name ?? project)}
+            />
+          </div>
+        )}
+      </Dialog>
       {pickingPlace && chosenProject && form.place && <PlacePicker project={chosenProject} lost={lostPlace} chosen={form.place.place} onPick={pickPlace} onClose={() => setPickingPlace(false)} />}
-    </Dialog>
+    </>
   );
 }

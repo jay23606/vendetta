@@ -13,6 +13,8 @@ type ButtonProps = {
   size?: "sm" | "md";
   busy?: boolean;
   disabled?: boolean;
+  /** Takes no press yet (`useAnswerGuard`), and looks as it will. */
+  held?: boolean;
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   title?: string;
   className?: string;
@@ -22,14 +24,15 @@ type ButtonProps = {
   id?: string;
 };
 
-export function Button({ children, icon, variant = "secondary", size = "md", busy, disabled, onClick, title, className, type = "button", pressed, label, id }: ButtonProps) {
+export function Button({ children, icon, variant = "secondary", size = "md", busy, disabled, held, onClick, title, className, type = "button", pressed, label, id }: ButtonProps) {
   return (
     <button
       id={id}
       type={type}
       className={cx("btn", `btn--${variant}`, `btn--${size}`, !children && "btn--icon", busy && "is-busy", className)}
       disabled={disabled || busy}
-      onClick={onClick}
+      aria-disabled={held || undefined}
+      onClick={held ? undefined : onClick}
       title={title ?? label}
       aria-label={label}
       aria-pressed={pressed}

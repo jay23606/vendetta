@@ -70,7 +70,7 @@ default.
 **Kept.** A conversation marked so auto-delete never removes it.
 
 **Held prompt.** A message Vendetta accepted that waits until the agent takes input, as for a
-new agent that is still starting. Its mark reads Waiting until the agent reads it.
+new agent that is still starting. Its mark reads Queued until the agent reads it.
 
 **Restart.** Stopping an agent and resuming its conversation on the provider build a new launch
 gets now, after you update the provider.

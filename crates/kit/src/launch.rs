@@ -93,7 +93,7 @@ pub fn status(place: &ProjectPlace, chats: bool) -> String {
         Some(ProjectRefusal::ProjectNoCheckout) => "No checkout there, and it cannot be cloned",
         Some(ProjectRefusal::ProjectUnreachable) => "Its remote does not answer from there",
         Some(ProjectRefusal::WorkerUnreachable) => "Not reachable now",
-        Some(ProjectRefusal::PlaceUnknown) => "No such place",
+        Some(ProjectRefusal::PlaceUnknown) => "No longer listed",
         Some(ProjectRefusal::ProjectUnknown) => "No such project",
         None => "No checkout there",
     }
@@ -181,6 +181,13 @@ pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView
             host.as_deref()
                 .unwrap_or(if sandbox { &name } else { THIS_COMPUTER })
         )
+    } else if place.refused == Some(ProjectRefusal::PlaceUnknown) {
+        // A sandbox often has its project's name, so it says which it is.
+        if sandbox && !new_sandbox {
+            format!("Sandbox {name} is no longer listed")
+        } else {
+            format!("{name} is no longer listed")
+        }
     } else if !starts {
         format!("Can't start here: {status}")
     } else if chats || place.checkout.is_some() {
@@ -257,9 +264,9 @@ impl LaunchProject {
             .or_else(|| self.places.first())
     }
 
-    /// The place shown for the pick `chosen`: that one, unreachable once it
-    /// is no longer listed and as it was last `seen`, never another in its
-    /// stead; with none picked, where an agent starts.
+    /// The place shown for the pick `chosen`: that one, refused once it is no
+    /// longer listed and as it was last `seen`, never another in its stead;
+    /// with none picked, where an agent starts.
     pub fn shown(
         &self,
         chosen: Option<&str>,
@@ -288,9 +295,22 @@ impl LaunchProject {
                     reason: None,
                 }
             });
-        place.refused = Some(ProjectRefusal::WorkerUnreachable);
+        place.refused = Some(if is_sandbox(&place) && self.reaches(place.on.as_deref()) {
+            ProjectRefusal::PlaceUnknown
+        } else {
+            ProjectRefusal::WorkerUnreachable
+        });
         place.reason = None;
         Some(Cow::Owned(place))
+    }
+
+    /// Whether the computer `on`, this one when none, is listed and answers.
+    fn reaches(&self, on: Option<&str>) -> bool {
+        self.places.iter().any(|p| {
+            !is_sandbox(p)
+                && p.place == on.unwrap_or(HOST)
+                && p.refused != Some(ProjectRefusal::WorkerUnreachable)
+        })
     }
 
     /// Whether an agent on `shown` starts in a sandbox: by that place's kind,

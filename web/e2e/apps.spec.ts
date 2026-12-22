@@ -161,6 +161,22 @@ for (const size of [
       const meals = vendetta.locator(".ui-row--card", { hasText: "Meal log" });
       await meals.scrollIntoViewIfNeeded();
       await expect(meals.frameLocator("iframe.page-preview__frame").getByText("1190", { exact: true }).first()).toBeVisible();
+      // A page's own script may bring something of its into view or take the focus, as Review does when
+      // it draws: here, below the screen, neither moves the gallery nor leaves what the owner was at.
+      const review = vendetta.locator(".ui-row--card", { hasText: "Judge pictures or text variants" });
+      const item = review.frameLocator("iframe.page-preview__frame").getByRole("tab").first();
+      await review.scrollIntoViewIfNeeded();
+      await expect(item).toBeAttached();
+      const at = await review.evaluate((card) => {
+        const list = card.closest(".ui-scroll")!;
+        list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().bottom - 50;
+        return list.scrollTop;
+      });
+      await item.evaluate((tab: HTMLElement) => {
+        tab.scrollIntoView({ block: "nearest" });
+        tab.focus();
+      });
+      expect(await review.evaluate((card) => [card.closest(".ui-scroll")!.scrollTop, document.activeElement!.tagName])).toEqual([at, "BODY"]);
       // A reviewed source's app waiting for the owner keeps its icon alone, and says so.
       const added = market.locator(".ui-grid").nth(2);
       await expect(added.locator(".page-preview")).toHaveCount(0);

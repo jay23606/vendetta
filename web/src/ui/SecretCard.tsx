@@ -5,6 +5,7 @@ import { isolated, type SecretCardWords, secretWords, timeLeft } from "../kit/se
 import type * as Wire from "../kit/wire";
 import { store } from "../model/store";
 import { ApprovalHead } from "./ApprovalCard";
+import { useAnswerGuard } from "./answerGuard";
 import { Button, type Confirmation, ConfirmDialog, QuietLine, cx } from "./common";
 import { useNow } from "./plugin/motion";
 
@@ -21,9 +22,12 @@ const PRESS_HOLD_MS = 8000;
  * none. Only buttons the message still holds can be pressed, and Always, which
  * outlives the request, asks first. Its words are the kit's, under one text rule
  * for secret cards, and the agent's title is quoted, so none reads as the app's.
+ * `readOnly`: its agent is out of reach, so it says what is asked and takes no answer.
  */
-export function SecretCard({ card, message }: { card: Wire.SecretCard; message: Message }) {
+export function SecretCard({ card, message, readOnly = false }: { card: Wire.SecretCard; message: Message; readOnly?: boolean }) {
   const open = !card.decision;
+  const answerable = open && !readOnly;
+  const guarded = useAnswerGuard(answerable ? card.request : undefined);
   const [opened, setOpened] = useState(false);
   const [pressed, setPressed] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation>();
@@ -100,11 +104,11 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
           </p>
           <Details words={words} />
           {card.confirm && <Changes changes={words.changes} />}
-          {card.ask && open && <AskField label={words.ask_label ?? ""} value={typed} busy={pressed !== null} onChange={setTyped} onSend={() => {
+          {card.ask && answerable && <AskField label={words.ask_label ?? ""} value={typed} busy={pressed !== null} onChange={setTyped} onSend={() => {
             const send = card.choices[0] && button(card.choices[0].data);
             if (send && typed) press(send, undefined, typed);
           }} />}
-          {card.save && <SaveTo save={card.save} names={words.vaults} decided={words.decided_vault} open={open} picked={vault} busy={pressed !== null} onPick={setVault} />}
+          {card.save && <SaveTo save={card.save} names={words.vaults} decided={words.decided_vault} open={answerable} picked={vault} busy={pressed !== null} onPick={setVault} />}
           {words.words_label && (
             <div className="secret-card__words">
               <span className="secret-card__kicker">{words.words_label}</span>
@@ -122,7 +126,7 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
               )}
             </div>
           )}
-          {open && <Actions card={card} pressed={pressed} needsValue={!!card.ask && !typed} button={button} onChoose={choose} onDeny={(deny) => press(deny)} />}
+          {answerable && <Actions card={card} pressed={pressed} guarded={guarded} needsValue={!!card.ask && !typed} button={button} onChoose={choose} onDeny={(deny) => press(deny)} />}
         </div>
       )}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
@@ -239,7 +243,7 @@ function AskField({ label, value, busy, onChange, onSend }: { label: string; val
 }
 
 /** The default way to allow beside Deny; the other ways under them. */
-function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card: Wire.SecretCard; pressed: string | null; needsValue: boolean; button: (data: string) => Choice | undefined; onChoose: (choice: Choice, scope: Wire.SecretScope) => void; onDeny: (deny: Choice) => void }) {
+function Actions({ card, pressed, guarded, needsValue, button, onChoose, onDeny }: { card: Wire.SecretCard; pressed: string | null; guarded: boolean; needsValue: boolean; button: (data: string) => Choice | undefined; onChoose: (choice: Choice, scope: Wire.SecretScope) => void; onDeny: (deny: Choice) => void }) {
   const choices = card.choices.flatMap((c) => {
     const held = button(c.data);
     return held ? [{ choice: c, button: held }] : [];
@@ -251,12 +255,12 @@ function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card
     <div className="secret-card__actions" role="group" aria-label="Answer">
       <div className="chat-card__actions">
         {first && (
-          <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} onClick={() => onChoose(first.button, first.choice.scope)}>
+          <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} held={guarded} onClick={() => onChoose(first.button, first.choice.scope)}>
             {first.choice.label}
           </Button>
         )}
         {deny && (
-          <Button variant="secondary" disabled={pressed !== null} busy={pressed === deny.data} onClick={() => onDeny(deny)}>
+          <Button variant="secondary" disabled={pressed !== null} busy={pressed === deny.data} held={guarded} onClick={() => onDeny(deny)}>
             {deny.text}
           </Button>
         )}
@@ -264,7 +268,7 @@ function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card
       {rest.length > 0 && (
         <div className="secret-card__more">
           {rest.map((o) => (
-            <Button key={o.choice.data} size="sm" variant="ghost" disabled={pressed !== null} busy={pressed === o.button.data} onClick={() => onChoose(o.button, o.choice.scope)}>
+            <Button key={o.choice.data} size="sm" variant="ghost" disabled={pressed !== null} busy={pressed === o.button.data} held={guarded} onClick={() => onChoose(o.button, o.choice.scope)}>
               {o.choice.label}
             </Button>
           ))}

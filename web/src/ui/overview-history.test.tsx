@@ -110,6 +110,8 @@ test("shows loaders, never empty states, until history, the overview, schedules,
   const project = () => within(screen.getByRole("main", { name: "acme-art.shop" }));
   await waitFor(() => expect(project().getByRole("status", { name: "Loading earlier conversations" })).toBeInTheDocument());
   await waitFor(() => expect(project().getByRole("region", { name: "Ended" })).toHaveTextContent("Old pricing experiment"));
+  // The page is the project's: its rows, ended ones too, don't name it again.
+  expect(project().getByRole("region", { name: "Ended" })).not.toHaveTextContent("acme-art.shop");
 
   await openApp("#/schedules", { delays: { "schedule.list": 1500 } });
   await waitFor(() => expect(screen.getByRole("status", { name: "Loading schedules" })).toBeInTheDocument());

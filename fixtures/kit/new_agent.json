@@ -115,6 +115,11 @@
     "omp": {
      "reason": "Nothing runs here"
     }
+   },
+   "quiet": {
+    "claude": {
+     "reason": "Claude stays off it"
+    }
    }
   }
  },
@@ -521,12 +526,108 @@
     }
    },
    "form": {
-    "lost": true,
+    "lost": "worker_unreachable",
     "place": "vm/shop",
     "sandbox": true,
     "said": "vm, sandbox shop",
     "refused": "vm is unreachable",
     "note": "vm is unreachable"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/shop",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a sandbox picked, its worker's places all gone",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "desk",
+     "places": [
+      {
+       "place": "desk",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "place": "vm/shop",
+    "seen": {
+     "place": "vm/shop",
+     "kind": "sandbox",
+     "on": "vm",
+     "os": "linux",
+     "tags": [],
+     "checkout": "/src/shop",
+     "clonable": false
+    }
+   },
+   "form": {
+    "lost": "worker_unreachable",
+    "place": "vm/shop",
+    "sandbox": true,
+    "said": "vm, sandbox shop",
+    "refused": "vm is unreachable",
+    "note": "vm is unreachable"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/shop",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a sandbox picked and deleted since, its worker there",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "desk",
+     "places": [
+      {
+       "place": "desk",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "place": "vm/shop",
+    "seen": {
+     "place": "vm/shop",
+     "kind": "sandbox",
+     "on": "vm",
+     "os": "linux",
+     "tags": [],
+     "checkout": "/src/shop",
+     "clonable": false
+    }
+   },
+   "form": {
+    "lost": "place_unknown",
+    "place": "vm/shop",
+    "sandbox": true,
+    "said": "vm, sandbox shop",
+    "refused": "Sandbox shop is no longer listed",
+    "note": "Sandbox shop is no longer listed"
    },
    "create": {
     "project_id": "p1",
@@ -565,9 +666,9 @@
     }
    },
    "form": {
-    "lost": true,
+    "lost": "place_unknown",
     "sandbox": true,
-    "refused": "shop is unreachable"
+    "refused": "Sandbox shop is no longer listed"
    },
    "create": {
     "project_id": "p1",
@@ -598,7 +699,7 @@
     "place": "vm"
    },
    "form": {
-    "lost": true,
+    "lost": "worker_unreachable",
     "said": "vm",
     "refused": "vm is unreachable"
    },
@@ -633,7 +734,7 @@
     }
    },
    "form": {
-    "lost": false,
+    "lost": null,
     "said": "vm",
     "refused": null
    },
@@ -1473,6 +1574,106 @@
    "row": {
     "no_pick": null,
     "no_start": "vm is unreachable"
+   }
+  },
+  {
+   "name": "the default picked, another harness shown by a sandbox: judged by the pick, a tap by the one shown",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "quiet",
+    "places": [
+     {
+      "place": "quiet",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "shown": "claude",
+   "row": {
+    "no_pick": null,
+    "no_start": "Claude can't start here: Claude stays off it"
+   }
+  },
+  {
+   "name": "Codex picked, a sandbox shows Claude: a tap starts Claude, a sandbox alone takes no Codex",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm/shop",
+    "places": [
+     {
+      "place": "vm/shop",
+      "kind": "sandbox",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/src/shop",
+      "clonable": false,
+      "on": "vm"
+     }
+    ]
+   },
+   "provider": "codex",
+   "shown": "claude",
+   "row": {
+    "no_pick": "Its sandbox runs Claude, OMP only",
+    "no_start": null
+   }
+  },
+  {
+   "name": "its one place refuses every harness",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "off",
+    "places": [
+     {
+      "place": "off",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "no_pick": "Codex can't start here: Nothing runs here",
+    "no_start": "Codex can't start here: Nothing runs here"
+   }
+  },
+  {
+   "name": "a sandbox whose rules refuse Claude starts another it runs",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm/locked",
+    "places": [
+     {
+      "place": "vm/locked",
+      "kind": "sandbox",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/src/shop",
+      "clonable": false,
+      "on": "vm"
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "no_pick": null,
+    "no_start": null
    }
   }
  ]

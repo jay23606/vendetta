@@ -25,7 +25,7 @@ export function CommandSince() {
   const now = useNow(30_000, !!since);
   if (!since) return null;
   const minutes = Math.floor((now - since) / 60_000);
-  return <span className="num">{minutes < 1 ? "· on just now" : `· on for ${minutes} min`}</span>;
+  return <span className="num">{minutes < 1 ? "· just started" : `· on for ${minutes} min`}</span>;
 }
 
 /** The words being read: what was read last of the text, up to where the reading is. */
@@ -49,8 +49,8 @@ export function LineBar() {
   const sentAt = useApp((s) => s.voiceMode?.sentAt);
   const canRepeat = useApp((s) => !!s.voiceMode?.last);
   const spoken = useApp((s) => (s.speaker.current ? reading(s.speaker.current.text, s.speaker.progress) : ""));
+  const lookingAt = useApp((s) => s.command?.lookingAt);
   const looking = useApp((s) => (s.command?.lookingAt ? chat.displayName(s.state, s.command.lookingAt) : undefined));
-  const column = useApp((s) => !!s.command?.lookingAt);
   const thinking = phase === "sending" || phase === "waiting";
   // Stop ends the Master's turn, as the composer's Stop does.
   const master = useApp((s) => s.masterTopic);
@@ -61,11 +61,11 @@ export function LineBar() {
   // What the device hears now, where it recognises words itself.
   const live = useApp((s) => s.commandLine?.words.live ?? "");
 
-  const cards = usePriorityCards();
-  const guard = useAnswerGuard(cards);
-  /** An approval just took another's place: its keys hold still with its buttons. */
-  const held = useRef((): boolean => false);
-  held.current = () => cards.some((card) => card.kind === "approval" && guard(card.message));
+  // A and D answer by which approvals wait and whose chat is open: when either changes, a press may be meant for another.
+  const approvals = usePriorityCards().filter((card) => card.kind === "approval");
+  const keysHeld = useAnswerGuard(approvals.length ? [lookingAt, ...approvals.map((card) => card.message)].join("/") : undefined);
+  const held = useRef(keysHeld);
+  held.current = keysHeld;
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -98,7 +98,7 @@ export function LineBar() {
         const line = store.commandLine;
         if (!line) return;
         event.preventDefault();
-        if (event.repeat || held.current()) return;
+        if (event.repeat || held.current) return;
         const text = line.answerLookedAt(letter === "a");
         if (text) store.showToast(text);
       }
@@ -175,7 +175,7 @@ export function LineBar() {
           Repeat <kbd className="key-hint">R</kbd>
         </Button>
         <Button size="sm" variant="secondary" icon={<X size={14} />} onClick={() => store.leaveCommand()}>
-          End {!column && <kbd className="key-hint">Esc</kbd>}
+          End {!lookingAt && <kbd className="key-hint">Esc</kbd>}
         </Button>
       </span>
     </section>

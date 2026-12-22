@@ -76,11 +76,13 @@ export function useNewAgent({ project, manager, place: startOn }: { project?: La
 
   return {
     form,
+    /** The harness picked, which a sandbox may not run: `form.provider` is the one it starts with. */
+    provider,
     choices,
     choice: kept.choice,
     team: kept.team,
     /** The place picked once its project lists it no more, for its picker to show. */
-    lostPlace: form.lost && form.place ? { ...(mine?.seen ?? { place: form.place.place, kind: form.place.sandbox ? ("sandbox" as const) : ("host" as const), os: "", tags: [], clonable: false }), refused: "worker_unreachable" as const, reason: undefined } : undefined,
+    lostPlace: form.lost && form.place ? { ...(mine?.seen ?? { place: form.place.place, kind: form.place.sandbox ? ("sandbox" as const) : ("host" as const), os: "", tags: [], clonable: false }), refused: form.lost, reason: undefined } : undefined,
     pickPlace: (place: string) => key !== undefined && setPlaced({ project: key, place }),
     pickProvider: (value: string) => {
       if (form.harnesses.find((h) => h.id === value)?.reason) return;
@@ -95,17 +97,17 @@ export function useNewAgent({ project, manager, place: startOn }: { project?: La
   };
 }
 
-/** Each project's row for harness `provider`, by the project's key. */
-export function useProjectRows(projects: readonly LaunchProject[] | undefined, provider: string): (p: LaunchProject) => ProjectRow {
+/** Each project's row for the harness picked, `provider`, and the one the form shows, by the project's key. */
+export function useProjectRows(projects: readonly LaunchProject[] | undefined, provider: string, shown: string): (p: LaunchProject) => ProjectRow {
   const options = useApp((s) => s.launchOptions);
   const harnesses = useApp((s) => s.harnesses);
   const groups = useApp((s) => s.state.groups);
   const own = useOwnName();
   const rows = useMemo(() => {
     const list = projects ?? [];
-    const read = projectRows(list.map((project) => ({ project, sandbox: store.sandboxGroup(project.name) })), { provider, own }, options, harnesses);
+    const read = projectRows(list.map((project) => ({ project, sandbox: store.sandboxGroup(project.name) })), { provider, shown, own }, options, harnesses);
     return new Map(list.map((p, i) => [launchKey(p), read[i]]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, provider, own, options, harnesses, groups]);
+  }, [projects, provider, shown, own, options, harnesses, groups]);
   return (p) => rows.get(launchKey(p))!;
 }

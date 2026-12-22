@@ -1,26 +1,21 @@
-// What keeps a press meant for one request off the next.
-import { useRef } from "react";
+// What keeps a press meant for one request off another's answers.
+import { useEffect, useState } from "react";
 import { KIT } from "../kit/constants";
 
 /**
- * Whether a request's answers hold still: for `KIT.answerGuardMs` after it took another's place on its chat's card. A
- * card's first request answers at once. `cards`: each chat's requests as they show, in their order.
+ * Whether a request's answers take no press yet: for `KIT.answerGuardMs` from when they came to stand where they are, a
+ * press on its way is meant for what stood there before. `stands`: the request, and its place among the cards around it;
+ * none while there is nothing to answer.
  */
-export function useAnswerGuard(cards: readonly { topic?: string; message?: string }[]): (message: string) => boolean {
-  /** By chat and place, the last request that stood there. */
-  const last = useRef(new Map<string, string>());
-  const since = useRef(new Map<string, number>());
-  const places = new Map<string, number>();
-  for (const { topic = "", message } of cards) {
-    if (!message) continue;
-    const place = places.get(topic) ?? 0;
-    places.set(topic, place + 1);
-    const at = `${topic}/${place}`;
-    const before = last.current.get(at);
-    if (before === message) continue;
-    if (before) since.current.set(message, performance.now());
-    last.current.set(at, message);
-  }
-  for (const [message, ms] of since.current) if (performance.now() - ms >= KIT.answerGuardMs) since.current.delete(message);
-  return (message) => performance.now() - (since.current.get(message) ?? -Infinity) < KIT.answerGuardMs;
+export function useAnswerGuard(stands: string | undefined): boolean {
+  const [ready, setReady] = useState<string>();
+  useEffect(() => {
+    if (!stands || !KIT.answerGuardMs) return;
+    const timer = setTimeout(() => setReady(stands), KIT.answerGuardMs);
+    return () => {
+      clearTimeout(timer);
+      setReady(undefined);
+    };
+  }, [stands]);
+  return !!stands && KIT.answerGuardMs > 0 && ready !== stands;
 }

@@ -166,6 +166,11 @@
   position: relative;
   z-index: 1;
 }
+/* While an answered card folds away, no press lands on the ones sliding up. */
+.dash-lanes:has([data-collapsing]),
+.dash-pager:has([data-collapsing]) {
+  pointer-events: none;
+}
 .dash-card > .state-dot {
   margin-top: 1.5px;
 }
