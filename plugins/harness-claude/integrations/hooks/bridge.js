@@ -36,8 +36,14 @@ const INTERRUPTED = 'The owner interrupted this turn from Vendetta.';
 // again, runs once.
 const APPROVED = 'The owner approved this call from Vendetta, but it has not run yet. Make exactly the same call again, unchanged, to run it.';
 const DECLINED = 'The owner declined this call from Vendetta.';
-// How long an approved call waits to be made again.
+// How long an approved call waits to be made again, from the end of Claude's
+// first response that knows of it: the calls beside it have ended by then.
 const APPROVAL_MS = 120000;
+// The longest it waits in all, from the owner's answer.
+const APPROVAL_BOUND_MS = 3600000;
+// What a response that Claude ended itself stopped for: not one refused or out
+// of room.
+const ANSWERED = new Set(['tool_use', 'end_turn', 'stop_sequence']);
 // Tools whose dialog only a person in the terminal settles: a hook's allow
 // does not dismiss it.
 const PERSON_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode']);
@@ -64,6 +70,21 @@ const DIALOG_CLOSED_LOOKS = 2;
 const WAITING_BEATS = 4;
 // Dialogs closed lately, by what raised them, never told again.
 const MAX_CLOSED_DIALOGS = 32;
+
+/** Passes a turn.step's stream on as it is, telling `heard` why the model
+ * stopped once the response is whole. One cut off never says so, though its
+ * result can read as if it had ended. */
+export async function* watchStop(stream, heard) {
+  let over = false;
+  try {
+    for (;;) {
+      const { done, value } = await stream.next();
+      if (done) { over = true; return value; }
+      if (value?.kind === 'stop') heard(value.stopReason);
+      yield value;
+    }
+  } finally { if (!over) await stream.return?.(); }
+}
 
 /** A dialog's first question as Claude's AskUserQuestion dialog draws it:
  * its header, question, and options, each clipped; null for none. */
@@ -448,8 +469,13 @@ export class NativeBridge {
     this.state = 'unknown';
     this.tools = new Map();
     this.asks = new Map();
-    // A call the owner approved from Vendetta, awaiting being made again.
-    this.approved = null;
+    // The main loop's calls the owner approved from Vendetta this turn, each
+    // awaiting being made again, and when Claude's newest response, while any
+    // wait, was in whole: null while it streams.
+    this.approved = [];
+    this.answeredAt = null;
+    this.steps = 0;
+    this.approvalsLeft = null;
     // The one command of Vendetta's that Claude has now (startCommand).
     this.command = null;
     // The newest model switch it was, by its command id, whether it runs, and
@@ -567,7 +593,8 @@ export class NativeBridge {
     for (const entry of this.tools.values()) entry.race?.claim('stale');
     this.tools.clear();
     this.asks.clear();
-    this.approved = null;
+    this.approved = [];
+    this.approvalsLeft = null;
     this.working.clear();
     this.agents.clear();
     this.calls.clear();
@@ -638,14 +665,68 @@ export class NativeBridge {
     return { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, reason: ask.reason };
   }
   // A call the owner approved from Vendetta, made again unchanged and soon,
-  // is allowed once, where Claude would have asked; never past a deny.
+  // is allowed once, where Claude would have asked; never past a deny. It was
+  // made when its response came, however long the calls before it then ran.
   takeApproval(e, now) {
-    const approved = this.approved;
-    if (!approved || e.agentId !== undefined || approved.session !== this.session) return false;
-    if (!(now <= approved.until)) { this.approved = null; return false; }
-    if (approved.tool !== e.tool || approved.input !== JSON.stringify(e.input ?? null)) return false;
-    this.approved = null;
+    if (e.agentId !== undefined) return false;
+    const input = JSON.stringify(e.input ?? null);
+    const made = Math.min(now, this.answeredAt ?? now);
+    const at = this.approved.findIndex(approved => approved.session === this.session && approved.tool === e.tool &&
+      approved.input === input && now <= approved.bound && (approved.until === null || made <= approved.until));
+    if (at < 0) return false;
+    this.approved.splice(at, 1);
     return true;
+  }
+  // The main loop's next request goes out: every call of the step before has
+  // ended, so its answer is the first Claude gives knowing what was approved.
+  // True while an approval waits, whose response is to be watched.
+  stepStarted() {
+    this.steps++;
+    this.answeredAt = null;
+    for (const approved of this.approved) approved.told = true;
+    return this.approved.length > 0;
+  }
+  // Its response is in whole: the two minutes of the approvals it is the first
+  // to know of start, and only expired ones are dropped. One cut off (null) or
+  // refused starts nothing.
+  async stepAnswered(api, stopReason) {
+    if (!this.approved.length || !ANSWERED.has(stopReason)) return;
+    const step = this.steps;
+    let now;
+    // Unread, they keep waiting, within their bound.
+    try { now = Math.floor(await api.clock.now()); } catch { return; }
+    if (step !== this.steps) return;
+    this.answeredAt = now;
+    this.approved = this.approved.filter(approved => now <= Math.min(approved.bound, approved.until ?? now));
+    for (const approved of this.approved) if (approved.told) approved.until ??= now + APPROVAL_MS;
+  }
+  // What the owner approved is for its turn, and for the one Vendetta itself
+  // continues it with after an API error (Continuation), with no other prompt,
+  // command or turn between. `approvalsLeft` tells that wait: 'error' until
+  // Vendetta sends that prompt, 'continued' until its row joins, 'entered'
+  // until its turn starts. Claude alone names a row's origin, so no message
+  // passes for it, whatever it says.
+  approvalsTurnEnded(reason) {
+    if (reason !== 'error') this.approved = [];
+    this.approvalsLeft = this.approved.length ? 'error' : null;
+  }
+  approvalsContinued() {
+    if (this.approvalsLeft === 'error') this.approvalsLeft = 'continued';
+  }
+  approvalsRow(continuation) {
+    if (continuation && this.approvalsLeft === 'continued') this.approvalsLeft = 'entered';
+    else this.approvalsLeftOver();
+  }
+  approvalsTurnStarted(continuation) {
+    if (this.approvalsLeft !== 'entered' || !continuation) this.approved = [];
+    this.approvalsLeft = null;
+  }
+  // Nothing continues the turn they were left by, or something else came. What
+  // the Mod itself submits never reaches its prompt.submit hook: each says so.
+  approvalsLeftOver() {
+    if (this.approvalsLeft === null) return;
+    this.approved = [];
+    this.approvalsLeft = null;
   }
   // The dialog follows the ask just made, told apart by its input where it
   // can be; a settings hook's decision opens none.
@@ -1206,6 +1287,7 @@ export class NativeBridge {
     let status = 'uncertain';
     let submitted = null;
     try {
+      this.approvalsLeftOver();
       const result = await api.prompt.submit({ text: command.text, asUser: true });
       status = typeof result?.drop === 'string' ? 'rejected' : typeof result?.text === 'string' ? 'accepted' : 'uncertain';
       // Past the helper's deadline its settlement is lost and Claude's own queue
@@ -1247,6 +1329,7 @@ export class NativeBridge {
     let status = 'uncertain';
     try {
       const ended = new Promise(resolve => { this.interruption = { turnId, ended: resolve }; });
+      this.approved = [];
       let done = false;
       if (running.length) {
         let timer;
@@ -1299,7 +1382,7 @@ export class NativeBridge {
         return this.settle(api, command, 'rejected', socket);
       }
       const ask = this.asks.get(toolUseId);
-      this.approved = { session: this.session, tool: ask.tool, input: ask.input, until: now + APPROVAL_MS };
+      this.approved.push({ session: this.session, tool: ask.tool, input: ask.input, told: false, until: null, bound: now + APPROVAL_BOUND_MS });
     }
     this.pending = command;
     entry.approval = { command, socket };
@@ -1371,6 +1454,7 @@ export class NativeBridge {
   //   its dialog closed, still runs              held                nothing
   //   over, or its conversation is               goes after the held nothing
   startCommand(api, id, name, args) {
+    this.approvalsLeftOver();
     const command = { id, name, model: name === 'model' ? args.trim().toLowerCase() : null, asks: false, looks: 0, dialog: dialogId() };
     this.command = command;
     command.told = new Promise(resolve => { command.tell = () => resolve('terminal'); });
@@ -1615,6 +1699,7 @@ export class NativeBridge {
   flushPrompts(api, prompts, behind) {
     const flushing = behind ? { read: false } : null;
     this.flushing = flushing;
+    this.approvalsLeftOver();
     void api.prompt.submit({ text: prompts.map(({ text }) => text).join('\n\n'), asUser: true }).then(
       result => typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null, () => null)
       .then(async state => {

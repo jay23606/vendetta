@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { describeQuestion, nativeAnswer, questionRace, sameNativeAnswer } from '../hooks/questions.js';
 import { TaskSnapshots } from '../hooks/tasks.js';
-import { NativeBridge, ComposerReadiness, approvalText, commandList, describeConfirmation, describeElicitation, heldBand, sharedPluginDirs, shownInput, shownUsage, skillDescription, skillsReminder } from '../hooks/bridge.js';
+import { NativeBridge, ComposerReadiness, approvalText, commandList, describeConfirmation, describeElicitation, heldBand, sharedPluginDirs, shownInput, shownUsage, skillDescription, skillsReminder, watchStop } from '../hooks/bridge.js';
 import { register } from '../hooks/register.js';
 import { cleanTitle, fallbackTitle } from '../hooks/titles.js';
 import { CONTINUE } from '../hooks/continuation.js';
@@ -2549,7 +2549,7 @@ test('an approved call ends unrun, and the same call made again soon runs once, 
   }
 });
 
-test('an approval waits two minutes; a subagent\'s dialog or a person-only tool is never answerable remotely', { timeout: 2000 }, async () => {
+test('an approval waits two minutes from Claude\'s next answer; a subagent\'s dialog or a person-only tool is never answerable remotely', { timeout: 2000 }, async () => {
   globalThis.crypto ??= webcrypto;
   const harness = await nativeHookHarness();
   const local = deferred();
@@ -2562,7 +2562,9 @@ test('an approval waits two minutes; a subagent\'s dialog or a person-only tool 
     const asking = await harness.stateWhere(state => state.approval);
     harness.poll(approve(asking.approval.id, true));
     await call;
+    await step(harness, { stopReason: 'tool_use' }, { index: 1 });
     harness.clockNow.value += 120_001;
+    await step(harness, { stopReason: 'tool_use' }, { index: 2 });
     let verdict;
     await harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'late', command }, async () => {
       verdict = await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: 'late', input: { command }, approver: 'person' }, async () => ({ decision: 'ask' }));
@@ -2583,6 +2585,314 @@ test('an approval waits two minutes; a subagent\'s dialog or a person-only tool 
     if (call) await call.catch(() => {});
     await harness.close();
   }
+});
+
+// A turn whose owner answers its dialogs: `asks` opens a call's dialog and
+// approves it, `repeat` makes a call and gives its check's decision.
+async function approvedTurn() {
+  globalThis.crypto ??= webcrypto;
+  const harness = await nativeHookHarness();
+  const never = deferred();
+  let answers = 0;
+  let index = 0;
+  await harness.invoke('turn.start', { turnId: 'turn', text: 'run' }, async () => ({ turnId: 'turn' }));
+  const own = agentId => (agentId === undefined ? {} : { agentId });
+  return {
+    harness,
+    minutes(count) { harness.clockNow.value += count * 60_000; },
+    // Claude's next request, whose response takes this many minutes.
+    async step(e = {}, takes = 0, stopReason = 'tool_use', cut = false) {
+      const answer = deferred();
+      const stepping = step(harness, answer.promise, { index: ++index, ...e });
+      await settle();
+      harness.clockNow.value += takes * 60_000;
+      answer.resolve({ stopReason, cut });
+      assert.deepEqual(await stepping, { stopReason }, 'the response passes on as it came');
+    },
+    async asks(id, command) {
+      const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command }, async () => {
+        await permission(harness, { id, input: { command } });
+        return never.promise;
+      });
+      const asking = await harness.stateWhere(state => state.approval?.input.command === command);
+      harness.poll(approve(asking.approval.id, true));
+      assert.match((await call).deny, /approved this call/);
+      assert.equal((await settledWhere(harness, ++answers)).status, 'accepted');
+    },
+    // A call beside it that runs until the returned function is called.
+    beside(id) {
+      const done = deferred();
+      const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command: 'make slow' }, () => done.promise);
+      return async () => { done.resolve({ result: 'done' }); await call; };
+    },
+    async repeat(id, command, { agentId, runs = async () => {} } = {}) {
+      let verdict;
+      await harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command, ...own(agentId) }, async () => {
+        verdict = await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: id, input: { command }, approver: 'person', ...own(agentId) }, async () => ({ decision: 'ask' }));
+        await runs();
+        return { result: 'ran' };
+      });
+      return verdict.decision;
+    },
+  };
+}
+
+test('an approval waits for the slow call beside it, a subagent\'s steps not counted, then two minutes', { timeout: 2000 }, async () => {
+  for (const [thinks, decision] of [[1.9, 'allow'], [2.1, 'ask']]) {
+    const turn = await approvedTurn();
+    try {
+      const ends = turn.beside('slow');
+      await turn.asks('first', 'make release');
+      turn.minutes(5);
+      // Another agent goes on meanwhile, which starts nothing of the main loop's.
+      await turn.step({ turnId: 'child-turn', agentId: 'child' });
+      turn.minutes(5);
+      await ends();
+      // However long Claude takes to answer first; another step gives no more.
+      await turn.step({}, 5);
+      await turn.step({}, thinks);
+      assert.equal(await turn.repeat('again', 'make release'), decision);
+      assert.equal(await turn.repeat('twice', 'make release'), 'ask', 'one approval runs one call');
+    } finally { await turn.harness.close(); }
+  }
+});
+
+test('two calls approved in one step each run once, the second however long the first runs before it', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    const ends = turn.beside('slow');
+    await turn.asks('one', 'make one');
+    turn.minutes(3);
+    await turn.asks('two', 'make two');
+    turn.minutes(3);
+    await ends();
+    await turn.step();
+    // Both made again in one response; Claude runs one after the other.
+    assert.equal(await turn.repeat('one-again', 'make one', { runs: async () => turn.minutes(10) }), 'allow');
+    assert.equal(await turn.repeat('two-again', 'make two'), 'allow');
+    assert.equal(await turn.repeat('one-more', 'make one'), 'ask');
+    assert.equal(await turn.repeat('two-more', 'make two'), 'ask');
+  } finally { await turn.harness.close(); }
+});
+
+test('an approval left unused while its response\'s calls ran is over at the next step', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    await turn.asks('first', 'make release');
+    await turn.step();
+    assert.equal(await turn.repeat('other', 'make other', { runs: async () => turn.minutes(10) }), 'ask');
+    await turn.step();
+    assert.equal(await turn.repeat('late', 'make release'), 'ask');
+  } finally { await turn.harness.close(); }
+});
+
+test('a response cut off, refused, or already streaming as the owner approved starts no two minutes', { timeout: 2000 }, async () => {
+  // Claude's result of a response cut off after its last block reads as ended.
+  for (const [stopReason, cut] of [[null, true], ['end_turn', true], ['tool_use', true], ['refusal'], ['max_tokens'], ['model_context_window_exceeded']]) {
+    const turn = await approvedTurn();
+    try {
+      await turn.asks('first', 'make release');
+      await turn.step({}, 0, stopReason, cut);
+      turn.minutes(5);
+      await turn.step({}, 5);
+      assert.equal(await turn.repeat('again', 'make release'), 'allow', `after ${stopReason}${cut ? ', cut' : ''}`);
+    } finally { await turn.harness.close(); }
+  }
+  const turn = await approvedTurn();
+  try {
+    // Claude runs a call while its response still streams.
+    const answer = deferred();
+    const streaming = step(turn.harness, answer.promise, { index: 0 });
+    await turn.asks('first', 'make release');
+    answer.resolve({ stopReason: 'tool_use' });
+    await streaming;
+    turn.minutes(5);
+    await turn.step();
+    assert.equal(await turn.repeat('again', 'make release'), 'allow');
+  } finally { await turn.harness.close(); }
+});
+
+test('a watched response that its reader leaves, or that fails, ends as it does unwatched', async () => {
+  let ended = 0;
+  const source = async function* () { try { yield { kind: 'text' }; yield { kind: 'text' }; } finally { ended++; } };
+  const stream = watchStop(source(), () => assert.fail('it never came whole'));
+  await stream.next();
+  await stream.return();
+  assert.equal(ended, 1);
+  const failing = watchStop((async function* () { yield { kind: 'engine' }; throw new Error('lost'); })(), () => {});
+  await failing.next();
+  await assert.rejects(failing.next(), /lost/);
+});
+
+// How Claude words Vendetta's own prompt, and the origins it gives prompts.
+const FRAMED = `The vendetta plugin sent a message:\n${CONTINUE}\n\nThis is not the user's own message.`;
+const OWN = { kind: 'plugin', name: 'vendetta' };
+const APP = { ...OWN, asUser: true };
+const TYPED = { kind: 'composer' };
+
+// A turn with an approval that an API error cut off, and what follows it.
+async function cutTurn({ error = 'server_error', reason = 'error', stopFirst = true } = {}) {
+  const turn = await approvedTurn();
+  const { harness } = turn;
+  const submitted = [];
+  let answer = args => args;
+  // Claude does not call the Mod's own prompt.submit hook for what it sends.
+  harness.$.prompt.submit = async args => { submitted.push(args); return answer(args); };
+  const cut = {
+    ...turn, submitted,
+    refuses() { answer = () => ({ drop: 'refused' }); },
+    async fails(turnId) {
+      await turn.step({ turnId }, 0, 'end_turn', true);
+      turn.minutes(3);
+      const stop = () => harness.invoke('classic.StopFailure', { hook_event_name: 'StopFailure', error }, async () => ({}));
+      if (stopFirst) await stop();
+      await harness.invoke('turn.complete', { turnId, reason, isAborted: false }, async () => ({ text: '' }));
+      if (!stopFirst) await stop();
+    },
+    // The pause after the error ends.
+    async continues() {
+      for (const pause of harness.pauses.filter(pause => pause.live && pause.ms >= 5_000)) { pause.live = false; pause.fn(); }
+      await settle();
+    },
+    async types(text) { await harness.invoke('prompt.submit', { text, origin: TYPED, wait: false }, async () => ({ text })); },
+    row: (origin, text, e = {}) => harness.invoke('session.append',
+      { door: 'prompt', origin, uuid: 'row', message: { type: 'user', content: [{ type: 'text', text }] }, ...e }, async e => e, { door: 'prompt' }),
+    async starts(turnId, text, origin = null) {
+      if (origin) await cut.row(origin, text);
+      await harness.invoke('turn.start', { turnId, text }, async () => ({ turnId }));
+    },
+    // Whether the call, made again, still runs; never more than once.
+    async runs() {
+      await turn.step({}, 5);
+      const decision = await turn.repeat('again', 'make release');
+      assert.equal(await turn.repeat('twice', 'make release'), 'ask');
+      return decision === 'allow';
+    },
+  };
+  await turn.asks('first', 'make release');
+  await cut.fails('turn');
+  return cut;
+}
+
+test('an error Vendetta continues keeps the approval for that turn alone, within its hour', { timeout: 4000 }, async () => {
+  const cases = [
+    ['continued', {}, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, true],
+    ['its error told after its end', { stopFirst: false }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, true],
+    ['cut twice', {}, async cut => {
+      await cut.continues(); await cut.starts('next', FRAMED, OWN); await cut.fails('next');
+      await cut.continues(); await cut.starts('third', FRAMED, OWN);
+    }, true],
+    ['a subagent\'s prompt beside it', {}, async cut => {
+      await cut.continues(); await cut.row(TYPED, 'sheets', { agentId: 'child' }); await cut.starts('next', FRAMED, OWN);
+    }, true],
+    ['a rename\'s reminder before it is sent, and after', {}, async cut => {
+      const reminds = () => cut.row(OWN, '<system-reminder>\nThe user named this session "Release"');
+      await reminds(); await cut.continues(); await reminds(); await cut.starts('next', FRAMED, OWN);
+    }, true],
+    ['continued past the hour', {}, async cut => { cut.minutes(61); await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['the owner types first', {}, async cut => { await cut.types('Go on'); await cut.continues(); await cut.starts('next', 'Go on', TYPED); }, false],
+    ['the owner types behind it', {}, async cut => { await cut.continues(); await cut.types('Go on'); await cut.starts('next', FRAMED, OWN); }, false],
+    ['the continuation refused', {}, async cut => { cut.refuses(); await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['a turn before it is sent', {}, cut => cut.starts('next', FRAMED, OWN), false],
+    ['a turn with no row of its own', {}, async cut => { await cut.continues(); await cut.starts('next', FRAMED); }, false],
+    ['another turn first', {}, async cut => { await cut.continues(); await cut.starts('next', 'A background task ended', { kind: 'task-notification' }); }, false],
+    ['a reminder\'s row, then another turn', {}, async cut => {
+      await cut.continues(); await cut.row(OWN, `<system-reminder>\nThe user named this session ${CONTINUE}`); await cut.starts('next', FRAMED);
+    }, false],
+    // Whoever wrote it, a message's row says so, however it reads.
+    ...[TYPED, APP, { kind: 'peer' }, { kind: 'plugin', name: 'other' }].map(origin =>
+      [`a message by ${JSON.stringify(origin)} in the same words`, {}, async cut => { await cut.continues(); await cut.starts('next', FRAMED, origin); }, false]),
+    ['an error nothing continues', { error: 'authentication_failed' }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['told late, nothing continues', { error: 'authentication_failed', stopFirst: false }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['the turn answered', { reason: 'answer' }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+  ];
+  for (const [what, failure, follows, runs] of cases) {
+    const cut = await cutTurn(failure);
+    try {
+      await follows(cut);
+      assert.equal(await cut.runs(), runs, what);
+    } finally { await cut.harness.close(); }
+  }
+});
+
+test('whatever else Vendetta submits after the error ends the approval, before or after its continuation goes', { timeout: 4000 }, async () => {
+  const quoting = `You wrote: ${CONTINUE}`;
+  const send = text => async cut => {
+    cut.harness.poll({ id: commandId, session_id: 'session', op: 'submit', text });
+    for (let i = 0; i < 20; i++) await settle();
+    assert.equal(cut.submitted.at(-1)?.text, text, 'the message went in');
+  };
+  const command = async cut => {
+    const ran = [];
+    cut.harness.$.command = { list: async () => [{ name: 'compact' }], run: async args => { ran.push(args.command); return {}; } };
+    cut.harness.$.session.model = async () => 'm';
+    cut.harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: '/compact' });
+    for (let i = 0; i < 20; i++) await settle();
+    assert.deepEqual(ran, ['compact']);
+  };
+  // Messages held for the turn's end go as one prompt (flushPrompts).
+  const flush = async cut => {
+    cut.harness.store.set('held', { value: [{ id: commandId, text: quoting }], version: 9 });
+    await cut.harness.invoke('session.start', { cwd: '/project', isInteractive: true, surface: 'terminal' }, async () => ({ cwd: '/project' }));
+    for (let i = 0; i < 20; i++) await settle();
+    assert.deepEqual(cut.submitted.at(-1), { text: quoting, asUser: true });
+  };
+  for (const [what, submits] of [['a message', send('Go on')], ['one quoting the continuation', send(quoting)],
+    ['one in Claude\'s own words for it', send(FRAMED)], ['a slash command', command], ['held messages', flush]]) {
+    for (const first of [true, false]) {
+      const cut = await cutTurn();
+      try {
+        // Even if Vendetta's own turn is the one that starts next.
+        if (first) { await submits(cut); await cut.continues(); } else { await cut.continues(); await submits(cut); }
+        await cut.starts('next', FRAMED, OWN);
+        assert.equal(await cut.runs(), false, `${what}, ${first ? 'before' : 'after'}`);
+      } finally { await cut.harness.close(); }
+    }
+  }
+});
+
+test('an approval waits an hour at most for the calls beside it', { timeout: 2000 }, async () => {
+  for (const [waited, decision] of [[59, 'allow'], [61, 'ask']]) {
+    const turn = await approvedTurn();
+    try {
+      const ends = turn.beside('slow');
+      await turn.asks('first', 'make release');
+      turn.minutes(waited);
+      await ends();
+      await turn.step();
+      assert.equal(await turn.repeat('again', 'make release'), decision);
+    } finally { await turn.harness.close(); }
+  }
+});
+
+test('an approval ends with its turn, or as the owner interrupts it', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  const { harness } = turn;
+  try {
+    // Escape in the terminal, or an ordinary end.
+    await turn.asks('first', 'make release');
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'aborted', isAborted: true }, async () => ({ text: '' }));
+    await harness.invoke('turn.start', { turnId: 'next', text: 'go' }, async () => ({ turnId: 'next' }));
+    assert.equal(await turn.repeat('after', 'make release'), 'ask');
+  } finally { await harness.close(); }
+  const { bridge, $ } = fixture();
+  $.clock = { now: async () => 1, after: () => ({ cancel: () => {} }) };
+  $.turn = { abort: async () => {} };
+  bridge.currentTurn = 'turn';
+  bridge.state = 'running';
+  bridge.approved.push({ session: 'session', tool: 'Bash', input: '{"command":"make release"}', told: false, until: null, bound: 10 });
+  await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'interrupt' }, bridge.socket);
+  assert.equal(bridge.takeApproval({ tool: 'Bash', input: { command: 'make release' } }, 1), false);
+});
+
+test('another agent\'s equal call never uses the main loop\'s approval', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    await turn.asks('first', 'make release');
+    await turn.step();
+    assert.equal(await turn.repeat('child-call', 'make release', { agentId: 'child' }), 'ask');
+    assert.equal(await turn.repeat('again', 'make release'), 'allow', 'and leaves it to its own');
+  } finally { await turn.harness.close(); }
 });
 
 test('a reminder names the shared skills that came, changed, or went, and nothing when none did', () => {
@@ -2869,10 +3179,16 @@ async function coveredTurn(turnId = 'turn') {
   return { harness, fills, says, beat, told: () => harness.states.filter(state => state.dialog || state.state === 'input') };
 }
 
-// Pumps a turn.step whose request ends only when `answer` settles.
+// Pumps a turn.step whose request ends only when `answer` settles; its stream
+// says why the model stopped unless it was `cut`.
 function step(harness, answer, e = {}) {
   const stream = harness.invoke('turn.step', { turnId: 'turn', index: 0, model: 'm', messageCount: 1, ...e },
-    async function* () { yield { kind: 'engine', ref: 1 }; return await answer; });
+    async function* () {
+      yield { kind: 'engine', ref: 1 };
+      const { cut, ...result } = (await answer) ?? {};
+      if (result.stopReason && !cut) yield { kind: 'stop', stopReason: result.stopReason, usage: null, ref: 2 };
+      return result;
+    });
   return (async () => { for (;;) { const { done, value } = await stream.next(); if (done) return value; } })();
 }
 

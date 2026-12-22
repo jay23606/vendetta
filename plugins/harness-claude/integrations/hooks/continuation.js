@@ -9,7 +9,11 @@ export const CONTINUE = 'Your previous response was cut off by a temporary API e
   'Continue where you left off, without repeating work you already finished.';
 
 export class Continuation {
-  constructor() {
+  // `sending()` hears each continuation as it is sent, `none()` that nothing
+  // continues the turn that failed.
+  constructor({ sending = () => {}, none = () => {} } = {}) {
+    this.sending = sending;
+    this.none = none;
     this.attempts = 0;
     this.error = null;
     this.timer = null;
@@ -54,15 +58,22 @@ export class Continuation {
     }
     if (!TRANSIENT.has(error) || this.attempts >= MAX_CONTINUATIONS) {
       this.attempts = 0;
+      this.none();
       return;
     }
     const delay = DELAYS[this.attempts++];
     this.timer = api.clock.after(delay, () => {
       this.timer = null;
-      if (ready()) void api.prompt.submit({ text: CONTINUE }).catch(() => {});
+      if (!ready()) return this.none();
+      this.sending();
+      void api.prompt.submit({ text: CONTINUE }).then(result => { if (result?.drop !== undefined) this.none(); }, this.none);
     });
   }
 }
+
+// How Claude's text for that prompt starts, in its row and at its turn's start.
+const FRAMED = `The vendetta plugin sent a message:\n${CONTINUE}`;
+export const continues = text => typeof text === 'string' && text.startsWith(FRAMED);
 
 // Vendetta's own continuation enters as a framed plugin prompt; the bridge
 // submits the owner's prompts as their own words.
