@@ -256,6 +256,32 @@ final class VendettaUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(text.minY, room.maxY)
     }
 
+    /// Held sideways an attached photo is a low chip: a tap anywhere on it opens it, and Remove stands beside it.
+    func testAPhotoOnItsSideOpensWhereverItIsTapped() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_GROUPING"] = "projects"
+        app.launchEnvironment["MUX_OPEN_COMPOSER"] = "attached"
+        app.launch()
+        launched = app
+        openChat(app, "topic-t-running")
+        let photo = element(app, "attachment-0"), composer = app.textViews["composer"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        screenshot(app, "photo-on-its-side")
+        // Where Remove stands on the chip of a phone held upright.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        XCTAssertTrue(element(app, "photo-editor").waitForExistence(timeout: 5))
+        app.buttons["photo-editor-cancel"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        // The chat keeps what its box holds: nothing, for the next test to open it.
+        app.buttons["Remove attachment"].tap()
+        XCTAssertTrue(photo.waitForNonExistence(timeout: 5))
+    }
+
     func testQuestionsAreAnsweredWithNativeChoices() {
         let app = launch()
         openChat(app, "topic-t-question")

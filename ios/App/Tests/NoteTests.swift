@@ -348,6 +348,31 @@ extension AppModelTests {
         }
     }
 
+    /// A search in a chat, chosen in its menu so many times.
+    @MainActor @Observable fileprivate final class ChosenSearch {
+        var query = "retry"
+        var times = 1
+    }
+
+    private struct ChosenSearchView: View {
+        @Bindable var chosen: ChosenSearch
+        let space: PickerSpace
+        @State private var message = ""
+
+        var body: some View {
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    FindBar(
+                        query: $chosen.query, count: 1, index: 0, move: { _ in }, asked: chosen.times,
+                        typing: { space.searching = $0 }, done: {})
+                }
+                .modifier(GivesWay(part: .search, space: space))
+                TextField("Message", text: $message)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
     /// A part that changes, goes, or comes while it is out of the way leaves the next list the room it
     /// really has.
     func testAPartThatChangesOutOfTheWayLeavesTheNextListItsRoom() async {
@@ -575,6 +600,27 @@ extension AppModelTests {
         }
     }
 
+    /// Beside the text what keeps a note from going is whole at any text size: two lines, in one row.
+    func testWhatKeepsANoteFromGoingIsWholeBesideTheText() async throws {
+        let model = try await sharedModel()
+        await model.refreshChatPeople("t-grocery")
+        XCTAssertEqual(NoteWarning.besideSize, .xxLarge)
+        let font = UIFont.preferredFont(
+            forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraLarge))
+        for (attachments, replying) in [(1, false), (0, true)] {
+            let note = model.noteDraft(topic: "t-grocery", text: "@Ana look", attachments: attachments, replying: replying)
+            let blocked = try XCTUnwrap(note?.blocked)
+            let text = (blocked as NSString).boundingRect(
+                with: CGSize(width: NoteWarning.besideWidth, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin,
+                attributes: [.font: font], context: nil)
+            XCTAssertLessThan(text.height, 2.5 * font.lineHeight, blocked)
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let host = UIHostingController(rootView: NoteWarning(blocked: blocked, beside: true).environment(\.dynamicTypeSize, size))
+                XCTAssertEqual(host.sizeThatFits(in: CGSize(width: 600, height: 600)).height, PickerSpace.row, accuracy: 1, "\(size)")
+            }
+        }
+    }
+
     /// A chat on its side with its search open and typed in.
     private func searched(_ model: AppModel, _ topic: String = "t-running") async throws -> RoomyChat {
         setenv("MUX_CHAT_FIND", "retry", 1)
@@ -596,6 +642,32 @@ extension AppModelTests {
         try XCTUnwrap(chat.search).becomeFirstResponder()
         let again = await wait { chat.settle(); return chat.searches }
         XCTAssertTrue(again, chat.looks)
+    }
+
+    /// Chosen again in the menu, an open search is typed in again with what it had, from out of the way too.
+    func testASearchChosenAgainIsTypedInFromOutOfTheWay() async throws {
+        let chosen = ChosenSearch(), space = PickerSpace()
+        space.place = CGRect(x: 0, y: 0, width: 800, height: 100)
+        space.box = 52
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: ChosenSearchView(chosen: chosen, space: space))
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        func fields(_ view: UIView) -> [UITextField] { [view as? UITextField].compactMap { $0 } + view.subviews.flatMap(fields) }
+        func field(_ placeholder: String) -> UITextField? { fields(window).first { $0.placeholder == placeholder } }
+        func settle() {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        let opened = await wait { settle(); return field("Search in chat")?.isFirstResponder == true && space.searching }
+        XCTAssertTrue(opened)
+        try XCTUnwrap(field("Message")).becomeFirstResponder()
+        let away = await wait { settle(); return !space.searching && space.givesWay(.search) }
+        XCTAssertTrue(away)
+        chosen.times += 1
+        let back = await wait { settle(); return field("Search in chat")?.isFirstResponder == true && !space.givesWay(.search) }
+        XCTAssertTrue(back)
+        XCTAssertEqual(chosen.query, "retry")
     }
 
     /// So does what stands in the message box's place: voice mode, or why a chat can't go on.

@@ -70,8 +70,8 @@ struct ChatView: View {
     @State private var photos = false
     /// Searching inside this chat: the query and which match is shown.
     @State private var finding: String?
-    /// How many times the menu's Search was chosen: each types in it again.
-    @State private var findsAsked = 0
+    /// How many times the menu's Search was chosen: it opens the search, or types in the open one again.
+    @State private var finds = 0
     @State private var match = 0
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
@@ -173,7 +173,7 @@ struct ChatView: View {
                                 match = (match + step + found.count) % found.count
                                 showMatch(found[match])
                             },
-                            asked: findsAsked,
+                            asked: finds,
                             typing: { pickerSpace.searching = $0 },
                             done: { finding = nil })
                     }
@@ -281,6 +281,7 @@ struct ChatView: View {
         .onChange(of: info?.pins.count ?? 0) { _, count in
             if count < 2 { pinsOpen = false }
         }
+        .onChange(of: finds) { finding = finding ?? "" }
         .sheet(isPresented: $photos) { ChatPhotos(items: chatMedia.filter(\.blob.isMedia)) }
         .environment(\.chatMedia, chatMedia)
         .environment(\.openReference) { reference, refs in
@@ -339,8 +340,7 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 ChatMenu(
                     topic: topic, running: running, stopNow: stopNow, photos: $photos, refreshes: $refreshes,
-                    finding: Binding(get: { finding }, set: { finding = $0; findsAsked += 1 }),
-                    inspecting: $inspecting, mode: $modeSetting, changes: $viewingChanges, renaming: $renaming, choosingManagers: $choosingManagers,
+                    finds: $finds, inspecting: $inspecting, mode: $modeSetting, changes: $viewingChanges, renaming: $renaming, choosingManagers: $choosingManagers,
                     choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing, confirmStop: $confirmStop,
                     confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete, restartAsking: $restartAsking)
             }

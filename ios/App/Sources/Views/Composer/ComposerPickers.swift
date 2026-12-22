@@ -44,7 +44,8 @@ final class PickerSpace {
     var short: Bool { place.height > 0 && place.height < 200 }
 
     /// How tall the text being written may stand in so little room, over 4 points, under 4, and 4 under the box:
-    /// an open list keeps its row, and else the message's quote and attachments their place.
+    /// an open list keeps its row, and else the message's quote and attachments their place. All else, an open
+    /// search too, makes room as it grows.
     var text: CGFloat { short ? place.height - (list == nil ? heights[.attached] ?? 0 : Self.row) - 12 : .infinity }
 
     /// A search typed in so little room has the place of the box, and of a call or a note there: the messages move
@@ -297,8 +298,12 @@ extension Mention {
 /// and why it cannot go yet when it carries what a note does not.
 struct NoteWarning: View {
     var blocked: String?
-    /// Beside the text, where one row is all the box may be: two lines, of what keeps it from going if anything does.
+    /// Beside the text, where one row is all the box may be: in its two lines what keeps it from going, if anything does.
     var beside = false
+
+    static let besideWidth: CGFloat = 280
+    /// As large as two lines are in one row.
+    static let besideSize = DynamicTypeSize.xxLarge
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -315,8 +320,9 @@ struct NoteWarning: View {
         .font(Quiet.Fonts.meta)
         .foregroundStyle(Quiet.muted)
         .lineLimit(beside ? 2 : nil)
-        .dynamicTypeSize(...(beside ? DynamicTypeSize.xxxLarge : .accessibility5))
-        .frame(maxWidth: beside ? 220 : .infinity, minHeight: beside ? PickerSpace.row : nil, alignment: .leading)
+        .dynamicTypeSize(...(beside ? Self.besideSize : .accessibility5))
+        .frame(width: beside ? Self.besideWidth : nil, alignment: .leading)
+        .frame(maxWidth: beside ? nil : .infinity, minHeight: beside ? PickerSpace.row : nil, alignment: .leading)
         .padding(.horizontal, beside ? 0 : 14)
         .padding(.top, beside ? 0 : 10)
         .accessibilityElement(children: .combine)
@@ -455,7 +461,9 @@ struct AttachmentTray: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(attachments.enumerated()), id: \.offset) { index, attachment in
-                    ZStack(alignment: .topTrailing) {
+                    // Over so low a chip Remove would leave no place to open it: it stands beside it, as a quote's does.
+                    let laid = short ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(ZStackLayout(alignment: .topTrailing))
+                    laid {
                         chip(attachment)
                             .frame(width: 64, height: tall)
                             .background(Quiet.paper3)
@@ -476,14 +484,20 @@ struct AttachmentTray: View {
                             attachments.remove(at: index)
                             removed?(index)
                         } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 20, height: 20)
-                                .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
-                                .padding(4)
-                                // Drawn small, hit as large as a finger.
-                                .contentShape(Rectangle().inset(by: -10))
+                            if short {
+                                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Quiet.ink2)
+                                    .frame(width: 36, height: tall)
+                                    .contentShape(Rectangle())
+                            } else {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 20, height: 20)
+                                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
+                                    .padding(4)
+                                    // Drawn small, hit as large as a finger.
+                                    .contentShape(Rectangle().inset(by: -10))
+                            }
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove attachment")
