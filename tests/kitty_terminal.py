@@ -546,31 +546,73 @@ def with_tmux(kitty, env, socket, config, temp):
 
 
 def client_shows_with_its_tab(kitty, env, tmux, tmux_env, client_window, temp):
-    """Who the owner is in the window a tmux client shows, as its Kitty tab hides and shows."""
+    """Who the owner is in the window a tmux client shows, as Kitty hides and shows its own window."""
     results = temp / 'probe'
     results.mkdir()
     (temp / 'probe.py').write_text(PROBE)
     front = kitty.focused()
     assert front != client_window, 'The client\'s tab is in front already'
-    subprocess.run([*tmux, 'new-window', '-t', 'both:', '-n', 'probe', sys.executable, str(temp / 'probe.py'),
-                    str(owned_worker.control_socket(env)), str(results), 'probe'], env=tmux_env, check=True)
 
-    asks = iter(range(1, 1000))
+    names = (f'probe{count}' for count in range(1, 100))
 
-    def ask():
-        count = next(asks)
-        with open(results / 'probe.in', 'a') as asked:
-            asked.write('trust_project {"project_id": "local:host:0000000000000000", "trusted": false}\n')
-        answer = results / f'probe.{count}.json'
+    def in_tmux(*command):
+        subprocess.run([*tmux, 'new-window', '-t', 'both:', '-n', 'probe', *command], env=tmux_env, check=True)
+
+    def in_overlay(*command):
+        kitty.run('launch', '--type=overlay', f'--match=id:{client_window}', '--var=vendetta_chooser=1', *command)
+
+    def ask(where):
+        """A new process's owner call: a connection once granted stays so."""
+        name = next(names)
+        (results / f'{name}.in').write_text(
+            'trust_project {"project_id": "local:host:0000000000000000", "trusted": false}\n')
+        where(sys.executable, str(temp / 'probe.py'), str(owned_worker.control_socket(env)), str(results), name)
+        answer = results / f'{name}.1.json'
         return json.loads(wait_for(lambda: answer.exists() and answer.read_text(), 'The probe did not answer'))
-    hidden = ask()
-    assert 'pane no client of yours shows' in (hidden.get('error') or ''), hidden
+
+    plugin = Terminal(terminal_socket(env))
+    viewport = f'kitty:{kitty.socket}:{client_window}'
+
+    def listed(hidden):
+        """Waits until the plugin lists the client's window so: the worker judges by that listing."""
+        wait_for(lambda: any(found['id'] == viewport and found.get('hidden', False) == hidden
+                             for found in plugin.call('viewports')),
+                 f'The plugin did not list the client\'s window with hidden {hidden}')
+
+    def refused():
+        listed(True)
+        answer = ask(in_tmux)
+        assert 'pane no client of yours shows' in (answer.get('error') or ''), answer
+
+    def accepted(where=in_tmux):
+        listed(False)
+        answer = ask(where)
+        assert 'result' in answer, answer
+
+    refused()
     kitty.run('focus-window', '--match', f'id:{client_window}')
-    # The plugin's listing of Kitty's tabs may be a moment old.
-    wait_for(lambda: 'result' in ask(), 'The client\'s window did not show with its tab')
-    kitty.run('focus-window', '--match', f'id:{front}')
-    subprocess.run([*tmux, 'kill-window', '-t', 'both:probe'], env=tmux_env, check=True)
+    accepted()
     print('PASS a tmux client in a Kitty tab shows its window only while that tab shows')
+
+    # Its tab stacks its windows: one opened in front of the client's hides it.
+    layout = next(tab['layout'] for tab in kitty.tabs() if any(w['id'] == client_window for w in tab['windows']))
+    assert layout == 'stack', layout
+    before = kitty.run('launch', '--type=window', f'--match=id:{client_window}', 'sleep', '600')
+    refused()
+    kitty.run('close-window', f'--match=id:{before}')
+    accepted()
+    # The chooser's overlay over the client leaves it shown, and is the owner's itself.
+    accepted(in_overlay)
+    accepted()
+    overlay = next(w['id'] for w in kitty.windows() if w['user_vars'].get('vendetta_chooser'))
+    kitty.run('close-window', f'--match=id:{overlay}')
+    print('PASS a window in front in a stacked tab hides the client behind it, and the chooser over it does not')
+    kitty.run('focus-window', '--match', f'id:{front}')
+    windows = subprocess.run([*tmux, 'list-windows', '-t', 'both', '-F', '#{window_id} #{window_name}'], env=tmux_env,
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+    for window in windows:
+        if window.endswith(' probe'):
+            subprocess.run([*tmux, 'kill-window', '-t', window.split()[0]], env=tmux_env, check=True)
 
 
 def fixture_agent(socket, env, tmux, pane):

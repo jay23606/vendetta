@@ -1267,7 +1267,7 @@ exclusive = "kitty"  # owned hidden Kitties on the real display, beside the HUD'
 [[test]]
 run = "python3 tests/kitty_terminal.py"
 tier = "nightly"
-paths = ["crates/terminal/**", "crates/agents/src/terminals/terminal.rs", "src/chooser/shortcut.rs", "plugins/terminal-kitty/**", "plugins/terminal-tmux/**", "apps/tui/src/ui.rs"]
+paths = ["crates/terminal/**", "crates/agents/src/terminals/terminal.rs", "crates/agents/src/agents/owner.rs", "src/chooser/shortcut.rs", "plugins/terminal-kitty/**", "plugins/terminal-tmux/**", "apps/tui/src/ui.rs", "tests/owner_check.py"]
 before = ["itest"]
 needs = "a Wayland or X11 display, not a lit monitor"
 exclusive = "kitty"  # owned hidden Kitties on the real display, beside the HUD's and PipeWire's checks
