@@ -4861,12 +4861,22 @@ public func FfiConverterTypeAgentLine_lower(_ value: AgentLine) -> RustBuffer {
 public struct AgentToast {
     public var text: String
     public var tone: String
+    /**
+     * It says something to read, not only how it went: a warning, or a
+     * refusal that also says whose work goes on. It stays longer.
+     */
+    public var stays: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(text: String, tone: String) {
+    public init(text: String, tone: String, 
+        /**
+         * It says something to read, not only how it went: a warning, or a
+         * refusal that also says whose work goes on. It stays longer.
+         */stays: Bool) {
         self.text = text
         self.tone = tone
+        self.stays = stays
     }
 }
 
@@ -4883,12 +4893,16 @@ extension AgentToast: Equatable, Hashable {
         if lhs.tone != rhs.tone {
             return false
         }
+        if lhs.stays != rhs.stays {
+            return false
+        }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(text)
         hasher.combine(tone)
+        hasher.combine(stays)
     }
 }
 
@@ -4902,13 +4916,15 @@ public struct FfiConverterTypeAgentToast: FfiConverterRustBuffer {
         return
             try AgentToast(
                 text: FfiConverterString.read(from: &buf), 
-                tone: FfiConverterString.read(from: &buf)
+                tone: FfiConverterString.read(from: &buf), 
+                stays: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: AgentToast, into buf: inout [UInt8]) {
         FfiConverterString.write(value.text, into: &buf)
         FfiConverterString.write(value.tone, into: &buf)
+        FfiConverterBool.write(value.stays, into: &buf)
     }
 }
 

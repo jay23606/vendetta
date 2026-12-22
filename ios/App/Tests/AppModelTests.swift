@@ -3137,6 +3137,32 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.toast?.isWarning, true)
     }
 
+    /// A partly refused deletion keeps the error's colour, and stays as long as a warning when it
+    /// says whose turn goes on; one without a reason goes as soon as any error.
+    func testARefusalWithAReasonStaysAsLongAsAWarning() async throws {
+        let seeded = (MockSocket.teams, MockSocket.deleted, MockSocket.deletedTopics)
+        defer {
+            (MockSocket.teams, MockSocket.deleted, MockSocket.deletedTopics) = seeded
+            MockSocket.continues = [:]
+        }
+        let warning = AppModel.Toast(text: "", isWarning: true).shownFor
+        let error = AppModel.Toast(text: "", isError: true).shownFor
+        XCTAssertGreaterThan(warning, error)
+        MockSocket.continues = ["t-tax": "Its turn may go on."]
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let refused = await model.delete([.chat("t-notes", title: "Release notes")])
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.toast?.isError, true)
+        XCTAssertEqual(model.toast?.shownFor, error)
+        let several = await model.delete([.chat("t-tax", title: "Tax rules"), .chat("t-notes", title: "Release notes")])
+        XCTAssertFalse(several)
+        XCTAssertEqual(model.toast?.text.hasSuffix(" Tax rules: Its turn may go on."), true, model.toast?.text ?? "")
+        XCTAssertEqual(model.toast?.isError, true)
+        XCTAssertEqual(model.toast?.shownFor, warning)
+    }
+
     func testAMemberOfSeveralManagersShowsBeneathEachAndTheyChange() async throws {
         let seeded = (MockSocket.teams, MockSocket.joined)
         defer { (MockSocket.teams, MockSocket.joined) = seeded }

@@ -31,8 +31,7 @@ export class AgentsSlice {
   sayAgent(this: AppStore, action: string, outcome: RequestOutcome | "unread", subject: ToastSubject = {}) {
     const said = outcome === "unread" ? agentToast(action, "unread") : agentToast(action, outcome.kind, outcome.kind === "done" ? "" : outcome.message, subject);
     if (!said) return;
-    if (said.tone === "warning") this.showWarning(said.text);
-    else this.showToast(said.text, said.tone === "error");
+    this.showSaid(said);
   }
 
   // MARK: Project files
@@ -688,8 +687,7 @@ export class AgentsSlice {
       this.changed();
     }
     const said = JSON.parse(kit.launchDeletionOutcome(JSON.stringify(deleted), targets.length, firstError)) as AgentToast;
-    if (said.tone === "warning") this.showWarning(said.text);
-    else this.showToast(said.text, said.tone === "error");
+    this.showSaid(said);
     this.refreshHistory();
   }
 }

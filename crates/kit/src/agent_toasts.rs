@@ -45,12 +45,16 @@ pub struct ToastSubject {
 pub struct AgentToast {
     pub text: String,
     pub tone: String,
+    /// It says something to read, not only how it went: a warning, or a
+    /// refusal that also says whose work goes on. It stays longer.
+    pub stays: bool,
 }
 
 fn toast(text: impl Into<String>, tone: &str) -> Option<AgentToast> {
     Some(AgentToast {
         text: text.into(),
         tone: tone.into(),
+        stays: tone == "warning",
     })
 }
 

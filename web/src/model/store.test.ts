@@ -733,6 +733,37 @@ describe("managers and their teams", () => {
     expect(store.toast).toMatchObject({ text: "Deleted 2 chats. Charlie: Its turn may go on.", warning: true });
   });
 
+  it("keeps a refusal that says whose turn goes on as long as a warning", async () => {
+    const { store, sent, receive } = synced();
+    const deletions = () => sent.filter((f) => f.action === "delete");
+    const refuse = (request: unknown) => receive({ type: "agents_result", request, action: "delete", ok: false, uncertain: false, message: "It is kept." });
+    vi.useFakeTimers();
+    try {
+      const refused = store.deleteAgents([{ topic: "c", title: "Charlie" }]);
+      refuse(deletions()[0].request);
+      await refused;
+      expect(store.toast).toMatchObject({ text: "It is kept.", error: true });
+      vi.advanceTimersByTime(3000);
+      expect(store.toast).toBeUndefined();
+      const several = store.deleteAgents([
+        { topic: "a", title: "Alpha" },
+        { topic: "c", title: "Charlie" },
+      ]);
+      receive({ type: "agents_result", request: deletions()[1].request, action: "delete", ok: true, value: { conversation_key: "k-a", continues: "Its turn may go on." } });
+      await vi.waitFor(() => expect(deletions().length).toBe(3));
+      refuse(deletions()[2].request);
+      await several;
+      expect(store.toast).toMatchObject({ text: "Deleted 1 of 2; It is kept. Alpha: Its turn may go on.", error: true });
+      expect(store.toast?.warning).toBeUndefined();
+      vi.advanceTimersByTime(8000);
+      expect(store.toast).toBeDefined();
+      vi.advanceTimersByTime(2000);
+      expect(store.toast).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("deletes several chosen chats one at a time, in one toast", async () => {
     const { store, sent, receive } = synced();
     const done = store.deleteAgents([

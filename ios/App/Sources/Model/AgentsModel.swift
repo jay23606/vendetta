@@ -3,6 +3,13 @@ import VendettaKit
 import SwiftUI
 import UIKit
 
+extension AppModel.Toast {
+    /// A toast in the kit's words, tone and time.
+    init(_ said: AgentToast) {
+        self.init(text: said.text, isError: said.tone == "error", isWarning: said.tone == "warning", stays: said.stays)
+    }
+}
+
 /// Agents: history, the overview, project files, references, new agents, and
 /// each agent's actions.
 extension AppModel {
@@ -534,7 +541,7 @@ extension AppModel {
     /// The toast after an `agents` action went as `outcome`: `done`, `failed`, `uncertain`, or `unread`.
     func say(_ action: String, _ outcome: String, _ message: String = "", subject: ToastSubject = .about()) {
         guard let said = agentActionToast(action: action, outcome: outcome, message: message, subject: subject) else { return }
-        toast = Toast(text: said.text, isError: said.tone == "error", isWarning: said.tone == "warning")
+        toast = Toast(said)
     }
 
     /// A team change's answer when a manager was not told: why.
@@ -946,7 +953,7 @@ extension AppModel {
         }
         let said = AgentDeletion.outcome(deleted: deleted, of: deletions.count, error: refusal)
         if refusal == nil { Haptics.success() } else { Haptics.error() }
-        toast = Toast(text: said.text, isError: said.tone == "error", isWarning: said.tone == "warning")
+        toast = Toast(said)
         await refreshHistory()
         return refusal == nil
     }

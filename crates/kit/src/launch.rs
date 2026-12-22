@@ -559,6 +559,7 @@ pub fn deletion_outcome(deleted: &[DeletedChat], total: u32, error: Option<&str>
     AgentToast {
         text,
         tone: tone.into(),
+        stays: goes_on,
     }
 }
 
@@ -607,6 +608,9 @@ mod tests {
         total: u32,
         error: Option<String>,
         toast: (String, String),
+        /// It stays as long as a warning.
+        #[serde(default)]
+        stays: bool,
     }
 
     #[derive(Deserialize)]
@@ -684,6 +688,7 @@ mod tests {
     fn deletions_say_what_went() {
         for case in fixture().deletions {
             let said = deletion_outcome(&case.deleted, case.total, case.error.as_deref());
+            assert_eq!(said.stays, case.stays, "{}", said.text);
             assert_eq!((said.text, said.tone), case.toast);
         }
         let one = deletion_words(&["Release".into()]);

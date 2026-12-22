@@ -1026,7 +1026,8 @@
    "toast": [
     "Deleted Release. Its turn may go on.",
     "warning"
-   ]
+   ],
+   "stays": true
   },
   {
    "deleted": [
@@ -1047,7 +1048,8 @@
    "toast": [
     "Deleted 3 chats. b: Its turn may go on. c: Another terminal has it open.",
     "warning"
-   ]
+   ],
+   "stays": true
   },
   {
    "deleted": [
@@ -1061,7 +1063,8 @@
    "toast": [
     "Deleted 1 of 2; It is kept; stop keeping it first. Nothing was deleted. a: Its turn may go on.",
     "error"
-   ]
+   ],
+   "stays": true
   }
  ]
 }
