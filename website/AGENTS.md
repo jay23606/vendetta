@@ -20,7 +20,7 @@ slugs, and media: `CONTRACT.md`; docs pages: `docs/WRITING.md`; captures: `media
   (`# vendetta.toml`); config ones are validated. A default in a sentence is checked: write
   ``` `[table] key` (default `V`) ``` or ``` `V` by default ```; a bare `key` belongs to the
   last `[table]` its section names.
-- Never commit media (videos, audio, archives, files over 500 KiB but for
+- Never commit media (videos, audio, archives, files over the limit set in
   `tests/fixtures/file_limits.mjs`): push it to R2 with `node scripts/media.mjs push` and
   commit `media.lock.json` and `.gitignore`.
 - Encode videos as H.264, `-preset slower -crf 23 -tune animation -movflags +faststart`.
