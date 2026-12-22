@@ -305,6 +305,17 @@ impl InputBlockReason {
         }
     }
 
+    /// The reason a receipt's code names; `None` for a code that is none of them.
+    pub fn from_code(code: &str) -> Option<Self> {
+        serde_json::from_value(code.into()).ok()
+    }
+
+    /// What to say of a receipt's code: its sentence, or the text itself when
+    /// it is no code of ours.
+    pub fn words(code: &str) -> &str {
+        Self::from_code(code).map_or(code, |reason| reason.message())
+    }
+
     pub fn from_error(error: anyhow::Error) -> Self {
         error
             .downcast_ref::<Self>()
@@ -324,6 +335,16 @@ impl std::error::Error for InputBlockReason {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reasons_code_is_said_in_words_and_other_text_as_it_is() {
+        assert_eq!(
+            InputBlockReason::words("unknown_state"),
+            InputBlockReason::UnknownState.message()
+        );
+        assert_eq!(InputBlockReason::words("closed"), "closed");
+        assert_eq!(InputBlockReason::from_code("closed"), None);
+    }
 
     fn reference() -> FinalReference {
         FinalReference {

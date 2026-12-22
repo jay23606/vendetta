@@ -16,6 +16,7 @@ use vendetta_agents::agents::handle::Open;
 use vendetta_agents::terminals::terminal::{
     LaunchDestination, LaunchReceipt, Terminal, TerminalRef,
 };
+use vendetta_protocol::InputBlockReason;
 use vendetta_protocol::rpc::conversation::{Origin, OriginKind, SendMessage};
 use vendetta_scheduler::{DispatchUncertain, Placement, Schedule, uncertain, validate_prompt};
 
@@ -1238,7 +1239,7 @@ fn await_startup(
                         },
                     );
                 }
-                last_reason = status["input_blocked_reason"].to_string();
+                last_reason = blocked_words(&status);
                 ensure!(
                     !matches!(
                         status["input_blocked_reason"].as_str(),
@@ -1256,9 +1257,28 @@ fn await_startup(
     }
 }
 
+/// Why a launched agent takes no input yet, to go inside a sentence.
+fn blocked_words(status: &Value) -> String {
+    let why = status["input_blocked_reason"]
+        .as_str()
+        .map_or("it is not ready", InputBlockReason::words);
+    why.trim_end_matches('.').to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_launch_not_ready_says_why_in_words() {
+        assert_eq!(
+            blocked_words(&json!({"input_blocked_reason": "not_foreground"})),
+            InputBlockReason::NotForeground
+                .message()
+                .trim_end_matches('.')
+        );
+        assert_eq!(blocked_words(&json!({})), "it is not ready");
+    }
 
     #[test]
     fn a_run_whose_prompt_failed_or_was_held_back_did_not_go_out() {
