@@ -105,6 +105,8 @@ struct CommandButton: View {
         } label: {
             Text(title)
                 .font(Quiet.Fonts.heading)
+                // Side by side they keep one line, and leave the words above them room, in large letters.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(outlined ? Quiet.paper : tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -261,6 +263,7 @@ struct CommandCardView: View {
                     CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // All of what it asks: words taller than the room scroll.
             ScrollView {
                 words
