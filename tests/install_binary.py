@@ -63,6 +63,31 @@ def shell_checks():
     print("PASS: atomic binary replacement, no-op inode, failed-source preservation")
 
 
+def purge():
+    """--purge deletes a folder whole, the shared library's read-only copies too, and nothing outside it."""
+    with tempfile.TemporaryDirectory(prefix="vendetta-install-purge-") as temporary:
+        root = Path(temporary)
+        state, outside = root / "state of mine", root / "outside"
+        skill = state / "tools/store/0a1b/scripts"
+        skill.mkdir(parents=True)
+        (skill / "run.sh").write_text("echo\n")
+        (skill / "run.sh").chmod(0o444)
+        outside.mkdir()
+        # A copy elsewhere is a hard link to the store's file, and a link leads out of the folder.
+        os.link(skill / "run.sh", outside / "run.sh")
+        (state / "tools/out").symlink_to(outside)
+        outside.chmod(0o555)
+        for folder in (skill, skill.parent, skill.parents[1]):
+            folder.chmod(0o555)
+        subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; remove_whole "$2" "$3"', "purge",
+                        str(ROOT / "install.sh"), str(state), str(root / "missing")], check=True)
+        assert not state.exists(), "the purge left the state folder"
+        assert (outside / "run.sh").stat().st_mode & 0o777 == 0o444, "a file outside lost its mode"
+        assert outside.stat().st_mode & 0o777 == 0o555, "a folder outside lost its mode"
+        outside.chmod(0o755)
+    print("PASS: --purge deletes read-only folders, and touches nothing a link in them leads to")
+
+
 def old_skills():
     """The install takes out only Vendetta's own links and the old skill file in the Mod's folder (the folder on uninstall), never anything
     under ~/.agents and never inside a git work tree."""
@@ -261,6 +286,7 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, default=ROOT / "target/itest/vendetta")
     shell_checks()
     old_skills()
+    purge()
     listed_binaries()
     release_folder()
     listed_units()
