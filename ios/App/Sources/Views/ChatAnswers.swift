@@ -16,7 +16,7 @@ struct ChatAnswers<Answers: View>: View {
 
     var body: some View {
         // Further than a card is tall, so no move within it undoes one of the chat's.
-        let shifted = CGFloat(row.flatMap { scroll?.answers.shifts[$0] } ?? 0) * 100_000
+        let shifted = CGFloat(row.flatMap { scroll?.answers.shifts[$0] } ?? 0) * AnswerRows.shift
         AnswerGuard(request: request) { answers }
             .environment(\.cardsTop, shifted)
             .environment(\.answerStands, scroll?.answers.stands)
@@ -25,11 +25,19 @@ struct ChatAnswers<Answers: View>: View {
 
 /// How often the rows with answers came to stand somewhere else without the reader scrolling them there.
 @MainActor @Observable final class AnswerRows {
+    /// What a shift adds to where the answers stand in their row.
+    static let shift: CGFloat = 100_000
     /// By row, of those the chat still asks in.
     private(set) var shifts: [String: Int] = [:]
     @ObservationIgnored let stands = AnswerStands()
     /// Where each last stood; none for one out of sight.
     @ObservationIgnored private var places: [String: CGFloat] = [:]
+
+    /// How far below the top of `row` its answers begin, once they take a press where it stands now.
+    func ready(in row: String) -> CGFloat? {
+        let top = stands.ready[row].map { $0.place - CGFloat(shifts[row] ?? 0) * Self.shift }
+        return top.flatMap { (0..<Self.shift).contains($0) ? $0 : nil }
+    }
 
     /// The list placed its rows. `place` says where one in sight stands, the reader's own scrolling taken out;
     /// `reading` that the reader scrolls now, which alone explains one coming into sight.
@@ -53,11 +61,22 @@ extension ChatScroll {
     /// The reader's drag or its glide. A finger that only rests on the list moves nothing.
     var reading: Bool { view.map { $0.isDragging || $0.isDecelerating } ?? false }
 
-    /// The rows whose answers can be seen: they stand at a row's end.
+    /// The rows whose answers take a press and are all in sight, from their top to the row's end: between the bars,
+    /// the message box and its keyboard, with nothing over the chat.
     var asksInSight: [String] {
-        guard let view, view.window != nil else { return [] }
+        guard let view, !covered, onTop else { return [] }
         let shown = view.bounds.inset(by: view.adjustedContentInset)
-        return asks.filter { row in layout.frame(of: row).map { $0.maxY > shown.minY && $0.maxY <= shown.maxY + 1 } ?? false }
+        return asks.filter { row in
+            guard let top = answers.ready(in: row), let frame = layout.frame(of: row) else { return false }
+            return frame.minY + top >= shown.minY - 1 && frame.maxY <= shown.maxY + 1
+        }
+    }
+
+    /// Whether the list is on the screen the window presents last: no sheet, dialog or picture stands over it.
+    private var onTop: Bool {
+        guard let view, var top = view.window?.rootViewController else { return false }
+        while let next = top.presentedViewController { top = next }
+        return top.viewIfLoaded.map(view.isDescendant(of:)) ?? false
     }
 
     func placedAnswers() {

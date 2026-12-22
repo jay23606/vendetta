@@ -114,6 +114,8 @@ final class ChatScroll: NSObject {
     /// What the reader opened took a chat they followed off its end: it follows again once it stands there, unless
     /// they scroll.
     @ObservationIgnored var resumes = false
+    /// The chat's own list of pages is open over the messages.
+    @ObservationIgnored var covered = false
     /// A scroll that ends within this of the end follows.
     static let pinned: CGFloat = 16
     /// The chat has rows to show; an empty one shows its placeholder instead.
@@ -294,7 +296,7 @@ final class ChatScroll: NSObject {
     /// An animated scroll to the end under way.
     @ObservationIgnored var animatingToEnd = false
     /// An entry to scroll to once it is in the list.
-    @ObservationIgnored var pending: (id: String, center: Bool, animated: Bool)?
+    @ObservationIgnored var pending: (id: String, center: Bool, animated: Bool, keeps: Bool)?
     /// An entry scrolled to, held there as rows around it settle to their heights, until then.
     @ObservationIgnored var centering: (id: String, center: Bool, until: Date)?
     /// An animated scroll the app started is under way.
@@ -508,7 +510,7 @@ final class ChatScroll: NSObject {
         }
         if let pending, layout.index[pending.id] != nil {
             self.pending = nil
-            scroll(to: pending.id, center: pending.center, animated: pending.animated)
+            scroll(to: pending.id, center: pending.center, animated: pending.animated, keeps: pending.keeps)
         }
         metrics()
         premeasureSoon()

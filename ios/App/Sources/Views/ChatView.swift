@@ -380,6 +380,7 @@ struct ChatView: View {
             }
             .onChange(of: model.referenceTarget?.id, initial: true) { _, _ in reveal() }
             .onChange(of: rows.isEmpty, initial: true) { _, empty in puller.holdsRows = !empty }
+            .onChange(of: pinsOpen, initial: true) { _, open in puller.covered = open }
             // Read in a view of its own: the chat's body never redraws as the reader scrolls.
             .background { NearTop(scroll: puller) { loadOlder() } }
             .onChange(of: model.loadingOlder(topic)) { was, loading in
@@ -780,7 +781,7 @@ extension ChatView {
         guard collapsing else { return }
         Task { @MainActor in
             await Task.yield()
-            puller.scroll(to: rowId(for: id), center: true, animated: true)
+            puller.scroll(to: rowId(for: id), center: true, animated: true, keeps: true)
         }
     }
 
