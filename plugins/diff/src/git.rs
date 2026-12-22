@@ -644,9 +644,15 @@ impl Mirror {
         Ok(())
     }
 
-    /// Where a branch, as a whole ref, was when last fetched.
-    pub fn tip(&self, reference: &str) -> Option<&String> {
-        self.branches.as_ref()?.get(reference)
+    /// Where a branch, as a whole ref, was when last fetched: from memory, as every open
+    /// change asks at each move. Only what no branch can be called is asked of git.
+    pub fn tip(&self, reference: &str) -> Option<String> {
+        match &self.branches {
+            Some(branches) if !reference.contains(['~', '^', ':', '{']) => {
+                branches.get(reference).cloned()
+            }
+            _ => self.resolve(reference),
+        }
     }
 
     /// Whether neither the repo nor a remote of its had a branch of this name

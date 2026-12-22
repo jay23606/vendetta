@@ -254,7 +254,7 @@ impl Change {
             format!("refs/remotes/origin/{}", self.base),
         ]
         .into_iter()
-        .find(|reference| mirror.resolve(reference).is_some())
+        .find(|reference| mirror.tip(reference).is_some())
     }
 
     /// Whether no branch of its name is left, by the mirror's last fetch; a
@@ -299,7 +299,7 @@ impl Change {
         let mut bases = vec![base_tip.to_owned()];
         if deleted {
             let origin = mirror.tip(&format!("refs/remotes/origin/{}", self.base));
-            bases.extend(origin.filter(|tip| *tip != base_tip).cloned());
+            bases.extend(origin.filter(|tip| tip != base_tip));
         }
         if self.state != State::Closed
             && let Some(work) = &work
@@ -412,12 +412,10 @@ impl Change {
     /// branch and the bases are, and whether any branch holds its work. While this stays
     /// as it was so does its fate, and once the repo is fetched it costs no git call.
     fn grounds(&self, mirror: &mut Mirror) -> Result<String> {
-        let heads = |name: &str| mirror.tip(&format!("refs/heads/{name}")).cloned();
+        let heads = |name: &str| mirror.tip(&format!("refs/heads/{name}"));
         let branch = self.branch.as_deref().and_then(heads);
         let base = heads(&self.base);
-        let origin = mirror
-            .tip(&format!("refs/remotes/origin/{}", self.base))
-            .cloned();
+        let origin = mirror.tip(&format!("refs/remotes/origin/{}", self.base));
         let loose = self.unnamed(mirror)
             && match self.worked() {
                 Some(work) => mirror.on_no_branch(&work.tip)?,
@@ -487,7 +485,7 @@ impl Change {
         // its branch moves again.
         if self.state == State::Merged {
             let tip = match (&self.range, &self.branch) {
-                (None, Some(branch)) => mirror.resolve(&format!("refs/heads/{branch}")),
+                (None, Some(branch)) => mirror.tip(&format!("refs/heads/{branch}")),
                 _ => None,
             };
             let moved = tip
@@ -503,10 +501,10 @@ impl Change {
         let base_ref = self
             .base_ref(mirror)
             .with_context(|| format!("No base branch {}", self.base))?;
-        let base_tip = mirror.resolve(&base_ref).context("No base commit")?;
+        let base_tip = mirror.tip(&base_ref).context("No base commit")?;
         let tip = match (&self.range, &self.branch) {
             (Some((_, to)), _) => Some(to.clone()),
-            (None, Some(branch)) => mirror.resolve(&format!("refs/heads/{branch}")),
+            (None, Some(branch)) => mirror.tip(&format!("refs/heads/{branch}")),
             (None, None) => None,
         };
         let named = tip.is_some();
