@@ -116,8 +116,8 @@ impl Session {
         .prompts(prompts)
         .sharing_scans(scans);
         let caller = crate::control::load::name(&peer.plugin().unwrap_or_else(|| {
-            std::fs::read_to_string(format!("/proc/{}/comm", peer.pid))
-                .map(|comm| comm.trim().to_owned())
+            vendetta_protocol_rt::process::info(peer.pid)
+                .map(|(_, name)| name)
                 .unwrap_or_default()
         }));
         Ok(Self {
