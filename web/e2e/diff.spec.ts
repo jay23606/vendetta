@@ -151,8 +151,8 @@ test("tabs in the place of blanks move no word", async ({ page }) => {
     );
   const same = async () => {
     const before = await words("del");
-    expect(before).toHaveLength(6);
-    expect(before[0], "one after a tab in the middle too").toHaveLength(5);
+    expect(before).toHaveLength(7);
+    expect([before[0].length, before[6].length], "those after a tab in the middle too").toEqual([5, 3]);
     expect(await words("add")).toEqual(before);
   };
   await expect(go.locator(".ui-hunk.is-split")).toBeVisible();

@@ -26,8 +26,9 @@ function indentOf(line: string): { blanks: string; places: number } {
     changed one, said in a word to who can't see it. `end`: whether another follows in the same text. */
 export function CodeLine({ text, op, end, className }: { text: string; op?: string; end?: boolean; className?: string }) {
   const { blanks, places } = indentOf(text);
+  const past = text.includes("\t", blanks.length) ? (4 - (places % 4)) % 4 : 0;
   return (
-    <span className={cx("code-line", className)} style={places ? ({ "--in": places } as CSSProperties) : undefined}>
+    <span className={cx("code-line", className)} style={places ? ({ "--in": places, "--past": past || undefined } as CSSProperties) : undefined}>
       {(op === "+" || op === "-") && (
         <span className={cx("code-line__sign", op === "+" ? "is-add" : "is-del")}>
           <span aria-hidden>{op === "+" ? "+" : "−"}</span>

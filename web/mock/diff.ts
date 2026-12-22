@@ -568,12 +568,14 @@ function changes(): Change[] {
 -        return fmt.Errorf("invoice %d: %w",
 -            row.ID, err)
 -    }
+-  out:  // both
 +\tcents := round(row.Total)\t// up
 +\t  // Its lines go the same way.
 +\tif err := store(row.ID, cents); err != nil {
 +\t\treturn fmt.Errorf("invoice %d: %w",
 +  \t \t\trow.ID, err)
 +\t}
++  out:\t// both
      return each(row.Lines)
 `,
                 ),
