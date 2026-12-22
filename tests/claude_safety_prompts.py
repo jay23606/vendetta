@@ -11,7 +11,8 @@ and a synthetic loopback model, no login. Claude's own check stops a removal it 
 - Set in the config and the agent restarted, the conversation goes on and both loops' calls
   run with no dialog; the agent never reads as asking.
 - Where the project has a deny rule for Bash, Claude keeps its prompts: the rule holds, the
-  dialog still reaches the owner, and Allow once runs its call.
+  dialog still reaches the owner, and Allow once runs its call. A background subagent's
+  reaches them too, with its name, and is over as soon as its call runs.
 """
 import json
 import os
@@ -40,8 +41,10 @@ AGAIN = 'Make exactly the same call again'
 
 
 def removal(name):
-    """A removal Claude can't follow, inside the project; it leaves a mark once it ran."""
-    return {'command': f'cd {name} && rm -rf * && echo {name} >> ../ran.txt', 'description': 'Owned fixture'}
+    """A removal Claude can't follow, inside the project; it leaves a mark once it ran.
+    `held-child` then goes on until the test ends it."""
+    held = ' && until [ -e ../go.txt ]; do sleep 0.1; done' if name == 'held-child' else ''
+    return {'command': f'cd {name} && rm -rf * && echo {name} >> ../ran.txt{held}', 'description': 'Owned fixture'}
 
 
 # Each prompt: the calls the main loop makes, then what it says.
@@ -50,9 +53,11 @@ MAIN = {
     'SYNTHETIC SKIPPED': [('Bash', removal('skipped-main'))],
     'SYNTHETIC RULED': [('Bash', {'command': 'touch denied-by-rule.txt', 'description': 'Owned fixture'}),
                         ('Bash', removal('ruled-main'))],
+    'SYNTHETIC HELD': [],
 }
-# The subagents two of them start first, by their task.
-TASKS = {'SYNTHETIC OPEN': 'TASK open-child', 'SYNTHETIC SKIPPED': 'TASK skipped-child'}
+# The subagents three of them start first, by their task.
+TASKS = {'SYNTHETIC OPEN': 'TASK open-child', 'SYNTHETIC SKIPPED': 'TASK skipped-child',
+         'SYNTHETIC HELD': 'TASK held-child'}
 
 
 def reply(text, request):
@@ -77,7 +82,7 @@ def reply(text, request):
             'description': 'Owned sheets', 'prompt': TASKS[prompt], 'subagent_type': 'general-purpose',
             'run_in_background': True})
     tries = said.count(AGAIN)
-    if f'toolu_{key}_{tries}_0' in said:
+    if not MAIN[prompt] or f'toolu_{key}_{tries}_0' in said:
         return f'DONE {key}'
     return [anthropic_model.tool(f'toolu_{key}_{tries}_{at}', tool, input) for at, (tool, input) in enumerate(MAIN[prompt])]
 
@@ -98,7 +103,7 @@ def main():
         for project in projects.values():
             subprocess.run(['git', 'init', '-q', str(project)], check=True, env=git_env.clean())
             # Each call empties a folder of its own: zsh runs no `rm` whose `*` matches nothing.
-            for name in ('open-main', 'open-child', 'skipped-main', 'skipped-child', 'ruled-main'):
+            for name in ('open-main', 'open-child', 'skipped-main', 'skipped-child', 'ruled-main', 'held-child'):
                 (project / name).mkdir()
                 (project / name / 'sheet.txt').touch()
         (projects['ruled'] / '.claude').mkdir()
@@ -212,6 +217,19 @@ def main():
         wait(lambda: ran('ruled') == ['ruled-main'], lambda: f'The approved call did not run: {ran("ruled")}\n{screen("ruled")}', timeout=60)
         assert not (projects['ruled'] / 'denied-by-rule.txt').exists()
         print('PASS where a deny rule names Bash Claude keeps asking: the rule holds, and the owner answers from Vendetta')
+
+        send('SYNTHETIC HELD', 'ruled')
+        asking = wait(lambda: state('approval', 'ruled'),
+                      lambda: f"The subagent's dialog does not reach the owner: {claude('ruled')}\n{screen('ruled')}", timeout=60)
+        approval = call('read_agent_approval', {'id': asking['id']})['approval']
+        assert 'held-child' in json.dumps(approval) and approval['agent'] == 'Owned sheets', approval
+        wait(lambda: DIALOG in screen('ruled'), lambda: f'No dialog in the terminal:\n{screen("ruled")}')
+        tmux('send-keys', '-t', targets['ruled'], '1')
+        wait(lambda: 'held-child' in ran('ruled'), lambda: f'The allowed call did not run: {ran("ruled")}\n{screen("ruled")}', timeout=60)
+        wait(lambda: not state('approval', 'ruled'), lambda: f'A call that runs still reads as asking: {claude("ruled")}\n{screen("ruled")}')
+        (projects['ruled'] / 'go.txt').touch()
+        wait(lambda: state('idle', 'ruled'), lambda: f'The turn did not end: {claude("ruled")}\n{screen("ruled")}', timeout=60)
+        print("PASS there a background subagent's dialog reaches the owner with its name, and is over once its call runs")
     finally:
         stop.set()
         if rpc is not None:
