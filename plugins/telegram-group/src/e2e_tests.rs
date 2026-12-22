@@ -230,6 +230,15 @@ struct MockBotState {
     fail_get_updates: VecDeque<(u16, Value)>,
     hang_get_updates: usize,
     get_updates_calls: usize,
+    /// Polls being hung now, by `hang_get_updates`.
+    hung_polls: usize,
+    /// The id Telegram gives next.
+    tail: i64,
+    /// Updates sent in answers, each time.
+    delivered: usize,
+    /// While set, `getFile` is not answered.
+    hold_get_file: bool,
+    held_files: usize,
     files: HashMap<String, (String, Vec<u8>)>,
     fail_get_file: VecDeque<(u16, Value)>,
     send_scripted_errors: VecDeque<(u16, Value)>,
@@ -400,12 +409,12 @@ fn handle_http_connection(
         cv.notify_all();
         if g.hang_get_updates > 0 {
             g.hang_get_updates -= 1;
-            drop(g);
-            let deadline = Instant::now() + Duration::from_secs(2);
+            g.hung_polls += 1;
+            let deadline = Instant::now() + TEST_TIMEOUT;
             while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
-                let mut guard = lock.lock();
-                let _ = cv.wait_for(&mut guard, Duration::from_millis(25));
+                let _ = cv.wait_for(&mut g, Duration::from_millis(25));
             }
+            g.hung_polls -= 1;
             return;
         }
         if let Some((status, err_body)) = g.fail_get_updates.pop_front() {
@@ -418,6 +427,15 @@ fn handle_http_connection(
             return;
         }
         let offset = payload["offset"].as_i64().unwrap_or(0);
+        // As Telegram's server does: asking from an offset confirms what is below it, which it
+        // forgets; one more than 10 past the newest id is ignored, and the oldest answered.
+        if let Some(newest) = g.updates.last() {
+            g.tail = newest["update_id"].as_i64().unwrap_or(0) + 1;
+        }
+        let offset = if offset > g.tail + 10 { 0 } else { offset };
+        g.updates
+            .retain(|u| u["update_id"].as_i64().unwrap_or(0) >= offset);
+        cv.notify_all();
         let has_updates = |s: &MockBotState| {
             s.updates
                 .iter()
@@ -432,6 +450,8 @@ fn handle_http_connection(
             .filter(|u| u["update_id"].as_i64().unwrap_or(0) >= offset)
             .cloned()
             .collect();
+        g.delivered += batch.len();
+        cv.notify_all();
         let body = json!({"ok": true, "result": batch}).to_string();
         let resp = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -443,6 +463,14 @@ fn handle_http_connection(
 
     let (status, body_val) = {
         let mut g = lock.lock();
+        if method == "getFile" && g.hold_get_file {
+            g.held_files += 1;
+            cv.notify_all();
+            while g.hold_get_file && !stop.load(Ordering::Relaxed) {
+                let _ = cv.wait_for(&mut g, Duration::from_millis(25));
+            }
+            g.held_files -= 1;
+        }
         let out = match method {
             "getMe" => {
                 if let Some((s, b)) = g.get_me_error.clone() {
@@ -592,6 +620,9 @@ struct FakeWorkerState {
     events: VecDeque<Event>,
     /// Each `alert` the plugin set: what it told the owner.
     alerts: Vec<Value>,
+    /// Calls of this method wait while it is named here.
+    hold: Option<&'static str>,
+    held: usize,
 }
 
 impl FakeWorkerState {
@@ -616,6 +647,8 @@ impl FakeWorkerState {
             service_replies: HashMap::new(),
             events: VecDeque::new(),
             alerts: Vec::new(),
+            hold: None,
+            held: 0,
         }
     }
 }
@@ -680,6 +713,13 @@ impl FakeWorker {
         }
         g.events.push_back(Event::Agents);
         g.events.push_back(Event::History);
+        cv.notify_all();
+    }
+
+    /// Makes calls of `method` wait, until `None` or the loop's stop.
+    fn hold(&self, method: Option<&'static str>) {
+        let (lock, cv) = &*self.shared;
+        lock.lock().hold = method;
         cv.notify_all();
     }
 
@@ -781,6 +821,17 @@ impl WorkerClient for FakeWorkerClient {
 
     fn call_timeout(&self, method: &str, params: Value, _timeout: Duration) -> Result<Value> {
         let (lock, cv) = &*self.shared;
+        {
+            let mut g = lock.lock();
+            if g.hold == Some(method) {
+                g.held += 1;
+                cv.notify_all();
+                while g.hold == Some(method) && !self.stop.load(Ordering::Relaxed) {
+                    let _ = cv.wait_for(&mut g, Duration::from_millis(25));
+                }
+                g.held -= 1;
+            }
+        }
         match method {
             "report_health" => {
                 let mut g = lock.lock();
@@ -2640,4 +2691,348 @@ fn e2e_telegram_errors_502_timeout_429_retry_and_get_file_failure() {
             .any(|m| m["text"] == "Uncertain 502 text")
     );
     assert_eq!(harness.worker.shared.0.lock().prompts.len(), 2);
+}
+
+const CHATS: [i64; 2] = [-1001, -1002];
+
+/// A loop with an idle agent, `conv-1` and `conv-2`, for each of [`CHATS`].
+fn two_groups(bot_init: MockBotState, config: PollConfig) -> TestHarness {
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        for n in 1..=2 {
+            w.agents.push(live_agent(
+                &format!("ag-{n}"),
+                &format!("conv-{n}"),
+                &format!("agent-{n}"),
+                "input",
+                Path::new("/nonexistent"),
+            ));
+        }
+    }
+    let harness = TestHarness::start_with(
+        worker,
+        bot_init,
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [
+                {"chat_id": CHATS[0], "title": "^agent-1$"},
+                {"chat_id": CHATS[1], "title": "^agent-2$"}
+            ]
+        }),
+        config,
+        Duration::from_secs(5),
+    );
+    harness.wait_ready();
+    harness
+        .bot
+        .wait_until("the first poll", |b| b.get_updates_calls > 0);
+    harness
+}
+
+/// A message to the bot in `chat`, its photo `photo` when given.
+fn message(update_id: i64, chat: i64, text: &str, photo: Option<&str>) -> Value {
+    let (text_key, entities_key) = match photo {
+        Some(_) => ("caption", "caption_entities"),
+        None => ("text", "entities"),
+    };
+    let mut message = json!({
+        "message_id": update_id + 100,
+        "from": {"id": 42, "is_bot": false, "username": "alice"},
+        "chat": {"id": chat, "type": "supergroup"},
+        "date": 1700000000 + update_id,
+    });
+    message[text_key] = json!(format!("@grp_bot {text}"));
+    message[entities_key] = json!([{"type": "mention", "offset": 0, "length": 8}]);
+    if let Some(id) = photo {
+        message["photo"] = json!([{"file_id": id, "file_unique_id": format!("u-{id}"),
+            "width": 1, "height": 1, "file_size": tiny_png_bytes().len()}]);
+    }
+    json!({"update_id": update_id, "message": message})
+}
+
+/// How often each of `texts` was offered to an agent, once the loop has handled a later update
+/// and so every one before it.
+fn offered(harness: &TestHarness, texts: &[&str]) -> Vec<usize> {
+    harness
+        .bot
+        .push_update(message(90, CHATS[1], "/help", None));
+    harness.bot.wait_until("the later update handled", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["reply_to_message_id"] == 190)
+    });
+    let worker = harness.worker.shared.0.lock();
+    texts
+        .iter()
+        .map(|text| {
+            worker
+                .prompts
+                .iter()
+                .filter(|p| p["text"].as_str().is_some_and(|t| t.contains(text)))
+                .count()
+        })
+        .collect()
+}
+
+/// How many of the bot's messages answer `update_id` with the stop's "send it again".
+fn asked_again(harness: &TestHarness, update_id: i64) -> usize {
+    let bot = harness.bot.snapshot();
+    bot.sent_messages
+        .iter()
+        .filter(|m| {
+            m["reply_to_message_id"] == update_id + 100
+                && m["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("Please send it again"))
+        })
+        .count()
+}
+
+/// Has the poller get `updates` while the loop is busy with the worker.
+fn polled_only(harness: &TestHarness, updates: Vec<Value>) {
+    harness.worker.hold(Some("list_agents"));
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    harness.worker.wait_until("the loop held", |w| w.held == 1);
+    let count = updates.len();
+    harness.bot.snapshot().updates.extend(updates);
+    harness
+        .bot
+        .wait_until("the updates polled", |b| b.delivered == count);
+}
+
+#[test]
+fn e2e_stop_does_not_wait_for_an_open_poll() {
+    let mut harness = two_groups(
+        MockBotState {
+            hang_get_updates: 1,
+            ..Default::default()
+        },
+        fast_poll_config(),
+    );
+    harness.stop_loop();
+    assert_eq!(
+        harness.bot.snapshot().hung_polls,
+        1,
+        "the loop ended only once its poll had"
+    );
+}
+
+#[test]
+fn e2e_update_polled_but_not_taken_before_a_stop_is_handled_once_by_the_next_run() {
+    let mut harness = two_groups(MockBotState::default(), fast_poll_config());
+    polled_only(&harness, vec![message(1, CHATS[0], "polled only", None)]);
+    // A poller that goes on by itself would confirm the update now, and Telegram forget it.
+    {
+        let mut b = harness.bot.snapshot();
+        let cv = &harness.bot.shared.1;
+        let until = Instant::now() + Duration::from_millis(300);
+        while !b.updates.is_empty() && !cv.wait_until(&mut b, until).timed_out() {}
+    }
+    harness.stop_loop();
+    harness.worker.hold(None);
+    harness.restart();
+    harness
+        .worker
+        .wait_until("sent by the next run", |w| !w.prompts.is_empty());
+    assert_eq!(offered(&harness, &["polled only"]), [1]);
+    assert_eq!(asked_again(&harness, 1), 0);
+}
+
+#[test]
+fn e2e_stop_asks_again_for_what_was_not_sent_and_a_download_holds_up_nobody() {
+    let mut harness = two_groups(
+        MockBotState {
+            hold_get_file: true,
+            files: HashMap::from([("pic".into(), ("pic.png".into(), tiny_png_bytes()))]),
+            ..Default::default()
+        },
+        PollConfig {
+            album_quiet: Duration::from_secs(60),
+            album_deadline: Duration::from_secs(60),
+            ..fast_poll_config()
+        },
+    );
+    let mut album = message(4, CHATS[1], "an album", Some("pic"));
+    album["message"]["media_group_id"] = json!("album-1");
+    for update in [
+        message(1, CHATS[0], "downloading", Some("pic")),
+        message(2, CHATS[1], "behind the download", None),
+        message(3, CHATS[0], "waiting for its agent", None),
+        album,
+    ] {
+        harness.bot.push_update(update);
+    }
+    harness
+        .bot
+        .wait_until("the download held", |b| b.held_files == 1);
+    let texts = [
+        "downloading",
+        "behind the download",
+        "waiting for its agent",
+        "an album",
+    ];
+    // The other group's /help is answered meanwhile.
+    assert_eq!(offered(&harness, &texts), [0; 4]);
+
+    harness.stop_loop();
+    assert_eq!(
+        harness.bot.snapshot().held_files,
+        1,
+        "the loop ended only once the download had"
+    );
+    harness.bot.snapshot().hold_get_file = false;
+    harness.restart();
+    harness
+        .bot
+        .snapshot()
+        .sent_messages
+        .retain(|m| m["reply_to_message_id"] != 190);
+    harness
+        .bot
+        .push_update(message(91, CHATS[1], "/help", None));
+    harness.bot.wait_until("the next run at work", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["reply_to_message_id"] == 191)
+    });
+    assert!(harness.worker.shared.0.lock().prompts.is_empty());
+    assert_eq!([1, 2, 3, 4].map(|id| asked_again(&harness, id)), [1; 4]);
+}
+
+/// Stops the loop while the worker takes a prompt, which it then answers with `answer`: how often
+/// the prompt was offered by the end of the next run's first updates, and asked for again.
+fn stopped_as_it_is_sent(answer: Result<Value, String>) -> (TestHarness, usize, usize) {
+    let mut harness = two_groups(MockBotState::default(), fast_poll_config());
+    harness
+        .worker
+        .shared
+        .0
+        .lock()
+        .scripted_prompts
+        .push_back(PendingPromptScript {
+            result: answer,
+            on_submit: None,
+        });
+    harness.worker.hold(Some("plugin_prompt"));
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "being sent", None));
+    harness
+        .worker
+        .wait_until("the prompt held", |w| w.held == 1);
+    harness.stop_loop();
+    harness.worker.hold(None);
+    harness.restart();
+    let count = offered(&harness, &["being sent"])[0];
+    let again = asked_again(&harness, 1);
+    (harness, count, again)
+}
+
+#[test]
+fn e2e_prompt_taken_as_the_loop_stops_is_not_asked_for_again_and_its_reply_is_posted() {
+    let (harness, count, again) =
+        stopped_as_it_is_sent(Ok(json!({"id": "ag-1", "submitted": true})));
+    assert_eq!((count, again), (1, 0));
+    harness
+        .worker
+        .append_reply("conv-1", "m1", "Answer across the stop", true);
+    harness.bot.wait_until("the reply posted", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "Answer across the stop")
+    });
+}
+
+#[test]
+fn e2e_prompt_refused_as_the_loop_stops_is_asked_for_again() {
+    let refused = json!({"id": "ag-1", "submitted": false, "reason": "busy"});
+    let (_harness, count, again) = stopped_as_it_is_sent(Ok(refused));
+    assert_eq!((count, again), (1, 1));
+}
+
+#[test]
+fn e2e_prompt_failed_as_the_loop_stops_may_have_gone_and_is_not_asked_for_again() {
+    let (_harness, count, again) = stopped_as_it_is_sent(Err("lost".into()));
+    assert_eq!((count, again), (1, 0));
+}
+
+#[test]
+fn e2e_stop_confirms_a_batch_its_polls_could_not_for_the_next_lease_holder() {
+    let mut harness = two_groups(
+        MockBotState::default(),
+        PollConfig {
+            poll_error_backoff: Duration::from_secs(60),
+            ..fast_poll_config()
+        },
+    );
+    polled_only(&harness, vec![message(1, CHATS[0], "confirmed", None)]);
+    harness
+        .bot
+        .snapshot()
+        .fail_get_updates
+        .push_back((502, json!({"ok": false, "error_code": 502})));
+    harness.worker.hold(None);
+    harness.bot.wait_until("the confirming poll failed", |b| {
+        b.fail_get_updates.is_empty()
+    });
+    harness
+        .worker
+        .wait_until("the prompt sent", |w| w.prompts.len() == 1);
+    assert_eq!(harness.bot.snapshot().updates.len(), 1);
+    harness.stop_loop();
+    assert!(harness.bot.snapshot().updates.is_empty());
+    // Another worker takes the lease, with a state of its own.
+    harness.state_dir = harness._tmp.path().join("other");
+    harness.restart();
+    assert_eq!(offered(&harness, &["confirmed"]), [1]);
+}
+
+#[test]
+fn e2e_update_whose_id_cannot_be_saved_is_handled_by_the_next_run() {
+    let mut harness = two_groups(MockBotState::default(), fast_poll_config());
+    // A folder with something in it, which no file replaces.
+    let saved = harness.state_dir.join("state.json");
+    std::fs::remove_file(&saved).unwrap();
+    std::fs::create_dir_all(saved.join("in the way")).unwrap();
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "not saved", None));
+    let ended = harness.handle.take().unwrap().join().unwrap();
+    assert!(ended.is_err());
+    assert!(harness.worker.shared.0.lock().prompts.is_empty());
+
+    std::fs::remove_dir_all(&saved).unwrap();
+    harness.restart();
+    harness
+        .worker
+        .wait_until("sent by the next run", |w| !w.prompts.is_empty());
+    assert_eq!(offered(&harness, &["not saved"]), [1]);
+}
+
+#[test]
+fn e2e_updates_are_handled_once_when_telegram_starts_again_lower_and_across_a_restart() {
+    let mut harness = two_groups(MockBotState::default(), fast_poll_config());
+    harness
+        .bot
+        .push_update(message(500, CHATS[0], "before", None));
+    harness.wait_saved("the high id and its turn", |saved| {
+        saved["last_update_id"] == 500 && saved["active_turns"]["conv-1"].is_object()
+    });
+    harness
+        .bot
+        .wait_until("it confirmed", |b| b.updates.is_empty());
+    {
+        let mut b = harness.bot.snapshot();
+        b.tail = 0;
+        b.updates.push(message(3, CHATS[1], "lower", None));
+    }
+    harness.wait_saved("the low id and its turn", |saved| {
+        saved["last_update_id"] == 3 && saved["active_turns"]["conv-2"].is_object()
+    });
+    harness.restart();
+    assert_eq!(offered(&harness, &["before", "lower"]), [1, 1]);
+    let helps = harness.bot.snapshot().sent_messages.len();
+    assert_eq!(helps, 1, "the later update answered once");
 }

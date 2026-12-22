@@ -11,7 +11,7 @@ use serde_json::json;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc,
     },
     thread,
@@ -42,11 +42,54 @@ pub(super) struct ActionTimings {
     pub(super) resume_poll: Duration,
 }
 
+/// Settles a stop against a prompt about to go: once closed, none is sent.
+pub(super) struct SendGate {
+    state: AtomicU8,
+    stop: Arc<AtomicBool>,
+}
+
+const OPEN: u8 = 0;
+const SENDING: u8 = 1;
+const CLOSED: u8 = 2;
+
+impl SendGate {
+    pub(super) fn new(stop: Arc<AtomicBool>) -> Self {
+        Self {
+            state: AtomicU8::new(OPEN),
+            stop,
+        }
+    }
+
+    /// Whether the plugin was asked to stop, so nothing new is begun.
+    pub(super) fn stopping(&self) -> bool {
+        self.stop.load(Ordering::Relaxed) || terminating()
+    }
+
+    /// Whether a prompt may go now.
+    fn begin(&self) -> bool {
+        self.state
+            .compare_exchange(OPEN, SENDING, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    /// The prompt's outcome is told, or it did not go and is tried again later.
+    fn end(&self) {
+        let _ = self
+            .state
+            .compare_exchange(SENDING, OPEN, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// Lets no further prompt go. Whether one is being sent, its outcome still to come.
+    pub(super) fn close(&self) -> bool {
+        self.state.swap(CLOSED, Ordering::AcqRel) == SENDING
+    }
+}
+
 struct ActionContext<'a> {
     actions: &'a dyn WorkerClient,
     bot: &'a BotClient,
     timings: ActionTimings,
-    stop: &'a AtomicBool,
+    gate: &'a SendGate,
 }
 
 #[derive(Clone, Copy)]
@@ -73,16 +116,16 @@ pub(super) fn actions_worker<A: WorkerClient>(
     rx: mpsc::Receiver<ActionJob>,
     tx: mpsc::Sender<ActionOutcome>,
     timings: ActionTimings,
-    stop: Arc<AtomicBool>,
+    gate: &SendGate,
 ) {
     let ctx = ActionContext {
         actions: &actions,
         bot: &bot,
         timings,
-        stop: &stop,
+        gate,
     };
     while let Ok(job) = rx.recv() {
-        if stop.load(Ordering::Relaxed) || terminating() {
+        if gate.stopping() {
             break;
         }
         match job {
@@ -111,7 +154,15 @@ pub(super) fn actions_worker<A: WorkerClient>(
                         already_baselined,
                     },
                 );
-                if tx.send(outcome).is_err() {
+                if matches!(outcome, ActionOutcome::Failed { offered: false, .. })
+                    && gate.stopping()
+                {
+                    // Not a failure to report: the stop asks for the message again.
+                    break;
+                }
+                let told = tx.send(outcome);
+                gate.end();
+                if told.is_err() {
                     break;
                 }
             }
@@ -135,7 +186,7 @@ fn wait_for_resumed_ready(
         actions,
         bot,
         timings,
-        stop,
+        gate,
     } = *ctx;
     let ChatTarget { chat_id, thread_id } = target;
     let ActionTimings {
@@ -144,7 +195,7 @@ fn wait_for_resumed_ready(
         ..
     } = timings;
     loop {
-        if stop.load(Ordering::Relaxed) || terminating() {
+        if gate.stopping() {
             return Err(WaitError::Failed("Plugin is stopping".into()));
         }
         if last_typing_at.elapsed() >= typing_interval {
@@ -205,7 +256,7 @@ fn execute_deliver_prompt(
         actions,
         bot,
         timings,
-        stop: _,
+        gate,
     } = *ctx;
     let ActionTimings {
         resume_wait,
@@ -228,6 +279,7 @@ fn execute_deliver_prompt(
         message_id,
         conversation_key: target_key.to_owned(),
         error,
+        offered: false,
     };
     let reject = |reason: String| ActionOutcome::Rejected {
         chat_id,
@@ -315,6 +367,9 @@ fn execute_deliver_prompt(
     // Never retry an uncertain plugin_prompt! Only a clean preflight
     // `unknown_state` right after a resume is retryable within the deadline.
     loop {
+        if !gate.begin() {
+            return fail("Plugin is stopping".into());
+        }
         let agent_id = live_agent.id.clone();
         match worker_request(
             actions,
@@ -354,6 +409,7 @@ fn execute_deliver_prompt(
                     && let Some(deadline) = resume_deadline
                     && Instant::now() < deadline
                 {
+                    gate.end();
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if !remaining.is_zero() {
                         thread::sleep(resume_poll.min(remaining));
@@ -382,7 +438,15 @@ fn execute_deliver_prompt(
                     conversation_key: target_key.to_owned(),
                 };
             }
-            Err(err) => return fail(format!("{err:#}")),
+            Err(err) => {
+                return ActionOutcome::Failed {
+                    chat_id,
+                    message_id,
+                    conversation_key: target_key.to_owned(),
+                    error: format!("{err:#}"),
+                    offered: true,
+                };
+            }
         }
     }
 }
