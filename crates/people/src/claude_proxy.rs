@@ -244,27 +244,14 @@ pub fn targets(
         .collect()
 }
 
-/// The worker's current targets: none on a person's.
+/// The worker's current targets: none on a person's; an error while people or
+/// sharing, which say what each gets, cannot be read.
 pub fn current_targets() -> Result<Vec<Target>> {
     if vendetta_base::settings::person::is_person() {
         return Ok(Vec::new());
     }
     let state = vendetta_protocol_rt::state_directory();
-    let settings = match crate::people::sandboxes::link::links() {
-        Some(links) => links.settings()?,
-        None => crate::people::sandboxes::settings(None)?,
-    };
-    let sandboxes = settings
-        .projects
-        .keys()
-        .filter_map(|name| {
-            crate::people::sandboxes::Sandbox::new(&settings, name, &state)
-                .ok()
-                // An attached sandbox gets its box's proxies.
-                .filter(|sandbox| !sandbox.attached)
-                .map(|sandbox| (name.clone(), sandbox.directory))
-        })
-        .collect::<Vec<_>>();
+    let sandboxes = crate::people::connections::sandboxes();
     let people = served_people(&state)?;
     let reported = crate::proxies::reported_sandboxes();
     let store = crate::people::sharing::store::read(&state)?;
@@ -280,21 +267,7 @@ pub fn current_targets() -> Result<Vec<Target>> {
     // there while joined so any one agent may (`agents::logins`); with this
     // worker's, their own Claude's login as it is.
     if host_login == Login::Coordinator || vendetta_base::proxies::joined() {
-        let dir = vendetta_base::proxies::dir();
-        targets.push(Target {
-            id: vendetta_base::proxies::HOST.into(),
-            kind: "worker",
-            instance: None,
-            sandbox: None,
-            inside: dir.clone(),
-            dir,
-            claude: true,
-            codex: true,
-            agy: true,
-            login: Login::Coordinator,
-            shared: std::default::Default::default(),
-            bridge: None,
-        });
+        targets.push(host_target());
     }
     // The agents this worker starts on its own host: what the owner
     // picked for `host`, from the tools plugin alone.
@@ -319,6 +292,51 @@ pub fn current_targets() -> Result<Vec<Target>> {
     Ok(targets)
 }
 
+fn host_target() -> Target {
+    let dir = vendetta_base::proxies::dir();
+    Target {
+        id: vendetta_base::proxies::HOST.into(),
+        kind: "worker",
+        instance: None,
+        sandbox: None,
+        inside: dir.clone(),
+        dir,
+        claude: true,
+        codex: true,
+        agy: true,
+        login: Login::Coordinator,
+        shared: std::default::Default::default(),
+        bridge: None,
+    }
+}
+
+/// [`current_targets`] as the proxies serve them. While people or sharing
+/// cannot be read, no login either may have taken away: no person's sandbox,
+/// and your own with none; a joined worker's host, whose agents each pick
+/// theirs, keeps its own.
+pub fn served_targets() -> Vec<Target> {
+    vendetta_instance::instance_local! {
+        static UNREAD: crate::proxies::Unread = crate::proxies::Unread::new();
+    }
+    let read = UNREAD.read("Logins: sandboxes get none meanwhile", current_targets());
+    read.unwrap_or_else(|| {
+        let mut targets = targets(
+            &crate::people::connections::sandboxes(),
+            &[],
+            &std::default::Default::default(),
+            &std::default::Default::default(),
+            default_login(),
+        );
+        for target in &mut targets {
+            (target.claude, target.codex, target.agy) = (false, false, false);
+        }
+        if vendetta_base::proxies::joined() {
+            targets.push(host_target());
+        }
+        targets
+    })
+}
+
 /// The people the proxies serve: this registry's ready ones.
 pub(crate) fn served_people(state: &Path) -> Result<Vec<String>> {
     Ok(crate::people::members::registry::Store::peek(state)?
@@ -333,13 +351,13 @@ pub(crate) fn served_people(state: &Path) -> Result<Vec<String>> {
 /// those the coordinator's serves for it. It serves the login to those that
 /// get it, and makes every one's folder, which a sandbox mounts. The host's
 /// agents' tools target is the tools plugin's alone.
-pub fn targets_value(login: Login) -> Result<ProxyTargetList> {
-    let targets = current_targets()?
+pub fn targets_value(login: Login) -> ProxyTargetList {
+    let targets = served_targets()
         .iter()
         .filter(|target| target.kind != "host" && target.login == login)
         .map(Target::wire)
         .collect();
-    Ok(ProxyTargetList { targets })
+    ProxyTargetList { targets }
 }
 
 impl Target {
@@ -364,7 +382,8 @@ impl Target {
 
 /// Whether any target takes this worker's own proxy: else, joined, its
 /// plugin waits while the coordinator's serves them all. Read at most every
-/// couple of seconds, as the supervisor asks often.
+/// couple of seconds, as the supervisor asks often; the last answer while
+/// they cannot be read.
 pub fn own_targets() -> bool {
     vendetta_instance::instance_local! {
         static LAST: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
@@ -375,13 +394,18 @@ pub fn own_targets() -> bool {
     {
         return own;
     }
-    let own = current_targets().is_ok_and(|targets| {
-        targets
-            .iter()
-            .any(|target| target.kind != "host" && target.login == Login::Own)
-    });
+    let own = any_own(current_targets(), last.map(|(_, own)| own));
     *last = Some((std::time::Instant::now(), own));
     own
+}
+
+fn any_own(targets: Result<Vec<Target>>, last: Option<bool>) -> bool {
+    match targets {
+        Ok(targets) => targets
+            .iter()
+            .any(|target| target.kind != "host" && target.login == Login::Own),
+        Err(_) => last.unwrap_or(false),
+    }
 }
 
 /// The tools target of the agents this worker starts on its own host.
@@ -651,6 +675,15 @@ pub fn claude_login_environment(provider: &str, socket: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_that_cannot_read_its_targets_keeps_its_last_answer_of_its_own() {
+        let unread = || Err(anyhow::anyhow!("Read sharing.json"));
+        assert!(any_own(unread(), Some(true)));
+        assert!(!any_own(unread(), Some(false)));
+        assert!(!any_own(unread(), None));
+        assert!(!any_own(Ok(Vec::new()), Some(true)));
+    }
     use serde_json::json;
 
     #[test]

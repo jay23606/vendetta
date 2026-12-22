@@ -113,10 +113,11 @@ pub fn choices(provider: &str) -> Choices {
 /// login it uses from the source Sharing grants that sandbox (its Claude
 /// login's source while it gets the admin's, Codex's and Google's the
 /// coordinator's where granted), none of them choosable; it starts on the
-/// first it uses. Refused while Sharing can't be read: never guessed.
+/// first it uses. Refused while the config or Sharing can't be read: never guessed.
 fn sandbox_choices(sandbox: &str, provider: &str) -> anyhow::Result<Choices> {
     use vendetta_protocol::LoginProvider;
-    let target = vendetta_people::claude_proxy::current_targets()
+    let target = vendetta_people::people::connections::read_sandboxes()
+        .and_then(|_| vendetta_people::claude_proxy::current_targets())
         .map_err(|error| anyhow::anyhow!("What Sharing grants {sandbox} can't be read: {error:#}"))?
         .into_iter()
         .find(|target| target.instance.is_none() && target.sandbox.as_deref() == Some(sandbox));

@@ -58,17 +58,26 @@ pub fn targets(
         .collect()
 }
 
-/// The worker's current targets: none on a person's.
-pub fn current_targets() -> Result<Vec<Target>> {
+/// The worker's current targets: none on a person's, and no person's while
+/// what they are given cannot be read.
+pub fn current_targets() -> Vec<Target> {
+    vendetta_instance::instance_local! {
+        static UNREAD: crate::proxies::Unread = crate::proxies::Unread::new();
+    }
     if vendetta_base::settings::person::is_person() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let state = vendetta_protocol_rt::state_directory();
+    let given = crate::claude_proxy::served_people(&state)
+        .and_then(|people| Ok((people, crate::people::sharing::store::read(&state)?)));
+    let (people, store) = UNREAD
+        .read("Git: people get none meanwhile", given)
+        .unwrap_or_default();
     let mut targets = targets(
         &crate::people::connections::sandboxes(),
-        &crate::claude_proxy::served_people(&state)?,
+        &people,
         &crate::proxies::reported_sandboxes(),
-        &crate::people::sharing::store::read(&state)?,
+        &store,
     );
     // A joined worker's coordinator runs the proxy for all of them, and for
     // its host's agents (`worker::proxies`).
@@ -83,11 +92,11 @@ pub fn current_targets() -> Result<Vec<Target>> {
             dir,
         });
     }
-    Ok(targets)
+    targets
 }
 
-pub fn targets_value() -> Result<GitTargetList> {
-    let targets = current_targets()?
+pub fn targets_value() -> GitTargetList {
+    let targets = current_targets()
         .into_iter()
         .map(|target| GitTarget {
             id: target.id,
@@ -98,7 +107,7 @@ pub fn targets_value() -> Result<GitTargetList> {
             inside: target.inside,
         })
         .collect();
-    Ok(GitTargetList { targets })
+    GitTargetList { targets }
 }
 
 vendetta_instance::instance_local! {

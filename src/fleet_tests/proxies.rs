@@ -1,10 +1,16 @@
 //! A joined worker's login sockets before the coordinator's first word on
 //! them (#417): there from the link on, a connection then waiting for the
-//! word and refused with why when it does not come, piped once it does.
+//! word and refused with why when it does not come, piped once it does. And
+//! the word itself, kept for a target this worker does not know yet: a
+//! person's sandbox, until their worker lists it.
 
 use super::*;
-use std::os::unix::net::UnixStream;
-use vendetta_base::link::wire::Folder;
+use base64::Engine as _;
+use std::os::unix::{
+    fs::{MetadataExt, PermissionsExt},
+    net::{UnixListener, UnixStream},
+};
+use vendetta_base::link::wire::{File, Folder};
 
 /// What a request on `socket` gets back: an HTTP answer, or nothing when
 /// the connection just ends.
@@ -65,4 +71,430 @@ fn a_joined_workers_login_sockets_wait_for_the_coordinators_word() {
     assert_eq!(ask(&sockets[0]), "");
     assert!(ask(&sockets[2]).contains("not started serving"));
     assert!(sockets.iter().all(|socket| socket.exists()));
+}
+
+/// Proxies that never ask for their targets, so the only word is the test's.
+const SILENT: &str = "[plugins.claude-proxy]\ncommand = [\"cat\"]\n\
+     [plugins.git-proxy]\ncommand = [\"cat\"]\n\
+     [plugins.git-proxy.hosts.\"git.example.dev\"]\ntoken = [\"true\"]\n";
+
+/// The coordinator's folder for `target`, its `gitconfig` `text` if told anew.
+fn told(target: &str, sockets: &[&str], text: Option<&str>) -> Folder {
+    Folder {
+        target: target.into(),
+        sockets: sockets.iter().map(|&socket| socket.to_owned()).collect(),
+        files: text.map(|text| {
+            vec![File {
+                path: "gitconfig".into(),
+                mode: 0o600,
+                data: Some(base64::engine::general_purpose::STANDARD.encode(text)),
+                link: None,
+            }]
+        }),
+    }
+}
+
+fn write_private(path: &std::path::Path, text: &str) {
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// What ana takes.
+const ANAS: &[&str] = &["claude", "git"];
+
+/// Shares `what` with ana, and nothing else.
+fn share(state: &std::path::Path, what: &[&str]) {
+    let entries: Vec<_> = what
+        .iter()
+        .map(|what| json!({"to": "person:ana", "what": what}))
+        .collect();
+    write_private(
+        &state.join("sharing.json"),
+        &json!({ "entries": entries }).to_string(),
+    );
+}
+
+/// A worker joined to `coordinator` with a sandbox of its own, `lab`, whose
+/// person ana takes Claude and Git.
+fn with_ana(coordinator: &Coordinator) -> Worker {
+    let (dir, instance) = crate::world::worker::folders("w");
+    let state = instance.run(vendetta_protocol_rt::state_directory);
+    crate::world::people::registry(&state, &[("ana", "Ana")]);
+    share(&state, ANAS);
+    let sandboxes = state.join("sandboxes");
+    std::fs::create_dir_all(&sandboxes).unwrap();
+    std::fs::set_permissions(&sandboxes, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let lab = json!({"lab": {"repo": dir.path(), "origin": "existing", "created_ms": 0}});
+    write_private(&sandboxes.join("projects.json"), &lab.to_string());
+    let path = dir.path().to_path_buf();
+    let worker = crate::world::worker::Worker::start_in(
+        instance,
+        &path,
+        Some(dir),
+        "[people]\nmaster = false\n",
+        None,
+    )
+    .unwrap();
+    let worker = Worker(worker, std::sync::OnceLock::new(), None);
+    worker.join(coordinator, "w");
+    wait(
+        || format!("the welcome named no proxies: {}", worker.status()),
+        || {
+            let proxies = &worker.status()["proxies"];
+            (proxies["claude"] == true && proxies["git"][0] == "git.example.dev").then_some(())
+        },
+    );
+    worker
+}
+
+/// Ana's worker comes up on the socket the admin's link calls: its one
+/// sandbox, `shop`, is listed from then on.
+fn ana_lists_shop(worker: &Worker) {
+    let runtime = PathBuf::from(worker.0.instance.var_os("XDG_RUNTIME_DIR").unwrap());
+    let admin = crate::world::people::admin();
+    crate::world::people_overview::stand_in_peer(
+        &runtime.join(format!("vendetta/links/ana/{admin}.sock")),
+        crate::world::people_overview::peer_answers(
+            "ana",
+            "Ana",
+            "0000000000000000",
+            &[("shop", "running")],
+            json!([]),
+            "K7Q-2MX",
+        ),
+    );
+}
+
+const SHOP: &str = "instance:ana/sandbox:shop";
+
+#[test]
+fn a_target_told_before_it_is_known_is_served_once_it_is_with_its_files() {
+    timers(&[("COORDINATOR_POLL", "200"), ("CLAUDE_SOURCES", "100")]);
+    let coordinator = Coordinator::start(SILENT);
+    let worker = with_ana(&coordinator);
+    let ana = worker.state().join("people/ana/targets");
+    let (claude, git) = (ana.join("sandboxes/shop"), ana.join("git/shop"));
+    let served = [claude.join("claude.sock"), git.join("git.sock")];
+
+    // Told while ana's worker has not listed it, as just after a restart;
+    // a target this worker never has, and a path, among them.
+    worker.0.run(|| {
+        crate::worker::proxies::folders(vec![
+            told("host", &["claude.sock", "git.sock"], Some("[host]\n")),
+            told(
+                SHOP,
+                &["claude.sock", "git.sock", "../x.sock"],
+                Some("[shop]\n"),
+            ),
+            told(
+                "instance:bo/sandbox:lab",
+                &["claude.sock", "git.sock"],
+                Some("[lab]\n"),
+            ),
+        ])
+    });
+    let host = worker.state().join("coordinator/proxies");
+    assert_eq!(
+        std::fs::read_to_string(host.join("gitconfig")).unwrap(),
+        "[host]\n"
+    );
+    assert!(host.join("git.sock").exists());
+    assert!(!served.iter().any(|socket| socket.exists()));
+    assert!(!git.join("gitconfig").exists());
+
+    // A connection handed over from before the restart waits for it.
+    let (mut client, handed) = UnixStream::pair().unwrap();
+    client.set_read_timeout(Some(WAIT)).unwrap();
+    client
+        .write_all(b"POST /v1/messages HTTP/1.1\r\nhost: x\r\n\r\n")
+        .unwrap();
+    worker.0.run(|| {
+        crate::worker::proxies::adopt_awaiting(vec![crate::worker::proxies::AwaitingStream {
+            target: SHOP.into(),
+            socket: "claude.sock".into(),
+            remaining_ms: WAIT.as_millis() as u64,
+            stream: handed,
+        }])
+    });
+
+    // Ana's worker lists it: served, with no new word.
+    ana_lists_shop(&worker);
+    let serving = || {
+        (served.iter().all(|socket| socket.exists())
+            && std::fs::read_to_string(git.join("gitconfig")).is_ok_and(|text| text == "[shop]\n"))
+        .then_some(())
+    };
+    wait(
+        || format!("listed, {SHOP} is not served in {}", ana.display()),
+        serving,
+    );
+    // Its connections, the waiting one too, go to the coordinator, which
+    // ends them, as its proxy serves no socket there: none is refused here.
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert_eq!(answer, "");
+    assert_eq!(ask(&served[0]), "");
+
+    // Gone from this worker, it is served no more; back, it is again.
+    let registry = worker.state().join("instances.json");
+    let people = std::fs::read(&registry).unwrap();
+    std::fs::write(&registry, r#"{"instances": []}"#).unwrap();
+    wait(
+        || format!("gone, {SHOP} is still served"),
+        || (!served.iter().any(|socket| socket.exists())).then_some(()),
+    );
+    std::fs::remove_file(git.join("gitconfig")).unwrap();
+    std::fs::write(&registry, people).unwrap();
+    wait(|| format!("back, {SHOP} is not served"), serving);
+    assert!(!worker.state().join("people/bo").exists());
+}
+
+/// A listener on `path`, as the worker before this one served it, and its inode.
+fn bound(path: &std::path::Path) -> (UnixListener, u64) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let listener = UnixListener::bind(path).unwrap();
+    (listener, std::fs::metadata(path).unwrap().ino())
+}
+
+#[test]
+fn listeners_waiting_for_their_target_outlast_restart_after_restart() {
+    timers(&[("COORDINATOR_POLL", "200"), ("CLAUDE_SOURCES", "100")]);
+    let coordinator = Coordinator::start(SILENT);
+    let mut worker = with_ana(&coordinator);
+    let ana = worker.state().join("people/ana/targets");
+    let sockets = ["sandboxes/shop/claude.sock", "git/shop/git.sock"].map(|at| ana.join(at));
+    // Before the coordinator's first word one waits too, until a word without it.
+    let (listener, _) = bound(&sockets[1]);
+    worker.0.run(|| {
+        let early = (SHOP.into(), "git.sock".into(), sockets[1].clone(), listener);
+        crate::worker::proxies::adopt(vec![early]);
+        crate::worker::proxies::refresh();
+        assert!(sockets[1].exists());
+        crate::worker::proxies::folders(vec![told(SHOP, &["claude.sock"], None)]);
+        assert!(!sockets[1].exists());
+    });
+
+    let bo = worker
+        .state()
+        .join("people/bo/targets/sandboxes/lab/claude.sock");
+    worker.0.run(|| {
+        crate::worker::proxies::folders(vec![told(SHOP, &["claude.sock", "git.sock"], None)])
+    });
+
+    let mut handed = Vec::new();
+    let mut inodes = Vec::new();
+    for (name, path) in ["claude.sock", "git.sock"].into_iter().zip(&sockets) {
+        let (listener, inode) = bound(path);
+        handed.push((SHOP.to_owned(), name.to_owned(), path.clone(), listener));
+        inodes.push(inode);
+    }
+    // One the coordinator's word does not name closes.
+    let (listener, _) = bound(&bo);
+    handed.push((
+        "instance:bo/sandbox:lab".into(),
+        "claude.sock".into(),
+        bo.clone(),
+        listener,
+    ));
+    let mut early = UnixStream::connect(&sockets[1]).unwrap();
+    early.set_read_timeout(Some(WAIT)).unwrap();
+
+    // Ana's worker lists nothing all along: still handed on, each time.
+    for restart in 1..=2 {
+        let next = worker.0.run(|| {
+            crate::worker::proxies::adopt(handed);
+            crate::worker::proxies::refresh();
+            crate::worker::proxies::stop_for_handover().listeners
+        });
+        handed = next
+            .into_iter()
+            .filter(|(target, ..)| target.starts_with("instance:"))
+            .collect();
+        let names: Vec<_> = handed
+            .iter()
+            .map(|(target, name, ..)| (target.as_str(), name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [(SHOP, "claude.sock"), (SHOP, "git.sock")],
+            "restart {restart} did not hand on what waits"
+        );
+        assert!(!bo.exists(), "a socket the word does not name stayed");
+        worker = worker.restart();
+    }
+    worker.0.run(|| crate::worker::proxies::adopt(handed));
+    ana_lists_shop(&worker);
+    // Accepted, and ended: the coordinator serves nothing there.
+    assert_eq!(early.read(&mut [0; 8]).unwrap(), 0);
+    let now: Vec<_> = sockets
+        .iter()
+        .map(|path| std::fs::metadata(path).unwrap().ino())
+        .collect();
+    assert_eq!(now, inodes);
+}
+
+/// This worker's own proxy may bind the path a listener waits on: its socket
+/// stays when that listener closes, moves or is handed on.
+#[test]
+fn a_waiting_listener_leaves_the_socket_another_proxy_bound_there() {
+    timers(&[("COORDINATOR_POLL", "200"), ("CLAUDE_SOURCES", "100")]);
+    let coordinator = Coordinator::start(SILENT);
+    let worker = with_ana(&coordinator);
+    let targets = worker.state().join("people/ana/targets");
+    let path = targets.join("sandboxes/shop/claude.sock");
+    let before = targets.join("before/shop/claude.sock");
+    let named = |sockets| crate::worker::proxies::folders(vec![told(SHOP, sockets, None)]);
+    // One waits on `path` while the word names it, then another proxy takes over.
+    let taken_over = |path: &PathBuf| {
+        named(&["claude.sock"]);
+        let (listener, _) = bound(path);
+        let handed = (SHOP.into(), "claude.sock".into(), path.clone(), listener);
+        crate::worker::proxies::adopt(vec![handed]);
+        crate::worker::proxies::refresh();
+        assert!(path.exists(), "it did not wait");
+        std::fs::remove_file(path).unwrap();
+        bound(path)
+    };
+    let stays = |path: &PathBuf, (own, inode): (UnixListener, u64), when: &str| {
+        let now = std::fs::metadata(path).map(|meta| meta.ino()).ok();
+        assert_eq!(now, Some(inode), "{when}: the other proxy's socket went");
+        UnixStream::connect(path).unwrap();
+        own.set_nonblocking(true).unwrap();
+        own.accept().expect(when);
+        std::fs::remove_file(path).unwrap();
+    };
+
+    worker.0.run(|| {
+        let own = taken_over(&path);
+        named(&["git.sock"]);
+        stays(&path, own, "the word no longer names it");
+    });
+
+    // Its target, once known, is served at another path.
+    let own = worker.0.run(|| taken_over(&before));
+    ana_lists_shop(&worker);
+    wait(
+        || format!("{SHOP} is not served"),
+        || path.exists().then_some(()),
+    );
+    stays(&before, own, "served elsewhere");
+
+    // Handed on, the next worker would take the other's socket for its own.
+    std::fs::write(
+        worker.state().join("instances.json"),
+        r#"{"instances": []}"#,
+    )
+    .unwrap();
+    wait(
+        || format!("gone, {SHOP} is still served"),
+        || (!path.exists()).then_some(()),
+    );
+    worker.0.run(|| {
+        let own = taken_over(&path);
+        let handed = crate::worker::proxies::stop_for_handover().listeners;
+        assert!(handed.iter().all(|(target, ..)| target != SHOP));
+        stays(&path, own, "handed on");
+    });
+}
+
+/// A worker with ana's `shop` and its own `lab` served, and their sockets:
+/// ana's, then its own, `claude.sock` first.
+fn both_served(coordinator: &Coordinator) -> (Worker, [PathBuf; 4]) {
+    let worker = with_ana(coordinator);
+    let word = |text| {
+        ["host", SHOP, "sandbox:lab"]
+            .map(|target| told(target, &["claude.sock", "git.sock"], Some(text)))
+            .to_vec()
+    };
+    worker
+        .0
+        .run(|| crate::worker::proxies::folders(word("[one]\n")));
+    ana_lists_shop(&worker);
+    let state = worker.state();
+    let sockets = [
+        "people/ana/targets/sandboxes/shop/claude.sock",
+        "people/ana/targets/git/shop/git.sock",
+        "sandboxes/lab/claude/claude.sock",
+        "sandboxes/lab/git/git.sock",
+    ]
+    .map(|at| state.join(at));
+    serving(&worker, &sockets, [true; 4]);
+    (worker, sockets)
+}
+
+/// Waits until exactly the `sockets` that `are` are served, and stays so at a pass.
+fn serving(worker: &Worker, sockets: &[PathBuf; 4], are: [bool; 4]) {
+    let now = || sockets.each_ref().map(|socket| socket.exists());
+    wait(
+        || format!("served {:?}, not {are:?}", now()),
+        || (now() == are).then_some(()),
+    );
+    worker.0.run(crate::worker::proxies::refresh);
+    assert_eq!(now(), are);
+}
+
+/// The targets the git proxy asks for and gets, and those the coordinator's
+/// Claude proxy serves the login to.
+fn asked(worker: &Worker) -> (Vec<String>, Vec<String>) {
+    worker.0.run(|| {
+        let git = vendetta_people::git_proxy::targets_value().targets;
+        let claude =
+            vendetta_people::claude_proxy::targets_value(vendetta_base::logins::Login::Coordinator);
+        let claude = claude.targets.into_iter().filter(|target| target.claude);
+        (
+            git.into_iter().map(|target| target.id).collect(),
+            claude.map(|target| target.id).collect(),
+        )
+    })
+}
+
+#[test]
+fn a_config_that_cannot_be_read_keeps_its_sandboxes_and_no_login_taken_away() {
+    timers(&[("COORDINATOR_POLL", "200"), ("CLAUDE_SOURCES", "100")]);
+    let coordinator = Coordinator::start(SILENT);
+    let (worker, sockets) = both_served(&coordinator);
+    let all = ["sandbox:lab", SHOP, "host"].map(str::to_owned).to_vec();
+    let not_anas = ["sandbox:lab", "host"].map(str::to_owned).to_vec();
+
+    // Half-saved, as an editor may leave it for a moment: nothing goes.
+    std::fs::write(worker.0.config(), "[people\n").unwrap();
+    serving(&worker, &sockets, [true; 4]);
+    assert_eq!(asked(&worker), (all.clone(), all.clone()));
+
+    // Ana's logins taken away meanwhile go at once, and both proxies hear it.
+    share(&worker.state(), &[]);
+    serving(&worker, &sockets, [false, false, true, true]);
+    assert_eq!(asked(&worker), (not_anas.clone(), not_anas.clone()));
+
+    // So does ana, removed.
+    share(&worker.state(), ANAS);
+    serving(&worker, &sockets, [true; 4]);
+    std::fs::write(
+        worker.state().join("instances.json"),
+        r#"{"instances": []}"#,
+    )
+    .unwrap();
+    serving(&worker, &sockets, [false, false, true, true]);
+    assert_eq!(asked(&worker), (not_anas.clone(), not_anas));
+}
+
+#[test]
+fn sharing_that_cannot_be_read_serves_no_login_it_may_have_taken_away() {
+    timers(&[("COORDINATOR_POLL", "200"), ("CLAUDE_SOURCES", "100")]);
+    let coordinator = Coordinator::start(SILENT);
+    let (worker, sockets) = both_served(&coordinator);
+    write_private(&worker.state().join("sharing.json"), "{");
+    // The owner's git is never shared away; whose Claude login lab takes is.
+    serving(&worker, &sockets, [false, false, false, true]);
+    let host = worker.state().join("coordinator/proxies/claude.sock");
+    assert!(host.exists());
+    assert_eq!(
+        asked(&worker),
+        (
+            vec!["sandbox:lab".into(), "host".into()],
+            vec!["host".into()]
+        )
+    );
+    share(&worker.state(), ANAS);
+    serving(&worker, &sockets, [true; 4]);
 }

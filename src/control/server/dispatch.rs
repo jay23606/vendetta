@@ -594,7 +594,7 @@ pub(super) fn try_handle(
                     vendetta_base::logins::Login::Coordinator
                 } else {
                     vendetta_base::logins::Login::Own
-                })?,
+                }),
             )?)
         })(),
         "proxy_report" => (|| -> Result<Value> {
@@ -683,7 +683,7 @@ pub(super) fn try_handle(
             git_proxy_role(peer, as_proxy, "git_targets")?;
             let _: vendetta_protocol::rpc::ui::GitTargets = serde_json::from_value(params)?;
             Ok(serde_json::to_value(
-                vendetta_people::git_proxy::targets_value()?,
+                vendetta_people::git_proxy::targets_value(),
             )?)
         })(),
         "git_report" => (|| -> Result<Value> {
