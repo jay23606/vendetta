@@ -388,6 +388,35 @@ both! {
         );
     }
 
+    // A client reads a mark in a response as a tool line's key: only Vendetta places them.
+    fn history_keeps_the_words_an_agent_wrote_around_a_key_mark() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let step = claude_record(
+            dir.path(),
+            "step",
+            "assistant",
+            "tool_use",
+            json!([{"type":"thinking","thinking":"Weigh \u{FDD1}kthis\u{FDD1}"},{"type":"text","text":"Mark \u{FDD1}kwords\u{FDD1}"},
+                    {"type":"tool_use","id":"t","name":"Bash","input":{"command":"ls"}}]),
+        );
+        writeln!(file, "{step}").unwrap();
+        let content = HistoryContent {
+            responses: true,
+            reasoning: true,
+            hidden: false,
+        };
+        let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 10, content)
+            .unwrap()
+            .unwrap();
+        let texts: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.response)
+            .map(|entry| entry.text.as_str())
+            .collect();
+        assert_eq!(texts, ["Weigh kthis", "Mark kwords"]);
+    }
+
     fn history_carries_readable_thinking_only_when_asked() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());

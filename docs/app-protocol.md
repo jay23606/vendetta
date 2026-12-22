@@ -706,7 +706,9 @@ come in the order of their tool lines, the lines themselves removed.
 Every tool line of a running turn (`⏺ Bash(cargo test)`) whose harness keys its calls
 ends with U+FDD1, a key, U+FDD1, as a [live edit](#live-edits)'s line does: the key
 is `k` and 12 hex digits of the call's ID. The kit strips the marks and ties each
-line to its key. A line with no key cannot be expanded.
+line to its key: only a mark, a key and a mark at a line's end is one, and any other
+U+FDD1 goes alone. A chat a client saves holds its lines' keys beside the text, so they
+still open after the app does. A line with no key cannot be expanded.
 
 Every connection gets the keys, whatever its live-diffs setting. A client asks for a call when the owner expands its line:
 `tool_detail {request, topic?, key}`, answered with `tool_detail_result {request, topic?, key, detail?}`
