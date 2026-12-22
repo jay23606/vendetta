@@ -356,6 +356,8 @@ pub struct Harness {
     pub failing_reads: Vec<String>,
     /// The dialog `read_agent_dialog` answers with.
     pub dialog: Option<Value>,
+    /// `read_agent_dialog` fails.
+    pub fail_dialog_reads: bool,
     /// Closes that dialog as soon as an agent's readiness was asked, so a
     /// second question finds it gone.
     pub closes_once_asked: bool,

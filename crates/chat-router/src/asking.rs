@@ -496,8 +496,18 @@ impl Router {
         agent: &Agent,
         announce: bool,
     ) -> Result<bool> {
-        let state = self.question_state(agent)?;
         let key = &agent.conversation_key;
+        let state = match self.question_state(agent) {
+            Ok(state) => state,
+            // A reading that fails tells no more than one that finds the
+            // terminal unread, and what waits for it is said the same.
+            Err(error) => {
+                if self.terminal_holds(key) {
+                    self.say_unread(index, agent)?;
+                }
+                return Err(error);
+            }
+        };
         if state.unread {
             self.say_unread(index, agent)?;
             // Not known: the terminal's card stays until a reading says otherwise.

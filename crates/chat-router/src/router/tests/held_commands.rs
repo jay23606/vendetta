@@ -187,6 +187,39 @@ fn a_held_alias_is_sent_by_its_full_name() {
     assert_eq!(texts(&harness), ["/queue for the next turn"; 2]);
 }
 
+/// A reading that fails is one that tells nothing: what waits is said, can be
+/// dropped, and goes once the dialog is seen closed.
+#[test]
+fn a_reading_that_fails_says_what_waits_and_lets_it_be_dropped() {
+    for provider in PROVIDERS {
+        let (_directory, harness, mut router, destination) = held_command(provider, true, false);
+        router.unread_wait = std::time::Duration::ZERO;
+        harness.lock().fail_dialog_reads = true;
+        say(&harness, 2, &destination, "sent after it");
+        for _ in 0..4 {
+            let _ = router.tick();
+        }
+        assert_eq!(said(&harness, UNREAD), 1, "{provider}");
+        assert_eq!(texts(&harness), ["/compact"], "{provider}");
+        harness.lock().fail_dialog_reads = false;
+        closed(&harness);
+        ticks(&mut router, 4);
+        assert_eq!(
+            texts(&harness),
+            ["/compact", "/compact", "sent after it"],
+            "{provider}"
+        );
+    }
+    let (_directory, harness, mut router, destination) = held_command("omp", true, false);
+    harness.lock().fail_dialog_reads = true;
+    say(&harness, 2, &destination, "/stop");
+    let _ = router.tick();
+    assert_eq!(harness.lock().lifecycle, ["terminated"]);
+}
+
+/// What the chat says of a dialog that cannot be checked.
+const UNREAD: &str = "cannot read ";
+
 fn destination_of(router: &Router) -> Destination {
     router.state.topics[0].destination.clone().unwrap()
 }
