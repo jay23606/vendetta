@@ -874,11 +874,28 @@ pub(super) fn remove_folder(directory: &Path) -> Result<()> {
     }
     for entry in std::fs::read_dir(parent)?.flatten() {
         if entry.file_name().to_string_lossy().starts_with(&prefix) {
-            vendetta_library::store::remove_tree(&entry.path())
+            remove_aside(&entry.path())
                 .with_context(|| format!("Deleting {}", directory.display()))?;
         }
     }
     Ok(())
+}
+
+/// Deletes what [`remove_folder`] moved aside. What had already found the folder by its
+/// old path may still add to it once, so one not empty is tried again.
+fn remove_aside(aside: &Path) -> Result<()> {
+    let refilled = |error: &anyhow::Error| {
+        error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::DirectoryNotEmpty)
+    };
+    for _ in 0..10 {
+        match vendetta_library::store::remove_tree(aside) {
+            Err(error) if refilled(&error) => {}
+            done => return done,
+        }
+    }
+    vendetta_library::store::remove_tree(aside)
 }
 
 pub(super) fn status(context: &Sandboxes, name: Option<&str>, json_output: bool) -> Result<()> {

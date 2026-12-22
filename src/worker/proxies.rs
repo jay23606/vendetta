@@ -960,7 +960,6 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(threads(), 1);
         // Unlinked, a git connection on any of them ends at once.
         for (_, path) in &listening {
             let mut client = std::os::unix::net::UnixStream::connect(path).unwrap();
@@ -969,6 +968,8 @@ mod tests {
                 .unwrap();
             assert_eq!(client.read(&mut [0; 8]).unwrap(), 0);
         }
+        // Counted once it has answered: a thread names itself only after it starts.
+        assert_eq!(threads(), 1);
         for (listening, path) in listening {
             super::stop(listening);
             assert!(!path.exists());
