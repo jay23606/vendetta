@@ -686,6 +686,20 @@ def testflight_waits_and_runs_with_a_limit(r: Remote) -> None:
         expect(r.testflight(hangs[:4], keys), "tf-done 1", says)
 
 
+def the_app_store_key_is_never_on_disk(r: Remote) -> None:
+    # Fails once it has read the key, so nothing goes on to the network.
+    r.stand_in("openssl", 'cat "${@: -1}" >> "$T/key.read"; ls -A "$TMPDIR" >> "$T/on-disk"; exit 1')
+    (r.base / "tmp").mkdir()
+    env = {**r.env, "TMPDIR": str(r.base / "tmp"), "ASC_KEY_ID": "k", "ASC_ISSUER_ID": "i", "ASC_KEY_P8": "the key\n"}
+    asc_get = re.search(r"^asc_get\(\) \{\n(?:.*\n)*?\}\n", (SCRIPTS / "tf_after.sh").read_text(), re.M)[0]
+    run(["bash", "-c", f'with_asc() {{ shift; "$@"; }}\n{asc_get}asc_get /'], env=env, timeout=30)
+    upload = ROOT / "ios" / "scripts" / "testflight-upload.py"
+    run([sys.executable, "-c", "import os, runpy, sys\n"
+         "runpy.run_path(sys.argv[1])['Client']('k', 'i', os.environ['ASC_KEY_P8']).bearer()", str(upload)], env=env, timeout=30)
+    assert r.read("key.read") == "the key\nthe key", r.read("key.read")
+    assert not r.read("on-disk"), r.read("on-disk")
+
+
 def testflight_makes_up_for_a_failed_setup(r: Remote) -> None:
     keys = {"build_ssh": "mac-ssh"}
     (r.base / "signing").rmdir()
@@ -775,6 +789,7 @@ REMOTE_TESTS = [
     settings_that_cannot_be_read_are_said,
     testflight_waits_and_runs_with_a_limit,
     testflight_runs_one_round_at_a_time,
+    the_app_store_key_is_never_on_disk,
     testflight_makes_up_for_a_failed_setup,
     testflight_says_why_it_failed,
     the_ios_checks_alert_on_every_failure,

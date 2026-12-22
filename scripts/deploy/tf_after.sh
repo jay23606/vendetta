@@ -65,7 +65,7 @@ with_asc() {
 asc_get() {
     local path="$1"
     with_asc 120 python3 -c '
-import base64, json, os, subprocess, tempfile, time, urllib.request, sys
+import base64, json, os, subprocess, time, urllib.request, sys
 
 def jwt():
     now = int(time.time())
@@ -75,12 +75,11 @@ def jwt():
     if os.environ.get("ASC_KEY_FILE"):
         sig = subprocess.check_output(["openssl","dgst","-sha256","-sign",os.environ["ASC_KEY_FILE"]], input=inp)
     else:
-        with tempfile.NamedTemporaryFile("w", delete=False) as f:
-            f.write(os.environ["ASC_KEY_P8"]); kp = f.name
-        try:
-            sig = subprocess.check_output(["openssl","dgst","-sha256","-sign",kp], input=inp)
-        finally:
-            os.unlink(kp)
+        # Through a pipe: the key is never on disk.
+        r, w = os.pipe()
+        os.write(w, os.environ["ASC_KEY_P8"].encode())
+        os.close(w)
+        sig = subprocess.check_output(["openssl","dgst","-sha256","-sign",f"/dev/fd/{r}"], input=inp, pass_fds=(r,))
     def r32(b, i):
         assert b[i] == 0x02; n = b[i+1]; return int.from_bytes(b[i+2:i+2+n],"big").to_bytes(32,"big"), i+2+n
     at = 2 if sig[1] < 0x80 else 3
