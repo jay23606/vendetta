@@ -16,9 +16,9 @@ The worker (`src/worker/`), its control socket (`src/control/server.rs`), plugin
 - A plugin's manifest (`SHIPPED` for Vendetta's own, the table's otherwise) decides what it is: roles (`exposes`, `proxies`, `serves_apps`, `harness`, `approves_secrets`), `host_only`, `on_demand`, `live_keys`. The core names a plugin nowhere else. `crates/plugins` takes the `[plugins]` tables, never the worker's `Config`.
 - State and runtime record folders stay 0700 (`keep_state_private`, `records_directory`).
 - A new socket exchange ends by one deadline through `vendetta_protocol_rt::bounded` (`Within`, `connect`, `CutOff`): a socket timeout alone restarts on every byte a trickling peer sends.
-- A timed program that may start others runs through `vendetta_protocol_rt::child::OwnedChild`: `spawn_lasting` if a restart must not cut it.
+- A program with a time limit that may start others runs through `vendetta_protocol_rt::child::OwnedChild`: `spawn` for a read, `spawn_lasting` for work a restart must not cut.
 - The core and clients name no task plugin; they find the `tasks` service in `services {}`.
-- Control connections wait for requests parked in one poller (`crates/base/src/park.rs`, shared with the coordinator) and hold a `control-connection` pool thread only while answered; the pool grows, so a long call blocks no other connection. Events go out from one `control-subscriber` thread that never waits on a reader (`crates/base/src/conduit.rs`): write a connection's frames only through its `Conduit`. A coordinator link reads its channels' streams on one `link channels` thread and copies and joins its pipes on one `link pipes` thread (`crates/link/src/pipes.rs`); mirrored proxy sockets share one `proxy accept` thread.
+- Control connections wait for requests parked in one poller (`crates/base/src/park.rs`, shared with the coordinator) and hold a `control-connection` pool thread only while answered; the pool grows, so a long call blocks no other connection. Events go out from one `control-subscriber` thread that never waits on a reader (`crates/base/src/conduit.rs`): write a connection's frames only through its `Conduit`. A coordinator link reads its channels' streams on one `link channels` thread and copies and joins its pipes on one `link pipes` thread (`crates/link/src/pipes.rs`), which outlives its last pipe by `PIPES_LINGER` (10 s) and ends with its link; mirrored proxy sockets share one `proxy accept` thread.
 - Personal Hub: each adapter call starts the hub's program, so `gate.rs` skips passes while what it reads is unchanged (a minute at most).
 
 ## Config reload
@@ -35,7 +35,7 @@ day to day gets a row in `EVERYDAY`.
 
 ## Validation
 
-Not obvious from `tests/map.toml`:
+Tests per area are in `tests/map.toml`. Not obvious from it:
 
 - A test run with no terminal, as by an agent, gets a pty from `owned_worker`, so its own calls are the owner's. One that acts as the owner from a chooser or shell in a window attaches a client first (`owned_worker.attach`).
 - Worker or messaging performance changes compare `python3 tests/server_bench.py` before and after, under `tests/slot --integration`.
