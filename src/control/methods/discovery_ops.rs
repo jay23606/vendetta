@@ -431,6 +431,13 @@ impl Control {
                     {
                         continue;
                     }
+                    // macOS shows no command line of another user's process, which
+                    // runs no agent of this one: `sudo` or `top` in a pane.
+                    None if vendetta_protocol_rt::process::owner(pid)
+                        .is_some_and(|owner| owner != vendetta_protocol_rt::process::uid()) =>
+                    {
+                        continue;
+                    }
                     None => bail!("A pane process is unreadable during scheduling discovery"),
                 };
                 if let Some(harness) =
