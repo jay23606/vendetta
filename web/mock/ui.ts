@@ -167,8 +167,9 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   for (const lane of LANES) {
     for (const a of o[lane.list]) {
       const found = projects.find((p) => p.name === a.project);
-      if (found) found.needs ||= lane.list === "attention";
-      else projects.push({ name: a.project, needs: lane.list === "attention" });
+      const needs = lane.list === "attention" && !putAway(a);
+      if (found) found.needs ||= needs;
+      else projects.push({ name: a.project, needs });
       if (!providers.includes(a.provider)) providers.push(a.provider);
     }
   }

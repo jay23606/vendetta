@@ -382,8 +382,7 @@ pub fn build_with(
     );
 
     // The filters.
-    // Chats first, then those needing the owner, then by name.
-    projects.sort_by_key(|(needs, name)| (name != vendetta_protocol::CHATS, !needs, name.clone()));
+    projects.sort_by_cached_key(|(needs, name)| overview::project_option_key(name, *needs));
     leaders.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
     let project_options: Vec<Value> = projects
         .iter()

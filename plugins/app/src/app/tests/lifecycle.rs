@@ -555,7 +555,8 @@ fn a_chat_is_put_away_until_its_snooze_ends_or_it_is_back_and_the_master_never()
     for (id, key) in ids.iter().zip(["snoozed", "settled", "master"]) {
         state.conversation_keys.insert(id.clone(), key.into());
     }
-    assert!(state.chats_put_away(NOW).is_empty());
+    let saved = HashMap::new();
+    assert!(state.chats_put_away(&saved, NOW).is_empty());
     let before = state.put_away_changes();
     state.snooze(&ids[0], NOW + HOUR, NOW).unwrap();
     for id in &ids[1..] {
@@ -565,7 +566,7 @@ fn a_chat_is_put_away_until_its_snooze_ends_or_it_is_back_and_the_master_never()
     state.has_master = true;
     state.masters.insert(ids[2].clone());
     let away = |state: &State, now| -> BTreeMap<String, Away> {
-        state.chats_put_away(now).into_iter().collect()
+        state.chats_put_away(&saved, now).into_iter().collect()
     };
     let both = [("settled", Away::Settled), ("snoozed", Away::Snoozed)];
     assert_eq!(
@@ -577,4 +578,10 @@ fn a_chat_is_put_away_until_its_snooze_ends_or_it_is_back_and_the_master_never()
         [("settled".to_owned(), Away::Settled)].into(),
         "awake at its very time, before any sweep"
     );
+    // After a restart the router has not reported its chats yet: its file names them.
+    state.conversation_keys.clear();
+    let keys = ["snoozed", "settled", "master"].map(str::to_owned);
+    let saved: HashMap<String, String> = keys.into_iter().zip(ids).collect();
+    let away: BTreeMap<String, Away> = state.chats_put_away(&saved, NOW).into_iter().collect();
+    assert_eq!(away, both.map(|(key, why)| (key.to_owned(), why)).into());
 }

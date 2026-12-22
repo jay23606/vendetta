@@ -10,7 +10,8 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use super::{
-    CALL_TIMEOUT, Shared, chats, client, overview_agent, put_away, resubscribe, spawn_reply,
+    CALL_TIMEOUT, Shared, cached_bindings, client, overview_agent, put_away, resubscribe,
+    spawn_reply,
 };
 use crate::app_wire as wire;
 use anyhow::{Context, Result, ensure};
@@ -154,10 +155,11 @@ pub(crate) fn forget(shared: &Shared, connection: u64) {
 /// Nodes made the app's in place: their chats' topics, and agents as the
 /// app shows them.
 fn show_nodes(shared: &Shared, nodes: &mut [(Box<str>, Value)]) {
-    let chats = chats(shared);
+    let saved = cached_bindings(shared);
+    let chats = &saved.chats;
     let hub = shared.hub.lock();
     if nodes.iter().any(|(_, node)| put_away::counts(node)) {
-        let away = hub.chats_put_away(crate::app_devices::now_ms());
+        let away = hub.chats_put_away(chats, crate::app_devices::now_ms());
         let mut held: Vec<(&str, &mut Value)> =
             nodes.iter_mut().map(|(key, node)| (&**key, node)).collect();
         put_away::apply(&mut held, &away);
@@ -607,11 +609,9 @@ pub(crate) fn action(shared: &Arc<Shared>, connection: u64, frame: wire::UiActio
                 };
                 ensure!(visible, "No such chat");
                 context["topic"] = json!(topic);
-                if let Some(key) = chats(shared)
-                    .into_iter()
-                    .find(|(_, thread)| thread == topic)
-                    .map(|(key, _)| key)
-                {
+                let saved = cached_bindings(shared);
+                let bound = saved.chats.iter().find(|(_, thread)| *thread == topic);
+                if let Some((key, _)) = bound {
                     context["conversation_key"] = json!(key);
                 }
             }
@@ -790,6 +790,7 @@ fn contributions(shared: &Shared) -> Result<()> {
 
 /// Announces the contributions as the chats have them, when that changed.
 fn announce(shared: &Shared) {
+    let saved = cached_bindings(shared);
     let mut ui = shared.ui.lock().unwrap_or_else(|p| p.into_inner());
     if ui.listed.is_null() {
         return;
@@ -798,7 +799,7 @@ fn announce(shared: &Shared) {
     let mut hub = shared.hub.lock();
     put_away::badges(
         &mut frame,
-        &hub.chats_put_away(crate::app_devices::now_ms()),
+        &hub.chats_put_away(&saved.chats, crate::app_devices::now_ms()),
     );
     if ui.frame != frame {
         ui.frame = frame.clone();

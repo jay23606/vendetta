@@ -739,7 +739,10 @@ impl State {
             .chain(self.locals.symmetric_difference(&locals))
             .cloned()
             .collect();
-        self.masters = masters;
+        if self.masters != masters {
+            self.masters = masters;
+            self.put_away_changes += 1;
+        }
         self.locals = locals;
         changed.extend(
             self.listed_managers

@@ -189,6 +189,12 @@ pub fn short_key(key: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// Where a project stands in the Overview's Project menu: Chats first, then those with an agent
+/// that needs the owner, then by name.
+pub fn project_option_key(name: &str, asks: bool) -> (bool, bool, String) {
+    (name != crate::CHATS, !asks, name.to_owned())
+}
+
 /// The lane a narrow Overview opens on: Needs you while `needs` agents wait there.
 pub fn open_lane(needs: usize) -> &'static str {
     if needs > 0 {

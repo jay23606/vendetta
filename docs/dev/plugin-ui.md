@@ -63,7 +63,7 @@ Contribution: `{id, slot, label, icon?, badge?, badge_chats?, status?, key?, hom
 | `text` | `text`, `style` (`title`, `body`, `caption`, `mono`, `kicker`), `tone` |
 | `badge` | `text` or `count`, `tone` |
 | `button` | `label`, `icon`, `style` (`primary`, `secondary`, or `ghost`: its `icon` alone), `on`, `confirm?`, `ask?` |
-| `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (≤ 2 lines), `project?`, `tone?`, `on?`, `actions?: [{label, icon?, on, aria?}]`, `media?` (a `page_preview` key, drawn on the tile; not a child) |
+| `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (≤ 2 lines), `project?`, `tone?`, `on?`, `actions?: [{label, icon?, on, aria?}]`, `media?` (a `page_preview` key, drawn on the tile; not a child), `put_away?` (messaging's, see [flow](plugin-ui-flow.md)) |
 | `page_preview` | `page` (pages-folder name), `aspect?` (0.25–4; default 390/844), `label` |
 | `notice` | `kicker`, `text`, `tone`, `project?`, `on` |
 | `filter_bar` | `facets: [{id, label, style: chips\|menu\|toggle\|line, icon?, options: [{value, label, project?, provider?}]}]`; `toggle` has one option (apps without it draw chips); a `line` is picked by the page's own rows (`on.filter`): the bar leaves it out and Clear keeps it |

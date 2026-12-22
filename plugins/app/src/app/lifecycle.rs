@@ -71,12 +71,22 @@ impl State {
         }
     }
 
-    /// Every conversation whose chat the owner put away, by its key.
-    pub(crate) fn chats_put_away(&self, now_ms: i64) -> HashMap<String, Away> {
-        self.conversation_keys
-            .iter()
-            .filter_map(|(topic, key)| Some((key.clone(), self.put_away(topic, now_ms)?)))
-            .collect()
+    /// Every conversation whose chat the owner put away, by its key. Until the router first reports
+    /// its chats, as after a restart, `saved` names each conversation's.
+    pub(crate) fn chats_put_away(
+        &self,
+        saved: &HashMap<String, String>,
+        now_ms: i64,
+    ) -> HashMap<String, Away> {
+        let away = |topic, key: &String| Some((key.clone(), self.put_away(topic, now_ms)?));
+        if self.conversation_keys.is_empty() {
+            return saved
+                .iter()
+                .filter_map(|(key, topic)| away(topic, key))
+                .collect();
+        }
+        let bound = self.conversation_keys.iter();
+        bound.filter_map(|(topic, key)| away(topic, key)).collect()
     }
 
     /// Goes up each time a chat is put away or comes back, or a conversation gets another chat.

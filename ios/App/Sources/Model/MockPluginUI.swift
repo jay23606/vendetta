@@ -314,10 +314,11 @@ extension MockSocket {
                 let project = agent["project"].string ?? ""
                 let provider = agent["provider"].string ?? ""
                 if lane.id != "ended", !project.isEmpty, counted(agent) { liveProjects.insert(project) }
+                let needs = lane.id == "needs" && putAway(agent) == nil
                 if let at = projects.firstIndex(where: { $0.name == project }) {
-                    projects[at].needs = projects[at].needs || lane.id == "needs"
+                    projects[at].needs = projects[at].needs || needs
                 } else {
-                    projects.append((lane.id == "needs", project))
+                    projects.append((needs, project))
                 }
                 if !provider.isEmpty { providers.insert(provider) }
                 let title = agent["title"].string ?? ""

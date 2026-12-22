@@ -2,7 +2,7 @@
 //! messaging knows them, so it is the one place that decides it for every app: the dashboard's
 //! pages and nav entry (docs/dev/plugin-ui-dashboard.md) mark what counts agents, and this puts
 //! those cards behind the page's `away` facet, names them on the line that shows them, and counts
-//! the rest. Muted ones stay behind Show muted: the owner's list by state holds neither.
+//! the rest. A muted one stays behind Show muted alone.
 use crate::app::lifecycle::Away;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -22,18 +22,23 @@ pub(super) fn counts(node: &Value) -> bool {
 pub(super) fn apply(nodes: &mut [(&str, &mut Value)], away: &PutAway) {
     let (mut needs, mut working) = (0, 0);
     let (mut snoozed, mut settled) = (Vec::new(), Vec::new());
-    // The projects with an agent live.
+    // The projects with an agent live, and those with one that needs the owner.
     let mut active: BTreeSet<String> = BTreeSet::new();
+    let mut asking: BTreeSet<String> = BTreeSet::new();
     for (key, node) in nodes.iter_mut() {
         if node["kind"] != "agent" || node["facets"][AWAY].is_null() {
             continue;
         }
         // A team's copies of the cards have no lane.
         let lane = node.as_object_mut().and_then(|node| node.remove("lane"));
+        let put = away.get(overview::lane_key(&node["agent"]));
+        let project = text(&node["facets"]["project"][0]).to_owned();
+        if put.is_none() && lane.as_ref().is_some_and(|lane| lane == "needs") {
+            asking.insert(project.clone());
+        }
         if overview::quiet(&node["agent"]) {
             continue;
         }
-        let put = away.get(overview::lane_key(&node["agent"]));
         if put.is_some() {
             node["only"] = json!({AWAY: ["show"]});
         }
@@ -44,9 +49,8 @@ pub(super) fn apply(nodes: &mut [(&str, &mut Value)], away: &PutAway) {
             None => {
                 needs += usize::from(lane == "needs");
                 working += usize::from(lane == "working");
-                let project = node["facets"]["project"][0].as_str().unwrap_or("");
                 if lane != "ended" && !project.is_empty() {
-                    active.insert(project.to_owned());
+                    active.insert(project);
                 }
             }
         }
@@ -89,10 +93,20 @@ pub(super) fn apply(nodes: &mut [(&str, &mut Value)], away: &PutAway) {
                 node["spans"][0]["text"] = json!(overview::projects_text(total, active.len()));
             }
             (Some("list"), _) => order(node, &places),
-            (Some("filter_bar"), _) if snoozed.is_empty() && settled.is_empty() => {
+            (Some("filter_bar"), _) => {
+                let Some(facets) = node["facets"].as_array_mut() else {
+                    continue;
+                };
                 // With none put away there is no such view: a device that had it on forgets it.
-                if let Some(facets) = node["facets"].as_array_mut() {
+                if snoozed.is_empty() && settled.is_empty() {
                     facets.retain(|facet| facet["id"] != AWAY);
+                }
+                let projects = facets.iter_mut().find(|facet| facet["id"] == "project");
+                if let Some(options) = projects.and_then(|facet| facet["options"].as_array_mut()) {
+                    options.sort_by_cached_key(|option| {
+                        let name = text(&option["value"]);
+                        overview::project_option_key(name, asking.contains(name))
+                    });
                 }
             }
             (Some("row"), None) if mark == true => {
@@ -203,6 +217,9 @@ mod tests {
         let mut muted = card("hush", "ready", "quiet");
         muted["agent"]["muted"] = json!(true);
         muted["only"] = json!({"muted": ["show"]});
+        let mut loud = card("loud", "needs", "zoo");
+        loud["agent"]["muted"] = json!(true);
+        loud["only"] = json!({"muted": ["show"]});
         let mut member = card("done", "", "api");
         member.as_object_mut().unwrap().remove("lane");
         vec![
@@ -221,7 +238,8 @@ mod tests {
             ),
             (
                 "bar",
-                json!({"kind": "filter_bar", "awake": true, "facets": [{"id": "muted"}, {"id": "away"}]}),
+                json!({"kind": "filter_bar", "awake": true, "facets": [{"id": "muted"}, {"id": "away"},
+                    {"id": "project", "options": [{"value": "Chats"}, {"value": "web"}, {"value": "api"}, {"value": "zoo"}]}]}),
             ),
             (
                 "projects",
@@ -232,6 +250,7 @@ mod tests {
             ("done", card("done", "ready", "api")),
             ("hush", muted),
             ("team", member),
+            ("loud", loud),
         ]
     }
 
@@ -258,7 +277,9 @@ mod tests {
         assert!(line["only"].is_null());
         assert_eq!(
             nodes["bar"]["facets"],
-            json!([{"id": "muted"}, {"id": "away"}])
+            json!([{"id": "muted"}, {"id": "away"},
+                {"id": "project", "options": [{"value": "Chats"}, {"value": "zoo"}, {"value": "api"}, {"value": "web"}]}]),
+            "the one that asks leads, and none for a chat put away"
         );
         for key in ["asleep", "done", "team"] {
             assert_eq!(nodes[key]["only"], json!({"away": ["show"]}), "{key}");
@@ -284,7 +305,11 @@ mod tests {
             nodes["line"]["put_away"],
             json!({"snoozed": [], "settled": []})
         );
-        assert_eq!(nodes["bar"]["facets"], json!([{"id": "muted"}]));
+        assert_eq!(
+            nodes["bar"]["facets"],
+            json!([{"id": "muted"},
+                {"id": "project", "options": [{"value": "Chats"}, {"value": "web"}, {"value": "zoo"}, {"value": "api"}]}])
+        );
         assert!(nodes["asleep"]["only"].is_null());
         assert_eq!(nodes["hush"]["only"], json!({"muted": ["show"]}));
     }
