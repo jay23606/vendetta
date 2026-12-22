@@ -715,6 +715,24 @@ describe("managers and their teams", () => {
     expect(store.toast).toMatchObject({ text: "It is kept; stop keeping it first. Nothing was deleted.", error: true });
   });
 
+  it("says when a deleted agent's turn may go on, naming the chat among several", async () => {
+    const { store, sent, receive } = synced();
+    const one = store.deleteAgents([{ topic: "a", title: "Alpha" }]);
+    receive({ type: "agents_result", request: sent[0].request, action: "delete", ok: true, value: { conversation_key: "k-a", continues: "Its turn may go on." } });
+    await one;
+    expect(store.toast).toMatchObject({ text: "Deleted Alpha. Its turn may go on.", warning: true, error: false });
+    const deletions = () => sent.filter((f) => f.action === "delete");
+    const several = store.deleteAgents([
+      { topic: "c", title: "Charlie" },
+      { conversationKey: "k-old", title: "Old" },
+    ]);
+    receive({ type: "agents_result", request: deletions()[1].request, action: "delete", ok: true, value: { conversation_key: "k-c", continues: "Its turn may go on." } });
+    await expect.poll(() => deletions().length).toBe(3);
+    receive({ type: "agents_result", request: deletions()[2].request, action: "delete", ok: true, value: { conversation_key: "k-old" } });
+    await several;
+    expect(store.toast).toMatchObject({ text: "Deleted 2 chats. Charlie: Its turn may go on.", warning: true });
+  });
+
   it("deletes several chosen chats one at a time, in one toast", async () => {
     const { store, sent, receive } = synced();
     const done = store.deleteAgents([

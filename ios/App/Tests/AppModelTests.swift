@@ -3112,6 +3112,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.history.contains { $0.id == "h-4" })
     }
 
+    /// A deleted agent's turn may go on in another terminal: the toast says why, as Restart's does.
+    func testDeleteSaysWhenItsTurnGoesOn() async throws {
+        let seeded = (MockSocket.teams, MockSocket.deleted, MockSocket.deletedTopics)
+        defer {
+            (MockSocket.teams, MockSocket.deleted, MockSocket.deletedTopics) = seeded
+            MockSocket.continues = [:]
+        }
+        MockSocket.continues = ["t-audit": "Its turn may go on.", "t-tax": "Its turn may go on."]
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshHistory()
+        let deleted = await model.delete([.chat("t-audit", title: "Audit")])
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.toast?.text, "Deleted Audit. Its turn may go on.")
+        XCTAssertEqual(model.toast?.isWarning, true)
+        XCTAssertEqual(model.toast?.isError, false)
+        // Among several, the chat whose turn goes on is named.
+        let tesla = try XCTUnwrap(model.history.first { $0.id == "h-4" })
+        let several = await model.delete([.chat("t-tax", title: "Tax rules"), AgentDeletion(entry: tesla)])
+        XCTAssertTrue(several)
+        XCTAssertEqual(model.toast?.text, "Deleted 2 chats. Tax rules: Its turn may go on.")
+        XCTAssertEqual(model.toast?.isWarning, true)
+    }
+
     func testAMemberOfSeveralManagersShowsBeneathEachAndTheyChange() async throws {
         let seeded = (MockSocket.teams, MockSocket.joined)
         defer { (MockSocket.teams, MockSocket.joined) = seeded }

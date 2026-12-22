@@ -924,13 +924,14 @@ extension AppModel {
         guard !deletions.isEmpty else { return true }
         for deletion in deletions { deletingAgents.insert(deletion.id) }
         defer { for deletion in deletions { deletingAgents.remove(deletion.id) } }
-        var deleted: [AgentDeletion] = []
+        var deleted: [DeletedChat] = []
         var refusal: String?
         for deletion in deletions {
             // A live agent is stopped first, which takes the server a while.
             switch await request("agents", "delete", .object(deletion.args), timeout: 200) {
-            case .done:
-                deleted.append(deletion)
+            case .done(let value):
+                // Why what it was doing goes on without it.
+                deleted.append(deletion.deleted(continues: value["continues"].string))
                 history.removeAll { $0.id == deletion.id }
                 // Its chat is gone: never left open with a composer that would send elsewhere.
                 if let topic = deletion.args["topic"]?.string {
@@ -943,14 +944,9 @@ extension AppModel {
                 refusal = refusal ?? agentActionToast(action: "delete", outcome: "uncertain", message: message, subject: .about())?.text
             }
         }
-        let text = AgentDeletion.outcome(deleted: deleted, of: deletions.count, error: refusal)
-        if refusal == nil {
-            Haptics.success()
-            toast = Toast(text: text)
-        } else {
-            Haptics.error()
-            toast = Toast(text: text, isError: true)
-        }
+        let said = AgentDeletion.outcome(deleted: deleted, of: deletions.count, error: refusal)
+        if refusal == nil { Haptics.success() } else { Haptics.error() }
+        toast = Toast(text: said.text, isError: said.tone == "error", isWarning: said.tone == "warning")
         await refreshHistory()
         return refusal == nil
     }
