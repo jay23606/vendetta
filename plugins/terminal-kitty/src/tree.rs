@@ -37,6 +37,44 @@ pub struct Tab {
     pub layout: String,
     #[serde(default)]
     pub enabled_layouts: Vec<String>,
+    /// Its window groups, those of the layout first and in its order.
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    #[serde(default)]
+    pub layout_state: LayoutState,
+}
+
+/// Windows in one place, each lying over the ones before it.
+#[derive(Debug, Deserialize)]
+pub struct Group {
+    pub id: u64,
+    pub windows: Vec<u64>,
+    /// Set for a group docked at an edge, beside the layout.
+    #[serde(default)]
+    pub dock: Option<Dock>,
+    /// The groups docked to this one.
+    #[serde(default)]
+    pub docks: Vec<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Dock {
+    /// What it is docked to: `window`, `tab`, or the OS window.
+    #[serde(default)]
+    pub scope: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct LayoutState {
+    #[serde(default)]
+    pub all_windows: Option<WindowsState>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WindowsState {
+    /// Its place in the tab's groups; negative while the tab has none.
+    #[serde(default)]
+    pub active_group_idx: Option<i64>,
 }
 
 /// Kitty's layout that shows one window of a tab at a time.
@@ -46,6 +84,35 @@ impl Tab {
     /// Whether the tab shows one window alone.
     pub fn zoomed(&self) -> bool {
         self.layout == STACK
+    }
+
+    /// Whether window `id` is out of sight in this tab, stacked, behind
+    /// another: only its active group and what is docked beside it show, and
+    /// of a group only the last window. A chooser over a window leaves it in
+    /// sight: it is that window's popup. False when Kitty does not say.
+    pub fn behind(&self, id: u64) -> bool {
+        let active = self.layout_state.all_windows.as_ref().and_then(|state| {
+            self.groups
+                .get(usize::try_from(state.active_group_idx?).ok()?)
+        });
+        let group = self.groups.iter().find(|group| group.windows.contains(&id));
+        let (true, Some(active), Some(group)) = (self.zoomed(), active, group) else {
+            return false;
+        };
+        let docked = |dock: &Dock| dock.scope != "window" || active.docks.contains(&group.id);
+        let shows = group.id == active.id || group.dock.as_ref().is_some_and(docked);
+        let chooser = |over: u64| {
+            self.windows
+                .iter()
+                .any(|window| window.id == over && window.user_vars.contains_key(CHOOSER_VAR))
+        };
+        !shows
+            || group
+                .windows
+                .iter()
+                .rev()
+                .take_while(|over| **over != id)
+                .any(|over| !chooser(*over))
     }
 
     /// The first layout the tab may use besides stack, as Kitty names it.
@@ -310,6 +377,43 @@ mod tests {
         .unwrap();
         assert_eq!(only.other_layout(), None);
         assert!(!listing()[0].tabs[0].zoomed());
+    }
+
+    /// The windows of 1 to 5 out of sight in a tab laid out as `layout`, its
+    /// active group the `active`th: 1 and 2 beside each other, 3 over 2,
+    /// 4 docked to 2's group, 5 to the tab. 3 is a chooser when `chooser`.
+    fn behind(layout: &str, active: i64, chooser: bool) -> Vec<u64> {
+        let variables = if chooser {
+            json!({"vendetta_chooser": "1"})
+        } else {
+            json!({})
+        };
+        let tab: Tab = serde_json::from_value(json!({
+            "id": 2, "layout": layout,
+            "windows": [{"id": 1, "pid": 10}, {"id": 2, "pid": 20},
+                {"id": 3, "pid": 30, "user_vars": variables},
+                {"id": 4, "pid": 40}, {"id": 5, "pid": 50}],
+            "groups": [{"id": 1, "windows": [1]}, {"id": 2, "windows": [2, 3], "docks": [3]},
+                {"id": 3, "windows": [4], "dock": {"edge": "bottom", "scope": "window"}},
+                {"id": 4, "windows": [5], "dock": {"edge": "top", "scope": "tab"}}],
+            "layout_state": {"all_windows": {"active_group_idx": active}}
+        }))
+        .unwrap();
+        (1..=5).filter(|id| tab.behind(*id)).collect()
+    }
+
+    #[test]
+    fn a_stacked_tab_shows_its_active_group_and_what_a_chooser_lies_over() {
+        assert_eq!(behind("stack", 0, false), [2, 3, 4]);
+        // Behind what lies over it, but not behind a chooser.
+        assert_eq!(behind("stack", 1, false), [1, 2]);
+        assert_eq!(behind("stack", 1, true), [1]);
+        // Another layout lays every window out.
+        assert_eq!(behind("tall", 0, false), [0; 0]);
+        // A Kitty that does not say which group is active.
+        assert_eq!(behind("stack", 9, false), [0; 0]);
+        assert_eq!(behind("stack", -1, false), [0; 0]);
+        assert!(!listing()[0].tabs[0].behind(9));
     }
 
     #[test]

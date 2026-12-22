@@ -38,9 +38,17 @@ the peer's pid and start time from `SO_PEERCRED`, never a request field:
   in tmux, with such a viewport of that server; or, outside every terminal (a plain
   terminal window), one whose holders no agent runs; or an ssh session root's `sshd`
   made (`ssh -t`): from another host it is the owner's, and from this one only when
-  the `ssh` process that connected passes these rules itself. A process with no terminal
+  the `ssh` process that connected passes these rules itself. A viewport that is a client,
+  as tmux's are, counts while the terminal it draws in shows by these same rules: one in a
+  detached window does not, nor do clients that only show each other, nor a chain of more
+  than eight terminals. A client's terminal whose holder cannot be read counts only when
+  another user's process made its session, as root's login service does (Tailscale SSH, a
+  console login), or one outside this PID namespace, as a container's host does; a maker on a
+  terminal of its own, as `sudo` is, is judged by that terminal instead. A client in a Kitty
+  window its plugin does not list yet is refused until it does. A process with no terminal
   (`tmux run-shell -b`, `setsid`, cron, a timer), a pane in a detached window, session,
-  or background Kitty tab, and a terminal an agent draws are not. A terminal a configured terminal
+  or background Kitty tab, a Kitty window behind another in a stacked tab, and a terminal
+  an agent draws are not. A terminal a configured terminal
   plugin's host draws (the configured tmux server, or a host its plugin has named while that
   process runs, such as a Kitty that listens for it; before the plugin first names one, any process
   of the program it is named for, such as `kitty`) is not the owner's while that plugin does not answer, or when it
