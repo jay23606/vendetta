@@ -127,8 +127,8 @@ absence from a listing, which an ended chat or a worker out of reach has too.
   naming exactly the changes shown, refused to any caller but the owner. The repos whose
   refs moved are read again first, all within 5 s, as the worker waits 10 s for an answer;
   past that nothing closes. A git call cut off as it moves refs can leave its locks: they
-  are removed from the mirror once no call that writes its refs runs (each holds
-  `vendetta-writing`). A fixed range counts as "branch still there, or not known", as
+  are removed from the mirror, at the first write after a start too, once no call that
+  writes its refs runs (each holds `vendetta-writing`). A fixed range counts as "branch still there, or not known", as
   does a repo that can't be read.
 - No journal here tells of a deletion made by an agent inside a sandbox, or of another
   worker's chat with no chat bound here: their changes stay open.

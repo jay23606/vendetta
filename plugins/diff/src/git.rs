@@ -523,7 +523,8 @@ pub struct Mirror {
     loose: HashMap<String, bool>,
     /// Asking failed since last fetched: the rest are not asked for one by one.
     loose_error: Option<String>,
-    /// A call writing refs was cut off, and may have left locks behind.
+    /// A call writing refs was cut off, and may have left locks behind; so may any
+    /// before the plugin started, which nobody remembers.
     cut_off: bool,
 }
 
@@ -558,7 +559,7 @@ impl Mirror {
             stamp: None,
             loose: HashMap::new(),
             loose_error: None,
-            cut_off: false,
+            cut_off: true,
         })
     }
 
@@ -642,6 +643,9 @@ impl Mirror {
     /// Removes the ref locks a cut-off call left, on which every later fetch would
     /// fail: only when no call writing refs still runs, this plugin's or one an ended
     /// plugin left, as a lock may be that one's. Else before the next write.
+    ///
+    /// These are all a fetch here can leave that stop the next: `HEAD` is locked with the
+    /// branch it names, and a config, shallow or `FETCH_HEAD` lock is never waited for.
     fn unlock(&mut self) {
         if !self.cut_off {
             return;
@@ -652,7 +656,7 @@ impl Mirror {
         if writing.try_lock().is_err() {
             return;
         }
-        for left in ["packed-refs.lock", "packed-refs.new"] {
+        for left in ["HEAD.lock", "packed-refs.lock", "packed-refs.new"] {
             let _ = std::fs::remove_file(self.dir.join(left));
         }
         let mut walk = vec![self.dir.join("refs")];
@@ -684,6 +688,9 @@ impl Mirror {
         let ok = self.write_refs(&[
             "-c",
             "protocol.file.allow=always",
+            // The user's config may ask for one: it takes a lock of its own.
+            "-c",
+            "fetch.writeCommitGraph=false",
             "fetch",
             "--quiet",
             "--no-tags",
@@ -1353,9 +1360,14 @@ size-garbage: 0
         mirror.fetch(&common).unwrap();
         commit("two");
 
+        // As the owner's have it: HEAD names a branch that moves.
+        let head = ["symbolic-ref", "HEAD", "refs/heads/team/work"];
+        assert!(run(Some(&mirror.dir), &head, None).unwrap().0);
         let locks = [
             mirror.dir.join("refs/heads/team/work.lock"),
+            mirror.dir.join("HEAD.lock"),
             mirror.dir.join("packed-refs.lock"),
+            mirror.dir.join("packed-refs.new"),
             common.join("refs/heads/team/other.lock"),
         ];
         let leave = || {
@@ -1364,6 +1376,7 @@ size-garbage: 0
                 .map(|lock| std::fs::write(lock, "").unwrap())
         };
         let left = || locks.each_ref().map(|lock| lock.exists());
+        let cleared = [false, false, false, false, true];
         // Blocks until it is ended, on a pipe nobody writes to.
         let pipe = temp.path().join("pipe");
         let path = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
@@ -1378,20 +1391,41 @@ size-garbage: 0
         // A fetch that failed of itself: whose lock it met nobody knows.
         leave();
         assert!(mirror.fetch(&common).is_err());
-        assert_eq!(left(), [true; 3]);
+        assert_eq!(left(), [true; 5]);
         // One cut off while another call still writes refs: the lock may be that one's.
         let other = mirror.writing().unwrap();
         other.lock_shared().unwrap();
         cut_off(&mut mirror);
         assert!(mirror.fetch(&common).is_err());
-        assert_eq!(left(), [true; 3]);
+        assert_eq!(left(), [true; 5]);
         // That one ended: the next fetch clears them and works. The repo's own stay.
         drop(other);
         assert!(mirror.fetch(&common).unwrap());
-        assert_eq!(left(), [false, false, true]);
+        assert_eq!(left(), cleared);
         // With no other, they go as soon as the call is cut off.
         leave();
         cut_off(&mut mirror);
-        assert_eq!(left(), [false, false, true]);
+        assert_eq!(left(), cleared);
+
+        // Left before the plugin last ended: a new one clears them too, but not while a
+        // call the ended one started still writes.
+        leave();
+        commit("three");
+        let mut mirror = Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
+        let other = mirror.writing().unwrap();
+        other.lock_shared().unwrap();
+        assert!(mirror.fetch(&common).is_err());
+        assert_eq!(left(), [true; 5]);
+        drop(other);
+        assert!(mirror.fetch(&common).unwrap());
+        assert_eq!(left(), cleared);
+        // A commit graph's lock is never met, though the config asks for one.
+        let graphs = mirror.dir.join("objects/info/commit-graphs");
+        std::fs::create_dir_all(&graphs).unwrap();
+        std::fs::write(graphs.join("commit-graph-chain.lock"), "").unwrap();
+        let asks = ["config", "fetch.writeCommitGraph", "true"];
+        assert!(run(Some(&mirror.dir), &asks, None).unwrap().0);
+        commit("four");
+        assert!(mirror.fetch(&common).unwrap());
     }
 }
