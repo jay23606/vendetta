@@ -311,8 +311,8 @@ fn inherit_environment(
     args: &mut Vec<std::ffi::OsString>,
 ) -> Result<std::ffi::OsString> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    // sh can be bash, which takes functions of these names from the environment.
-    let mut script = b"unset -f command tmux; tmux -S \"$1\" wait-for \"$2\" && \
+    // sh can be bash, which takes a function named tmux from the environment.
+    let mut script = b"unset -f tmux; tmux -S \"$1\" wait-for \"$2\" && \
         { shift 2; exec /usr/bin/env"
         .to_vec();
     if tmux.server_running()? {
@@ -1152,7 +1152,6 @@ mod tests {
         for (name, value) in [
             ("BASH_FUNC_one%%", "() {  echo \"$1\"\n}"),
             ("BASH_FUNC_tmux%%", "() {  false\n}"),
-            ("BASH_FUNC_command%%", "() {  false\n}"),
             ("BASH_FUNC_unset%%", "() {  false\n}"),
             ("VENDETTA_TEST\nLINES", "name"),
             ("VENDETTA_TEST_LONG_1", &long),
@@ -1184,7 +1183,7 @@ mod tests {
             .arg(bytes)
             .status();
         assert!(status.unwrap().success());
-        let told = |project: &str| {
+        let told = |tmux: &Tmux, project: &str| {
             let path = dir.path().join(project);
             let tell = format!(
                 "{{ /usr/bin/env -0; printf 'ARGUMENT=%s\\0' \"$1\"; }} > '{0}.part' && \
@@ -1192,7 +1191,7 @@ mod tests {
                 path.display()
             );
             launch(
-                &tmux,
+                tmux,
                 &cwd,
                 project,
                 &LaunchDestination::New { name: project },
@@ -1205,8 +1204,26 @@ mod tests {
             anyhow::Ok(fs::read(path)?)
         };
         // A session that exists, and a new one.
-        let environments = ["work", "fresh"].map(told);
-        let _ = tmux.command().arg("kill-server").status();
+        let environments = ["work", "fresh"].map(|project| told(&tmux, project));
+        // With no server yet, the launch's own environment is the agent's.
+        let unstarted = Tmux {
+            socket: dir.path().join("first.sock"),
+        };
+        let first = told(&unstarted, "first");
+        for tmux in [&tmux, &unstarted] {
+            let _ = tmux.command().arg("kill-server").status();
+        }
+        let first = first.unwrap();
+        for name in ["HOME", "PATH"] {
+            let mut entry = std::ffi::OsString::from(format!("{name}="));
+            entry.push(std::env::var_os(name).unwrap());
+            assert!(
+                first
+                    .split(|byte| *byte == 0)
+                    .any(|item| item == entry.as_bytes()),
+                "{name}"
+            );
+        }
         for environment in environments {
             let environment = environment.unwrap();
             let entries: Vec<_> = environment.split(|byte| *byte == 0).collect();
