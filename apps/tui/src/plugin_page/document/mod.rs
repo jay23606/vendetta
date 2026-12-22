@@ -8,6 +8,7 @@
 mod diffs;
 mod nav;
 mod sections;
+mod tree;
 
 use super::{Look, View, figures, render, strings, text, tone};
 use crate::dialog::{self, BLUE, FG, MUTED, SURFACE, YELLOW};

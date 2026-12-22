@@ -1,4 +1,4 @@
-// An accepted prompt's receipt mark: Waiting, and a quiet Cancelled mark, without Resend, once taken back.
+// An accepted prompt's receipt mark: Queued, and a quiet Cancelled mark, without Resend, once taken back.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -26,7 +26,7 @@ const mark = (extra: Partial<Message>) => renderToStaticMarkup(createElement(Del
 describe("receipt mark", () => {
   it("marks a waiting prompt with no buttons: Send now and Cancel are its queue card's", () => {
     const html = mark({ receipt: "waiting", cancellable: true });
-    expect(html).toContain("Waiting");
+    expect(html).toContain("Queued");
     expect(html).not.toContain("<button");
     expect(CANCEL_WAITING).toBe("n:cancel");
     expect(SEND_NOW).toBe("n:now");

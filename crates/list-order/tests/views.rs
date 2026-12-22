@@ -1,5 +1,5 @@
 //! Replays `fixtures/list-order/views.json`: the rows left shown while exited
-//! chats hide, search, and what Mark as Read covers.
+//! chats hide, search, and what Mark as read covers.
 use serde_json::{Value, json};
 use vendetta_list_order::{Place, covers, covers_all, matching, shown};
 

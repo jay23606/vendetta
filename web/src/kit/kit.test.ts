@@ -10,8 +10,8 @@ import { conversationHash } from "./rust";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import overviewCases from "../../../fixtures/kit/overview.json";
-import { lastReply, teamBadge, todoShare } from "./ui";
-import { parseRuns, parseStatus, scheduleConfig, target, targetLabel } from "./schedules";
+import { lastReply, todoShare } from "./ui";
+import { parseRuns, parseStatus, scheduleConfig, scheduleOn, target, targetLabel } from "./schedules";
 import { RESUME_WAIT, type Resuming, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
 import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
@@ -485,6 +485,8 @@ describe("tasks and schedules", () => {
     expect(status.schedules[0].lastOutcome?.status).toBe("uncertain");
     expect(status.schedules[1].nextRun?.toISOString()).toBe("2026-10-26T07:00:00.000Z");
     expect(status.schedules[1].description).toBe("Every day at 09:00");
+    // One waiting for the owner's check is not on, whatever its switch says.
+    expect(status.schedules.map(scheduleOn)).toEqual([false, true]);
     const runs = parseRuns({ history: [{ id: "x", status: "succeeded", started_ms: 1, occurrence: "minute:1" }, { id: "x", status: "failed", started_ms: 2, occurrence: "manual-1", topic: "t9" }] });
     expect(runs.map((r) => r.status)).toEqual(["failed", "succeeded"]);
     expect(runs[0].manual).toBe(true);
@@ -532,7 +534,7 @@ describe("reusing and on-demand schedules", () => {
     });
     expect(runs.map((r) => [r.trigger, r.manual, r.replaced])).toEqual([
       ["mail inbox", false, undefined],
-      [undefined, false, { sessionId: "s-0", reason: "deleted" }],
+      [undefined, false, { sessionId: "s-0", words: "was deleted" }],
       ["webhook deploy", false, undefined],
     ]);
   });
@@ -566,7 +568,7 @@ describe("projects and mentions", () => {
 
   it("groups tasks by project with personal first, and counts open ones", () => {
     const list = { available: true, timezone: "UTC", pending: 0, tasks: [task("a", "Leads", ["xdealer"]), task("b", "Milk"), task("c", "Ship", ["vendetta"]), task("d", "Done", ["xdealer"], "done"), task("e", "Ads", ["xdealer"])] };
-    expect(taskSections(list.tasks, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
+    expect(taskSections(list, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
     expect(countIn(list, "xdealer")).toBe(2);
     expect(countIn(list, "dot")).toBe(0);
     const parsed = parseTaskList({ available: true, timezone: "UTC", tasks: [{ id: "x", hash: "h", title: "Call", project_ids: ["xdealer"] }] });
@@ -629,9 +631,6 @@ describe("overview", () => {
     expect(lastReply({ detail: "Idle", peek: [said(false, "Done: 3 files"), said(true, "Thanks")] })).toBe("Done: 3 files");
     expect(lastReply({ detail: "Idle", peek: [said(true, "Go")] })).toBe("Idle");
     expect(lastReply({ detail: "Idle" })).toBe("Idle");
-    expect(teamBadge(true, 3, "Lead")).toBe("Manages 3");
-    expect(teamBadge(false, 0, "Docs lead")).toBe("↳ Docs lead");
-    expect(teamBadge(false, 0)).toBeUndefined();
     expect(todoShare({ done: 2, total: 5 })).toBe(0.4);
     expect(todoShare({ done: 0, total: 0 })).toBe(0);
   });
@@ -706,7 +705,7 @@ describe("subagents", () => {
   it("read their heading, status, line, and current call", () => {
     expect(subagentsLabel(1)).toBe("1 subagent working");
     expect(subagentsLabel(3)).toBe("3 subagents working");
-    expect(subagentStatus("running")).toBe("Running");
+    expect(subagentStatus("running")).toBe("Working");
     expect(subagentStatus("waiting")).toBe("Waiting");
     expect(subagentStatus("pending")).toBe("Starting");
     expect(subagentTool(explore)).toEqual({ name: "Read", detail: "web/src/ui/Composer.tsx" });

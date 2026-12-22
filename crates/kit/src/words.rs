@@ -15,24 +15,23 @@ fn fixed(value: f64, decimals: usize) -> String {
     format!("{value:.decimals$}")
 }
 
-/// A count of tokens as 950, 12.3k, or 4.5M.
+/// A count of tokens as 950, 12.3k, 713k, or 4.5M: never more than there are.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_tokens"))]
 pub fn tokens(count: i64) -> String {
-    let short = |value: f64, unit: &str| {
-        let text = if value < 100.0 {
-            fixed(value, 1)
+    let count = count.max(0);
+    for (scale, unit) in [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "k")] {
+        if count < scale {
+            continue;
+        }
+        // Tenths below 100 of a unit, whole units above.
+        let (whole, tenth) = (count / scale, count % scale * 10 / scale);
+        return if whole >= 100 || tenth == 0 {
+            format!("{whole}{unit}")
         } else {
-            fixed(value, 0)
+            format!("{whole}.{tenth}{unit}")
         };
-        format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
-    };
-    if count < 1000 {
-        count.to_string()
-    } else if count < 1_000_000 {
-        short(count as f64 / 1000.0, "k")
-    } else {
-        short(count as f64 / 1_000_000.0, "M")
     }
+    count.to_string()
 }
 
 /// A file's size as the apps show it beside its name, in thousands as
@@ -161,13 +160,9 @@ pub fn stale_shapes() -> Vec<SpanShape> {
         .collect()
 }
 
-/// How long a running turn has taken: "12s", "1m 20s", "1h 3m".
+/// How long something has run: "12s" in its first minute, then "20m", "1h 3m".
 pub fn elapsed_shapes() -> Vec<SpanShape> {
-    shapes(&[
-        (i64::MIN, "{s}s"),
-        (MINUTE, "{m}m {s}s"),
-        (HOUR, "{h}h {m}m"),
-    ])
+    shapes(&[(i64::MIN, "{s}s"), (MINUTE, "{m}m"), (HOUR, "{h}h {m}m")])
 }
 
 /// Each kind's stretches, for an app to keep: asked once.
@@ -227,6 +222,22 @@ pub fn ago(ms: i64, now_ms: i64) -> String {
     fill(&ago_shapes(), now_ms - ms)
 }
 
+/// How long ago something was recorded: "just now", "5 min ago", "3 hours ago", "1 day ago".
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_recorded_ago"))]
+pub fn recorded_ago(at_ms: i64, now_ms: i64) -> String {
+    let minutes = (now_ms - at_ms).max(0) / 60_000;
+    let said = |count: i64, unit: &str| {
+        let plural = if count == 1 { "" } else { "s" };
+        format!("{count} {unit}{plural} ago")
+    };
+    match minutes {
+        0 => "just now".to_owned(),
+        1..60 => format!("{minutes} min ago"),
+        60..1440 => said(minutes / 60, "hour"),
+        _ => said(minutes / 1440, "day"),
+    }
+}
+
 /// When auto-delete removes a stopped conversation, as its row says it: in
 /// days, hours under a day, minutes under an hour, each rounded down, and
 /// "Deletes soon" once due.
@@ -247,7 +258,6 @@ pub fn stale_for(stale_ms: i64, now_ms: i64) -> String {
 /// in 2h 10m", minutes under an hour, days past one, "Resets soon" once due;
 /// nothing when unknown.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_limit_resets"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLimitResets))]
 pub fn limit_resets(resets_ms: Option<i64>, now_ms: i64) -> String {
     let Some(resets_ms) = resets_ms else {
         return String::new();
@@ -329,28 +339,21 @@ pub fn plan_name(plan: &str) -> String {
         .join(" ")
 }
 
-/// How a login provider reads: "Claude", "Codex", "Google", "Its own".
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_name"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginName))]
-pub fn login_name(provider: &str) -> String {
+/// A login by the computer it is on: "Claude on desk", "Codex on the coordinator". `host` is
+/// the agent's own computer by name; none reads "this computer". A harness's own is "Its own login".
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login"))]
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLogin))]
+pub fn login(provider: &str, source: &str, host: Option<String>) -> String {
     use vendetta_app_wire::LoginProvider;
-    match LoginProvider::parse(provider).unwrap_or(LoginProvider::Claude) {
-        LoginProvider::Native => "Its own",
+    let provider = match LoginProvider::parse(provider).unwrap_or(LoginProvider::Claude) {
+        LoginProvider::Native => return "Its own login".to_owned(),
         provider => provider.label(),
-    }
-    .to_owned()
-}
-
-/// Where a login comes from, as the apps say it.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_source"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginSource))]
-pub fn login_source(source: &str) -> String {
-    if source == "coordinator" {
-        "Coordinator"
-    } else {
-        "This worker"
-    }
-    .to_owned()
+    };
+    let on = match source {
+        "coordinator" => "the coordinator",
+        _ => host.as_deref().unwrap_or("this computer"),
+    };
+    format!("{provider} on {on}")
 }
 
 /// A subagent's status, as the strip and its sheet word it.
@@ -360,7 +363,7 @@ pub fn subagent_status(status: &str) -> String {
     match status {
         "pending" => "Starting",
         "waiting" => "Waiting",
-        _ => "Running",
+        _ => "Working",
     }
     .to_owned()
 }

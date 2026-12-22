@@ -1,5 +1,5 @@
 // The web client against the mock endpoint: pairing, sending, following a turn, tool calls, drafts, questions, and replies.
-import { expect } from "@playwright/test";
+import { type Locator, expect } from "@playwright/test";
 import { MOCK, online, open, row, inFlight, holdToRecord, sentFrames, test, showHistory } from "./helpers";
 
 test("pairs with a code and shows the chat list", async ({ page }) => {
@@ -53,7 +53,7 @@ test("an entry that is no pairing code says so", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Pairing code or link").fill("not a code");
   await page.getByRole("button", { name: "Pair", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText("That isn’t a Vendetta pairing code.");
+  await expect(page.getByRole("alert")).toHaveText("That isn't a Vendetta pairing code.");
 });
 
 test("orders Master first, then live agents newest first with each team beneath its manager, whatever they wait on, and badges unread", async ({ page }) => {
@@ -75,25 +75,25 @@ test("sends a message, follows the turn, and reads the reply", async ({ page }) 
   await expect(mine).toBeVisible();
   // Delivered, then the agent's receipt once Vendetta accepted it.
   await expect(mine.locator(".receipt")).toHaveText("Read");
-  await expect(page.locator(".working__label")).toHaveText("Working");
+  await expect(page.locator(".strip__text")).toHaveText(/^(Working|Reading ui\.rs)$/);
   await expect(page.locator(".message--agent", { hasText: "Looking at that now." })).toBeVisible();
   await expect(page.locator(".message--agent", { hasText: "Here is my answer" })).toBeVisible({ timeout: 8000 });
-  await expect(page.locator(".working")).toHaveCount(0);
+  await expect(page.locator(".strip")).toHaveCount(0);
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveCount(0);
 });
 
-test("a prompt reads Waiting, then Read; one the agent dropped reads Not delivered and resends its text while the chat takes input", async ({ page }) => {
+test("a prompt reads Queued, then Read; one the agent dropped reads Not delivered and resends its text while the chat takes input", async ({ page }) => {
   const frames = sentFrames(page, ["send"]);
   await open(page, "#/topic/t4");
   await page.getByLabel("Message", { exact: true }).fill("Shorter please");
   await page.keyboard.press("Enter");
   const mine = page.locator(".message--owner", { hasText: "Shorter please" });
   // Once Vendetta accepted it, the agent's receipt takes the place of the delivery checks.
-  // The mock reads it 900 ms after Waiting; a loaded host can draw past that, so each state
+  // The mock reads it 900 ms after Queued; a loaded host can draw past that, so each state
   // is held through the mock once its own timers ran.
   await expect(mine.locator(".receipt")).toHaveText("Read");
   await fetch(`${MOCK}/receipt?topic=t4&receipt=waiting`);
-  await expect(mine.locator(".receipt")).toHaveText("Waiting");
+  await expect(mine.locator(".receipt")).toHaveText("Queued");
   await expect(mine.locator(".receipt svg")).toHaveCount(1);
   await fetch(`${MOCK}/receipt?topic=t4&receipt=read`);
   await expect(mine.locator(".receipt")).toHaveText("Read");
@@ -103,7 +103,7 @@ test("a prompt reads Waiting, then Read; one the agent dropped reads Not deliver
   await expect(dropped).toContainText("Not delivered");
   const error = await page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement("span"));
-    probe.style.color = "var(--color-error)";
+    probe.style.color = "var(--tone-alarm-ink)";
     const color = getComputedStyle(probe).color;
     probe.remove();
     return color;
@@ -136,11 +136,11 @@ test("Send now on a prompt waiting mid-turn stops the turn so it goes next", asy
   const field = page.getByLabel("Message", { exact: true });
   await field.fill("Start on the copy");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("main", { name: "Checkout copy" }).locator(".working")).toBeVisible();
+  await expect(page.getByRole("main", { name: "Checkout copy" }).locator(".strip")).toBeVisible();
   await field.fill("Actually, shorter please");
   await page.keyboard.press("Enter");
   const waiting = page.locator(".message--owner", { hasText: "Actually, shorter please" });
-  await expect(waiting.locator(".receipt")).toContainText("Waiting");
+  await expect(waiting.locator(".receipt")).toContainText("Queued");
   const cards = page.getByRole("list", { name: "Queued messages" });
   await cards.locator("li", { hasText: "Actually, shorter please" }).getByRole("button", { name: "Send now" }).click();
   await expect(page.locator(".toast")).toHaveText("Stopping the turn: your message goes next.");
@@ -170,14 +170,26 @@ test("an untracked prompt, or one the server stopped knowing, shows only how it 
   await expect(tracked.locator(".message__meta").getByLabel("Accepted").first()).toBeVisible();
 });
 
+/** Opens every folded run of the agent's work in a chat. */
+async function openRuns(chat: Locator) {
+  const folded = chat.locator('.tool-run__line[aria-expanded="false"]');
+  for (let left = await folded.count(); left > 0; left--) await folded.first().click();
+}
+
 test("shows the agent's thinking set apart, never to listen to, and hides it from Settings for this browser", async ({ page }) => {
   await open(page, "#/topic/t1");
   const chat = page.getByRole("main", { name: "Web client parity" });
-  const thinking = chat.locator(".message--thinking");
+  const thinking = chat.getByRole("group", { name: "Thinking" });
+  // Between two texts it folds into one line; the latest stands open.
+  await expect(chat.locator(".tool-run__label", { hasText: "Thought" })).toHaveCount(1);
+  await expect(thinking).toHaveCount(1);
+  await openRuns(chat);
   await expect(thinking).toHaveCount(2);
-  const first = thinking.first().getByRole("group", { name: "Thinking" });
+  const first = thinking.first();
   await expect(first).toContainText("Thinking");
-  await expect(first.locator(".thinking__text")).toHaveCSS("font-style", "italic");
+  // Quieter than what the agent says.
+  const ink = (el: Element) => getComputedStyle(el).color;
+  expect(await first.locator(".thinking__text").evaluate(ink)).not.toBe(await chat.locator(".message--agent .md p").first().evaluate(ink));
   await expect(first.locator(".thinking__text")).toHaveClass(/is-clamped/);
   // A click on it opens and closes it; no button shows.
   await expect(first.getByRole("button", { name: /Show (more|less)/ })).toHaveCount(0);
@@ -191,11 +203,14 @@ test("shows the agent's thinking set apart, never to listen to, and hides it fro
   // Short thinking shows whole.
   await expect(thinking.nth(1).getByRole("button", { name: "Thinking" })).toHaveCount(0);
   // Replies can be listened to; thinking cannot.
-  await expect(chat.locator(".message:not(.message--thinking)", { hasText: "Ported the ranking" }).getByRole("button", { name: "Listen" })).toHaveCount(1);
+  await expect(chat.locator(".message", { hasText: "Ported the ranking" }).getByRole("button", { name: "Listen" })).toHaveCount(1);
   await expect(thinking.getByRole("button", { name: "Listen" })).toHaveCount(0);
   // A history copy of thinking shows too.
   await row(page, "Master").click();
-  await expect(page.getByRole("main", { name: "Master" }).locator(".message--thinking")).toContainText("Blocked agents come first");
+  const master = page.getByRole("main", { name: "Master" });
+  await expect(master.locator(".message--agent", { hasText: "Three things" })).toBeVisible();
+  await openRuns(master);
+  await expect(master.getByRole("group", { name: "Thinking" })).toContainText("Blocked agents come first");
   await row(page, "Web client parity").click();
 
   await page.goto("/#/settings");
@@ -205,15 +220,19 @@ test("shows the agent's thinking set apart, never to listen to, and hides it fro
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await page.goto("/#/topic/t1");
   await expect(chat.locator(".message", { hasText: "to match the chooser" })).toHaveCount(1);
-  await expect(chat.locator(".message--thinking")).toHaveCount(0);
+  await expect(chat.locator(".tool-run__label", { hasText: "Thought" })).toHaveCount(0);
+  await openRuns(chat);
+  await expect(thinking).toHaveCount(0);
   // The choice holds after a reload, and history thinking is hidden too.
   await page.reload();
   await online(page);
-  await expect(chat.locator(".message--thinking")).toHaveCount(0);
+  await expect(chat.locator(".tool-run__label", { hasText: "Thought" })).toHaveCount(0);
+  await openRuns(chat);
+  await expect(thinking).toHaveCount(0);
   await row(page, "Master").click();
-  const master = page.getByRole("main", { name: "Master" });
   await expect(master.locator(".message--agent", { hasText: "Three things" })).toBeVisible();
-  await expect(master.locator(".message--thinking")).toHaveCount(0);
+  await openRuns(master);
+  await expect(master.getByRole("group", { name: "Thinking" })).toHaveCount(0);
   await page.goto("/#/settings");
   await expect(page.getByRole("switch", { name: "Show thinking" })).toHaveAttribute("aria-checked", "false");
 });
@@ -227,7 +246,7 @@ test("shows the agent's tool calls between its responses, and hides them from Se
   const calls = said.locator(".tool-line");
   await expect(calls).toHaveCount(2);
   await expect(calls.nth(0).locator(".tool-line__name")).toHaveText("Bash");
-  await expect(calls.nth(1).locator(".tool-line__detail")).toHaveText("(web/src/ui/Composer.tsx)");
+  await expect(calls.nth(1).locator(".tool-line__detail")).toHaveText("web/src/ui/Composer.tsx");
   // Each with its tool's icon; the line's mark never shows, here or in the list.
   await expect(calls.nth(0).locator("[data-kind=terminal]")).toHaveCount(1);
   await expect(calls.nth(1).locator("[data-kind=edit]")).toHaveCount(1);
@@ -238,8 +257,6 @@ test("shows the agent's tool calls between its responses, and hides them from Se
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  // The live tool call has no setting: it never shows above the composer.
-  await expect(page.getByRole("switch", { name: "Show live tool" })).toHaveCount(0);
   await page.goto("/#/topic/t1");
   await expect(said).toContainText("Now wiring the composer.");
   await expect(chat.locator(".message .tool-line")).toHaveCount(0);
@@ -258,15 +275,13 @@ test("shows the agent's tool calls between its responses, and hides them from Se
   await expect(chat.locator(".message .tool-line")).toHaveCount(0);
 });
 
-test("shows tool calls in flight only in the overview card, never above the composer", async ({ page }) => {
+test("shows a tool call in flight above the composer and on the overview card, nowhere else", async ({ page }) => {
   await open(page, "#/topic/t1");
   const needle = "tool-needle-7f3a";
   await inFlight("t1", [{ name: "Grep", detail: needle }]);
   const chat = page.getByRole("main", { name: "Web client parity" });
-  // The working line says the agent works, without the call.
-  await expect(chat.locator(".working__label")).toHaveText("Working");
-  await expect(chat.locator(".working")).not.toContainText(needle);
-  await expect(chat.locator(".working .tool-line")).toHaveCount(0);
+  // The strip names the call in hand, in words.
+  await expect(chat.locator(".strip__text")).toHaveText(`Searching ${needle}`);
   // Not in the chat list, the messages, or the details beside them.
   await expect(page.locator(".sidebar")).not.toContainText(needle);
   await expect(chat.locator(".chat__scroll")).not.toContainText(needle);
@@ -279,18 +294,18 @@ test("shows tool calls in flight only in the overview card, never above the comp
   await found.getByRole("radio", { name: "All" }).click();
   await expect(found.getByRole("listbox")).toHaveAttribute("aria-busy", "false");
   await expect(found.getByRole("option")).toHaveCount(0);
-  await expect(found).toContainText("Nothing matches.");
+  await expect(found).toContainText("No matches");
   await page.keyboard.press("Escape");
   await expect(row(page, "Web client parity")).toBeVisible();
   // Nor does another chat, the overview, or history.
   await row(page, "Checkout copy").click();
   await expect(page.getByRole("main", { name: "Checkout copy" })).toBeVisible();
-  await expect(page.locator(".working")).toHaveCount(0);
+  await expect(page.locator(".strip")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(needle);
   // The overview's card shows it as that agent's line, as its chat does, and nowhere else.
   await page.goto("/#/p/dashboard/overview");
   const overview = page.getByRole("main", { name: "Overview" });
-  await expect(overview.getByRole("group", { name: "Web client parity", exact: true }).locator(".dash-card__line.is-mono")).toContainText(needle);
+  await expect(overview.getByRole("group", { name: "Web client parity", exact: true }).locator(".dash-card__line")).toHaveText(`Searching ${needle}`);
   await expect(page.locator(".sidebar")).not.toContainText(needle);
   await showHistory(page);
   await expect(page.locator(".sidebar")).toContainText("Web client parity");
@@ -339,7 +354,7 @@ test("answers a two-question menu, then shows the answer as one card that holds 
   await live.last().getByRole("button", { name: "Other / custom" }).click();
   const answer = page.getByLabel("Your answer", { exact: true });
   await expect(answer).toBeFocused();
-  await expect(page.locator(".composer__reply")).toContainText("Regression");
+  await expect(page.locator(".composer__reply")).toContainText("When did the checkout regression start?");
   await page.keyboard.type("Yesterday");
   await page.keyboard.press("Enter");
   await expect(live.last().getByText("Review answers")).toBeVisible();
@@ -408,7 +423,7 @@ test("a message sent while a question is open waits for it, beside one card, and
   await page.getByLabel("Message", { exact: true }).fill("i had to reload the page");
   await page.keyboard.press("Enter");
   const mine = page.locator(".message--owner", { hasText: "i had to reload the page" });
-  await expect(mine.locator(".receipt")).toHaveText("Waiting");
+  await expect(mine.locator(".receipt")).toHaveText("Queued");
   await expect(mine.getByText("Not delivered")).toHaveCount(0);
   await expect(mine.locator(".refused, .failed-mark")).toHaveCount(0);
   await expect(card).toHaveCount(1);
@@ -426,8 +441,7 @@ test("cancels a question: one cancelled card that holds what was asked, without 
   const card = page.getByRole("region", { name: "Question cancelled", exact: true });
   await expect(card).toHaveCount(1);
   await expect(card).toHaveClass(/is-cancelled/);
-  await expect(card.locator(".answered__label")).toHaveText("Question cancelled");
-  await expect(card.locator(".answered__asked")).toHaveText("Where should the HUD anchor?");
+  await expect(card.locator(".quiet-line")).toHaveText("Question cancelledWhere should the HUD anchor?");
   await expect(card.locator(".answered__answer")).toHaveCount(0);
   await card.getByRole("button", { name: "Show what was asked" }).click();
   await expect(card.locator(".asked__page")).toHaveCount(1);

@@ -694,6 +694,13 @@ impl WebChatEngine {
         self.chat.row_preview(topic.as_deref(), state)
     }
 
+    /// What a chat waits on the owner for while its agent is in `state`, as JSON
+    /// (`chat::Asking`); none in a state that asks nothing.
+    pub fn asking(&self, topic: Option<String>, state: &str) -> Option<String> {
+        let state = crate::models::AgentState::parse(state);
+        serde_json::to_string(&self.chat.asking(topic.as_deref(), state)?).ok()
+    }
+
     /// The cards above a chat's composer for messages sent while its agent works,
     /// as JSON (`queued::Queued`).
     pub fn queued(&self, topic: Option<String>, running: bool, delivers_now: bool) -> String {

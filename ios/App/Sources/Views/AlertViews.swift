@@ -35,6 +35,11 @@ extension UIApplication {
     var windowTopInset: CGFloat {
         connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
     }
+
+    /// Whether a sheet, a dialog or a picture stands over the app's own screen.
+    var covered: Bool {
+        connectedScenes.contains { ($0 as? UIWindowScene)?.keyWindow?.rootViewController?.presentedViewController != nil }
+    }
 }
 
 /// A bell in a neutral circle, as a row's mark; red only for the alarm.
@@ -73,7 +78,8 @@ struct AlertBubble: View {
         .padding(.leading, 10)
         .padding(.trailing, 14)
         .padding(.vertical, 9)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .frame(maxWidth: 520, alignment: .leading)
+        .chatCard()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(["Alert: \(message.text)", message.alertSource].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("alert-row")

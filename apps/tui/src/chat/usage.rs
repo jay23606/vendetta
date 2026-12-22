@@ -243,13 +243,12 @@ fn provider_name(provider: &str) -> String {
     crate::harnesses::get(provider).map_or_else(|| provider.to_owned(), |h| h.name.clone())
 }
 
-/// A text gauge `width` cells wide, coloured by how full: under 60% green,
-/// under 85% yellow, else red.
+/// A text gauge `width` cells wide, coloured by how full, at the shares the apps turn at.
 fn meter(percent: u64, width: usize) -> Span<'static> {
     let filled = (percent.min(100) as usize * width).div_ceil(100);
-    let tone = match percent {
-        0..60 => GREEN,
-        60..85 => YELLOW,
+    let tone = match vendetta_kit::live::usage_band(percent.min(100) as u32) {
+        0 => GREEN,
+        1 => YELLOW,
         _ => RED,
     };
     Span::styled(

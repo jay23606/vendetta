@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { belowButton } from "../../kit/press";
+import { useAnswerGuard } from "../answerGuard";
 import { holdFor } from "../press";
 import { finePointer } from "../viewport";
 import { Button, cx } from "./controls";
@@ -82,11 +83,14 @@ export interface Confirmation {
   danger?: boolean;
   /** A text field whose value the confirmation passes on, such as a new name. */
   field?: { label: string; value: string };
+  /** The request it answers, for which it takes no press at once (`useAnswerGuard`). */
+  request?: string;
   onConfirm: (value: string) => void;
 }
 
 export function ConfirmDialog({ confirmation, onClose }: { confirmation: Confirmation; onClose: () => void }) {
   const [value, setValue] = useState(confirmation.field?.value ?? "");
+  const [held, answer] = useAnswerGuard(confirmation.request);
   const confirm = () => {
     onClose();
     confirmation.onConfirm(value);
@@ -99,7 +103,7 @@ export function ConfirmDialog({ confirmation, onClose }: { confirmation: Confirm
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant={confirmation.danger ? "danger" : "primary"} onClick={confirm}>
+          <Button ref={answer} variant={confirmation.danger ? "danger" : "primary"} held={held} onClick={confirm}>
             {confirmation.confirm}
           </Button>
         </>
@@ -137,7 +141,7 @@ export interface MenuItem {
   badge?: string;
   /** A quiet line under its label: why it cannot be picked, say. */
   detail?: string;
-  /** One of a set to choose from: shown as chosen or not, its own icon kept. */
+  /** One of a set to choose from: chosen or not. */
   selected?: boolean;
 }
 
@@ -227,13 +231,23 @@ export function Menu({ items, at, onClose, side, anchor, within, title }: { item
               item.onSelect?.();
             }}
           >
-            <span className="menu__icon">{item.checked ? <Check /> : item.icon}</span>
+            <span className="menu__icon">{item.icon}</span>
             <span className="menu__label">
               {item.label}
               {item.detail && <span className="menu__detail">{item.detail}</span>}
             </span>
-            {item.badge && <span className="menu__badge more-badge" aria-hidden>{item.badge}</span>}
+            {item.badge && (
+              <span className="menu__badge more-badge">
+                <span className="visually-hidden">, </span>
+                {item.badge}
+              </span>
+            )}
             {item.hint && <kbd className="menu__hint">{item.hint}</kbd>}
+            {(item.selected || item.checked) && (
+              <span className="menu__check">
+                <Check />
+              </span>
+            )}
             {item.items && <span className="menu__more" aria-hidden>{open === item.label ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}
           </button>
           {item.items && open === item.label && <div className="menu__sub">{render(item.items, depth + 1)}</div>}

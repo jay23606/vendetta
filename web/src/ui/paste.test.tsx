@@ -29,13 +29,16 @@ test("a pasted file attaches as a document, a large one too, and one over the li
 });
 
 test("a file pasted with focus in the conversation attaches; other inputs and dialogs keep their paste", async () => {
-  await openApp("#/topic/t4");
+  const { user } = await openApp("#/topic/t4");
   const scroll = document.querySelector(".chat__scroll")!;
   expect(paste(scroll, [file("a.pdf", "application/pdf", 10)])).toBe(false);
   await waitFor(() => expect(all(".tray__item")).toHaveLength(1));
   expect(document.activeElement).toBe(field());
-  // The sidebar's search is not the chat's.
-  expect(paste(document.querySelector("input[type=search]")!, [file("b.pdf", "application/pdf", 10)])).toBe(true);
+  // The list's search is not the chat's.
+  await user.click(screen.getByRole("button", { name: "Search chats" }));
+  expect(paste(await screen.findByRole("combobox"), [file("b.pdf", "application/pdf", 10)])).toBe(true);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
   // Nor is a dialog's field, even with the chat behind it.
   const dialog = document.createElement("dialog");
   dialog.innerHTML = "<input id='in-dialog'>";

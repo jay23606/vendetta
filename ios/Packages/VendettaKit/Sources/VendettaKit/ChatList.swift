@@ -1,7 +1,7 @@
 import Foundation
 
 // The server's chat list (docs/app-protocol.md, Chat list) nested for the
-// lists; hiding, search, once, a reorder's or pin's move, and Mark as Read
+// lists; hiding, search, once, a reorder's or pin's move, and Mark as read
 // over it are the shared kit's (`listView`, `listMoved`, `listPinMoved`,
 // `listReadCovers`, `listReadAll`).
 

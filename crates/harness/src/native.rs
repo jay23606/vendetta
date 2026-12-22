@@ -54,7 +54,9 @@ pub fn detail(id: &str, state: &str) -> String {
     format!("{id}-native-{state}")
 }
 
-pub use vendetta_protocol::relayed::{Approval, Delivery, Subagent, SubagentStatus};
+pub use vendetta_protocol::relayed::{
+    Approval, Delivery, MAX_APPROVAL_ARGUMENTS, MAX_APPROVAL_BYTES, Subagent, SubagentStatus,
+};
 pub use vendetta_protocol::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, DialogOption};
 
 /// The newest model switch a bridge ran for Vendetta, by the command id it was
@@ -512,6 +514,7 @@ mod tests {
             tool: "Bash".into(),
             input: [("command".to_owned(), "ls".to_owned())].into(),
             full: [("command".to_owned(), "ls\n-la".to_owned())].into(),
+            whole: true,
             reason: None,
         };
         assert!(approval().validate().is_ok());
@@ -521,8 +524,23 @@ mod tests {
         let mut bad = approval();
         bad.input.insert("line".into(), "two\nlines".into());
         assert!(bad.validate().is_err());
+        let mut other = approval();
+        other.full.insert("to".into(), "Ana\n\tand Bo".into());
+        assert!(other.validate().is_ok());
+        for (name, text) in [
+            ("", "text".to_owned()),
+            ("two\nlines", "text".to_owned()),
+            ("bell", "\u{7}".to_owned()),
+            ("long", "x".repeat(MAX_APPROVAL_BYTES)),
+        ] {
+            let mut bad = approval();
+            bad.full.insert(name.into(), text);
+            assert!(bad.validate().is_err(), "{name:?}");
+        }
         let mut bad = approval();
-        bad.full.insert("other".into(), "text".into());
+        for index in 0..MAX_APPROVAL_ARGUMENTS {
+            bad.full.insert(format!("argument {index}"), "text".into());
+        }
         assert!(bad.validate().is_err());
     }
 

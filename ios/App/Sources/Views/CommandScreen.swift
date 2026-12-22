@@ -22,7 +22,7 @@ struct CommandScreen: View {
             CommandLineView(command: command)
             controls
         }
-        .padding(.horizontal, Quiet.Metrics.gutter)
+        .padding(.horizontal, Quiet.Metrics.side)
         .padding(.bottom, 8)
         .background(Quiet.paper.ignoresSafeArea())
         .offset(y: max(0, drag))
@@ -62,13 +62,13 @@ struct CommandScreen: View {
         return HStack(spacing: 8) {
             CommandButton(title: muted ? "Unmute" : "Mute", id: "command-mute") { command.setMuted(!muted) }
             CommandButton(title: "Repeat", id: "command-repeat") { command.repeatLast() }
-            CommandButton(title: "End", id: "command-end", tone: Quiet.alarm, ink: .white) { model.leaveCommand() }
+            CommandButton(title: "End", id: "command-end", tone: Quiet.alarm, ink: Quiet.onTone) { model.leaveCommand() }
         }
         .padding(.top, 12)
     }
 }
 
-/// A small text button in the app's tint.
+/// A small text button.
 struct CommandLink: View {
     let title: String
     let id: String
@@ -78,9 +78,9 @@ struct CommandLink: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(weight))
-                .foregroundStyle(Color.app)
-                .frame(minHeight: 32)
+                .secondFont(weight)
+                .foregroundStyle(Quiet.ink)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -94,6 +94,8 @@ struct CommandButton: View {
     let id: String
     var tone: Color = Quiet.paper2
     var ink: Color = Quiet.ink
+    /// Drawn as an answer that is not the first: a hairline on the page.
+    var outlined = false
     let action: () -> Void
 
     var body: some View {
@@ -102,13 +104,16 @@ struct CommandButton: View {
             action()
         } label: {
             Text(title)
-                .font(.headline)
+                .font(Quiet.Fonts.heading)
+                // Side by side they keep one line, and leave the words above them room, in large letters.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(outlined ? Quiet.paper : tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(outlined ? Quiet.rule2 : .clear))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AnswerButtonStyle())
         .accessibilityIdentifier(id)
     }
 }
@@ -124,7 +129,7 @@ struct CommandCallView: View {
             Spacer(minLength: 0)
             if let reply {
                 Text(reply.text.isEmpty ? "The Master named these agents." : reply.text)
-                    .font(.system(size: 26, weight: .semibold))
+                    .largeWords(26)
                     .foregroundStyle(Quiet.ink)
                     .lineLimit(8)
                     .minimumScaleFactor(0.6)
@@ -134,13 +139,13 @@ struct CommandCallView: View {
                     .foregroundStyle(Quiet.muted)
             } else {
                 Text("Say what you need. The Master answers aloud and tells you what your agents do.")
-                    .font(.system(size: 22, weight: .semibold))
+                    .largeWords(22)
                     .foregroundStyle(Quiet.ink2)
                     .accessibilityIdentifier("command-empty")
             }
             Spacer(minLength: 0)
             if let reply, !reply.rows.isEmpty {
-                VStack(spacing: 6) {
+                VStack(spacing: 0) {
                     ForEach(reply.rows) { row in CommandAgentRow(command: command, row: row) }
                     if reply.more > 0 {
                         Text("and \(reply.more) more")
@@ -163,26 +168,18 @@ struct CommandAgentRow: View {
     let row: CommandMode.Row
 
     var body: some View {
-        let state = model.listing.topics[row.topic]?.state ?? .unknown
+        let state = model.listing.topics[row.topic].map { model.headState($0) } ?? .unknown
         Button {
             Haptics.select()
             command.look(at: .init(topic: row.topic))
         } label: {
-            HStack(spacing: 10) {
-                StateGlyph(state: state, size: 10)
-                Text(model.listing.displayName(row.topic))
-                    .font(Quiet.Fonts.rowTitle)
-                    .foregroundStyle(Quiet.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Quiet.muted)
+            AgentRow(topic: model.listing.topics[row.topic], title: model.listing.displayName(row.topic), state: state) {
+                RowChevron()
+            } detail: {
+                Text(state.label).foregroundStyle(Quiet.toneInk(state))
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            .padding(.vertical, Quiet.Metrics.rowPad)
+            .rowRule()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(model.listing.displayName(row.topic)), \(state.label)")
@@ -200,13 +197,13 @@ struct CommandLineView: View {
             switch command.line {
             case .listening(let words):
                 Circle().fill(Quiet.live).frame(width: 10, height: 10).modifier(QuietPulse())
-                Text("Listening").font(.subheadline.weight(.semibold))
+                Text("Listening").secondFont(.semibold)
                 if !words.isEmpty {
-                    Text("“\(words)”").font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(1).truncationMode(.head)
+                    Text("“\(words)”").secondFont().foregroundStyle(Quiet.ink2).lineLimit(1).truncationMode(.head)
                 }
             case .thinking(let since):
                 ProgressView().controlSize(.small)
-                Text("Thinking").font(.subheadline.weight(.semibold))
+                Text("Thinking").secondFont(.semibold)
                 if let since {
                     Text(since, style: .timer).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).monospacedDigit()
                 }
@@ -214,18 +211,18 @@ struct CommandLineView: View {
                 CommandLink(title: "Stop", id: "command-stop", weight: .semibold) { command.stopMaster() }
             case .speaking(let text):
                 Image(systemName: "waveform").foregroundStyle(Quiet.live)
-                Text("Speaking").font(.subheadline.weight(.semibold))
-                Text(text).font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(1)
+                Text("Speaking").secondFont(.semibold)
+                Text(text).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
             case .muted(let waiting):
                 Image(systemName: "mic.slash.fill").foregroundStyle(Quiet.muted)
-                Text("Muted").font(.subheadline.weight(.semibold)).foregroundStyle(Quiet.muted)
-                Text(waiting == 0 ? "nothing is heard or sent" : "\(waiting) waiting").font(.subheadline).foregroundStyle(Quiet.muted)
+                Text("Muted").secondFont(.semibold).foregroundStyle(Quiet.muted)
+                Text(waiting == 0 ? "nothing is heard or sent" : "\(waiting) waiting").secondFont().foregroundStyle(Quiet.muted)
             case .paused:
                 Image(systemName: "mic.slash").foregroundStyle(Quiet.alarm)
-                Text("Microphone off").font(.subheadline.weight(.semibold))
+                Text("Microphone off").secondFont(.semibold)
             case .needsYou:
-                StateGlyph(state: .approval, size: 10)
-                Text("The Master needs you in its chat").font(.subheadline.weight(.semibold))
+                StateGlyph(state: .approval, size: 14)
+                Text("The Master needs you in its chat").secondFont(.semibold)
             }
             Spacer(minLength: 0)
         }
@@ -242,80 +239,108 @@ struct CommandCardView: View {
     let command: CommandMode
     let card: PriorityCard
     let more: Int
+    /// The words' height, and the room they have.
+    @State private var height: CGFloat = 0
+    @State private var room: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                StateGlyph(state: card.kind == .approval ? .approval : .question, size: 10)
-                Text(card.kind == .approval ? "Approval" : "Question")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(card.kind == .approval ? Quiet.alarm : Quiet.ask)
-                if more > 0 {
-                    Text("· \(more) more waiting").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+            // The two links beneath what it is, where large text leaves no room beside it.
+            AdaptiveStack(spacing: 8) {
+                HStack {
+                    StateGlyph(state: card.kind == .approval ? .approval : .question, size: 14)
+                    Text(card.kind == .approval ? "Approval" : "Question")
+                        .secondFont(.semibold)
+                        .foregroundStyle(card.kind == .approval ? Quiet.alarmInk : Quiet.askInk)
+                    if more > 0 {
+                        Text("· \(more) more waiting").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    }
                 }
-                Spacer()
-                CommandLink(title: "Open", id: "command-open-card") { command.open(card) }
-                CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 16) {
+                    CommandLink(title: "Open", id: "command-open-card") { command.open(card) }
+                    CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
+                }
             }
-            Spacer(minLength: 0)
-            Text(headline)
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(Quiet.ink)
-                .lineLimit(6)
-                .minimumScaleFactor(0.6)
-                .accessibilityIdentifier("command-card")
-            if card.kind == .approval, !card.text.isEmpty, card.text != card.tool {
-                Text(card.text).font(.title3).foregroundStyle(Quiet.ink2).lineLimit(3)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // All of what it asks: words taller than the room scroll.
+            ScrollView {
+                words
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .frame(minHeight: room)
             }
-            if let code = card.code {
-                Text(code)
-                    .font(.system(.subheadline, design: .monospaced))
-                    .foregroundStyle(Quiet.ink2)
-                    .lineLimit(3)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
-                    .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius).stroke(Quiet.rule2, lineWidth: 1))
-            }
-            Text(card.kind == .approval ? "Say allow or deny." : card.options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it.")
-                .font(.subheadline)
-                .foregroundStyle(Quiet.muted)
-            Spacer(minLength: 0)
+            // Words that fit leave a swipe down to the screen, which it closes.
+            .scrollDisabled(height <= room)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+            .accessibilityIdentifier("command-words")
+            .id(card.message)
             if let pending = command.pending {
                 CommandPendingView(command: command, pending: pending)
             }
-            answers
+            AnswerGuard(request: card.message) { answers }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private var headline: String {
-        card.kind == .approval ? "\(card.title) asks to run \(card.tool ?? "a tool")" : "\(card.title) asks: \(card.text)"
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(card.headline)
+                .largeWords(26)
+                .foregroundStyle(Quiet.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("command-card")
+            if let call = card.call {
+                ApprovalCall(card: call)
+                if let partial = call.partial { ApprovalNote(text: partial.note, tone: Quiet.askInk) }
+            }
+            Text(card.sayHint(alone: command.cards.filter { $0.kind == .approval }.count < 2))
+                .secondFont()
+                .foregroundStyle(Quiet.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var answers: some View {
         if card.kind == .approval {
             HStack(spacing: 8) {
                 if card.allow != nil {
-                    CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.live, ink: .white) {
+                    CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.ink, ink: Quiet.paper) {
                         command.answer(card, allow: true)
                     }
+                } else {
+                    CommandButton(title: "Open", id: "command-open", tone: Quiet.ink, ink: Quiet.paper) { command.open(card) }
                 }
                 if card.deny != nil {
-                    CommandButton(title: "Deny", id: "command-deny") { command.answer(card, allow: false) }
+                    CommandButton(title: "Deny", id: "command-deny", outlined: true) { command.answer(card, allow: false) }
                 }
             }
         } else if !card.options.isEmpty {
             VStack(spacing: 8) {
                 ForEach(Array(card.options.prefix(4).enumerated()), id: \.offset) { index, option in
-                    CommandButton(title: option.text, id: "command-option-\(index)") { command.press(option, card) }
+                    CommandButton(
+                        title: option.text, id: "command-option-\(index)", tone: Quiet.ink, ink: index == 0 ? Quiet.paper : Quiet.ink, outlined: index > 0
+                    ) { command.press(option, card) }
                 }
             }
         } else {
             CommandButton(title: "Open its chat", id: "command-open") {
                 command.open(card)
             }
+        }
+    }
+}
+
+extension PriorityCard {
+    /// What can be said to it: the answers whose buttons it has, by its agent's name unless it `alone` waits for one.
+    func sayHint(alone: Bool) -> String {
+        guard kind == .approval else { return options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it." }
+        let named = alone ? "" : " with its name"
+        return switch (allow != nil, deny != nil) {
+        case (true, true): "Say allow or deny\(named)."
+        case (false, true): "Say deny\(named), or open its chat."
+        case (true, false): "Say allow\(named), or open its chat."
+        case (false, false): "Open its chat to answer."
         }
     }
 }
@@ -329,7 +354,7 @@ struct CommandPendingView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("\(pending.allow ? "Allowing" : "Denying") for \(pending.card.title)")
-                    .font(.subheadline.weight(.semibold))
+                    .secondFont(.semibold)
                 Spacer()
                 Text(pending.reading ? "Reading back" : String(format: "%.0f s", (pending.leftMs / 1000).rounded(.up)))
                     .font(Quiet.Fonts.time)
@@ -342,7 +367,8 @@ struct CommandPendingView: View {
         }
         .padding(12)
         .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Quiet.rule))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("command-pending")
     }
 }
@@ -358,6 +384,16 @@ struct CommandAgentSheet: View {
     var body: some View {
         NavigationStack {
             ChatView(topic: topic).id(topic)
+                // What an answer by voice will do, and its Cancel, always show.
+                .overlay(alignment: .top) {
+                    if let pending = command.pending {
+                        CommandPendingView(command: command, pending: pending)
+                            .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+                            .padding(.horizontal, Quiet.Metrics.side)
+                            .padding(.top, 8)
+                            .transition(.opacity)
+                    }
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         CommandLink(title: "Done", id: "command-sheet-done", weight: .semibold) { command.look(at: nil) }

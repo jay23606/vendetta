@@ -176,19 +176,3 @@ export function VideoTile({ blob, inline, onOpen }: { blob: Blob; inline: boolea
     </div>
   );
 }
-
-/** A video's poster as a small button, with its length: the inspector's and the board's. */
-export function VideoThumb({ blob, onOpen, className = "thumb" }: { blob: Blob; onOpen: () => void; className?: string }) {
-  const picture = usePoster(blob);
-  const gone = isGone(blob);
-  return (
-    <button type="button" className={cx(className, "video-thumb")} onClick={onOpen} aria-label={gone ? `Video, ${NO_LONGER_KEPT}` : `Video, ${duration(blob.durationMs ?? 0)}`}>
-      {picture && !gone ? <img src={picture} alt="" draggable={false} /> : gone ? <VideoOff size={14} aria-hidden /> : <Spinner size={14} />}
-      {!gone && (
-        <span className="video-thumb__glyph" aria-hidden>
-          <Play size={10} />
-        </span>
-      )}
-    </button>
-  );
-}

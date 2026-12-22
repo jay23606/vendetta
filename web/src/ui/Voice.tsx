@@ -7,11 +7,13 @@ import type { VoicePhase } from "../model/speech";
 import type { CallPhase } from "../model/voice/call";
 import { store, useApp } from "../model/store";
 import { Button, TeamTags, cx } from "./common";
+import { covered } from "./viewport";
 
+/** Blue while it is the owner's turn, green while either speaks, as on iOS. */
 function phaseText(phase: VoicePhase, heard: boolean): { status: string; hint: string; tone: string } {
   switch (phase) {
     case "listening":
-      return { status: heard ? "Listening" : "Speak now", hint: heard ? "Pause when you’re done; it sends by itself." : "Start talking.", tone: heard ? "alarm" : "accent" };
+      return { status: heard ? "Listening" : "Speak now", hint: heard ? "Pause when you're done; it sends by itself." : "Start talking.", tone: heard ? "live" : "ready" };
     case "sending":
       return { status: "Sending", hint: "Its reply will be read aloud.", tone: "quiet" };
     case "waiting":
@@ -30,19 +32,56 @@ function phaseText(phase: VoicePhase, heard: boolean): { status: string; hint: s
 function PhaseIcon({ phase }: { phase: VoicePhase }) {
   switch (phase) {
     case "listening":
-      return <Mic size={30} />;
+      return <Mic size={20} />;
     case "speaking":
-      return <Volume2 size={30} />;
+      return <Volume2 size={20} />;
     case "paused":
     case "muted":
-      return <MicOff size={30} />;
+      return <MicOff size={20} />;
     case "needsScreen":
-      return <Hand size={30} />;
+      return <Hand size={20} />;
     case "sending":
-      return <Loader2 className="spin" size={30} />;
+      return <Loader2 className="spin" size={20} />;
     default:
-      return <Ellipsis size={30} />;
+      return <Ellipsis size={20} />;
   }
+}
+
+/** The state's circle, its halo growing with the voice. */
+function Orb({ tone, status, scale, children }: { tone: string; status: string; scale: number; children: ReactNode }) {
+  return (
+    <div className={cx("orb", `tone-${tone}`)} role="img" aria-label={status}>
+      <span className="orb__halo" style={{ transform: `scale(${scale})` }} />
+      <span className="orb__core">{children}</span>
+    </div>
+  );
+}
+
+/** Whose chat it is, over any other screen; a click opens it. */
+function Who({ name, topic }: { name: string; topic: string | undefined }) {
+  return (
+    <button type="button" className="voice-panel__who" onClick={() => store.show({ kind: "topic", topic })}>
+      {name}
+      <TeamTags topic={topic} />
+    </button>
+  );
+}
+
+/** Escape ends the talk, but not one that closes what stands over the page: that is read before anything closes. */
+function useEscapeEnds() {
+  useEffect(() => {
+    let over = false;
+    const read = () => void (over = covered());
+    const end = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !over) store.endVoiceMode();
+    };
+    window.addEventListener("keydown", read, true);
+    window.addEventListener("keydown", end);
+    return () => {
+      window.removeEventListener("keydown", read, true);
+      window.removeEventListener("keydown", end);
+    };
+  }, []);
 }
 
 /** Talking with the agent instead of typing: an orb that follows your voice, what is happening, and how to leave. */
@@ -59,13 +98,7 @@ function ModePanel({ showsChat, floating }: { showsChat?: boolean; floating?: bo
   const name = useApp((s) => (s.voiceMode ? (s.voiceMode.topic && s.state.topics[s.voiceMode.topic]?.master ? "Master" : displayName(s.state, s.voiceMode.topic)) : ""));
   const [drag, setDrag] = useState(0);
   const start = useRef<number | null>(null);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector("dialog[open]")) store.endVoiceMode();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
+  useEscapeEnds();
   if (!voice) return null;
   const { status, hint, tone } = phaseText(phase, heard);
   return (
@@ -89,28 +122,24 @@ function ModePanel({ showsChat, floating }: { showsChat?: boolean; floating?: bo
       }}
     >
       <span className="voice-panel__grabber" aria-hidden />
-      <Button className="voice-panel__close" variant="ghost" label="End voice mode" icon={<X size={18} />} onClick={() => store.endVoiceMode()} />
-      {showsChat && (
-        <button type="button" className="voice-panel__who" onClick={() => store.show({ kind: "topic", topic: voice.topic })}>
-          {name}
-          <TeamTags topic={voice.topic} />
-        </button>
-      )}
-      <div className={cx("orb", `tone-${tone}`)} role="img" aria-label={status}>
-        <span className="orb__halo" style={{ transform: `scale(${phase === "listening" ? 1 + level * 0.35 : 1})` }} />
-        <span className="orb__core">
-          <PhaseIcon phase={phase} />
-        </span>
+      <Orb tone={tone} status={status} scale={phase === "listening" ? 1 + level * 0.35 : 1}>
+        <PhaseIcon phase={phase} />
+      </Orb>
+      <div className="voice-panel__text">
+        {showsChat && <Who name={name} topic={voice.topic} />}
+        <p className="voice-panel__status" aria-live="polite">
+          {status}
+        </p>
+        <p className="voice-panel__hint">{hint}</p>
       </div>
-      <p className="voice-panel__status" aria-live="polite">
-        {status}
-      </p>
-      <p className="voice-panel__hint">{hint}</p>
-      {phase === "listening" && (
-        <Button variant="primary" icon={<ArrowUp size={16} />} onClick={() => voice.sendNow()}>
-          Send now
-        </Button>
-      )}
+      <div className="voice-panel__actions">
+        {phase === "listening" && (
+          <Button variant="primary" icon={<ArrowUp size={16} />} onClick={() => voice.sendNow()}>
+            Send now
+          </Button>
+        )}
+        <Button variant="ghost" label="End voice mode" icon={<X size={18} />} onClick={() => store.endVoiceMode()} />
+      </div>
     </section>
   );
 }
@@ -140,7 +169,7 @@ function ModePill() {
           {status}
         </span>
       </button>
-      <Button variant="ghost" size="sm" label="End voice mode" icon={<X size={15} />} onClick={() => store.endVoiceMode()} />
+      <Button variant="ghost" size="sm" label="End voice mode" icon={<X size={16} />} onClick={() => store.endVoiceMode()} />
     </div>
   );
 }
@@ -153,17 +182,17 @@ function callText(phase: CallPhase, name: string, working: boolean): { status: s
     case "connecting":
       return { status: "Connecting", hint: "Allow the microphone if asked.", tone: "quiet" };
     case "hearing":
-      return { status: "Listening", hint: "Pause when you’re done.", tone: "alarm" };
+      return { status: "Listening", hint: "Pause when you're done.", tone: "live" };
     case "thinking":
       return { status: "Thinking", hint: working ? `${name} is working.` : "", tone: "quiet" };
     case "speaking":
       return { status: "Speaking", hint: "Talk over it to cut in.", tone: "live" };
     case "muted":
-      return { status: "Muted", hint: "It doesn’t hear you. It still speaks.", tone: "quiet" };
+      return { status: "Muted", hint: "It doesn't hear you. It still speaks.", tone: "quiet" };
     case "ended":
       return { status: "Ended", hint: "", tone: "quiet" };
     default:
-      return { status: "Listening", hint: working ? `${name} is working. Ask how it’s going.` : "Talk any time.", tone: "accent" };
+      return { status: "Listening", hint: working ? `${name} is working. Ask how it's going.` : "Talk any time.", tone: "ready" };
   }
 }
 
@@ -171,16 +200,16 @@ function CallIcon({ phase }: { phase: CallPhase }) {
   switch (phase) {
     case "starting":
     case "connecting":
-      return <Loader2 className="spin" size={30} />;
+      return <Loader2 className="spin" size={20} />;
     case "listening":
     case "hearing":
-      return <Mic size={30} />;
+      return <Mic size={20} />;
     case "speaking":
-      return <Volume2 size={30} />;
+      return <Volume2 size={20} />;
     case "muted":
-      return <MicOff size={30} />;
+      return <MicOff size={20} />;
     default:
-      return <Ellipsis size={30} />;
+      return <Ellipsis size={20} />;
   }
 }
 
@@ -218,7 +247,7 @@ function MuteButton({ size }: { size?: "sm" }): ReactNode {
       size={size}
       variant="ghost"
       label={muted ? "Unmute" : "Mute"}
-      icon={muted ? <MicOff size={size ? 15 : 16} /> : <Mic size={size ? 15 : 16} />}
+      icon={muted ? <MicOff size={size ? 16 : 18} /> : <Mic size={size ? 16 : 18} />}
       onClick={() => store.voiceCall?.setMuted(!muted)}
     />
   );
@@ -228,38 +257,27 @@ function MuteButton({ size }: { size?: "sm" }): ReactNode {
 function CallPanel({ showsChat, floating }: { showsChat?: boolean; floating?: boolean }) {
   const { call, phase, working, name } = useCall();
   const level = useApp((s) => s.voiceCall?.level ?? 0);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector("dialog[open]")) store.endVoiceMode();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
+  useEscapeEnds();
   if (!call) return null;
   const { status, hint, tone } = callText(phase, name, working);
   const moving = phase === "listening" || phase === "hearing" || phase === "speaking";
   return (
     <section className={cx("voice-panel", floating && "voice-panel--floating")} aria-label="Voice conversation" data-phase={phase}>
-      <span className="voice-panel__grabber" aria-hidden />
-      <Button className="voice-panel__close" variant="ghost" label="End voice mode" icon={<X size={18} />} onClick={() => store.endVoiceMode()} />
-      {showsChat && (
-        <button type="button" className="voice-panel__who" onClick={() => store.show({ kind: "topic", topic: store.voiceCallTopic })}>
-          {name}
-          <TeamTags topic={store.voiceCallTopic} />
-        </button>
-      )}
-      <div className={cx("orb", `tone-${tone}`)} role="img" aria-label={status}>
-        <span className="orb__halo" style={{ transform: `scale(${moving ? 1 + Math.min(1, level * 3) * 0.35 : 1})` }} />
-        <span className="orb__core">
-          <CallIcon phase={phase} />
-        </span>
+      <Orb tone={tone} status={status} scale={moving ? 1 + Math.min(1, level * 3) * 0.35 : 1}>
+        <CallIcon phase={phase} />
+      </Orb>
+      <div className="voice-panel__text">
+        {showsChat && <Who name={name} topic={store.voiceCallTopic} />}
+        <p className="voice-panel__status" aria-live="polite">
+          {status}
+        </p>
+        {hint && <p className="voice-panel__hint">{hint}</p>}
+        <Caption />
       </div>
-      <p className="voice-panel__status" aria-live="polite">
-        {status}
-      </p>
-      {hint && <p className="voice-panel__hint">{hint}</p>}
-      <Caption />
-      <MuteButton />
+      <div className="voice-panel__actions">
+        <MuteButton />
+        <Button variant="ghost" label="End voice mode" icon={<X size={18} />} onClick={() => store.endVoiceMode()} />
+      </div>
     </section>
   );
 }
@@ -282,7 +300,7 @@ function CallPill() {
         </span>
       </button>
       <MuteButton size="sm" />
-      <Button variant="ghost" size="sm" label="End voice mode" icon={<X size={15} />} onClick={() => store.endVoiceMode()} />
+      <Button variant="ghost" size="sm" label="End voice mode" icon={<X size={16} />} onClick={() => store.endVoiceMode()} />
     </div>
   );
 }

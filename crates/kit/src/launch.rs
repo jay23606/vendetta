@@ -4,6 +4,8 @@
 //! across providers, and what a change or a deletion says. Its cases are
 //! `fixtures/kit/launch.json`.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use vendetta_app_wire::{PlaceKind, ProjectPlace, ProjectRefusal};
@@ -11,11 +13,14 @@ use vendetta_app_wire::{PlaceKind, ProjectPlace, ProjectRefusal};
 /// The worker's own place.
 pub const HOST: &str = "host";
 
+/// The computer Vendetta runs on, where nothing names it.
+pub const THIS_COMPUTER: &str = "This computer";
+
 /// A place as a picker names it: on a coordinator a worker by its name and a
-/// sandbox as "build on vm"; on a direct pairing the worker's own as "This host".
+/// sandbox as "build on vm"; on a direct pairing the worker's own as "This computer".
 pub fn place_title(place: &str) -> String {
     if place == HOST {
-        return "This host".into();
+        return THIS_COMPUTER.into();
     }
     match place.split_once('/') {
         Some((worker, sandbox)) => format!("{sandbox} on {worker}"),
@@ -31,8 +36,13 @@ fn is_new_sandbox(place: &ProjectPlace) -> bool {
     is_sandbox(place) && place.checkout.is_none()
 }
 
-fn host_name(place: &ProjectPlace) -> &str {
-    place.on.as_deref().unwrap_or("this host")
+/// The worker a place is on; none for the one Vendetta runs on.
+fn host_name(place: &ProjectPlace) -> Option<&str> {
+    if is_sandbox(place) {
+        place.on.as_deref()
+    } else {
+        (place.place != HOST).then_some(place.place.as_str())
+    }
 }
 
 /// A folder as people read it, with the home folder as `~`.
@@ -83,7 +93,7 @@ pub fn status(place: &ProjectPlace, chats: bool) -> String {
         Some(ProjectRefusal::ProjectNoCheckout) => "No checkout there, and it cannot be cloned",
         Some(ProjectRefusal::ProjectUnreachable) => "Its remote does not answer from there",
         Some(ProjectRefusal::WorkerUnreachable) => "Not reachable now",
-        Some(ProjectRefusal::PlaceUnknown) => "No such place",
+        Some(ProjectRefusal::PlaceUnknown) => "No longer listed",
         Some(ProjectRefusal::ProjectUnknown) => "No such project",
         None => "No checkout there",
     }
@@ -100,11 +110,15 @@ pub struct PlaceView {
     /// Its name in a picker: a host by its title, a sandbox by its own name,
     /// one not made yet as "New sandbox for vendetta".
     pub name: String,
-    /// The new chat's chip: "On This host", "In sandbox vendetta", "In a new sandbox".
-    pub chip: String,
+    /// The computer it is on, by its worker's name; none for the one Vendetta
+    /// runs on, which an app names when it knows how.
+    pub host: Option<String>,
+    /// The sandbox beside its computer: "vendetta", "new sandbox".
+    pub sandbox_name: Option<String>,
     /// Where a sandbox is, then its system and tags: "Sandbox on mac · Linux".
     pub detail: String,
-    /// What starting there does, under the new chat's place, or why it cannot.
+    /// What starting there brings about first, or why it cannot, under the
+    /// new agent's choices; empty when there is neither.
     pub note: String,
     /// What a start there does, or why it cannot, in a picker's row.
     pub status: String,
@@ -131,13 +145,14 @@ pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView
             .unwrap_or(&place.place)
             .into()
     };
-    let chip = if !sandbox {
-        format!("On {}", place_title(&place.place))
-    } else if new_sandbox {
-        "In a new sandbox".into()
-    } else {
-        format!("In sandbox {name}")
-    };
+    let host = host_name(place).map(str::to_owned);
+    let sandbox_name = sandbox.then(|| {
+        if new_sandbox {
+            "new sandbox".to_owned()
+        } else {
+            name.clone()
+        }
+    });
     let os = match place.os.as_str() {
         "" => None,
         "linux" => Some("Linux".to_owned()),
@@ -145,10 +160,11 @@ pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView
         other => Some(other.to_owned()),
     };
     let at = sandbox.then(|| {
+        let on = host.as_deref().unwrap_or("this computer");
         if new_sandbox {
-            format!("On {}", host_name(place))
+            format!("On {on}")
         } else {
-            format!("Sandbox on {}", host_name(place))
+            format!("Sandbox on {on}")
         }
     });
     let tags = (!place.tags.is_empty()).then(|| place.tags.join(", "));
@@ -159,19 +175,27 @@ pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView
         .join(" · ");
     let starts = starts(place, chats);
     let status = status(place, chats);
-    let note = if !starts {
-        format!("Can't start here: {status}")
-    } else if chats {
-        status.clone()
-    } else if new_sandbox {
+    let note = if place.refused == Some(ProjectRefusal::WorkerUnreachable) {
         format!(
-            "Makes a sandbox for {project} on {} first",
-            host_name(place)
+            "{} is unreachable",
+            host.as_deref()
+                .unwrap_or(if sandbox { &name } else { THIS_COMPUTER })
         )
-    } else if place.checkout.is_none() {
-        format!("Clones {project} there first")
+    } else if place.refused == Some(ProjectRefusal::PlaceUnknown) {
+        // A sandbox often has its project's name, so it says which it is.
+        if sandbox && !new_sandbox {
+            format!("Sandbox {name} is no longer listed")
+        } else {
+            format!("{name} is no longer listed")
+        }
+    } else if !starts {
+        format!("Can't start here: {status}")
+    } else if chats || place.checkout.is_some() {
+        String::new()
+    } else if new_sandbox {
+        format!("Makes a sandbox for {project} first")
     } else {
-        status.clone()
+        format!("Clones {project} there first")
     };
     let glyph = if sandbox {
         "sandbox"
@@ -184,7 +208,8 @@ pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView
         place: place.place.clone(),
         title: place_title(&place.place),
         name,
-        chip,
+        host,
+        sandbox_name,
         detail,
         note,
         status,
@@ -214,16 +239,84 @@ pub struct LaunchProject {
     /// One's own Chats.
     #[serde(default)]
     pub chats: bool,
+    /// Who shares it.
+    #[serde(default)]
+    pub by: Option<String>,
+    /// Its chats run in a sandbox: read only where it lists no place.
+    #[serde(default)]
+    pub sandbox: bool,
+    /// Picked, and no longer listed since.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 impl LaunchProject {
-    /// The place a launch on `chosen` runs on: that one when listed, else the
-    /// default; none when the record lists no place.
-    pub fn place(&self, chosen: Option<&str>) -> Option<&ProjectPlace> {
-        chosen
-            .and_then(|name| self.places.iter().find(|p| p.place == name))
-            .or_else(|| self.places.iter().find(|p| p.place == self.default_place))
+    /// Where an agent starts unless a place is picked: the default when
+    /// listed, else the first; none for a shared project, and one that lists
+    /// no place.
+    fn default_shown(&self) -> Option<&ProjectPlace> {
+        if self.group.is_some() {
+            return None;
+        }
+        self.places
+            .iter()
+            .find(|p| p.place == self.default_place)
             .or_else(|| self.places.first())
+    }
+
+    /// The place shown for the pick `chosen`: that one, refused once it is no
+    /// longer listed and as it was last `seen`, never another in its stead;
+    /// with none picked, where an agent starts.
+    pub fn shown(
+        &self,
+        chosen: Option<&str>,
+        seen: Option<&ProjectPlace>,
+    ) -> Option<Cow<'_, ProjectPlace>> {
+        let Some(chosen) = chosen.filter(|_| self.group.is_none()) else {
+            return self.default_shown().map(Cow::Borrowed);
+        };
+        if let Some(place) = self.places.iter().find(|p| p.place == chosen) {
+            return Some(Cow::Borrowed(place));
+        }
+        let mut place = seen
+            .filter(|seen| seen.place == chosen)
+            .cloned()
+            .unwrap_or_else(|| {
+                let on = chosen.split_once('/').map(|(worker, _)| worker.to_owned());
+                ProjectPlace {
+                    place: chosen.into(),
+                    kind: on.is_some().then_some(PlaceKind::Sandbox),
+                    on,
+                    os: String::new(),
+                    tags: Vec::new(),
+                    checkout: None,
+                    clonable: false,
+                    refused: None,
+                    reason: None,
+                }
+            });
+        place.refused = Some(if is_sandbox(&place) && self.reaches(place.on.as_deref()) {
+            ProjectRefusal::PlaceUnknown
+        } else {
+            ProjectRefusal::WorkerUnreachable
+        });
+        place.reason = None;
+        Some(Cow::Owned(place))
+    }
+
+    /// Whether the computer `on`, this one when none, is listed and answers.
+    fn reaches(&self, on: Option<&str>) -> bool {
+        self.places.iter().any(|p| {
+            !is_sandbox(p)
+                && p.place == on.unwrap_or(HOST)
+                && p.refused != Some(ProjectRefusal::WorkerUnreachable)
+        })
+    }
+
+    /// Whether an agent on `shown` starts in a sandbox: by that place's kind,
+    /// and by the project's own only where it lists none.
+    pub fn in_sandbox(&self, shown: Option<&ProjectPlace>) -> bool {
+        self.group.is_some() || shown.map_or(self.sandbox, is_sandbox)
     }
 
     /// Whether starting here asks where: one's own record with more than one place.
@@ -237,19 +330,20 @@ impl LaunchProject {
     }
 
     /// What `create` names for an agent on `chosen`: a shared project its
-    /// name, folder, and group; Chats nothing but another worker's listed
-    /// place; a record its id and, away from the default, the place shown; a
-    /// project with no record its name and folder.
+    /// name, folder, and group; a record its id and the place shown, the
+    /// default too, so a change of it elsewhere moves no start; Chats that
+    /// lists no place nothing; a project with no record its name and folder.
     pub fn create_args(&self, chosen: Option<&str>) -> Value {
         if let Some(group) = &self.group {
             return json!({"project": self.name, "cwd": self.cwd, "group": group});
         }
+        let shown = chosen.or_else(|| self.default_shown().map(|p| p.place.as_str()));
         if self.chats {
-            return match chosen {
-                Some(place) if place != HOST && self.places.iter().any(|p| p.place == place) => {
+            return match shown {
+                Some(place) => {
                     json!({"project_id": self.record.as_deref().unwrap_or("chats"), "place": place})
                 }
-                _ => json!({}),
+                None => json!({}),
             };
         }
         let Some(record) = &self.record else {
@@ -257,11 +351,7 @@ impl LaunchProject {
         };
         let mut args = Map::new();
         args.insert("project_id".into(), record.as_str().into());
-        // The place shown, named unless it is the default: a default the
-        // places do not list never runs.
-        if let Some(shown) = self.place(chosen).map(|p| p.place.as_str())
-            && shown != self.default_place
-        {
+        if let Some(shown) = shown {
             args.insert("place".into(), shown.into());
         }
         Value::Object(args)
@@ -406,7 +496,7 @@ pub fn team_summary(pick: &KitLaunchPick, fallback: &KitLaunchPick) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct DeletionWords {
-    /// "Delete Release?", "Delete 3 Chats?".
+    /// "Delete Release?", "Delete 3 chats?".
     pub question: String,
     /// What goes, and what stays.
     pub message: String,
@@ -415,7 +505,7 @@ pub struct DeletionWords {
 pub fn deletion_words(titles: &[String]) -> DeletionWords {
     let question = match titles {
         [one] => format!("Delete {one}?"),
-        _ => format!("Delete {} Chats?", titles.len()),
+        _ => format!("Delete {} chats?", titles.len()),
     };
     let message = if titles.len() > 1 {
         "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay."
@@ -572,7 +662,7 @@ mod tests {
         assert!(one.message.starts_with("This deletes the chat and its"));
         assert_eq!(
             deletion_words(&["a".into(), "b".into()]).question,
-            "Delete 2 Chats?"
+            "Delete 2 chats?"
         );
     }
 

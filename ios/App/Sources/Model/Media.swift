@@ -120,6 +120,11 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     /// Session and recorder work, in order.
     nonisolated private static let audio = DispatchQueue(label: "dev.gngeorgiev.vendetta.voice", qos: .userInitiated)
 
+    #if DEBUG
+    /// `MUX_VOICE_NOTE=1`: every recording is a note of seven seconds, for a simulator with no microphone.
+    nonisolated private static let scripted = ProcessInfo.processInfo.environment["MUX_VOICE_NOTE"] == "1"
+    #endif
+
     enum Phase: Equatable { case idle, starting, recording }
 
     private(set) var phase: Phase = .idle
@@ -172,6 +177,9 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
         SoundFocus.claim(self) {}
         if phase == .idle { prepare() }
         guard phase == .starting else { return true }
+        #if DEBUG
+        if Self.scripted { return true }
+        #endif
         let attempt = attempt
         let current = { attempt == self.attempt && self.phase == .starting }
         guard await askPermission() else {
@@ -241,6 +249,12 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     /// Stop and return the note, or nil when cancelled, too short, or not yet started.
     func finish(cancel: Bool = false) -> OutgoingAttachment? {
         guard let recorder else {
+            #if DEBUG
+            if Self.scripted, phase == .starting, !cancel {
+                reset()
+                return OutgoingAttachment(kind: .voice, mime: "audio/mp4", data: Data([0, 1, 2, 3]), fileName: "voice-note.m4a", duration: 7)
+            }
+            #endif
             // A start still on its way drops what it opens.
             if phase == .starting { reset() }
             return nil

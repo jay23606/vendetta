@@ -148,10 +148,15 @@ extension ChatScroll {
         return premeasurePending
     }
 
-    /// Whether an entry starts above the top of what shows: a change of its height moves what shows.
+    /// Whether an entry starts above the top of what shows: a change of its height moves what shows. The one the reader
+    /// opens something in grows below the line they tapped, and moves it only once they scrolled past that line.
     func aboveTop(_ id: String) -> Bool {
         guard let view, let frame = layout.frame(of: id) else { return false }
-        return frame.minY < view.contentOffset.y + view.adjustedContentInset.top
+        let top = view.contentOffset.y + view.adjustedContentInset.top
+        if let line = growing.line, line.row == id, Date.now < growing.until {
+            return line.place.map { frame.minY + $0.maxY <= top } ?? false
+        }
+        return frame.minY < top
     }
 
     /// The entry at the top of what shows, and how far below the offset it starts.
@@ -192,7 +197,38 @@ extension ChatScroll {
         return Date.now >= heldUntil && !view.isDragging && !view.isDecelerating && !animatingToEnd
     }
 
-    func pin() { set(end) }
+    func pin() { set(rest) }
+
+    /// The bars or the keyboard changed the room while a row the reader folded settles: the end stays above them.
+    func pinHeld() {
+        guard held, stood, following || resumes, let view, !view.isDragging, !view.isDecelerating, !scrollAnimating, !animatingToEnd
+        else { return }
+        centering = nil
+        pin()
+    }
+
+    /// Where a chat that follows rests: its end, short of what grew below a request in sight.
+    var rest: CGFloat { max(end - layout.grown, top) }
+
+    /// Whether it stands where a chat that follows rests, or at the very end, or scrolls there now.
+    /// At the end, what grew below a request counts no more: the chat rests where it stands.
+    private func atRest() -> Bool {
+        guard let view else { return false }
+        var offset = view.contentOffset.y
+        if let centering, Date.now < centering.until { offset = target(of: centering.id, center: centering.center) ?? offset }
+        if abs(offset - rest) <= Self.pinned { return true }
+        guard offset >= end - Self.pinned else { return false }
+        reachedEnd()
+        return true
+    }
+
+    /// Follows on once the chat stands at its rest again, after what the reader opened took it off.
+    private func resume() {
+        guard resumes, !held, Date.now >= heldUntil, let view, !view.isDragging, !view.isDecelerating, !scrollAnimating, !animatingToEnd,
+            atRest()
+        else { return }
+        (following, resumes) = (true, false)
+    }
 
     /// The list placed its cells, as its size, insets, offset, or content changed. Whether
     /// it places them again in this pass: for heights its cells measured (not on the `last`
@@ -207,6 +243,7 @@ extension ChatScroll {
         premeasureSoon()
         guard let view else { return false }
         let offset = view.contentOffset.y
+        resume()
         if pinsEnd {
             pin()
         } else if let centering, Date.now < centering.until, !scrollAnimating, !view.isDragging, !view.isDecelerating,
@@ -223,6 +260,7 @@ extension ChatScroll {
     /// Back to the newest message, following it from now on.
     func follow() {
         following = true
+        reachedEnd()
         centering = nil
         guard view != nil else { return }
         pin()
@@ -233,6 +271,7 @@ extension ChatScroll {
     /// From far up it goes there at once; from near, it scrolls there.
     func jumpToEnd() {
         following = true
+        reachedEnd()
         centering = nil
         guard let view else { return }
         if end - view.contentOffset.y > 2 * view.bounds.height {
@@ -245,50 +284,56 @@ extension ChatScroll {
         metrics()
     }
 
-    /// A card the reader opened makes row `id` reach below the screen's bottom: the list scrolls up by what
-    /// shows short, keeping the row's top in view. The row's new height is known once it measures, so this
+    /// What the reader opened under `line` reaches below the screen's bottom: the list scrolls up by what
+    /// shows short, keeping the line in view. The row's new height is known once it measures, so this
     /// waits for that, up to 10 seconds: the reveal ends once it has scrolled, when the reader takes hold of
     /// the list, and when the time is up, so a row growing later never moves a list read elsewhere.
-    func reveal(row id: String) {
-        revealing = (id, .now.addingTimeInterval(Self.revealWait))
+    func reveal(under line: RowLine) {
+        guard shows(line) else { return }
+        revealing = (line, .now.addingTimeInterval(Self.revealWait))
         revealed()
         for delay in [0.2, 1, 3, 6] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.revealed() }
         }
     }
 
-    /// Scrolls to what `reveal` waits for, when the row's height now reaches below the screen.
+    /// Scrolls to what `reveal` waits for, when it now reaches below the screen.
     func revealed() {
-        guard let (id, until) = revealing, Date.now < until, let view, let frame = layout.frame(of: id),
+        guard let (line, until) = revealing, Date.now < until, let view, let frame = layout.frame(of: line.row),
             !view.isTracking, !view.isDragging, !view.isDecelerating
         else { return }
         let inset = view.adjustedContentInset
-        let short = frame.maxY + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
+        let short = frame.maxY - line.rest + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
         guard short > 1 else { return }
-        let most = max(frame.minY - view.contentOffset.y - 24, 0)
+        let most = max(frame.minY + (line.place?.minY ?? 0) - view.contentOffset.y - inset.top - 8, 0)
         revealing = nil
-        scrollAnimating = true
-        view.animate(to: view.contentOffset.y + min(short, most))
+        animate(to: view.contentOffset.y + min(short, most))
         metrics()
     }
 
+    /// Scrolls there; standing there already, UIKit would tell of no end.
+    private func animate(to offset: CGFloat) {
+        guard let view, abs(view.contentOffset.y - offset) >= 0.5 else { return }
+        scrollAnimating = true
+        view.animate(to: offset)
+    }
+
     /// Scrolled to something above the end on purpose, as a search match.
-    func release() { following = false }
+    func release() { (following, resumes) = (false, false) }
 
     /// Scrolls to an entry: its middle at the screen's, or its top at the top.
-    /// One not in the list yet is scrolled to once it is.
-    func scroll(to id: String, center: Bool, animated: Bool) {
-        following = false
+    /// One not in the list yet is scrolled to once it is. `keeps`: a chat that follows, or is due to, goes on so.
+    func scroll(to id: String, center: Bool, animated: Bool, keeps: Bool = false) {
+        if !keeps { release() }
         guard let view, layout.index[id] != nil else {
-            pending = (id, center, animated)
+            pending = (id, center, animated, keeps)
             return
         }
         view.layoutIfNeeded()
         centering = (id, center, .now.addingTimeInterval(1))
         guard let target = target(of: id, center: center) else { return }
         if animated {
-            scrollAnimating = true
-            view.animate(to: target)
+            animate(to: target)
         } else {
             // Rows around it settle to their heights as they show: placed again until it holds.
             for _ in 0..<4 {
@@ -310,10 +355,14 @@ extension ChatScroll {
         return min(max(offset, top), end)
     }
 
-    /// The row the reader opens or closes grows or shrinks below what shows;
-    /// they follow the newest message after it only if it still shows.
-    func holdPlace() {
+    /// The row the reader opens or closes grows or shrinks below what shows, and below the `line` they tapped in it;
+    /// a chat that followed goes on only where it still stands at its rest, as the row settled
+    /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more.
+    func holdPlace(under line: RowLine? = nil) {
+        let height = layout.collectionViewContentSize.height
+        stood = false
         heldUntil = .now.addingTimeInterval(1)
+        growing = (line, heldUntil)
         holds += 1
         let hold = holds
         // Measured again as the row redraws, and once its animation ends: then whether it
@@ -323,12 +372,50 @@ extension ChatScroll {
                 guard let self else { return }
                 self.measure(fresh: true)
                 let last = delay == 1.05 && hold == self.holds
-                guard last || Date.now >= self.heldUntil, let view = self.view else { return }
-                if !view.isDragging, !view.isDecelerating { self.following = view.contentOffset.y >= self.end - Self.pinned }
-                if last { self.held = false }
+                guard let view = self.view else { return }
+                let decides = !view.isDragging && !view.isDecelerating && (self.following || self.resumes)
+                // A row that folded has its height at once; one that opened may take until its animation ends.
+                if decides, hold == self.holds, !self.stood, delay != 0.05 || self.layout.collectionViewContentSize.height < height {
+                    self.stood = self.atRest()
+                }
+                guard last || Date.now >= self.heldUntil else { return }
+                if decides {
+                    // Asked even where it stood: at the very end by now, it stays there.
+                    let rests = self.atRest()
+                    self.following = self.stood || rests
+                    self.resumes = !self.following
+                }
+                if last {
+                    self.held = false
+                    view.setNeedsLayout()
+                }
             }
         }
         held = true
+    }
+
+    /// The same where the line's own place isn't known: it is in sight, as the reader taps it, and what it opens is below it.
+    func holdPlace(in row: String?) { holdPlace(under: row.map { RowLine(row: $0) }) }
+
+    /// How much of a row follows this place in it.
+    func rest(below place: CGRect, in row: String?) -> CGFloat {
+        row.flatMap { layout.frame(of: $0) }.map { max($0.height - place.maxY, 0) } ?? 0
+    }
+
+    /// What the reader opened under `line` is about to show, however long after their tap: it grows there. Once they
+    /// scrolled away from the line, further up or down its row or elsewhere, the chat stays with what they read, or goes
+    /// on following.
+    func arriving(under line: RowLine) {
+        if shows(line) { return holdPlace(under: line) }
+        growing = (line, .now.addingTimeInterval(1))
+    }
+
+    /// Whether the line is in sight, or any of its row where the line's own place isn't known.
+    private func shows(_ line: RowLine) -> Bool {
+        guard let view, let frame = layout.frame(of: line.row) else { return false }
+        let shown = view.bounds.inset(by: view.adjustedContentInset)
+        let place = line.place ?? CGRect(origin: .zero, size: frame.size)
+        return frame.minY + place.maxY > shown.minY && frame.minY + place.minY < shown.maxY
     }
 
     // MARK: What the chat reads
@@ -346,6 +433,9 @@ extension ChatScroll {
     }
 
     private func scrolled(_ view: UIScrollView) {
+        let moved = view.contentOffset.y - seenOffset
+        seenOffset = view.contentOffset.y
+        if reading, !adjustingOffset, !settingOffset { readerMoved += moved }
         // The list moved its offset for rows above that settled, before its content size
         // caught up: where the reader is follows once it lays out.
         guard !adjustingOffset, !settingOffset else { return }
@@ -361,7 +451,11 @@ extension ChatScroll {
         // scrollToTop, accessibility / UI test scroll-into-view), while preserving following
         // across layout/resize passes and animated end jumps.
         if userMoving || (!inLayout && !resizing && !animatingToEnd && !scrollAnimating) {
+            let followed = following
             following = beyond > -Self.pinned
+            resumes = false
+            // The reader's own drag comes to rest first (`rested`).
+            if following, !userMoving, !followed || kept != nil { reachedEnd() }
         }
         if !view.isDragging && !view.isDecelerating { resting = max(0, beyond) }
         let pulled = max(0, beyond - resting)
@@ -389,8 +483,10 @@ extension ChatScroll {
     private func rested() {
         guard let view else { return }
         following = view.contentOffset.y >= end - Self.pinned
+        (resumes, stood) = (false, following)
         measure()
         if following {
+            reachedEnd()
             pin()
             restedAtEnd?()
         }
@@ -415,6 +511,7 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
         if animatingToEnd {
             animatingToEnd = false
             following = true
+            reachedEnd()
             pin()
             restedAtEnd?()
         }

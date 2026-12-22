@@ -9,7 +9,7 @@ describe("the working line's elapsed time", () => {
   it("reads seconds, then minutes and seconds, then hours and minutes", () => {
     expect(elapsedText(0)).toBe("0s");
     expect(elapsedText(12_400)).toBe("12s");
-    expect(elapsedText(80_000)).toBe("1m 20s");
+    expect(elapsedText(80_000)).toBe("1m");
     expect(elapsedText(3_780_000)).toBe("1h 3m");
     expect(elapsedText(-5)).toBe("0s");
   });

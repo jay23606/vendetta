@@ -1,6 +1,6 @@
 import Foundation
 
-/// Spans of time in the kit's words ("3h", "Deletes in 2d", "1m 20s"), as
+/// Spans of time in the kit's words ("3h", "Deletes in 2d", "20m"), as
 /// clocks tick: the kit's stretches for each kind (`words::span_shapes`) are
 /// asked once, and each tick fills one in Swift, asking the kit nothing.
 public enum Spans {
@@ -53,7 +53,7 @@ public enum Spans {
         staleMs <= 0 ? fill(shapes.staleFor, 0) : fill(shapes.staleFor, ms(now) - staleMs)
     }
 
-    /// How long a running turn has taken: "12s", "1m 20s", "1h 3m".
+    /// How long something has run: "12s" in its first minute, then "20m", "1h 3m".
     public static func elapsed(_ seconds: TimeInterval) -> String {
         fill(shapes.elapsed, seconds > 0 ? Int64(seconds * 1000) : 0)
     }

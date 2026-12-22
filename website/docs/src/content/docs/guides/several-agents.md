@@ -32,7 +32,7 @@ In the chooser, select `atlas-api` and press <kbd>n</kbd> to start an agent ther
 then do the same in `atlas-web`. Give each its task in its pane, or with
 <kbd>i</kbd> on its overview card.
 
-From the phone, **New Agent** does the same: pick the project, write the first
+From the phone, **New agent** does the same: pick the project, write the first
 message, and choose the provider, model, and effort or leave the provider's own.
 
 ## Leave the desk
@@ -58,7 +58,7 @@ note reaches the agent as its transcript, which needs
 [transcription](/using/voice/) set up on the host.
 
 A message to a working agent is a normal prompt. The mark under it says whether the
-agent has taken it: **Waiting**, **Read**, **Not delivered**, or **Cancelled**
+agent has taken it: **Queued**, **Read**, **Not delivered**, or **Cancelled**
 ([what each means](/using/apps/#sending)).
 
 To hold messages until the agent's turn ends, use the :term[queue]. It keeps up to 50,
@@ -79,8 +79,8 @@ For a screen recording or a render, see
 ## Put a manager over them
 
 To follow three agents on one release through one chat, give them a
-:term[manager]. In the app, choose **Select Agents**, tick the three, and tap **New
-Manager**. Write the **Request**,
+:term[manager]. In the app, choose **Select agents**, tick the three, and tap **New
+manager**. Write the **Request**,
 such as "Finish the 2.4 release", and start it.
 
 The three fold under the manager in the chat list. They are :term[muted] from then on:

@@ -1,7 +1,7 @@
 // Local views of the app protocol's generated wire types (wire.ts).
 import type * as Wire from "./wire";
 import { type Timer } from "./timers";
-import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
+import { agentNeedsAttention, agentStateLabel, agentWaitsOnOwner, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
 import { type Ref } from "./references";
 import { type PeerState, type ShareTo, type SharedFrom } from "./sharing";
 
@@ -47,10 +47,17 @@ export function takesInput(state: AgentState): boolean {
   return idleLike(state) || state === "running" || state === "limited" || state === "exited";
 }
 
-/** Approval and questions need the owner; they sort and badge first. */
-export function needsAttention(state: AgentState): boolean {
-  return agentNeedsAttention(state);
+/** `kit`'s answer for a state, asked of it once each: rows read it as they draw. */
+function perState(kit: (state: AgentState) => boolean): (state: AgentState) => boolean {
+  const yes = new Set(STATES.filter((state) => kit(state)));
+  return (state) => yes.has(state);
 }
+
+/** Approval and questions need the owner; they sort and badge first. */
+export const needsAttention = perState(agentNeedsAttention);
+
+/** It waits on the owner, out of usage too: the list's Needs you, and what "2 need you" counts. */
+export const waitsOnOwner = perState(agentWaitsOnOwner);
 
 /** What each agent state reads as, in the kit's words: "Ready", "Question waiting". */
 export const stateLabel = Object.fromEntries(STATES.map((state) => [state, agentStateLabel(state)])) as Record<AgentState, string>;
@@ -485,10 +492,6 @@ export function sourceLabel(message: Message): string | undefined {
   return origin.name ? `From ${origin.name}` : origin.kind === "process" ? "From a process" : "From a plugin";
 }
 
-export function numericId(message: Message): number {
-  return /^\d+$/.test(message.id) ? Number(message.id) : 0;
-}
-
 export function images(message: Message): Blob[] {
   return message.blobs.filter((blob) => blob.mime.startsWith("image/"));
 }
@@ -536,7 +539,7 @@ export function latestLine(message: Message): string {
 /** A text message without text, media, or buttons, as the kit reads it: a timer or an alert shows without text. */
 export const isBlank = (message: Message): boolean => !!message.blank;
 
-/** A running turn's elapsed time: "12s", "1m 20s", "1h 3m". */
+/** How long something has run: "12s" in its first minute, then "20m", "1h 3m". */
 export function elapsedText(ms: number): string {
   return kitElapsedText(Math.max(0, ms) / 1000);
 }
@@ -577,13 +580,6 @@ export function topicPlace(topic: Pick<Topic, "worker" | "sandbox">, worker?: Wi
   const on = topic.worker ?? worker;
   const place = agentPlace(on?.name, topic.sandbox?.name);
   return place && { ...place, worker: on?.id, sandboxName: place.sandbox ? topic.sandbox?.name : undefined };
-}
-
-/** The workers these chats run on, one per name, in name order, for a project's row. */
-export function topicWorkers(topics: readonly Topic[]): Wire.TopicWorker[] {
-  const byName = new Map<string, Wire.TopicWorker>();
-  for (const topic of topics) if (topic.worker && !byName.has(topic.worker.name)) byName.set(topic.worker.name, topic.worker);
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The worker a chat's agent runs on while it is out of reach, and read-only: the app is on another worker (paired with it, or

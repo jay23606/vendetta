@@ -20,7 +20,7 @@ export interface ProjectSummary {
   counts: Partial<Record<CountedState, number>>;
   /** Its exited conversations: exited chats, and history's exited conversations whose chat no list holds. */
   exited: number;
-  /** What a screen reader says of its counts: "2 running, 1 question waiting, 3 exited". */
+  /** What a screen reader says of its counts: "2 working, 1 question waiting, 3 ended". */
   spoken: string;
   /** What its vendetta.toml needs from the owner: trust, a fix, or approving what it added. */
   fileNeed?: FileNeed;

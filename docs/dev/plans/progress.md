@@ -1,6 +1,6 @@
 # Progress
 
-An agent's todo list, shown to the owner as **Progress**: a strip above the composer
+An agent's todo list, shown to the owner as **Progress**: a strip on the message box
 while the agent has a plan, one card in the chat when a plan is created, and a short
 update in the chat for each change. Items link to the agents and replies doing them
 and to the changes holding their work; the owner replies to an item as to a message.

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import declaredFixture from "../../../fixtures/kit/declared.json";
 import { setKnownHarnesses } from "./harnesses";
 import { startable } from "./models";
-import { type ProjectFile, agentLine, agentSetup, canTrust, changedRefusal, fileNeedsOwner, placeDeclared, fileStateLine, filesOf, parseProjectFiles, pendingLine, reasonText, scheduleLine, scheduleTarget, scheduleWhen } from "./projectFiles";
+import { type ProjectFile, agentLine, agentSetup, canTrust, changedRefusal, placeDeclared, fileStateLine, filesOf, parseProjectFiles, pendingLine, reasonText, scheduleLine, scheduleTarget, scheduleWhen } from "./projectFiles";
 import { parseStatus, targetProviders } from "./schedules";
 
 const harness = (id: string, name: string) => ({ id, name, capabilities: ["launch", "transcripts"], efforts: [], launchable: true, running: true });
@@ -116,15 +116,6 @@ describe("a file schedule in words", () => {
 
 describe("a file's section", () => {
   const file = (over: Partial<ProjectFile>): ProjectFile => ({ folder: "/p", project: "p", hash: "h", state: "trusted", trusted: true, agents: [], schedules: [], pending: [], ...over });
-
-  it("waits on the owner while untrusted, broken, or holding something to approve", () => {
-    expect(fileNeedsOwner(file({}))).toBe(false);
-    expect(fileNeedsOwner(file({ state: "missing" }))).toBe(false);
-    expect(fileNeedsOwner(file({ state: "untrusted", trusted: false }))).toBe(true);
-    expect(fileNeedsOwner(file({ state: "invalid", error: "bad" }))).toBe(true);
-    expect(fileNeedsOwner(file({ pending: [{ kind: "agent", id: "a" }] }))).toBe(true);
-  });
-
 
   it("states the file with what awaits approval", () => {
     expect(fileStateLine(file({ pending: [{ kind: "agent", id: "a" }, { kind: "schedule", id: "b" }] }))).toBe("Trusted · 2 awaiting approval");

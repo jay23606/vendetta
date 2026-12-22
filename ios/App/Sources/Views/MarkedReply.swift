@@ -27,9 +27,9 @@ struct MarkedReply: View {
             AudioBubble(blob: blob, owner: true)
         }
         if let transcript = spoken.transcript, !transcript.isEmpty {
-            Text(transcript).font(.subheadline)
+            Text(transcript).secondFont()
         } else if message.delivery != .failed && message.delivery != .rejected {
-            Text("Transcribing…").font(.caption).opacity(0.75)
+            Text("Transcribing…").font(.footnote).foregroundStyle(Quiet.ink2)
         }
     }
 
@@ -66,7 +66,7 @@ struct MarkedReply: View {
                 ForEach(marks) { mark in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(mark.number)")
-                            .font(.caption2.bold().monospacedDigit())
+                            .font(.system(size: 11, weight: .bold)).monospacedDigit()
                             .foregroundStyle(.black)
                             .frame(width: 18, height: 18)
                             .background(Color(uiColor: MarkDrawing.ink), in: Circle())
@@ -74,13 +74,13 @@ struct MarkedReply: View {
                             if let cue = mark.cue {
                                 CueMarkText(mark: mark, cue: cue, video: media.first { $0.id == mark.blob })
                             } else if !mark.summary.isEmpty, mark.time != nil {
-                                Text(mark.summary).font(.caption2).opacity(0.75)
+                                Text(mark.summary).font(.footnote).foregroundStyle(Quiet.ink2)
                             }
                             let said = spoken(mark.number)
                             // A cue suggestion says it all; a note is extra.
                             if !mark.note.isEmpty || (said == nil && mark.cue == nil) {
                                 Text(mark.note.isEmpty ? "No note" : mark.note)
-                                    .font(.subheadline)
+                                    .secondFont()
                                     .opacity(mark.note.isEmpty ? 0.7 : 1)
                             }
                             if let said { voice(said) }
@@ -179,7 +179,7 @@ struct MarkedPictureView: View {
                         .padding(5)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
             .contentShape(Rectangle())
             // Again on a tap, when the row comes back into view, and when the app comes back online.
             .task(id: "\(blob.id)@\(timeMs ?? -1) \(model.isOnline) \(attempt)") {
@@ -320,7 +320,7 @@ struct CueMarkText: View {
             Text(Self.heading(cue, role: track?.role, atMs: cue.edit == .add ? mark.time?.frameMs : nil) + (track.map { " · \($0.title)" } ?? ""))
                 .font(.caption2).opacity(0.75)
             if let words = Self.words(cue, current: cue.edit == .add ? nil : current) {
-                Text(words).font(.subheadline).strikethrough(cue.edit == .remove)
+                Text(words).secondFont().strikethrough(cue.edit == .remove)
             }
         }
         .task(id: track?.id) {
@@ -344,14 +344,14 @@ struct PageMarksReply: View {
             ForEach(marks, id: \.number) { mark in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(mark.number)")
-                        .font(.caption2.bold().monospacedDigit())
+                        .font(.system(size: 11, weight: .bold)).monospacedDigit()
                         .foregroundStyle(.black)
                         .frame(width: 18, height: 18)
                         .background(Color(uiColor: MarkDrawing.ink), in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
                         Text([mark.item, mark.where].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption2).opacity(0.75)
-                        Text(mark.note).font(.subheadline)
+                        Text(mark.note).secondFont()
                     }
                 }
                 .accessibilityElement(children: .combine)

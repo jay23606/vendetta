@@ -10,7 +10,8 @@ export function takeDigits(handler: (number: number) => boolean): () => void {
   };
 }
 
-/** Answers the waiting question with option `key`, when one is waiting and has it. */
-export function answerByDigit(key: string): boolean {
-  return !!answer && answer(Number(key));
+/** Answers the waiting question with option `key`, when one is waiting and has it. A key held down (`repeat`) is taken
+ * and answers nothing: it may have been pressed for another question. */
+export function answerByDigit(key: string, repeat: boolean): boolean {
+  return !!answer && (repeat || answer(Number(key)));
 }

@@ -129,7 +129,7 @@ final class VideoPlayback {
         loading = nil
     }
 
-    /// The owner's Try Again: a fresh start, whatever failed before.
+    /// The owner's Try again: a fresh start, whatever failed before.
     func retry(model: AppModel) async {
         let at = time
         let wasPlaying = playing

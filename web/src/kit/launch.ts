@@ -1,7 +1,6 @@
 // What a new agent starts with: its provider's model and effort, and the project it starts in.
-import { loginName, loginSource } from "./words";
+import { loginWords } from "./words";
 import type { ProjectGroup, Topic } from "./models";
-import { createArgs } from "./places";
 import * as kit from "./rust";
 export { idleWords } from "./agentToasts";
 import type { ProjectSession } from "./support";
@@ -99,10 +98,9 @@ function parsePlacement(value: unknown): { placement: NonNullable<Wire.LaunchOpt
 
 export const sameLogin = (a: Login | undefined, b: Login | undefined): boolean => !!a && !!b && a.provider === b.provider && a.source === b.source;
 
-/** An agent's logins as `info` gives them: "Claude: Coordinator · Codex: This worker". */
-export function loginsLine(logins: readonly Wire.AgentLogin[] | undefined): string | undefined {
-  if (!logins?.length) return undefined;
-  return logins.map((login) => `${loginName(login.provider)}: ${loginSource(login.source)}`).join(" · ");
+/** An agent's logins as `info` gives them, on `host`: "Claude on the coordinator · Codex on desk". */
+export function loginsLine(logins: readonly Wire.AgentLogin[] | undefined, host?: string): string | undefined {
+  return logins?.length ? logins.map((login) => loginWords(login, host)).join(" · ") : undefined;
 }
 
 /** A model and effort as the wire carries them, keeping only the parts named. */
@@ -190,17 +188,6 @@ export interface Choice {
   effort: string;
 }
 
-/**
- * What still applies after switching providers: a suggested model the new one
- * suggests too, and an effort it takes. A typed model is the old provider's.
- */
-export function keepChoice(choice: Choice, from: LaunchProvider | undefined, to: LaunchProvider | undefined): Choice {
-  const same = !!from && !!to && from.provider === to.provider;
-  const pick = { model: choice.model || null, effort: choice.effort || null };
-  const kept = JSON.parse(kit.launchKeptPick(JSON.stringify(pick), same, JSON.stringify(to?.models.map((m) => m.id) ?? []), JSON.stringify(to?.efforts ?? []))) as { model: string | null; effort: string | null };
-  return same ? choice : { model: kept.model ?? "", effort: kept.effort ?? "" };
-}
-
 /** Why the server would refuse a typed model, as it checks one; nothing when it would take it. */
 export const modelProblem = (model: string): string | undefined => kit.launchModelProblem(model);
 
@@ -212,15 +199,6 @@ export function choiceArgs(choice: Choice): { model?: string; effort?: string } 
 
 /** A choice left to the fallback, labelled with what that is when there is one: "Default (high)". */
 export const defaultLabel = (fallback: string | undefined): string => kit.launchDefaultLabel(fallback || undefined);
-
-/**
- * The `create` argument for a new manager's team: the provider's choice with only
- * the parts set, or nothing when both are left to the config.
- */
-export function teamArg(provider: string | undefined, choice: Choice): Record<string, Wire.LaunchChoice> | undefined {
-  const set = choiceArgs(choice);
-  return provider && (set.model || set.effort) ? { [provider]: set } : undefined;
-}
 
 /** `agents team_choices` and `set_team_choice` replies: each provider's choice; nothing when the reply has no choices. */
 export function parseTeamChoices(value: unknown): Record<string, Wire.LaunchChoice> | undefined {
@@ -250,12 +228,14 @@ export function teamChoiceArgs(topic: string, provider: string, choice: Choice):
   return { topic, provider, ...choiceArgs(choice) };
 }
 
-/**
- * Whether a chat's agent takes another model or effort now: it runs here, not
- * on a sandbox or another person's share, and its provider changes them live.
- */
+/** Whether a chat's agent could take another model or effort: it runs here, not on a sandbox or another person's share. */
+export function choicePossible(topic: Pick<Topic, "state" | "shared" | "sandbox"> | undefined): boolean {
+  return !!topic && topic.state !== "exited" && !topic.shared && !topic.sandbox;
+}
+
+/** Whether it takes one now: its provider changes them live too. */
 export function choiceOffered(topic: Pick<Topic, "state" | "shared" | "sandbox"> | undefined, choices: LaunchProvider | undefined): boolean {
-  return !!topic && topic.state !== "exited" && !topic.shared && !topic.sandbox && choices?.live === true;
+  return choicePossible(topic) && choices?.live === true;
 }
 
 /** `agents set_choice`'s reply; nothing when it cannot be read. */
@@ -308,26 +288,14 @@ export function sharedProjects(groups: Readonly<Record<string, ProjectGroup>>): 
 /** Chats as a new agent's project: no folder of its own to name. */
 export const CHATS_PROJECT: LaunchProject = { name: CHATS, cwd: "", chats: true };
 
-/** What a project list says under Chats, where a folder would be. */
-export const CHATS_NOTE = "A new folder for each chat";
-
-/**
- * Where `agents create` starts an agent in a project: Chats sends no project
- * and no folder, so the worker starts it in a new folder there; a record its
- * id, and `place` when not its default; a shared one its name and its group.
- */
-export function launchWhere(p: LaunchProject, place?: string): { project?: string; cwd?: string; group?: string; project_id?: string; place?: string } {
-  return createArgs(p, place);
-}
-
 /** A project a new agent can start in; one another person shares names its `group` here and who shares it; `chats` is Chats. */
-export type LaunchProject = ProjectSession & { group?: string; by?: string; chats?: true };
+export type LaunchProject = ProjectSession & { group?: string; by?: string; chats?: true; /** Picked, and no longer listed since. */ gone?: true };
 
 /** A project's key among those offered: a shared one may have an own one's name. */
 export const launchKey = (p: LaunchProject) => p.group ?? p.name;
 
 /**
- * Where a new or resumed agent starts, for saying so: in a sandbox project's
+ * Where a new or resumed agent starts: in a sandbox project's
  * sandbox; in the project, for a person who uses Vendetta only through its apps;
  * or, for the admin's own projects, in the project's Agents window on the host.
  */
@@ -335,37 +303,6 @@ export type LaunchPlace = "sandbox" | "app" | "terminal";
 
 export function launchPlace(admin: boolean | undefined, sandbox: boolean): LaunchPlace {
   return sandbox ? "sandbox" : admin ? "terminal" : "app";
-}
-
-/** The harnesses a new agent can run: the server's launch options, else the `launchable` harnesses. */
-export function launchableProviders(options: LaunchOptions | undefined, harnesses: readonly Wire.Harness[]): string[] {
-  return options ? options.providers.map((p) => p.provider) : harnesses.filter((h) => h.launchable).map((h) => h.id);
-}
-
-/** The harnesses a project sandbox runs: those with `sandboxes`. */
-export function sandboxProviders(harnesses: readonly Wire.Harness[]): string[] {
-  return harnesses.filter((h) => h.capabilities.includes("sandboxes")).map((h) => h.id);
-}
-
-/** The harness a launch in a project sandbox names, as the worker picks one: the chosen one when sandboxes run it, else the default when they do, else Claude, else the first they run; none when they run none. */
-export function sandboxProvider(harnesses: readonly Wire.Harness[], chosen: string, fallback: string | undefined): string | undefined {
-  const ids = sandboxProviders(harnesses);
-  if (ids.includes(chosen)) return chosen;
-  if (fallback && ids.includes(fallback)) return fallback;
-  return ids.includes("claude") ? "claude" : ids[0];
-}
-
-/** What a sandbox's project says while a harness sandboxes do not run is picked: its names and "only". */
-export function sandboxOnlyWords(harnesses: readonly Wire.Harness[]): string {
-  const names = harnesses.filter((h) => h.capabilities.includes("sandboxes")).map((h) => h.name);
-  return names.length ? `${names.join(", ")} only` : "No agents";
-}
-
-/** What a new agent's dialog says about where it starts. */
-export function launchNote(place: LaunchPlace, manager: boolean): string {
-  if (place === "sandbox") return manager ? "The manager starts in the project’s sandbox and runs its team there." : "It starts in the project’s sandbox.";
-  if (place === "app") return manager ? "The manager starts in the project and runs its team there." : "It starts in the project.";
-  return `${manager ? "Managers open in the project’s Agents window and run their team from there." : "New agents open in the project’s Agents window."} Approvals still need you at the terminal.`;
 }
 
 /** What resuming a conversation says it does. */

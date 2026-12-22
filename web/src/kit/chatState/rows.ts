@@ -1,25 +1,45 @@
 // Chat row presentation, previews, queued cards, plan bars, quotes, and calendar days.
 import * as kit from "../rust";
-import type { AgentState, ChatRow, Message, Resolution, Topic } from "../models";
+import { type AgentState, type ChatRow, type Message, type Resolution, type Topic, needsAttention } from "../models";
 import type * as Wire from "../wire";
 import { type ChatState, engineReading, key } from "./engine";
 import { latest } from "./messages";
 
-/** What a chat's row says under its title while its agent is in `agent`, from its newest message; none while it holds none. */
-export function rowPreview(state: ChatState, topic: string | undefined, agent: AgentState): string | undefined {
-  // Once per state and chat: every row asks on each change of the store, and the state rarely changes.
-  let known = previews.get(state);
-  if (!known) previews.set(state, (known = new Map()));
-  const k = `${topic ?? ""}\u0000${agent}`;
-  if (known.has(k)) return known.get(k);
-  const line = engineReading(state)?.rowPreview(topic, agent) ?? undefined;
-  known.set(k, line);
-  return line;
+/** `read`, once per state and chat: every row asks on each change of the store, and the state rarely changes. */
+function once<T>(read: (state: ChatState, topic: string | undefined, agent: AgentState) => T) {
+  const answers = new WeakMap<ChatState, Map<string, T>>();
+  return (state: ChatState, topic: string | undefined, agent: AgentState): T => {
+    let known = answers.get(state);
+    if (!known) answers.set(state, (known = new Map()));
+    const k = `${topic ?? ""}\u0000${agent}`;
+    if (!known.has(k)) known.set(k, read(state, topic, agent));
+    return known.get(k) as T;
+  };
 }
 
-const previews = new WeakMap<ChatState, Map<string, string | undefined>>();
+/** What a chat's row says under its title while its agent is in `agent`, from its newest message; none while it holds none. */
+export const rowPreview = once((state, topic, agent) => engineReading(state)?.rowPreview(topic, agent) ?? undefined);
 
-/** A message sent while a chat's agent works, as the card above the composer shows it (`queued::Card`). */
+/** What a chat waits on the owner for (`chat::Asking`). */
+export interface Asking {
+  /** The message whose buttons answer it here; none while only its terminal can, or only the person who shares it. */
+  message: string | null;
+  /** What it asks, in one line. */
+  text: string | null;
+  /** Whether `text` says all of it, so it can be allowed beside that line alone. */
+  whole: boolean;
+}
+
+/**
+ * What a chat waits for while its agent is in `agent`, in a state that asks something. The words beside a chat and the
+ * buttons on its card both come from here, so a button answers only what stands above it.
+ */
+export const asking = once((state, topic, agent): Asking | undefined => {
+  const json = needsAttention(agent) ? engineReading(state)?.asking(topic, agent) : undefined;
+  return json ? (JSON.parse(json) as Asking) : undefined;
+});
+
+/** A message sent while a chat's agent works, as its card in the message box shows it (`queued::Card`). */
 export interface QueuedCard {
   id: string;
   text: string;
@@ -30,13 +50,16 @@ export interface QueuedCard {
   actions: ("send_now" | "edit" | "remove")[];
 }
 
-/** The cards above a chat's composer: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
+/** The cards of a chat's message box: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
 export function queued(state: ChatState, topic: string | undefined, running: boolean, deliversNow: boolean): { cards: QueuedCard[]; paused: boolean } {
   const json = engineReading(state)?.queued(topic, running, deliversNow);
   return json ? JSON.parse(json) : { cards: [], paused: false };
 }
 
-/** The pinned plan as one bar: done of total, the step in hand, and the fill (`plan_bar::PlanBar`); none without a plan. */
+/** What waits to be sent, in words: "2 queued", "Queue paused, 2" (`queued::summary`). */
+export const queueSummary = (items: number, paused = false, dropped = 0): string => kit.queueSummary(items, paused, dropped);
+
+/** The plan as one line: done of total, the step in hand, and the fill (`plan_bar::PlanBar`); none without a plan. */
 export interface PlanBar {
   done: number;
   total: number;
@@ -44,6 +67,8 @@ export interface PlanBar {
   step?: string;
   /** That step's status. */
   stepStatus?: "running" | "blocked" | "pending";
+  /** The step in words, "Plan finished" once there is none. */
+  says: string;
   fraction: number;
   finished: boolean;
   blocked: boolean;
@@ -92,9 +117,14 @@ export function commandMarkdown(state: ChatState, message: Pick<Message, "topic"
   return engineReading(state)?.commandMarkdown(message.topic, message.id) ?? message.text;
 }
 
-/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
-export function priorityCardsJson(state: ChatState): string {
-  return engineReading(state)?.priorityCards() ?? "[]";
+/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. `away`: the hosts out of reach. */
+export function priorityCardsJson(state: ChatState, away: string[]): string {
+  return engineReading(state)?.priorityCards(away) ?? "[]";
+}
+
+/** The same for every agent, a team's members too. */
+export function openCardsJson(state: ChatState, away: string[]): string {
+  return engineReading(state)?.openCards(away) ?? "[]";
 }
 
 /** What the server's voice reads of a message: a turn's responses without its thinking, else its text. */

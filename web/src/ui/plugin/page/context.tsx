@@ -1,9 +1,9 @@
 // Page context, shared constants/helpers, followOn navigation, and app dialogs for PluginPage.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { UiOn, UiPage, PageLayout } from "../../../kit/ui";
 import { childrenOf, readOf } from "../../../kit/ui";
-import { type UiTarget, targetOf } from "../../../model/slices/ui";
-import { store } from "../../../model/store";
+import { type UiTarget, pageKey, targetOf } from "../../../model/slices/ui";
+import { parseRoute, store, useApp } from "../../../model/store";
 import type { Confirmation } from "../../common";
 import { NewChat } from "../../NewChat";
 import { type Facet } from "../filters";
@@ -17,7 +17,6 @@ export const text = (v: unknown) => (typeof v === "string" ? v : "");
 export const readPreview = (node: ReturnType<typeof shown> | undefined) => readOf(node).preview;
 const TONE: Record<string, string> = { ask: "tone-ask-text", alarm: "tone-alarm-text", ok: "tone-live-text", accent: "ui-tone-accent", muted: "muted" };
 export const toneClass = (tone: unknown) => (typeof tone === "string" ? TONE[tone] : undefined);
-export const LANE_STATES: ReadonlySet<string> = new Set(["question", "running", "idle", "exited"]);
 /** How wide a page's content must be to show changes side by side. */
 export const SPLIT_WIDTH = 860;
 
@@ -28,8 +27,20 @@ export const openingAs = (plugin: string, on: UiOn | undefined, label: string) =
   if (on && "page" in on && label) opening.set(`${plugin}/${on.page}`, label);
 };
 
-/** The page of the same plugin each page was opened from, for its way back: iOS has its navigation stack, the web draws one. */
-export const cameFrom = new Map<string, string>();
+/** The screen the shown page was opened from, for its way back, as iOS has its navigation stack: its address and, of a plugin's page, its title. */
+export function useCameFrom(): { href: string; title?: string } | undefined {
+  const href = useApp((s) => s.cameFrom[0]);
+  const route = useMemo(() => (href ? parseRoute(href) : undefined), [href]);
+  const title = useApp((s) => (route?.kind === "plugin" ? s.uiPages.get(pageKey(route.plugin, route.page))?.data?.title : undefined));
+  return href ? { href, title } : undefined;
+}
+
+/** The page a page's own way back (`back`) opens, by id. */
+export function pageAbove(page: UiPage | undefined): string | undefined {
+  const node = Object.values(page?.nodes ?? {}).find((n) => n.back === true);
+  const on = node && readOf(node).on;
+  return on && "page" in on ? on.page : undefined;
+}
 
 /** Opens a web link outside the app. */
 export const openUrl = (url: string) => void window.open(url, "_blank", "noopener,noreferrer");
@@ -46,6 +57,8 @@ export interface PageContext {
   pageId: string;
   page: UiPage;
   narrow: boolean;
+  /** Drawn in a chat's side panel rather than as a screen. */
+  embedded?: boolean;
   /** The page through the filter at this width, from the kit. */
   vis: PageLayout;
   filter: import("../../../kit/ui").UiFilter;
@@ -70,7 +83,7 @@ export interface PageContext {
 export const Page = createContext<PageContext | null>(null);
 export const usePage = () => useContext(Page)!;
 /** Where a node is drawn, which some kinds draw differently in. */
-export const Place = createContext<{ lane?: string; rows?: "strip" | "list" | "notices" }>({});
+export const Place = createContext<{ lane?: string; rows?: "strip" | "list" | "notices"; tile?: boolean }>({});
 
 /** Whether a node draws: a known kind and route, at this width, through the filter, as the kit laid the page out. */
 export function shown(c: PageContext, key: string): import("../../../kit/ui").UiNode | undefined {
@@ -106,9 +119,8 @@ export function followOn(
   if ("copy" in on) return void copyToClipboard(on.copy);
   if ("filter" in on) return here.filter(on.filter);
   if ("action" in on) return void store.uiAction(plugin, node, { page: pageId, item, choice, ...(fields ? { context: { fields } } : {}) });
-  if ("page" in on && on.page !== pageId && !inPlace) cameFrom.set(`${plugin}/${on.page}`, pageId);
   const target = targetOf(plugin, on);
-  if (target?.kind === "route") store.show(target.route, inPlace);
+  if (target?.kind === "route") store.show(target.route, inPlace, "page" in on);
   else if (target?.kind === "terminal") store.inspect(target.topic);
   else if (target?.kind === "new_agent" || target?.kind === "forward") here.dialog(target);
 }

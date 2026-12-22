@@ -65,8 +65,8 @@ Voice mode needs [transcription](/using/voice/#transcription) set up on the host
 
 | | Where |
 | --- | --- |
-| Web client | **Voice mode** in the chat's header or its menu, the **Voice** chip above the message box, or **Voice mode** in a chat's menu in the list. While a turn runs, the button is on the working line. |
-| iPhone | **Voice Mode** in the chat's menu, or **Voice** by the message box (on the working line while a turn runs) |
+| Web client | **Voice mode**, the waveform in the message box, or in the chat's menu |
+| iPhone | **Voice**, the waveform in the message box, or **Voice mode** in the chat's menu |
 
 A panel replaces the message box: an orb that moves with your voice, a status line, and a hint.
 
@@ -138,8 +138,8 @@ In another chat the call shows as a small bar with its state, Mute, and End; tap
 
 | | Where |
 | --- | --- |
-| Web client | **Talk to Master** at the top of the sidebar; or <kbd>V</kbd> ([keys](/using/search-keyboard/#go-to)) |
-| iPhone | The waveform button on the home screen |
+| Web client | **Talk to Master** in <kbd>Ctrl</kbd>+<kbd>K</kbd>, or <kbd>V</kbd> ([keys](/using/search-keyboard/#go-to)); on a phone, **Voice** in the tab bar |
+| iPhone | **Voice** in the tab bar |
 
 It needs transcription, as voice mode does, and is hidden in Simple. See [Master, managers, teams](/using/master/) for what the Master can do.
 
@@ -149,8 +149,8 @@ Command mode is an open line to the Master: you talk, it answers aloud, and betw
 
 | | Where |
 | --- | --- |
-| Web client | **Command**, the headset at the top of the sidebar, or <kbd>K</kbd> |
-| iPhone | The headset beside Chats and History |
+| Web client | **Command mode** in <kbd>Ctrl</kbd>+<kbd>K</kbd>, or <kbd>K</kbd>; on a phone, in **More** |
+| iPhone | **Command mode** in **More** |
 
 While any device is in command mode, the worker sends the Master the command feed: the questions, approvals, errors, finished turns, and exits of agents that would alert you, managers' own turns, and every agent's approvals. Questions, approvals, and errors arrive within seconds, finished turns about a minute later, grouped. The Master says what needs you, after a short tone and never over you; that device's other notifications stay silent meanwhile. Your words reach the Master marked as heard aloud, with the agent you have open, so "tell it…" means that one, and "what's new?" hears everything still pending.
 
@@ -165,7 +165,7 @@ The screen shows the Master's latest reply large and earlier ones smaller above.
 
 ### Questions and approvals
 
-Every open question and approval the feed covers shows as a card pinned at the top until answered, with **Open** for its chat. A new one plays a tone and is read at once, after you finish speaking. An approval card has **Allow once** and **Deny** (<kbd>A</kbd> and <kbd>D</kbd> while only one waits). Say "allow" or "deny": the app reads it back ("Allowing Bash: git push… for Release notes") and sends your answer 3 seconds later unless you say "cancel" or press **Cancel**. It answers the agent open beside the Master, else the only one waiting; with several, say the agent's name. The Master never answers approvals. **Back to call** sets the waiting cards aside until a new one comes; on the iPhone a question or approval takes the screen with its answers.
+Every open question and approval the feed covers shows as a card pinned at the top until answered, with **Open** for its chat. A new one plays a tone and is read at once, after you finish speaking. An approval card has **Allow once** and **Deny** (<kbd>A</kbd> and <kbd>D</kbd> for the agent open beside the Master, else for the only one waiting). Say "allow" or "deny": the app reads it back ("Allowing Bash: git push… for Release notes") and sends your answer 3 seconds later unless you say "cancel" or press **Cancel**. With several waiting, say the agent's name. "Allow" answers a request that you could see, or that had been read to you whole, as you began to speak; any other comes to the screen first, and you say it again. One that can't be shown whole has **Open** instead: allow it in its chat. The Master never answers approvals. **Back to call** sets the waiting cards aside until a new one comes; on the iPhone a question or approval takes the screen with its answers.
 
 ### Words it handles itself
 

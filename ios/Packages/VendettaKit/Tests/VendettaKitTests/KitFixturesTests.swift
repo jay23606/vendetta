@@ -46,7 +46,7 @@ final class KitFixturesTests: XCTestCase {
         }
     }
 
-    func testApprovalCardsFoldCommandsAndEditsAndGroupInRuns() throws {
+    func testApprovalCardsFoldCommandsAndEditsAndSayEveryArgument() throws {
         let cases = try fixture("approvals")
         let cards = cases["cards"].array ?? []
         XCTAssertFalse(cards.isEmpty)
@@ -64,14 +64,14 @@ final class KitFixturesTests: XCTestCase {
             XCTAssertEqual(card.diff.map { "\($0.sign)\($0.text)" },
                            (expected["diff"].array ?? []).map { ($0["sign"].string ?? "") + ($0["text"].string ?? "") }, name)
             XCTAssertEqual(Double(card.diffFolded), expected["diff_folded"].number, name)
+            XCTAssertEqual(card.args, expected["args"].string, name)
+            XCTAssertEqual(card.argsFolded, expected["args_folded"].string, name)
+            XCTAssertEqual(card.partial?.note, expected["partial"]["note"].string, name)
+            XCTAssertEqual(card.partial?.confirm, expected["partial"]["confirm"].string, name)
             XCTAssertEqual(card.reason, expected["reason"].string, name)
             XCTAssertEqual(card.open, expected["open"].bool, name)
             XCTAssertEqual(card.outcome, expected["outcome"].string, name)
             XCTAssertEqual(card.note, expected["note"].string, name)
-        }
-        for item in cases["groups"].array ?? [] {
-            let flags = (item["approvals"].array ?? []).map { $0.bool ?? false }
-            XCTAssertEqual(approvalGroupPlaces(approvals: flags).map { "\($0)" }, (item["places"].array ?? []).compactMap(\.string))
         }
     }
 

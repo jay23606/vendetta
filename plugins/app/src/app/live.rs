@@ -1,10 +1,10 @@
 //! What the app's Live Activities show: the status activity, counted from
-//! the Overview's lanes with a row per busy project, and the agents' own, as
+//! the Overview's lanes, and the agents' own, as
 //! the router last listed them. `crate::live_activity` pushes both.
 
 use super::{App, State, wire};
 use crate::Destination;
-use vendetta_kit::live::{Ask, AskKind, AskOption, Content, Summary, Tone};
+use vendetta_kit::live::{Ask, AskKind, AskOption, Content, Summary};
 
 /// An agent's or plugin's activity as the app shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +29,7 @@ pub(crate) struct LaneAgent {
     pub title: String,
     pub topic: Option<String>,
     pub approval: bool,
+    pub limited: bool,
 }
 
 /// The Overview's live lanes as the router last read them.
@@ -36,35 +37,17 @@ pub(crate) struct LaneAgent {
 pub(crate) struct Lanes {
     pub needs: Vec<LaneAgent>,
     pub working: Vec<LaneAgent>,
-    pub projects: Vec<vendetta_kit::live::ProjectCount>,
-    pub ready: u32,
-    pub machines: u32,
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
 
-fn approval_text(approval: &wire::Approval) -> String {
-    approval
-        .title
-        .clone()
-        .or_else(|| approval.code.clone())
-        .or_else(|| approval.path.clone())
-        .unwrap_or_else(|| approval.tool.clone())
-}
-
-/// At most `limit` characters on one line.
-/// Whether one press answers it now; unknown counts as yes.
-fn answerable(how: Option<&wire::Answerable>) -> bool {
-    how.is_none_or(|how| how.by == wire::AnswerBy::Now)
-}
-
+/// At most `limit` characters on one line, cut after a whole word unless that
+/// would leave less than half.
 fn line(text: &str, limit: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= limit {
         return flat;
     }
-    let mut out: String = flat.chars().take(limit - 1).collect();
-    out.push('…');
-    out
+    vendetta_kit::command::clip(&flat, limit - 1)
 }
 
 /// What started an agent's or a plugin's activity, as its small line names
@@ -89,93 +72,115 @@ fn source(
 }
 
 impl State {
-    /// `lanes {asking, approvals, working}`: the Overview's Needs you lane
-    /// split into questions and approvals, and its Working lane, counted as
-    /// the status activity counts them; `None` until the router has read the
-    /// overview.
-    pub(crate) fn lanes_frame(&self) -> Option<serde_json::Value> {
-        let lanes = self.lanes.as_ref()?;
-        let approvals = lanes.needs.iter().filter(|agent| agent.approval).count();
-        Some(serde_json::json!({
-            "type": "lanes",
-            "asking": lanes.needs.len() - approvals,
-            "approvals": approvals,
-            "working": lanes.working.len(),
-        }))
+    /// Whether a chat's agent hears an answer given here, as the apps judge it
+    /// (`Topic::in_reach`): its host, its sandbox and the share are all there.
+    fn in_reach(&self, topic: &str) -> bool {
+        let host = self.topic_worker(topic);
+        let gone = |host: &wire::TopicWorker| {
+            let mut known = self.workers.iter();
+            known.any(|at| at.id == host.id && at.state == wire::WorkerState::Unreachable)
+        };
+        let sandbox = self.sandboxes.get(topic);
+        let from = self.shared.get(topic);
+        !host.as_ref().is_some_and(gone)
+            && sandbox.is_none_or(|sandbox| sandbox.state == wire::SandboxState::Running)
+            && from.is_none_or(|from| from.state == wire::PeerState::Linked)
     }
 
-    /// What a chat asks: its newest open question or approval, as the lock
-    /// screen answers it. A question carries its options only when one press
-    /// answers it and they fit; an approval carries Allow once. Without
-    /// `preview` the text is left out and a question's options with it.
+    /// What a chat asks, the request its row and its card name
+    /// (`Chat::asking`): its newest open question or approval whose buttons
+    /// still stand, else its newest, as the lock screen answers it. A question
+    /// carries its options only when one press answers it and they fit; an
+    /// approval Allow once and Deny, only under all it allows; neither where
+    /// this person can't answer it from here. Without `preview` the text is
+    /// left out and every answer with it. One out of usage asks nothing.
     fn ask(&self, agent: &LaneAgent, preview: bool) -> Option<Ask> {
+        if agent.limited {
+            return None;
+        }
         let topic = agent.topic.as_deref()?;
         let wanted = if agent.approval {
             AskKind::Approval
         } else {
             AskKind::Question
         };
-        let message = self
-            .messages
-            .get(&Some(topic.to_owned()))?
-            .iter()
-            .rev()
-            .find(|message| match wanted {
-                AskKind::Question => message.question.as_ref().is_some_and(|q| !q.resolved),
-                AskKind::Approval => message
-                    .approval
-                    .as_ref()
-                    .is_some_and(|approval| approval.decision.is_none()),
-            })?;
+        let open = |message: &&wire::Message| match wanted {
+            AskKind::Question => message.question.as_ref().is_some_and(|q| !q.resolved),
+            AskKind::Approval => message
+                .approval
+                .as_ref()
+                .is_some_and(|approval| approval.decision.is_none()),
+        };
+        let held = self.messages.get(&Some(topic.to_owned()))?;
+        let stands = |message: &&wire::Message| open(message) && !message.buttons.is_empty();
+        let newest = held.iter().rev().find(stands);
+        let message = newest.or_else(|| held.iter().rev().find(open))?;
+        let from = self.shared.get(topic);
+        let shared = from.map(|from| from.state == wire::PeerState::Linked);
+        let here = |how: Option<&wire::Answerable>| {
+            vendetta_kit::question::shows_buttons(
+                !message.buttons.is_empty(),
+                how,
+                shared,
+                wanted == AskKind::Approval,
+            ) && self.in_reach(topic)
+        };
         let (kind, text, options) = if wanted == AskKind::Approval {
             let approval = message.approval.as_ref()?;
-            let allow = message
-                .buttons
-                .iter()
-                .flatten()
-                .filter(|button| {
-                    !matches!(
-                        button.role,
-                        Some(wire::ButtonRole::Destructive | wire::ButtonRole::Cancel)
-                    ) && !button.text.to_lowercase().starts_with("deny")
-                })
-                .find(|button| button.text.to_lowercase().contains("allow"))
-                .filter(|_| answerable(approval.answerable.as_ref()));
-            (
-                AskKind::Approval,
-                approval_text(approval),
-                allow
+            // As the apps' cards and rows say it.
+            let text = vendetta_kit::chat_row::asks(approval).unwrap_or_default();
+            let whole = !text.is_empty()
+                && vendetta_kit::chat_row::says_all(approval)
+                && line(&text, vendetta_kit::live::MAX_ASK_TEXT) == line(&text, usize::MAX);
+            let denies = |button: &wire::Button| button.text.to_lowercase().starts_with("deny");
+            let allows = |button: &wire::Button| {
+                !matches!(
+                    button.role,
+                    Some(wire::ButtonRole::Destructive | wire::ButtonRole::Cancel)
+                ) && !denies(button)
+                    && button.text.to_lowercase().contains("allow")
+            };
+            let button = |takes: &dyn Fn(&wire::Button) -> bool, label: &str| {
+                let mut buttons = message.buttons.iter().flatten();
+                buttons
+                    .find(|button| takes(button))
                     .map(|button| AskOption {
-                        label: "Allow".into(),
+                        label: label.into(),
                         data: button.data.clone(),
                     })
-                    .into_iter()
-                    .collect::<Vec<_>>(),
-            )
+            };
+            let options = match button(&allows, "Allow") {
+                Some(allow) if preview && whole && here(approval.answerable.as_ref()) => {
+                    [Some(allow), button(&denies, "Deny")]
+                        .into_iter()
+                        .flatten()
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            (AskKind::Approval, text, options)
         } else {
             let question = message.question.as_ref()?;
-            let options = if question.submits_on_pick
-                && preview
-                && answerable(question.answerable.as_ref())
-            {
-                // The recommended answers first, then in the order asked.
-                let mut options: Vec<&wire::QuestionOption> = question.options.iter().collect();
-                options.sort_by_key(|option| !option.recommended);
-                options
-                    .into_iter()
-                    .filter(|option| {
-                        option.label.chars().count() <= vendetta_kit::live::MAX_OPTION_LABEL
-                            && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
-                    })
-                    .take(vendetta_kit::live::MAX_ASK_OPTIONS)
-                    .map(|option| AskOption {
-                        label: option.label.clone(),
-                        data: option.data.clone(),
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let options =
+                if question.submits_on_pick && preview && here(question.answerable.as_ref()) {
+                    // The recommended answers first, then in the order asked.
+                    let mut options: Vec<&wire::QuestionOption> = question.options.iter().collect();
+                    options.sort_by_key(|option| !option.recommended);
+                    options
+                        .into_iter()
+                        .filter(|option| {
+                            option.label.chars().count() <= vendetta_kit::live::MAX_OPTION_LABEL
+                                && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
+                        })
+                        .take(vendetta_kit::live::MAX_ASK_OPTIONS)
+                        .map(|option| AskOption {
+                            label: option.label.clone(),
+                            data: option.data.clone(),
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
             (AskKind::Question, question.prompt.clone(), options)
         };
         let options: Vec<AskOption> = options
@@ -201,6 +206,10 @@ impl State {
             } else {
                 agent_title
             },
+            host: self
+                .topic_worker(topic)
+                .map(|worker| line(&worker.name, vendetta_kit::live::MAX_HOST))
+                .filter(|host| !host.is_empty()),
             text: Some(line(&text, vendetta_kit::live::MAX_ASK_TEXT))
                 .filter(|text| preview && !text.is_empty()),
             since: Some(message.ts).filter(|ts: &i64| *ts > 0),
@@ -208,56 +217,51 @@ impl State {
         })
     }
 
-    /// The status activity, counted as the Overview's lanes count, muted
-    /// agents and all: the fleet's counts, and the longest-waiting question
-    /// and approval, each with the answers a press sends (its text only with
-    /// `preview`). A tap opens the chat that waits longest, else the most
-    /// recently active working agent's. Each provider's usage left follows.
+    /// Whether the owner put a chat away: snoozed until later, or settled.
+    fn put_away(&self, topic: Option<&str>, now_ms: i64) -> bool {
+        topic
+            .and_then(|topic| self.persisted.topics.get(topic))
+            .is_some_and(|meta| {
+                meta.settled.is_some() || meta.snoozed_until_ms.is_some_and(|until| until > now_ms)
+            })
+    }
+
+    /// The status activity, counted as the Overview's lanes count, but for the
+    /// chats the owner put away: the fleet's counts, and the longest waits, an
+    /// approval always among them, each with the answers a press sends (its
+    /// text only with `preview`). A tap opens the chat that waits longest, else
+    /// the most recently active working agent's. Each plan's usage follows.
     /// `None` until the router has read the overview.
     pub(crate) fn live_status(&self, preview: bool) -> Option<StatusLive> {
         let lanes = self.lanes.as_ref()?;
-        let approvals = lanes.needs.iter().filter(|agent| agent.approval).count() as u32;
+        let now_ms = crate::app_devices::now_ms();
+        let kept = |lane: &'_ [LaneAgent]| -> Vec<LaneAgent> {
+            lane.iter()
+                .filter(|agent| !self.put_away(agent.topic.as_deref(), now_ms))
+                .cloned()
+                .collect()
+        };
+        let (needs, working) = (kept(&lanes.needs), kept(&lanes.working));
         let summary = Summary {
-            needs: lanes.needs.len() as u32,
-            working: lanes.working.len() as u32,
-            approvals,
-            ready: lanes.ready,
-            machines: lanes.machines,
+            needs: needs.len() as u32,
+            working: working.len() as u32,
+            approvals: needs.iter().filter(|agent| agent.approval).count() as u32,
+            limited: needs.iter().filter(|agent| agent.limited).count() as u32,
         };
-        let mut asks: Vec<Ask> = Vec::new();
-        for approval in [false, true] {
-            if let Some(ask) = lanes
-                .needs
-                .iter()
-                .filter(|agent| agent.approval == approval)
-                .find_map(|agent| self.ask(agent, preview))
-            {
-                asks.push(ask);
-            }
-        }
-        // The longest wait first.
-        asks.sort_by_key(|ask| ask.since.unwrap_or(i64::MAX));
-        let projects: Vec<_> = lanes
-            .projects
+        let mut asks: Vec<Ask> = needs
             .iter()
-            .take(vendetta_kit::live::MAX_PROJECTS)
-            .map(|row| vendetta_kit::live::ProjectCount {
-                name: line(&row.name, vendetta_kit::live::MAX_PROJECT_NAME),
-                count: row.count,
-            })
+            .filter_map(|agent| self.ask(agent, preview))
             .collect();
-        let more = (lanes.projects.len() > projects.len())
-            .then(|| (lanes.projects.len() - projects.len()) as u32);
-        let first = lanes.needs.first();
-        let (icon, tone) = if first.is_some_and(|first| first.approval) {
-            ("hand.raised", Tone::Ask)
-        } else if first.is_some() {
-            ("questionmark.bubble", Tone::Ask)
-        } else if summary.working > 0 {
-            ("gearshape.2", Tone::Accent)
-        } else {
-            ("checkmark.circle", Tone::Ok)
-        };
+        // The longest wait first; an approval that would not fit takes the last place.
+        asks.sort_by_key(|ask| ask.since.unwrap_or(i64::MAX));
+        let most = vendetta_kit::live::MAX_ASKS;
+        if let Some(at) = asks.iter().position(|ask| ask.kind == AskKind::Approval)
+            && at >= most
+        {
+            asks.swap(most - 1, at);
+        }
+        asks.truncate(most);
+        let first = asks.first().map(|ask| ask.topic.clone());
         let title = if summary.needs > 0 {
             format!(
                 "{} need{} you",
@@ -266,23 +270,20 @@ impl State {
             )
         } else if summary.working > 0 {
             format!("{} working", summary.working)
-        } else if summary.ready > 0 {
-            format!("{} ready", summary.ready)
         } else {
-            "All quiet".to_owned()
+            "Nothing running".to_owned()
         };
         let content = Content {
             title,
-            icon: Some(icon.into()),
-            tone: Some(tone),
             summary: Some(summary),
             asks,
-            projects,
-            more,
             usage: lanes.usage.clone(),
-            topic: first
-                .or(lanes.working.first())
-                .and_then(|agent| agent.topic.clone()),
+            topic: first.or_else(|| {
+                needs
+                    .first()
+                    .or(working.first())
+                    .and_then(|agent| agent.topic.clone())
+            }),
             ..Content::default()
         };
         Some(StatusLive { content })
@@ -302,30 +303,14 @@ impl App {
                 .and_then(|destination| Self::check(state, destination).ok())
                 .flatten(),
             approval: agent.approval,
+            limited: agent.limited,
         };
         let lanes = Lanes {
             needs: source.needs.iter().map(|a| agent(a, &state)).collect(),
             working: source.working.iter().map(|a| agent(a, &state)).collect(),
-            projects: source.projects.clone(),
-            ready: source.ready,
-            machines: source.machines,
             usage: source.usage.clone(),
         };
-        let before = state.lanes_frame();
         state.lanes = Some(lanes);
-        // The home screen's counts follow the Overview's lanes, as the status
-        // activity does: every open device hears of a change at once.
-        let after = state.lanes_frame();
-        if before != after
-            && let Some(frame) = after
-        {
-            let open: Vec<u64> = state.open.iter().copied().collect();
-            for connection in open {
-                state.reply(connection, frame.clone());
-            }
-            drop(state);
-            self.hub.changed.notify_all();
-        }
     }
 
     /// Keeps the worker's list for the push thread, each with its chat.
@@ -396,6 +381,7 @@ mod tests {
             title: title.into(),
             destination,
             approval,
+            limited: false,
         }
     }
 
@@ -426,6 +412,8 @@ mod tests {
                 path: None,
                 old: None,
                 new: None,
+                args: None,
+                partial: false,
                 reason: None,
                 decision: None,
                 answerable: None,
@@ -436,15 +424,12 @@ mod tests {
             ]];
             hub.lock().push_message(message);
         }
-        let source = |ready| StatusSource {
+        let source = StatusSource {
             needs: vec![agent("  ", Some(chat.clone()), true)],
             working: Vec::new(),
-            projects: Vec::new(),
-            ready,
-            machines: 1,
             usage: Vec::new(),
         };
-        app.live_status(&source(0));
+        app.live_status(&source);
         let content = hub.lock().live_status(true).unwrap().content;
         assert_eq!(content.asks.len(), 1);
         assert!(
@@ -455,14 +440,14 @@ mod tests {
         vendetta_kit::live::validate(&content, 0).unwrap();
 
         // A question in a chat the overview counts as an approval is no ask of
-        // that kind, and a quiet fleet with chats ready says so.
+        // that kind.
         app.live_status(&StatusSource {
             needs: Vec::new(),
-            ..source(3)
+            ..source
         });
         let content = hub.lock().live_status(true).unwrap().content;
         assert!(content.asks.is_empty());
-        assert_eq!(content.title, "3 ready");
+        assert_eq!(content.title, "Nothing running");
     }
 
     #[test]
@@ -508,6 +493,16 @@ mod tests {
                 option(3, "Now", true),
                 option(4, "Never", false),
             ];
+            message.buttons = vec![
+                open.options
+                    .iter()
+                    .map(|option| wire::Button {
+                        text: option.number.to_string(),
+                        data: option.data.clone(),
+                        role: None,
+                    })
+                    .collect(),
+            ];
             message.question = Some(open);
             state.push_message(message);
             let mut message = wire::Message::new(
@@ -520,11 +515,13 @@ mod tests {
             );
             message.approval = Some(wire::Approval {
                 tool: "Bash".into(),
-                title: None,
+                title: Some("Tidy up".into()),
                 code: Some("git push origin checkout".into()),
                 path: None,
                 old: None,
                 new: None,
+                args: None,
+                partial: false,
                 reason: None,
                 decision: None,
                 answerable: None,
@@ -549,12 +546,6 @@ mod tests {
                 agent("member a", None, false),
                 agent("member b", None, false),
             ],
-            projects: vec![vendetta_kit::live::ProjectCount {
-                name: "vendetta".into(),
-                count: 3,
-            }],
-            ready: 2,
-            machines: 2,
             usage: Vec::new(),
         });
         let content = hub.lock().live_status(true).unwrap().content;
@@ -564,12 +555,10 @@ mod tests {
                 needs: 2,
                 working: 2,
                 approvals: 1,
-                ready: 2,
-                machines: 2
+                limited: 0,
             })
         );
         assert_eq!(content.title, "2 need you");
-        assert_eq!(content.projects.len(), 1);
         assert_eq!(content.asks.len(), 2);
         let question = &content.asks[0];
         assert_eq!(
@@ -593,24 +582,147 @@ mod tests {
         );
         let approval = &content.asks[1];
         assert_eq!(approval.kind, AskKind::Approval);
-        assert_eq!(approval.text.as_deref(), Some("git push origin checkout"));
+        assert_eq!(
+            approval.text.as_deref(),
+            Some("Wants to run git push origin checkout"),
+            "the call itself, whatever title its agent gave it"
+        );
         assert_eq!(
             approval.options,
-            [AskOption {
-                label: "Allow".into(),
-                data: "a:m2:allow".into()
-            }]
+            [("Allow", "a:m2:allow"), ("Deny", "a:m2:deny")].map(|(label, data)| AskOption {
+                label: label.into(),
+                data: data.into()
+            })
         );
         assert_eq!(content.topic.as_deref(), Some(topic.as_str()));
         vendetta_kit::live::validate(&content, 0).unwrap();
         assert!(serde_json::to_vec(&content).unwrap().len() < 1400);
-        // Without a preview nothing says what is asked, and no answer shows
-        // that would: Allow stays, since the owner decides it at the lock
-        // screen with Face ID.
+        // Without a preview nothing says what is asked, and nothing answers
+        // what isn't said.
         let private = hub.lock().live_status(false).unwrap().content;
         assert_eq!(private.asks[0].text, None);
         assert!(private.asks[0].options.is_empty());
-        assert_eq!(private.asks[1].options.len(), 1);
+        assert!(private.asks[1].options.is_empty());
+
+        // Where an answer from here would not be heard, or is not this person's to give, a press
+        // only opens the chat.
+        let answers = |change: &dyn Fn(&mut State)| -> Vec<usize> {
+            let mut state = hub.lock();
+            change(&mut state);
+            let asks = state.live_status(true).unwrap().content.asks;
+            asks.iter().map(|ask| ask.options.len()).collect()
+        };
+        assert_eq!(answers(&|_| ()), [2, 2]);
+        for (state, left) in [
+            (wire::SandboxState::Stopped, [0, 2]),
+            (wire::SandboxState::Running, [2, 2]),
+        ] {
+            let sandbox = wire::AgentSandbox {
+                name: "home".into(),
+                state,
+            };
+            let set = |held: &mut State| {
+                held.sandboxes.insert(topic.clone(), sandbox.clone());
+            };
+            assert_eq!(answers(&set), left, "{state:?}");
+        }
+        for (state, left) in [
+            (wire::PeerState::Linked, [2, 0]),
+            (wire::PeerState::Unreachable, [0, 0]),
+        ] {
+            let from = wire::SharedFrom {
+                by: "Ana".into(),
+                state,
+            };
+            let set = |held: &mut State| {
+                for chat in [&topic, &approval_topic] {
+                    held.shared.insert(chat.clone(), from.clone());
+                }
+            };
+            assert_eq!(answers(&set), left, "{state:?}");
+        }
+        assert_eq!(answers(&|held| held.shared.clear()), [2, 2]);
+        // A newer dialog whose buttons are gone never stands above an older one's Allow.
+        let newer = |held: &mut State| {
+            let mut gone = held.messages[&Some(approval_topic.clone())]
+                .iter()
+                .find(|message| message.id == "m2")
+                .unwrap()
+                .clone();
+            gone.id = "m3".into();
+            gone.ts = 3_000;
+            gone.approval.as_mut().unwrap().code = Some("rm -r dist".into());
+            gone.buttons.clear();
+            held.push_message(gone);
+        };
+        assert_eq!(answers(&newer), [2, 2]);
+        let approval = hub.lock().live_status(true).unwrap().content.asks[1].clone();
+        assert_eq!(approval.message, "m2");
+        assert_eq!(
+            approval.text.as_deref(),
+            Some("Wants to run git push origin checkout")
+        );
+        // Nor does either stand under a call the lock screen's line can't say all of.
+        let call = wire::Approval {
+            tool: "Bash".into(),
+            title: None,
+            code: Some("git push".into()),
+            path: None,
+            old: None,
+            new: None,
+            args: None,
+            partial: false,
+            reason: None,
+            decision: None,
+            answerable: None,
+        };
+        let text = |text: &str| Some(text.to_owned());
+        for (of, approval, left) in [
+            ("all of it", call.clone(), 2),
+            (
+                "an argument beside the command",
+                wire::Approval {
+                    args: text("cwd: /etc"),
+                    ..call.clone()
+                },
+                2,
+            ),
+            (
+                "a long command",
+                wire::Approval {
+                    code: Some(format!("git push {}", "origin ".repeat(20))),
+                    ..call.clone()
+                },
+                0,
+            ),
+            (
+                "an edit",
+                wire::Approval {
+                    tool: "Edit".into(),
+                    code: None,
+                    path: text("/a.rs"),
+                    old: text("a"),
+                    new: text("b"),
+                    ..call.clone()
+                },
+                0,
+            ),
+            (
+                "a call not all known",
+                wire::Approval {
+                    partial: true,
+                    ..call.clone()
+                },
+                0,
+            ),
+        ] {
+            let set = |held: &mut State| {
+                let chat = held.messages.get_mut(&Some(approval_topic.clone()));
+                let dialog = chat.unwrap().iter_mut().find(|message| message.id == "m2");
+                dialog.unwrap().approval = Some(approval.clone());
+            };
+            assert_eq!(answers(&set), [2, left], "{of}");
+        }
 
         // Nothing needs the owner: counts only, and a tap opens the most
         // recently active working agent, never an idle one whose chat still
@@ -621,9 +733,6 @@ mod tests {
                 agent("Deploy the docs", None, false),
                 agent("member b", None, false),
             ],
-            projects: Vec::new(),
-            ready: 1,
-            machines: 1,
             usage: Vec::new(),
         });
         let content = hub.lock().live_status(true).unwrap().content;
@@ -633,8 +742,7 @@ mod tests {
                 needs: 0,
                 working: 2,
                 approvals: 0,
-                ready: 1,
-                machines: 1
+                limited: 0,
             })
         );
         assert_eq!(
@@ -645,39 +753,166 @@ mod tests {
 
         app.live_status(&StatusSource::default());
         let content = hub.lock().live_status(true).unwrap().content;
-        assert_eq!(content.title, "All quiet");
+        assert_eq!(content.title, "Nothing running");
     }
 
     #[test]
-    fn open_devices_hear_the_overviews_counts_once_per_change() {
+    fn one_out_of_usage_needs_the_owner_with_nothing_to_answer() {
         let (_directory, hub, mut app) = app();
-        hub.lock().open.insert(7);
-        let source = StatusSource {
-            needs: vec![agent("a", None, false), agent("b", None, true)],
-            working: vec![agent("muted member", None, false)],
-            projects: Vec::new(),
-            ready: 0,
-            machines: 0,
-            usage: Vec::new(),
+        let group = app.create_group("vendetta", "vendetta").unwrap();
+        let chat = app.create("vendetta / import", Some(&group)).unwrap();
+        // A question it left open before it ran out is not what it waits for.
+        let mut message = wire::Message::new(
+            "m1".into(),
+            chat.thread.clone(),
+            wire::Sender::Agent,
+            1_000,
+            wire::Kind::Text,
+            "Which one?".into(),
+        );
+        message.question = Some(question("Which one?"));
+        hub.lock().push_message(message);
+        app.live_status(&StatusSource {
+            needs: vec![StatusAgent {
+                limited: true,
+                ..agent("import", Some(chat.clone()), false)
+            }],
+            ..StatusSource::default()
+        });
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert_eq!(
+            content.summary,
+            Some(Summary {
+                needs: 1,
+                working: 0,
+                approvals: 0,
+                limited: 1,
+            })
+        );
+        assert_eq!(
+            (content.title.as_str(), content.asks.len()),
+            ("1 needs you", 0)
+        );
+        assert_eq!(content.topic, chat.thread, "a tap opens its chat");
+        // Put away until later, or settled, it is not said to need the owner; its time over, it is.
+        let topic = chat.thread.clone().unwrap();
+        let away = |until: Option<i64>, settled: bool| {
+            let mut state = hub.lock();
+            let meta = state.persisted.topics.get_mut(&topic).unwrap();
+            meta.snoozed_until_ms = until;
+            meta.settled = settled.then_some(wire::Settled {
+                at_ms: 1,
+                why: wire::SettledWhy::Manual,
+            });
+            state.live_status(true).unwrap().content.title
         };
-        app.live_status(&source);
-        app.live_status(&source);
-        let frames: Vec<_> = std::mem::take(&mut hub.lock().direct)
-            .into_iter()
-            .map(|direct| (direct.connection, direct.payload))
-            .collect();
+        assert_eq!(away(Some(i64::MAX), false), "Nothing running");
+        assert_eq!(away(None, true), "Nothing running");
+        assert_eq!(away(Some(1), false), "1 needs you");
+        // At work it counts the same way, and a tap doesn't open it while it is put away.
+        app.live_status(&StatusSource {
+            working: vec![agent("import", Some(chat), false)],
+            ..StatusSource::default()
+        });
+        assert_eq!(away(None, false), "1 working");
+        assert_eq!(away(Some(i64::MAX), false), "Nothing running");
+        assert_eq!(hub.lock().live_status(true).unwrap().content.topic, None);
+    }
+
+    #[test]
+    fn the_two_longest_waits_show_an_approval_among_them_and_where_each_runs() {
+        let (_directory, hub, mut app) = app();
+        let group = app.create_group("vendetta", "vendetta").unwrap();
+        let mut needs = Vec::new();
+        for (index, title) in ["first", "second", "third", "push"].into_iter().enumerate() {
+            let chat = app
+                .create(&format!("? vendetta / {title}"), Some(&group))
+                .unwrap();
+            let mut message = wire::Message::new(
+                format!("m{index}"),
+                chat.thread.clone(),
+                wire::Sender::Agent,
+                1_000 + index as i64,
+                wire::Kind::Text,
+                title.into(),
+            );
+            let approval = title == "push";
+            if approval {
+                message.approval = Some(wire::Approval {
+                    tool: "Bash".into(),
+                    title: None,
+                    code: Some("git push".into()),
+                    path: None,
+                    old: None,
+                    new: None,
+                    args: None,
+                    partial: false,
+                    reason: None,
+                    decision: None,
+                    answerable: None,
+                });
+            } else {
+                message.question = Some(question(title));
+            }
+            hub.lock().push_message(message);
+            needs.push(agent(title, Some(chat), approval));
+        }
+        let topic = needs[0]
+            .destination
+            .as_ref()
+            .unwrap()
+            .thread
+            .clone()
+            .unwrap();
+        hub.lock().set_worker_id(Some("57d7de7dc0f986f4".into()));
+        hub.lock().persisted.topics.get_mut(&topic).unwrap().worker = Some(wire::TopicWorker {
+            id: "57d7de7dc0f986f4".into(),
+            name: "atlas".into(),
+        });
+        let shown = |hub: &super::super::Hub| {
+            let content = hub.lock().live_status(true).unwrap().content;
+            content
+                .asks
+                .into_iter()
+                .map(|ask| (ask.agent, ask.host))
+                .collect::<Vec<_>>()
+        };
+        app.live_status(&StatusSource {
+            needs: needs.clone(),
+            ..StatusSource::default()
+        });
+        let first = ("first".to_owned(), Some("atlas".to_owned()));
+        assert_eq!(shown(&hub), [first.clone(), ("push".to_owned(), None)]);
+        needs.pop();
+        let newest_first: Vec<StatusAgent> = needs.iter().rev().cloned().collect();
+        app.live_status(&StatusSource {
+            needs,
+            ..StatusSource::default()
+        });
+        assert_eq!(shown(&hub), [first, ("second".to_owned(), None)]);
+        // The worker lists the newest first; a tap opens the longest wait.
+        app.live_status(&StatusSource {
+            needs: newest_first,
+            ..StatusSource::default()
+        });
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert_eq!(content.topic, Some(topic));
+    }
+
+    #[test]
+    fn long_lines_end_after_a_whole_word() {
         assert_eq!(
-            frames,
-            [(
-                7,
-                serde_json::json!({"type": "lanes", "asking": 1, "approvals": 1, "working": 1})
-            )]
+            line("Which  limiter\nbackend?", 40),
+            "Which limiter backend?"
         );
-        app.live_status(&StatusSource::default());
         assert_eq!(
-            hub.lock().direct[0].payload,
-            serde_json::json!({"type": "lanes", "asking": 0, "approvals": 0, "working": 0})
+            line("Migrate the adapter, now or later", 24),
+            "Migrate the adapter…"
         );
+        assert_eq!(line(&"x".repeat(9), 5), "xxxx…");
+        // A short first word before a long one is no line on its own.
+        let fetch = format!("Wants to run curl https://example.com/{}", "a".repeat(90));
+        assert_eq!(line(&fetch, 60).chars().count(), 60);
     }
 
     #[test]

@@ -47,7 +47,7 @@ or worktree each runs in. Each agent's row ends with its folder and branch, such
 **n** starts a new agent in the selected project; its **Place** (←/→) is the project's
 default place, or any other, each shown with its OS, tags, and checkout there
 ([Managed agents](/using/agents/)). Its **Login**, after the harness, picks the login it runs on,
-such as "Claude · Coordinator" or "omp's own login", starting on the default for that place.
+such as "Claude on the coordinator" or "omp's own login", starting on the default for that place.
 A harness or login a [placement rule](/running/configuration/) denies on the place shows grayed with
 the reason and cannot launch; changing the place moves such a pick to the allowed default.
 The models offered are the picked login's. An exited chat with unread replies stays listed until you
@@ -124,10 +124,10 @@ sharing are managed with `vendetta people` and `vendetta share`.
 | Esc | Leave search; in a project's agents, back to the projects; else clear search and filters |
 | c | Cycle the view: all, agents, each provider |
 | ! | Only agents that need you |
-| Alt+Shift+↓ / ↑ | The next / previous agent needing you, in any project: a question or approval, then unread replies |
+| Alt+Shift+↓ / ↑ | The next / previous agent needing you, in any project: a question, an approval or a usage limit, then unread replies |
 | U | The agents by state: Needs you (longest wait first), Review, Working, then Snoozed and Settled folded to one row each; muted agents are left out unless one waits on an approval (Enter opens or folds it); a row ends with `+added −removed` or `#pull request`, then its wait. Tab / Shift+Tab move between groups, Alt+. opens the agent's chat actions (snooze, settle), Enter opens an agent, `U` or Esc returns to the projects |
-| K, or Space in the by-state list | Peek at the selected agent's question or approval and answer it in place: 1–9 pick an option, on an approval 1 allows once and 2 denies; Esc closes |
-| t, then B | Select several agents (`t`), then allow their open approvals once, after a list of each command; Enter confirms |
+| K, or Space in the by-state list | Peek at the selected agent's question or approval and answer it in place: 1–9 pick an option, on an approval 1 allows once and 2 denies, one longer than the screen is opened instead; Esc closes |
+| t, then B | Select several agents (`t`), then allow their open approvals once, after a list of what each asks (an edit is opened instead); Enter confirms |
 | e | Hide or show exited conversations; remembered |
 | g | Switch focus between the tree and history |
 | ' | Between a member's own project and its manager |
@@ -186,7 +186,7 @@ In the list:
 | F2 / Delete | Rename / delete |
 | Ctrl+o | The agent's terminal pane; another worker's or a sandbox's: its screen, read-only |
 | Alt+. | The chat's actions: snooze (an hour, tonight, tomorrow morning, or a time you type as `18:30` or `2026-12-24 09:00`), settle, and unsnooze or unsettle; pin, mute, keep, picture, managers, usage, team model and effort, restart, plugins' items |
-| g, then a letter | A plugin page, by the letter the web client's sidebar gives it |
+| g, then a letter | A plugin page, by the letter the web client gives it |
 | n | New agent in the selected project |
 
 In the message box:
@@ -203,12 +203,15 @@ In the message box:
 | Alt+e / Alt+Shift+E | The chat's full height / `$VISUAL` or `$EDITOR` |
 | Esc | Drop a reply, then leave the box |
 
-In a chat, a number answers a question card's option, and **Other / custom** puts your
-answer in the box under the question. Attachments show as chips above the box (↑ picks
-one, Del removes it): photos up to 8 MiB, other files up to 256 MiB. In Kitty, and tmux
-inside Kitty with passthrough on, photos show inline. A draft stays with its chat across
-restarts. **Usage & context** shows the model, context, tokens, and plan limits; `m` and
-`e` there switch a running Claude or omp agent's model and effort.
+In a chat, a number answers the card on screen, a question's option or an approval's
+button; a card out of sight is shown first, and one that just came takes no number for a
+moment. An approval its card or the screen cuts opens in full, and Enter allows it at its
+end. **Other / custom** puts your answer in the box under the question. Attachments show
+as chips above the box (↑ picks one, Del removes it): photos up to 8 MiB, other files up
+to 256 MiB. In Kitty, and tmux inside Kitty with passthrough on, photos show inline. A
+draft stays with its chat across restarts. **Usage & context** shows the model, context,
+tokens, and plan limits; `m` and `e` there switch a running Claude or omp agent's model
+and effort.
 
 Reading: ↑/↓ select a message, PgUp/PgDn and the wheel scroll, End jumps to the newest.
 `.` on a message lists what to do with it: copy its text, a code block, or a link, open a
@@ -225,8 +228,8 @@ or **Alt+q** returns. An agent in a sandbox, shared with you, or on another work
 its screen once a second, read-only. An agent in no terminal shows its chat.
 
 **Alt+v** shows the selected agent's chat instead, with its message box, as Chats draws
-it; a digit answers a question's or approval's button. A team update is a card with one
-row per member. `[tui.preview] show = "chat"` shows the chat first.
+it; a number answers its cards there too. A team update is a card with one row per member.
+`[tui.preview] show = "chat"` shows the chat first.
 
 ## Activity history
 

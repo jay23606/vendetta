@@ -23,9 +23,9 @@ the waveform once the agent has the note.
 
 > A 40-second cut from the screen recordings in `footage/`, with a voice-over.
 
-While the agent works, the :term[working line] above the message box shows how long
-it has been at it, the tool call running now, and its todo list, such as `todo 4/6`
-with the current step. Tap the line for the whole plan.
+While the agent works, the :term[working line] on the message box shows the step it is at, how
+long it has been at it, and how much of its plan is done, such as `4/6`. Tap the line for the
+whole plan.
 
 ### Watch it
 

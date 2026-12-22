@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import { agentState, idleLike, needsAttention, stateLabel, takesInput } from "./models";
-import { limitResets } from "./support";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 
@@ -22,13 +21,4 @@ describe("a chat at its usage limit", () => {
     expect(engineTopic(topic()).limitResetsMs).toBeUndefined();
     expect(engineTopic(topic({ state: "idle", limit_resets_ms: now + 130 * minute })).limitResetsMs).toBeUndefined();
   });
-
-  test("says when its limit resets, counting down; nothing when unknown", () => {
-    expect(limitResets(now + 130 * minute, now)).toBe("Resets in 2h 10m");
-    expect(limitResets(now + 30 * minute, now)).toBe("Resets in 30m");
-    expect(limitResets(now + 26 * 60 * minute, now)).toBe("Resets in 1d 2h");
-    expect(limitResets(now - minute, now)).toBe("Resets soon");
-    expect(limitResets(undefined, now)).toBeUndefined();
-  });
-
 });

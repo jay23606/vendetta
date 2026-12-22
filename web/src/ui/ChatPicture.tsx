@@ -1,10 +1,10 @@
-// A chat's picture: an emoji or an uploaded image shown in place of its initials, in every app.
+// A chat's picture: an emoji or an uploaded image shown before its title, in every app.
 import { ImagePlus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EMOJI_SECTIONS, PICTURE_BYTES, base64Payload, handSet, lastEmoji, squareCrop } from "../kit/avatar";
 import { displayName } from "../kit/chatState";
 import { store, useApp } from "../model/store";
-import { Avatar, Button, Dialog, cx } from "./common";
+import { Button, ChatPicture, Dialog, cx } from "./common";
 
 type Decoded = { source: CanvasImageSource; width: number; height: number; close: () => void };
 
@@ -110,8 +110,10 @@ export function ChatPictureDialog({ topic, onClose }: { topic: string; onClose: 
       }
     >
       <div className="picture__preview">
-        <Avatar name={name} master={info?.master} avatar={emoji ? { emoji } : current} size={96} />
-        <p className="muted small">Every app shows it for {name}.</p>
+        <ChatPicture avatar={emoji ? { emoji } : current} size={64} />
+        <p>
+          {emoji || current ? "Shows before" : "No picture yet. It shows before"} <strong>{name}</strong> in every app.
+        </p>
       </div>
       <div className="picture__choices" role="group" aria-label="Emoji">
         {EMOJI_SECTIONS.map((section) => (

@@ -1,127 +1,488 @@
 import SwiftUI
 import VendettaKit
 
-/// The agent's plan as one line above the composer: "Plan 3/5 · current step". A tap opens the plan.
-struct PlanBarLine: View {
-    let bar: PlanBar
-    let progress: WireProgress?
-    @State private var open = false
+/// The one card at a chat's foot: what its agent is doing on its top edge, then the message field or
+/// why nothing can be sent.
+struct MessageBox<Content: View>: View {
+    @Environment(\.pickerSpace) private var pickerSpace
+    let topic: String?
+    @ViewBuilder var content: Content
+
+    static var radius: CGFloat { 22 }
+    /// The room over it, which gives way to a list with what stands there.
+    static var above: CGFloat { 6 }
 
     var body: some View {
-        Button {
-            Haptics.select()
-            open = true
-        } label: {
-            HStack(spacing: 6) {
-                Text("Plan").foregroundStyle(Quiet.ink2)
-                Text("\(bar.done)/\(bar.total)").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
-                if let step = bar.step {
-                    Text("·").foregroundStyle(Quiet.faint)
-                    // The status is the small mark's tone; the step stays in secondary ink.
-                    Image(systemName: bar.blocked ? "exclamationmark.circle.fill" : "circle.fill")
-                        .font(.system(size: bar.blocked ? 10 : 6)).foregroundStyle(bar.blocked ? Quiet.alarm : Quiet.live)
-                    Text(step).foregroundStyle(Quiet.muted).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
-            }
-            .font(Quiet.Fonts.meta)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            WorkEdge(topic: topic).modifier(GivesWay(part: .strip, space: pickerSpace))
+            content
         }
-        .buttonStyle(.plain)
-        .background(Quiet.paper)
-        .accessibilityLabel("Plan \(bar.done) of \(bar.total)\(bar.step.map { ", \($0)" } ?? "")")
-        .accessibilityHint("Opens the plan")
-        .accessibilityIdentifier("plan-bar")
-        .sheet(isPresented: $open) {
-            NavigationStack {
-                ScrollView {
-                    if let progress { ProgressList(progress: progress).padding(.horizontal, Quiet.Metrics.gutter) }
+        .frame(maxWidth: .infinity)
+        .modifier(BoxCard())
+        .padding(.bottom, 8)
+    }
+}
+
+/// The message box's card: its ground, its edge, and the room beside it.
+private struct BoxCard: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MessageBox<EmptyView>.radius, style: .continuous)
+        content
+            .background(Quiet.paper2, in: shape)
+            .overlay { shape.strokeBorder(Quiet.rule2, lineWidth: 1).allowsHitTesting(false) }
+            .padding(.horizontal, 12)
+    }
+}
+
+/// What a chat's agent is at: its start with what can be done about it, else its strip, over what waits.
+struct WorkEdge: View {
+    @Environment(AppModel.self) private var model
+    let topic: String?
+    /// A card of its own, over a call or voice mode, which take the message box's place.
+    var alone = false
+
+    var body: some View {
+        if let topic, let info = model.feed(topic).topic {
+            if info.starting {
+                VStack(spacing: 0) {
+                    StartBar(topic: info)
+                    if !alone { Hairline() }
+                    ChatStrip(topic: topic, under: alone)
                 }
-                .background { Quiet.paper.ignoresSafeArea() }
-                .navigationTitle("Plan")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { open = false } } }
+                .modifier(Alone(alone: alone))
+            } else {
+                ChatStrip(topic: topic, alone: alone)
             }
-            .presentationDetents([.medium, .large])
         }
     }
 }
 
-/// Messages sent while the agent works, as cards above the composer: Send now · Edit · ✕ where the
-/// kit says the message's place allows them.
-struct QueuedCardsView: View {
+private struct Alone: ViewModifier {
+    let alone: Bool
+
+    func body(content: Content) -> some View {
+        if alone { content.modifier(BoxCard()).padding(.bottom, 8) } else { content }
+    }
+}
+
+/// The message box's top edge whenever its agent isn't simply ready, or has work waiting: the state's
+/// icon, what it does and for how long; at the right its subagents, what is queued and its plan's
+/// count. One button, which opens all three in one sheet.
+struct ChatStrip: View {
     @Environment(AppModel.self) private var model
     let topic: String
-    let queued: Queued
-    @State private var editing: QueuedCard?
-    @State private var text = ""
+    /// A card of its own.
+    var alone = false
+    /// Under its agent's start in such a card.
+    var under = false
+    @State private var open = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(queued.cards) { card in
-                HStack(spacing: 10) {
-                    Text(card.sending ? "Sending" : "Queued").font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
-                    Text(card.text).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(card.actions, id: \.self) { action in
-                        Button { run(action, card) } label: {
-                            Group {
-                                switch action {
-                                case .sendNow: Text("Send now")
-                                case .edit: Text("Edit")
-                                case .remove: Image(systemName: "xmark")
-                                }
-                            }
-                            .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                            .frame(minWidth: 28, minHeight: 36)
-                            .contentShape(Rectangle())
+        let feed = model.feed(topic)
+        if let head = head(feed) {
+            let more = feed.plan != nil || feed.queued || feed.cards != nil || !feed.subagents.isEmpty
+            VStack(spacing: 0) {
+                if under { Hairline() }
+                Group {
+                    if more {
+                        Button {
+                            Haptics.select()
+                            open = true
+                        } label: {
+                            label(feed, head, more: true).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(label(action))
-                        .accessibilityIdentifier("queued-\(action.rawValue)")
+                    } else {
+                        label(feed, head, more: false)
                     }
                 }
-                .padding(.horizontal, 16)
-                .background { ZStack { Quiet.paper; Quiet.paper2.opacity(0.6) } }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("queued-card")
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(more ? .isButton : [])
+                .accessibilityHint(more ? "Opens its plan, what is queued and its subagents" : "")
+                .accessibilityIdentifier("chat-strip")
+                if !alone, !under { Hairline() }
             }
-            if queued.paused {
-                Button("Resume queue") { Task { await model.queue("resume", topic: topic) } }
-                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+            .modifier(Alone(alone: alone))
+            .sheet(isPresented: $open) { WorkSheet(topic: topic) }
+            #if DEBUG
+            // `MUX_OPEN_WORK=1` opens the sheet with the chat.
+            .onAppear { if ProcessInfo.processInfo.environment["MUX_OPEN_WORK"] != nil { open = true } }
+            #endif
+        }
+    }
+
+    /// What the strip leads with: the kit's words, else what waits in a chat whose agent is ready.
+    private func head(_ feed: ChatFeed) -> StripLine? {
+        guard let info = feed.topic else { return feed.strip }
+        // Its start stands above, and its first message in the chat: only what was queued after it is left to say.
+        if info.starting {
+            return feed.queued ? feed.queueWords.map { StripLine(state: .starting, text: $0) } : nil
+        }
+        if let strip = feed.strip { return strip }
+        let state = model.shownState(info)
+        // A stopped queue waits on the owner: it comes before the plan.
+        if feed.queueStopped, let words = feed.queueWords { return StripLine(state: state, text: words) }
+        if let plan = feed.plan { return StripLine(state: state, text: plan.says) }
+        if let subagents = feed.words.subagents { return StripLine(state: state, text: subagents) }
+        return feed.queueWords.map { StripLine(state: state, text: $0) }
+    }
+
+    @ViewBuilder private func label(_ feed: ChatFeed, _ head: StripLine, more: Bool) -> some View {
+        // Under its start's card only what was queued is said, and the card has the icon.
+        let starting = feed.topic?.starting == true
+        let queued = starting ? nil : feed.queueWords.flatMap { $0 == head.text ? nil : $0 }
+        let subagents = feed.words.subagents.flatMap { head.text.hasPrefix($0) ? nil : $0 }
+        // Its subagents beside a queue or a plan take a line of their own: the words above stay whole.
+        // So does anything beside it in large letters.
+        let large = typeSize.isAccessibilitySize
+        let two = subagents != nil && (queued != nil || feed.plan != nil) || large && (subagents != nil || queued != nil || feed.plan != nil)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                // A stopped queue waits on the owner, whatever its agent does.
+                let stopped = feed.queueStopped && head.text == feed.queueWords
+                if stopped {
+                    Image(systemName: "pause.fill").symbolSize(12).foregroundStyle(Quiet.askInk).symbolFrame(14)
+                        .accessibilityHidden(true)
+                } else if !starting {
+                    StateGlyph(state: head.state, size: 14)
+                }
+                HStack(spacing: 6) {
+                    Text(head.text).secondFont(.medium).foregroundStyle(stopped ? Quiet.askInk : Quiet.ink).lineLimit(large ? 2 : 1)
+                    if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) {
+                        RunningTime(since: since).accessibilityIdentifier("strip-elapsed")
+                    }
+                }
+                Spacer(minLength: 0)
+                if !two { waiting(feed, subagents: subagents, queued: queued) }
+                if more {
+                    Image(systemName: "chevron.up").symbolSize(11, .semibold).foregroundStyle(Quiet.muted)
+                }
+            }
+            if two { waiting(feed, subagents: subagents, queued: queued).padding(.leading, 22) }
+        }
+        .padding(.vertical, two || large ? 8 : 0)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    private func waiting(_ feed: ChatFeed, subagents: String?, queued: String?) -> some View {
+        HStack(spacing: 10) {
+            if let subagents { Text(subagents).foregroundStyle(Quiet.ink2) }
+            if let queued { Text(queued).foregroundStyle(feed.queueStopped ? Quiet.askInk : Quiet.ink2) }
+            if let plan = feed.plan {
+                if let blocked = feed.progress?.summary.blocked, blocked > 0 {
+                    Text("\(blocked) blocked").foregroundStyle(Quiet.alarmInk)
+                }
+                Text("\(plan.done)/\(plan.total)").foregroundStyle(Quiet.ink2)
+                    .accessibilityLabel("Plan \(plan.done) of \(plan.total)")
             }
         }
-        .alert("Edit queued message", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("Message", text: $text)
-            Button("Save") {
-                if let card = editing { Task { await model.queue("edit", topic: topic, id: card.id, text: text) } }
-                editing = nil
+        .font(Quiet.Fonts.time)
+        .monospacedDigit()
+        .fixedSize()
+    }
+}
+
+/// What the strip stands for, whole: the plan, what is queued, and the subagents.
+struct WorkSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openReference) private var openReference
+    @Environment(\.openPluginPage) private var openPluginPage
+    @Environment(\.replyToProgressItem) private var reply
+    let topic: String
+    @State private var editing: QueuedCard?
+
+    var body: some View {
+        let feed = model.feed(topic)
+        NavigationStack {
+            List {
+                if let progress = feed.progress {
+                    Section {
+                        ProgressList(progress: progress)
+                            // What an item opens is behind the sheet.
+                            .environment(\.replyToProgressItem) { item in
+                                dismiss()
+                                reply?(item)
+                            }
+                            .environment(\.openReference) { reference, refs in
+                                dismiss()
+                                openReference?(reference, refs)
+                            }
+                            .environment(\.openPluginPage) { plugin, page in
+                                dismiss()
+                                openPluginPage?(plugin, page)
+                            }
+                            .modifier(WorkRow())
+                    } header: {
+                        header("Plan", "\(progress.summary.done) of \(progress.summary.total) done")
+                    }
+                }
+                if feed.queued || feed.cards != nil { queue(feed) }
+                if !feed.subagents.isEmpty {
+                    Section {
+                        ForEach(feed.subagents) { subagent in
+                            NavigationLink(value: subagent.id) { SubagentRow(subagent: subagent) }
+                                .modifier(WorkRow())
+                        }
+                    } header: {
+                        header("Subagents", "\(feed.subagents.count)")
+                    }
+                }
+                if feed.progress == nil, !feed.queued, feed.cards == nil, feed.subagents.isEmpty {
+                    Text("Nothing is planned or waiting now.").secondFont().foregroundStyle(Quiet.ink2).modifier(WorkRow())
+                }
             }
-            Button("Cancel", role: .cancel) { editing = nil }
+            .listStyle(.plain)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            .scrollContentBackground(.hidden)
+            .background { Quiet.paper.ignoresSafeArea() }
+            .navigationTitle("Current work")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: String.self) { SubagentDetail(feed: feed, id: $0) }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .modifier(EditsQueued(topic: topic, editing: $editing))
         }
+        .tint(Quiet.ink)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func header(_ title: String, _ count: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title).fontWeight(.semibold)
+            Text(count).monospacedDigit()
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(Quiet.muted)
+        .textCase(nil)
+    }
+
+    @ViewBuilder private func queue(_ feed: ChatFeed) -> some View {
+        let cards = feed.cards?.cards ?? []
+        let items = feed.queue?.items ?? []
+        let dropped = feed.dropped ?? []
+        // Nothing takes a word on them while it is out of reach.
+        let away = model.outOfReach(feed.topic) != nil
+        Section {
+            if feed.queue?.paused == true {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("A queued message was refused, so the queue stopped.").secondFont().foregroundStyle(Quiet.askInk)
+                    if !away {
+                        Button("Resume queue") { Task { await model.queue("resume", topic: topic) } }
+                            .buttonStyle(QueueAction())
+                    }
+                }
+                .modifier(WorkRow())
+            }
+            if feed.queue?.sending != nil {
+                Text("One queued message is with the agent; the next waits for its turn to end.")
+                    .secondFont().foregroundStyle(Quiet.ink2).modifier(WorkRow())
+            }
+            ForEach(cards) { card in
+                let place = items.firstIndex { $0.id == card.id }
+                let moves = Moves(
+                    up: place.flatMap { place in away || place == 0 ? nil : { move(card.id, to: place - 1) } },
+                    down: place.flatMap { place in away || place + 1 >= items.count ? nil : { move(card.id, to: place + 1) } })
+                QueuedCardView(topic: topic, card: card, lines: 4, headed: true, moves: moves) { editing = card }
+                    .modifier(WorkRow())
+                    .moveDisabled(away || place == nil || items.count < 2)
+            }
+            .onMove { from, to in
+                guard let source = from.first, cards.indices.contains(source) else { return }
+                let id = cards[source].id
+                // The place among the queue's own items after the moved one is taken out, as the server expects.
+                let before = cards[..<to].filter { card in card.id != id && items.contains { $0.id == card.id } }.count
+                move(id, to: before)
+            }
+            if items.count > 1, !away {
+                HStack {
+                    Text("Hold one and drag it to change the order.").font(.footnote).foregroundStyle(Quiet.muted)
+                    Spacer(minLength: 8)
+                    Button("Clear queue", role: .destructive) { Task { await model.queue("clear", topic: topic) } }
+                        .buttonStyle(QueueAction(tone: Quiet.alarmInk))
+                }
+                .modifier(WorkRow())
+            }
+            if !dropped.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Lost when Vendetta restarted, never sent").font(.footnote).foregroundStyle(Quiet.askInk)
+                    ForEach(dropped) { Text($0.shown).secondFont().foregroundStyle(Quiet.ink).lineLimit(3) }
+                    if !away {
+                        HStack(spacing: 20) {
+                            Button("Queue them again") { model.restoreDropped(topic, queue: true) }.buttonStyle(QueueAction())
+                            Button("Discard", role: .destructive) { model.restoreDropped(topic, queue: false) }
+                                .buttonStyle(QueueAction(tone: Quiet.alarmInk))
+                        }
+                    }
+                }
+                .modifier(WorkRow())
+            }
+        } header: {
+            header("Queued", items.isEmpty && cards.isEmpty ? "" : "sent in order, each after a turn ends")
+        }
+    }
+
+    private func move(_ id: String, to place: Int) {
+        Task { await model.queue("move", topic: topic, id: id, index: place) }
+    }
+}
+
+/// A row of the work sheet: on the sheet's ground, at the margin its title keeps.
+private struct WorkRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            .listRowSeparatorTint(Quiet.rule)
+    }
+}
+
+/// A word that acts, in a list or under a card: no box, a finger's height.
+struct QueueAction: ButtonStyle {
+    var tone: Color = Quiet.ink
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .secondFont(.medium)
+            .foregroundStyle(tone.opacity(configuration.isPressed ? 0.5 : 1))
+            .fixedSize()
+            .frame(minHeight: 36)
+            .contentShape(Rectangle().inset(by: -4))
+    }
+}
+
+/// A message that waits: its words, then what can be done with it, where the kit says its place allows.
+struct QueuedCardView: View {
+    @Environment(AppModel.self) private var model
+    let topic: String
+    let card: QueuedCard
+    var lines = 2
+    /// Its list stands under its own "Queued".
+    var headed = false
+    var moves = Moves()
+    let edit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(card.text).secondFont().foregroundStyle(Quiet.ink).lineLimit(lines)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(moves)
+            let actions = model.outOfReach(model.feed(topic).topic) == nil ? card.actions : []
+            HStack(spacing: 20) {
+                if card.sending || !headed {
+                    Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                }
+                Spacer(minLength: 0)
+                ForEach(actions, id: \.self) { action in
+                    Button(label(action)) { run(action) }
+                        .buttonStyle(QueueAction(tone: action == .remove ? Quiet.ink2 : Quiet.ink))
+                        .accessibilityIdentifier("queued-\(action.rawValue)")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("queued-card")
     }
 
     private func label(_ action: QueuedCard.Action) -> String {
         switch action {
         case .sendNow: "Send now"
         case .edit: "Edit"
-        case .remove: "Remove"
+        // A prompt its harness holds is cancelled, as its mark in the chat then says.
+        case .remove: card.waits == .harness ? "Cancel" : "Remove"
         }
     }
 
-    private func run(_ action: QueuedCard.Action, _ card: QueuedCard) {
+    private func run(_ action: QueuedCard.Action) {
         Haptics.select()
         switch (action, card.waits) {
-        case (.edit, _):
-            text = card.text
-            editing = card
+        case (.edit, _): edit()
         case (.remove, .queue): Task { await model.queue("remove", topic: topic, id: card.id) }
         case (.remove, .harness): model.pressWaiting(card.id, topic: topic, data: "n:cancel")
         case (.sendNow, _): model.pressWaiting(card.id, topic: topic, data: "n:now")
         }
+    }
+}
+
+/// What a drag does to a queued message, as actions of its words: one place up or down where there is one.
+struct Moves: ViewModifier {
+    var up: (() -> Void)?
+    var down: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        switch (up, down) {
+        case (let up?, let down?):
+            content.accessibilityAction(named: "Move up", up).accessibilityAction(named: "Move down", down)
+        case (let up?, nil): content.accessibilityAction(named: "Move up", up)
+        case (nil, let down?): content.accessibilityAction(named: "Move down", down)
+        case (nil, nil): content
+        }
+    }
+}
+
+/// The message queued last while this chat is open, above the message box until it goes; those before
+/// it are in the strip's sheet.
+struct NewlyQueued: View {
+    @Environment(AppModel.self) private var model
+    let topic: String
+    /// What waited when the chat opened: nil until its state has come.
+    @State private var known: Set<String>?
+    @State private var editing: QueuedCard?
+
+    var body: some View {
+        let cards = model.feed(topic).cards?.cards ?? []
+        let newest = known.flatMap { known in cards.last { !known.contains($0.id) } }
+        Group {
+            if let newest {
+                QueuedCardView(topic: topic, card: newest) { editing = newest }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .chatCard(Quiet.owner, edge: Quiet.ownerEdge)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                Color.clear.frame(height: 0)
+            }
+        }
+        .animation(.quietMotion, value: newest?.id)
+        .onChange(of: model.synced, initial: true) { _, synced in
+            guard synced, known == nil else { return }
+            known = Set(cards.map(\.id))
+            #if DEBUG
+            // `MUX_NEWLY_QUEUED=1` shows the last one as if queued just now.
+            if ProcessInfo.processInfo.environment["MUX_NEWLY_QUEUED"] != nil { known = [] }
+            #endif
+        }
+        .modifier(EditsQueued(topic: topic, editing: $editing))
+    }
+}
+
+/// Changing a queued message's words.
+private struct EditsQueued: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let topic: String
+    @Binding var editing: QueuedCard?
+    @State private var text = ""
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: editing?.id) { _, id in if id != nil { text = editing?.text ?? "" } }
+            .alert("Edit queued message", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                TextField("Message", text: $text, axis: .vertical)
+                Button("Save") {
+                    guard let card = editing else { return }
+                    // The agent still gets the references for the names the edit keeps.
+                    let item = model.feed(topic).queue?.items.first { $0.id == card.id }
+                    let edited = item?.edited(text) ?? text
+                    Task { await model.queue("edit", topic: topic, id: card.id, text: edited) }
+                    editing = nil
+                }
+                Button("Cancel", role: .cancel) { editing = nil }
+            }
     }
 }
 

@@ -12,8 +12,9 @@ test("a confirmation dialog shows its options without Cancel, and a pick answers
   await expect(card.locator(".question__prompt")).toHaveText("Mods\nTurn on the mods Claude writes in this session?");
   await expect(card.locator(".question__step")).toHaveCount(0);
   await expect(card.getByRole("radio")).toHaveText([/How does this work\?/, /Turn them on/, /Not now.*New and changed mods load/]);
-  await expect(card.locator(".question__actions")).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  // Beneath the options only what the keys do: a dialog has no actions of its own.
+  await expect(card.locator(".question__actions")).toHaveText(/^Ctrl\+Enter answers and opens the next$/);
+  await expect(card.getByRole("button")).toHaveCount(0);
   await card.getByRole("radio", { name: /Not now/ }).click();
   await expect(page.locator(".toast")).toHaveText("Answer submitted.");
   await expect(card).toHaveCount(0);
@@ -57,7 +58,7 @@ test("a reply to a one-field form dialog from the composer is its answer, bound 
   const id = await page.locator(".message--agent").filter({ has: card }).getAttribute("data-message");
   await card.getByRole("button", { name: "Other / custom" }).click();
   await expect(page.getByLabel("Your answer", { exact: true })).toBeFocused();
-  await expect(page.locator(".composer__reply")).toContainText("linear");
+  await expect(page.locator(".composer__reply")).toContainText("Which team should the issue go to?");
   await page.keyboard.type("Platform");
   await page.keyboard.press("Enter");
   const answered = page.getByRole("region", { name: "Answered", exact: true });

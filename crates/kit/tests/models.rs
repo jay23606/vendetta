@@ -209,7 +209,7 @@ fn a_question_card_previews_what_it_asks() {
         }))
         .unwrap()
     };
-    assert_eq!(card(false).preview(), "CAPTCHA");
+    assert_eq!(card(false).preview(), "What should I type?");
     assert_eq!(card(true).preview(), "Review answers");
 }
 
@@ -337,4 +337,63 @@ fn answers_read_as_their_cards_show_them() {
         let shown = models::answered(wire);
         assert_eq!(json!(shown), case["shown"], "{}", case["name"]);
     }
+}
+
+#[test]
+fn a_reply_that_opens_with_a_list_previews_its_first_item() {
+    let preview = |text: &str| {
+        let wire = json!({"id": "1", "rev": 0, "ts": 1, "from": "agent", "kind": "text",
+            "format": "markdown", "text": text});
+        Message::from_wire(serde_json::from_value(wire).unwrap()).preview()
+    };
+    assert_eq!(
+        preview("**Two things:**\n\n1. The importer reads `XLSX`.\n2. It is fast."),
+        "Two things: The importer reads XLSX."
+    );
+    assert_eq!(
+        preview("What changed:\n- The export\n- The import"),
+        "What changed: The export"
+    );
+    // A year or a version opens a sentence, not a list.
+    assert_eq!(
+        preview("Numbers:\n2026 was better"),
+        "Numbers: 2026 was better"
+    );
+    assert_eq!(
+        preview("Result:\n3.5 million rows"),
+        "Result: 3.5 million rows"
+    );
+    assert_eq!(preview("Read this:"), "Read this:");
+    assert_eq!(preview("All done.\nMore below:"), "All done.");
+    // Code in a block is no line of prose.
+    assert_eq!(
+        preview("Run this:\n```sh\ncargo test\n```\nThen push."),
+        "Run this: Then push."
+    );
+    assert_eq!(preview("```sh\nls\n```\nThat lists it."), "That lists it.");
+    // Nor is a table.
+    let table = "I read four:\n\n| PR | Verdict |\n|---|---|\n| #1 | Merge |";
+    assert_eq!(preview(table), "I read four:");
+    assert_eq!(
+        preview(&format!("{table}\n\nThe first can go in.")),
+        "I read four: The first can go in."
+    );
+    assert_eq!(preview("Left:\n- [X] The export"), "Left: The export");
+}
+
+#[test]
+fn a_question_previews_what_it_asks() {
+    let preview = |prompt: &str| {
+        let wire = json!({"id": "1", "rev": 0, "ts": 1, "from": "agent", "kind": "text",
+            "format": "question", "text": prompt, "question": {"review": false, "prompt": prompt,
+            "multi": false, "freeform": false, "options": [], "actions": [], "extras": [],
+            "submits_on_pick": true}});
+        Message::from_wire(serde_json::from_value(wire).unwrap()).preview()
+    };
+    assert_eq!(
+        preview("Auth method\nWhich one should the login use?"),
+        "Which one should the login use?"
+    );
+    assert_eq!(preview("Which one?\nThe first is faster."), "Which one?");
+    assert_eq!(preview("Name\nPick a name"), "Pick a name");
 }

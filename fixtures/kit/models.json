@@ -52,29 +52,29 @@
   },
   {
    "clock": "1:00",
-   "elapsed": "1m 0s",
-   "elapsedFrac": "1m 0s",
+   "elapsed": "1m",
+   "elapsedFrac": "1m",
    "seconds": 60,
    "widest": "0:00"
   },
   {
    "clock": "1:01",
-   "elapsed": "1m 1s",
-   "elapsedFrac": "1m 1s",
+   "elapsed": "1m",
+   "elapsedFrac": "1m",
    "seconds": 61,
    "widest": "0:00"
   },
   {
    "clock": "9:59",
-   "elapsed": "9m 59s",
-   "elapsedFrac": "9m 59s",
+   "elapsed": "9m",
+   "elapsedFrac": "9m",
    "seconds": 599,
    "widest": "0:00"
   },
   {
    "clock": "59:59",
-   "elapsed": "59m 59s",
-   "elapsedFrac": "59m 59s",
+   "elapsed": "59m",
+   "elapsedFrac": "59m",
    "seconds": 3599,
    "widest": "00:00"
   },
@@ -890,18 +890,18 @@
    },
    "offersSendAgain": false,
    "onlyThought": false,
-   "preview": "> quoted reasoning",
+   "preview": "quoted reasoning",
    "resendText": "> quoted reasoning\n> more",
    "rowPreview": {
-    "approval": "> quoted reasoning",
-    "exited": "> quoted reasoning",
-    "idle": "> quoted reasoning",
-    "limited": "> quoted reasoning",
-    "question": "> quoted reasoning",
-    "running": "> quoted reasoning",
-    "starting": "> quoted reasoning",
-    "team_working": "> quoted reasoning",
-    "unknown": "> quoted reasoning"
+    "approval": "quoted reasoning",
+    "exited": "quoted reasoning",
+    "idle": "quoted reasoning",
+    "limited": "quoted reasoning",
+    "question": "quoted reasoning",
+    "running": "quoted reasoning",
+    "starting": "quoted reasoning",
+    "team_working": "quoted reasoning",
+    "unknown": "quoted reasoning"
    },
    "spokenText": "",
    "status": false,
@@ -984,18 +984,18 @@
    },
    "offersSendAgain": false,
    "onlyThought": false,
-   "preview": "# Heading",
+   "preview": "Heading",
    "resendText": "# Heading\nbody",
    "rowPreview": {
-    "approval": "# Heading",
-    "exited": "# Heading",
-    "idle": "# Heading",
-    "limited": "# Heading",
-    "question": "# Heading",
-    "running": "# Heading",
-    "starting": "# Heading",
-    "team_working": "# Heading",
-    "unknown": "# Heading"
+    "approval": "Heading",
+    "exited": "Heading",
+    "idle": "Heading",
+    "limited": "Heading",
+    "question": "Heading",
+    "running": "Heading",
+    "starting": "Heading",
+    "team_working": "Heading",
+    "unknown": "Heading"
    },
    "spokenText": "Heading. body.",
    "status": false,
@@ -2974,7 +2974,7 @@
    "resendText": null,
    "rowPreview": {
     "approval": "Approval required",
-    "exited": "Exited",
+    "exited": "Ended",
     "idle": "Ready",
     "limited": "Usage limit",
     "question": "Question waiting",
@@ -7312,7 +7312,7 @@
     "others": 0
    },
    "deletesMs": null,
-   "label": "Running",
+   "label": "Working",
    "picture": {
     "emoji": "🚀"
    },
@@ -7369,7 +7369,7 @@
    "attention": false,
    "currentTool": null,
    "deletesMs": 99,
-   "label": "Exited",
+   "label": "Ended",
    "picture": null,
    "read": 0,
    "state": "exited",
@@ -7404,7 +7404,7 @@
    "attention": false,
    "currentTool": null,
    "deletesMs": null,
-   "label": "Exited",
+   "label": "Ended",
    "picture": {
     "image": "img1"
    },
@@ -7450,7 +7450,7 @@
     "others": 0
    },
    "deletesMs": null,
-   "label": "Running",
+   "label": "Working",
    "picture": null,
    "read": 3,
    "state": "running",

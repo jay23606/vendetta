@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { MEMBER_TAG_LENGTH, above, between, clip, foldTeams, inTeams, isManager, managerChoices, memberTags, teamSize, toggleFold } from "./teams";
+import { MEMBER_TAG_LENGTH, above, between, clip, foldTeams, inTeams, managerChoices, memberTags, teamSize, toggleFold } from "./teams";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 import { served } from "../test/served";
@@ -295,7 +295,7 @@ describe("selecting agents for teams", () => {
 
 describe("team tags", () => {
   const tagged = (state: chat.ChatState, tree: chat.Tree, title: string) =>
-    sectionOf(tree, title)?.rows.map((r) => `${r.topic.id}${isManager(r.topic) ? " [Manager]" : ""}${memberTags(state, r.topic.id, rowManager(r)).length ? ` ↳ ${memberTags(state, r.topic.id, rowManager(r)).map((t) => t.name).join(", ")}` : ""}`);
+    sectionOf(tree, title)?.rows.map((r) => `${r.topic.id}${r.topic.manager && !r.topic.master ? " [Manager]" : ""}${memberTags(state, r.topic.id, rowManager(r)).length ? ` ↳ ${memberTags(state, r.topic.id, rowManager(r)).map((t) => t.name).join(", ")}` : ""}`);
 
   it("tags a sub-manager beneath its manager as Manager only, and with its manager's name where it stands alone", () => {
     const state = nested();
@@ -338,9 +338,5 @@ describe("team tags", () => {
     expect(memberTags(underMaster, "a")[0]?.name).toBeUndefined();
     const self = world((t) => t.map((x) => (x.id === "c" ? { ...x, managers: ["c"] } : x)));
     expect(memberTags(self, "c")[0]?.name).toBeUndefined();
-    const masterManager = world((t) => t.map((x) => (x.id === "tm" ? { ...x, manager: true } : x)));
-    expect(isManager(masterManager.topics.tm)).toBe(false);
-    expect(isManager(world().topics.lead)).toBe(true);
-    expect(isManager(undefined)).toBe(false);
   });
 });

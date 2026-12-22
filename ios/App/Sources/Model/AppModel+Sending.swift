@@ -9,6 +9,8 @@ extension AppModel {
         text: String, topic: String?, replyTo: String? = nil, progressItem: ProgressReply? = nil,
         attachments: [OutgoingAttachment] = [], mentions: JSON = [], clientId: String = UUID().uuidString
     ) {
+        // What it brings has a sheet of its own and is never a message.
+        if attachments.isEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines) == "/read" { return inspect(topic: topic) }
         post(
             text: text, topic: topic, replyTo: replyTo, progressItem: progressItem, attachments: attachments, mentions: mentions,
             clientId: clientId)

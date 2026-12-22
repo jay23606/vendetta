@@ -147,12 +147,16 @@ export interface TaskSection {
   tasks: PersonalTask[];
 }
 
+/** When the day `now` is in ends, in the hub's zone. */
+const tomorrow = (now: Date, zone: string) => addDays(startOfDay(now, zone), 1, zone);
+
 /**
- * The list's sections, by the kit. Every task (`byProject`): personal first, then
- * projects by name, snoozed ones apart. One project's: Overdue, Upcoming (Later
- * after overdue ones), Anytime, Snoozed. Times go as instants, read here in the hub's zones.
+ * The list's sections, by the kit: Overdue, Today, then every task (`byProject`) personal first
+ * and projects by name, or one project's Upcoming and Anytime; Snoozed last. Times go as instants,
+ * read here in the hub's zones.
  */
-export function taskSections(tasks: readonly PersonalTask[], byProject: boolean, now = new Date()): TaskSection[] {
+export function taskSections(list: Pick<TaskList, "tasks" | "timezone">, byProject: boolean, now = new Date()): TaskSection[] {
+  const { tasks, timezone } = list;
   const facts = tasks.map((t) => ({
     deadline_end_ms: (t.deadline && hubEnd(t.deadline)?.getTime()) ?? null,
     start_ms: (t.scheduled && hubStart(t.scheduled)?.getTime()) ?? null,
@@ -161,14 +165,14 @@ export function taskSections(tasks: readonly PersonalTask[], byProject: boolean,
     title: t.title,
     project: t.projectIds[0] ?? null,
   }));
-  const read = JSON.parse(kit.taskSections(JSON.stringify(facts), now.getTime(), byProject)) as { title: string; project?: string; personal: boolean; tasks: number[] }[];
+  const read = JSON.parse(kit.taskSections(JSON.stringify(facts), now.getTime(), tomorrow(now, timezone).getTime(), byProject)) as { title: string; project?: string; personal: boolean; tasks: number[] }[];
   return read.map((s) => ({ title: s.title, ...(s.project !== undefined ? { project: s.project } : {}), personal: s.personal, tasks: s.tasks.map((i) => tasks[i]) }));
 }
 
-/** The next moment the sections change on their own: the first deadline to pass or snooze to end after `now`. */
-export function nextBoundary(tasks: readonly PersonalTask[], now = new Date()): Date | undefined {
-  const times = tasks.flatMap((t) => [t.deadline && hubEnd(t.deadline), t.snoozedUntil]).filter((d): d is Date => !!d && d > now);
-  return times.length ? new Date(Math.min(...times.map((d) => d.getTime()))) : undefined;
+/** The next moment the sections change on their own: a deadline to pass, a snooze to end, or the day itself after `now`. */
+export function nextBoundary(list: Pick<TaskList, "tasks" | "timezone">, now = new Date()): Date | undefined {
+  const times = list.tasks.flatMap((t) => [t.deadline && hubEnd(t.deadline), t.snoozedUntil]).filter((d): d is Date => !!d && d > now);
+  return list.tasks.length ? new Date(Math.min(tomorrow(now, list.timezone).getTime(), ...times.map((d) => d.getTime()))) : undefined;
 }
 
 /** Open tasks filed under a project. */

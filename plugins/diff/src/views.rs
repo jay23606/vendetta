@@ -235,7 +235,7 @@ pub fn file_tree(
         nodes.insert(key.clone(), json!({"kind": "file_tree", "entries": chunk}));
         parts.push(key);
     }
-    let mut tree = json!({"kind": "file_tree", "entries": head, "show": "wide"});
+    let mut tree = json!({"kind": "file_tree", "entries": head});
     if !parts.is_empty() {
         tree["parts"] = json!(parts);
     }
@@ -248,13 +248,16 @@ fn thread_node(thread: &ThreadView, file_key: &str, parts: &[String]) -> Value {
         Some((node, line)) if parts.contains(node) => json!({"node": node, "line": line}),
         _ => json!({"node": file_key}),
     };
-    json!({"kind": "thread", "anchor": anchor, "number": thread.number, "state": thread.state,
-        "kicker": thread.kicker,
+    let mut node = json!({"kind": "thread", "anchor": anchor, "number": thread.number, "state": thread.state,
         "items": thread.items.iter().map(|(who, text, time)| {
             let mut item = json!({"who": who, "text": cut(text, MAX_THREAD_TEXT)});
             if *time > 0 { item["time"] = json!(time); }
             item
-        }).collect::<Vec<_>>()})
+        }).collect::<Vec<_>>()});
+    if !thread.kicker.is_empty() {
+        node["kicker"] = json!(thread.kicker);
+    }
+    node
 }
 
 /// The files, each with its hunks (or a way to load them) and threads; their keys.

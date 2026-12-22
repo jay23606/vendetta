@@ -4,9 +4,9 @@
 import { expect, test } from "vitest";
 import { go, openApp, screen, waitFor, within } from "../test/app";
 
-const inspector = () => within(screen.getByRole("complementary", { name: /^About / }));
+const inspector = () => within(screen.getByRole("complementary", { name: /^Details of / }));
 const changes = () => inspector().queryByRole("tabpanel");
-const titles = () => [...(changes()?.querySelectorAll(".inspector__change-title") ?? [])].map((el) => el.textContent);
+const titles = () => [...(changes()?.querySelectorAll(".ui-row__title") ?? [])].map((el) => el.textContent);
 const rowOf = (title: string) => within(changes()!).getAllByRole("button").find((el) => el.textContent?.includes(title))!;
 
 test("an agent's change opens beside its chat on the default Changes tab, with the plugin's own page", async () => {
@@ -21,7 +21,7 @@ test("a manager's inspector lists its own changes and its team's, and follows th
   await waitFor(() => expect(titles()).toEqual(["Keep the HUD card on screen after a resize", "Reconnect the app link with backoff"]));
   const row = rowOf("Reconnect the app link with backoff");
   expect(row).toHaveTextContent("Open");
-  expect(row.querySelector(".num")?.textContent).toMatch(/^\+\d+ −\d+$/);
+  expect(within(row).getByLabelText(/^\d+ added, \d+ removed$/)).toBeInTheDocument();
   // A lead with none of its own: its members', at their states.
   go("#/topic/t16");
   await waitFor(() => expect(titles()).toEqual(["Invoice totals in minor units", "Ledger test fixtures from one builder"]));
@@ -31,7 +31,7 @@ test("a manager's inspector lists its own changes and its team's, and follows th
   await waitFor(() => expect(within(changes()!).getAllByText("Shorter shipping note at checkout").length).toBeGreaterThan(0));
   // No changes: the tab says so, and another opens.
   go("#/topic/t6");
-  await waitFor(() => expect(inspector().getByRole("heading", { name: /^Resumed audit/ })).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("complementary", { name: "Details of Resumed audit" })).toBeInTheDocument());
   expect(titles()).toEqual([]);
   expect(inspector().getByRole("tab", { name: "Usage" })).toHaveAttribute("aria-selected", "true");
 });

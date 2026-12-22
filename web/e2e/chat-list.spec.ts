@@ -1,4 +1,4 @@
-// Usage & Context kept current on the page's own clock while it shows, which needs a browser's
+// Usage & context kept current on the page's own clock while it shows, which needs a browser's
 // clock and visibility. The queue, search, history, new agents, pins, renames, and usage read
 // once: src/ui/chat-list.test.tsx.
 import { expect } from "@playwright/test";
@@ -31,12 +31,12 @@ test("keeps usage current while it shows, and says when its figures were read", 
   await expect(page.getByRole("main", { name: "Web client parity" })).toContainText("Opus");
   expect(reads.count).toBe(1);
   await page.getByRole("main", { name: "Web client parity" }).getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Usage & Context" }).click();
+  await page.getByRole("menuitem", { name: "Usage & context" }).click();
   const dialog = page.getByRole("dialog", { name: "Web client parity" });
   const updated = dialog.locator(".usage__read");
   const refresh = dialog.getByRole("button", { name: "Refresh" });
   await expect(updated).toHaveText(/^Updated \d\d:\d\d:\d\d$/);
-  await expect(dialog).toContainText("· From the agent’s own records · as of 2 min ago");
+  await expect(dialog).toContainText("· From the agent's own records · as of 2 min ago");
   expect(reads.count).toBe(2);
   // Every 10 seconds on its own, saying when.
   const opened = (await updated.textContent())!;
@@ -70,7 +70,7 @@ test("keeps usage current while it shows, and says when its figures were read", 
   await fetch(`${MOCK}/fail?request=agents.info&message=${encodeURIComponent("The agent's records are unreadable")}`);
   await refresh.click();
   await expect(page.locator(".toast")).toHaveCount(0);
-  await expect(dialog.getByRole("alert")).toHaveText("Couldn’t refresh: The agent's records are unreadable");
+  await expect(dialog.getByRole("alert")).toHaveText("Couldn't refresh: The agent's records are unreadable");
   await expect(updated).toHaveText(`Not updated since ${read}`);
   await expect(dialog.getByRole("region", { name: "Model" })).toContainText("Opus 5.5");
   expect(reads.count).toBe(7);

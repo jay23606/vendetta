@@ -30,12 +30,8 @@ export function runContribution(c: UiContribution, context?: Record<string, unkn
   else if (target?.kind === "new_agent") store.show({ kind: "home" });
 }
 
-/** Whether a `nav` contribution's page is the one showing: opened, or as the desktop's home. */
-export function navCurrent(c: UiContribution, route: Route, home: UiContribution | undefined, narrow: boolean): boolean {
-  if (!("page" in c.on)) return false;
-  if (route.kind === "plugin") return route.plugin === c.plugin && route.page === c.on.page;
-  return route.kind === "home" && !narrow && home === c;
-}
+/** Whether a `nav` contribution's page is the one showing. */
+export const navCurrent = (c: UiContribution, route: Route): boolean => "page" in c.on && route.kind === "plugin" && route.plugin === c.plugin && route.page === c.on.page;
 
 export const navIcon = (c: UiContribution, size: number) => <UiIcon icon={c.icon} size={size} />;
 

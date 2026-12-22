@@ -168,6 +168,9 @@ pub struct ScheduleLine {
     /// From a project's `vendetta.toml`.
     #[serde(default, skip_serializing_if = "super::off")]
     pub file: bool,
+    /// Its id in that file, which names it; `id` carries the folder's hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The plugin that keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<String>,

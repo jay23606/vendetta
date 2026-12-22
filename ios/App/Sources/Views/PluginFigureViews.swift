@@ -58,19 +58,19 @@ struct UiSectionHead: View {
             HStack(alignment: .center, spacing: 6) {
                 if let open {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Quiet.muted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .frame(width: 12)
                 } else if chevronColumn {
                     Color.clear.frame(width: 12, height: 1)
                 }
                 if dotColumn {
-                    Circle().fill(UiTone.color(tone) ?? .clear).frame(width: 7, height: 7)
+                    Circle().fill(UiTone.fill(tone) ?? .clear).frame(width: 7, height: 7)
                 }
                 Text(node["title"].string ?? "")
-                    .font(depth > 0 ? Quiet.Fonts.meta.weight(.semibold) : Quiet.Fonts.section)
-                    .foregroundStyle(tone == "muted" ? Quiet.muted : Quiet.ink)
+                    .font(depth > 0 ? Quiet.Fonts.section : Quiet.Fonts.rowTitle)
+                    .foregroundStyle(tone == "muted" ? Quiet.ink2 : Quiet.ink)
                     .lineLimit(1)
                     .layoutPriority(1)
                 if !narrow, let subtitle {
@@ -86,7 +86,7 @@ struct UiSectionHead: View {
                     .padding(.leading, lead)
             }
             if narrow, !gauges.isEmpty {
-                UiGauges(keys: gauges, scope: scope).padding(.leading, lead).padding(.top, 6)
+                UiGauges(keys: gauges, scope: scope, fills: true).padding(.leading, lead).padding(.top, 6)
             }
         }
         .padding(.vertical, 10)
@@ -99,26 +99,43 @@ struct UiSectionHead: View {
 struct UiGauges: View {
     var keys: [String]
     var scope: UiScope
+    /// Spread over the whole width, as under a phone's title.
+    var fills = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if !keys.isEmpty {
-            HStack(spacing: 16) {
+            // At the largest letters a name and its figure take a line of their own.
+            let layout = fills && typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
                 ForEach(keys, id: \.self) { key in
-                    if let meter = scope.read(key).meter { UiMeterView(meter: meter) }
+                    if let meter = scope.read(key).meter { UiMeterView(meter: meter, fills: fills) }
                 }
             }
         }
     }
 }
 
-/// A thin bar filled to a value: the track a rule, the fill its tone or ink.
+/// The figure beside a meter or a sparkline: in ink, but for one that warns.
+@MainActor
+enum UiFigure {
+    static func ink(_ tone: String?) -> Color {
+        switch tone {
+        case "ask", "alarm": UiTone.color(tone) ?? Quiet.ink
+        case "muted": Quiet.ink2
+        default: Quiet.ink
+        }
+    }
+}
+
+/// A thin bar filled to a value: the track a rule, the fill its tone or the colour of usage.
 struct UiMeterBar: View {
     var value: Double
     var tone: String?
     var height: CGFloat
 
     var body: some View {
-        let fill = tone == "muted" ? Quiet.faint : (UiTone.color(tone) ?? Quiet.ink2)
+        let fill = UiTone.fill(tone) ?? Quiet.bar
         let shape = RoundedRectangle(cornerRadius: height / 2, style: .continuous)
         shape.fill(Quiet.rule)
             .frame(height: height)
@@ -134,12 +151,14 @@ struct UiMeterBar: View {
 /// A `meter`: its title and figure over a thin bar, its caption under it; compact, a fixed width over a short bar.
 struct UiMeterView: View {
     var meter: UiMeter
+    /// A compact one takes the width it is given.
+    var fills = false
 
     /// A compact meter's width, the same for every one.
     static let compactWidth: CGFloat = 76
 
     var body: some View {
-        let figure = meter.tone == "muted" ? Quiet.muted : (UiTone.color(meter.tone) ?? Quiet.ink)
+        let figure = UiFigure.ink(meter.tone)
         Group {
             if meter.compact {
                 VStack(alignment: .leading, spacing: 4) {
@@ -153,11 +172,12 @@ struct UiMeterView: View {
                     }
                     UiMeterBar(value: meter.value, tone: meter.tone, height: 3)
                 }
-                .frame(width: Self.compactWidth)
+                .frame(width: fills ? nil : Self.compactWidth)
+                .frame(maxWidth: fills ? .infinity : nil)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(meter.title).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).lineLimit(1)
+                        Text(meter.title).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
                         Spacer(minLength: 8)
                         if let text = meter.text {
                             Text(text).font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(figure).lineLimit(1)
@@ -188,20 +208,20 @@ struct UiSparklineView: View {
     static let barPitch: CGFloat = 27
 
     var body: some View {
-        let color = line.tone == "muted" ? Quiet.faint : (UiTone.color(line.tone) ?? Quiet.ink2)
+        let color = UiTone.fill(line.tone) ?? Quiet.bar
         VStack(alignment: .leading, spacing: 8) {
             if line.title != nil || line.text != nil || line.caption != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let title = line.title {
-                        Text(title).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).lineLimit(1)
+                        Text(title).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
                     }
                     if let caption = line.caption {
-                        Text(caption).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).lineLimit(1)
+                        Text(caption).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     if let text = line.text {
                         Text(text).font(Quiet.Fonts.time).monospacedDigit()
-                            .foregroundStyle(line.tone == "muted" ? Quiet.muted : (UiTone.color(line.tone) ?? Quiet.ink)).lineLimit(1)
+                            .foregroundStyle(UiFigure.ink(line.tone)).lineLimit(1)
                             .contentTransition(.numericText())
                     }
                 }
@@ -312,14 +332,14 @@ struct UiTableView: View {
         let columns = Array(table.columns.indices)
         VStack(alignment: .leading, spacing: 0) {
             if let title = table.title {
-                Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                    .padding(.top, 14).padding(.bottom, 4)
+                ListLabel(title)
+                    .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
             }
             if table.rows.isEmpty {
                 if let empty = table.empty {
                     Hairline()
-                    Text(empty).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint).padding(.vertical, 10)
+                    Text(empty).secondLine().padding(.vertical, 10)
                 }
             } else {
                 line(columns) { index in
@@ -361,13 +381,10 @@ struct UiTableView: View {
         }
     }
 
-    private func cell(_ cell: UiTable.Cell, row: UiTable.Row, column: UiTable.Column) -> some View {
-        let mono = column.end || cell.mono
-        let color: Color = cell.faint ? Quiet.faint : row.muted ? Quiet.muted : (UiTone.color(cell.tone) ?? Quiet.ink)
-        return Text(cell.text)
-            .font(mono ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
-            .monospacedDigit()
-            .foregroundStyle(color)
-            .lineLimit(1)
+    /// A figure is a size smaller than the names, its digits of one width.
+    @ViewBuilder private func cell(_ cell: UiTable.Cell, row: UiTable.Row, column: UiTable.Column) -> some View {
+        let color: Color = cell.faint ? Quiet.muted : row.muted ? Quiet.muted : (UiTone.color(cell.tone) ?? Quiet.ink)
+        let text = Text(cell.text).monospacedDigit().foregroundStyle(color).lineLimit(1)
+        if column.end || cell.mono { text.font(Quiet.Fonts.time) } else { text.secondFont() }
     }
 }

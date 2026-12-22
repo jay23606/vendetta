@@ -72,8 +72,11 @@ impl Worker {
                     "read_agent_question" => json!({"id": params["id"], "question": {
                         "id": "q1", "questions": [{"id": "i1", "question": "Ship it?",
                             "options": [{"label": "Yes"}, {"label": "No"}]}]}}),
-                    "read_agent_approval" => json!({"id": params["id"], "approval": {
-                        "id": "a1", "tool": "Bash", "input": "cargo test"}}),
+                    "read_agent_approval" => json!({"id": params["id"], "approval":
+                        agents["approval"].as_object().map_or_else(|| json!({"id": "a1",
+                            "tool": "Bash", "input": {"command": "cargo test"},
+                            "full": {"command": "cargo test"}, "whole": true, "reason": null}),
+                            |approval| json!(approval))}),
                     "ui_call" => json!({"notice": "Done"}),
                     "app_address" => agents["app_address"].clone(),
                     "secret_decide" => json!({"grant": "g1"}),

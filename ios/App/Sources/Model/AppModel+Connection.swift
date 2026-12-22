@@ -38,7 +38,6 @@ extension AppModel {
         // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
         Spans.warm()
         ProjectColor.warm()
-        _ = AgentState.counted
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
@@ -201,18 +200,36 @@ extension AppModel {
     /// it is drawn with while the workers list has it, and its sandbox; nil off a coordinator
     /// for a host's own agent (#381).
     func place(of topic: Topic) -> AgentPlace? {
-        // Off a fleet only the chat names its worker: no endpoint lookup for each row's draw.
-        let worker = topic.worker ?? (onWorkers ? worker(of: topic) : nil)
+        let worker = namedWorker(topic)
         return AgentPlace(
             worker: worker.map { Self.displayName($0, names: knownWorkerNames) }, sandbox: topic.sandbox?.name,
             icon: worker.flatMap { listedWorkerIcon($0.id) })
     }
 
+    /// The worker a chat names. Off a fleet only the chat itself says one: no endpoint lookup for each row's draw.
+    private func namedWorker(_ topic: Topic) -> WireTopicWorker? {
+        topic.worker ?? (onWorkers ? worker(of: topic) : nil)
+    }
+
+    /// The name of the host a chat's agent runs on; nil off a coordinator, where there is one.
+    func hostName(_ topic: Topic) -> String? {
+        namedWorker(topic).map { Self.displayName($0, names: knownWorkerNames) }
+    }
+
+    /// The OS of the host a chat's agent runs on, as people name it; nil while the workers list lacks it.
+    func hostSystem(_ topic: Topic) -> String? {
+        guard let worker = namedWorker(topic), let os = workers.first(where: { $0.id == worker.id })?.os, !os.isEmpty else { return nil }
+        return osName(os: os)
+    }
+
+    /// The icon that host is drawn with.
+    func hostIcon(_ topic: Topic) -> String? { namedWorker(topic).flatMap { listedWorkerIcon($0.id) } }
+
     /// A worker's name as a person reads it: never its id, which a server names a worker
     /// by when it has no name for it yet; the coordinator's list's name, else none known.
     static func displayName(_ worker: WireTopicWorker, names: [String: String]) -> String {
         if worker.name != worker.id && !worker.name.isEmpty { return worker.name }
-        return names[worker.id] ?? "another worker"
+        return names[worker.id] ?? "another host"
     }
 
     /// Whether the chats run on more than one worker, one naming none counting as one.
@@ -225,7 +242,18 @@ extension AppModel {
         return false
     }
 
-    /// The workers a project's chats run on, in name order, while the coordinator has more than one.
+    /// Why a chat's agent hears nothing from here; none in reach. As its shown state (`headState`): an ended
+    /// one runs nowhere, so its sandbox down says nothing of it, and a message starts it again.
+    func outOfReach(_ topic: Topic?) -> OutOfReach? {
+        guard let topic else { return nil }
+        if let host = unreachableWorker(topic) { return .host(host) }
+        if let note = topic.access.composerNote { return .share(note: note) }
+        if let sandbox = topic.sandbox, sandbox.stateLabel != nil, shownState(topic) != .exited {
+            return .sandbox(name: sandbox.name)
+        }
+        return nil
+    }
+
     /// The worker a chat's agent runs on while it is out of reach: the app is direct
     /// to another worker, which only the coordinator relays to (`workerUnreachable`).
     func unreachableWorker(_ topic: Topic?) -> WireTopicWorker? {
@@ -243,12 +271,26 @@ extension AppModel {
         return WireTopicWorker(id: worker.id, name: Self.displayName(worker, names: knownWorkerNames))
     }
 
+    /// The hosts out of reach, by ID: the kit's cards leave out what their agents ask.
+    var hostsAway: [String] {
+        Set(state.topics.values.compactMap { unreachableWorker($0)?.id }).sorted()
+    }
+
     /// Whether a chat out of reach is so because the app is direct to another worker, as the
     /// endpoints that judge it say; else the coordinator does not hear its worker. Read from them,
     /// not `direct`, which follows a moment later, so the note never words the other cause.
     var unreachableDirect: Bool {
         _ = direct
         return directId != nil
+    }
+
+    /// The note in the composer's place of a chat out of reach.
+    func note(_ gone: OutOfReach) -> String {
+        switch gone {
+        case .host(let worker): unreachableNote(worker.name)
+        case .share(let note): note
+        case .sandbox(let name): sandboxDownNote(name: name)
+        }
     }
 
     /// The note in a read-only chat's composer's place, naming its worker, worded for why
@@ -363,8 +405,10 @@ extension AppModel {
             guard !Task.isCancelled, let self else { return }
             // Still named by none: gone from this endpoint, so the list shows instead.
             let gone = carry.giveUp().filter { self.state.topics[$0] == nil }
-            path.removeAll { if case .topic(let id?) = $0 { return gone.contains(id) } else { return false } }
-            if case .topic(let id?) = selection, gone.contains(id) { selection = nil }
+            movingScreens {
+                path.removeAll { if case .topic(let id?) = $0 { return gone.contains(id) } else { return false } }
+                if case .topic(let id?) = selection, gone.contains(id) { selection = nil }
+            }
         }
     }
 
@@ -386,16 +430,19 @@ extension AppModel {
             guard case .topic(let id?) = route else { return route }
             return moves.waits(id) ? route : moves.open(id).map { .topic($0) }
         }
-        if routes != path { path = routes }
-        if case .topic(let id?) = selection, !moves.waits(id) {
-            let to = moves.open(id)
-            if to != id { selection = to.map { .topic($0) } }
+        movingScreens {
+            if routes != path { path = routes }
+            if case .topic(let id?) = selection, !moves.waits(id) {
+                let to = moves.open(id)
+                if to != id { selection = to.map { .topic($0) } }
+            }
         }
     }
 
     private func linkChanged(_ state: LinkState) {
         link = state
         if state != .online {
+            offersKnown = false
             // Sends the old connection carried will hear nothing more. One not
             // yet sent again stays on its way, to go once more under its ID when
             // the app reconnects; any other waits as failed for the owner,
@@ -504,19 +551,12 @@ extension AppModel {
         }
         // Cards already held, read back or from before, name the new harnesses too.
         if reworded { change { $0.rewordSecrets() } }
-        applySuppression(events)
         if events.contains(where: { $0["type"] == "snapshot" }) {
             carryOver()
             openPendingPush()
         } else if !changes.topics.isEmpty {
             carryNamed()
             openPendingPush()
-        }
-        // The Overview's counts, for the home screen's bar.
-        if let counts = events.last(where: { $0["type"] == "lanes" }) {
-            lanes = HomeStatus.Lanes(
-                asking: counts["asking"].int ?? 0, approvals: counts["approvals"].int ?? 0,
-                working: counts["working"].int ?? 0)
         }
         // Read here or anywhere, or answered: those notifications are done.
         cleared.note(events)
@@ -556,6 +596,8 @@ extension AppModel {
             liveSupported = supported
             if turnedOn { ensureLiveStatus() }
             sendLiveActivities()
+            offersKnown = true
+            runAsked()
         }
         if opening != nil && !changes.topics.isEmpty { openCreated() }
         // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
@@ -709,33 +751,6 @@ extension AppModel {
         scheduleSave()
     }
 
-    private func applySuppression(_ events: [JSON]) {
-        guard !suppressed.isEmpty else { return }
-        // Only chats a frame brought messages to can hold a hidden one again;
-        // a snapshot can bring any.
-        var chats: Set<String>? = []
-        for event in events {
-            switch event["type"].string {
-            case "message", "edit": chats?.insert(ChatState.key(event["message"]["topic"].string))
-            case "messages": (event["messages"].array ?? []).forEach { chats?.insert(ChatState.key($0["topic"].string)) }
-            case "snapshot": chats = nil
-            default: break
-            }
-        }
-        if chats?.isEmpty == true { return }
-        let hidden = suppressed
-        let matches = { (message: Message) in
-            hidden.contains(message.id) || (message.clientId.map(hidden.contains) ?? false)
-        }
-        // Mutate only topics that hold one, so other frames do not redraw every view.
-        for key in [nil] + Array(state.topics.keys)
-        where chats?.contains(ChatState.key(key)) ?? true
-            && state.messages[ChatState.key(key)]?.contains(where: matches) == true
-        {
-            change { $0.remove(key, where: matches) }
-        }
-    }
-
     func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -820,4 +835,15 @@ extension AppModel {
 
     // MARK: Sending
 
+}
+
+/// What keeps a chat's agent from hearing an answer given here: its host, the share, or its sandbox.
+enum OutOfReach: Equatable {
+    case host(WireTopicWorker)
+    case share(note: String)
+    case sandbox(name: String)
+
+    var host: WireTopicWorker? {
+        if case .host(let worker) = self { worker } else { nil }
+    }
 }

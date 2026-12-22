@@ -17,14 +17,14 @@ struct AttachButton: View {
 
     var body: some View {
         Menu {
-            Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+            Button { showPhotos = true } label: { Label("Photo library", systemImage: "photo.on.rectangle") }
             if Self.camera {
                 Button { showCamera = true } label: { Label("Camera", systemImage: "camera") }
             }
             Button { showFiles = true } label: { Label("File", systemImage: "doc") }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Quiet.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -178,9 +178,9 @@ struct FormatBar: View {
 }
 
 /// A full-screen editor: the bar `top` gives, the text filling the screen with
-/// the keyboard up, the attachments, the `middle` row (the new chat's choices),
-/// the format bar, then attach, what goes `beside`, and voice, or the `actions`
-/// a non-empty text or an attachment shows in its place.
+/// the keyboard up, the attachments, what goes in the `middle` (a new agent's
+/// choices), the format bar, then attach, what goes `beside`, and voice, or the
+/// `actions` a non-empty text or an attachment shows in its place.
 struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     @Environment(AppModel.self) private var model
     @Binding var text: String
@@ -190,11 +190,16 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     var attaches = true
     /// A finished voice note; nil offers none.
     var voice: ((OutgoingAttachment) -> Void)?
+    /// Why a voice note can't be sent now, whatever is written; nil when it can.
+    var voiceWaits: String? = nil
     /// Shown before voice or the actions whether or not there is anything to
-    /// send, as the new chat's To Master.
+    /// send, as a new agent's To Master.
     var beside: ((_ canSend: Bool) -> AnyView)? = nil
+    /// The actions always stand at the end, voice beside them: with something
+    /// to send it waits, as a voice note goes alone.
+    var actionsStay = false
     @ViewBuilder var top: () -> Top
-    /// A row of its own above the format bar, as the new chat's choices.
+    /// Above the format bar, a hairline with it.
     @ViewBuilder var middle: () -> Middle
     @ViewBuilder var actions: (_ canSend: Bool) -> Actions
     @State private var editor = RichEditor()
@@ -203,6 +208,16 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     @State private var cancelRecording = false
     @State private var recordingSlide: CGFloat = 0
     @State private var editing: EditingPhoto?
+    /// The microphone was tapped while it waits: a line says why.
+    @State private var askedVoice = false
+    /// Two lines of text at the size read.
+    @ScaledMetric(relativeTo: .body) private var twoLines: CGFloat = 44
+
+    /// Why the microphone records nothing now.
+    private var waits: String? {
+        if recorder.active { return nil }
+        return canSend ? "A voice note goes alone: clear the message to record one" : voiceWaits
+    }
 
     private var canSend: Bool {
         // A video still preparing goes with the message, so it waits for it.
@@ -223,17 +238,28 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .frame(maxHeight: .infinity, alignment: .top)
+            // Two lines stay, whatever stands under them.
+            .frame(minHeight: 28 + twoLines, maxHeight: .infinity, alignment: .top)
             .accessibilityIdentifier("full-composer")
             if !attachments.isEmpty || model.preparing > 0 {
                 AttachmentTray(attachments: $attachments, edit: { editing = EditingPhoto(index: $0) }) { index in
                     let rewritten = Mention.photoRemoved(text, removed: index + 1)
                     if rewritten != text { text = rewritten }
                 }
+                    .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             middle()
-            Hairline()
+            if askedVoice, let waits {
+                Text(waits)
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("voice-waits")
+                    .transition(.opacity)
+            }
             FormatBar(editor: editor)
                 .padding(.horizontal, 4)
             HStack(alignment: .center, spacing: 4) {
@@ -248,11 +274,25 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     Spacer(minLength: 0)
                     beside?(canSend)
                 }
-                if let voice, !canSend || recorder.active, model.listing.transcription {
+                if let voice, !canSend || recorder.active || actionsStay, model.listing.transcription {
                     VoiceButton(recorder: recorder, cancelling: $cancelRecording, slide: $recordingSlide, boxed: true) { note in
                         voice(note)
                     }
+                    .disabled(waits != nil)
+                    .opacity(waits == nil ? 1 : 0.4)
+                    .accessibilityHint(waits ?? "")
+                    .overlay {
+                        if let waits {
+                            Color.clear.contentShape(Rectangle())
+                                .onTapGesture {
+                                    askedVoice = true
+                                    UIAccessibility.post(notification: .announcement, argument: waits)
+                                }
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .transition(.scale.combined(with: .opacity))
+                    if actionsStay { actions(canSend && !recorder.active) }
                 } else {
                     actions(canSend)
                 }
@@ -262,6 +302,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
         }
         .background(Quiet.paper)
         .animation(.quietMotion, value: canSend)
+        .animation(.quietMotion, value: askedVoice)
+        .onChange(of: waits) { askedVoice = false }
         .animation(.quietMotion, value: recorder.active)
         .animation(.quietMotion, value: attachments.count)
         .onDisappear { _ = recorder.finish(cancel: true) }
@@ -269,7 +311,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     }
 }
 
-/// The square send arrow, filled when there is something to send.
+/// The round send arrow, filled when there is something to send.
 struct SendArrow: View {
     var enabled: Bool
     var busy = false
@@ -281,15 +323,13 @@ struct SendArrow: View {
         Button(action: action) {
             ZStack {
                 if busy {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(Color.onApp)
                 } else {
                     Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold))
                 }
             }
-            .foregroundStyle(enabled ? Color.white : Quiet.muted)
-            .frame(width: 44, height: 44)
-            .background(enabled ? Color.app : Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-            .contentShape(Rectangle())
+            .foregroundStyle(enabled ? Color.onApp : Quiet.muted)
+            .composerDisc(enabled ? Color.app : Quiet.paper3)
         }
         .buttonStyle(.plain)
         .disabled(!enabled || busy)
@@ -298,7 +338,7 @@ struct SendArrow: View {
     }
 }
 
-/// The chat composer's text in full screen, as Telegram's expand: the same
+/// The chat composer's text in full screen: the same
 /// send, attachments, and voice, with the format bar; collapse returns.
 struct ExpandedComposer: View {
     @Environment(\.dismiss) private var dismiss
@@ -338,7 +378,7 @@ struct ExpandedComposer: View {
             .frame(minHeight: 52)
             Hairline()
         } middle: {
-            EmptyView()
+            Hairline()
         } actions: { canSend in
             SendArrow(enabled: canSend) {
                 send()

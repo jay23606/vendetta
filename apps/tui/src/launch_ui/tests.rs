@@ -1079,7 +1079,7 @@ fn the_login_row_offers_each_login_and_placement_grays_what_a_place_denies() {
     // After the harness, preselecting its default login; create sends the pick.
     assert_eq!(at(&dialog, Input::Login), at(&dialog, Input::Provider) + 1);
     let text = rendered(|frame| dialog.draw(frame, &Keys::default()));
-    assert!(text.contains("Login  Claude · Coordinator"), "{text}");
+    assert!(text.contains("Login  Claude on the coordinator"), "{text}");
     assert_eq!(
         dialog.arguments().unwrap()["login"],
         serde_json::json!({"provider": "claude", "source": "coordinator"})
@@ -1096,7 +1096,7 @@ fn the_login_row_offers_each_login_and_placement_grays_what_a_place_denies() {
     press(&mut dialog, KeyCode::Right);
     assert_eq!(dialog.provider, "omp");
     let text = rendered(|frame| dialog.draw(frame, &Keys::default()));
-    assert!(text.contains("Login  Codex · This worker"), "{text}");
+    assert!(text.contains("Login  Codex on mac"), "{text}");
     assert_eq!(
         dialog.arguments().unwrap()["login"],
         serde_json::json!({"provider": "codex", "source": "own"})
@@ -1120,7 +1120,7 @@ fn the_login_row_offers_each_login_and_placement_grays_what_a_place_denies() {
     assert_eq!(dialog.model, "my/typed");
     let text = rendered(|frame| dialog.draw(frame, &Keys::default()));
     assert!(
-        text.contains("Claude · This worker can't be used here: own Claude stay"),
+        text.contains("Claude on mac can't be used here: own Claude stay"),
         "{text}"
     );
     press(&mut dialog, KeyCode::Enter);
@@ -1128,7 +1128,7 @@ fn the_login_row_offers_each_login_and_placement_grays_what_a_place_denies() {
     assert!(
         dialog
             .error
-            .contains("Claude · This worker can't be used here: own Claude stays home"),
+            .contains("Claude on mac can't be used here: own Claude stays home"),
         "{}",
         dialog.error
     );

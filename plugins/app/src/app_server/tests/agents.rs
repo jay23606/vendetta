@@ -950,7 +950,7 @@ fn delete_names_a_chats_or_history_entrys_conversation_and_refusals_are_errors()
     assert!(calls.iter().all(|(method, _)| method == "delete_agent"));
 }
 
-/// New Agent offers every project record with its places, the default
+/// New agent offers every project record with its places, the default
 /// first, a refusal as its code and words; a record renamed renames its group.
 #[test]
 fn projects_offer_records_with_their_places_and_name_their_groups() {

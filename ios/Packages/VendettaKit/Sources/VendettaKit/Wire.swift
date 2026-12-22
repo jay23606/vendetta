@@ -357,6 +357,10 @@ public struct WireApproval: Codable, Equatable, Sendable {
 	public let old: String?
 	/// An edit's replacement, or what a write puts in the file.
 	public let new: String?
+	/// The call's other arguments, `name: value` a line each.
+	public let args: String?
+	/// Some of the call is not here: too long, or its harness can't say all of it.
+	public let partial: Bool?
 	/// Why the provider asks.
 	public let reason: String?
 	/// Absent while the dialog is open.
@@ -364,13 +368,15 @@ public struct WireApproval: Codable, Equatable, Sendable {
 	/// How it can be answered from here.
 	public let answerable: WireAnswerable?
 
-	public init(tool: String, title: String?, code: String?, path: String?, old: String?, new: String?, reason: String?, decision: WireApprovalDecision?, answerable: WireAnswerable?) {
+	public init(tool: String, title: String?, code: String?, path: String?, old: String?, new: String?, args: String?, partial: Bool?, reason: String?, decision: WireApprovalDecision?, answerable: WireAnswerable?) {
 		self.tool = tool
 		self.title = title
 		self.code = code
 		self.path = path
 		self.old = old
 		self.new = new
+		self.args = args
+		self.partial = partial
 		self.reason = reason
 		self.decision = decision
 		self.answerable = answerable
@@ -1359,11 +1365,12 @@ public struct WireAgentLogin: Codable, Equatable, Sendable {
 	}
 }
 
-/// A login a new agent of a harness can start on here, as the Login row
-/// names it ("Claude · This worker").
+/// A login a new agent of a harness can start on here.
 public struct WireLaunchLogin: Codable, Equatable, Sendable {
 	public let provider: WireLoginProvider
 	public let source: WireLoginSource
+	/// What the Login row calls a harness's own login ("omp's own login");
+	/// it words the others by the place's computer ("Claude on desk").
 	public let label: String
 
 	public init(provider: WireLoginProvider, source: WireLoginSource, label: String) {
@@ -2084,14 +2091,44 @@ public enum WirePartKind: String, Codable, Equatable, Sendable {
 	case edit
 	/// Consecutive tool calls folded into one line: `run`.
 	case run
+	/// What the agent thought, in a run's `parts`: its markdown.
+	case thinking
 }
 
-/// Tool calls between two pieces of agent text, folded into one line.
+/// What a run's work was, as its line counts it.
+public enum WireWorkKind: String, Codable, Equatable, Sendable {
+	/// Files read and searches.
+	case read
+	case edit
+	/// Commands.
+	case run
+	case web
+	/// Other agents it started.
+	case agent
+	case other
+	/// Thoughts.
+	case think
+}
+
+/// How much of one kind of work a run holds.
+public struct WireWorkCount: Codable, Equatable, Sendable {
+	public let kind: WireWorkKind
+	public let count: UInt32
+
+	public init(kind: WireWorkKind, count: UInt32) {
+		self.kind = kind
+		self.count = count
+	}
+}
+
+/// Tool calls and thoughts between two pieces of agent text, folded into one line.
 public struct WireToolRun: Codable, Equatable, Sendable {
-	/// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+	/// How the line starts: `Worked 9m`, `Working` while its calls go on, `Thought` without any.
 	public let label: String
-	/// Calls in the run, edits included.
-	public let tools: UInt32
+	/// The whole line read aloud: `Worked 9m, 6 reads, 3 edits, 5 commands, 14 lines added, 2 removed`.
+	public let spoken: String
+	/// What it did, in the order a line shows it: only the kinds it has.
+	public let work: [WireWorkCount]
 	/// How long it took, in seconds, when the chat's times tell.
 	public let seconds: UInt32?
 	/// Lines the run's live edits added and removed; zero without any.
@@ -2099,12 +2136,13 @@ public struct WireToolRun: Codable, Equatable, Sendable {
 	public let removed: UInt32
 	/// The run is the running turn's newest and its calls go on.
 	public let working: Bool?
-	/// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+	/// The `Tool` and `Thinking` parts it folds, in order; its edit cards follow it as parts of their own.
 	public let parts: [WirePart]
 
-	public init(label: String, tools: UInt32, seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
+	public init(label: String, spoken: String, work: [WireWorkCount], seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
 		self.label = label
-		self.tools = tools
+		self.spoken = spoken
+		self.work = work
 		self.seconds = seconds
 		self.added = added
 		self.removed = removed

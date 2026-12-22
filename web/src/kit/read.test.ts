@@ -1,11 +1,11 @@
-// Replays fixtures/kit/read.json: which chats Mark as Read and Mark all as read cover, as the shared kit says.
+// Replays fixtures/kit/read.json: which chats Mark as read and Mark all as read cover, as the shared kit says.
 import { describe, expect, it } from "vitest";
 import fixture from "../../../fixtures/kit/read.json";
 import * as chat from "./chatState";
 import type * as Wire from "./wire";
 import { served } from "../test/served";
 
-describe("Mark as Read", () => {
+describe("Mark as read", () => {
   it("covers each target recursively, each chat once", () => {
     const topics: Wire.Topic[] = fixture.topics.map((t) => ({
       id: t.id,

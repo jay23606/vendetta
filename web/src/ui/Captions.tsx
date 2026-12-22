@@ -76,8 +76,8 @@ export function CaptionMenu({ video, className }: { video: Video; className?: st
   if (!list.length) return null;
   const chosen = subtitles.chosen(video);
   const items = [
-    { label: "Off", selected: !chosen, checked: !chosen, onSelect: () => subtitles.choose(video, undefined) },
-    ...list.map((track) => ({ label: trackTitle(track), selected: chosen?.id === track.id, checked: chosen?.id === track.id, onSelect: () => subtitles.choose(video, track) })),
+    { label: "Off", selected: !chosen, onSelect: () => subtitles.choose(video, undefined) },
+    ...list.map((track) => ({ label: trackTitle(track), selected: chosen?.id === track.id, onSelect: () => subtitles.choose(video, track) })),
   ];
   return (
     <>

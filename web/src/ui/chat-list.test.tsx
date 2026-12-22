@@ -7,17 +7,20 @@ const composer = () => screen.getByRole("textbox", { name: "Message" });
 
 test("queues messages for after the turn, edits and reorders them", async () => {
   const { user } = await openApp("#/topic/t1");
-  await waitFor(() => expect(document.querySelector(".working")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector(".strip")).not.toBeNull());
   // Not a mode: Queue keeps this one message for after the turn; Ctrl+Enter does too.
   await user.type(composer(), "first queued");
   await user.click(screen.getByRole("button", { name: "Queue for after this turn" }));
   await waitFor(() => expect(composer()).toHaveTextContent(/^$/));
   await user.type(composer(), "second queued");
   await user.keyboard("{Control>}{Enter}{/Control}");
-  // While the turn runs, each queued message is a card above the composer: no separate bar, no second count.
-  await waitFor(() => expect(within(screen.getByRole("list", { name: "Queued messages" })).getAllByText(/queued$/)).toHaveLength(2));
-  expect(document.querySelector(".queue-bar")).toBeNull();
-  expect(document.querySelector(".working__queue")).toBeNull();
+  // The newest shows at once under the strip, which counts them; the strip opens to them all.
+  const queued = () => within(screen.getByRole("list", { name: "Queued messages" })).getAllByRole("listitem").map((el) => el.querySelector(".queued__text")?.textContent);
+  await waitFor(() => expect(queued()).toEqual(["second queued"]));
+  const strip = document.querySelector<HTMLElement>(".strip")!;
+  await waitFor(() => expect(strip).toHaveTextContent("2 queued"));
+  await user.click(strip);
+  await waitFor(() => expect(queued()).toEqual(["first queued", "second queued"]));
   await user.click(within(screen.getByRole("list", { name: "Queued messages" })).getAllByRole("button", { name: "Edit" })[0]);
   const dialog = () => screen.getByRole("dialog");
   const item = (text: string) => all(".queue-item", dialog()).find((el) => el.textContent?.includes(text))!;
@@ -37,7 +40,7 @@ test("queues messages for after the turn, edits and reorders them", async () => 
 test("a queued message with mentions shows its text, and an edit keeps the references it still names", async () => {
   const frames = sentFrames(["queue"]);
   const { user } = await openApp("#/topic/t1");
-  await waitFor(() => expect(document.querySelector(".working")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector(".strip")).not.toBeNull());
   await user.type(composer(), "Ask @fix");
   await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Mention" })).getAllByRole("option")[0]).toHaveTextContent(/vendetta(Claude|Codex|Omp)/));
   await user.keyboard("{Enter}");
@@ -63,24 +66,20 @@ test("a queued message with mentions shows its text, and an edit keeps the refer
   expect(sent?.text).toMatch(/^Only @Fix the HUD resize, please\n\nVendetta references:\n- @Fix the HUD resize: Vendetta agent [^\n]*conversation_key \S+$/);
 });
 
-test("the list's search box opens the search, which finds titles, messages, and exited conversations", async () => {
+test("the list's Search button opens the search, which finds titles, messages, and exited conversations", async () => {
   const { user } = await openApp();
-  const box = screen.getByLabelText("Search chats");
-  expect(box).toHaveAttribute("placeholder", "Search or jump");
-  // Typing in the box opens the search with the letters typed so far.
+  const box = screen.getByRole("button", { name: "Search chats" });
   await user.click(box);
   const dialog = () => within(screen.getByRole("dialog", { name: "Search" }));
   const search = () => dialog().getByRole("combobox");
   await waitFor(() => expect(search()).toHaveFocus());
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
-  // The list itself is never filtered in place.
-  expect(box).toHaveValue("");
-  await user.type(box, "anc");
-  await waitFor(() => expect(search()).toHaveValue("anc"));
-  expect(search()).toHaveFocus();
-  await user.keyboard("hor");
+  await user.click(box);
+  await waitFor(() => expect(search()).toHaveFocus());
+  await user.keyboard("anchor");
   await waitFor(() => expect(search()).toHaveValue("anchor"));
+  // The list itself is never filtered in place.
   expect(row("Checkout copy")).toBeInTheDocument();
   const hits = () => all(".is-hit", screen.getByRole("dialog", { name: "Search" }));
   const hit = (text: string) => hits().find((el) => el.textContent?.includes(text));
@@ -159,7 +158,7 @@ test("lists history and resumes an exited conversation", async () => {
   await user.click(coach.querySelector<HTMLElement>(".row__link")!);
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Resume" }));
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent("Resuming Personal coach"));
-  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to chats" }));
   await openRow(user, "Personal coach");
   // Its transcript arrives as one batch, in order.
   await waitFor(() => expect(all(".message")).toHaveLength(2));
@@ -175,7 +174,7 @@ test("History lists muted agents below the rest, and search ranks them after the
   const sections = () =>
     [...list().children]
       .filter((el) => el.classList.contains("list__label") || el.classList.contains("row--history"))
-      .map((el) => (el.classList.contains("list__label") ? `# ${el.textContent}` : (el.querySelector(".row__title")?.textContent ?? "")));
+      .map((el) => (el.classList.contains("list__label") ? `# ${el.firstChild?.textContent}` : (el.querySelector(".row__title")?.textContent ?? "")));
   await waitFor(() => expect(sections()).toContain("# Muted"));
   await waitFor(() => expect(sections()).toContain("Endpoint examples"));
   const shown = sections();
@@ -183,9 +182,9 @@ test("History lists muted agents below the rest, and search ranks them after the
   expect(shown.slice(at + 1)).toEqual(expect.arrayContaining(["Resumed audit", "Changelog sweep", "API reference lead", "Endpoint examples", "Invoice API", "Ledger tests"]));
   expect(shown.slice(0, at)).toEqual(expect.arrayContaining(["Web client parity", "Docs lead", "Personal coach"]));
   expect(shown.slice(0, at)).not.toContain("Changelog sweep");
-  // The Live and Exited labels stay above it, in today's order.
-  expect(shown.indexOf("# Live")).toBeLessThan(shown.indexOf("# Exited"));
-  expect(shown.indexOf("# Exited")).toBeLessThan(at);
+  // The Live and Ended labels stay above it, in today's order.
+  expect(shown.indexOf("# Live")).toBeLessThan(shown.indexOf("# Ended"));
+  expect(shown.indexOf("# Ended")).toBeLessThan(at);
   // A filter keeps the split.
   await user.type(screen.getByRole("searchbox", { name: "Search history" }), "lead");
   await waitFor(() => expect(sections().filter((t) => !t.startsWith("# ")).every((t) => / lead$/i.test(t))).toBe(true));
@@ -193,7 +192,7 @@ test("History lists muted agents below the rest, and search ranks them after the
   expect(filtered.indexOf("API reference lead")).toBeGreaterThan(filtered.indexOf("# Muted"));
   expect(filtered.indexOf("Docs lead")).toBeLessThan(filtered.indexOf("# Muted"));
   // The search popup: a muted name after the unmuted ones holding the same text.
-  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to chats" }));
   await user.keyboard("{Control>}k{/Control}");
   await user.keyboard("lead");
   const titles = () => all(".switcher__title", screen.getByRole("dialog", { name: "Search" })).filter((el) => el.closest('[role="option"]'));
@@ -210,6 +209,8 @@ const rightClick = (user: Opened["user"], target: Element) => user.pointer({ key
 
 test("starts a new agent in a project without agents, its chat open and its row there at once", async () => {
   const { user } = await openApp();
+  // Its start holds until the row was seen, however slow the machine.
+  await mock("/start?step=200&hold=launching");
   await newAgent(user);
   await startNewChat(user, { provider: "Codex", project: "dot" });
   await screen.findByRole("main", { name: "New codex" });
@@ -219,6 +220,7 @@ test("starts a new agent in a project without agents, its chat open and its row 
   await waitFor(() => expect(rows()).toHaveLength(1));
   const starting = () => rows()[0].querySelector(".start-icon");
   expect(starting()).not.toBeNull();
+  await mock("/start?step=200&go=1");
   await waitFor(() => expect(starting()).toBeNull(), { timeout: 10_000 });
   expect(rows()).toHaveLength(1);
 });
@@ -227,11 +229,11 @@ test("opens a new manager's chat at once", async () => {
   const { user } = await openApp();
   await startSelecting(user);
   await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
-  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New manager" }));
   const dialog = within(await screen.findByRole("dialog", { name: "New manager" }));
   // It starts once it has read where the team runs.
-  await waitFor(() => expect(dialog.getByRole("button", { name: "Start manager" })).toBeEnabled());
-  await user.click(dialog.getByRole("button", { name: "Start manager" }));
+  await waitFor(() => expect(dialog.getByRole("button", { name: /^Start the manager in / })).toBeEnabled());
+  await user.click(dialog.getByRole("button", { name: /^Start the manager in / }));
   await screen.findByRole("main", { name: "New manager" });
 });
 
@@ -300,74 +302,79 @@ test("renames an agent from its menus, and an empty name restores its title", as
 test("reads a Claude agent's model, context, session, and limits from its chat menu", async () => {
   const { user } = await openApp("#/topic/t1", { delays: { "agents.info": 600 } });
   await user.click(within(screen.getByRole("main", { name: "Web client parity" })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Web client parity" }));
-  expect(await dialog().findByText("Reading the agent’s records")).toBeInTheDocument();
+  expect(await dialog().findByText("Reading the agent's records")).toBeInTheDocument();
   const model = () => dialog().getByRole("region", { name: "Model" });
-  await waitFor(() => expect(model().querySelector(".usage__model-name")).toHaveTextContent("Opus 5.5"));
-  expect(model().querySelector(".usage__effort")).toHaveTextContent(/^xhigh effort$/);
+  await waitFor(() => expect(model().querySelector(".model-picks__name")).toHaveTextContent("Opus 5.5"));
+  expect(model().querySelector(".model-picks__effort")).toHaveTextContent(/^xhigh$/);
   expect(within(model()).getByText("Claude", { exact: true })).toBeInTheDocument();
   expect(within(model()).getByText("thinking summarized")).toBeInTheDocument();
   const context = dialog().getByRole("meter", { name: "Context used" });
   expect(context).toHaveAttribute("aria-valuenow", "71");
-  expect(context).toHaveAttribute("data-fill", "mid");
+  // Work goes on well past half a context: amber starts at 80%.
+  expect(context).toHaveAttribute("data-fill", "low");
   expect(dialog().getByRole("region", { name: "Context" })).toHaveTextContent("713k of 1M tokens · 71%");
   const session = dialog().getByRole("region", { name: "This session" });
   expect(session).toHaveTextContent("Input12k");
-  expect(session).toHaveTextContent("Output340kof which reasoning 120k");
+  expect(session).toHaveTextContent("Output340k120k reasoning");
   expect(session).toHaveTextContent("Cache read51M");
   expect(session).toHaveTextContent("Responses3,848");
   expect(session).not.toHaveTextContent("Cost");
-  const limits = all(".usage__limit", dialog().getByRole("region", { name: "Limits" }));
+  const limits = within(dialog().getByRole("list", { name: "Max 20x plan" })).getAllByRole("listitem");
   expect(limits).toHaveLength(2);
   expect(limits[0]).toHaveTextContent("5-hour");
-  expect(limits[0]).toHaveTextContent("5% used");
-  expect(limits[0]).toHaveTextContent("resets in 2h 14m");
-  expect(limits[0]).toHaveTextContent("as of 5 min ago");
+  expect(within(limits[0]).getByRole("meter")).toHaveAttribute("aria-valuetext", "5% used");
+  expect(limits[0].title).toContain("resets in 2h 14m");
+  expect(limits[0].querySelector(".limits__reset")).toHaveTextContent(/^in 2h 14m$/);
+  // One age for both limits, said once beside the plan's name.
+  expect(limits[0]).not.toHaveTextContent("as of");
+  expect(dialog().getByRole("region", { name: "Limits" }).querySelector(".limits__age")).toHaveTextContent("as of 5 min ago");
   expect(limits[1]).toHaveTextContent("Weekly · Opus");
-  expect(limits[1]).toHaveTextContent("61% used");
-  expect(limits[1]).toHaveTextContent("resets in 3d 4h");
-  expect(dialog().getByRole("meter", { name: "Weekly · Opus" })).toHaveAttribute("data-fill", "mid");
-  expect(dialog().getByRole("region", { name: "Limits" })).toHaveTextContent("PlanMax 20x");
-  expect(screen.getByRole("dialog", { name: "Web client parity" })).toHaveTextContent("From the agent’s own records · as of 2 min ago");
+  expect(limits[1].querySelector(".limits__used")).toHaveTextContent(/^61%$/);
+  expect(limits[1].querySelector(".limits__reset")).toHaveTextContent(/^in 3d 4h$/);
+  expect(dialog().getByRole("meter", { name: "Weekly · Opus" })).toHaveAttribute("data-fill", "low");
+  expect(dialog().getByRole("region", { name: "Limits" })).toHaveTextContent("Max 20x plan");
+  expect(screen.getByRole("dialog", { name: "Web client parity" })).toHaveTextContent("From the agent's own records · as of 2 min ago");
   // Refresh asks again, keeping what it shows until the answer comes.
   await user.click(dialog().getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(dialog().getByRole("button", { name: "Refresh" })).toBeDisabled());
-  expect(model().querySelector(".usage__model-name")).toHaveTextContent("Opus 5.5");
+  expect(model().querySelector(".model-picks__name")).toHaveTextContent("Opus 5.5");
   await waitFor(() => expect(dialog().getByRole("button", { name: "Refresh" })).toBeEnabled());
   await user.click(dialog().getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Web client parity" })).toBeNull());
   // Master has it too; the Vendetta commands chat does not.
   await rightClick(user, row("Master"));
-  expect(await screen.findByRole("menuitem", { name: "Usage & Context" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Usage & context" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   go("#/root");
   await waitFor(() => expect(screen.getByRole("main")).not.toHaveAccessibleName("Web client parity"));
   await user.click(within(screen.getByRole("main")).getByRole("button", { name: "More" }));
   expect(await screen.findByRole("menuitem", { name: "Agents" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "Usage & Context" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Usage & context" })).toBeNull();
 });
 
 test("reads a Codex agent's limits from the chat list, and says when a provider keeps no records", async () => {
   const { user } = await openApp();
   await rightClick(user, row("Fix the HUD resize"));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Fix the HUD resize" }));
   expect(await dialog().findByText("GPT-5.5 Codex")).toBeInTheDocument();
-  expect(screen.getByRole("dialog", { name: "Fix the HUD resize" }).querySelector(".usage__effort")).toHaveTextContent(/^high effort$/);
+  expect(screen.getByRole("dialog", { name: "Fix the HUD resize" }).querySelector(".model-picks__effort")).toHaveTextContent(/^high$/);
   expect(dialog().getByRole("region", { name: "Context" })).toHaveTextContent("182k of 272k tokens · 67%");
   const limits = dialog().getByRole("region", { name: "Limits" });
-  expect(all(".usage__limit", limits)).toHaveLength(2);
-  expect(all(".usage__limit", limits)[0]).toHaveTextContent("resets in 1h 5m");
-  expect(all(".usage__limit", limits)[1]).toHaveTextContent("88% used");
-  expect(dialog().getByRole("meter", { name: "Weekly" })).toHaveAttribute("data-fill", "high");
-  expect(limits).toHaveTextContent("PlanPro");
+  const lines = within(within(limits).getByRole("list", { name: "Pro plan" })).getAllByRole("listitem");
+  expect(lines).toHaveLength(2);
+  expect(lines[0].querySelector(".limits__reset")).toHaveTextContent(/^in 1h 5m$/);
+  expect(lines[1].querySelector(".limits__used")).toHaveTextContent(/^88%$/);
+  expect(dialog().getByRole("meter", { name: "Weekly" })).toHaveAttribute("data-fill", "mid");
+  expect(limits).toHaveTextContent("Pro plan");
   expect(limits).toHaveTextContent("Credits12.40");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Fix the HUD resize" })).toBeNull());
   // OMP: its cost, and a context with no known window.
   await rightClick(user, row("Release notes"));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const omp = () => within(screen.getByRole("dialog", { name: "Release notes" }));
   expect(await omp().findByText("Sonnet 5")).toBeInTheDocument();
   // Named by the harness whose usage it is, not the model's vendor.
@@ -380,9 +387,9 @@ test("reads a Codex agent's limits from the chat list, and says when a provider 
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Release notes" })).toBeNull());
   // OpenCode keeps nothing Vendetta reads.
   await rightClick(user, row("Product photos"));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const unsupported = () => within(screen.getByRole("dialog", { name: "Product photos" }));
-  expect(await unsupported().findByText("Vendetta can’t read usage for OpenCode agents yet.")).toBeInTheDocument();
+  expect(await unsupported().findByText("Vendetta can't read usage for OpenCode agents yet.")).toBeInTheDocument();
   expect(unsupported().queryByRole("region")).toBeNull();
 });
 
@@ -390,7 +397,7 @@ test("shows why usage could not be read, and reads it again", async () => {
   const { user } = await openApp("#/topic/t4");
   await mock(`/fail?request=agents.info&message=${encodeURIComponent("The agent's records are unreadable")}`);
   await user.click(within(screen.getByRole("main", { name: "Checkout copy" })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Checkout copy" }));
   await waitFor(() => expect(dialog().getByRole("alert")).toHaveTextContent("The agent's records are unreadable"));
   // Said once, in the sheet: no toast repeats it over it.
@@ -402,4 +409,17 @@ test("shows why usage could not be read, and reads it again", async () => {
   expect(dialog().getByRole("region", { name: "Context" })).toHaveTextContent("Not recorded");
   expect(dialog().getByRole("region", { name: "This session" })).toHaveTextContent("Not recorded");
   expect(dialog().queryByRole("alert")).toBeNull();
+});
+
+test("an ended chat with something unread says its last words and where it ran; once read, its name is enough", async () => {
+  const { store } = await openApp("#/");
+  const health = () => row("Health check");
+  await waitFor(() => expect(health()).toHaveClass("is-over"));
+  expect(health().querySelector(".row__says, .row__place")).toBeNull();
+  await mock("/say?topic=t8&text=All%20probes%20pass");
+  await waitFor(() => expect(health().querySelector(".row__says")).toHaveTextContent(/^All probes pass$/));
+  expect(health()).not.toHaveClass("is-over");
+  expect(health().querySelector(".row__place")).not.toBeNull();
+  store.markRead("t8");
+  await waitFor(() => expect(health()).toHaveClass("is-over"));
 });

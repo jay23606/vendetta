@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import VendettaKit
 
 // MARK: Lines
@@ -24,8 +25,136 @@ private struct LineMarks {
     }
 }
 
-private let codeFont = Font.system(size: 12, design: .monospaced)
-private let numberFont = Font.system(size: 11, design: .monospaced)
+/// Whether a diff's long lines wrap; off, a hunk scrolls sideways.
+private struct CodeWrapsKey: EnvironmentKey { static let defaultValue = true }
+/// How wide a hunk that scrolls sideways shows; nil where its lines wrap.
+private struct CodeRoomKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+
+extension EnvironmentValues {
+    var codeWraps: Bool {
+        get { self[CodeWrapsKey.self] }
+        set { self[CodeWrapsKey.self] = newValue }
+    }
+    var codeRoom: CGFloat? {
+        get { self[CodeRoomKey.self] }
+        set { self[CodeRoomKey.self] = newValue }
+    }
+}
+
+/// The switch over a diff: "Wrap lines", ticked while they do. Every diff on this device keeps it; one side by side always wraps.
+struct WrapSwitch: View {
+    static let key = "diffWraps"
+    @AppStorage(WrapSwitch.key) private var wraps = true
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            wraps.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: wraps ? "checkmark.square.fill" : "square").symbolSize(14)
+                Text("Wrap lines")
+            }
+            .font(.footnote)
+            .foregroundStyle(Quiet.ink2)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Drawn 36 tall, tapped 44.
+        .padding(.vertical, -4)
+        .accessibilityAddTraits(wraps ? .isSelected : [])
+        .accessibilityIdentifier("diff-wrap")
+    }
+}
+
+/// A hunk's lines, wrapped, or on one line each in a box that scrolls sideways. Only those near the
+/// screen are built, however long the hunk.
+struct HunkLines<Row: View>: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(WrapSwitch.key) private var wraps = true
+    let doc: DiffDocument
+    let hunk: String
+    @ViewBuilder var row: (Int) -> Row
+    @State private var room: CGFloat = 0
+    private let scale = CodeScale()
+
+    var body: some View {
+        let count = doc.lines(hunk).count
+        if wraps {
+            LazyVStack(spacing: 0) { ForEach(0..<count, id: \.self, content: row) }
+        } else {
+            ScrollView(.horizontal) {
+                // A lazy stack in a box that scrolls sideways builds every line: its parts watch the screen themselves.
+                VStack(alignment: .leading, spacing: 0) {
+                    let look = LineLook(scale: scale.value, rev: doc.page.rev, comments: doc.drafts(model).filter { $0.node == hunk })
+                    ForEach(LinePart<EmptyView>.parts(count), id: \.self) { LinePart(lines: $0, look: look, row: row) }
+                }
+                // Every line's ground as wide as the longest: number, sign, then its words.
+                .frame(width: max(room, (doc.width(hunk) + 72) * scale.value))
+            }
+            .environment(\.codeWraps, false)
+            .environment(\.codeRoom, room > 0 ? room : nil)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        }
+    }
+}
+
+/// What a hunk's lines are as tall as: the text's size, the page's revision and the comments under them.
+struct LineLook: Equatable {
+    var scale: CGFloat
+    var rev: UInt64
+    var comments: [PageMarkDraft] = []
+}
+
+/// Some lines of a hunk that scrolls sideways: built while near the screen, else the room they take.
+struct LinePart<Row: View>: View {
+    let lines: Range<Int>
+    let look: LineLook
+    @ViewBuilder var row: (Int) -> Row
+    @State private var near = false
+    /// Their height as built, with what stands under them.
+    @State private var height: CGFloat?
+
+    var body: some View {
+        Group {
+            if near || lines.lowerBound == 0 {
+                VStack(alignment: .leading, spacing: 0) { ForEach(lines, id: \.self, content: row) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            } else {
+                Color.clear.frame(height: height ?? CGFloat(lines.count) * CodeLine.height * look.scale)
+            }
+        }
+        // Built before what they show changed: measured again as they are built again.
+        .onChange(of: look) { if !near { height = nil } }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { proxy in
+            let frame = proxy.frame(in: .global)
+            // A screen's height more than what any phone shows, either way.
+            return frame.maxY > -1000 && frame.minY < 2000
+        } action: { near = $0 }
+    }
+}
+
+extension LinePart where Row == EmptyView {
+    /// A hunk's lines in parts of 40.
+    static func parts(_ count: Int) -> [Range<Int>] {
+        stride(from: 0, to: count, by: 40).map { $0..<min(count, $0 + 40) }
+    }
+}
+
+/// How much larger code stands as the owner's text does: twice at most, where a line still holds some words.
+struct CodeScale: DynamicProperty {
+    @ScaledMetric(relativeTo: .footnote) private var scaled: CGFloat = 100
+
+    var value: CGFloat { min(scaled / 100, 2) }
+    var font: Font { .system(size: 12 * value, design: .monospaced) }
+    var numbers: Font { .system(size: 11 * value, design: .monospaced) }
+    /// What stands between two lines.
+    var between: CGFloat { CodeLine.between * value }
+    /// The room a line's number takes.
+    var gutter: CGFloat { 34 * value }
+}
 
 /// A comment's number in a diff: small, faint text, not a disc.
 struct MarkNumber: View {
@@ -36,20 +165,13 @@ struct MarkNumber: View {
     }
 }
 
+/// A line's ground. Fill a `Rectangle` with it: a bare background takes the round corners of the card around it.
 func lineTint(_ op: HunkLine.Op?) -> Color {
     switch op {
     case .added: return Quiet.diffAdd
     case .removed: return Quiet.diffRemove
     case .context: return .clear
     case nil: return Quiet.paper2.opacity(0.6)
-    }
-}
-
-func gutterTint(_ op: HunkLine.Op?) -> Color {
-    switch op {
-    case .added: return Quiet.live.opacity(0.05)
-    case .removed: return Quiet.alarm.opacity(0.05)
-    default: return .clear
     }
 }
 
@@ -61,45 +183,114 @@ private func sign(_ op: HunkLine.Op) -> String {
     }
 }
 
-/// A line's code: its sign and text, wrapped.
-struct Code: View {
-    var line: HunkLine?
+/// What a hunk's `@@` line says beyond its numbers: the function its lines are in. Its numbers are for VoiceOver.
+struct HunkHead: View {
+    let header: String
+    /// Right under its file's head, whose rule is the only one.
+    var first = false
+    private let scale = CodeScale()
+
+    /// `@@ -10,5 +12,8 @@ fn send(` as its numbers and what follows them.
+    static func parts(_ header: String) -> (numbers: String, place: String) {
+        let parts = header.components(separatedBy: "@@")
+        guard parts.count >= 3 else { return ("", header.trimmingCharacters(in: .whitespaces)) }
+        return (
+            parts[1].trimmingCharacters(in: .whitespaces),
+            parts[2...].joined(separator: "@@").trimmingCharacters(in: .whitespaces)
+        )
+    }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.live : line?.op == .removed ? Quiet.alarm : Quiet.faint)
-            Text(line?.text ?? "").foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
+        let (numbers, place) = Self.parts(header)
+        Group {
+            if place.isEmpty, first {
+                Color.clear.frame(height: 1)
+            } else if place.isEmpty {
+                Hairline().padding(.vertical, 6)
+            } else {
+                Text(place)
+                    .font(scale.font)
+                    .foregroundStyle(Quiet.muted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+            }
         }
-        .font(codeFont)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Hunk", numbers, place].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+/// A line's code: its sign, then its words. A wrapped line hangs under its own indentation.
+struct Code: View {
+    var line: HunkLine?
+    @Environment(\.codeWraps) private var wraps
+    private let scale = CodeScale()
+
+    /// The spaces a line starts with, a tab as four, and the rest of it.
+    static func split(_ text: String) -> (indent: String, rest: String) {
+        let blank = text.prefix { $0 == " " || $0 == "\t" }
+        // Deeper than this, a phone has no room left beside it.
+        let indent = blank.reduce(into: "") { $0 += $1 == "\t" ? "    " : " " }
+        return (String(indent.prefix(24)), text.dropFirst(blank.count).replacingOccurrences(of: "\t", with: "    "))
+    }
+
+    private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    private static let character = ("0" as NSString).size(withAttributes: [.font: font]).width
+
+    /// How wide a line's words are drawn on one line at the standard text size: plain ones by their count, others measured, as a
+    /// wide script takes more than one place.
+    static func width(_ text: String) -> CGFloat {
+        let (indent, rest) = split(text)
+        let words = rest.utf8.allSatisfy { $0 < 0x80 }
+            ? CGFloat(rest.utf8.count) * character : ceil((rest as NSString).size(withAttributes: [.font: font]).width)
+        return CGFloat(indent.count) * character + words
+    }
+
+    var body: some View {
+        let (indent, rest) = Self.split(line?.text ?? "")
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.add : line?.op == .removed ? Quiet.remove : Quiet.faint)
+                .padding(.trailing, 5)
+            if !indent.isEmpty { Text(indent).fixedSize().accessibilityHidden(true) }
+            Text(rest).foregroundStyle(Quiet.ink).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
+        }
+        .font(scale.font)
+        // Lines stand 21 points apart, wrapped or not.
+        .lineSpacing(scale.between)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 1.5)
+        .padding(.vertical, scale.between / 2)
         .padding(.trailing, 8)
     }
 }
 
-/// A line's numbers, a button that marks it when its hunk takes marks.
+/// How code stands in a diff at the standard text size: 12 points, a line every 21.
+private enum CodeLine {
+    static let height: CGFloat = 21
+    static let between = height - UIFont.monospacedSystemFont(ofSize: 12, weight: .regular).lineHeight
+}
+
+/// A line's number, a button that marks it when its hunk takes marks.
 private struct Gutter: View {
     @Environment(AppModel.self) private var model
     var doc: DiffDocument
     var hunk: String
     var line: HunkLine
-    /// The numbers shown: both sides, or one.
-    var numbers: [Int?]
+    var number: Int?
     var marks: Bool
+    private let scale = CodeScale()
 
     var body: some View {
         let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
-        let digits = HStack(spacing: 0) {
-            ForEach(Array(numbers.enumerated()), id: \.offset) { _, number in
-                Text(number.map(String.init) ?? "").frame(width: 34, alignment: .trailing)
-            }
-        }
-        .font(numberFont)
-        .foregroundStyle(state.selected ? Quiet.ink : Quiet.faint)
-        .padding(.top, 2)
-        .padding(.trailing, 6)
-        // The gutter a step stronger than the line's 8% fill.
-        .background(gutterTint(line.op))
+        let digits = Text(number.map(String.init) ?? "")
+        .lineLimit(1)
+        .frame(width: scale.gutter, alignment: .trailing)
+        .font(scale.numbers)
+        .foregroundStyle(state.selected ? Quiet.ink : Quiet.muted)
+        .padding(.top, scale.between / 2 + 1)
+        .padding(.trailing, 8)
         .overlay(alignment: .leading) {
             if let pin = state.pin { MarkNumber(number: pin).offset(x: -2) }
         }
@@ -126,6 +317,7 @@ private struct UnderLine: View {
     var hunk: String
     var indices: [Int]
     var marks: Bool
+    @Environment(\.codeRoom) private var room
 
     var body: some View {
         let threads = doc.threads(hunk)
@@ -138,8 +330,10 @@ private struct UnderLine: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            // No wider than what shows, where the lines around it scroll sideways.
+            .frame(width: room)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Quiet.paper)
+            .background(Quiet.paper, in: Rectangle())
         }
     }
 }
@@ -158,10 +352,10 @@ struct UnifiedLine: View {
             let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 0) {
-                    Gutter(doc: doc, hunk: hunk, line: line, numbers: [line.old, line.new], marks: marks)
+                    Gutter(doc: doc, hunk: hunk, line: line, number: line.op == .removed ? line.old : line.new, marks: marks)
                     Code(line: line)
                 }
-                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
+                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op), in: Rectangle())
                 UnderLine(doc: doc, hunk: hunk, indices: [line.index], marks: marks)
             }
         }
@@ -175,6 +369,7 @@ struct SplitLine: View {
     var hunk: String
     var index: Int
     var marks: Bool
+    private let scale = CodeScale()
 
     var body: some View {
         let rows = doc.read(hunk).split
@@ -198,15 +393,15 @@ struct SplitLine: View {
         let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line?.index)
         return HStack(alignment: .top, spacing: 0) {
             if let line, gutter {
-                Gutter(doc: doc, hunk: hunk, line: line, numbers: [number], marks: marks)
+                Gutter(doc: doc, hunk: hunk, line: line, number: number, marks: marks)
             } else {
-                Text(number.map(String.init) ?? "").font(numberFont).foregroundStyle(Quiet.faint)
-                    .frame(width: 34, alignment: .trailing).padding(.trailing, 6)
+                Text(number.map(String.init) ?? "").font(scale.numbers).foregroundStyle(Quiet.muted)
+                    .frame(width: scale.gutter, alignment: .trailing).padding(.trailing, 8).padding(.top, scale.between / 2 + 1)
             }
             Code(line: line)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
+        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op), in: Rectangle())
     }
 }
 
@@ -231,11 +426,14 @@ struct NoteComposer: View {
                         .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                     TextField("Note for the agent", text: $doc.note, axis: .vertical)
                         .lineLimit(1...6)
-                        .font(Quiet.Fonts.rowSecondary)
+                        .secondFont()
+                        .focused($focused)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
+                        // The room around the text writes too.
+                        .contentShape(Rectangle())
+                        .onTapGesture { focused = true }
                         .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-                        .focused($focused)
                         // Return adds the mark, as the button does; a note is one paragraph.
                         .submitLabel(.done)
                         .onChange(of: doc.note) { _, note in
@@ -253,16 +451,15 @@ struct NoteComposer: View {
                         Button("Cancel") { doc.cancel() }
                             .accessibilityIdentifier("page-note-cancel")
                         Button(place.id == nil ? "Add mark" : "Save") { doc.save(model: model) }
-                            .buttonStyle(.bordered)
-                            .tint(Quiet.ink2)
+                            .buttonStyle(ChatButtonStyle(primary: true, fills: false))
                             .disabled(!ok)
                             .accessibilityIdentifier("page-note-save")
                     }
-                    .font(Quiet.Fonts.rowSecondary)
+                    .secondFont()
                 }
             }
             .padding(10)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+            .chatCard()
             .onAppear { focused = true }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("page-note")
@@ -304,7 +501,7 @@ struct MarksTray: View {
                 } label: {
                     Label(count == 1 ? "Send 1 mark" : "Send \(count) marks", systemImage: "arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(ChatButtonStyle(primary: true, fills: false))
                 .disabled(problem != nil)
                 .accessibilityIdentifier("page-marks-send")
             }
@@ -320,7 +517,7 @@ struct MarksTray: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                                             .truncationMode(.head)
-                                        Text(draft.note.isEmpty ? "No note" : draft.note).font(Quiet.Fonts.rowSecondary)
+                                        Text(draft.note.isEmpty ? "No note" : draft.note).secondFont()
                                             .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink).lineLimit(2)
                                     }
                                     Spacer(minLength: 0)
@@ -355,12 +552,12 @@ struct MarksTray: View {
                 .accessibilityIdentifier("page-marks-text")
             }
             if let problem, count > 0 {
-                Text(problem).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
+                Text(problem).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.bar)
+        .background(Quiet.paper, in: Rectangle())
         .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("page-marks-tray")

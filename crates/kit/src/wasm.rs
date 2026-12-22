@@ -12,7 +12,8 @@ pub fn kit_constants() -> String {
     use crate::constants::*;
     serde_json::json!({
         "changedMessage": CHANGED_MESSAGE, "trustNote": TRUST_NOTE, "noReply": NO_REPLY,
-        "voiceSeconds": VOICE_SECONDS, "chats": CHATS,
+        "voiceSeconds": VOICE_SECONDS, "answerGuardMs": ANSWER_GUARD_MS,
+        "commandNoteMs": COMMAND_NOTE_MS, "chats": CHATS,
     })
     .to_string()
 }
@@ -61,22 +62,6 @@ pub fn tool_kind(name: &str) -> String {
 pub fn approval_card(approval: &str) -> Option<String> {
     let approval = serde_json::from_str(approval).ok()?;
     serde_json::to_string(&crate::approval::card(&approval)).ok()
-}
-
-/// Where each message sits among the approvals next to it: `none`, `alone`,
-/// `first`, `middle`, or `last`; the flags say which are approvals (1).
-#[wasm_bindgen(js_name = approvalGroupPlaces)]
-pub fn approval_group_places(approvals: &[u8]) -> Vec<String> {
-    let approvals: Vec<bool> = approvals.iter().map(|flag| *flag != 0).collect();
-    crate::approval::group_places(&approvals)
-        .iter()
-        .map(|place| {
-            serde_json::to_value(place)
-                .ok()
-                .and_then(|value| value.as_str().map(str::to_owned))
-                .unwrap_or_default()
-        })
-        .collect()
 }
 
 /// The indexes of the mentions the text names; `kinds`, `ids`, and `names` run in parallel.
@@ -305,6 +290,19 @@ pub fn words_countdown(at_ms: f64, now_ms: f64) -> String {
     crate::words::countdown(at_ms as i64, now_ms as i64)
 }
 
+#[wasm_bindgen(js_name = wordsRecordedAgo)]
+pub fn words_recorded_ago(at_ms: f64, now_ms: f64) -> String {
+    crate::words::recorded_ago(at_ms as i64, now_ms as i64)
+}
+
+/// `chat_notes::ChatHolds` as JSON; its notes, a sentence each.
+#[wasm_bindgen(js_name = chatNotes)]
+pub fn chat_notes(chat: &str, now_ms: f64) -> Vec<String> {
+    serde_json::from_str(chat)
+        .map(|chat| crate::chat_notes::chat_notes(&chat, now_ms as i64))
+        .unwrap_or_default()
+}
+
 #[wasm_bindgen(js_name = wordsFileSize)]
 pub fn words_file_size(bytes: f64) -> String {
     crate::words::file_size(bytes.max(0.0) as u64)
@@ -319,16 +317,6 @@ pub fn words_span_shapes() -> String {
 #[wasm_bindgen(js_name = wordsAgo)]
 pub fn words_ago(ms: f64, now_ms: f64) -> String {
     crate::words::ago(ms as i64, now_ms as i64)
-}
-
-#[wasm_bindgen(js_name = wordsStaleFor)]
-pub fn words_stale_for(stale_ms: f64, now_ms: f64) -> String {
-    crate::words::stale_for(stale_ms as i64, now_ms as i64)
-}
-
-#[wasm_bindgen(js_name = wordsBackground)]
-pub fn words_background(jobs: u32, since_ms: Option<f64>, now_ms: f64) -> String {
-    crate::words::background(jobs, since_ms.map(|ms| ms as i64), now_ms as i64)
 }
 
 #[wasm_bindgen(js_name = wordsDeletesIn)]
@@ -794,31 +782,12 @@ pub fn chat_next_waiting(chats: &str, current: Option<String>, forward: bool) ->
     crate::waiting::next(&chats, current.as_deref(), forward).map(str::to_owned)
 }
 
-/// A harness's Login row on a place, as JSON (`logins::row`); `options` is
-/// `agents options`' JSON, `place` empty for the host.
-#[wasm_bindgen(js_name = loginsRow)]
-pub fn logins_row(options: &str, place: &str, provider: &str) -> String {
-    let row = crate::logins::parse(options)
-        .map(|options| crate::logins::row(&options, place, provider))
-        .unwrap_or_default();
-    serde_json::to_string(&row).unwrap_or_default()
-}
-
-/// What placement rules deny a harness on a place, as JSON
-/// (`placement::verdict`); none when the options do not read.
-#[wasm_bindgen(js_name = placementVerdict)]
-pub fn placement_verdict(options: &str, place: &str, provider: &str) -> Option<String> {
-    let options = crate::logins::parse(options)?;
-    serde_json::to_string(&crate::placement::verdict(&options, place, provider)).ok()
-}
-
-/// The indexes of a harness's models offered on the picked login
-/// (`logins::models`).
-#[wasm_bindgen(js_name = loginsModels)]
-pub fn logins_models(options: &str, provider: &str, login: &str, source: &str) -> Vec<u32> {
-    crate::logins::parse(options)
-        .map(|options| crate::logins::models(&options, provider, login, source))
-        .unwrap_or_default()
+/// The one of a project's `places` (JSON) a chat runs on (`KitChatPlace` JSON),
+/// by its name; none when the project has no place there (`placement::place_of_chat`).
+#[wasm_bindgen(js_name = placementOfChat)]
+pub fn placement_of_chat(places: &str, chat: &str) -> Option<String> {
+    let places: Vec<vendetta_app_wire::ProjectPlace> = serde_json::from_str(places).ok()?;
+    crate::placement::place_of_chat(&places, &serde_json::from_str(chat).ok()?)
 }
 
 /// The list a server sends, for a test server (the web's mock):
@@ -902,7 +871,7 @@ pub fn list_order(json: &str) -> String {
     serde_json::to_string(&crate::chat_list::compute(&chats, &inputs)).unwrap_or_default()
 }
 
-/// What Mark as Read covers: `{list, chats: [topic], projects: [section id]}`
+/// What Mark as read covers: `{list, chats: [topic], projects: [section id]}`
 /// in, topic IDs out, each once.
 #[wasm_bindgen(js_name = listReadCovers)]
 pub fn list_read_covers(json: &str) -> Vec<String> {

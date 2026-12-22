@@ -1,22 +1,22 @@
 // Permission dialogs as approval cards against the mock: Release notes' run of three, the tool,
-// title, folded command and edit, the provider's reason, and Allow once answering in place.
+// title, command and edit, the provider's reason, and Allow once answering in place.
 // APPROVAL_SHOTS names a folder for pictures.
-import { expect } from "@playwright/test";
-import { open, row, sentFrames, test } from "./helpers";
+import { type Page, expect } from "@playwright/test";
+import { MOCK, chatAtRest, open, row, sentFrames, settled, test } from "./helpers";
 
 const SHOTS = process.env.APPROVAL_SHOTS;
 
-test("approvals are cards in one panel that fold, open, and answer in place", async ({ page }) => {
+test("approvals are cards that fold, open, and answer in place", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const presses = sentFrames(page, ["press"]);
   await open(page, "#/topic/t3");
   const chat = page.locator(".chat__column");
   const settled = chat.getByTestId("approval-settled");
   const open_ = chat.getByTestId("approval-card");
-  // Two answered dialogs fold to one quiet line each, then the open one, in one panel.
+  // Two answered dialogs fold to one quiet line each, then the open one, a whole card.
   await expect(settled).toHaveCount(2);
   await expect(open_).toHaveCount(1);
-  await expect(chat.locator(".approval-card")).toHaveClass([/approval-card--first/, /approval-card--middle/, /approval-card--last/]);
+  await expect(chat.locator(".approval-card")).toHaveClass([/is-settled/, /is-settled/, /chat-card is-full/]);
   await expect(settled.nth(0).locator(".approval-card__line")).toHaveText("Allowed · runs onceBash · List the release's merged changes");
   await expect(settled.nth(1).locator(".approval-card__line")).toHaveText("DeniedEdit · CHANGELOG.md");
   // No sentence repeats what the cards say, and their plain text never shows.
@@ -24,7 +24,7 @@ test("approvals are cards in one panel that fold, open, and answer in place", as
   await expect(chat).not.toContainText("makes the call again");
 
   // The open dialog: tool, title, command in mono, why, and the dialog's own buttons.
-  await expect(open_.locator(".approval-card__head")).toHaveText("Bash·Needs approval");
+  await expect(open_.locator(".ask-head")).toHaveText("Needs your approvalBash");
   await expect(open_.locator(".approval-card__title")).toHaveText("Push the release notes");
   await expect(open_.getByTestId("approval-code")).toHaveText("git push origin main");
   await expect(open_.getByTestId("approval-code")).toHaveCSS("font-family", /Mono|mono/);
@@ -32,14 +32,13 @@ test("approvals are cards in one panel that fold, open, and answer in place", as
   await expect(open_.getByRole("button")).toHaveText(["Allow once", "Deny"]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-open.png` });
 
-  // An answered one opens on a click: its command folded to four lines until shown whole.
+  // An answered one opens on a click, with its command of six lines whole.
   await settled.nth(0).locator(".approval-card__line").click();
   const survey = settled.nth(0);
   await expect(survey.locator(".approval-card__line")).toHaveAttribute("aria-expanded", "true");
   await expect(survey.locator(".approval-card__title")).toHaveText("List the release's merged changes");
-  await expect(survey.getByTestId("approval-code")).toHaveText("cd ~/projects/notes &&\nF=(src/*.md docs/*.md)\nF=(${F:#*draft*})\ngit log --merges --format='%s' v2.3.0..HEAD -- \"${F[@]}\" |");
-  await survey.getByRole("button", { name: "Show all 6 lines" }).click();
-  await expect(survey.getByTestId("approval-code")).toContainText("uniq -c");
+  await expect(survey.getByTestId("approval-code")).toHaveText("cd ~/projects/notes &&\nF=(src/*.md docs/*.md)\nF=(${F:#*draft*})\ngit log --merges --format='%s' v2.3.0..HEAD -- \"${F[@]}\" |\n  sort |\n  uniq -c");
+  await expect(survey.locator(".approval-card__fold")).toHaveCount(0);
   await expect(survey.locator(".approval-card__reason")).toContainText("could not be checked for dangerous rm operations");
   await expect(survey.getByRole("button", { name: "Allow once" })).toHaveCount(0);
   // The edit shows its file and the lines it changes.
@@ -58,24 +57,106 @@ test("approvals are cards in one panel that fold, open, and answer in place", as
   await expect(chat.getByTestId("approval-card")).toHaveCount(0);
   await expect(settled).toHaveCount(3);
   await expect(settled.nth(2).locator(".approval-card__line")).toHaveText("Allowed · runs onceBash · Push the release notes");
-  await expect(chat).not.toContainText("Allowed. The agent");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
 });
 
-test("an answered approval leaves the chat's row, the counts, and the banner within a second, without a reload", async ({ page }) => {
+/** Presses the first Allow once in `within` on the frame that shows it moved by `change`: the earliest a hand could. Says what the press landed on. */
+async function pressAsItMoves(page: Page, within: string, change: () => Promise<unknown>) {
+  // Watching begins before the change does.
+  const pressed = await page.evaluateHandle((within) => {
+    const allow = [...document.querySelectorAll<HTMLElement>(`${within} button`)].find((b) => b.textContent === "Allow once")!;
+    const stood = allow.getBoundingClientRect().y;
+    const on = new Promise<string | undefined>((done) => {
+      const look = () => {
+        const { x, y, width, height } = allow.getBoundingClientRect();
+        if (Math.abs(y - stood) < 8) return requestAnimationFrame(look);
+        const under = document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
+        under?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        done(under?.textContent ?? undefined);
+      };
+      look();
+    });
+    return { on };
+  }, within);
+  await change();
+  return pressed.evaluate(({ on }) => on);
+}
+
+test("a request that slides down as the one below it is answered takes no press at once; the reader's own scrolling holds nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const presses = sentFrames(page, ["press"]);
+  await open(page, "#/topic/t4");
+  const cards = page.locator(".chat__scroll").getByTestId("approval-card");
+  for (const count of [1, 2]) {
+    await fetch(`${MOCK}/command-approval?topic=t4`);
+    await expect(cards).toHaveCount(count);
+  }
+  const [upper, lower] = [0, 1].map((n) => cards.nth(n).getByRole("button", { name: "Allow once" }));
+  await expect(upper).not.toHaveAttribute("aria-disabled");
+  await expect(lower).not.toHaveAttribute("aria-disabled");
+  expect(await pressAsItMoves(page, ".chat__scroll", () => lower.click())).toBe("Allow once");
+  await expect(cards).toHaveCount(1);
+  // Its agent goes on and ends its turn: the line that says so comes and goes, and moves the card.
+  const working = page.locator(".strip__text", { hasText: "Working" });
+  await expect(working).toBeVisible();
+  await expect(working).toHaveCount(0);
+  await settled(page);
+  expect(presses).toHaveLength(1);
+
+  // It stands still again, and the reader's wheel leaves it so.
+  await expect(upper).not.toHaveAttribute("aria-disabled");
+  await chatAtRest(page);
+  const holds = await upper.evaluateHandle((el) => {
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(String(el.getAttribute("aria-disabled")))).observe(el, { attributes: true, attributeFilter: ["aria-disabled"] });
+    return seen;
+  });
+  const rest = (await upper.boundingBox())!.y;
+  const over = (await upper.boundingBox())!;
+  await page.mouse.move(over.x + over.width / 2, over.y);
+  await page.mouse.wheel(0, -50);
+  await expect.poll(async () => (await upper.boundingBox())!.y - rest).toBeGreaterThan(40);
+  await chatAtRest(page);
+  expect(await holds.jsonValue()).toEqual([]);
+  const at = (await upper.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect.poll(() => presses.length).toBe(2);
+});
+
+test("Home: a notice coming in above the cards moves their answers, which take no press at once", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const presses = sentFrames(page, ["press"]);
+  await open(page, "#/");
+  const home = page.getByRole("main", { name: "Home" });
+  const allow = home.getByRole("button", { name: "Allow once" });
+  const notices = home.getByRole("status", { name: "Notices" }).getByRole("listitem");
+  await expect(notices).toHaveCount(2);
+  await fetch(`${MOCK}/project-files?none=1`);
+  await expect(notices).toHaveCount(1);
+  await settled(page);
+  await expect(allow).not.toHaveAttribute("aria-disabled");
+  expect(await pressAsItMoves(page, ".home", () => fetch(`${MOCK}/project-files`))).toBe("Allow once");
+  await expect(notices).toHaveCount(2);
+  await settled(page);
+  await expect(allow).not.toHaveAttribute("aria-disabled");
+  expect(presses).toHaveLength(0);
+  await allow.click();
+  await expect.poll(() => presses.length).toBe(1);
+});
+
+test("an answered approval leaves the chat's row within a second, without a reload", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/topic/t3");
   const notes = row(page, "Release notes");
-  const banner = page.locator(".approval[role=alert]");
   await expect(notes.locator(".row__glyph .state-dot")).toHaveAttribute("aria-label", "Approval required");
-  await expect(banner).toBeVisible();
+  // Its card asks for it: the strip doesn't say it again.
+  await expect(page.locator(".strip", { hasText: "Waiting for" })).toHaveCount(0);
   const loads: string[] = [];
   page.on("framenavigated", (frame) => frame === page.mainFrame() && loads.push(frame.url()));
 
   await page.getByTestId("approval-card").getByRole("button", { name: "Allow once" }).click();
   const fast = { timeout: 1000 };
   await expect(notes.locator(".row__glyph .state-dot")).not.toHaveAttribute("aria-label", "Approval required", fast);
-  await expect(banner).toHaveCount(0, fast);
   expect(loads).toEqual([]);
 });
 

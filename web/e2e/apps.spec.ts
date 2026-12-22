@@ -128,7 +128,7 @@ for (const size of [
       // The link drops and stays down while the trainer writes a new session: no page_state reaches anyone.
       await fetch(`${MOCK}/link?refuse`);
       await fetch(`${MOCK}/link?drop`);
-      await expect(page.locator(".link-dot.link-online")).toHaveCount(0);
+      await expect(page.locator('[data-link="online"]')).toHaveCount(0);
       const session = { version: 1, session: "2026-01-07-legs", title: "Legs", date: "2026-01-07", exercises: [{ id: "lunge", name: "Walking lunge", sets: 2, reps: "10", kg: 20, target: 10, rest: 90 }], log: {} };
       expect((await fetch(`${MOCK}/page-state?page=gym-log-3f9a1c`, { method: "POST", body: JSON.stringify(session) })).ok).toBe(true);
       await expect(frame.getByRole("heading", { name: "Back squat" })).toBeVisible();
@@ -161,6 +161,22 @@ for (const size of [
       const meals = vendetta.locator(".ui-row--card", { hasText: "Meal log" });
       await meals.scrollIntoViewIfNeeded();
       await expect(meals.frameLocator("iframe.page-preview__frame").getByText("1190", { exact: true }).first()).toBeVisible();
+      // A page's own script may bring something of its into view or take the focus, as Review does when
+      // it draws: here, below the screen, neither moves the gallery nor leaves what the owner was at.
+      const review = vendetta.locator(".ui-row--card", { hasText: "Judge pictures or text variants" });
+      const item = review.frameLocator("iframe.page-preview__frame").getByRole("tab").first();
+      await review.scrollIntoViewIfNeeded();
+      await expect(item).toBeAttached();
+      const at = await review.evaluate((card) => {
+        const list = card.closest(".ui-scroll")!;
+        list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().bottom - 50;
+        return list.scrollTop;
+      });
+      await item.evaluate((tab: HTMLElement) => {
+        tab.scrollIntoView({ block: "nearest" });
+        tab.focus();
+      });
+      expect(await review.evaluate((card) => [card.closest(".ui-scroll")!.scrollTop, document.activeElement!.tagName])).toEqual([at, "BODY"]);
       // A reviewed source's app waiting for the owner keeps its icon alone, and says so.
       const added = market.locator(".ui-grid").nth(2);
       await expect(added.locator(".page-preview")).toHaveCount(0);
@@ -169,7 +185,7 @@ for (const size of [
       // Two across on a phone, more on a wide window.
       const boxes = await vendetta.locator(".ui-row--card").evaluateAll((cards) => cards.slice(0, 5).map((c) => c.getBoundingClientRect().top));
       const across = boxes.filter((top) => Math.abs(top - boxes[0]) < 2).length;
-      expect(across).toBe(narrow ? 2 : 4);
+      expect(across).toBe(narrow ? 2 : 3);
       // Pressing the card, preview and all, opens the app's page.
       await card.locator(".page-preview").click();
       await expect(page).toHaveURL(/#\/p\/apps\/app-vendetta_gym-log$/);

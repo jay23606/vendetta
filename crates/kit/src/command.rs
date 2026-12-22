@@ -3,8 +3,8 @@
 //! shown as rows and skipped by speech; and the priority cards the command
 //! feed covers, with what is said of each. The line's own state is
 //! `command_line.rs`. Cases: `fixtures/kit/command.json`.
-use crate::approval;
-use crate::models::{AgentState, Format, Message, Sender, Topic};
+use crate::chat_row::{self, Call};
+use crate::models::{AgentState, Message, Sender, Topic};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -366,14 +366,19 @@ pub struct PriorityCard {
     pub ts: i64,
     /// The agent's title.
     pub title: String,
-    /// What it asks; for an approval, the call's title.
+    /// What it asks: "Wants to run a command" over an approval's `call`.
     pub text: String,
+    /// The same with the agent's name before it.
+    pub headline: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
-    /// The command or other argument, one line.
+    /// An approval's call, as its chat's card shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call: Option<crate::approval::ApprovalCard>,
+    /// Its arguments in one line, their line breaks marked, as an answer by voice reads them back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// An approval's Allow once and Deny buttons.
+    /// An approval's Allow once and Deny buttons; Allow only where `call` shows all of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow: Option<CardButton>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -382,7 +387,14 @@ pub struct PriorityCard {
     pub options: Vec<CardButton>,
     /// What is said when the card arrives.
     pub announcement: String,
+    /// All of an approval's call is said then, so it can be allowed by who only heard it.
+    pub said: bool,
 }
+
+/// How much of a call is said aloud: whole where it is shorter.
+const SAID: usize = 80;
+/// How much an answer by voice reads back of a call that stands on screen.
+const READ_BACK: usize = 32;
 
 /// The feed's rule, as the worker's: questions of agents with no manager
 /// and of managers, and every agent's approvals; never the Master's.
@@ -427,10 +439,10 @@ fn button(choice: &crate::models::Choice) -> CardButton {
 }
 
 fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
-    let card = approval::card(message.approval.as_ref()?);
-    if !card.open || message.buttons.is_empty() {
-        return None;
-    }
+    let approval = message
+        .approval
+        .as_ref()
+        .filter(|_| message.is_open_approval())?;
     let buttons: Vec<_> = message.buttons.iter().flatten().collect();
     let deny = buttons.iter().position(|b| {
         matches!(
@@ -443,16 +455,32 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
     let others = || (0..buttons.len()).filter(|at| Some(*at) != deny);
     let allow = others()
         .find(|at| buttons[*at].text.to_lowercase().contains("allow"))
-        .or_else(|| others().next());
-    let tool = Some(card.tool.clone()).filter(|tool| !tool.is_empty());
-    let code = card.code.as_deref().map(one_line).or(card.path.clone());
-    let what = match &code {
-        Some(code) => format!("{}: {}", tool.as_deref().unwrap_or("it"), clip(code, 80)),
-        None => format!(
-            "{}, {}",
-            tool.as_deref().unwrap_or("it"),
-            clip(&card.title, 80)
-        ),
+        .or_else(|| others().next())
+        .filter(|_| !approval.partial);
+    let call = chat_row::held(approval);
+    let code = call.detail.as_deref().map(chat_row::on_one_line);
+    // Its arguments stand beneath what it wants; without one, all that is known of it.
+    let text = match &code {
+        Some(_) => chat_row::wants_over(&call),
+        None => chat_row::asks(approval).unwrap_or_else(|| chat_row::wants_over(&call)),
+    };
+    let (said, whole) = match &code {
+        Some(code) => {
+            let heard = clip(code, SAID);
+            let whole = heard == one_line(code);
+            let call = Call {
+                detail: Some(heard),
+                ..call.clone()
+            };
+            (chat_row::wants(&call), whole)
+        }
+        None => (clip(&text, 120), true),
+    };
+    let said_all = whole && chat_row::says_all(approval);
+    let ends = match (&allow, said_all) {
+        (None, _) if approval.partial => "Open its chat to allow it",
+        (_, true) => "Say allow or deny",
+        (_, false) => "The rest is on screen",
     };
     Some(PriorityCard {
         kind: CardKind::Approval,
@@ -460,21 +488,36 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         message: message.id.clone(),
         ts: message.ts,
         title: topic.title.clone(),
-        announcement: format!("{} wants to run {what}. Say allow or deny.", topic.title),
-        text: card.title,
-        tool,
+        headline: format!("{} {}", topic.title, uncapitalized(&text)),
+        announcement: format!(
+            "{} {}. {ends}.",
+            topic.title,
+            uncapitalized(&chat_row::said_on_one_line(&said))
+        ),
+        text,
+        tool: Some(call.name).filter(|tool| !tool.is_empty()),
+        call: Some(crate::approval::card(approval)),
         code,
         allow: allow.map(|at| button(buttons[at])),
         deny: deny.map(|at| button(buttons[at])),
         options: Vec::new(),
+        said: said_all,
     })
 }
 
+/// "wants to run" of "Wants to run", for the middle of a sentence.
+fn uncapitalized(text: &str) -> String {
+    let mut rest = text.chars();
+    rest.next()
+        .map(|first| first.to_lowercase().chain(rest).collect())
+        .unwrap_or_default()
+}
+
 fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
-    let question = message.question.as_ref()?;
-    if message.format != Format::Question || question.resolved || message.buttons.is_empty() {
-        return None;
-    }
+    let question = message
+        .question
+        .as_ref()
+        .filter(|_| message.is_open_question())?;
     let text = one_line(&question.prompt);
     let options = if question.submits_on_pick {
         question
@@ -495,42 +538,65 @@ fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         message: message.id.clone(),
         ts: message.ts,
         title: topic.title.clone(),
+        headline: format!("{} asks: {text}", topic.title),
         announcement: format!("{} asks: {}", topic.title, clip(&text, 220)),
         text,
         tool: None,
+        call: None,
         code: None,
         allow: None,
         deny: None,
         options,
+        said: false,
     })
 }
 
-/// Every open question and approval the feed covers, newest first (ties by
-/// message, highest first): one question per agent, its newest.
+/// Every open question and approval the feed covers that can be answered from here, newest first
+/// (ties by message, highest first): one question per agent, its newest. `away`: the hosts out of
+/// reach, whose agents hear no answer.
 pub fn priority_cards(
     topics: &BTreeMap<String, Topic>,
     messages: &BTreeMap<String, Vec<Message>>,
+    away: &[String],
+) -> Vec<PriorityCard> {
+    cards(topics, messages, away, covered)
+}
+
+/// The same for every agent, a team's members too: what the owner can answer where it shows.
+pub fn open_cards(
+    topics: &BTreeMap<String, Topic>,
+    messages: &BTreeMap<String, Vec<Message>>,
+    away: &[String],
+) -> Vec<PriorityCard> {
+    cards(topics, messages, away, |topic, _| {
+        !topic.master && topic.state != AgentState::Exited
+    })
+}
+
+fn cards(
+    topics: &BTreeMap<String, Topic>,
+    messages: &BTreeMap<String, Vec<Message>>,
+    away: &[String],
+    covered: impl Fn(&Topic, CardKind) -> bool,
 ) -> Vec<PriorityCard> {
     let mut out = Vec::new();
-    for topic in topics.values() {
+    for topic in topics.values().filter(|topic| topic.in_reach(away)) {
         let Some(list) = messages.get(&topic.id) else {
             continue;
         };
+        let answered_here = |message| crate::question::takes_answer(message, topic.linked());
         let mut asked = false;
         for message in list.iter().rev().filter(|m| m.from == Sender::Agent) {
             if message.approval.is_some() {
-                if covered(topic, CardKind::Approval)
-                    && let Some(card) = approval_card(topic, message)
-                {
-                    out.push(card);
+                if covered(topic, CardKind::Approval) && answered_here(message) {
+                    out.extend(approval_card(topic, message));
                 }
-            } else if !asked
-                && message.question.is_some()
-                && covered(topic, CardKind::Question)
-                && let Some(card) = question_card(topic, message)
-            {
-                out.push(card);
+            } else if !asked && message.is_open_question() {
+                // An older one never stands in for the one its agent waits on.
                 asked = true;
+                if covered(topic, CardKind::Question) && answered_here(message) {
+                    out.extend(question_card(topic, message));
+                }
             }
         }
     }
@@ -539,11 +605,13 @@ pub fn priority_cards(
 }
 
 /// What an answer by voice reads back before it goes: "Allowing Bash: git
-/// push… for Release notes. Say cancel to stop."
-pub fn read_back(card: &PriorityCard, allow: bool) -> String {
+/// push… for Release notes. Say cancel to stop." Its call in a few words where
+/// it stands on screen (`seen`), else as much as its announcement says.
+pub fn read_back(card: &PriorityCard, allow: bool, seen: bool) -> String {
     let tool = card.tool.as_deref().unwrap_or("it");
+    let room = if seen { READ_BACK } else { SAID };
     let what = match &card.code {
-        Some(code) => format!("{tool}: {}", clip(code, 32)),
+        Some(code) => format!("{tool}: {}", chat_row::said_on_one_line(&clip(code, room))),
         None => tool.to_owned(),
     };
     let verb = if allow { "Allowing" } else { "Denying" };

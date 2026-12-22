@@ -218,7 +218,7 @@ impl WebChatEngine {
         self.chat.total_unread() as u32
     }
 
-    /// The chats Mark as Read would mark: of `among`, or every chat.
+    /// The chats Mark as read would mark: of `among`, or every chat.
     pub fn markable(&self, among: Option<Vec<String>>) -> Vec<String> {
         let ids: Option<Vec<&str>> = among
             .as_ref()
@@ -296,13 +296,6 @@ pub fn place_declared(json: &str) -> String {
 pub fn row_look(json: &str) -> String {
     let facts: chat_row::RowFacts = serde_json::from_str(json).unwrap_or_default();
     serde_json::to_string(&chat_row::look(&facts)).unwrap_or_default()
-}
-
-/// A manager's team strip (`chat_row::team_fold`), its members' states each once.
-#[wasm_bindgen(js_name = teamFold)]
-pub fn team_fold(members: Vec<String>, folded: bool) -> String {
-    let members: Vec<AgentState> = members.iter().map(|s| AgentState::parse(s)).collect();
-    serde_json::to_string(&chat_row::team_fold(&members, folded)).unwrap_or_default()
 }
 
 #[derive(serde::Deserialize)]

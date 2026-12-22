@@ -140,7 +140,7 @@ extension AppModel {
         scheduleSave()
     }
 
-    /// Whether Mark as Read for these would mark anything.
+    /// Whether Mark as read for these would mark anything.
     func hasUnread(chats: [String] = [], projects: [String] = []) -> Bool {
         // A chat with no team covers itself: no need to ask the kit.
         // Read from the chats' feeds and the listing, not the state: a row asking this
@@ -154,7 +154,7 @@ extension AppModel {
         return covered.contains { feed($0).homeMarkable }
     }
 
-    /// Mark as Read for chats, managers, projects, or a selection: every chat
+    /// Mark as read for chats, managers, projects, or a selection: every chat
     /// they cover, each once, as `ChatState.readCovers` says, sent in one
     /// `read`. The toast says how many had anything unread.
     @discardableResult
@@ -211,10 +211,12 @@ extension AppModel {
                 // The coordinator was not tried while away: that is no silence to fall back on.
                 endpoints?.resumed(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
                 forgetReach()
+                offersKnown = false
                 Task { await session.reconnect() }
             } else {
                 reconnectNow()
             }
+            runAsked()
         } else {
             backgrounded = Date()
             flush()
@@ -340,7 +342,7 @@ extension AppModel {
     func ensureLiveStatus() {
         guard foreground, liveSupported, !VendettaApp.testing else { return }
         liveActivities.ensureStatus(
-            LiveActivities.status(chat.topics.values.map { $0 }))
+            LiveActivities.status(Array(chat.topics.values)) { feed($0.id).lines.sinceMs ?? $0.createdMs })
     }
 
     func open(topic: String?) {
@@ -363,29 +365,99 @@ extension AppModel {
             show(.topic(topic))
             return
         }
-        let from = current
+        let from = place
         let expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
             guard !Task.isCancelled, let self, self.pendingPush?.target == target else { return }
             self.pendingPush = nil
-            guard self.current == from else { return }
+            guard self.place == from else { return }
             self.toast = Toast(
-                text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn’t reach Vendetta to open that chat",
+                text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn't reach Vendetta to open that chat",
                 isError: true)
         }
         pendingPush = (target, from, expiry)
     }
 
-    /// How long a tapped push waits for its chat to be listed.
-    static let pushWaitLimit: UInt64 = 30_000_000_000
+    /// Opens a link's screen, a chat's as a push's: once it is listed.
+    func openLink(_ route: Route) {
+        guard case .topic(let topic?) = route else { return show(route) }
+        openPush(PushTarget(topic: topic, fleetKey: nil))
+    }
 
+    /// A voice link: talks to an agent in its chat, to the Master from wherever you are.
+    func openVoice(topic: String?) {
+        if let topic { openLink(.topic(topic)) }
+        whenReady { [weak self] in
+            // Its chat did not open, or the owner left it meanwhile.
+            guard let self, topic.map({ (self.wide || self.tab == .inbox) && self.current == .topic($0) }) ?? true else { return }
+            self.startVoiceMode(topic: topic ?? self.listing.tree().master?.id)
+        }
+    }
+
+    /// Command mode, asked for from outside the app.
+    func openCommand(input: (any VoiceInput)? = nil) {
+        guard command == nil else { return }
+        whenReady { [weak self] in self?.enterCommand(input: input) }
+    }
+
+    /// Starts what a link or Siri asked for. What listens now ends at once: what is said next is meant for another.
+    /// The new one starts once the server has said what it offers and the app's own screen is in sight: not at launch
+    /// or while reconnecting, nor beneath a sheet or a picture, where nobody would see the microphone start. Within as
+    /// long as a tapped push waits, or not at all.
+    private func whenReady(_ run: @escaping () -> Void) {
+        leaveCommand()
+        endVoiceMode()
+        let until = Date(timeIntervalSinceNow: Double(Self.pushWaitLimit) / 1_000_000_000)
+        let looking = Task { [weak self] in
+            // A sheet says nothing as it closes: looked at again meanwhile.
+            while !Task.isCancelled, until > Date() {
+                self?.runAsked()
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            guard !Task.isCancelled, let self, self.asked != nil else { return }
+            self.asked = nil
+            // A chat that did not open says so itself.
+            guard self.foreground, !self.offersKnown, self.pendingPush == nil, self.toast == nil else { return }
+            self.toast = Toast(text: "Couldn't reach Vendetta to start listening", isError: true)
+        }
+        asked = (run, until, looking)
+        runAsked()
+    }
+
+    /// The server has said what it offers, the app is on screen again, or what stood over it closed: what waited for
+    /// all three starts.
+    func runAsked() {
+        guard foreground, let asked else { return }
+        // A suspended app's clock runs late.
+        guard asked.until > Date() else { return forgetAsked() }
+        guard offersKnown, !UIApplication.shared.covered else { return }
+        forgetAsked()
+        asked.run()
+    }
+
+    /// What was asked for starts no more: it did, or the owner started or ended something themselves.
+    func forgetAsked() {
+        asked?.looking.cancel()
+        asked = nil
+    }
+
+    /// How long a tapped push waits for its chat to be listed.
+    static var pushWaitLimit: UInt64 = 30_000_000_000
 
     /// A waiting push's chat is listed now.
     func openPendingPush() {
         guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(in: state) else { return }
         pending.expiry.cancel()
         pendingPush = nil
-        if current == pending.from { show(.topic(topic)) }
+        if place == pending.from { show(.topic(topic)) }
+    }
+
+    /// Moves what is open for the app's own reasons, as another layout or another endpoint's names for the same chats:
+    /// the owner went nowhere, and a push that waits still opens its chat.
+    func movingScreens(_ move: () -> Void) {
+        let stayed = pendingPush?.from == place
+        move()
+        if stayed { pendingPush?.from = place }
     }
 
     /// Opens a route in whichever layout is active; unknown topics are ignored.

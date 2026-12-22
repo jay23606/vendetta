@@ -44,8 +44,11 @@ struct UiFacet: Identifiable {
         }
     }
 
-    /// "All projects" for chips, "Any provider" for a menu.
-    var all: String { menu ? "Any \(label.lowercased())" : "All \(label.lowercased())s" }
+    /// The choice of none in particular: "All" beside the others, "Any harness" for a menu.
+    var all: String { menu ? "Any \(label.lowercased())" : "All" }
+
+    /// Whether a phone draws the bar on the page: one whose choices stand side by side. One of menus and switches alone waits in the Filter sheet.
+    static func barOnPhone(_ facets: [UiFacet]) -> Bool { facets.contains { !$0.menu && !$0.toggle } }
 
     func option(_ value: String) -> Option { options.first { $0.value == value } ?? Option(value: value, label: value) }
 }
@@ -54,21 +57,22 @@ struct UiFacet: Identifiable {
 struct UiOptionLabel: View {
     var option: UiFacet.Option
     var prefix: String = ""
+    var lines: Int? = 1
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let project = option.project {
             HStack(spacing: 5) {
                 ProjectSquare(project: project)
-                Text(prefix + option.label).lineLimit(1)
+                Text(prefix + option.label).lineLimit(lines)
             }
         } else if let provider = option.provider {
             HStack(spacing: 5) {
                 ProviderIcon(provider: provider)
-                Text(prefix + model.harnessName(provider)).lineLimit(1)
+                Text(prefix + model.harnessName(provider)).lineLimit(lines)
             }
         } else {
-            Text(prefix + option.label).lineLimit(1)
+            Text(prefix + option.label).lineLimit(lines)
         }
     }
 }
@@ -91,20 +95,19 @@ struct UiFilterBar: View {
 
     var body: some View {
         let all = (node["facets"].array ?? []).map(UiFacet.init)
-        // Switches lead, on every width; the rest are chips and menus.
+        // Switches lead, then chips and menus in one line that scrolls sideways; without chips, a phone's wait in its filter sheet.
         let toggles = all.filter { $0.toggle && $0.options.count == 1 }
         let facets = all.filter { !($0.toggle && $0.options.count == 1) }
         VStack(alignment: .leading, spacing: 0) {
-            if !toggles.isEmpty {
+            if !toggles.isEmpty, scope.wide || UiFacet.barOnPhone(all) {
                 HStack(spacing: 8) {
                     ForEach(toggles) { FacetToggle(facet: $0, filter: scope.filter, set: scope.setFilter) }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.horizontal, Quiet.Metrics.side)
                 .padding(.top, 8)
-                .padding(.bottom, scope.wide ? 0 : 8)
             }
-            if scope.wide {
+            if scope.wide || UiFacet.barOnPhone(all) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
@@ -123,18 +126,19 @@ struct UiFilterBar: View {
                             }
                         }
                     }
-                    .padding(.horizontal, Quiet.Metrics.gutter)
+                    .padding(.horizontal, Quiet.Metrics.side)
+                    // Inside what scrolls, which cuts what takes a tap.
+                    .padding(.vertical, 8)
                 }
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
+                .padding(.bottom, 2)
             }
             let narrows = scope.filter.without(toggles).narrows
             ActiveFilters(facets: facets, filter: scope.filter, set: scope.setFilter, kept: Set(toggles.map(\.id)))
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
-                .padding(.bottom, narrows ? (scope.wide ? 10 : 8) : 0)
-                .padding(.top, narrows && !scope.wide ? 8 : 0)
+                .padding(.horizontal, Quiet.Metrics.side)
+                .padding(.bottom, narrows ? 10 : 0)
+                .padding(.top, narrows ? 8 : 0)
         }
     }
 }
@@ -194,8 +198,7 @@ struct FacetChip: View {
                 .frame(minHeight: 28)
                 .foregroundStyle(on ? Quiet.ink : Quiet.ink2)
                 .background(on ? Quiet.paper3 : Color.clear, in: shape)
-                .overlay(shape.strokeBorder(on ? Color.clear : Quiet.rule2, lineWidth: 1))
-                .contentShape(shape)
+                .tapArea(above: 8, below: 8, sides: 3)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -230,18 +233,22 @@ struct FacetMenu: View {
         } label: {
             HStack(spacing: 4) {
                 if let symbol = facet.symbol { Image(systemName: UiSymbol.system(symbol)).imageScale(.small) }
-                if picked.count == 1 {
-                    UiOptionLabel(option: facet.option(picked[0]))
+                if let first = picked.first {
+                    UiOptionLabel(option: facet.option(first))
+                    if picked.count > 1 { Text("+\(picked.count - 1)") }
                 } else {
-                    Text(picked.isEmpty ? facet.all : "\(picked.count) \(facet.label.lowercased())s")
+                    Text(facet.all)
                 }
                 Image(systemName: "chevron.down").imageScale(.small)
             }
             .font(Quiet.Fonts.chip)
             .foregroundStyle(picked.isEmpty ? Quiet.ink2 : Quiet.ink)
             .padding(.horizontal, 9)
-            .frame(minHeight: 28)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        // 44 pt to tap in a line of 28.
+        .padding(.vertical, -8)
         .disabled(facet.options.isEmpty && picked.isEmpty)
         .accessibilityIdentifier("filter-\(facet.id)")
     }
@@ -254,6 +261,7 @@ struct ActiveFilters: View {
     var set: (UiFilter) -> Void
     /// Facets Clear leaves as they are: the switches, which choose a view, not a narrowing.
     var kept: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Chip: Identifiable {
         var facet: UiFacet?
@@ -267,7 +275,7 @@ struct ActiveFilters: View {
             facets.flatMap { facet in filter.picked(facet.id).map { Chip(facet: facet, option: facet.option($0)) } }
             + (query.isEmpty ? [] : [Chip(facet: nil, option: .init(value: query, label: "\u{201C}\(query)\u{201D}"))])
         if !chips.isEmpty {
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: 6, lineSpacing: 18) {
                 ForEach(chips) { chip in
                     // A menu's pick says which facet it is, unless its mark does.
                     let prefix = chip.facet.map { $0.menu && chip.option.provider == nil ? "\($0.label): " : "" } ?? ""
@@ -276,7 +284,7 @@ struct ActiveFilters: View {
                         if let facet = chip.facet { set(filter.toggling(facet.id, chip.option.value)) } else { set(UiFilter(facets: filter.facets)) }
                     } label: {
                         HStack(spacing: 5) {
-                            UiOptionLabel(option: chip.option, prefix: prefix)
+                            UiOptionLabel(option: chip.option, prefix: prefix, lines: typeSize.isAccessibilitySize ? nil : 1)
                             Image(systemName: "xmark").imageScale(.small).foregroundStyle(Quiet.muted)
                         }
                         .font(Quiet.Fonts.chip)
@@ -284,19 +292,23 @@ struct ActiveFilters: View {
                         .padding(.horizontal, 9)
                         .frame(minHeight: 26)
                         .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-                        .contentShape(Rectangle())
+                        .tapArea(above: 9, below: 9, sides: 3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(prefix)\(chip.option.label)")
                     .accessibilityIdentifier("chip-\(chip.id)")
                 }
-                Button("Clear") {
+                Button {
                     Haptics.select()
                     set(UiFilter(facets: filter.facets.filter { kept.contains($0.key) }))
+                } label: {
+                    Text("Clear")
+                        .font(Quiet.Fonts.chip)
+                        .foregroundStyle(Quiet.ink2)
+                        .frame(minHeight: 26)
+                        .tapArea(above: 9, below: 9, sides: 3)
                 }
-                .font(Quiet.Fonts.chip)
-                .foregroundStyle(Quiet.ink2)
-                .frame(minHeight: 26)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("filters-clear")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -305,7 +317,7 @@ struct ActiveFilters: View {
     }
 }
 
-/// The phone's filters: each facet's options as chips, in a sheet.
+/// The phone's filters in a sheet: its switches, then each facet's options as chips.
 struct FilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     var facets: [JSON]
@@ -315,11 +327,14 @@ struct FilterSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // The bar's switches stay on the page itself.
-                    ForEach(facets.map(UiFacet.init).filter { !$0.toggle }) { facet in
+                    let all = facets.map(UiFacet.init)
+                    ForEach(all.filter { $0.toggle && $0.options.count == 1 }) { facet in
+                        FacetToggle(facet: facet, filter: filter) { filter = $0 }
+                    }
+                    ForEach(all.filter { !($0.toggle && $0.options.count == 1) }) { facet in
                         if !facet.options.isEmpty || !filter.picked(facet.id).isEmpty {
                             Text(facet.label).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                            FlowLayout(spacing: 6) {
+                            FlowLayout(spacing: 6, lineSpacing: 16) {
                                 FilterChip(label: facet.all, color: nil, on: filter.picked(facet.id).isEmpty) {
                                     filter = filter.setting(facet.id, [])
                                 }
@@ -330,7 +345,7 @@ struct FilterSheet: View {
                         }
                     }
                 }
-                .padding(Quiet.Metrics.gutter)
+                .padding(Quiet.Metrics.side)
             }
             .navigationTitle("Filter")
             .navigationBarTitleDisplayMode(.inline)

@@ -60,13 +60,15 @@
       "denials": {}
     },
     {
-      "place": "mac", "provider": "omp",
+      "place": "mac", "provider": "omp", "host": "mac",
+      "labels": ["Claude on mac", "Claude on the coordinator", "Codex on mac", "Codex on the coordinator", "omp's own login"],
       "denied": false, "reason": null,
       "selected": "claude/coordinator",
       "denials": {"claude/own": "Own Claude stays off the Mac"}
     },
     {
       "place": "mac", "provider": "claude",
+      "labels": ["Claude on this computer", "Claude on the coordinator"],
       "denied": true, "reason": "Claude stays off the Mac",
       "selected": null,
       "denials": {"claude/own": "Claude stays off the Mac", "claude/coordinator": "Claude stays off the Mac"}

@@ -24,8 +24,9 @@ extension AppModel {
         listing = Listing(chat, list: heldList)
     }
 
-    /// What the chat lists show, set only when it changes: not as an agent's
-    /// reply streams or its tool calls change.
+    /// What a row reads of the kit once for each value, its harness's name and a
+    /// manager's colour, and the listing's tree a manager's header counts its team
+    /// in, asked as the listing, history, harnesses or colours change: never as a
     /// row first draws.
     func warmRows() {
         listing.warm()
@@ -34,27 +35,31 @@ extension AppModel {
             if let provider = topic.provider { _ = KnownHarnesses.name(provider) }
             _ = managerColor(topic)
         }
-        for entry in history { _ = KnownHarnesses.name(entry.provider) }
+        for entry in history {
+            _ = KnownHarnesses.name(entry.provider)
+            _ = entry.place
+        }
     }
-    /// The home list's snapshot: held still while covered on a phone so background
-    /// chat traffic never invalidates the hidden home rows, while `listing` stays live
-    /// for pushed screens (`ProjectView`, `ChatTitle`).
     /// Groups the list again when the next snooze ends, so the chat comes back to its section.
     func wakeSnoozed() {
         snoozeWake?.cancel()
         snoozeWake = nil
         let now = Date().timeIntervalSince1970 * 1000
-        guard let next = homeListing.topics.values.compactMap(\.snoozedUntilMs).map(Double.init).filter({ $0 > now }).min() else { return }
+        guard let next = listing.topics.values.compactMap(\.snoozedUntilMs).map(Double.init).filter({ $0 > now }).min() else { return }
+        let snoozed = listing.topics.values.filter { $0.snoozedUntilMs != nil }.map(\.id)
         snoozeWake = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, next - now) * 1_000_000) + 500_000_000)
             guard !Task.isCancelled else { return }
             self?.summarize()
             self?.regroup()
+            self?.refreshWords(snoozed)
         }
     }
-    func setStateGroups(_ groups: [StateGroup]) { stateGroups = groups }
-    /// Every chat's right column worded again, as each minute passes.
-    func refreshRights() { for feed in feeds.values { feed.refreshRight(force: true) } }
+    /// Every chat's right column worded again, as each minute passes, and when a limit resets.
+    func refreshRights() {
+        for feed in feeds.values { feed.refreshRight(force: true) }
+        refreshWords(feeds.values.compactMap { $0.topic?.state == .limited ? $0.id : nil })
+    }
     func show(_ next: Listing) {
         if next.differsOnlyInActivity(from: listing) {
             lateListing = next
@@ -128,13 +133,6 @@ extension AppModel {
         chat.rowCount(topic, from: index, options)
     }
 
-    /// A chat's row preview: its newest message's words, or its state. It
-    /// changes only with the feed's `latest`, which the row reads, so reading
-    /// it never redraws the row for another chat's change.
-    func rowPreview(_ topic: String?, state: AgentState) -> String? {
-        chat.rowPreview(topic, state: state)
-    }
-
     func feed(_ topic: String?) -> ChatFeed {
         let key = ChatState.key(topic)
         if let feed = feeds[key] { return feed }
@@ -193,19 +191,104 @@ extension AppModel {
         refreshMenus(chats)
     }
 
+    private func membersByManager() -> [String: [String]] {
+        if let members { return members }
+        var members: [String: [String]] = [:]
+        for topic in listing.topics.values { for id in topic.managers { members[id, default: []].append(topic.id) } }
+        self.members = members
+        return members
+    }
+
+    /// The agents `manager` manages directly, by id.
+    func members(of manager: String) -> [Topic] {
+        // Read so a view redraws as the chats change, the index kept or not.
+        let topics = listing.topics
+        return (membersByManager()[manager] ?? []).filter { $0 != manager }.compactMap { topics[$0] }.sorted { $0.id < $1.id }
+    }
+
+    /// The states of everyone in `manager`'s team, at any depth; ended ones left out. It walks that
+    /// team alone.
+    func teamStates(_ manager: String) -> [String] {
+        let topics = listing.topics
+        let members = membersByManager()
+        guard var below = members[manager] else { return [] }
+        var seen: Set<String> = []
+        var states: [String] = []
+        while let id = below.popLast() {
+            guard seen.insert(id).inserted, let topic = topics[id] else { continue }
+            if topic.state != .exited { states.append(topic.state.rawValue) }
+            below += members[id] ?? []
+        }
+        return states.sorted()
+    }
+
+    /// Words again where chats `ids` run, what waits there, their teams and their message box's
+    /// line, for those whose facts changed: never while drawing.
+    func refreshWords(_ ids: some Sequence<String>) {
+        // Only a limit's words count down, and by the minute.
+        let minute = Int64(Date().timeIntervalSince1970) / 60 * 60_000
+        for id in ids {
+            guard let feed = feeds[id], let topic = feed.topic else { continue }
+            let away = unreachableWorker(topic)
+            let state = shownState(topic)
+            let team = teamStates(id)
+            var place = PlacePart.Facts()
+            place.host = away?.name ?? hostName(topic)
+            place.away = away != nil
+            place.sandbox = topic.sandbox?.name
+            place.sandboxDown = topic.sandbox?.stateLabel
+            place.project = topic.group.flatMap { listing.groups[$0]?.title }
+            place.branch = topic.checkout?.branch
+            // The Master manages everyone: it goes unsaid.
+            place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0] }.first { !$0.master }?.title
+            let shown = feed.look.state
+            let asks = shown == .question || shown == .approval
+            let asking = asks ? chat.asking(id, state: shown) : nil
+            feed.asks(asking)
+            var words = RowWords.Facts(state: shown)
+            words.master = topic.master
+            words.unread = feed.look.unread
+            words.starting = topic.starting || topic.declared?.failed != nil
+            words.putAway = topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
+            words.preview = asks ? asking?.text : feed.lines.said
+            words.team = team
+            words.subagents = feed.subagents.count
+            var strip = StripLine.Facts(state: state)
+            strip.away = away?.name
+            strip.sandbox = topic.sandbox?.name
+            strip.sandboxDown = topic.sandbox?.stateLabel
+            strip.asked = asking?.message != nil
+            strip.sharer = topic.shared?.by
+            strip.step = feed.plan?.stepStatus == .running ? feed.plan?.step : nil
+            // Only a call still in flight.
+            strip.call = feed.tool.flatMap { $0.call.done ? nil : $0 }.map { .init(name: $0.call.name, detail: $0.call.detail) }
+            strip.team = team
+            strip.jobs = Int(topic.background?.jobs ?? 0)
+            strip.jobsSinceMs = topic.background?.since_ms
+            strip.sinceMs = state == .running ? feed.turnSinceMs : feed.lines.sinceMs
+            strip.over = topic.ended != nil
+            if state == .limited {
+                (words.resetsMs, words.nowMs) = (topic.limitResetsMs, minute)
+                (strip.resetsMs, strip.nowMs) = (topic.limitResetsMs, minute)
+            }
+            feed.say(.init(place: place, words: words, strip: strip))
+        }
+    }
+
     /// Works out the menus, swipes and Stop of chats `ids` and their managers
-    /// again, for those whose facts changed: the chat, its unread, its worker's
+    /// again, for those whose facts changed: the chat, its unread, its agent's
     /// reach, its pin, voice, its managers' names, and the owner's changes on
     /// their way.
     func refreshMenus(_ ids: some Sequence<String>) {
         var all = Set(ids)
         for id in Array(all) { all.formUnion(feeds[id]?.topic?.managers ?? []) }
+        refreshWords(all)
         var changed: [(ChatFeed, RowMenu.Facts)] = []
         for id in all {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             let facts = RowMenu.Facts(
                 topic: topic, unread: feed.homeUnread > 0, marked: hasUnread(chats: [id]),
-                away: unreachableWorker(topic) != nil, pinned: pins.pinned(agent: id), voice: listing.transcription,
+                away: outOfReach(topic) != nil, pinned: pins.pinned(agent: id), voice: listing.transcription,
                 voiceMode: voiceModeOn,
                 names: Dictionary(
                     topic.managers.compactMap { manager in listing.topics[manager].map { (manager, $0.title) } },
@@ -318,8 +401,6 @@ extension AppModel {
         project(all, listing: true)
     }
 
-    /// Brings the feeds and the listing up to what changed, setting only what
-    /// differs, so only the views showing it redraw.
     /// Whether a chat's agent runs on a harness that takes Send now.
     private func deliversNow(_ topic: String) -> Bool {
         (chat.topics[topic]?.provider ?? providerByTopic[topic]).map { harnesses.has($0, "delivers_now") } ?? false
@@ -330,6 +411,8 @@ extension AppModel {
         for (key, feed) in feeds { feed.refreshCards(chat, deliversNow: deliversNow(key)) }
     }
 
+    /// Brings the feeds and the listing up to what changed, setting only what
+    /// differs, so only the views showing it redraw.
     private func project(_ changes: Changes, listing changed: Bool, stays: Bool = false) {
         // Every chat has its feed before a view asks, so asking never reads the state.
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }

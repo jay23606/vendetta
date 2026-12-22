@@ -11,6 +11,8 @@ extension MockSocket {
     nonisolated(unsafe) static var commandFrames: [JSON] = []
     /// What `transcribe` hears.
     nonisolated(unsafe) static var transcript = "allow"
+    /// The answers to `transcribe` a test holds back; nil and they go at once.
+    nonisolated(unsafe) static var heldTranscripts: [() -> Void]?
     /// The Master's command mode reply is sent once per mock world; never with `MUX_COMMAND_QUIET`.
     nonisolated(unsafe) static var commandReplied = ProcessInfo.processInfo.environment["MUX_COMMAND_QUIET"] != nil
 
@@ -59,7 +61,10 @@ extension MockSocket {
             }
             return true
         case "transcribe":
-            push(["type": "transcribe_result", "request": frame["request"], "ok": true, "text": .string(Self.transcript)])
+            let answer = { [text = Self.transcript] in
+                self.push(["type": "transcribe_result", "request": frame["request"], "ok": true, "text": .string(text)])
+            }
+            if Self.heldTranscripts == nil { answer() } else { Self.heldTranscripts?.append(answer) }
             return true
         default:
             return false

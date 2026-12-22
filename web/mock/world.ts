@@ -43,7 +43,7 @@ export function demoSubagents(at: number): J[] {
         { name: "Read", detail: "web/src/ui/Composer.tsx" },
       ],
     },
-    { id: "sa-tests", description: "Run the e2e suite for the working line", status: "waiting", kind: "general-purpose", model: "claude-sonnet-5-5", started_ms: at - 95_000, tools: [{ name: "Bash", detail: "bun run e2e --grep 'working line'" }] },
+    { id: "sa-tests", description: "Run the e2e suite for the working line", status: "waiting", kind: "general-purpose", model: "Sonnet 5.5", started_ms: at - 95_000, tools: [{ name: "Bash", detail: "bun run e2e --grep 'working line'" }] },
     { id: "sa-review", description: "Review the voice note diff", status: "pending", kind: "code-reviewer", started_ms: at - 4_000 },
   ];
 }
@@ -226,7 +226,7 @@ export function derive(message: J): J {
   if (!out.responses) delete out.thinking;
   if (out.buttons) {
     out.buttons = out.buttons.map((row: J[]) =>
-      row.map((b) => ({ ...b, role: b.data.startsWith("x:") && b.data.endsWith(":yes") ? "destructive" : /^(cancel|no)$/i.test(b.text) || b.data.endsWith(":no") ? "cancel" : undefined })),
+      row.map((b) => ({ ...b, role: b.data.startsWith("x:") && b.data.endsWith(":yes") ? "destructive" : /^(cancel|no)$/i.test(b.text) || /^[ak]:.*:deny$/.test(b.data) || b.data.endsWith(":no") ? "cancel" : undefined })),
     );
   }
   const parts: string[] = out.responses ?? [out.kind === "voice" ? out.transcript ?? "" : out.text];
@@ -454,7 +454,7 @@ button{font:inherit;min-height:40px;padding:0 16px;border-radius:999px;border:1p
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 #status{margin:12px 0 0;min-height:1.4em;font-size:13px}
 </style></head><body>
-<h1>Today’s sets</h1><p>Log each set as you finish it, then send the session to your coach.</p>
+<h1>Today's sets</h1><p>Log each set as you finish it, then send the session to your coach.</p>
 <ol id="sets" aria-label="Sets"></ol>
 <div class="fields"><label>Exercise<input id="exercise" value="Squat"></label><label>Reps<input id="reps" type="number" inputmode="numeric" value="8"></label><label>kg<input id="weight" type="number" inputmode="decimal" value="80"></label></div>
 <div class="actions"><button id="log" class="primary">Log set</button><button id="send">Send to coach</button></div>
@@ -733,8 +733,8 @@ export const teamChoices: Record<string, Record<string, J>> = structuredClone(IN
 export const teamChoiceSets: J[] = [];
 /** The Manager updates setting: the global value, and the managers that override it. */
 export const teamUpdates = { global: false, overrides: new Set<string>() };
-/** The model name and effort each chat's agent was moved to by `set_choice`, as its records then read. */
-export const agentChoices: Record<string, { name?: string; effort?: string }> = {};
+/** The model and effort each chat's agent was moved to by `set_choice`, as its records then read. */
+export const agentChoices: Record<string, { id?: string; name?: string; effort?: string }> = {};
 /** The `set_choice` requests the mock took, in order, as `/agent-choices` lists them. */
 export const agentChoiceSets: J[] = [];
 /** Each `managers` request's arguments, in order. */
@@ -950,6 +950,7 @@ export function demoWorld() {
   topics.t2.managers = ["t8"];
   topics.t4.managers = ["t8"];
   Object.assign(providers, { master: "claude", t1: "claude", t2: "omp", t4: "codex", t3: "claude", t5: "codex", t6: "omp", t7: "claude", t8: "claude" });
+  for (const topic of Object.values(topics)) topic.provider = providers[topic.id];
   // Drawn pictures on most agents; the release lead keeps its team mark.
   drawPictures(topics, blobs, ["t1", "t2", "t3", "t5", "t6", "t7", "t8"]);
 
@@ -971,12 +972,6 @@ export function demoWorld() {
       "A failure this rare with no code change points at timing, not logic. The session expiry test is the only one that sleeps, so that's where to look first. " +
       "It fails about one run in five: `session_expires` races the lease timer. The test sleeps for the lease's exact length, so whichever wakes first wins.\n\n⏺ Bash(cargo test auth:: --no-fail-fast)\n⏺ Read(src/auth/lease.rs)\n⏺ Edit(tests/auth/session.rs)",
     thinking: [1],
-    plan: plan([
-      ["Reproduce the failure", "done"],
-      ["Find the race", "done"],
-      ["Fix the race", "active"],
-      ["Run the suite 50 times", "pending"],
-    ]),
   });
 
   said("t1", 1, "owner", "Also check the token refresh test while you're in there.", { receipt: "waiting", cancellable: true });
@@ -1004,7 +999,16 @@ export function demoWorld() {
   said("t4", 90, "agent", "I reviewed the four open PRs:\n\n| PR | Verdict | Why |\n| --- | --- | --- |\n| #412 Retry budget | Merge | Tests cover the new limit |\n| #415 Tracing spans | Merge | No behavior change |\n| #418 Token refresh | Changes | Refresh races on expiry |\n| #421 Bulk import | Hold | Needs the new index first |\n\nI left comments on #418 and #421.");
 
   said("t3", 16, "owner", "Ship the new checkout behind the flag.");
-  said("t3", 12, "agent", "The redesign is ready behind `checkout_v2`, and the suite passes. I need to run `git push origin checkout-v2`; it's waiting for your approval in the terminal.");
+  said("t3", 13, "agent", "The redesign is ready behind `checkout_v2`, and the suite passes. Pushing the branch opens its pull request.");
+  add({
+    topic: "t3",
+    from: "agent",
+    ts: now - 12 * minute,
+    text: "Approval needed\n\nBash: git push origin checkout-v2\nPush the checkout branch",
+    format: "plain",
+    approval: { tool: "Bash", title: "Push the checkout branch", code: "git push origin checkout-v2", reason: "Pushing to a remote needs approval." },
+    buttons: [[{ text: "Allow once", data: "a:t3checkout:allow" }, { text: "Deny", data: "a:t3checkout:deny", role: "cancel" }]],
+  });
 
   said("t5", 30, "owner", "Upgrade to React 19 and fix whatever breaks.");
   add({
@@ -1013,11 +1017,6 @@ export function demoWorld() {
     ts: now - 4 * minute,
     format: "progress",
     text: "The upgrade itself was clean. Two components still pass `ref` through `forwardRef` in a way 19 warns about, so I'm moving them to plain props.\n\n⏺ Bash(pnpm test)\n⏺ Edit(src/ui/Field.tsx)",
-    plan: plan([
-      ["Bump React and types", "done"],
-      ["Fix ref warnings", "active"],
-      ["Run the browser tests", "pending"],
-    ]),
   });
 
   said("t6", 40, "owner", "Plan the Postgres 17 upgrade and rehearse it on staging.");
@@ -1027,12 +1026,6 @@ export function demoWorld() {
     ts: now - 6 * minute,
     format: "progress",
     text: "Staging is restored from last night's backup. Running the compatibility check before the rehearsal.\n\n⏺ Bash(pg_upgrade --check)",
-    plan: plan([
-      ["Restore staging", "done"],
-      ["Compatibility check", "active"],
-      ["Rehearse the upgrade", "pending"],
-      ["Write the runbook", "pending"],
-    ]),
   });
 
   said("t8", 26, "owner", "You manage agents in atlas-api. Your team: Add rate limiting, Review open PRs.\n\nThe owner asks:\nGet 2.4 ready to ship by Friday.");
@@ -1042,15 +1035,45 @@ export function demoWorld() {
     ts: now - 3 * minute,
     format: "progress",
     text: "Rate limiting is waiting on your call about the backend; the PR review is done. Checking which reviewed PRs block the release.\n\n⏺ Bash(vendetta agent team)",
-    plan: plan([
-      ["Read the team's progress", "done"],
-      ["Sort out what blocks 2.4", "active"],
-      ["Report to the owner", "pending"],
-    ]),
   });
 
   said("t7", 300, "owner", "Run the dependency audit and report anything new.", { history: true });
   said("t7", 295, "agent", "One new advisory since yesterday: `tar` 7.4 has a path traversal fix in 7.4.3. It only runs at build time, so the risk is low. I opened #427 with the bump.");
+
+  // What each works through, as the server builds a plan: its strip, Plan tab and card.
+  const planned = (topic: string, steps: [string, "pending" | "active" | "done"][]) => {
+    const items = steps.map(([text, status], i) => ({ id: String(i + 1), text, status }));
+    const count = (status: string) => items.filter((item) => item.status === status).length;
+    const first = (status: string) => items.find((item) => item.status === status);
+    const summary = { total: items.length, done: count("done"), active: count("active"), pending: count("pending"), blocked: 0, abandoned: 0, now: first("active"), next: first("pending"), last_done: items.findLast((item) => item.status === "done") };
+    progress[topic] = { id: `demo-${topic}`, rev: 1, phases: [{ name: "Plan", items }], summary };
+    todos[topic] = { done: summary.done, total: summary.total };
+  };
+  for (const k of Object.keys(todos)) delete todos[k];
+  for (const k of Object.keys(startedBy)) delete startedBy[k];
+  startedBy.t7 = "nightly-audit";
+  planned("t1", [
+    ["Reproduce the failure", "done"],
+    ["Find the race", "done"],
+    ["Fix the race", "active"],
+    ["Run the suite 50 times", "pending"],
+  ]);
+  planned("t5", [
+    ["Bump React and types", "done"],
+    ["Fix ref warnings", "active"],
+    ["Run the browser tests", "pending"],
+  ]);
+  planned("t6", [
+    ["Restore staging", "done"],
+    ["Compatibility check", "active"],
+    ["Rehearse the upgrade", "pending"],
+    ["Write the runbook", "pending"],
+  ]);
+  planned("t8", [
+    ["Read the team's progress", "done"],
+    ["Sort out what blocks 2.4", "active"],
+    ["Report to the owner", "pending"],
+  ]);
 
   // The owner's own to-dos, and how they sit on a calendar.
   const task = (id: string, title: string, fields: J) => ({ id, hash: `h-${id}`, title, status: "open", priority: "normal", ...fields });

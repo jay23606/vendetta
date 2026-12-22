@@ -42,8 +42,8 @@ test("a muted chat's quiet message counts no unread, in its row or the tab", asy
   await poll(() => 0, () => expect(row("Resumed audit")).toHaveClass("is-muted"));
   expect(row("Resumed audit").querySelector(".badge")).toBeNull();
   expect(titleCount()).toBe(before);
-  // A quiet team-update reply in an unmuted manager's chat counts nothing either.
-  expect(row("Docs lead").querySelector(".badge")).toBeNull();
+  // An unmuted manager's one reply counts, none of its quiet team-update replies.
+  expect(row("Docs lead").querySelector(".badge")).toHaveTextContent(/^1$/);
 });
 
 test("an alert in a muted chat counts on its row, not in the tab", async () => {

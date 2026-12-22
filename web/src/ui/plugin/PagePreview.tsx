@@ -158,7 +158,10 @@ function Drawn({ blob, aspect, width, fallback }: { blob: string; aspect: number
   );
 }
 
-const STILL = "<style>html,body{overflow:hidden!important;scrollbar-width:none}*{animation-play-state:paused!important;caret-color:transparent}</style>";
+/** Holds the page still, and what is around it: a page's own `scrollIntoView` or `focus` would scroll and focus the gallery it is drawn in. */
+const STILL =
+  "<style>html,body{overflow:hidden!important;scrollbar-width:none}*{animation-play-state:paused!important;caret-color:transparent}</style>" +
+  "<script>Element.prototype.scrollIntoView=HTMLElement.prototype.focus=function(){}</script>";
 
 /** The page in a sandboxed frame that only reads its starting state. */
 function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blob: string; mode: "light" | "dark"; scale: number; height: number; onShown: () => void }) {

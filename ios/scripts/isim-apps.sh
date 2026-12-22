@@ -1,9 +1,9 @@
 #!/bin/bash
 # An app in use in isim, on the app's own mock with its apps (MUX_APPS): the Apps page's
 # In use row opens the gym log in the viewer with its chat folded under it, which opens as a
-# sheet with Open Chat; on an iPad the chat sits beside the page; the session the agent
+# sheet with Open chat; on an iPad the chat sits beside the page; the session the agent
 # writes reaches the open page; a preview runs without a chat; a page sent in a chat offers
-# Save as App, which puts the ask in its chat's composer; its links open outside it. Each case its own isim process,
+# Save as app, which puts the ask in its chat's composer; its links open outside it. Each case its own isim process,
 # one at a time, light then dark. With SHOTS set, the screenshots are copied there.
 #
 # Usage: [S=<isim build>] [SHOTS=<dir>] ios/scripts/isim-apps.sh [--build]

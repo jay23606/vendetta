@@ -47,12 +47,12 @@ EDITS = {
     'Views/NewChatScreen.swift': [('    @State private var text = ""\n',
                                    '    @State private var text = ProcessInfo.processInfo.environment["CAPTURE_DRAFT"] ?? ""\n')],
     # CAPTURE_SYMBOLS=a,b,c: the Live Activity gallery lists those symbols, to see which the simulator draws.
-    'Views/LiveActivityGallery.swift': [('            label("Lock screen")\n', '''            if let names = ProcessInfo.processInfo.environment["CAPTURE_SYMBOLS"] {
+    'Views/LiveActivityGallery.swift': [('            label("Lock screen · ', '''            if let names = ProcessInfo.processInfo.environment["CAPTURE_SYMBOLS"] {
                 ForEach(names.split(separator: ",").map(String.init), id: \\.self) { name in
                     HStack { Image(systemName: name).font(.title3).frame(width: 44); Text(name).font(.caption) }.foregroundStyle(.white)
                 }
             }
-            label("Lock screen")\n''')],
+            label("Lock screen · ''')],
     # CAPTURE_NO_KEYBOARD=1: a composer that opens focused stays unfocused, for the same reason.
     'Views/Composer.swift': [('        if focused, !view.isFirstResponder {',
                               '        if focused, !view.isFirstResponder, ProcessInfo.processInfo.environment["CAPTURE_NO_KEYBOARD"] == nil {')],

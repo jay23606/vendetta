@@ -40,13 +40,13 @@ export function unreadUpto(state: ChatState, topic?: string): number | undefined
   return engineReading(state)?.unreadUpto(topic) ?? undefined;
 }
 
-/** The chats Mark as Read would mark, as the engine says: of `among`, or every chat. */
+/** The chats Mark as read would mark, as the engine says: of `among`, or every chat. */
 export function markable(state: ChatState, among?: readonly string[]): string[] {
   return engineReading(state)?.markable(among ? [...among] : undefined) ?? [];
 }
 
 /**
- * The chats Mark as Read covers, each once, as the shared kit says: each of
+ * The chats Mark as read covers, each once, as the shared kit says: each of
  * `chats` with its team at any depth, wherever its members run, and each of
  * `projects` as entering it shows it, exited and muted chats included.
  */

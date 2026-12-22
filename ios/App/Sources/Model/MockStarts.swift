@@ -254,13 +254,15 @@ extension MockSocket {
 
     /// Groups renamed with their record, by group id.
     nonisolated(unsafe) static var groupNames: [String: String] = [:]
+    /// `MUX_CREATE_FAILS=N`: the first N creates are refused.
+    nonisolated(unsafe) static var createsFailing = Int(ProcessInfo.processInfo.environment["MUX_CREATE_FAILS"] ?? "") ?? 0
     /// `MUX_PROJECTS_FAIL=N`: the first N projects reads are refused.
     nonisolated(unsafe) static var projectsFailing = Int(ProcessInfo.processInfo.environment["MUX_PROJECTS_FAIL"] ?? "") ?? 0
     nonisolated(unsafe) static var projectReads = 0
 
     static let worktree = (path: "/home/me/projects/vendetta-wt/places", name: "places")
     /// Chats in vendetta's worktree under `MUX_CHECKOUTS=1`.
-    static let inWorktree: Set<String> = ["t-question", "t-starting"]
+    static let inWorktree: Set<String> = ["t-crowded", "t-question", "t-starting"]
 
     /// Every project record, made on first use from the settings then (`MockFleet.on`,
     /// `MUX_FLEET_PLACES`); `resetRecords` makes them again for the next test in the process.
@@ -288,7 +290,7 @@ extension MockSocket {
                 ? MockRecord(
                     id: "chats", name: Kit.constants.chats, color: 0, defaultPlace: "desk",
                     places: [
-                        MockPlace(place: "desk", checkout: chatsFolder), MockPlace(place: "vm"), MockPlace(place: "vm/build"),
+                        MockPlace(place: "desk", checkout: chatsFolder), MockPlace(place: "vm"), MockPlace(place: "vm/build", kind: "sandbox", on: "vm", checkout: chatsFolder),
                         MockPlace(place: "mac", os: "macos", refused: "place_unknown"),
                     ], checkouts: [])
                 : MockRecord(
@@ -321,6 +323,13 @@ extension MockSocket {
                         reason: "Not linked to the coordinator now"),
                     MockPlace(place: session.name, kind: "sandbox", clonable: true),
                 ]
+            }
+            // MUX_VM_REFUSES=1: worker vm is a place of every project, which starts nothing there.
+            if ProcessInfo.processInfo.environment["MUX_VM_REFUSES"] == "1" {
+                record.places.append(
+                    MockPlace(
+                        place: "vm", kind: "host", os: "macos", refused: "project_unreachable",
+                        reason: "forge.example does not answer from vm"))
             }
             list.append(record)
         }

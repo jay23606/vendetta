@@ -185,24 +185,15 @@ pub fn run_looks(
         .collect()
 }
 
-/// The action a message's buttons take, while they show to someone.
+/// The action a message's buttons take, while they show to someone: to the owner in their
+/// own chat; `sharing::allows` says who else.
 fn buttons(message: &Message) -> Option<String> {
-    let approval = message.approval.is_some();
-    let answerable = if approval {
-        message
-            .approval
-            .as_ref()
-            .and_then(|a| a.answerable.as_ref())
+    let action = if message.approval.is_some() {
+        "approve"
     } else {
-        message
-            .question
-            .as_ref()
-            .and_then(|q| q.answerable.as_ref())
+        "answer"
     };
-    let action = if approval { "approve" } else { "answer" };
-    // Shown to the owner in their own chat; `sharing::allows` says who else.
-    crate::question::shows_buttons(!message.buttons.is_empty(), answerable, None, approval)
-        .then(|| action.to_owned())
+    crate::question::takes_answer(message, None).then(|| action.to_owned())
 }
 
 /// A question's note: how it can still be answered or why not, once it

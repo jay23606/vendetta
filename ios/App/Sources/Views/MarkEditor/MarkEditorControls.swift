@@ -77,8 +77,8 @@ extension MarkEditor {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberBadge(number: mark.number, selected: mark.id == selected)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("New cue at \(MarkFormat.time(mark.time?.frameMs ?? 0))").font(.caption2).foregroundStyle(.secondary)
-                    Text(mark.cue?.suggest ?? "").font(.subheadline).foregroundStyle(Color(uiColor: MarkDrawing.ink))
+                    Text("New cue at \(MarkFormat.time(mark.time?.frameMs ?? 0))").font(.caption).foregroundStyle(.secondary)
+                    Text(mark.cue?.suggest ?? "").secondFont().foregroundStyle(Color(uiColor: MarkDrawing.ink))
                 }
                 Spacer()
             }
@@ -192,7 +192,7 @@ extension MarkEditor {
                 RepeatButton(symbol: "backward.frame.fill", label: "Previous frame") { onFrame { step(-1) } }
                     .accessibilityIdentifier("marks-back")
                 Text(MarkFormat.time(timeMs))
-                    .font(.subheadline.monospacedDigit())
+                    .secondFont().monospacedDigit()
                     .frame(minWidth: 64)
                     .accessibilityIdentifier("marks-time")
                 RepeatButton(symbol: "forward.frame.fill", label: "Next frame") { onFrame { step(1) } }
@@ -237,8 +237,8 @@ extension MarkEditor {
                     Text("Segment \(mark.number): \(MarkFormat.time(start))–\(MarkFormat.time(end))")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("In Here") { onFrame { setSegment(id, start: timeMs, end: end) } }
-                    Button("Out Here") { onFrame { setSegment(id, start: start, end: timeMs) } }
+                    Button("In here") { onFrame { setSegment(id, start: timeMs, end: end) } }
+                    Button("Out here") { onFrame { setSegment(id, start: start, end: timeMs) } }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
@@ -403,7 +403,7 @@ extension MarkEditor {
                             isAudio
                                 ? "Add a time, or an In and Out segment, then its note."
                                 : isVideo ? "Draw on the frame, or add a frame or an In and Out segment." : "Draw a box or a highlight on the photo.")
-                            .font(.subheadline)
+                            .secondFont()
                             .foregroundStyle(.secondary)
                             .padding(16)
                     }
@@ -413,7 +413,7 @@ extension MarkEditor {
                             .contentShape(Rectangle())
                             .onTapGesture { onFrame { jump(to: mark) } }
                             .contextMenu {
-                                Button { edit(mark) } label: { Label("Edit Note", systemImage: "text.bubble") }
+                                Button { edit(mark) } label: { Label("Edit note", systemImage: "text.bubble") }
                                 Button(role: .destructive) { remove(mark.id) } label: { Label("Delete", systemImage: "trash") }
                             }
                         Divider().padding(.leading, 48)

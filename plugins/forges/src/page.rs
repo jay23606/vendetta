@@ -230,18 +230,18 @@ pub fn build(view: &View) -> (Value, usize) {
     );
     nodes.insert(
         "refresh".into(),
-        json!({"kind": "button", "label": "Refresh",
+        json!({"kind": "button", "label": "Refresh", "icon": {"symbol": "refresh"},
         "style": "ghost", "on": {"action": "refresh"}}),
     );
     nodes.insert("filters".into(), json!({"kind": "filter_bar", "facets": [
-        {"id": "project", "label": "Project", "style": "chips", "options": projects.iter()
-            .map(|name| json!({"value": name, "label": name, "project": {"name": name}}))
-            .collect::<Vec<_>>()},
-        {"id": "kind", "label": "Kind", "style": "chips", "options":
-            chips(&[("issue", kind_label(ItemKind::Issue)), ("pull", kind_label(ItemKind::Pull))])},
         {"id": "state", "label": "State", "style": "chips", "options":
             chips(&[("open", "Open"), ("closed", "Closed"), ("merged", "Merged")])},
-        {"id": "mine", "label": "Role", "style": "chips", "options":
+        {"id": "project", "label": "Project", "style": "menu", "options": projects.iter()
+            .map(|name| json!({"value": name, "label": name, "project": {"name": name}}))
+            .collect::<Vec<_>>()},
+        {"id": "kind", "label": "Kind", "style": "menu", "options":
+            chips(&[("issue", kind_label(ItemKind::Issue)), ("pull", kind_label(ItemKind::Pull))])},
+        {"id": "mine", "label": "Role", "style": "menu", "options":
             chips(&[("assigned", "Assigned to me"), ("authored", "Opened by me"),
                 ("review", "Review requested")])},
         {"id": "label", "label": "Label", "style": "menu", "options": labels.iter()
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(mr["kicker"], "me/app !2");
         assert_eq!(mr["facets"]["project"], json!(["app"]));
         assert_eq!(mr["facets"]["kind"], json!(["pull"]));
-        assert_eq!(nodes["filters"]["facets"][0]["options"][0]["value"], "app");
+        assert_eq!(nodes["filters"]["facets"][1]["options"][0]["value"], "app");
         assert_eq!(nodes["notices"]["children"], json!(["notice:0"]));
         assert!(mr["on"]["page"].as_str().unwrap().starts_with(ITEM_PREFIX));
         let item = fake

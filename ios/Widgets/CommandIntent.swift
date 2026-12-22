@@ -51,9 +51,9 @@ struct AnswerLineIntent: LiveActivityIntent {
     }
 }
 
-/// An approval's Allow: the device authenticates (Face ID) before it runs.
-struct AllowLineIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Allow"
+/// An approval's Allow or Deny: the device authenticates (Face ID) before it runs.
+struct ApprovalLineIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Answer approval"
     static let isDiscoverable = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 

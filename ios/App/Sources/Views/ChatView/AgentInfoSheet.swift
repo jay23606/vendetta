@@ -1,248 +1,410 @@
 import SwiftUI
 import VendettaKit
 
-/// What a chat's agent records about itself: its model and reasoning effort,
-/// how much of its context window is in use, the session's tokens, and plan
-/// limits, each read from the agent's own files. While it shows it reads them
-/// again every 10 seconds, as the board does its canvas, and on returning to
-/// the app; its title says when the figures shown were read.
+/// What a chat's info sheet opens on: everything about the agent, or its usage in full.
+enum AgentInfoPage: String, Identifiable, Hashable {
+    case agent, usage
+    var id: String { rawValue }
+}
+
+/// Everything about a chat's agent, opened by a tap on the chat's title: its state and since when,
+/// where it runs, what it runs with and how much of it is used, changed in place, its subagents, its
+/// managers and its team, and what else holds for the chat; at its foot the rest of its usage, Restart
+/// and Stop.
 struct AgentInfoSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     let topic: String
-    @State private var info: AgentInfo?
-    @State private var failure: String?
-    /// When the figures shown arrived.
-    @State private var readAt: Date?
-    /// The last read failed, so the figures shown are older than it.
-    @State private var stale = false
-    /// The read that is out, which another joins rather than doubles.
-    @State private var reading: Task<Void, Never>?
-    /// The owner asked for the read that is out: it shows, and its failure says so.
-    @State private var asked = false
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var reader: AgentInfoReader
+    @State private var path: [AgentInfoPage]
     /// A model or effort change is out.
     @State private var changing = false
     @State private var typingModel = false
     @State private var typedModel = TypedModel()
+    @State private var subagent: String?
+    @State private var changes = false
+    /// The place a new agent of its project starts at, picked from its host's menu.
+    @State private var starting: String?
+    @State private var said = InfoWords()
+    @State private var everyone = false
+    @State private var confirmStop = false
+    @State private var confirmForceStop = false
+    @State private var stopNow = Date()
+    @State private var restartAsking: String?
+    @State private var detent: PresentationDetent
 
-    static let rereadNanoseconds: UInt64 = 10_000_000_000
+    /// Tall enough for its state, where it runs, what it runs with and its limits at once.
+    private static let window = PresentationDetent.fraction(0.82)
+    /// Team members listed before "Show all".
+    private static let members = 6
+
+    init(topic: String, page: AgentInfoPage = .agent) {
+        self.topic = topic
+        _reader = State(initialValue: AgentInfoReader(topic: topic))
+        _path = State(initialValue: page == .usage ? [.usage] : [])
+        var tall = page == .usage
+        #if DEBUG
+        // `MUX_OPEN_LARGE=1` opens it at its full height.
+        if ProcessInfo.processInfo.environment["MUX_OPEN_LARGE"] != nil { tall = true }
+        #endif
+        _detent = State(initialValue: tall ? .large : Self.window)
+    }
+
+    private var feed: ChatFeed { model.feed(topic) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let info {
-                        content(info)
-                    } else if let failure {
-                        ContentUnavailableView(
-                            "Couldn't Read Usage", systemImage: "exclamationmark.triangle", description: Text(failure))
-                            .padding(.top, 40)
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                    if let info = feed.topic {
+                        head(info)
+                        place(info)
+                        runs(info)
+                        subagents
+                        team(info)
+                        notes(info)
+                        InfoSource(reader: reader).padding(.horizontal, Quiet.Metrics.side).padding(.top, 10)
                     }
                 }
-                .padding(.horizontal, Quiet.Metrics.gutter)
-                .padding(.bottom, 24)
+                .padding(.bottom, 20)
             }
             .background { Quiet.paper.ignoresSafeArea() }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if let info = feed.topic { foot(info) } }
             // Below the bar, clear of its buttons; the app's own toasts are under this sheet.
             .overlay(alignment: .top) { ToastView() }
             .navigationTitle(model.listing.displayName(topic))
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: AgentInfoPage.self) { _ in
+                UsageDetails(reader: reader).toolbar { refresh }.refreshable { await reader.read(model, asked: true) }
+            }
             .toolbar {
-                ToolbarItem(placement: .principal) { title }
-                ToolbarItem(placement: .topBarLeading) {
-                    // A tap while a read is out waits for that read.
-                    Button {
-                        Haptics.select()
-                        Task { await read(asked: true) }
-                    } label: {
-                        if asked {
-                            Spinner(color: .app).frame(width: 15, height: 15)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .accessibilityLabel(asked ? "Refreshing" : "Refresh")
-                    .accessibilityIdentifier("usage-refresh")
-                }
+                refresh
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .refreshable { await read(asked: true) }
-            .alert("Other Model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel.text)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                Button("Use") {
-                    if let typed = typedModel.model { change(LaunchPick(model: typed)) }
-                }
-                .disabled(typedModel.model == nil)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Any model \(info?.providerName ?? "the agent") takes: one word, as its --model flag names it.")
+            .refreshable { await reader.read(model, asked: true) }
+        }
+        .tint(Quiet.ink)
+        .presentationDetents([Self.window, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .sheet(item: Binding(get: { subagent.map(SubagentRef.init) }, set: { subagent = $0?.id })) { ref in
+            SubagentSheet(feed: feed, id: ref.id)
+        }
+        .fullScreenCover(isPresented: $changes) { ChangesScreen(topic: topic).environment(model) }
+        .fullScreenCover(isPresented: Binding { starting != nil } set: { if !$0 { starting = nil } }) {
+            if let info = feed.topic {
+                NewChatScreen(project: model.listing.projectName(info), started: { dismiss() }, opensAt: starting).environment(model)
             }
-            .task { if model.launchOptions == nil { await model.refreshLaunchOptions() } }
-            // At once, then every 10 seconds while the sheet shows and the app is
-            // active; again on coming back to the app or back online.
-            .task(id: scenePhase == .active && model.link == .online) {
-                guard scenePhase == .active else { return }
-                while !Task.isCancelled {
-                    await read(asked: false)
-                    try? await Task.sleep(nanoseconds: Self.rereadNanoseconds)
-                }
+        }
+        .modifier(LimitClock(topic: topic))
+        .modifier(StopDialogs(topic: topic, info: feed.topic, confirmStop: $confirmStop, confirmForceStop: $confirmForceStop))
+        .modifier(StopTicker(stoppingMs: feed.topic?.stoppingMs, now: $stopNow))
+        .modifier(RestartConfirmation(topic: $restartAsking))
+        .alert("Other model", isPresented: $typingModel) {
+            TextField("Model", text: $typedModel.text)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button("Use") {
+                if let typed = typedModel.model { change(LaunchPick(model: typed)) }
+            }
+            .disabled(typedModel.model == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Any model \(reader.info?.providerName ?? "the agent") takes: one word, as its --model flag names it.")
+        }
+        // Asked on every opening: a new model may have come since.
+        .task { await model.refreshLaunchOptions() }
+        // Its host's menu offers a new agent only where its project starts one.
+        .task { if !model.projectsLoaded { await model.refreshProjects() } }
+        // At once, then every 10 seconds while the sheet shows and the app is
+        // active; again on coming back to the app or back online.
+        .task(id: scenePhase == .active && model.link == .online) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await reader.read(model, asked: false)
+                try? await Task.sleep(nanoseconds: AgentInfoReader.rereadNanoseconds)
             }
         }
     }
 
-    /// The agent's name, and when its figures were read or that they are being read again.
-    private var title: some View {
-        VStack(spacing: 0) {
-            Text(model.listing.displayName(topic)).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-            if !typeSize.isAccessibilitySize {
-                Group {
-                    if asked && info != nil {
-                        Text("Refreshing…")
-                    } else if let readAt {
-                        let time = readAt.formatted(.dateTime.hour().minute().second())
-                        Text(stale ? "Not updated since \(time)" : "Updated \(time)").monospacedDigit()
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .contentTransition(.numericText())
-                .accessibilityIdentifier("usage-updated")
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Reads the agent's figures, or waits for the read already out. A failed
-    /// read keeps the figures shown and the title says since when; one the owner
-    /// asked for also shows for at least a moment, and its failure is a toast.
-    private func read(asked: Bool) async {
-        let tapped = Date()
-        if asked { self.asked = true }
-        if let reading {
-            await reading.value
-        } else {
-            let task = Task { await fetch() }
-            reading = task
-            await task.value
-            reading = nil
-        }
-        guard asked else { return }
-        let left = 0.4 - Date().timeIntervalSince(tapped)
-        if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
-        self.asked = false
-    }
-
-    private func fetch() async {
-        let result = await model.agentInfo(topic: topic)
-        switch result {
-        case .success(let value):
-            info = value
-            failure = nil
-            readAt = Date()
-            stale = false
-        case .failure(let error):
-            if info == nil {
-                failure = error.message
-                return
-            }
-            stale = true
-            if asked {
-                Haptics.error()
-                model.toast = .init(text: error.message, isError: true)
-            }
-        }
-    }
-
-    @ViewBuilder private func content(_ info: AgentInfo) -> some View {
-        if info.supported == false {
-            Text("Vendetta can't read usage for \(info.providerName) agents yet.")
-                .foregroundStyle(Quiet.muted)
-                .padding(.top, Quiet.Metrics.sectionAbove)
-        } else {
-            SectionLabel(title: "Model")
-            VStack(alignment: .leading, spacing: 8) {
-                Text(info.model?.name ?? info.model?.id ?? "Not recorded")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Quiet.ink)
-                HStack(spacing: 6) {
-                    TagLabel(info.modelProviderName, provider: info.provider ?? "")
-                    if let effort = info.model?.effort { TagLabel("\(effort) effort") }
-                }
-                if let detail = info.model?.detail {
-                    Text(detail).font(.caption).foregroundStyle(Quiet.muted)
-                }
-                if let logins = info.loginsLine {
-                    Text("Logins · \(logins)").font(.caption).foregroundStyle(Quiet.muted)
-                        .accessibilityIdentifier("agent-info-logins")
-                }
-                if let choices = model.launchOptions?.choices(for: info.provider ?? ""),
-                    AgentChoice.offered(model.listing.topics[topic], choices) {
-                    switcher(info, choices).padding(.top, 4)
-                }
-            }
-            .padding(.top, 10)
-            SectionLabel(title: "Context")
-            context(info.context).padding(.top, 4)
-            if let session = info.session {
-                SectionLabel(title: "This Session")
-                rows(self.session(session))
-            }
-            let limits = info.limits ?? []
-            let more = self.more(info)
-            if !limits.isEmpty || !more.isEmpty {
-                SectionLabel(title: "Limits")
-                ForEach(limits) { limit($0) }
-                rows(more)
-            }
-            Group {
-                if let asOf = info.asOfMs {
-                    Text("From the agent's own records, as of \(Date(timeIntervalSince1970: TimeInterval(asOf) / 1000), format: .relative(presentation: .named)).")
+    @ToolbarContentBuilder private var refresh: some ToolbarContent {
+        ToolbarItem(placement: path.isEmpty ? .topBarLeading : .topBarTrailing) {
+            // A tap while a read is out waits for that read.
+            Button {
+                Haptics.select()
+                Task { await reader.read(model, asked: true) }
+            } label: {
+                if reader.asked {
+                    Spinner(color: Quiet.ink).frame(width: 15, height: 15)
                 } else {
-                    Text("From the agent's own records.")
+                    Image(systemName: "arrow.clockwise")
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(Quiet.muted)
-            .padding(.top, Quiet.Metrics.sectionAbove)
+            .accessibilityLabel(reader.asked ? "Refreshing" : "Refresh")
+            .accessibilityIdentifier("usage-refresh")
         }
     }
 
-    /// Menus that move the running agent to another model or effort, each
-    /// showing what it runs on now; a running turn finishes first.
-    private func switcher(_ info: AgentInfo, _ choices: LaunchChoices) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
-        return layout {
-            LaunchChoice(title: "Switch model", value: "Change…", id: "usage-model") {
-                ForEach(choices.models, id: \.id) { offered in
-                    Button(offered.name) { change(LaunchPick(model: offered.id), choices) }
-                }
-                Button {
-                    typedModel.text = ""
-                    typingModel = true
-                } label: {
-                    Label("Other…", systemImage: "keyboard")
-                }
+    /// Opens another screen of the app: the sheet goes first.
+    private func open(_ route: Route) {
+        Haptics.select()
+        dismiss()
+        model.push(route)
+    }
+
+    // MARK: State
+
+    /// Its state in words with what it does or waits for, and since when. A start's words move with the clock.
+    @ViewBuilder private func head(_ info: Topic) -> some View {
+        if let start = feed.start, model.outOfReach(info) == nil {
+            TimelineView(.periodic(from: .now, by: startTick)) { context in head(info, start: start.view(at: context.date)) }
+        } else {
+            head(info, start: nil)
+        }
+    }
+
+    private func head(_ info: Topic, start: StartView?) -> some View {
+        let away = model.outOfReach(info)
+        let state = model.headState(info)
+        // As the strip leads, without the step in hand; where it says nothing, and once ended, its state.
+        let words = start?.title ?? (state == .exited ? nil : feed.headline?.text) ?? state.label
+        let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) {
+                if let picture = info.picture { TitlePicture(picture: picture, size: 32) }
+                StateGlyph(state: state, size: 18).accessibilityHidden(true)
+                Text(words).font(.system(.callout, weight: .semibold)).foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if away == nil, start == nil { since(info, state) }
             }
-            if !choices.efforts.isEmpty {
-                LaunchChoice(title: "Switch effort", value: info.model?.effort ?? "Default", id: "usage-effort") {
-                    Picker("Effort", selection: Binding { info.model?.effort } set: { effort in
-                        if let effort, effort != info.model?.effort { change(LaunchPick(effort: effort)) }
-                    }) {
-                        ForEach(choices.efforts, id: \.self) { Text($0).tag(Optional($0)) }
-                    }
-                }
+            if let detail, detail != words {
+                Text(detail).secondLine().lineLimit(3)
+            } else if state == .unknown, feed.headline == nil, let stale = info.staleMs {
+                // Nothing else says why it is unknown: its reports stopped.
+                TimelineView(.everyMinute) { context in Text(staleFor(stale, now: context.date) ?? "").secondLine() }
             }
         }
-        .disabled(changing)
-        .opacity(changing ? 0.6 : 1)
+        .padding(.horizontal, Quiet.Metrics.side)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(away == nil ? "agent-info-state" : "chat-unreachable")
+    }
+
+    /// How long it has been at it, or when it last was.
+    @ViewBuilder private func since(_ info: Topic, _ state: AgentState) -> some View {
+        let from = state == .exited ? nil : feed.headline?.sinceMs
+        let last = model.listing.lastActive(info)
+        if let from {
+            RunningTime(since: Date(timeIntervalSince1970: TimeInterval(from) / 1000))
+        } else if feed.headline == nil || state == .exited, last > 0 {
+            TimelineView(.everyMinute) { context in
+                Text("last active \(wordsRecordedAgo(atMs: last, nowMs: Int64(context.date.timeIntervalSince1970 * 1000)))")
+            }
+            .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
+        }
+    }
+
+    // MARK: Where it runs
+
+    @ViewBuilder private func place(_ info: Topic) -> some View {
+        let host = feed.place.first { $0.kind == .host }
+        let sandbox = feed.place.first { $0.kind == .sandbox }
+        let folder = info.checkout.map { $0.cwd ?? $0.path }
+        if host != nil || sandbox != nil || info.group != nil || info.checkout != nil {
+            InfoGroup {
+                if let host { FactRow(label: "Host", control: true) { self.host(host, info) } }
+                if let sandbox {
+                    FactRow(label: "Sandbox") {
+                        Text(info.sandbox?.name ?? sandbox.text).lineLimit(1)
+                        Text(info.sandbox?.stateLabel ?? "running").foregroundStyle(sandbox.down ? Quiet.alarmInk : Quiet.muted)
+                    }
+                }
+                if info.group != nil {
+                    let project = model.listing.projectName(info)
+                    Button { open(.project(project)) } label: {
+                        FactRow(label: "Project") {
+                            Text(project).lineLimit(1)
+                            Spacer(minLength: 0)
+                            InfoOpens()
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain).accessibilityHint("Opens the project").accessibilityIdentifier("agent-info-project")
+                }
+                if let branch = info.checkout?.branch ?? (info.git != nil ? "None" : nil) {
+                    Button {
+                        Haptics.select()
+                        changes = true
+                    } label: {
+                        FactRow(label: "Branch") { self.branch(branch, info.git) }.frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain).accessibilityHint("Opens its changes").accessibilityIdentifier("agent-info-branch")
+                }
+                if let folder { FactRow(label: "Folder", control: true) { self.folder(folder) } }
+            }
+        }
+    }
+
+    /// The host as a menu: another agent of its project there, and the agents it runs.
+    @ViewBuilder private func host(_ host: PlacePart, _ info: Topic) -> some View {
+        InfoPick {
+            if let icon = model.hostIcon(info) { WorkerGlyph(icon: icon, size: 13).accessibilityHidden(true) }
+            Text(host.text)
+        }
+        .accessibilityHidden(true)
+        .overlay {
+            MenuAsOpened(label: host.text, hint: "Shows what runs there", identifier: "agent-info-host") { there(host, info) }
+        }
+        if host.down {
+            Text("Unreachable").foregroundStyle(Quiet.alarmInk)
+        } else if let system = model.hostSystem(info) {
+            Text(system).foregroundStyle(Quiet.muted)
+        }
+    }
+
+    /// What its host's menu holds as it opens.
+    private func there(_ host: PlacePart, _ info: Topic) -> [UIMenuElement] {
+        var items: [UIMenuElement] = []
+        if !host.down, let beside = model.beside(info) {
+            let sandbox = beside.place.sandboxName.map { ", sandbox \($0)" } ?? ""
+            items.append(
+                UIAction(
+                    title: "New \(beside.project.name) agent on \(host.text)\(sandbox)", subtitle: beside.place.starts ? nil : beside.place.status,
+                    image: UIImage(systemName: "plus"), attributes: beside.place.starts ? [] : .disabled
+                ) { _ in starting = beside.place.place })
+        }
+        let worker = model.worker(of: info)?.id
+        let others = model.listing.topics.values
+            .filter { $0.id != topic && $0.state != .exited && model.worker(of: $0)?.id == worker }
+            .sorted { model.listing.lastActive($0) > model.listing.lastActive($1) }
+        if !others.isEmpty {
+            items.append(
+                UIMenu(
+                    title: "On \(host.text)", options: .displayInline,
+                    children: others.map { agent in
+                        UIAction(
+                            title: agent.master ? "Master" : agent.title,
+                            subtitle: agent.group == nil ? nil : model.listing.projectName(agent),
+                            image: MenuGlyph.image(agent, state: model.headState(agent), dark: colorScheme == .dark)
+                        ) { _ in open(.topic(agent.id)) }
+                    }))
+        } else if items.isEmpty {
+            items.append(UIAction(title: "Nothing else runs on \(host.text)", attributes: .disabled) { _ in })
+        }
+        return items
+    }
+
+    @ViewBuilder private func branch(_ name: String, _ git: WireTopicGit?) -> some View {
+        Text(name).lineLimit(1).truncationMode(.middle)
+        Spacer(minLength: 0)
+        if let git {
+            if git.added > 0 || git.removed > 0 { LinesChanged(added: git.added, removed: git.removed) }
+            if let pull = git.pr {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.triangle.pull").symbolSize(11, .medium)
+                    Text("#\(pull.number)").monospacedDigit()
+                }
+                .foregroundStyle(pull.state == .open ? Quiet.add : Quiet.ink2)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Pull request \(pull.number), \(pull.state.rawValue)")
+            }
+        }
+        InfoOpens()
+    }
+
+    @ViewBuilder private func folder(_ path: String) -> some View {
+        Text(said.folder(path)).font(Quiet.Fonts.code).lineLimit(1).truncationMode(.head)
+        Spacer(minLength: 0)
+        Button {
+            UIPasteboard.general.string = path
+            Haptics.success()
+            model.toast = .init(text: "Copied")
+        } label: {
+            Image(systemName: "doc.on.doc").symbolSize(13).foregroundStyle(Quiet.ink2)
+                .frame(width: 44, height: 40, alignment: .trailing).tapArea(above: 2, below: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Copy folder")
+    }
+
+    // MARK: What it runs with
+
+    @ViewBuilder private func runs(_ info: Topic) -> some View {
+        let harness = reader.info?.provider ?? info.provider ?? model.historyProvider(for: topic) ?? ""
+        InfoGroup {
+            if !harness.isEmpty {
+                FactRow(label: "Harness") {
+                    ProviderIcon(provider: harness, size: 14).accessibilityHidden(true)
+                    Text(model.harnessName(harness))
+                    if info.staleBuild != nil { Text("update available").foregroundStyle(Quiet.muted) }
+                }
+            }
+            if let figures = reader.info, figures.supported != false {
+                FactRow(label: "Model", control: true) { choices(figures) }
+            } else {
+                FactRow(label: "Model") {
+                    if reader.info == nil { InfoUnread(reader: reader) } else { Text("Not recorded").foregroundStyle(Quiet.muted) }
+                }
+            }
+            if let mode = ComposerSettings.words(info.permissionMode) { FactRow("Permissions", mode) }
+            if let figures = reader.info, figures.supported != false { InfoContext(context: figures.context) }
+        }
+        if let figures = reader.info, let limits = figures.limits, !limits.isEmpty {
+            InfoGroup { InfoLimits(title: InfoLimits.title(figures.plan), limits: limits) }
+        }
+    }
+
+    /// Its model and effort as menus that change it in place, a running turn finishing first; in words
+    /// where its harness takes no change. The menus stand still until what it takes was read.
+    @ViewBuilder private func choices(_ figures: AgentInfo) -> some View {
+        let name = figures.model?.name ?? figures.model?.id ?? "Not recorded"
+        if let choices = model.launchOptions?.choices(for: figures.provider ?? ""),
+            AgentChoice.offered(model.listing.topics[topic], choices) {
+            FlowLayout(spacing: 8, lineSpacing: 0) {
+                Menu {
+                    ForEach(choices.models, id: \.id) { offered in
+                        Button(offered.name) { change(LaunchPick(model: offered.id), choices) }
+                    }
+                    Button {
+                        typedModel.text = ""
+                        typingModel = true
+                    } label: {
+                        Label("Other…", systemImage: "keyboard")
+                    }
+                } label: {
+                    InfoPick { Text(name) }
+                }
+                .accessibilityLabel(name).accessibilityHint("Switches the model").accessibilityIdentifier("usage-model")
+                if !choices.efforts.isEmpty {
+                    let effort = figures.model?.effort ?? "Default effort"
+                    Menu {
+                        Picker("Effort", selection: Binding { figures.model?.effort } set: { effort in
+                            if let effort, effort != figures.model?.effort { change(LaunchPick(effort: effort)) }
+                        }) {
+                            ForEach(choices.efforts, id: \.self) { Text($0).tag(Optional($0)) }
+                        }
+                    } label: {
+                        InfoPick { Text(effort) }
+                    }
+                    .accessibilityLabel(effort).accessibilityHint("Switches the effort").accessibilityIdentifier("usage-effort")
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(changing)
+            .opacity(changing ? 0.6 : 1)
+        } else if model.launchOptions == nil, AgentChoice.possible(model.listing.topics[topic]) {
+            FlowLayout(spacing: 8, lineSpacing: 0) {
+                InfoPick { Text(name) }
+                if let effort = figures.model?.effort { InfoPick { Text(effort) } }
+            }
+        } else {
+            Text(name).lineLimit(1)
+            if let effort = figures.model?.effort { Text(effort).foregroundStyle(Quiet.ink2) }
+        }
     }
 
     /// Sends one change and reads the agent again once it was taken.
@@ -251,131 +413,292 @@ struct AgentInfoSheet: View {
         Haptics.select()
         changing = true
         Task {
-            if await model.setAgentChoice(topic: topic, pick, choices: choices) { await read(asked: false) }
+            if await model.setAgentChoice(topic: topic, pick, choices: choices) { await reader.read(model, asked: false) }
             changing = false
         }
     }
 
-    /// Key and value rows, a hairline under each but the last.
-    private func rows(_ rows: [(label: String, value: String)]) -> some View {
-        RuledTable {
-            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                RuledRow(row.label, row.value, mono: true, divider: index < rows.count - 1)
-            }
-        }
-    }
+    // MARK: Who works with it
 
-    @ViewBuilder private func context(_ context: AgentInfo.Context?) -> some View {
-        if let used = context?.used {
-            if let fraction = context?.fraction, let window = context?.window {
-                RuledRow(
-                    "In use", "\(AgentInfo.tokens(used)) of \(AgentInfo.tokens(window)) · \(Int((fraction * 100).rounded()))%",
-                    mono: true, divider: false)
-                LimitBar(fraction: fraction)
-            } else {
-                RuledRow("In use", "\(AgentInfo.tokens(used)) tokens", mono: true, divider: false)
-            }
-        } else {
-            Text("Not recorded").foregroundStyle(Quiet.muted).padding(.vertical, 8)
-        }
-    }
-
-    private func session(_ session: AgentInfo.Session) -> [(label: String, value: String)] {
-        var rows: [(label: String, value: String)] = []
-        if let input = session.input { rows.append(("Input", AgentInfo.tokens(input))) }
-        if let output = session.output {
-            let thinking = session.reasoning.flatMap { $0 > 0 ? " · \(AgentInfo.tokens($0)) thinking" : nil } ?? ""
-            rows.append(("Output", AgentInfo.tokens(output) + thinking))
-        }
-        if let read = session.cacheRead { rows.append(("Cache read", AgentInfo.tokens(read))) }
-        if let write = session.cacheWrite { rows.append(("Cache write", AgentInfo.tokens(write))) }
-        if let responses = session.responses { rows.append(("Responses", "\(responses)")) }
-        if let cost = session.costUSD { rows.append(("Cost", cost.formatted(.currency(code: "USD")))) }
-        return rows
-    }
-
-    /// The plan and credits, under the limits.
-    private func more(_ info: AgentInfo) -> [(label: String, value: String)] {
-        var rows: [(label: String, value: String)] = []
-        if let plan = info.plan { rows.append(("Plan", AgentInfo.planName(plan))) }
-        if let credits = info.credits, credits.unlimited == true || credits.balance != nil {
-            rows.append(("Credits", credits.unlimited == true ? "Unlimited" : credits.balance ?? ""))
-        }
-        return rows
-    }
-
-    private func limit(_ limit: AgentInfo.Limit) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text([limit.name, limit.scope].compactMap { $0 }.joined(separator: " · "))
-                    .font(Quiet.Fonts.label)
-                    .foregroundStyle(Quiet.muted)
-                Spacer()
-                if let percent = limit.usedPercent {
-                    Text("\(Int(percent.rounded()))%").font(Quiet.Fonts.figure).monospacedDigit().foregroundStyle(Quiet.ink)
+    @ViewBuilder private var subagents: some View {
+        let working = feed.subagents
+        if !working.isEmpty {
+            InfoGroup(title: "Subagents", note: Text("\(working.count)")) {
+                ForEach(working) { item in
+                    Button {
+                        Haptics.select()
+                        subagent = item.id
+                    } label: {
+                        SubagentRow(subagent: item).padding(.vertical, 8).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            LimitBar(
-                fraction: (limit.usedPercent ?? 0) / 100,
-                resets: limit.resetsAtMs.map {
-                    let left = AgentInfo.countdown(to: $0)
-                    return left == "now" ? "resets now" : "resets in \(left)"
-                })
-            if let asOf = limit.asOfMs {
-                Text("as of \(Date(timeIntervalSince1970: TimeInterval(asOf) / 1000), format: .relative(presentation: .named))")
-                    .font(Quiet.Fonts.meta)
-                    .foregroundStyle(Quiet.faint)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder private func team(_ info: Topic) -> some View {
+        // The Master manages every agent: it is named only where no other agent does.
+        let all = info.managers.compactMap { model.listing.topics[$0] }
+        let others = all.filter { !$0.master }
+        let managers = others.isEmpty ? all : others
+        if !info.master, !managers.isEmpty {
+            InfoGroup(title: managers.count == 1 ? "Manager" : "Managers") { ForEach(managers) { person($0) } }
+        }
+        let members = info.master ? [] : said.order(model.members(of: info.id))
+        if !members.isEmpty {
+            let shown = everyone || members.count <= Self.members + 1 ? members : Array(members.prefix(Self.members))
+            InfoGroup(title: "Team", note: feed.words.team.map { Text($0.text).foregroundStyle($0.tone.ink) }) {
+                ForEach(shown) { person($0) }
+                if shown.count < members.count {
+                    Button("Show all \(members.count)") { everyone = true }
+                        .buttonStyle(.plain).secondLine().frame(minHeight: 44).padding(.leading, 28)
+                }
             }
         }
-        .padding(.vertical, 8)
+    }
+
+    /// Another agent of its team: its state, its name, and when it last did something; a tap opens its chat.
+    private func person(_ agent: Topic) -> some View {
+        let state = model.headState(agent)
+        let last = model.listing.lastActive(agent)
+        return Button { open(.topic(agent.id)) } label: {
+            HStack(spacing: 10) {
+                if agent.master, state == .idle {
+                    Image(systemName: "crown").symbolSize(14, .medium).foregroundStyle(Quiet.ink2)
+                        .symbolFrame(18).accessibilityLabel(state.label)
+                } else {
+                    StateGlyph(state: state, size: 18)
+                }
+                HStack(spacing: 6) {
+                    if let picture = agent.picture { TitlePicture(picture: picture, size: 20) }
+                    Text(agent.master ? "Master" : agent.title).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if last > 0 {
+                    TimelineView(.everyMinute) { context in
+                        Text(Spans.ago(last, now: context.date)).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
+                    }
+                }
+            }
+            .secondLine(Quiet.ink)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens its chat")
+        .accessibilityIdentifier("agent-info-agent-\(agent.id)")
+    }
+
+    // MARK: What else holds
+
+    /// How the chat is kept, shared and declared, a sentence each.
+    @ViewBuilder private func notes(_ info: Topic) -> some View {
+        TimelineView(.everyMinute) { context in
+            let notes = said.notes(info, at: context.date)
+            if !notes.isEmpty {
+                InfoGroup {
+                    VStack(alignment: .leading, spacing: 6) { ForEach(notes, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) } }
+                        .secondLine()
+                        .padding(.vertical, 6)
+                }
+                .accessibilityIdentifier("agent-info-notes")
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    /// Every figure of its usage; its process started again, or ended.
+    private func foot(_ info: Topic) -> some View {
+        VStack(spacing: 0) {
+            Hairline()
+            Group {
+                // Large letters leave no room for all three beside each other.
+                if type.isAccessibilitySize {
+                    VStack(spacing: 4) {
+                        usage
+                        HStack(spacing: 10) { process(info) }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        usage
+                        process(info)
+                    }
+                }
+            }
+            .padding(.horizontal, Quiet.Metrics.side)
+            .padding(.vertical, 10)
+        }
+        .background(Quiet.paper)
+    }
+
+    @ViewBuilder private var usage: some View {
+        if reader.info?.supported != false {
+            Button { path = [.usage] } label: {
+                Text("Usage details").secondLine(weight: .medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("agent-info-usage")
+        }
+    }
+
+    @ViewBuilder private func process(_ info: Topic) -> some View {
+        if info.state != .exited, !info.starting, info.access.manages, model.outOfReach(info) == nil {
+            SheetButton(title: "Restart", busy: model.restarting.contains(topic)) {
+                requestRestart(topic, asking: $restartAsking, model: model)
+            }
+            .accessibilityIdentifier("agent-info-restart")
+            let control = stopControl(info, now: stopNow)
+            SheetButton(title: control.phase == "stop" ? StopDialogs.button(info) : control.label, destructive: control.phase != "stop") {
+                if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
+            }
+            .disabled(control.phase != "stop" && control.action == nil)
+            .accessibilityIdentifier("agent-info-stop")
+        }
     }
 }
 
-struct ChatDialogs: ViewModifier {
+/// The kit's words the sheet shows, asked again only as what they are worded from changes: a redraw
+/// asks nothing.
+@MainActor
+private final class InfoWords {
+    private var folder: (path: String, words: String)?
+    private var team: (states: [String], names: [String], ids: [String], order: [Int])?
+    private var notes: (chat: Topic, minute: Int64, words: [String])?
+
+    func folder(_ path: String) -> String {
+        if let folder, folder.path == path { return folder.words }
+        let words = launchShortPath(path: path)
+        folder = (path, words)
+        return words
+    }
+
+    /// A team in the kit's order: who waits on the owner, then who works.
+    func order(_ members: [Topic]) -> [Topic] {
+        guard !members.isEmpty else { return [] }
+        let (states, names, ids) = (members.map(\.state.rawValue), members.map(\.title), members.map(\.id))
+        if let team, team.states == states, team.names == names, team.ids == ids { return team.order.map { members[$0] } }
+        let order = teamOrder(states: states, names: names).map(Int.init)
+        team = (states, names, ids, order)
+        return order.map { members[$0] }
+    }
+
+    /// How the chat is kept, shared and declared; its times go by the minute.
+    func notes(_ info: Topic, at date: Date) -> [String] {
+        let minute = Int64(date.timeIntervalSince1970) / 60
+        if let notes, notes.minute == minute, notes.chat == info { return notes.words }
+        let holds = ChatHolds(
+            muted: info.muted, kept: info.kept, ephemeral: info.ephemeral,
+            deletesMs: info.starting ? nil : info.deletesMs,
+            sharedBy: info.shared?.by, shares: info.shares.map(\.name),
+            declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
+            reloadPending: info.reloadPending)
+        let words = chatNotes(chat: holds, nowMs: Int64(date.timeIntervalSince1970 * 1000))
+        notes = (info, minute, words)
+        return words
+    }
+}
+
+/// A menu over what is drawn beneath it, its items worked out as it opens.
+private struct MenuAsOpened: UIViewRepresentable {
+    let label: String
+    let hint: String
+    let identifier: String
+    let items: () -> [UIMenuElement]
+
+    final class Items {
+        var make: () -> [UIMenuElement] = { [] }
+    }
+
+    func makeCoordinator() -> Items { Items() }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .custom)
+        let items = context.coordinator
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { done in done(items.make()) }])
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.make = items
+        button.accessibilityLabel = label
+        button.accessibilityHint = hint
+        button.accessibilityIdentifier = identifier
+    }
+}
+
+/// An agent's state icon as a menu's row takes it: a still picture, drawn once a state and look.
+@MainActor
+private enum MenuGlyph {
+    private struct Key: Hashable {
+        var state: AgentState
+        var dark: Bool
+    }
+
+    private static var drawn: [Key: UIImage] = [:]
+
+    static func image(_ agent: Topic, state: AgentState, dark: Bool) -> UIImage? {
+        // The Master at rest wears its crown, as in the list.
+        if agent.master, state == .idle { return UIImage(systemName: "crown") }
+        let key = Key(state: state, dark: dark)
+        if let image = drawn[key] { return image }
+        let renderer = ImageRenderer(content: StateGlyph(state: state, size: 18).environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 3
+        let image = renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+        image?.accessibilityLabel = state.label
+        drawn[key] = image
+        return image
+    }
+}
+
+/// A sheet's action: its word in a control's edge, red where it ends something at once.
+struct SheetButton: View {
+    let title: String
+    var busy = false
+    var destructive = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if busy { Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 13, height: 13) }
+                Text(title).lineLimit(1)
+            }
+            .secondLine(destructive ? Quiet.alarmInk : Quiet.ink, weight: .medium)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule2, lineWidth: 1))
+            .opacity(enabled ? 1 : 0.5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+    }
+}
+
+/// Stop's and Force stop's questions, asked wherever they are pressed.
+struct StopDialogs: ViewModifier {
     @Environment(AppModel.self) private var model
     let topic: String?
-    let title: String
     let info: Topic?
-    @Binding var picturing: Bool
-    @Binding var inspecting: Bool
-    @Binding var viewingChanges: Bool
-    let facts: ChatFacts
-    let running: Bool
-    @Binding var choosingTeam: Bool
-    @Binding var choosingManagers: Bool
-    @Binding var addingToTeam: Bool
     @Binding var confirmStop: Bool
     @Binding var confirmForceStop: Bool
-    @Binding var confirmDelete: Bool
+
+    /// An agent its project declares pauses; any other stops.
+    static func button(_ info: Topic?) -> String { info?.declared != nil ? "Pause agent" : "Stop agent" }
 
     func body(content: Content) -> some View {
         content
-            .modifier(FactsReader(facts: facts, topic: topic, running: running))
-            .fullScreenCover(isPresented: $viewingChanges) {
-                if let topic { ChangesScreen(topic: topic).environment(model) }
-            }
-            .sheet(isPresented: $picturing) {
-                if let topic { ChatPictureSheet(topic: topic).environment(model) }
-            }
-            .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) {
-                if let topic { AgentInfoSheet(topic: topic).environment(model) }
-            }
-            .sheet(isPresented: $choosingTeam) {
-                if let topic { TeamChoicesSheet(topic: topic).environment(model) }
-            }
-            .sheet(isPresented: $choosingManagers) {
-                if let topic { ManagersSheet(topic: topic).environment(model) }
-            }
-            .fullScreenCover(isPresented: $addingToTeam) {
-                if let topic, let info = model.feed(topic).topic {
-                    NewChatScreen(project: model.listing.projectName(info), inTeam: topic).environment(model)
-                }
-            }
             .confirmationDialog(
                 info?.declared != nil ? "Pause this agent?" : "Stop this agent?", isPresented: $confirmStop, titleVisibility: .visible
             ) {
-                Button(info?.declared != nil ? "Pause agent" : "Stop agent", role: .destructive) {
+                Button(Self.button(info), role: .destructive) {
                     if let topic { Task { await model.stop(topic: topic) } }
                 }
             } message: {
@@ -390,6 +713,51 @@ struct ChatDialogs: ViewModifier {
             } message: {
                 Text(StopWording.forceMessage)
             }
+    }
+}
+
+struct ChatDialogs: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let topic: String?
+    let title: String
+    let info: Topic?
+    @Binding var picturing: Bool
+    @Binding var inspecting: AgentInfoPage?
+    @Binding var viewingChanges: Bool
+    @Binding var changedFile: String?
+    let facts: ChatFacts
+    let running: Bool
+    @Binding var choosingTeam: Bool
+    @Binding var choosingManagers: Bool
+    @Binding var addingToTeam: Bool
+    @Binding var confirmStop: Bool
+    @Binding var confirmForceStop: Bool
+    @Binding var confirmDelete: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(FactsReader(facts: facts, topic: topic, running: running))
+            .fullScreenCover(isPresented: $viewingChanges, onDismiss: { changedFile = nil }) {
+                if let topic { ChangesScreen(topic: topic, file: changedFile).environment(model) }
+            }
+            .sheet(isPresented: $picturing) {
+                if let topic { ChatPictureSheet(topic: topic).environment(model) }
+            }
+            .sheet(item: $inspecting, onDismiss: { facts.read(model, topic: topic) }) { page in
+                if let topic { AgentInfoSheet(topic: topic, page: page).environment(model) }
+            }
+            .sheet(isPresented: $choosingTeam) {
+                if let topic { TeamChoicesSheet(topic: topic).environment(model) }
+            }
+            .sheet(isPresented: $choosingManagers) {
+                if let topic { ManagersSheet(topic: topic).environment(model) }
+            }
+            .fullScreenCover(isPresented: $addingToTeam) {
+                if let topic, let info = model.feed(topic).topic {
+                    NewChatScreen(project: model.listing.projectName(info), inTeam: topic).environment(model)
+                }
+            }
+            .modifier(StopDialogs(topic: topic, info: info, confirmStop: $confirmStop, confirmForceStop: $confirmForceStop))
             .confirmationDialog(
                 confirmDelete ? AgentDeletion.question([.chat(topic ?? "", title: title)]) : "", isPresented: $confirmDelete,
                 titleVisibility: .visible
@@ -435,5 +803,3 @@ struct ChatAlerts: ViewModifier {
             .modifier(RestartConfirmation(topic: $restartAsking))
     }
 }
-
-

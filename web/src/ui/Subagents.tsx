@@ -1,11 +1,8 @@
-// The strip above the composer that lists the subagents a chat's agent has working, and the sheet each opens.
+// The subagents a chat's agent has working: a row each, wherever they are listed, and the sheet a row opens.
 import { useEffect, useMemo, useState } from "react";
-import { type Subagent, elapsedText, subagentLine, subagentsLabel, toolText } from "../kit/models";
+import { type AgentState, type Subagent, elapsedText, subagentLine, toolText } from "../kit/models";
 import { subagentStatus } from "../kit/words";
-import { Dialog, RuledRow, RuledTable, cx } from "./common";
-
-/** Rows the strip shows before "+N more". */
-const SHOWN = 3;
+import { Dialog, RuledRow, RuledTable, StateGlyph, cx } from "./common";
 
 /** Now, ticking each second while mounted. */
 function useNow(): number {
@@ -19,13 +16,24 @@ function useNow(): number {
 
 const running = (subagent: Subagent, now: number): string | undefined => (subagent.started_ms ? elapsedText(now - subagent.started_ms) : undefined);
 
+/** Drawn as an agent's state is; one that waits on its parent stands still. */
+const GLYPH: Record<Subagent["status"], AgentState> = { pending: "starting", running: "running", waiting: "unknown" };
+
+function SubagentMark({ status }: { status: Subagent["status"] }) {
+  return (
+    <span className="subagents__mark" aria-hidden>
+      <StateGlyph state={GLYPH[status]} size={14} />
+    </span>
+  );
+}
+
 function SubagentRow({ subagent, now, onOpen }: { subagent: Subagent; now: number; onOpen: () => void }) {
   const line = useMemo(() => subagentLine(subagent), [subagent]);
   const time = running(subagent, now);
   return (
     <li>
       <button type="button" className="subagents__row" onClick={onOpen} aria-label={`${subagent.description}, ${subagentStatus(subagent.status).toLowerCase()}${time ? `, ${time}` : ""}`}>
-        <span className={cx("subagents__dot", `is-${subagent.status}`)} aria-hidden />
+        <SubagentMark status={subagent.status} />
         <span className="subagents__text">
           <span className="subagents__task">{subagent.description}</span>
           {line && <span className="subagents__line">{line}</span>}
@@ -44,25 +52,21 @@ function SubagentSheet({ subagent, now, onClose }: { subagent: Subagent; now: nu
     <Dialog title={subagent.description} onClose={onClose} className="subagent-sheet">
       <RuledTable label="Subagent">
         {subagent.kind && <RuledRow label="Type">{subagent.kind}</RuledRow>}
-        {subagent.model && (
-          <RuledRow label="Model" mono>
-            {subagent.model}
-          </RuledRow>
-        )}
+        {subagent.model && <RuledRow label="Model">{subagent.model}</RuledRow>}
         <RuledRow label="Status">
           <span className="subagents__status">
-            <span className={cx("subagents__dot", `is-${subagent.status}`)} aria-hidden />
+            <SubagentMark status={subagent.status} />
             {subagentStatus(subagent.status)}
           </span>
         </RuledRow>
         {time && (
-          <RuledRow label="Running for" mono>
-            {time}
+          <RuledRow label="Running for">
+            <span className="num">{time}</span>
           </RuledRow>
         )}
         {subagent.started_ms && (
-          <RuledRow label="Started" mono>
-            {new Date(subagent.started_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+          <RuledRow label="Started">
+            <time>{new Date(subagent.started_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>
           </RuledRow>
         )}
         {subagent.activity && <RuledRow label="Doing now">{subagent.activity}</RuledRow>}
@@ -80,42 +84,23 @@ function SubagentSheet({ subagent, now, onClose }: { subagent: Subagent; now: nu
   );
 }
 
-/** The chat's working subagents above its composer, whatever its state: each opens its sheet. */
-export function SubagentStrip({ subagents }: { subagents: Subagent[] }) {
+/** A chat's working subagents, whatever its state: each opens its sheet. */
+export function SubagentList({ subagents }: { subagents: Subagent[] }) {
   const now = useNow();
   const [opened, setOpened] = useState<string>();
-  const [all, setAll] = useState(false);
   const open = subagents.find((s) => s.id === opened);
-  // One that finished closes its sheet; with none left, the list goes too.
+  // One that finished closes its sheet.
   useEffect(() => {
     if (opened && !open) setOpened(undefined);
-    if (!subagents.length) setAll(false);
-  }, [opened, open, subagents.length]);
-  if (!subagents.length) return null;
-  const more = subagents.length - SHOWN;
+  }, [opened, open]);
   return (
-    <section className="subagents" aria-label="Subagents">
-      <h3 className="subagents__head">{subagentsLabel(subagents.length)}</h3>
-      <ul className="subagents__list">
-        {subagents.slice(0, SHOWN).map((subagent) => (
+    <>
+      <ul className="subagents__list" aria-label="Subagents">
+        {subagents.map((subagent) => (
           <SubagentRow key={subagent.id} subagent={subagent} now={now} onOpen={() => setOpened(subagent.id)} />
         ))}
       </ul>
-      {more > 0 && (
-        <button type="button" className="subagents__more" onClick={() => setAll(true)}>
-          +{more} more
-        </button>
-      )}
-      {all && !open && (
-        <Dialog title={subagentsLabel(subagents.length)} onClose={() => setAll(false)} className="subagent-sheet">
-          <ul className="subagents__list">
-            {subagents.map((subagent) => (
-              <SubagentRow key={subagent.id} subagent={subagent} now={now} onOpen={() => setOpened(subagent.id)} />
-            ))}
-          </ul>
-        </Dialog>
-      )}
       {open && <SubagentSheet subagent={open} now={now} onClose={() => setOpened(undefined)} />}
-    </section>
+    </>
   );
 }

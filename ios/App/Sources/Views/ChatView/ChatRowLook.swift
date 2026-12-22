@@ -17,7 +17,6 @@ extension ChatView {
         /// How its messages draw, by message, as the kit decides it.
         var looks: [String: MessageLook] = [:]
         var thread: QuestionThread?
-        var place: GroupPlace = .none
         /// Its messages collapsed.
         var collapsed: Set<String> = []
         var shared: WireSharedFrom?
@@ -105,7 +104,6 @@ extension ChatView {
         } else {
             hasher.combine(0)
         }
-        hasher.combine(look.place)
         hasher.combine(look.shared?.by)
         hasher.combine(look.shared?.state)
         hasher.combine(look.readOnly)
@@ -141,8 +139,7 @@ extension ChatView {
             hasher.combine(part.key)
             hasher.combine(part.text)
             // A run's line and calls change as its calls go on.
-            hasher.combine(part.run?.label)
-            hasher.combine(part.run?.tools)
+            hasher.combine(part.run?.spoken)
             hasher.combine(part.run?.working)
             hasher.combine(part.run?.parts.count)
         }

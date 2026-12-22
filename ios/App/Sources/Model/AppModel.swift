@@ -155,10 +155,14 @@ final class AppModel {
     @ObservationIgnored var heldList: KitChatList?
     @ObservationIgnored var holding = 0
 
+    /// Who works directly for each manager, read from the listing once until it changes.
+    @ObservationIgnored var members: [String: [String]]?
+
     var listing = Listing() {
         didSet {
             lateListing = nil
-            if !homeCovered && homeListing != listing { homeListing = listing }
+            members = nil
+            if homeCovered { regroup() } else if homeListing != listing { homeListing = listing }
             placeDeclared()
             // Pins, managers' names and voice are in every row's menu.
             refreshMenus(feeds.keys)
@@ -166,19 +170,21 @@ final class AppModel {
         }
     }
 
-    /// What a row reads of the kit once for each value, its harness's name and a
-    /// manager's colour, and the listing's tree a manager's header counts its team
-    /// in, asked as the listing, history, harnesses or colours change: never as a
+    /// The home list's snapshot: held still while covered on a phone so background
+    /// chat traffic never invalidates the hidden home rows, while `listing` stays live
+    /// for pushed screens (`ProjectView`, `ChatTitle`).
     var homeListing = Listing() {
         didSet {
             summarize()
             regroup()
         }
     }
-    /// The By State list's sections, worked out when the home list's chats, their states, unread or newest
-    /// messages change, never while drawing.
+    /// The By state sections as they are now, for the Inbox tab's number and a project's screen: worked out when
+    /// the chats, their states, unread or newest messages change, never while drawing.
+    var liveGroups: [StateGroup] = []
+    /// The same as the By state list shows them, held still while a chat covers it.
     var stateGroups: [StateGroup] = []
-    /// The By Project list as the kit orders it, worked out with the counts.
+    /// The By project list as the kit orders it, worked out with the counts.
     var projectLayout = ProjectLayout()
     /// The chat whose snooze time is being chosen.
     var snoozing: SnoozePick?
@@ -208,7 +214,6 @@ final class AppModel {
                 regroup()
             }
             if homeListing != listing { homeListing = listing }
-            if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
             refreshLooks(feeds.keys)
         }
@@ -217,7 +222,7 @@ final class AppModel {
     var synced = false
     /// Each chat's part of the state, by chat key.
     @ObservationIgnored var feeds: [String: ChatFeed] = [:]
-    /// What Mark as Read covers, by target, as menus ask while they draw:
+    /// What Mark as read covers, by target, as menus ask while they draw:
     /// cleared whenever the chats or their groups change.
     @ObservationIgnored var covers: [String: [String]] = [:]
     /// History's coming reread after chats changed state, once for a burst.
@@ -232,9 +237,9 @@ final class AppModel {
     }
     /// The chats run on more than one worker (one naming none counts as one), as the web
     /// counts them: only then do chats name their worker.
-    var onWorkers = false
+    var onWorkers = false { didSet { if onWorkers != oldValue { refreshWords(feeds.keys) } } }
     /// Each worker's name by id, as the coordinator's latest list gives it.
-    var knownWorkerNames: [String: String] = [:]
+    var knownWorkerNames: [String: String] = [:] { didSet { if knownWorkerNames != oldValue { refreshWords(feeds.keys) } } }
     /// Whether the coordinator hears each of its workers, by id, as its latest list says;
     /// a chat on one it does not hear is out of reach.
     var workerLinks: [String: Bool] = [:] {
@@ -278,16 +283,28 @@ final class AppModel {
         didSet {
             guard wide != oldValue else { return }
             // Carry the open screen across the layout change.
-            if wide {
-                selection = path.last
-                path = []
-            } else {
-                path = selection.map { [$0] } ?? []
+            movingScreens {
+                if wide {
+                    selection = path.last
+                    path = []
+                } else {
+                    path = selection.map { [$0] } ?? []
+                }
             }
         }
     }
     /// What the owner is looking at, in the active layout.
     var current: Route? { wide ? selection : path.last }
+
+    /// Where the owner is: the tab, and what stands open on each.
+    struct Place: Equatable {
+        var tab: HomeTabID
+        var path: [Route]
+        var more: [Route]
+        var selection: Route?
+    }
+
+    var place: Place { Place(tab: tab, path: path, more: morePath, selection: selection) }
 
     /// The search over the chats is open: from the list's search field, or Cmd+K.
     var searchOpen = false
@@ -532,15 +549,6 @@ final class AppModel {
     /// What the server holds for this device after its last `live` frame:
     /// whether it has a push-to-start token, and the status switch.
     var liveRegistration: (start: Bool, status: Bool)?
-    /// The Overview's Needs you and Working counts, from the server's `lanes`
-    /// frame: the home screen's bar shows these, as the Overview and the
-    /// status Live Activity count them. Nil until a server sends them.
-    var lanes: HomeStatus.Lanes? {
-        didSet {
-            if !homeCovered && homeLanes != lanes { homeLanes = lanes }
-        }
-    }
-    private(set) var homeLanes: HomeStatus.Lanes?
     /// Settings' switch for the status activity, mirrored to the server.
     var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored var foreground = true
@@ -581,7 +589,7 @@ final class AppModel {
     /// The tool calls expanded in the open chat, in memory only.
     @ObservationIgnored let toolDetails = ToolDetails()
     /// Tool detail answers gathered before they show together, and the wait that shows them.
-    @ObservationIgnored var arrived: [(String, ToolDetails.Entry)] = []
+    @ObservationIgnored var arrived: [(id: String, entry: ToolDetails.Entry, arriving: (@MainActor () -> Void)?)] = []
     @ObservationIgnored var flushing: Task<Void, Never>?
     @ObservationIgnored var narrations: [String: @MainActor (Data, TimeInterval?) -> Void] = [:]
 
@@ -598,8 +606,6 @@ final class AppModel {
     /// Timers being cancelled, by ID, until the server answers.
     var cancellingTimers: Set<String> = []
     var inspection: Inspection?
-    /// Commands and terminal snapshots shown in a sheet, kept out of the chat.
-    @ObservationIgnored var suppressed: Set<String> = []
 
     /// What each row was last drawn from, so only rows whose facts changed go to the kit.
     @ObservationIgnored var lookFacts: [String: RowLook.Facts] = [:]
@@ -638,7 +644,11 @@ final class AppModel {
     @ObservationIgnored let alerts = AlertPlayer()
     /// A push for another chat while the app is open.
     var pushNotice: PushNotice?
-    @ObservationIgnored var pendingPush: (target: PushTarget, from: Route?, expiry: Task<Void, Never>)?
+    @ObservationIgnored var pendingPush: (target: PushTarget, from: Place, expiry: Task<Void, Never>)?
+    /// The server has said on this connection what it offers.
+    @ObservationIgnored var offersKnown = false
+    /// Voice or command mode a link or Siri asked for, until it can start, and until when it still may.
+    @ObservationIgnored var asked: (run: () -> Void, until: Date, looking: Task<Void, Never>)?
 
     struct Toast: Equatable, Identifiable {
         let id = UUID()

@@ -1,24 +1,37 @@
 // An exited or live conversation in History, and the History list.
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
-import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
+import { Fragment, useEffect, useLayoutEffect } from "react";
+import { type ChatState, activity } from "../kit/chatState";
+import { stateLabel } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
 import { memberTags } from "../kit/teams";
 import { busyWords } from "../kit/rowLook";
 import { store, useApp } from "../model/store";
-import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, ProjectBar } from "./common";
+import { ChatPicture, type Confirmation, DeletesIn, Empty, EphemeralMark, KeptMark, Menu, type MenuItem, MutedMark, PlaceLine, SkeletonRows, Spinner, StateGlyph, cx, entryPlace, separator, useMenu, usePlace, useShown } from "./common";
 import { ago } from "../kit/words";
+import { listsChats } from "./shortcuts";
 import { useSwipeActions } from "./touch";
-import { SharedMark } from "./Sharing";
-import { groupTitle } from "../kit/sharing";
 import { highlight } from "./TopicRow";
 import { deleteConfirmation, withManagerItems } from "./chatActions";
 
-export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
+const MANAGER_APART = ["manager"] as const;
+const PROJECT_APART = ["manager", "project"] as const;
+
+/** When it last did something: its chat's time, as the list counts it; without a chat, the one history gives. */
+function lastActive(state: ChatState, entry: HistoryEntry): number {
+  const topic = entry.topic ? state.topics[entry.topic] : undefined;
+  return (topic && activity(state, topic)) || entry.updatedMs;
+}
+
+/** `inProject`: on its project's own page, which names it. */
+export function HistoryRow({ entry, onResume, onConfirm, query, inProject }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string; inProject?: boolean }) {
   const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
   const live = !!topicObj;
-  const awayOn = useApp((s) => unreachableWorker(topicObj, s.endpoints));
-  const place = useMemo(() => (awayOn || !topicObj ? undefined : topicPlace(topicObj)), [awayOn, topicObj]);
+  const active = useApp((s) => lastActive(s.state, entry));
+  const at = usePlace(topicObj, inProject ? PROJECT_APART : MANAGER_APART);
+  const place = topicObj ? at : entryPlace(entry).filter((part) => !inProject || part.kind !== "project");
+  const shown = useShown(topicObj, entry.state);
+  const manager = useApp((s) => (topicObj && !topicObj.master ? s.managerNameOf(topicObj.id) : undefined));
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
   const avatar = topicObj ? topicObj.avatar : entry.avatar;
   // The Master's conversation is never the owner's to keep.
@@ -42,9 +55,9 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
     // Without a key there is no conversation to keep.
     ...((entry.conversationKey || chat) && !master
       ? [
-          { label: entry.kept ? "Don’t keep" : "Keep", icon: entry.kept ? <BookmarkOff size={15} /> : <Bookmark size={15} />, disabled: keeping || !!deleting, onSelect: keep },
+          { label: entry.kept ? "Don't keep" : "Keep", icon: entry.kept ? <BookmarkOff size={15} /> : <Bookmark size={15} />, disabled: keeping || !!deleting, onSelect: keep },
           // Ephemeral and kept exclude each other: Vendetta clears the other.
-          { label: entry.ephemeral ? "Not Ephemeral" : "Make Ephemeral", icon: entry.ephemeral ? <Lasting size={15} /> : <Flame size={15} />, disabled: ephemeraling || !!deleting, onSelect: () => void store.ephemeralAgent(chat ? { topic: chat } : { conversationKey: entry.conversationKey, title: entry.title }, !entry.ephemeral) },
+          { label: entry.ephemeral ? "Not ephemeral" : "Make ephemeral", icon: entry.ephemeral ? <Lasting size={15} /> : <Flame size={15} />, disabled: ephemeraling || !!deleting, onSelect: () => void store.ephemeralAgent(chat ? { topic: chat } : { conversationKey: entry.conversationKey, title: entry.title }, !entry.ephemeral) },
         ]
       : []),
     ...(entry.exited ? [separator, { label: "Delete conversation", icon: <Trash2 size={15} />, danger: true, disabled: !!deleting, onSelect: remove }] : []),
@@ -60,7 +73,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
                 { label: "Delete", icon: <Trash2 size={18} />, tone: "danger" as const, onSelect: remove },
               ]
             : []),
-          ...((entry.conversationKey || chat) && !master ? [{ label: entry.kept ? "Don’t Keep" : "Keep", icon: entry.kept ? <BookmarkOff size={18} /> : <Bookmark size={18} />, onSelect: () => !keeping && keep() }] : []),
+          ...((entry.conversationKey || chat) && !master ? [{ label: entry.kept ? "Don't keep" : "Keep", icon: entry.kept ? <BookmarkOff size={18} /> : <Bookmark size={18} />, onSelect: () => !keeping && keep() }] : []),
         ],
   });
   return (
@@ -77,39 +90,27 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
     >
       {swipe.layer}
       <button type="button" className="row__link" onClick={open} disabled={!!deleting || (!entry.exited && !live)} title={entry.exited ? "Resume this conversation" : live ? "Open its chat" : "No chat in the app"}>
-        <ChatMark
-          state={entry.state}
-          name={entry.title}
-          avatar={avatar}
-          provider={entry.provider}
-          muted={entry.muted}
-          dim={entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
-        />
+        <span className="row__glyph">
+          <StateGlyph state={topicObj ? shown.state : entry.state} size={16} />
+        </span>
         <span className="row__body">
           <span className="row__top">
+            <ChatPicture avatar={avatar} />
             <span className="row__title">{highlight(entry.title, query)}</span>
-            <span className="row__marks">
-              <SharedMark shared={entry.shared} className="row__shared" />
-              {entry.kept && <KeptMark className="row__kept" />}
-              {entry.ephemeral && <EphemeralMark className="row__kept" />}
-              {keeping && <Spinner size={12} label={entry.kept ? "No longer keeping" : "Keeping"} className="row__busy" />}
-            </span>
+            {entry.muted && <MutedMark />}
+            {entry.kept && <KeptMark />}
+            {entry.ephemeral && <EphemeralMark />}
+            {keeping && <Spinner size={13} label={entry.kept ? "No longer keeping" : "Keeping"} className="row__busy" />}
             <span className="row__end">
-              {entry.state === "starting" && <span className="row__state">{stateLabel.starting}</span>}
-              <RowHost place={place} away={awayOn} sandbox={topicObj?.sandbox ?? entry.sandbox} />
+              {entry.state === "starting" ? <span className="row__state">{stateLabel.starting}</span> : active > 0 && <span className="row__time num">{ago(active)}</span>}
             </span>
           </span>
           <span className="row__bottom">
-            <span className="row__subtitle row__meta">
-              {/* A sandbox is named after its project: its badge stands where the project would. */}
-              <ProjectBar project={entry.shared ? groupTitle({ name: entry.project, sharedBy: entry.shared.by }) : entry.project} small className="row__bar" />
-              {entry.sandbox ? <SandboxMark sandbox={entry.sandbox} /> : <span className="row__project">{highlight(entry.project, query)}</span>}
-              {/* Its manager on this line, so the name keeps the first. */}
-              <TeamTags topic={live ? entry.topic : undefined} opens className="row__lead" />
+            <PlaceLine parts={place} provider={entry.provider} className="row__place" />
+            <span className="row__facts">
+              {entry.exited ? <DeletesIn deletesMs={entry.deletesMs} className="row__deletes" /> : manager && <span className="row__under">under {manager}</span>}
+              {entry.exited && <Play size={13} className="row__resume" aria-label="Resume" />}
             </span>
-            {entry.exited && <DeletesIn deletesMs={entry.deletesMs} className="row__deletes" />}
-            {entry.exited ? <Play size={14} className="row__resume" aria-label="Resume" /> : <StateDot state={entry.state} size={8} />}
-            {entry.state !== "starting" && entry.updatedMs > 0 && <span className="row__time num">{ago(entry.updatedMs)}</span>}
           </span>
         </span>
       </button>
@@ -144,25 +145,35 @@ export function HistoryList({ query, onResume, onConfirm }: { query: string; onR
   useEffect(() => {
     if (online) store.refreshHistory();
   }, [online]);
-  const entries = (history ?? []).filter((e) => historyMatches(e, query)).map((e) => shownEntry(e, resuming, topics));
+  // The newest first, by the ages the rows say. As one string, so the selector's value stays the same between renders.
+  const times = useApp((s) => (s.history ?? []).map((e) => lastActive(s.state, e)).join()).split(",").map(Number);
+  const entries = (history ?? [])
+    // One without a time is only starting.
+    .map((entry, at) => ({ entry, time: times[at] || Number.MAX_SAFE_INTEGER }))
+    .sort((a, b) => b.time - a.time)
+    .filter(({ entry }) => historyMatches(entry, query))
+    .map(({ entry }) => shownEntry(entry, resuming, topics));
   // The unmuted on top, live then exited; the muted below, as the owner cares less how they go.
   const { live, exited, muted } = historySections(entries);
+  // The next and previous chat keys go by the chats listed here: an ended one opens only by resuming it.
+  useLayoutEffect(() => listsChats([...live, ...muted].flatMap((e) => (!e.exited && e.topic && topics[e.topic] ? [e.topic] : []))));
   if (!history) return error ? <Empty title="History unavailable">{error}</Empty> : <SkeletonRows count={6} label="Loading history" />;
   return (
     <div className="list" aria-busy={loading}>
       {!entries.length && <Empty title={query ? "No matches" : "No history yet"}>{query ? `Nothing in history matches "${query}".` : "Conversations appear here once Vendetta sees them."}</Empty>}
-      {live.length > 0 && <div className="list__label">Live</div>}
-      {live.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
-      {exited.length > 0 && <div className="list__label">Exited</div>}
-      {exited.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
-      {muted.length > 0 && <div className="list__label">Muted</div>}
-      {muted.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
+      {Object.entries({ Live: live, Ended: exited, Muted: muted }).map(
+        ([name, rows]) =>
+          rows.length > 0 && (
+            <Fragment key={name}>
+              <div className="list__label">
+                {name} <span className="band__count num">{rows.length}</span>
+              </div>
+              {rows.map((e) => (
+                <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
+              ))}
+            </Fragment>
+          ),
+      )}
     </div>
   );
 }

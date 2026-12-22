@@ -24,8 +24,8 @@ const takes: Take[] = [
   },
   {
     slug: "schedule-history-web", world: "dev", route: "#/schedule/staging-smoke",
-    alt: "A schedule on a phone: the smoke test failed this morning and stays paused until it is acknowledged, above its timing and the agent it prompts",
-    arrange: async (page) => { await page.getByText("Paused for your check").waitFor(); },
+    alt: "A schedule on a phone: the smoke test failed this morning and stays paused until the owner checks it, above its timing and the agent it prompts",
+    arrange: async (page) => { await page.getByText("Paused: check the last run").waitFor(); },
   },
   {
     slug: "search-web", world: "dev", route: "#/",
@@ -82,7 +82,7 @@ const takes: Take[] = [
     alt: "Usage and context on a phone, from a chat's menu: the model, how full its context is, and the 5-hour and weekly limits with their reset times",
     arrange: async (page) => {
       await page.getByRole("button", { name: "More", exact: true }).last().click();
-      await page.getByText("Usage & Context").first().click();
+      await page.getByText("Usage & context").first().click();
       await page.waitForTimeout(600);
     },
   },

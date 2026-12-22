@@ -351,14 +351,6 @@ public struct ChatState: Codable, Equatable, Sendable {
         return take(own().addOutgoing(clientId: clientId, outgoing: JSON.object(fields).serialized()))
     }
 
-    /// Removes messages the app presents elsewhere, such as a terminal snapshot it showed in a sheet.
-    @discardableResult
-    public mutating func remove(_ topic: String?, where matches: (Message) -> Bool) -> Changes {
-        let ids = (messages[Self.key(topic)] ?? []).filter(matches).map(\.id)
-        guard !ids.isEmpty else { return Changes() }
-        return take(own().remove(topic: topic, ids: ids))
-    }
-
     /// Removes a failed message, as the owner discarded it or it goes again under its ID.
     @discardableResult
     public mutating func discard(clientId: String) -> Changes {
@@ -440,7 +432,7 @@ public struct ChatState: Codable, Equatable, Sendable {
     /// not shown.
     public var totalUnread: Int { Int(engine.engine.totalUnread()) }
 
-    /// The chats Mark as Read would mark: of `among`, or every chat.
+    /// The chats Mark as read would mark: of `among`, or every chat.
     public func markable(among: [String]? = nil) -> [String] { engine.engine.markable(among: among) }
 
     public func latest(_ topic: String?) -> Message? {
@@ -473,7 +465,7 @@ public struct ChatState: Codable, Equatable, Sendable {
             filter: filter, exited: exited, starting: starting, project: project)
     }
 
-    /// The chats Mark as Read covers, each once, over the list's nesting, as
+    /// The chats Mark as read covers, each once, over the list's nesting, as
     /// the shared kit says: each of `chats` itself, then every row beneath
     /// each of its rows, and every row of each of `projects`' sections, by name.
     public func readCovers(chats: [String] = [], projects: [String] = []) -> [String] {

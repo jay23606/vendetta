@@ -79,10 +79,6 @@ pub(super) fn session(
     }
     out.events(socket, &missed, cursor, &copies)?;
     out.send(socket, &ui::frame(shared))?;
-    let lanes = shared.hub.lock().lanes_frame();
-    if let Some(lanes) = lanes {
-        out.send(socket, &lanes)?;
-    }
     let mut epoch = shared.hub.lock().epoch.clone();
     // The device's sends lost in a restart, told once per time some were found.
     let mut lost_told = None;

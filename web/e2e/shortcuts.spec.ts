@@ -29,7 +29,7 @@ test.describe("on a computer", () => {
     // N, outside the box, starts a new chat.
     await page.keyboard.press("Escape");
     await page.keyboard.press("n");
-    const dialog = page.getByRole("dialog", { name: "New chat" });
+    const dialog = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
     await expect(dialog).toBeVisible();
     await page.keyboard.type("half a na");
     const typing = await page.evaluateHandle(() => document.activeElement!);
@@ -73,7 +73,7 @@ test.describe("on a computer", () => {
     // Escape closes it, and nothing opens.
     await page.keyboard.press("Control+k");
     await page.keyboard.type("zzzz");
-    await expect(page.getByRole("dialog", { name: "Search" })).toContainText("Nothing matches.");
+    await expect(page.getByRole("dialog", { name: "Search" })).toContainText("No matches");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Search" })).toHaveCount(0);
   });
@@ -180,7 +180,7 @@ test.describe("on a computer", () => {
     await expect(overview.getByRole("alert")).toHaveText("Alt ↓ is already Next chat.");
     await expect(overview).toContainText("Press the keys");
     await page.keyboard.press("Control+l");
-    await expect(overview).toContainText("It replaces the browser’s own: it goes to the address bar.");
+    await expect(overview).toContainText("It replaces the browser's own: it goes to the address bar.");
     await overview.getByRole("button", { name: "Reset Mark as read" }).click();
     await expect(overview).toContainText("Alt R");
     await expect(overview.locator(".shortcut__note")).toHaveCount(0);
@@ -219,7 +219,6 @@ test.describe("on a computer", () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Jump to a chat by name" })).toContainText("Ctrl K");
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Mark as read" })).toContainText("Alt Shift R");
-    await expect(sheet.locator(".cheat-sheet__row", { hasText: "Jump mode" })).toHaveCount(0);
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Overview" })).toContainText("O");
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Back" })).toContainText("Backspace");
     await expect(sheet.locator(".cheat-sheet__row", { hasText: /^Send\s*Enter$/ })).toContainText("Enter");
@@ -231,7 +230,7 @@ test.describe("on a computer", () => {
   test("buttons and menus show no keys of their own", async ({ page }) => {
     await open(page, "#/topic/t4");
     await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Search in Chat" })).not.toContainText("/");
+    await expect(page.getByRole("menuitem", { name: "Search in chat" })).not.toContainText("/");
     await page.keyboard.press("Escape");
   });
 });

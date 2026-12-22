@@ -28,8 +28,8 @@ enum RichFormat: String, CaseIterable, Identifiable {
         case .code: "Code"
         case .link: "Link…"
         case .quote: "Quote"
-        case .bullet: "Bulleted List"
-        case .codeBlock: "Code Block"
+        case .bullet: "Bulleted list"
+        case .codeBlock: "Code block"
         }
     }
 
@@ -175,6 +175,7 @@ enum StyledText {
         if block == .code || style.contains(.code) {
             attributes[.font] = UIFont.monospacedSystemFont(ofSize: font.pointSize * 0.92, weight: .regular)
             attributes[.backgroundColor] = Quiet.paper3UI
+            attributes[.foregroundColor] = Quiet.codeInkUI
             return attributes
         }
         var traits: UIFontDescriptor.SymbolicTraits = []

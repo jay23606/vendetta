@@ -438,7 +438,7 @@ extension MockSocket {
             nodes["f:\(i)"] = .object(node)
             keys.append("f:\(i)")
         }
-        nodes["tree"] = ["kind": "file_tree", "label": "Files", "show": "wide", "entries": .array(entries)]
+        nodes["tree"] = ["kind": "file_tree", "label": "Files", "entries": .array(entries)]
         nodes["files:0"] = ["kind": "stack", "axis": "column", "children": .array(keys.map(JSON.string))]
         nodes["files"] = ["kind": "stack", "axis": "column", "children": ["files:0"]]
         return ["tree", "files"]
@@ -446,14 +446,14 @@ extension MockSocket {
 
     private static func views(_ selected: Int) -> JSON {
         let options: [(String, String, Int?)] = [
+            ("This turn", "turn-\(diffChange)", 1), ("Uncommitted", "work-\(diffChange)", workFiles.count),
             ("Branch vs main", "change-\(diffChange)", nil), ("Commits", "commits-\(diffChange)", diffCommits.count),
-            ("Uncommitted", "work-\(diffChange)", workFiles.count), ("This turn", "turn-\(diffChange)", 1),
         ]
         return [
             "kind": "segmented", "label": "Views",
             "options": .array(options.enumerated().map { index, option in
                 var value: [String: JSON] = ["label": .string(option.0)]
-                if index == 0 { value["short"] = "Branch" }
+                if index == 2 { value["short"] = "Branch" }
                 if let count = option.2 { value["count"] = .number(Double(count)) }
                 if index == selected { value["selected"] = true } else { value["on"] = ["page": .string(option.1)] }
                 return .object(value)
@@ -507,20 +507,20 @@ extension MockSocket {
         let rows = [("d1", "Old cart banner", "cart-banner", "gone"), ("d2", "Refund emails", "refund-emails", "there")]
         for (id, title, branch, chat) in rows {
             let open = !closedChats.contains(chat)
+            let state: JSON = open ? (chat == "gone" ? ["text": "Branch gone", "tone": "alarm"] : ["text": "Open"]) : ["text": "Closed", "tone": "muted"]
+            var spans = [state]
+            if open { spans.append(["text": "Chat deleted", "faint": true]) }
+            spans += [["text": .string(branch), "faint": true], ["time": ago(60 * 30), "style": "age"]]
             nodes["row:\(id)"] = [
-                "kind": "row", "title": .string(title), "project": ["name": "shop"],
-                "spans": [["text": .string(branch), "faint": true], open ? ["text": "Open", "tone": "accent"] : ["text": "Closed", "tone": "muted"],
-                          ["text": "Chat deleted", "faint": true], ["time": ago(60 * 30), "style": "age"]],
-                "facets": open ? ["state": ["open"], "chat": [.string(chat)]] : ["state": ["closed"]],
+                "kind": "row", "title": .string(title), "project": ["name": "shop"], "spans": .array(spans),
+                "facets": open ? ["state": ["open"], "project": ["shop"], "chat": [.string(chat)]] : ["state": ["closed"], "project": ["shop"]],
             ]
         }
-        set("row:\(diffChange)", "facets", ["state": ["open"]])
-        set("row:b21e0", "facets", ["state": ["merged"]])
         set("list", "children", .array([.string("row:\(diffChange)"), "row:b21e0", "row:d1", "row:d2"]))
-        var facets: [JSON] = [["id": "state", "label": "State", "style": "chips", "options": [
-            ["value": "open", "label": "Open"], ["value": "merged", "label": "Merged"], ["value": "closed", "label": "Closed"]]]]
+        var facets = nodes["filters"]?["facets"].array ?? []
         var top: [JSON] = ["head", "filters", "list"]
         let left = rows.map(\.3).filter { !closedChats.contains($0) }
+        set("head", "subtitle", .string("\(1 + left.count) open change\(left.isEmpty ? "" : "s") · 1 with open comments"))
         if !left.isEmpty {
             let all = left.count
             let only: JSON = ["chat": ["gone", "there"]]
@@ -536,8 +536,8 @@ extension MockSocket {
                         "note": "This counts every project. No branch, work tree or commit is deleted. A closed change can't be opened again; it stays listed under Closed.",
                         "cancel": "Cancel", "choices": .array(all == 2 ? [gone, every] : [every])],
             ]
-            facets.append(["id": "chat", "label": "Deleted chat", "style": "menu", "options": [
-                ["value": "gone", "label": "Branch gone"], ["value": "there", "label": "Branch still there, or not known"]]])
+            facets.append(["id": "chat", "label": "Chat", "style": "menu", "options": [
+                ["value": "gone", "label": "Deleted, branch gone"], ["value": "there", "label": "Deleted, branch there or not known"]]])
             top.insert("deleted", at: 2)
         }
         nodes["filters"] = ["kind": "filter_bar", "facets": .array(facets)]
@@ -551,22 +551,35 @@ extension MockSocket {
         switch page {
         case "changes":
             let (add, del) = branchFiles.map(counts).reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
-            nodes["head"] = ["kind": "header", "title": "Changes", "subtitle": "2 changes · 1 with open comments", "search": true,
+            nodes["head"] = ["kind": "header", "title": "Changes", "subtitle": "1 open change · 1 with open comments", "search": true,
                              "search_label": "Search changes"]
             nodes["row:\(diffChange)"] = [
                 "kind": "row", "title": .string(title), "project": ["name": "vendetta"],
-                "spans": [["text": "link-backoff", "faint": true], ["text": "Open", "tone": "accent"], ["text": .string("+\(add) −\(del)"), "mono": true],
-                          ["text": "1 comment", "tone": "ask"], ["time": ago(12), "style": "age"]],
+                "spans": [["text": "Open"], ["text": "1 comment", "tone": "ask"], ["text": "Release lead", "faint": true],
+                          ["text": "link-backoff", "faint": true], ["text": .string("+\(add) −\(del)"), "mono": true],
+                          ["time": ago(12), "style": "age"]],
+                "facets": ["state": ["open"], "project": ["vendetta"], "agent": ["t2"]],
                 "search": [.string(title), "link-backoff"], "on": ["page": .string("change-\(diffChange)")],
             ]
             nodes["row:b21e0"] = [
                 "kind": "row", "title": "Checkout totals round per line", "project": ["name": "shop"],
-                "spans": [["text": "totals-per-line", "faint": true], ["text": "Merged", "tone": "ok"], ["text": "+18 −6", "mono": true],
+                "spans": [["text": "Merged", "tone": "ok"], ["text": "totals-per-line", "faint": true], ["text": "+18 −6", "mono": true],
                           ["time": ago(60 * 26), "style": "age"]],
+                "facets": ["state": ["merged"], "project": ["shop"], "agent": []],
                 "search": ["Checkout totals"], "on": ["page": "change-b21e0"],
             ]
             nodes["list"] = ["kind": "list", "children": .array([.string("row:\(diffChange)"), "row:b21e0"]), "empty": "No changes yet"]
-            nodes["top"] = ["kind": "stack", "axis": "column", "children": ["head", "list"]]
+            nodes["filters"] = [
+                "kind": "filter_bar",
+                "facets": [
+                    ["id": "state", "label": "State", "style": "chips",
+                     "options": .array(["Open", "Merged", "Closed"].map { ["value": .string($0.lowercased()), "label": .string($0)] })],
+                    ["id": "project", "label": "Project", "style": "menu",
+                     "options": .array(["shop", "vendetta"].map { ["value": .string($0), "label": .string($0), "project": ["name": .string($0)]] })],
+                    ["id": "agent", "label": "Agent", "style": "menu", "options": [["value": "t2", "label": "Release lead"]]],
+                ],
+            ]
+            nodes["top"] = ["kind": "stack", "axis": "column", "children": ["head", "filters", "list"]]
             if deletedChats { addDeletedChats(&nodes) }
             return ("Changes", nodes)
         case let page where page == "change-\(diffChange)" || page.hasPrefix("change-\(diffChange)-r"):
@@ -582,7 +595,7 @@ extension MockSocket {
             }
             nodes["pr"] = ["kind": "button", "label": "PR #41", "icon": ["symbol": "git"], "style": "secondary",
                            "on": ["url": "https://git.example.dev/vendetta/pulls/41"]]
-            nodes["views"] = views(0)
+            nodes["views"] = views(2)
             let item = { (path: String) in "change \(diffChange) · \(path)" }
             let keys = files(&nodes, page: page, branchFiles, branchThreads, item: item)
             nodes["top"] = root(top + keys)
@@ -598,7 +611,7 @@ extension MockSocket {
                                   "text": "This is an earlier revision of the change", "on": ["page": .string("commits-\(diffChange)")]]
                 top.append("newer")
             }
-            nodes["views"] = views(1)
+            nodes["views"] = views(3)
             var rows: [JSON] = []
             for commit in diffCommits.reversed() {
                 let short = String(commit.sha.prefix(12))
@@ -624,8 +637,8 @@ extension MockSocket {
             nodes["top"] = root(["head", "back"] + keys)
             return (commit.subject, nodes)
         case "work-\(diffChange)":
-            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "Release lead · uncommitted in ~/projects/vendetta-wt/link-backoff"]
-            nodes["views"] = views(2)
+            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "link-backoff → main · uncommitted"]
+            nodes["views"] = views(1)
             nodes["uncommitted"] = [
                 "kind": "notice", "kicker": "Not committed yet", "tone": "ask",
                 "text": "Staged, unstaged, and untracked changes in ~/projects/vendetta-wt/link-backoff. They are never part of a revision or merged state; comments on them move to the commit that holds their line.",
@@ -637,11 +650,13 @@ extension MockSocket {
             nodes["top"] = root(["head", "views", "uncommitted", "read"] + keys)
             return ("Uncommitted · \(title)", nodes)
         case "turn-\(diffChange)":
-            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "Release lead · changed since this turn began"]
-            nodes["views"] = views(3)
+            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "link-backoff → main · this turn"]
+            nodes["views"] = views(0)
+            nodes["began"] = ["kind": "row", "kicker": "Turn began",
+                              "spans": [["time": ago(4), "style": "age"], ["text": "read again when you open this view or the agent's turn ends", "faint": true]]]
             let item = { (path: String) in "change \(diffChange) this turn · \(path)" }
             let keys = files(&nodes, page: page, Array(workFiles.prefix(1)), [], item: item)
-            nodes["top"] = root(["head", "views"] + keys)
+            nodes["top"] = root(["head", "views", "began"] + keys)
             return ("This turn · \(title)", nodes)
         default:
             return nil

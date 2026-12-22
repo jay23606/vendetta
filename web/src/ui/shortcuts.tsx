@@ -1,6 +1,6 @@
 // Keyboard shortcuts: the keys every screen listens for, the list's numbered rows, the chat switcher, the cheat sheet, and their Settings panel.
-import { Keyboard, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Keyboard } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import * as chat from "../kit/chatState";
 import { ACTIONS, type BindingId, FIXED, type Group, MAC, type NavEntry, type NavId, type Overrides, clash, conflicts, fromEvent, hint, label, match, refusal, resolve, rowIndex, rowKey, warning } from "../kit/keymap";
@@ -8,11 +8,12 @@ import { chatNextWaiting } from "../kit/rust";
 import { answerByDigit } from "./questionKeys";
 import { above, foldTeams } from "../kit/teams";
 import { homeOf, slotted } from "../kit/ui";
+import { sectionsNow } from "../model/sections";
 import { store, useApp } from "../model/store";
 import { mediaOpen } from "../model/viewer";
 import { Button, type Confirmation, ConfirmDialog, Dialog, SectionLabel, Switch, cx } from "./common";
 import { Palette } from "./Palette";
-import { isTextField, keyboardAtHand, mayFocusComposer } from "./viewport";
+import { covered, isTextField, keyboardAtHand, mayFocusComposer } from "./viewport";
 
 // MARK: Actions
 
@@ -141,11 +142,11 @@ export function useHintsShown(): boolean {
 }
 
 /** An action's first binding as the keyboard names it, shown whether or not Alt is held; none on a touch screen or unbound. */
-export function useActionKey(id: BindingId): string | undefined {
+export function useActionKey(id: BindingId | undefined): string | undefined {
   const keyboard = useSyncExternalStore(onKeyboardChange, keyboardAtHand, () => false);
   const first = useApp((s) => {
     void s.shortcuts;
-    return currentKeys().get(id)?.[0];
+    return id ? currentKeys().get(id)?.[0] : undefined;
   });
   return keyboard && first ? hint(first, MAC) : undefined;
 }
@@ -185,10 +186,23 @@ export function ActionHint({ action, className }: { action: BindingId; className
   return keys ? <HintChip keys={keys} className={className} /> : null;
 }
 
-/** Chats in the list's order, exited ones too as the list shows them, members beneath their managers unless their team or project is folded. */
-export function orderedTopics(): string[] {
+/** The chats the list or History shows, top to bottom: what is folded away or past a project's limit is not among them. */
+let listed: readonly string[] = [];
+
+/** Says which chats the list shows now. */
+export function listsChats(ids: readonly string[]) {
+  listed = [...new Set(ids)];
+}
+
+/**
+ * Every chat in the list's order, for finding what waits: by state whatever section is folded, then those its
+ * sections leave out; by project members beneath their managers unless their team or project is folded.
+ */
+function orderedTopics(): string[] {
   const tree = chat.tree(store.view, "", true, { once: true });
-  const ids = [...(tree.master ? [tree.master.id] : []), ...tree.sections.flatMap((s) => (store.projectFolded(s.id) ? [] : foldTeams(s.rows, store.foldedTeams).rows.map((r) => r.topic.id)))];
+  const byState = store.listBy === "state";
+  const bands = byState ? sectionsNow("state", store.view).sections.sections.flatMap((s) => s.rows.map((r) => r.topic)) : [];
+  const ids = [...(tree.master ? [tree.master.id] : []), ...bands, ...tree.sections.flatMap((s) => (!byState && store.projectFolded(s.id) ? [] : foldTeams(s.rows, byState ? [] : store.foldedTeams).rows.map((r) => r.topic.id)))];
   return [...new Set(ids)];
 }
 
@@ -197,7 +211,7 @@ function openTopic(): string | undefined {
 }
 
 /** Where the open chat sits in the list: a member of a folded team at the nearest of its managers shown. */
-function positionIn(list: string[]): number {
+function positionIn(list: readonly string[]): number {
   const open = openTopic() ?? "";
   const at = list.indexOf(open);
   if (at >= 0) return at;
@@ -205,11 +219,23 @@ function positionIn(list: string[]): number {
   return shown ? list.indexOf(shown) : -1;
 }
 
+/**
+ * The order the next and previous keys walk, from the first press on: opening a chat reads it, which moves it
+ * down the list, and its neighbours would be skipped or come twice. It ends as another chat is opened.
+ */
+let walk: { at: string; order: readonly string[] } | undefined;
+
 function step(by: 1 | -1) {
-  const list = orderedTopics();
-  if (!list.length) return;
-  const next = list[(positionIn(list) + by + list.length) % list.length];
-  if (next) store.show({ kind: "topic", topic: next });
+  const shown = listed.filter((id) => store.state.topics[id]);
+  const open = openTopic();
+  const order = walk && walk.at === open ? walk.order.filter((id) => id === open || shown.includes(id)) : shown;
+  const at = positionIn(order);
+  const beside = at < 0 ? undefined : order[at + by];
+  // Past either end, or from a chat the list does not show, on from the other end of the list as it is now.
+  const next = beside ?? (by > 0 ? shown[0] : shown.at(-1));
+  if (!next) return;
+  walk = { at: next, order: beside ? order : shown };
+  store.show({ kind: "topic", topic: next });
 }
 
 /** Tab's chat: the next in the list's order that needs the owner most (the kit's `waiting::next`). */
@@ -260,7 +286,7 @@ function useAppShortcuts() {
 let escapeTaken = false;
 
 function overlayOpen(): boolean {
-  return !!store.voiceMode || !!store.voiceCall || !!store.selection || mediaOpen() || !!store.marks.editing || !!document.querySelector("dialog[open], .menu-layer, .find, .page-pins__list");
+  return !!store.voiceMode || !!store.voiceCall || !!store.selection || mediaOpen() || !!store.marks.editing || !!document.querySelector("dialog[open], .menu-layer, .about, .find, .page-pins__list");
 }
 
 /** Whether a binding holds a modifier other than Shift: only those reach a text field. */
@@ -383,15 +409,14 @@ export function KeyboardHost() {
           return;
         }
         // An empty message box gives its digits to the question waiting beneath the chat.
-        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && answerByDigit(pressed)) {
+        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && !covered() && answerByDigit(pressed, event.repeat)) {
           event.preventDefault();
           return;
         }
         // A key that types text types it; only keys with a modifier act from a field.
         if (!held(pressed)) return;
       }
-      // An open dialog or menu has the keyboard.
-      if (document.querySelector("dialog[open], .menu-layer")) return setPage();
+      if (covered()) return setPage();
       const keys = currentKeys();
       // Ctrl+1…9: the list's numbered chats, unless the owner bound that key.
       const jump = /^Mod\+([1-9])$/.exec(pressed);
@@ -411,7 +436,7 @@ export function KeyboardHost() {
           }
         }
         if (/^[1-9]$/.test(pressed)) {
-          if (answerByDigit(pressed) || keyed(() => openRow(pressed))) event.preventDefault();
+          if (answerByDigit(pressed, event.repeat) || keyed(() => openRow(pressed))) event.preventDefault();
           return;
         }
         if (keys.get("listPages")?.includes(pressed)) {
@@ -428,9 +453,15 @@ export function KeyboardHost() {
       if (typing) keyedAt = -Infinity;
       if ((typing ? runAction(id) : keyed(() => runAction(id)))) event.preventDefault();
     };
-    // Before any other listener closes what it opened: whether Escape is theirs.
+    // Before any other listener closes what it opened: whether Escape is theirs. Held down it is one press still: it
+    // closes a photo, and not what stands behind it too.
     const snap = (event: KeyboardEvent) => {
-      if (event.key === "Escape") escapeTaken = overlayOpen();
+      if (event.key !== "Escape") return;
+      if (!event.repeat) escapeTaken = overlayOpen();
+      else {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     };
     window.addEventListener("keydown", snap, true);
     window.addEventListener("keydown", onKey);
@@ -528,50 +559,61 @@ function useKeys(): Map<BindingId, string[]> {
   return useMemo(() => currentKeys(), [overrides, navs]);
 }
 
+/** A combination, a cap for each of its keys. */
+export function Caps({ keys, className }: { keys: string; className?: string }) {
+  return (
+    <span className={cx("caps", className)}>
+      {keys.split(" ").map((key, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <kbd className="kbd">{key}</kbd>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 function Binding({ keys, id }: { keys: string[]; id?: BindingId }) {
-  if (!keys.length) return <span className="muted small">None</span>;
+  if (!keys.length) return <span className="muted">None</span>;
   // The list pages are letters, each before a digit: "A1–A9".
-  if (id === "listPages")
-    return (
-      <span className="list-pages">
-        {keys.map((k) => (
-          <kbd key={k} className="kbd">
-            {k}
-          </kbd>
-        ))}
-      </span>
-    );
+  if (id === "listPages") return <Caps keys={keys.join(" ")} />;
   return (
     <>
       {keys.map((k, i) => (
-        <span key={k}>
-          {i > 0 && <span className="muted small"> or </span>}
-          <kbd className="kbd">{label(k, MAC)}</kbd>
-        </span>
+        <Fragment key={k}>
+          {i > 0 && <span className="muted"> or </span>}
+          <Caps keys={label(k, MAC)} />
+        </Fragment>
       ))}
     </>
   );
 }
 
-/** How the list's rows are numbered, with the pages as bound. */
+/** The keys of a list's first nine rows, which are fixed. */
+const firstNine = (
+  <>
+    <Caps keys="1" />–<Caps keys="9" />
+  </>
+);
+
+/** How the list's rows are numbered, with the pages as bound, and where plain keys act. */
 function ListHelp({ pages }: { pages: string[] }) {
   const [first, second] = pages;
   return (
-    <p className="small muted list-help">
-      Every list numbers its rows the same way: <kbd className="kbd">1</kbd>–<kbd className="kbd">9</kbd> open the first nine
-      {first ? (
-        <>
-          , then <kbd className="kbd">{first}</kbd> and a digit the next nine ({first}1–{first}9)
-          {second ? (
-            <>
-              , <kbd className="kbd">{second}</kbd> and a digit the nine after
-            </>
-          ) : null}
-          , and so on
-        </>
-      ) : null}
-      . Keys without Ctrl, Alt, or {MAC ? "⌘" : "the Windows key"} act whenever no text box has the caret; <kbd className="kbd">Esc</kbd> leaves the message box.
-    </p>
+    <div className="list-help">
+      <p>
+        <Caps keys="1" />–<Caps keys="9" /> open a list's first nine rows
+        {first && (
+          <>
+            , <Caps keys={first} /> and a digit the next nine ({first}1–{first}9){second && <>, <Caps keys={second} /> and a digit the nine after</>}
+          </>
+        )}
+        .
+      </p>
+      <p>
+        A key without Ctrl, Alt, or {MAC ? "⌘" : "the Windows key"} acts while no text box has the caret; <Caps keys="Esc" /> leaves the message box.
+      </p>
+    </div>
   );
 }
 
@@ -607,9 +649,7 @@ function CheatSheet({ onClose }: { onClose: () => void }) {
               {group === "Lists" && (
                 <div className="cheat-sheet__row">
                   <dt>The first nine rows</dt>
-                  <dd>
-                    <kbd className="kbd">1</kbd>–<kbd className="kbd">9</kbd>
-                  </dd>
+                  <dd>{firstNine}</dd>
                 </div>
               )}
               {entriesOf(group, navs).map((a) => (
@@ -701,33 +741,36 @@ export function ShortcutsPanel() {
     };
   }, [recording]);
   return (
-    <section className="panel shortcuts-panel" aria-label="Shortcuts">
+    <section className="shortcuts-panel" aria-label="Shortcuts">
       <SectionLabel title="Shortcuts">
-        <Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} disabled={!Object.keys(overrides).length} onClick={() => store.resetShortcuts()}>
-          Reset all
-        </Button>
+        {Object.keys(overrides).length > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => store.resetShortcuts()}>
+            Reset all
+          </Button>
+        )}
       </SectionLabel>
-      <div className="setting">
-        <Keyboard size={18} aria-hidden />
-        <div className="setting__text">
-          <strong>Show shortcut hints</strong>
-          <span className="small muted">Hold Alt to see the keys of the rows and controls, on a computer with a keyboard.</span>
+      <p className="settings__scope">Only this browser.</p>
+      <div className="rows">
+        <div className="item setting">
+          <div className="item__body">
+            <span className="item__title">Show shortcut hints</span>
+            <span className="item__sub is-prose">
+              Hold Alt to see the keys of rows and controls. <Caps keys="?" /> lists them all.
+            </span>
+          </div>
+          <div className="item__control">
+            <Switch checked={hintsOn} label="Show shortcut hints" onChange={(on) => store.setShortcutHints(on)} />
+          </div>
         </div>
-        <Switch checked={hintsOn} label="Show shortcut hints" onChange={(on) => store.setShortcutHints(on)} />
       </div>
-      <p className="muted small">
-        Press <kbd className="kbd">?</kbd> anywhere outside a text box to see them. Keys stay with this browser.
-      </p>
       <ListHelp pages={keys.get("listPages") ?? []} />
       {GROUPS.map((group) => (
         <div key={group} className="shortcut-group" role="group" aria-label={group}>
-          <h3 className="shortcut-group__title small muted">{group}</h3>
+          <h3 className="shortcut-group__title">{group}</h3>
           {group === "Lists" && (
             <div className="shortcut">
               <span className="shortcut__label">The first nine rows</span>
-              <span className="shortcut__keys">
-                <kbd className="kbd">1</kbd>–<kbd className="kbd">9</kbd>
-              </span>
+              <span className="shortcut__keys">{firstNine}</span>
             </div>
           )}
           {entriesOf(group, navs).map((a) => {
@@ -748,9 +791,6 @@ export function ShortcutsPanel() {
             return (
               <div key={a.id} className={cx("shortcut", isRecording && "is-recording")} data-action={a.id}>
                 <span className="shortcut__label">{a.label}</span>
-                <span className="shortcut__keys" aria-live="polite">
-                  {isRecording ? <span className="shortcut__prompt small">{prompt}</span> : <Binding keys={bound} id={a.id} />}
-                </span>
                 <span className="shortcut__actions">
                   <Button size="sm" variant="ghost" label={isRecording ? `Cancel changing ${a.label}` : `Change ${a.label}`} pressed={isRecording} onClick={() => setRecording(isRecording ? undefined : a.id)}>
                     {isRecording ? "Cancel" : "Change"}
@@ -766,8 +806,11 @@ export function ShortcutsPanel() {
                     </Button>
                   )}
                 </span>
+                <span className="shortcut__keys" aria-live="polite">
+                  {isRecording ? <span className="shortcut__prompt">{prompt}</span> : <Binding keys={bound} id={a.id} />}
+                </span>
                 {notes.map((n) => (
-                  <p key={n.text} className={cx("shortcut__note small", n.alarm ? "tone-alarm-text" : "muted")} role={n.alarm ? "alert" : undefined}>
+                  <p key={n.text} className={cx("shortcut__note", n.alarm ? "tone-alarm-text" : "muted")} role={n.alarm ? "alert" : undefined}>
                     {n.text}
                   </p>
                 ))}
@@ -777,7 +820,7 @@ export function ShortcutsPanel() {
         </div>
       ))}
       <div className="shortcut-group" role="group" aria-label="Message box">
-        <h3 className="shortcut-group__title small muted">Message box</h3>
+        <h3 className="shortcut-group__title">Message box</h3>
         {FIXED.map((f) => (
           <div key={f.label} className="shortcut">
             <span className="shortcut__label">{f.label}</span>

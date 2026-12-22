@@ -57,7 +57,7 @@ extension KitMenuChat {
     /// A chat the engine does not hold, or the root chat: nothing known of it.
     public static let unknown = KitMenuChat(
         master: false, manager: false, teamUpdates: false, managers: [], muted: false, kept: false, ephemeral: false, snoozed: false, settled: false, declared: false,
-        startable: false, starting: false, retry: false, running: false, exited: false, shared: nil, stopping: false,
+        startable: false, starting: false, retry: false, running: false, exited: false, over: false, shared: nil, stopping: false,
         update: false)
 }
 
@@ -124,7 +124,7 @@ extension ChatAction {
     nonisolated(unsafe) private static var menus: [MenuKey: [[ChatMenuItem]]] = [:]
     private static let menusLock = NSLock()
 
-    /// A chat's menu in sections, as the kit decides it. `open` puts Open Chat
+    /// A chat's menu in sections, as the kit decides it. `open` puts Open chat
     /// and a voice note first, where nothing else opens the chat; `interrupt`
     /// lists Interrupt where the agent's terminal shows; `under` is the manager
     /// its row is drawn beneath, `names` its managers' titles; `pending` the

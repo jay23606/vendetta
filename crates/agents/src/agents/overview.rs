@@ -322,6 +322,7 @@ fn schedule_summary(
             prompt,
             reminder: schedule.master,
             file: schedule.source.is_some(),
+            name: schedule.source.as_ref().map(|source| source.id.clone()),
             plugin: schedule.plugin.clone(),
         }
     };

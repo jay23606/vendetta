@@ -161,7 +161,7 @@ shot people
 shot("live-activity", None, """
 wait 4
 shot live-activity
-""", env={"MUX_LIVE_GALLERY": "demo"}, themes=("dark",))
+""", env={"MUX_LIVE_GALLERY": "needs"}, themes=("dark",))
 
 # The viewer on Lena's first cut. Taps on the filmstrip seek; the drag draws the box.
 shot("marks-video", "video-review", """

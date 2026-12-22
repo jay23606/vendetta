@@ -29,6 +29,7 @@ pub(crate) fn view(frames: &[Value]) -> ChatView {
         &crate::config::Config::default(),
         None,
     );
+    view.answer_guard = std::time::Duration::ZERO;
     view.rebuild();
     view
 }
@@ -244,6 +245,27 @@ fn rename_and_delete_go_through_agents_requests_after_asking() {
     assert!(matches!(view.dialog, Some(Dialog::Delete { .. })));
     press(&mut view, KeyCode::Enter);
     assert_eq!(view.model.outbox[1]["action"], "delete");
+}
+
+#[test]
+fn once_the_open_chat_is_deleted_a_digit_opens_a_listed_one() {
+    for drawn_since in [false, true] {
+        let mut view = view(&fixture("sync.json")[..1]);
+        view.open_chat("t2");
+        drawn(&mut view, 120, 30);
+        press(&mut view, KeyCode::Delete);
+        press(&mut view, KeyCode::Enter);
+        let request = view.model.outbox.last().unwrap()["request"].clone();
+        view.model.apply(Incoming::Frame(
+            json!({"type": "agents_result", "request": request, "ok": true, "value": {}}),
+        ));
+        assert_eq!(view.model.open, None);
+        if drawn_since {
+            drawn(&mut view, 120, 30);
+        }
+        press(&mut view, KeyCode::Char('2'));
+        assert_eq!(view.model.open.as_deref(), Some("t1"));
+    }
 }
 
 #[test]
@@ -752,6 +774,211 @@ fn a_multi_select_press_ticks_its_option_until_the_card_changes() {
     view.model.apply(Incoming::Frame(next));
     view.generation += 1;
     assert!(ticks(&mut view).iter().all(|line| line.contains("[ ]")));
+}
+
+/// The question fixture's chat, its card an approval of `asked` instead.
+fn approving(asked: Value) -> Vec<Value> {
+    let mut frames = fixture("question.json")[..3].to_vec();
+    let message = frames[2]["message"].as_object_mut().unwrap();
+    message.remove("question");
+    message.insert("approval".into(), asked);
+    message.insert(
+        "buttons".into(),
+        json!([[{"text": "Allow once", "data": "a:y"},
+            {"text": "Deny", "data": "a:n", "role": "destructive"}]]),
+    );
+    frames
+}
+
+/// `count` numbered lines of a command.
+fn steps(count: usize) -> String {
+    let steps: Vec<String> = (1..=count).map(|n| format!("step {n}.")).collect();
+    steps.join("\n")
+}
+
+/// What the card's buttons sent.
+fn pressed(view: &ChatView) -> Vec<Value> {
+    let sent = view.model.outbox.iter().filter(|f| f["type"] == "press");
+    sent.map(|f| f["data"].clone()).collect()
+}
+
+#[test]
+fn a_request_its_card_folds_is_read_in_full_before_a_digit_allows_it() {
+    let asked = json!({"tool": "Bash", "code": steps(40), "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("28 more lines") && shown.contains("1 [Allow once…]   2 [Deny]"),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Char('1'));
+    // Nothing is allowed before it was drawn, nor before its end was.
+    press(&mut view, KeyCode::Enter);
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("Allow Bash once?") && !shown.contains("step 40."),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Enter);
+    press(&mut view, KeyCode::Char('y'));
+    assert!(view.dialog.is_some() && pressed(&view).is_empty());
+    press(&mut view, KeyCode::PageDown);
+    assert!(
+        drawn(&mut view, 100, 30)
+            .join("\n")
+            .contains("Enter\u{a0}allow")
+    );
+    press(&mut view, KeyCode::Enter);
+    assert_eq!(pressed(&view), ["a:y"]);
+    // Denying needs no reading.
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(pressed(&view), ["a:y", "a:n"]);
+}
+
+#[test]
+fn enter_opens_a_folded_request_and_a_digit_allows_it_where_all_of_it_is_on_screen() {
+    let asked = json!({"tool": "Bash", "code": steps(20), "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 40);
+    press(&mut view, KeyCode::Up);
+    press(&mut view, KeyCode::Enter);
+    let shown = drawn(&mut view, 100, 40).join("\n");
+    assert!(
+        shown.contains("step 20.") && shown.contains("1 [Allow once] "),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Char('1'));
+    assert!(view.dialog.is_none());
+    assert_eq!(pressed(&view), ["a:y"]);
+    // On a screen shorter than it, only its end shows: it is read first.
+    view.model.outbox.clear();
+    drawn(&mut view, 100, 20);
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 20).join("\n");
+    assert!(shown.contains("Allow Bash once?"), "{shown}");
+    assert!(pressed(&view).is_empty());
+}
+
+#[test]
+fn a_digit_brings_a_card_out_of_sight_back_before_it_answers_it() {
+    let asked = json!({"tool": "Bash", "code": "rm -rf build", "answerable": {"by": "now"}});
+    let mut frames = approving(asked);
+    // It asked, then the agent said more than a screen holds.
+    let mut later = frames[2].clone();
+    later["seq"] = json!(13);
+    later["message"] = json!({"id": "999", "topic": "t1", "from": "agent", "ts": 1700000100000u64,
+        "kind": "text", "format": "markdown", "text": steps(60).replace('\n', "\n\n")});
+    frames.push(later);
+    let mut view = view(&frames);
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("step 60.") && !shown.contains("rm -rf"),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Char('1'));
+    assert!(pressed(&view).is_empty());
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    for part in [
+        "rm -rf build",
+        "1 [Allow once]",
+        "Read the card, then answer.",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    press(&mut view, KeyCode::Char('1'));
+    assert_eq!(pressed(&view), ["a:y"]);
+}
+
+#[test]
+fn a_card_that_just_came_takes_no_digit_for_a_moment() {
+    let asked =
+        |code: &str| approving(json!({"tool": "Bash", "code": code, "answerable": {"by": "now"}}));
+    let mut view = view(&asked("ls"));
+    let long = std::time::Duration::from_secs(600);
+    view.answer_guard = long;
+    // The key that opens a chat, pressed twice, answers nothing there.
+    press(&mut view, KeyCode::Char('1'));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert!(pressed(&view).is_empty());
+    assert!(
+        drawn(&mut view, 100, 30)
+            .join("\n")
+            .contains("Read the card, then answer.")
+    );
+    // It stood there long enough; then another took its place.
+    let old = |view: &mut ChatView| {
+        view.asked.as_mut().unwrap().1 = std::time::Instant::now().checked_sub(long);
+    };
+    old(&mut view);
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert_eq!(pressed(&view), ["a:y"]);
+    view.model.outbox.clear();
+    let mut next = asked("rm -rf /")[2].clone();
+    (next["type"], next["seq"]) = (json!("edit"), json!(13));
+    view.absorb(Incoming::Frame(next), &mut Changed::default());
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert!(pressed(&view).is_empty());
+    // One the owner selects is read already.
+    old(&mut view);
+    view.asked.as_mut().unwrap().0.message = "another".into();
+    press(&mut view, KeyCode::Up);
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert_eq!(pressed(&view), ["a:y"]);
+}
+
+#[test]
+fn a_request_read_in_full_shows_all_it_asks() {
+    let asked = json!({"tool": "Bash", "title": "Clear up", "code": steps(16),
+        "args": "cwd: /etc", "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Up);
+    press(&mut view, KeyCode::Char('.'));
+    let menu = view.menu.as_mut().unwrap();
+    menu.at = menu
+        .entries
+        .iter()
+        .position(|e| e.label == "Read in full")
+        .unwrap();
+    press(&mut view, KeyCode::Enter);
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    for part in ["Clear up", "step 16.", "cwd: /etc"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn allowing_a_request_not_all_shown_asks_first_and_denying_it_does_not() {
+    let asked =
+        json!({"tool": "Bash", "code": "ls…", "partial": true, "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    view.model.outbox.clear();
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("Allow a request you can't see all of?"),
+        "{shown}"
+    );
+    assert!(pressed(&view).is_empty());
+    press(&mut view, KeyCode::Esc);
+    assert!(view.dialog.is_none() && pressed(&view).is_empty());
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Enter);
+    assert_eq!(pressed(&view), ["a:y"]);
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(pressed(&view), ["a:y", "a:n"]);
 }
 
 #[test]
@@ -1793,18 +2020,18 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
             "Pin",
             "Mute",
             "Keep",
-            "Make Ephemeral",
-            "Usage & Context",
-            "View Terminal",
+            "Make ephemeral",
+            "Usage & context",
+            "View terminal",
             "Rename…",
-            "Change Picture…",
+            "Change picture…",
             "Snooze…",
             "Settle",
             "Managers…",
             "Pin to board",
             "Restart",
-            "Stop Agent",
-            "Delete Agent…"
+            "Stop agent",
+            "Delete agent…"
         ]
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
@@ -1884,10 +2111,10 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
         .into_iter()
         .map(|e| e.label)
         .collect();
-    for never in ["Keep", "Rename…", "Delete Agent…", "Make Ephemeral"] {
+    for never in ["Keep", "Rename…", "Delete agent…", "Make ephemeral"] {
         assert!(!master.iter().any(|l| l == never), "{never}: {master:?}");
     }
-    // A running manager: Interrupt first, its team's model, and Stop Managing.
+    // A running manager: Interrupt first, its team's model, and Stop managing.
     view.model.chat.state.topics.get_mut("t1").unwrap().manager = true;
     view.open_chat("t1");
     view.key(alt_period);
@@ -1895,23 +2122,23 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
     let labels: Vec<String> = menu.entries.iter().map(|e| e.label.clone()).collect();
     assert_eq!(labels[1], "Interrupt", "{labels:?}");
     assert!(
-        labels.iter().any(|l| l == "Team Model & Effort…")
-            && labels.iter().any(|l| l == "Stop Managing…")
+        labels.iter().any(|l| l == "Team model & effort…")
+            && labels.iter().any(|l| l == "Stop managing…")
     );
     // Team model & effort is the switcher's dialog, for this agent.
     view.chat_menu = Some(menu);
     let at = labels
         .iter()
-        .position(|l| *l == "Team Model & Effort…")
+        .position(|l| *l == "Team model & effort…")
         .unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     assert!(matches!(
         press(&mut view, KeyCode::Enter),
         Outcome::TeamChoices { .. }
     ));
-    // Stop Managing asks, then releases the team.
+    // Stop managing asks, then releases the team.
     view.key(alt_period);
-    let at = labels.iter().position(|l| *l == "Stop Managing…").unwrap();
+    let at = labels.iter().position(|l| *l == "Stop managing…").unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     press(&mut view, KeyCode::Enter);
     assert!(matches!(view.dialog, Some(Dialog::Confirm { .. })));
@@ -2052,7 +2279,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         json!({"topics": ["t2", "t1", "t3"]})
     );
     // An emoji sets the picture; an empty field removes it.
-    pick_from_menu(&mut view, "t2", "Change Picture…");
+    pick_from_menu(&mut view, "t2", "Change picture…");
     assert!(matches!(view.dialog, Some(Dialog::Picture { .. })));
     view.model.outbox.clear();
     typed(&mut view, "🦊");
@@ -2062,7 +2289,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         view.model.outbox[0]["args"],
         json!({"topic": "t2", "emoji": "🦊"})
     );
-    pick_from_menu(&mut view, "t2", "Change Picture…");
+    pick_from_menu(&mut view, "t2", "Change picture…");
     view.model.outbox.clear();
     press(&mut view, KeyCode::Enter);
     assert_eq!(view.model.outbox[0]["args"], json!({"topic": "t2"}));
@@ -2128,7 +2355,7 @@ fn a_picture_file_goes_as_it_is_within_the_servers_limits() {
 #[test]
 fn usage_reads_the_agent_and_switches_its_model_and_effort_as_the_apps() {
     let mut view = view(&fixture("sync.json")[..1]);
-    pick_from_menu(&mut view, "t2", "Usage & Context");
+    pick_from_menu(&mut view, "t2", "Usage & context");
     assert!(matches!(&view.dialog, Some(Dialog::Usage(_))));
     let asked = view.model.outbox.last().unwrap().clone();
     assert_eq!(asked["action"], "info");
@@ -2311,7 +2538,7 @@ fn a_managers_menu_sets_whether_its_team_updates_alert_the_owner() {
     let at = menu
         .entries
         .iter()
-        .position(|e| e.label == "Notify on Team Updates")
+        .position(|e| e.label == "Notify on team updates")
         .unwrap_or_else(|| panic!("{:?}", menu.entries));
     view.chat_menu = Some(menu);
     view.model.outbox.clear();
@@ -2344,7 +2571,7 @@ fn a_managers_menu_sets_whether_its_team_updates_alert_the_owner() {
         .map(|e| e.label)
         .collect();
     assert!(
-        labels.contains(&"Quiet Team Updates".to_owned()),
+        labels.contains(&"Quiet team updates".to_owned()),
         "{labels:?}"
     );
 }
@@ -2650,7 +2877,7 @@ fn shows(view: &mut ChatView, text: &str) -> bool {
 fn agent_actions_toast_in_the_kits_words() {
     let mut view = view(&[teams()]);
     open_row(&mut view, "t3");
-    pick(&mut view, "Make Ephemeral");
+    pick(&mut view, "Make ephemeral");
     answer(&mut view, json!({"ok": true, "value": {}}));
     assert!(shows(&mut view, "Loose deletes after 30 min idle"));
     // A restart's refusal loses its code.
@@ -2664,7 +2891,7 @@ fn agent_actions_toast_in_the_kits_words() {
     assert!(!shows(&mut view, "worker_unreachable"));
     // A member leaves its one manager's team, named.
     open_row(&mut view, "t2");
-    pick(&mut view, "Remove from Lead’s Team");
+    pick(&mut view, "Remove from Lead's team");
     let sent = answer(&mut view, json!({"ok": true, "value": {}}));
     assert_eq!(sent["args"], json!({"topics": ["t2"], "manager": "t1"}));
     assert!(shows(&mut view, "Removed from Lead's team"));
@@ -2692,7 +2919,7 @@ fn label_colour(view: &mut ChatView, label: &str) -> ratatui::style::Color {
 fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
     let mut view = view(&[teams()]);
     open_row(&mut view, "t1");
-    pick(&mut view, "Stop Agent");
+    pick(&mut view, "Stop agent");
     assert!(matches!(view.dialog, Some(Dialog::Stop { .. })));
     press(&mut view, KeyCode::Char('y'));
     // The stop is on its way, and has reached the agent, which runs on:
@@ -2708,7 +2935,7 @@ fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
     let shown = drawn(&mut view, 100, 40);
     assert!(shown.iter().any(|r| r.contains(" Restart ")), "{shown:#?}");
     assert_eq!(label_colour(&mut view, "Restart"), crate::dialog::MUTED);
-    assert_eq!(label_colour(&mut view, "Stop Agent"), crate::dialog::MUTED);
+    assert_eq!(label_colour(&mut view, "Stop agent"), crate::dialog::MUTED);
     assert_eq!(label_colour(&mut view, "Mute"), crate::dialog::FG);
     // Picked, it does nothing and the menu stays.
     view.chat_menu = None;
@@ -2727,11 +2954,11 @@ fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
     assert!(
         drawn(&mut view, 100, 40)
             .iter()
-            .any(|r| r.contains(" Mark as Read "))
+            .any(|r| r.contains(" Mark as read "))
     );
     view.chat_menu = None;
     view.model.outbox.clear();
-    pick(&mut view, "Mark as Read");
+    pick(&mut view, "Mark as read");
     let read = view
         .model
         .outbox
@@ -2745,7 +2972,7 @@ fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
     assert!(
         !drawn(&mut view, 100, 40)
             .iter()
-            .any(|r| r.contains(" Mark as Read "))
+            .any(|r| r.contains(" Mark as read "))
     );
 }
 

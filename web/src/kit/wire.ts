@@ -210,6 +210,10 @@ export interface Approval {
 	old?: string;
 	/** An edit's replacement, or what a write puts in the file. */
 	new?: string;
+	/** The call's other arguments, `name: value` a line each. */
+	args?: string;
+	/** Some of the call is not here: too long, or its harness can't say all of it. */
+	partial?: boolean;
 	/** Why the provider asks. */
 	reason?: string;
 	/** Absent while the dialog is open. */
@@ -828,13 +832,14 @@ export interface AgentLogin {
 	source: LoginSource;
 }
 
-/**
- * A login a new agent of a harness can start on here, as the Login row
- * names it ("Claude · This worker").
- */
+/** A login a new agent of a harness can start on here. */
 export interface LaunchLogin {
 	provider: LoginProvider;
 	source: LoginSource;
+	/**
+	 * What the Login row calls a harness's own login ("omp's own login");
+	 * it words the others by the place's computer ("Claude on desk").
+	 */
 	label: string;
 }
 
@@ -1335,14 +1340,25 @@ export interface ToolDetailResult {
 }
 
 /** What a [`Part`] is. */
-export type PartKind = "text" | "tool" | "edit" | "run";
+export type PartKind = "text" | "tool" | "edit" | "run" | "thinking";
 
-/** Tool calls between two pieces of agent text, folded into one line. */
+/** What a run's work was, as its line counts it. */
+export type WorkKind = "read" | "edit" | "run" | "web" | "agent" | "other" | "think";
+
+/** How much of one kind of work a run holds. */
+export interface WorkCount {
+	kind: WorkKind;
+	count: number;
+}
+
+/** Tool calls and thoughts between two pieces of agent text, folded into one line. */
 export interface ToolRun {
-	/** The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on. */
+	/** How the line starts: `Worked 9m`, `Working` while its calls go on, `Thought` without any. */
 	label: string;
-	/** Calls in the run, edits included. */
-	tools: number;
+	/** The whole line read aloud: `Worked 9m, 6 reads, 3 edits, 5 commands, 14 lines added, 2 removed`. */
+	spoken: string;
+	/** What it did, in the order a line shows it: only the kinds it has. */
+	work: WorkCount[];
 	/** How long it took, in seconds, when the chat's times tell. */
 	seconds?: number;
 	/** Lines the run's live edits added and removed; zero without any. */
@@ -1350,7 +1366,7 @@ export interface ToolRun {
 	removed: number;
 	/** The run is the running turn's newest and its calls go on. */
 	working?: boolean;
-	/** The `Tool` parts it folds, in order; its edit cards follow it as parts of their own. */
+	/** The `Tool` and `Thinking` parts it folds, in order; its edit cards follow it as parts of their own. */
 	parts: Part[];
 }
 

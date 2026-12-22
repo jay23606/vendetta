@@ -23,7 +23,7 @@ follows it, at iOS's sizes. The public per-client table is in
   such a session the card keeps its icon.
 - `ask` with `fields` is `UiAskSheet`; a row action's `ask` is asked before it runs.
 - `page_view` opens `AppPageScreen` over everything: chat beside it when wide, folded under
-  it (`ChatPeek`) on a phone; a preview has no chat. Save as App shows only for a page
+  it (`ChatPeek`) on a phone; a preview has no chat. Save as app shows only for a page
   with a chat that no held page opens with `page_view`, and reads the `apps` nav page
   while shown (`readsAppsPage`). Shown pages follow their state, again after a reconnect
   (`rewatchPages`). `vendetta://view/PAGE[/TOPIC]` and `vendetta://preview/PAGE` open it.
@@ -32,9 +32,8 @@ follows it, at iOS's sizes. The public per-client table is in
 
 ## The web
 
-- Figures in `web/src/ui/plugin/Figures.tsx` (`web/src/kit/figures.ts`,
-  `web/src/styles/figures.css`); section title lines `SectionLine` in `PluginPage.tsx`.
-- Open sections are kept per page on the device as `ui:PLUGIN:PAGE:open`.
+- Nodes in `web/src/ui/plugin/page/`; figures in `Figures.tsx` beside it
+  (`web/src/kit/figures.ts`, `web/src/styles/figures.css`).
 - Row `actions`: a trailing ⋯ button, also on right-click.
 - Resources mock: `web/mock/resources.ts`, `MOCK_RESOURCES=1` (or `measuring`, `single`)
   or `/resources?on=1&variant=…&move=0`.

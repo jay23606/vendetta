@@ -2,15 +2,15 @@ import SwiftUI
 import VendettaKit
 
 /// How often a start is worded again, so a slow one says so.
-private let startTick: TimeInterval = 2
+let startTick: TimeInterval = 2
 
 extension StartView.Tone {
     /// Quiet while starting, the question's tone while it needs the owner, the alarm once failed.
     var ink: Color {
         switch self {
         case .quiet: Quiet.ink2
-        case .attention: Quiet.ask
-        case .error: Quiet.alarm
+        case .attention: Quiet.askInk
+        case .error: Quiet.alarmInk
         }
     }
 
@@ -38,8 +38,6 @@ struct StartBar: View {
                 content(view)
             }
         }
-        .background(Quiet.paper)
-        .overlay(alignment: .top) { Hairline() }
     }
 
     private func content(_ view: StartView) -> some View {
@@ -48,7 +46,7 @@ struct StartBar: View {
             StartMark(view: view, size: 14)
             VStack(alignment: .leading, spacing: 2) {
                 Text(view.title)
-                    .font(.subheadline.weight(.medium))
+                    .secondFont(.medium)
                     .foregroundStyle(view.tone.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("start-title")
@@ -61,7 +59,7 @@ struct StartBar: View {
                 }
             }
             Spacer(minLength: 0)
-            // The prompt it waits on is in its terminal: its read-only view, as View Terminal opens it.
+            // The prompt it waits on is in its terminal: its read-only view, as View terminal opens it.
             if view.phase == "needs_you" {
                 Button {
                     Haptics.select()
@@ -97,7 +95,7 @@ struct StartBar: View {
     private func chip(_ title: String, busy: Bool = false) -> some View {
         HStack(spacing: 6) {
             if busy { Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 12, height: 12) }
-            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize()
+            Text(title).secondFont(.medium).lineLimit(1).fixedSize()
         }
         .foregroundStyle(Quiet.ink)
         .padding(.horizontal, 14)
@@ -126,7 +124,7 @@ struct StartMark: View {
                     .foregroundStyle(view.tone.mark)
             }
         }
-        .frame(width: size, height: size)
+        .symbolFrame(size)
         .accessibilityHidden(true)
     }
 }

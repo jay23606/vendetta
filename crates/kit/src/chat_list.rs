@@ -137,7 +137,7 @@ fn rows(list: &ChatList) -> Vec<Vec<(&str, u32)>> {
         .collect()
 }
 
-/// What Mark as Read covers, each chat once: each of `chats` itself, though
+/// What Mark as read covers, each chat once: each of `chats` itself, though
 /// no row holds it (the Master), then its rows with every row beneath them,
 /// wherever they are; then every row of the sections whose IDs `projects`
 /// names.

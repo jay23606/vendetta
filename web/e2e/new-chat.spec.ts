@@ -1,5 +1,5 @@
 import { holdToRecord, newAgent, settled, test, recordId, online } from "./helpers";
-// The new chat screen where a browser is needed: where its mic, To Master, and chips sit, Ctrl+B
+// The new chat screen where a browser is needed: where its mic, To Master, and menus sit, Ctrl+B
 // bold, a voice note, and a pasted photo. Projects, To Master, and a manager's request:
 // src/ui/new-chat.test.tsx.
 import { type Page, expect } from "@playwright/test";
@@ -27,7 +27,7 @@ async function shot(page: Page, name: string) {
 
 const launches = async () => (await fetch(`${MOCK}/launches`)).json() as Promise<Record<string, unknown>[]>;
 const sentPhotos = async () => (await fetch(`${MOCK}/photos`)).json() as Promise<{ topic: string; text: string }[]>;
-const screen = (page: Page) => page.getByRole("dialog", { name: "New chat" });
+const screen = (page: Page) => page.getByRole("dialog", { name: /^New (agent|manager)$/ });
 
 async function newChat(page: Page) {
   await newAgent(page);
@@ -47,9 +47,9 @@ for (const size of [
       const field = screen(page).getByRole("textbox", { name: "First message" });
       // Focused, ready to type.
       await expect(field).toBeFocused();
-      const send = screen(page).getByRole("button", { name: /^Start in / });
-      // Nothing typed: the mic, as in a chat's composer, and To Master beside it, waiting for text.
-      await expect(send).toHaveCount(0);
+      const send = screen(page).getByRole("button", { name: /^Start the (agent|manager) in / });
+      // Nothing typed: To Master and Start wait for text, the mic between them.
+      await expect(send).toBeDisabled();
       const mic = screen(page).getByRole("button", { name: "Record a voice message" });
       await expect(mic).toBeVisible();
       const toMaster = screen(page).getByRole("button", { name: "To Master" });
@@ -57,7 +57,10 @@ for (const size of [
       await expect(toMaster).toBeDisabled();
       const [m, b] = [(await mic.boundingBox())!, (await toMaster.boundingBox())!];
       expect(Math.abs(m.y + m.height / 2 - (b.y + b.height / 2))).toBeLessThan(2);
+      const s = (await send.boundingBox())!;
+      expect(Math.abs(m.y + m.height / 2 - (s.y + s.height / 2))).toBeLessThan(2);
       expect(b.x + b.width).toBeLessThanOrEqual(m.x);
+      expect(m.x + m.width).toBeLessThanOrEqual(s.x);
       await shot(page, `new-chat-empty-${size.name}`);
       // The project dropdown: Chats, first in its list; another is picked from it.
       const projectButton = screen(page).getByRole("button", { name: /^Project: / });
@@ -68,11 +71,11 @@ for (const size of [
       await screen(page).getByRole("textbox", { name: "Find a project" }).fill("dot");
       await screen(page).getByRole("option", { name: /^dot/ }).click();
       await expect(projectButton).toHaveAccessibleName("Project: dot");
-      // Ephemeral: tinted, and the screen says when it goes.
-      const timer = screen(page).getByRole("button", { name: "Ephemeral" });
-      await expect(timer).toHaveAttribute("aria-pressed", "false");
+      // Ephemeral is a switch, and the screen says when it goes.
+      const timer = screen(page).getByRole("switch", { name: "Ephemeral" });
+      await expect(timer).toHaveAttribute("aria-checked", "false");
       await timer.click();
-      await expect(timer).toHaveAttribute("aria-pressed", "true");
+      await expect(timer).toHaveAttribute("aria-checked", "true");
       await expect(screen(page).getByRole("status")).toHaveText("Deletes after 30 min idle");
       await field.click();
       await field.pressSequentially("Summarize the ");
@@ -82,14 +85,14 @@ for (const size of [
       await field.pressSequentially(" issues");
       await expect(field.locator("b, strong")).toHaveText("open");
       await expect(toMaster).toBeEnabled();
-      // The chips show what it runs on.
-      await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /Claude · This worker/, /Default model · default effort/, /Agent/]);
+      // The menus show what it runs on.
+      await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /^Claude on this computer$/, "Default model", "Default effort"]);
       await shot(page, `new-chat-typed-${size.name}`);
-      // The chips never sit under To Master and Send.
-      const chips = (await screen(page).getByRole("group", { name: "Agent" }).boundingBox())!;
-      for (const name of ["To Master", "Start in dot"]) {
+      // The menus never sit under To Master and Send.
+      const menus = (await screen(page).locator(".new-chat__choices").boundingBox())!;
+      for (const name of ["To Master", "Start the agent in dot"]) {
         const b = (await screen(page).getByRole("button", { name }).boundingBox())!;
-        const overlaps = chips.x < b.x + b.width && chips.x + chips.width > b.x && chips.y < b.y + b.height && chips.y + chips.height > b.y;
+        const overlaps = menus.x < b.x + b.width && menus.x + menus.width > b.x && menus.y < b.y + b.height && menus.y + menus.height > b.y;
         expect(overlaps, name).toBe(false);
       }
       await send.click();
@@ -100,7 +103,7 @@ for (const size of [
       await expect(chat.locator(".chat__head")).toBeVisible({ timeout: 10_000 });
       await expect(async () => {
         await chat.locator(".chat__head").getByRole("button", { name: /^More/ }).click();
-        await expect(page.getByRole("menuitem", { name: "Not Ephemeral" })).toBeVisible({ timeout: 1000 });
+        await expect(page.getByRole("menuitem", { name: "Not ephemeral" })).toBeVisible({ timeout: 1000 });
       }).toPass({ timeout: 10_000 });
       await page.keyboard.press("Escape");
     });
@@ -139,20 +142,19 @@ test("photos and files go with an agent's first message, an admin's project too;
     document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await expect(screen(page).locator(".tray__item")).toHaveCount(2);
-  await expect(screen(page).getByText("New agents open in the project’s Agents window.", { exact: false })).toBeVisible();
   // A manager takes no attachments: no Attach, and Start waits with what to do instead.
   await screen(page).getByRole("button", { name: "Type: Agent" }).click();
   await page.getByRole("menuitemradio", { name: /^Manager/ }).click();
   await expect(screen(page).getByRole("button", { name: "Attach" })).toHaveCount(0);
-  await expect(screen(page).getByRole("button", { name: "Start in Chats" })).toBeDisabled();
-  await expect(screen(page).locator(".new-chat__refused")).toHaveText("A manager’s request is text or a voice note: remove the attachments, or start an Agent.");
+  await expect(screen(page).getByRole("button", { name: "Start the manager in Chats" })).toBeDisabled();
+  await expect(screen(page).locator(".new-chat__refused")).toHaveText("A manager's request is text or a voice note: remove the attachments, or start an Agent.");
   await shot(page, "new-chat-manager-attachments");
   // An agent takes them, in the one create request.
   await screen(page).getByRole("button", { name: "Type: Manager" }).click();
   await page.getByRole("menuitemradio", { name: /^Agent/ }).click();
   await expect(screen(page).getByRole("button", { name: "Attach" })).toBeVisible();
   await expect(screen(page).locator(".new-chat__refused")).toHaveCount(0);
-  await screen(page).getByRole("button", { name: "Start in Chats" }).click();
+  await screen(page).getByRole("button", { name: "Start the agent in Chats" }).click();
   await expect(screen(page)).toHaveCount(0, { timeout: 10_000 });
   const [launch] = await launches();
   // In Chats: no project and no folder, so the worker makes the chat's folder there.
@@ -164,3 +166,51 @@ test("photos and files go with an agent's first message, an admin's project too;
   });
   await expect.poll(sentPhotos).toEqual([expect.objectContaining({ text: "Crop these" })]);
 });
+
+for (const width of [360, 390]) {
+  test(`everything stays within a phone ${width} wide: Cancel, the title and Start, for an agent, a manager and one in a team`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await open(page);
+    await newChat(page);
+    await screen(page).getByRole("switch", { name: "Ephemeral" }).click();
+    /** Each is whole on the screen, its words uncut, and beside no other. */
+    const fits = async (type: "Agent" | "Manager") => {
+      const parts = [screen(page).getByRole("button", { name: `Type: ${type}` }), screen(page).getByRole("switch", { name: "Ephemeral" }), screen(page).getByRole("button", { name: "Cancel" })];
+      let end = 0;
+      for (const part of [...parts, screen(page).getByRole("button", { name: /^Start the / })]) {
+        const box = (await part.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      // Its words are whole inside the title's button.
+      const [title, words] = [(await parts[0].boundingBox())!, (await parts[0].locator(".pick__value").boundingBox())!];
+      expect(words.x + words.width).toBeLessThanOrEqual(title.x + title.width);
+      for (const part of parts) {
+        const box = (await part.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(end);
+        end = box.x + box.width;
+      }
+      const gone = (await screen(page).getByRole("status").boundingBox())!;
+      const bar = (await parts[2].boundingBox())!;
+      expect(gone.y).toBeGreaterThanOrEqual(bar.y + bar.height - 8);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+    await fits("Agent");
+    await shot(page, `new-chat-ephemeral-${width}`);
+    await screen(page).getByRole("button", { name: "Type: Agent" }).click();
+    await page.getByRole("menuitemradio", { name: /^Manager/ }).click();
+    await fits("Manager");
+    await shot(page, `new-manager-ephemeral-${width}`);
+    // From a manager's chat it joins that team, said on a line of its own too.
+    await page.goto("/#/topic/t2");
+    await page.reload();
+    await online(page);
+    await page.getByRole("button", { name: /^More/ }).first().click();
+    await page.getByRole("menuitem", { name: "New agent in team…" }).click();
+    await screen(page).getByRole("switch", { name: "Ephemeral" }).click();
+    await fits("Agent");
+    const team = (await screen(page).getByTestId("new-chat-in-team").boundingBox())!;
+    expect(team.x + team.width).toBeLessThanOrEqual(width);
+    await shot(page, `new-chat-in-team-${width}`);
+  });
+}

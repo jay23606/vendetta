@@ -46,6 +46,8 @@ pub(crate) struct Look<'a> {
     pub colors: &'a HashMap<(String, Option<String>), u8>,
     /// The focused card's answers, as `1 Yes`, read from its agent.
     pub answers: Option<Vec<String>>,
+    /// The focused card's approval, all it asks in one line.
+    pub request: Option<&'a str>,
     /// Cards answered here, hidden until the page moves them on.
     pub answered: &'a HashSet<String>,
     /// Each asking agent's open secrets request, by its conversation.
@@ -113,6 +115,8 @@ pub(crate) struct View {
     /// Each lane's first card drawn.
     scroll: RefCell<HashMap<String, usize>>,
     drawn: RefCell<Vec<(String, Rect)>>,
+    /// The focused card says all of its approval, as last drawn: it may be allowed there.
+    pub said: Cell<bool>,
     narrow: std::cell::Cell<bool>,
     visible: Visible,
     pub(crate) hidden: HashSet<String>,

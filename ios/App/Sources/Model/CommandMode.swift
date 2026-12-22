@@ -53,20 +53,27 @@ final class CommandMode {
     private(set) var cards: [PriorityCard] = []
     /// The card that takes the screen: the newest not set aside.
     private(set) var shownCard: PriorityCard?
+    @ObservationIgnored private var shownSince = ContinuousClock.now
+    /// The list of the chat open in the sheet.
+    @ObservationIgnored private weak var chat: ChatScroll?
     /// The Master's last reply with something to show, worked out as frames come.
     private(set) var reply: Reply?
     /// The Master's messages `reply` was worked out from.
     @ObservationIgnored private var replyFrom: [Message]?
     private(set) var voice: VoiceMode!
     @ObservationIgnored private weak var model: AppModel?
-    @ObservationIgnored private let kit = KitCommandLine(cancelMs: CommandMode.cancelSeconds * 1000)
+    @ObservationIgnored private let kit = KitCommandLine(
+        cancelMs: CommandMode.cancelSeconds * 1000, lagMs: CommandMode.speechLag * 1000)
     @ObservationIgnored private var countdown: Timer?
+    @ObservationIgnored private var noting: Timer?
     @ObservationIgnored private var closed = false
 
     static let rowLimit = 3
     /// How long an answer by voice waits for "cancel": `VENDETTA_TEST_APPROVAL_CANCEL_MS` in tests.
     static var cancelSeconds: TimeInterval =
         ProcessInfo.processInfo.environment["VENDETTA_TEST_APPROVAL_CANCEL_MS"].flatMap(Double.init).map { $0 / 1000 } ?? 3
+    /// How long before the phone notices speech its first word may have begun.
+    static var speechLag = WordTurn.lead
 
     init(master: String, model: AppModel) {
         self.master = master
@@ -82,18 +89,23 @@ final class CommandMode {
             earcon: { await CommandTone.play() },
             narrows: true,
             transcribe: { [weak model] note in await model?.transcribe(note) },
-            intercept: { [weak self] text in self?.intercept(text) ?? false },
+            intercept: { [weak self] text, turn in self?.intercept(text, turn) ?? false },
             overhear: true,
             bargeIn: true,
             heardWhileMuted: { [weak self] text in
                 if commandUnmutes(text: text) { self?.setMuted(false) }
             },
+            onSpeech: { [weak self] turn in self?.speechBegan(turn) },
             onPhase: { [weak self] phase in self?.onPhase(phase) },
             onRead: { [weak self] id in self?.onRead(id) })
         voice = VoiceMode(topic: master, model: model, speaker: speaker, input: input, options: options)
-        cards = model.state.priorityCards
+        cards = model.state.priorityCards(away: model.hostsAway)
         kit.start(newest: newest, cards: cards)
         shownCard = kit.shownCard()
+        note()
+        noting = .scheduledTimer(withTimeInterval: Double(Kit.constants.commandNoteMs) / 1000, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.note() }
+        }
         replyFrom = model.state.messages[ChatState.key(master)]
         reply = lastReply(in: model.state)
         voice.start()
@@ -103,6 +115,8 @@ final class CommandMode {
         stopTicking()
         closed = true
         kit.close()
+        noting?.invalidate()
+        noting = nil
         countdown?.invalidate()
         countdown = nil
         pending = nil
@@ -168,7 +182,22 @@ final class CommandMode {
     func look(at target: LookingAt?) {
         guard target != lookingAt else { return }
         lookingAt = target
+        // Under it the card was out of sight.
+        (chat, shownSince) = (nil, .now)
         model?.sendCommandFrame()
+    }
+
+    /// `topic`'s chat came on screen, its messages in `list`.
+    func opened(_ topic: String?, _ list: ChatScroll) {
+        if let topic, topic == lookingAt?.topic { chat = list }
+    }
+
+    /// The approvals a spoken word may answer as they stand: the card on the screen, or those in sight in the chat over it.
+    var inSight: [String] {
+        guard model?.foreground == true else { return [] }
+        guard lookingAt == nil else { return chat?.asksInSight ?? [] }
+        guard let shownCard, ContinuousClock.now - shownSince >= .milliseconds(Kit.constants.answerGuardMs) else { return [] }
+        return [shownCard.message]
     }
 
     /// After every frame: the voice loop reads, new cards are announced, and
@@ -177,7 +206,7 @@ final class CommandMode {
     func update(topics: Bool = false) {
         guard !closed, let model else { return }
         voice?.update()
-        let now = model.state.priorityCards
+        let now = model.state.priorityCards(away: model.hostsAway)
         if now != cards { cards = now }
         run(kit.update(cards: now))
         let master = model.state.messages[ChatState.key(self.master)] ?? []
@@ -200,7 +229,10 @@ final class CommandMode {
     /// The kit's state, where views read it.
     private func refresh() {
         let shown = kit.shownCard()
-        if shown != shownCard { shownCard = shown }
+        if shown != shownCard {
+            if shown?.message != shownCard?.message { shownSince = .now }
+            shownCard = shown
+        }
         let now = kit.pending()
         if now != pending { pending = now }
         if pending == nil {
@@ -224,6 +256,8 @@ final class CommandMode {
                 guard let model else { continue }
                 Task { await model.interrupt(topic: master) }
             case .leave: model?.leaveCommand()
+            // An agent's chat gives way to it.
+            case .show: look(at: nil)
             case .press(let topic, let message, let button):
                 guard let model, let message = model.state.messages[ChatState.key(topic)]?.first(where: { $0.id == message })
                 else { continue }
@@ -236,11 +270,22 @@ final class CommandMode {
 
     // MARK: Words
 
-    /// A short utterance: true when it was a word that always works, handled here.
-    func intercept(_ text: String) -> Bool {
+    private var nowMs: Double { ProcessInfo.processInfo.systemUptime * 1000 }
+
+    /// Speech is noticed only after its first word: what waited then is kept for it.
+    private func note() { kit.note(nowMs: nowMs, lookingAt: lookingAt?.topic, seen: inSight) }
+
+    /// Speech was noticed in `turn`: its words are for what waited as they began.
+    private func speechBegan(_ turn: UInt32) {
+        kit.speechBegan(turn: turn, nowMs: nowMs, lookingAt: lookingAt?.topic, seen: inSight)
+    }
+
+    /// A short utterance, said in `turn`: true when it was a word that always works, handled here.
+    private func intercept(_ text: String, _ turn: UInt32) -> Bool {
         let busy =
             model?.state.topics[master]?.state == .running || voice?.phase == .waiting || voice?.phase == .sending
-        guard let actions = kit.heard(text: text, lookingAt: lookingAt?.topic, masterBusy: busy) else { return false }
+        guard let actions = kit.heard(text: text, turn: turn, lookingAt: lookingAt?.topic, masterBusy: busy, seen: inSight)
+        else { return false }
         run(actions)
         refresh()
         changed()

@@ -80,7 +80,8 @@ test("a clock ahead of the server's asks for an audio URL again no sooner than a
   await fetch(`${MOCK}/audio?topic=t4`);
   const soft = page.getByRole("main", { name: "Checkout copy" }).getByRole("group", { name: "Audio chime-1.wav" });
   await soft.getByRole("button", { name: "Play" }).click();
-  await expect(soft.locator("audio")).toBeVisible();
+  await expect(soft.getByRole("slider", { name: "Position" })).toBeEnabled();
+  await expect.poll(() => soft.locator("audio").evaluate((el) => (el as HTMLAudioElement).duration)).toBeGreaterThan(0);
   // sleep-ok: a window in which the URL must not be asked for again.
   await page.waitForTimeout(2000);
   expect(frames.filter((f) => f.type === "media").length).toBe(1);

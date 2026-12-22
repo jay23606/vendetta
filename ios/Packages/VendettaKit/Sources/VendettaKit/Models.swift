@@ -15,6 +15,11 @@ public enum AgentState: String, Codable, Sendable, CaseIterable {
     /// Approval and questions need the owner; they sort and badge first.
     public var needsAttention: Bool { agentNeedsAttention(state: rawValue) }
 
+    /// It waits on the owner, out of usage too: Needs you, and what "2 need you" counts.
+    public var waitsOnOwner: Bool { Self.waiting.contains(self) }
+
+    private static let waiting = Set(allCases.filter { agentWaitsOnOwner(state: $0.rawValue) })
+
     /// The agent's own state, for turn ends and what may be sent: a manager
     /// whose team works is idle itself.
     public var own: AgentState { self == .teamWorking ? .idle : self }
@@ -65,6 +70,11 @@ public struct ProjectGroup: Codable, Equatable, Sendable, Identifiable {
             id: wire.id, name: wire.name, sharedBy: wire.shared_by, sharedState: wire.shared_state, sandbox: wire.sandbox,
             projectId: wire.project_id)
     }
+
+    /// Its name as it reads apart from its chats: one another person shares names them too, "groceries · Ana".
+    public var title: String { Self.title(name, sharedBy: sharedBy) }
+
+    public static func title(_ name: String, sharedBy: String?) -> String { sharedBy.map { "\(name) · \($0)" } ?? name }
 
     /// Who shares it and whether they answer; nil for one of this person's.
     public var shared: WireSharedFrom? {

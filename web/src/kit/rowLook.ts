@@ -1,5 +1,5 @@
-// What a chat's row shows and a manager's team strip says, as the kit decides them (crates/kit/src/chat_row.rs).
-import type { AgentState } from "./models";
+// What a chat's row shows, as the kit decides it (crates/kit/src/chat_row.rs).
+import { type AgentState, type Topic, sandboxDown, unreachableWorker } from "./models";
 import * as kit from "./rust";
 
 /** What a row is drawn from. */
@@ -48,6 +48,16 @@ export function rowLook(facts: RowFacts): RowLook {
   return look;
 }
 
+/** What keeps an agent from hearing anything: its host (`away`), its sandbox or its share out of reach. */
+export function reach(topic: Topic | undefined, away: boolean): Pick<RowFacts, "away" | "sandbox_down" | "unlinked"> {
+  return { away, sandbox_down: sandboxDown(topic?.sandbox), unlinked: !!topic?.shared && topic.shared.state !== "linked" };
+}
+
+/** Whether a chat shows Unknown because its agent is out of reach: nothing in it is answered or replied to. */
+export function outOfReach(topic: Topic | undefined, endpoints: Parameters<typeof unreachableWorker>[1]): boolean {
+  return rowLook({ state: topic?.state === "exited" ? "exited" : "idle", ...reach(topic, !!unreachableWorker(topic, endpoints)), header: true }).state === "unknown";
+}
+
 /** The kit's words for marks drawn apart from a chat's row, as a history entry's or a chat header's. */
 export interface BusyWords {
   deleting: string;
@@ -83,33 +93,6 @@ export function busyWords(): BusyWords {
     muting: (muted) => (muted ? unmuting : muting),
     keeping: (kept) => (kept ? unkeeping : keeping),
   };
-  return words;
-}
-
-export interface TeamWords {
-  /** "3 members", folded "3 members hidden, 1 needs you". */
-  summary: string;
-  /** "Expand team" while folded, else "Collapse team". */
-  action: string;
-  /** Folded, its members by state in the counts' order. */
-  counts: [AgentState, number][];
-  waiting: number;
-  /** Its members by state, read aloud: "2 running, 1 starting". */
-  spoken: string;
-}
-
-/** Kept by their input, as rows' looks are: strips redraw often with few combinations. */
-const teams = new Map<string, TeamWords>();
-
-/** A manager's team strip: `members` each once, at any depth. */
-export function teamWords(members: readonly AgentState[], folded: boolean): TeamWords {
-  const key = `${members.join(",")}|${folded}`;
-  let words = teams.get(key);
-  if (!words) {
-    if (teams.size >= 1024) teams.clear();
-    words = JSON.parse(kit.teamFold([...members], folded)) as TeamWords;
-    teams.set(key, words);
-  }
   return words;
 }
 

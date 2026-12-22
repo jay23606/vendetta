@@ -8,7 +8,7 @@ import XCTest
 
 @testable import Vendetta
 
-/// Try Again tries again, however many times it failed before.
+/// Try again tries again, however many times it failed before.
 @MainActor
 final class VideoRetryTests: XCTestCase {
     func testTryAgainAlwaysAsksAgain() async {

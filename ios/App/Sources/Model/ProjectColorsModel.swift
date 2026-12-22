@@ -28,10 +28,19 @@ extension AppModel {
     /// How long it stays out of Needs you at most while the overview has not moved it.
     static let answerLongest: TimeInterval = 60
 
-    /// What a needs-you card answers in place, from its chat's newest open menu.
+    /// What a needs-you card answers in place: the request its chat's words name, and no other. An approval
+    /// they don't say all of is answered in its chat.
     func cardAnswer(_ agent: WireOverviewAgent) -> CardAnswer? {
-        guard agent.state == .question || agent.state == .approval, let topic = agent.topic else { return nil }
-        return CardAnswer.of(state.messages[topic] ?? [])
+        guard let id = asking(agent), let feed = agent.topic.map(feed) else { return nil }
+        let answer = feed.messages.last { $0.id == id }.flatMap(CardAnswer.init)
+        if case .approval = answer, !feed.asksWhole { return nil }
+        return answer
+    }
+
+    /// The message that asks what a needs-you card waits for.
+    private func asking(_ agent: WireOverviewAgent) -> String? {
+        guard agent.state == .question || agent.state == .approval else { return nil }
+        return agent.topic.flatMap { feed($0).asking }
     }
 
     /// Answers a needs-you card in place with the chat's own button. Once the
@@ -74,8 +83,8 @@ extension AppModel {
                 continue
             }
             let waited = now.timeIntervalSince(answer.at)
-            let open = cardAnswer(agent)
-            if let open, open.message.id != answer.message {
+            let open = self.asking(agent)
+            if let open, open != answer.message {
                 // It asks something new.
                 next[key] = nil
             } else if open != nil, waited >= Self.answerPatience {

@@ -15,7 +15,6 @@ async function open(page: Page, route = "#/") {
   await page.goto("/" + route);
   await page.reload();
   await online(page);
-  await expect(page.locator(".link-dot.link-online").first()).toHaveAttribute("title", "Connected");
 }
 
 async function shot(page: Page, name: string) {
@@ -271,7 +270,7 @@ test("a marked send survives a reload before it is accepted", async ({ page }) =
   await expect(failed.getByTestId("marked-note-1")).toContainText("Brighter");
   // A write that failed may have arrived: it asks before going again.
   await failed.locator(".failed-mark").click();
-  await page.getByRole("button", { name: "Send Again" }).click();
+  await page.getByRole("button", { name: "Send again" }).click();
   await expect.poll(async () => ((await (await fetch(`${MOCK}/marked-sends`)).json()) as Sent[]).length).toBe(1);
   const [sent] = (await (await fetch(`${MOCK}/marked-sends`)).json()) as Sent[];
   expect(sent.attachments.map((a) => [a.kind, a.marks])).toEqual([["photo", [1]]]);

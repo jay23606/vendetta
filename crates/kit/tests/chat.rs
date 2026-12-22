@@ -577,3 +577,71 @@ fn the_engine_holds_the_servers_list_as_given() {
     assert!(chat.take_changes().list);
     assert_eq!(chat.state.list.master.as_deref(), Some("t0"));
 }
+
+#[test]
+fn a_look_at_the_terminal_is_no_part_of_the_chat() {
+    let mut chat = Chat::new();
+    chat.apply(&snapshot("e1", 380..382, true));
+    let look = |id: u64, from: &str, text: &str| {
+        let mut wire = message(id);
+        wire["from"] = json!(from);
+        wire["text"] = json!(text);
+        wire
+    };
+    // The snapshot's event was the first; the messages that come after it, and whether each rings.
+    let say = |chat: &mut Chat, id: u64, from: &str, text: &str| {
+        let frame = json!({"type": "message", "seq": id, "message": look(id, from, text)});
+        let effects = chat.apply(&frame);
+        effects.iter().any(|e| matches!(e, Effect::Incoming { .. }))
+    };
+    let screen = "Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n$ ls";
+    assert!(!say(&mut chat, 382, "owner", "/read"));
+    assert!(!say(&mut chat, 383, "agent", screen));
+    assert_eq!(ids(&chat), [380, 381]);
+    // What the owner or the agent says about one stays.
+    assert!(!say(&mut chat, 384, "owner", "/read the docs"));
+    assert!(say(&mut chat, 385, "agent", "Terminal snapshot taken."));
+    assert_eq!(ids(&chat), [380, 381, 384, 385]);
+    // A page of nothing but looks is passed, not asked for again.
+    assert_eq!(chat.load_older(Some("t1")).as_deref(), Some("380"));
+    let page = [look(330, "owner", "/read"), look(331, "agent", screen)];
+    chat.apply(
+        &json!({"type": "older_result", "request": "r", "topic": "t1", "before": "380",
+        "messages": page, "more": true}),
+    );
+    assert_eq!(ids(&chat), [380, 381, 384, 385]);
+    assert_eq!(chat.load_older(Some("t1")).as_deref(), Some("330"));
+    chat.apply(&older("330", 300..330, false));
+    assert_eq!(ids(&chat).first(), Some(&300));
+    // One that carries more than its words is a message like any other.
+    let mut photo = look(386, "owner", "/read");
+    photo["kind"] = json!("image");
+    photo["blobs"] = json!([{"id": "b", "mime": "image/png", "size": 9}]);
+    let mut alert = look(387, "agent", screen);
+    alert["alert"] = json!("chime");
+    for wire in [photo, alert] {
+        let id = wire["id"].as_str().unwrap().parse::<u64>().unwrap();
+        chat.apply(&json!({"type": "message", "seq": id, "message": wire}));
+        assert_eq!(ids(&chat).last(), Some(&id));
+    }
+}
+
+/// What came while this device was away is asked for even where the newest messages the server
+/// sends say nothing.
+#[test]
+fn a_gap_is_filled_from_messages_the_chat_does_not_hold() {
+    let mut chat = Chat::new();
+    chat.apply(&snapshot("e1", 100..103, true));
+    let mut back = snapshot("e2", 200..203, true);
+    for wire in back["messages"].as_array_mut().unwrap() {
+        wire["text"] = json!(" ");
+    }
+    let effects = chat.apply(&back);
+    assert_eq!(ids(&chat), [100, 101, 102]);
+    assert!(
+        matches!(effects.last(), Some(Effect::Older { before, .. }) if before == "200"),
+        "{effects:?}"
+    );
+    chat.apply(&older("200", 101..200, true));
+    assert_eq!(ids(&chat).len(), 100);
+}

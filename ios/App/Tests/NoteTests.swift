@@ -211,23 +211,26 @@ extension AppModelTests {
     }
 
     /// What stands between the title and a list keeps its place while a row fits; then the chat's bars
-    /// give way, the bars under the title, and the attachments. The list never has more than is left.
+    /// give way, the message box's top edge, the bars under the title, and the attachments. The list never has more than is left.
     func testAListAboveTheMessageBoxTakesTheRoomLeftUnderTheHeader() {
         let space = PickerSpace(), list = UUID()
         XCTAssertEqual(space.height(most: 220), 220, "not laid out yet")
         space.title = 64
-        space.measured(.bars, 100)
+        space.measured(.bars, 60)
+        space.measured(.strip, 40)
         space.measured(.titled, 50)
         space.measured(.attached, 80)
         /// The list's height with its bottom there, then what still stands.
         func room(_ bottom: CGFloat) -> [CGFloat] {
             space.opened(list, bottom: bottom)
-            return [space.height(most: 220)] + zip(PickerSpace.Part.allCases, [100, 50, 80]).filter { !space.givesWay($0.0) }.map(\.1)
+            return [space.height(most: 220)] + zip(PickerSpace.Part.allCases, [60, 40, 50, 80]).filter { !space.givesWay($0.0) }.map(\.1)
         }
-        XCTAssertEqual(room(600), [220, 100, 50, 80])
-        XCTAssertEqual(room(414), [120, 100, 50, 80])
-        XCTAssertEqual(room(338), [44, 100, 50, 80])
-        XCTAssertEqual(room(337), [143, 50, 80], "less than a row: the chat's bars go")
+        XCTAssertEqual(room(600), [220, 60, 40, 50, 80])
+        XCTAssertEqual(room(414), [120, 60, 40, 50, 80])
+        XCTAssertEqual(room(338), [44, 60, 40, 50, 80])
+        XCTAssertEqual(room(337), [103, 40, 50, 80], "less than a row: the chat's bars go")
+        XCTAssertEqual(room(278), [44, 40, 50, 80])
+        XCTAssertEqual(room(277), [83, 50, 80], "then the message box's top edge")
         XCTAssertEqual(room(238), [44, 50, 80])
         XCTAssertEqual(room(237), [93, 80], "then those under the title")
         XCTAssertEqual(room(188), [44, 80])
@@ -235,7 +238,7 @@ extension AppModelTests {
         XCTAssertEqual(room(84), [20])
         XCTAssertEqual(room(50), [0])
         // With room again they come back.
-        XCTAssertEqual(room(414), [120, 100, 50, 80])
+        XCTAssertEqual(room(414), [120, 60, 40, 50, 80])
         // A list that closes after the next opened takes nothing from it.
         space.closed(UUID())
         XCTAssertEqual(space.height(most: 220), 120)

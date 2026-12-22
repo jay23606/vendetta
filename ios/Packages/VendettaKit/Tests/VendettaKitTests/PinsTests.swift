@@ -67,7 +67,7 @@ final class PinsTests: XCTestCase {
     /// A manual reorder moves a row only among its band's siblings at its level: a manager
     /// among its peers, never among its own members.
     func testSiblingsKeepEachGroupAndTeamApart() {
-        func lines(_ rows: [TreeRow]) -> [TeamLine] { rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) } }
+        func lines(_ rows: [TreeRow]) -> [TeamLine] { rows.flatMap { $0.lines(folded: FoldedTeams()) } }
         func each(_ rows: [TreeRow]) -> [[String]] {
             let all = lines(rows)
             return all.indices.map { TreeSection.siblings(all, at: $0) }

@@ -1,7 +1,7 @@
 // What the app wire says of shared chats and projects, parsed so a value this client cannot read is
 // left out rather than guessed (docs/app-protocol.md, Shares), and what a share allows.
 import * as kit from "./rust";
-import { arr, obj, str } from "./models";
+import { obj, str } from "./models";
 import type * as Wire from "./wire";
 
 export type PeerState = Wire.PeerState;
@@ -22,16 +22,6 @@ export function parseShared(value: unknown): SharedFrom | undefined {
   const by = str(f.by);
   if (!by) return undefined;
   return { by, state: peerState(f.state) };
-}
-
-/** A chat's `shares`: who this person shares its project with. */
-export function parseShareTo(value: unknown): ShareTo[] {
-  return arr(value).flatMap((item) => {
-    const f = obj(item);
-    const id = str(f.id);
-    const name = str(f.name);
-    return id && name ? [{ id, name }] : [];
-  });
 }
 
 /**
@@ -61,6 +51,9 @@ export function allows(shared: SharedFrom | undefined, action: ChatAction): bool
 export function inputBlocked(shared: SharedFrom | undefined): string | undefined {
   return shared && kit.sharingComposerNote(shared.by, shared.state === "linked");
 }
+
+/** Who it is shared with, as `sharedWith` names them: "Ana and Ben". */
+export const sharedNames = (shares: ShareTo[] | undefined): string | undefined => sharedWith(shares)?.replace(/^Shared with /, "");
 
 /** "Shared with Ana", "Shared with Ana and Ben", "Shared with Ana, Ben, and Cy", "Shared with Ana, Ben, and 2 others". */
 export function sharedWith(shares: ShareTo[] | undefined): string | undefined {

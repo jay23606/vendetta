@@ -23,6 +23,7 @@ use vendetta_app_wire::{
 use vendetta_kit::approval::{self, GroupPlace};
 use vendetta_kit::models::{self, Delivery, Format, Kind, Message, Sender};
 use vendetta_kit::rows::{self, ChatRows, RowsOptions};
+use vendetta_kit::transcript::line as run_line;
 use vendetta_kit::{question, row_look, team, words};
 
 /// Cached in-memory state of one tool call's fetched detail, by tool key.
@@ -337,6 +338,12 @@ impl Drawing<'_> {
         self.lines.extend(lines);
     }
 
+    /// A card's buttons, drawn on the lines from `start`.
+    fn card(&mut self, hit: Option<CardHit>, start: usize) {
+        let lines = start..self.lines.len();
+        self.cards.extend(hit.map(|hit| CardHit { lines, ..hit }));
+    }
+
     fn message(&mut self, message: &Message) -> bool {
         let start = self.lines.len();
         let open = self.view.unfolded.contains(&message.id);
@@ -467,7 +474,7 @@ impl Drawing<'_> {
                 );
             let (lines, hit) = cards::approval_card(message, open, buttons, self.width);
             self.lines.extend(lines);
-            self.cards.extend(hit);
+            self.card(hit, start);
             return false;
         }
         if message.format == Format::ProgressCard
@@ -509,7 +516,7 @@ impl Drawing<'_> {
                 .map_or(&empty, |(_, set)| set);
             let (lines, hit) = cards::question_card(message, page, toggled, buttons, self.width);
             self.lines.extend(lines);
-            self.cards.extend(hit);
+            self.card(hit, start);
             return false;
         }
         if message.secret.is_some() {
@@ -524,7 +531,7 @@ impl Drawing<'_> {
             if !message.buttons.is_empty() && !self.view.read_only {
                 let (lines, hit) = cards::choice_buttons(message, self.width);
                 self.lines.extend(lines);
-                self.cards.push(hit);
+                self.card(Some(hit), start);
             }
             if message.reply_prompt && !self.view.read_only {
                 self.lines.push(Line::styled("↩ Reply to answer", dim()));
@@ -544,7 +551,7 @@ impl Drawing<'_> {
         if !message.buttons.is_empty() && !self.view.read_only {
             let (lines, hit) = cards::choice_buttons(message, self.width);
             self.lines.extend(lines);
-            self.cards.push(hit);
+            self.card(Some(hit), start);
         }
         if message.reply_prompt && !self.view.read_only {
             self.lines.push(Line::styled("↩ Reply to answer", dim()));
@@ -654,10 +661,11 @@ impl Drawing<'_> {
                 }
                 PartKind::Run => {
                     if let Some(run) = &part.run {
-                        self.lines
-                            .push(Line::from(Span::styled(run.label.clone(), dim())));
+                        self.lines.push(Line::styled(run_line(run), dim()));
                     }
                 }
+                // Only inside a run, whose line counts it.
+                PartKind::Thinking => {}
                 PartKind::Tool => {
                     if interactive && !used_message_id && self.lines.len() > message_start {
                         used_message_id = true;
@@ -1349,7 +1357,7 @@ fn receipt(message: &Message) -> (Vec<Span<'static>>, Option<String>) {
     };
     let (text, style, why) = match (message.receipt, message.delivery) {
         (Some(receipt), _) if !failed => match receipt {
-            Receipt::Waiting => ("◷ Waiting", Style::default().fg(YELLOW), None),
+            Receipt::Waiting => ("◷ Queued", Style::default().fg(YELLOW), None),
             Receipt::Read => ("Read", dim(), None),
             Receipt::Dropped => ("Not delivered", Style::default().fg(RED), None),
             Receipt::Cancelled => ("Cancelled", dim(), None),

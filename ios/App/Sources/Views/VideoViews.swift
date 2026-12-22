@@ -352,7 +352,7 @@ struct VideoTile: View {
         ZStack {
             // A button, so a tap and assistive technologies both reach it.
             Button(action: tap) {
-                Color(uiColor: .secondarySystemBackground)
+                Quiet.paper3
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay {
                         if let playback, playback.phase != .loading || playback.playing {
@@ -399,7 +399,7 @@ struct VideoTile: View {
     @ViewBuilder
     private var overlay: some View {
         if blob.isGone || gone {
-            Label("No longer kept", systemImage: "video.slash").font(.caption).foregroundStyle(.secondary)
+            Label("No longer kept", systemImage: "video.slash").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
                 .allowsHitTesting(false)
         } else if let playback {
             ZStack(alignment: .topTrailing) {
@@ -498,7 +498,7 @@ struct DurationPill: View {
 
     var body: some View {
         Text(MarkFormat.duration(ms))
-            .font(.caption2.weight(.semibold).monospacedDigit())
+            .font(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -554,12 +554,11 @@ struct VideoPage: View {
                 .ignoresSafeArea()
             switch playback.phase {
             case .gone(let message):
-                ContentUnavailableView(message, systemImage: "video.slash")
-                    .foregroundStyle(.white)
+                EmptyState(message).environment(\.colorScheme, .dark)
             case .failed(let message):
                 VStack(spacing: 12) {
                     Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.white)
-                    Button("Try Again") { Task { await playback.retry(model: model) } }
+                    Button("Try again") { Task { await playback.retry(model: model) } }
                         .buttonStyle(.bordered)
                         .tint(.white)
                 }
@@ -652,7 +651,7 @@ struct VideoPage: View {
                     }
                 } label: {
                     Text(Self.speedLabel(playback.rate))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .secondFont(.semibold).monospacedDigit()
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Speed")

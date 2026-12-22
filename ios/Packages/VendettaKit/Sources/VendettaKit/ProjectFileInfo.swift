@@ -32,36 +32,6 @@ extension ProjectFiles {
     }
 }
 
-/// Which file sections this device shows folded, by folder. A folder the
-/// owner never toggled is open while its file needs them, folded otherwise.
-public struct FileFolds: Equatable, Sendable {
-    public static let storageKey = "projectFileFolds"
-    /// The owner's choice per folder: true folded.
-    public private(set) var choices: [String: Bool]
-
-    /// One folder per line, `+` before an open one and `-` before a folded one.
-    public init(_ raw: String = "") {
-        var choices: [String: Bool] = [:]
-        for line in raw.split(separator: "\n") {
-            guard let mark = line.first, mark == "+" || mark == "-" else { continue }
-            choices[String(line.dropFirst())] = mark == "-"
-        }
-        self.choices = choices
-    }
-
-    public var raw: String {
-        choices.keys.sorted().map { (choices[$0]! ? "-" : "+") + $0 }.joined(separator: "\n")
-    }
-
-    public func folded(_ file: ProjectFile) -> Bool {
-        choices[file.folder] ?? (file.need == nil)
-    }
-
-    public mutating func toggle(_ file: ProjectFile) {
-        choices[file.folder] = !folded(file)
-    }
-}
-
 /// A five-field cron in words for the common patterns ("Daily at 10:30",
 /// "Every 15 minutes"), others as "On cron", in the web client's words.
 public enum CronWords {

@@ -64,7 +64,10 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
         ts: value.get("ts")?.as_f64()? as i64,
         title: text("title")?,
         text: text("text")?,
+        headline: text("headline").unwrap_or_default(),
         tool: text("tool"),
+        // The line speaks of a card; only a screen draws its call.
+        call: None,
         code: text("code"),
         allow: value.get("allow").and_then(read_button),
         deny: value.get("deny").and_then(read_button),
@@ -74,19 +77,31 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
             .map(|list| list.iter().filter_map(read_button).collect())
             .unwrap_or_default(),
         announcement: text("announcement").unwrap_or_default(),
+        said: value.get("said").and_then(|v| v.as_bool()) == Some(true),
     })
 }
 
 #[wasm_bindgen(js_class = ChatEngine)]
 impl WebChatEngine {
-    /// Every open question and approval the command feed covers, newest
-    /// first, as JSON `[{kind, topic, message, ts, title, text, tool?, code?,
-    /// allow?, deny?, options, announcement}]`.
+    /// Every open question and approval the command feed covers that can be answered from here,
+    /// newest first, as JSON `[{kind, topic, message, ts, title, text, headline, tool?, call?,
+    /// code?, allow?, deny?, options, announcement, said}]`. `away`: the hosts out of reach.
     #[wasm_bindgen(js_name = priorityCards)]
-    pub fn priority_cards(&self) -> String {
+    pub fn priority_cards(&self, away: Vec<String>) -> String {
         json(&command::priority_cards(
             &self.chat.state.topics,
             &self.chat.state.messages,
+            &away,
+        ))
+    }
+
+    /// The same for every agent, a team's members too.
+    #[wasm_bindgen(js_name = openCards)]
+    pub fn open_cards(&self, away: Vec<String>) -> String {
+        json(&command::open_cards(
+            &self.chat.state.topics,
+            &self.chat.state.messages,
+            &away,
         ))
     }
 
@@ -110,9 +125,9 @@ pub struct WebCommandLine {
 #[wasm_bindgen(js_class = CommandLine)]
 impl WebCommandLine {
     #[wasm_bindgen(constructor)]
-    pub fn new(cancel_ms: f64) -> WebCommandLine {
+    pub fn new(cancel_ms: f64, lag_ms: f64) -> WebCommandLine {
         WebCommandLine {
-            line: Line::new(cancel_ms),
+            line: Line::new(cancel_ms, lag_ms),
         }
     }
 
@@ -155,14 +170,32 @@ impl WebCommandLine {
         self.line.read(id);
     }
 
+    pub fn note(&mut self, now_ms: f64, looking_at: Option<String>, seen: Vec<String>) {
+        self.line.note(now_ms, looking_at.as_deref(), &seen);
+    }
+
+    #[wasm_bindgen(js_name = speechBegan)]
+    pub fn speech_began(
+        &mut self,
+        turn: u32,
+        now_ms: f64,
+        looking_at: Option<String>,
+        seen: Vec<String>,
+    ) {
+        let looking_at = looking_at.as_deref();
+        self.line.speech_began(turn, now_ms, looking_at, &seen);
+    }
+
     pub fn heard(
         &mut self,
         text: &str,
+        turn: u32,
         looking_at: Option<String>,
         master_busy: bool,
+        seen: Vec<String>,
     ) -> Option<String> {
         self.line
-            .heard(text, looking_at.as_deref(), master_busy)
+            .heard(text, turn, looking_at.as_deref(), master_busy, &seen)
             .map(|actions| json(&actions))
     }
 
@@ -183,13 +216,18 @@ impl WebCommandLine {
         )
     }
 
-    /// The approval "allow" or "deny" would answer: `{action}` to do, or `{text}` to show.
+    /// The approval "allow" or "deny" would answer: `{actions}` to do, and the `text` to show when
+    /// nothing was answered. `seen`: the approvals whose card stands on screen, by message.
     #[wasm_bindgen(js_name = answerSubject)]
-    pub fn answer_subject(&mut self, allow: bool, looking_at: Option<String>) -> String {
-        match self.line.answer_subject(allow, looking_at.as_deref()) {
-            Ok(action) => json(&serde_json::json!({ "action": action })),
-            Err(text) => json(&serde_json::json!({ "text": text })),
-        }
+    pub fn answer_subject(
+        &mut self,
+        allow: bool,
+        looking_at: Option<String>,
+        seen: Vec<String>,
+    ) -> String {
+        let looking_at = looking_at.as_deref();
+        let (actions, text) = self.line.answer_subject(allow, looking_at, &seen);
+        json(&serde_json::json!({ "actions": actions, "text": text }))
     }
 
     pub fn cancel(&mut self, spoken: bool) -> String {

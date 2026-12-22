@@ -1,30 +1,46 @@
 // The `usage` element: the app's usage summary, the Master's plan limits; it opens the usage dialog.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { type AgentInfo, shortLimit } from "../../kit/usage";
 import { store, useApp } from "../../model/store";
 import { providerName } from "../common";
 import { Meter, UsageDialog } from "../Usage";
 
+const REREAD_MS = 120_000;
+
+/** The one read of the Master's plan, whoever shows it: on while something does, and what it last said. */
+let plan: { topic: string; info?: AgentInfo } | undefined;
+let timer: ReturnType<typeof setInterval> | undefined;
+const watching = new Set<() => void>();
+
+function watchPlan(topic: string, changed: () => void) {
+  watching.add(changed);
+  if (!timer || plan?.topic !== topic) {
+    clearInterval(timer);
+    if (plan?.topic !== topic) plan = { topic };
+    const read = async () => {
+      const result = await store.agentInfo(topic, true);
+      if (!("info" in result) || plan?.topic !== topic) return;
+      plan = { topic, info: result.info };
+      for (const tell of watching) tell();
+    };
+    void read();
+    timer = setInterval(read, REREAD_MS);
+  }
+  return () => {
+    watching.delete(changed);
+    if (watching.size) return;
+    clearInterval(timer);
+    timer = undefined;
+  };
+}
+
 /** The Master's plan usage, read again every two minutes while linked; none until it has been read. */
 export function useMasterUsage(): { topic?: string; info?: AgentInfo } {
   const topics = useApp((s) => s.state.topics);
   const topic = useMemo(() => (topics ? store.masterTopic : undefined), [topics]);
-  const [info, setInfo] = useState<AgentInfo>();
   const linked = useApp((s) => s.link.kind === "online");
-  useEffect(() => {
-    if (!topic || !linked) return;
-    let alive = true;
-    const load = async () => {
-      const result = await store.agentInfo(topic, true);
-      if (alive && "info" in result) setInfo(result.info);
-    };
-    void load();
-    const timer = setInterval(load, 120_000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [topic, linked]);
+  const watch = useCallback((changed: () => void) => (topic && linked ? watchPlan(topic, changed) : () => {}), [topic, linked]);
+  const info = useSyncExternalStore(watch, () => (plan?.topic === topic ? plan?.info : undefined));
   return { topic, info };
 }
 

@@ -12,6 +12,8 @@ struct ChatItem: Equatable {
     /// another height to measure. What only lights it up, as a search match, keeps it.
     let revision: UInt64
     let look: Look
+    /// It asks something that takes an answer here.
+    var asks = false
 
     enum Look: Equatable {
         case row(ChatView.RowLook)
@@ -19,10 +21,11 @@ struct ChatItem: Equatable {
         case line(String)
     }
 
-    init(id: String, revision: UInt64 = 0, look: Look) {
+    init(id: String, revision: UInt64 = 0, look: Look, asks: Bool = false) {
         self.id = id
         self.revision = revision
         self.look = look
+        self.asks = asks
     }
 
     /// What kind of entry it is: a line's text, or a row's kind and messages.
@@ -38,7 +41,7 @@ struct ChatItem: Equatable {
         return hasher.finalize()
     }
 
-    static func == (a: ChatItem, b: ChatItem) -> Bool { a.id == b.id && a.revision == b.revision && a.look == b.look }
+    static func == (a: ChatItem, b: ChatItem) -> Bool { a.id == b.id && a.revision == b.revision && a.look == b.look && a.asks == b.asks }
 }
 
 /// The heights chat entries measured, by what they drew and where: a chat opened
@@ -108,12 +111,19 @@ final class ChatScroll: NSObject {
 
     /// The reader follows the newest message.
     @ObservationIgnored var following = true
+    /// What the reader opened took a chat they followed off its end: it follows again once it stands there, unless
+    /// they scroll.
+    @ObservationIgnored var resumes = false
+    /// The chat's own list of pages is open over the messages.
+    @ObservationIgnored var covered = false
     /// A scroll that ends within this of the end follows.
     static let pinned: CGFloat = 16
     /// The chat has rows to show; an empty one shows its placeholder instead.
     @ObservationIgnored var holdsRows = false
     /// Called when a drag that began at the end holds a pull past `distance`.
     @ObservationIgnored var crossed: (() -> Void)?
+    /// Opens an edited file, by its path, in the chat's Changes.
+    @ObservationIgnored var openFile: ((String) -> Void)?
     @ObservationIgnored var distance: CGFloat = 100
     /// Called once the reader comes to rest at the end, following: the chat keeps fewer rows.
     @ObservationIgnored var restedAtEnd: (() -> Void)?
@@ -161,6 +171,15 @@ final class ChatScroll: NSObject {
     @ObservationIgnored private var cellKeys: [String: RowHeightCache.Key] = [:]
     @ObservationIgnored private var measuring = false
     let cache: RowHeightCache
+    /// The rows whose answers wait until they stood still.
+    @ObservationIgnored let answers = AnswerRows()
+    /// The entries that ask something that takes an answer here.
+    @ObservationIgnored var asks: Set<String> = []
+    /// The request that holds the chat in place, and how much was below it at the end (`grown`).
+    @ObservationIgnored var kept: (id: String, below: CGFloat)?
+    /// How far the reader scrolled, all in all, and the offset last seen.
+    @ObservationIgnored var readerMoved: CGFloat = 0
+    @ObservationIgnored var seenOffset: CGFloat = 0
     /// The list moves its own offset, for rows above what shows settling: not the reader scrolling.
     @ObservationIgnored var adjustingOffset = false
     /// `set(_:)` is applying a programmatic offset of `ChatScroll`'s own.
@@ -194,7 +213,7 @@ final class ChatScroll: NSObject {
         if sameKey, let old = layout.measuredHeight(of: id), abs(height - old) < 0.5 / scale { return }
         measuredKeys[id] = key
         // Internal @State toggles while place is held must not overwrite the unexpanded cache key.
-        if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
+        if !(sameKey && Date.now < growing.until) { cache.set(height, for: key) }
         dirty.remove(id)
         if layout.set(height, for: id, above: aboveTop(id)) {
             heightsChanged = true
@@ -274,10 +293,12 @@ final class ChatScroll: NSObject {
 
     /// A row the reader opens or closes grows in place, below what shows, until then.
     @ObservationIgnored var heldUntil = Date.distantPast
+    /// The line under which a row grows or shrinks for what the reader opened or closed there, in sight or not, and until when.
+    @ObservationIgnored var growing: (line: RowLine?, until: Date) = (nil, .distantPast)
     /// An animated scroll to the end under way.
     @ObservationIgnored var animatingToEnd = false
     /// An entry to scroll to once it is in the list.
-    @ObservationIgnored var pending: (id: String, center: Bool, animated: Bool)?
+    @ObservationIgnored var pending: (id: String, center: Bool, animated: Bool, keeps: Bool)?
     /// An entry scrolled to, held there as rows around it settle to their heights, until then.
     @ObservationIgnored var centering: (id: String, center: Bool, until: Date)?
     /// An animated scroll the app started is under way.
@@ -399,10 +420,14 @@ final class ChatScroll: NSObject {
             if view.contentInset != inset {
                 view.contentInset = inset
                 view.verticalScrollIndicatorInsets = inset
+                pinHeld()
             }
         }
         // Drawn ahead in another environment: drawn again as they show.
-        if redraw { built.removeAll() }
+        if redraw {
+            built.removeAll()
+            if following { reachedEnd() }
+        }
         guard redraw || new != items else { return }
         var changed: [String] = []
         if redraw {
@@ -425,9 +450,11 @@ final class ChatScroll: NSObject {
         // One entry per ID, as the list needs.
         var seen = Set<String>()
         let unique = new.filter { seen.insert($0.id).inserted }
+        let asking = Set(unique.lazy.filter(\.asks).map(\.id))
         guard let view, let source else {
             items = unique
             entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            asks = asking
             return
         }
         view.layoutIfNeeded()
@@ -435,6 +462,9 @@ final class ChatScroll: NSObject {
         items = unique
         entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         layout.ids = unique.map(\.id)
+        // A new request is shown, at the end it came to.
+        if following, !asking.isSubset(of: asks) { (kept, layout.grown) = (nil, 0) }
+        asks = asking
         cells = cells.filter { entries[$0.key] != nil && $0.value.cell?.id == $0.key }
         cellKeys = cellKeys.filter { cells[$0.key] != nil }
         dirty = dirty.filter { entries[$0] != nil }
@@ -483,7 +513,7 @@ final class ChatScroll: NSObject {
         }
         if let pending, layout.index[pending.id] != nil {
             self.pending = nil
-            scroll(to: pending.id, center: pending.center, animated: pending.animated)
+            scroll(to: pending.id, center: pending.center, animated: pending.animated, keeps: pending.keeps)
         }
         metrics()
         premeasureSoon()
@@ -591,7 +621,7 @@ final class ChatScroll: NSObject {
             measuredKeys[id] = key
             // The height it last measured, a card it opened included: one that draws
             // otherwise later says so (`resized`).
-            if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
+            if !(sameKey && Date.now < growing.until) { cache.set(height, for: key) }
             let above = aboveTop(id)
             let was = layout.height(of: id)
             if layout.set(height, for: id, above: false) {
@@ -674,7 +704,9 @@ final class ChatScroll: NSObject {
     /// Holds placed by the reader opening rows, and whether the last has yet to decide if the chat follows.
     @ObservationIgnored var holds = 0
     @ObservationIgnored var held = false
-    @ObservationIgnored var revealing: (id: String, until: Date)?
+    /// Whether the chat stood at its rest once the row of the last hold settled.
+    @ObservationIgnored var stood = false
+    @ObservationIgnored var revealing: (line: RowLine, until: Date)?
     static let revealWait: TimeInterval = 10
 
     #if DEBUG

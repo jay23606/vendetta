@@ -169,6 +169,13 @@ pub fn agent_needs_attention(state: &str) -> bool {
     crate::models::AgentState::parse(state).needs_attention()
 }
 
+/// Whether a chat in `state` waits on the owner, out of usage too: the list's Needs you.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = agentWaitsOnOwner))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn agent_waits_on_owner(state: &str) -> bool {
+    crate::models::AgentState::parse(state).waits_on_owner()
+}
+
 /// The origin's label as one line, for screen readers and quotes.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = originTitle))]
 #[cfg_attr(feature = "ffi", uniffi::export)]

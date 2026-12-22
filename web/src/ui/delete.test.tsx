@@ -17,7 +17,7 @@ for (const size of [
   test(`a row's menu asks right there and deletes; no chat opens (${size.name})`, async () => {
     const { user } = await openApp("#/", size);
     await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
-    await user.click(await screen.findByRole("menuitem", { name: "Delete Agent…" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete agent…" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Checkout copy?" });
     expect(dialog).toHaveTextContent(MESSAGE);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -52,7 +52,7 @@ test("a refusal shows where Delete was chosen and changes nothing", async () => 
   await user.click(await screen.findByRole("menuitem", { name: "Keep" }));
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Keeping Pantry sync$/));
   await user.pointer({ keys: "[MouseRight]", target: row("Pantry sync") });
-  await user.click(await screen.findByRole("menuitem", { name: "Delete Agent…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete agent…" }));
   await user.click(within(await screen.findByRole("dialog", { name: "Delete Pantry sync?" })).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(document.querySelector(".toast--error")).toHaveTextContent(/^It is kept; stop keeping it first\. Nothing was deleted\.$/));
   expect(row("Pantry sync")).toBeInTheDocument();
@@ -65,7 +65,7 @@ test("several chosen chats go with one confirmation; one refused is said with ho
   await user.click(screen.getByRole("checkbox", { name: "Select Checkout copy" }));
   await user.click(screen.getByRole("checkbox", { name: "Select Release notes" }));
   await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Delete" }));
-  const dialog = await screen.findByRole("dialog", { name: "Delete 2 Chats?" });
+  const dialog = await screen.findByRole("dialog", { name: "Delete 2 chats?" });
   expect(dialog).toHaveTextContent(SEVERAL);
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Selected agents" })).toBeNull());

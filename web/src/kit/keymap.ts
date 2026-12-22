@@ -300,7 +300,7 @@ const BROWSER: Record<string, string> = {
 export function reserved(binding: string, mac: boolean): Reserved | undefined {
   const k = normalize(binding, mac);
   if (!k) return undefined;
-  const taken = TAKEN[k] ?? (/^Mod\+[1-9]$/.test(k) ? "switches tabs" : mac && k === "Mod+," ? "opens the browser’s settings" : mac && k === "Mod+H" ? "hides the browser" : mac && k === "Mod+M" ? "minimizes the window" : undefined);
+  const taken = TAKEN[k] ?? (/^Mod\+[1-9]$/.test(k) ? "switches tabs" : mac && k === "Mod+," ? "opens the browser's settings" : mac && k === "Mod+H" ? "hides the browser" : mac && k === "Mod+M" ? "minimizes the window" : undefined);
   if (taken) return { kind: "taken", what: taken };
   const browser = BROWSER[k] ?? (!mac && /^Alt\+[1-9]$/.test(k) ? "switches tabs" : undefined);
   return browser ? { kind: "browser", what: browser } : undefined;
@@ -316,7 +316,7 @@ export function refusal(binding: string, mac: boolean): string | undefined {
 export function warning(binding: string, mac: boolean): string | undefined {
   const r = reserved(binding, mac);
   if (!r) return undefined;
-  return r.kind === "taken" ? `The browser keeps it: it ${r.what}.` : `It replaces the browser’s own: it ${r.what}.`;
+  return r.kind === "taken" ? `The browser keeps it: it ${r.what}.` : `It replaces the browser's own: it ${r.what}.`;
 }
 
 // MARK: Lists

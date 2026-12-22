@@ -5,14 +5,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type OverviewAgent } from "../../kit/overview";
 import { type UiFilter, type UiOn, type PageLayout, NO_LAYOUT, filterKey, keptTrees, keptUiFilter, layoutOf, narrows, pathNode, teamOf, treesKey, withTrees } from "../../kit/ui";
+import { outOfReach } from "../../kit/rowLook";
 import { readLocal, writeLocal } from "../../model/storage";
 import { pageKey } from "../../model/slices/ui";
 import { store, useApp } from "../../model/store";
+import { bring, inSight } from "../answerGuard";
 import { type Confirmation, ConfirmDialog, Dialog, Empty, SkeletonRows, cx } from "../common";
+import { covered } from "../viewport";
 import { FilterSheetBody, facetsOf } from "./filters";
 import { useFlip } from "./motion";
 import { type AppDialog, AppDialogs, type LaneCards, Page, type PageContext, RESTORE_MS, SPLIT_WIDTH, followOn, openingName, shown, shownChildren, text, toneClass } from "./page/context";
-import { DiffHost, Node, Root } from "./page/Node";
+import { DiffHost, Root } from "./page/Node";
+import { PageHead } from "./page/SectionsAndLayout";
 
 export { toneClass };
 
@@ -136,7 +140,9 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable], dialog, .menu-layer") || document.querySelector("dialog[open]")) return;
+      if (target?.closest("input, textarea, select, [contenteditable], dialog, .menu-layer") || covered()) return;
+      // A button on a card takes its own press.
+      if ((event.key === "Enter" || event.key === " ") && target?.closest("button, a")) return;
       if (event.key === "/" && search.current) {
         event.preventDefault();
         search.current.focus();
@@ -188,7 +194,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       // What a card takes is its own: the app's single keys (T for Tasks, the list's digits) go on only when it has none.
       if (event.key === "t") {
         const live = agent?.topic ? store.state.topics[agent.topic] : undefined;
-        if (live && live.state !== "exited") {
+        if (live && live.state !== "exited" && !outOfReach(live, store.endpoints)) {
           event.preventDefault();
           store.inspect(live.id);
         }
@@ -198,7 +204,11 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       const button = answer ? card?.querySelector<HTMLButtonElement>(`[data-answer="${answer}"]`) : null;
       if (button) {
         event.preventDefault();
-        button.click();
+        // Held down, it would answer the next card too.
+        if (event.repeat) return;
+        // Scrolled away, the card comes back to be read first.
+        if (inSight(button)) button.click();
+        else bring(card!);
       }
     };
     // Ahead of the app's own keys, which a key this screen took leaves alone.
@@ -207,17 +217,15 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
   }, [page, filter.query, onTree]);
 
   const context = useMemo<PageContext | undefined>(
-    () => (page ? { plugin, pageId, page, narrow, vis, filter, setFilter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow, openFilters: () => setFiltering(true), search } : undefined),
-    [plugin, pageId, page, narrow, vis, filter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow],
+    () => (page ? { plugin, pageId, page, narrow, embedded, vis, filter, setFilter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow, openFilters: () => setFiltering(true), search } : undefined),
+    [plugin, pageId, page, narrow, embedded, vis, filter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow],
   );
 
   let body: React.ReactNode;
   if (!held || held.status === "loading" || (held.status === "open" && !page)) {
     body = (
       <>
-        <header className="dash-top">
-          <h1>{label}</h1>
-        </header>
+        <PageHead title={label} panel={embedded} />
         <div className="dash-loading" aria-busy="true">
           <SkeletonRows count={4} label={`Reading the ${label.toLowerCase()}`} />
         </div>
@@ -249,49 +257,5 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       <AppDialogs dialog={dialog} onClose={() => setDialog(undefined)} />
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </Frame>
-  );
-}
-
-/**
- * A plugin page drawn inside another screen, as Connections draws each
- * connection's: its nodes alone, without the screen's header, filter, or
- * lanes. The caller opens and closes the page.
- */
-export function PluginInline({ plugin, page: pageId, narrow }: { plugin: string; page: string; narrow: boolean }) {
-  const page = useApp((s) => s.uiPages.get(pageKey(plugin, pageId))?.data);
-  const [confirm, setConfirm] = useState<Confirmation>();
-  const [dialog, setDialog] = useState<AppDialog>();
-  const search = useRef<HTMLInputElement>(null);
-  const context = useMemo<PageContext | undefined>(() => {
-    if (!page) return undefined;
-    const filter = { facets: {}, query: "" };
-    return {
-      plugin,
-      pageId,
-      page,
-      narrow,
-      vis: layoutOf(page, filter, narrow),
-      filter,
-      setFilter: () => {},
-      facets: [],
-      lanes: [],
-      answered: new Map(),
-      onFocus: () => {},
-      trees: new Set(),
-      onTree: () => {},
-      onConfirm: setConfirm,
-      onAnswered: () => {},
-      follow: (on, node, item, choice, inPlace, fields) => followOn(plugin, pageId, on, node, item, choice, { filter: () => {}, dialog: setDialog }, inPlace, fields),
-      openFilters: () => {},
-      search,
-    };
-  }, [plugin, pageId, page, narrow]);
-  if (!context || context.vis.needsUpdate) return null;
-  return (
-    <Page.Provider value={context}>
-      <Node k={context.page.root} />
-      <AppDialogs dialog={dialog} onClose={() => setDialog(undefined)} />
-      {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
-    </Page.Provider>
   );
 }
