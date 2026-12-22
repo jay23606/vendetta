@@ -68,9 +68,11 @@ struct UiDocumentView: View {
                                     .accessibilityElement(children: .combine)
                                     .accessibilityAddTraits(.isHeader)
                                     .accessibilityIdentifier("ui-section-\(scope.node(key)["title"].string ?? "")")
-                                Hairline()
+                                Hairline().padding(.trailing, scope.wide ? 0 : -gutter)
                             }
-                            .padding(.horizontal, gutter).padding(.top, 8).padding(.bottom, 4)
+                            .padding(.horizontal, gutter)
+                            // One with nothing under it is a row among the sections that open.
+                            .padding(.bottom, scope.shown(scope.node(key)).isEmpty ? 0 : 4)
                         case .lead(let key):
                             PhoneHeader(
                                 data: scope.page, header: scope.node(key), plugin: scope.plugin, page: scope.pageID,
@@ -191,7 +193,7 @@ private struct DocNode: View {
 }
 
 /// A document's notices, such as a host's warnings: one line each, its kicker
-/// in its tone, beside a rule of the first's tone; nothing when there are none.
+/// in its tone; nothing when there are none.
 private struct DocNotices: View {
     @Environment(AppModel.self) private var model
     var node: JSON
@@ -224,13 +226,9 @@ private struct DocNotices: View {
                     }
                 }
             }
-            .padding(.vertical, 2)
-            .padding(.leading, 10)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(UiTone.color(scope.node(keys[0])["tone"].string) ?? Quiet.ask).frame(width: 2)
-            }
             .padding(.horizontal, gutter)
             .padding(.top, 4)
+            .padding(.bottom, 16)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("ui-notices")
         }
