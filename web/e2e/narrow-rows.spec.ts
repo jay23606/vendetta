@@ -138,6 +138,8 @@ test("a project's name stays whole while its links, its page's search box and th
     }, name);
   expect(await named("shop")).toMatchObject({ label: true, title: true, counts: true, links: 2, cut: 0 });
   expect(await named("northwind-store")).toMatchObject({ label: true, title: true, counts: true, links: 1, cut: 0, search: 140, inside: true });
+  // At any length between, no link is in sight in part.
+  for (let length = 8; length < 36; length++) expect(await named("n".repeat(length)), `${length} letters`).toMatchObject({ counts: true, cut: 0 });
   // Longer than the row, the name alone is cut.
   expect(await named("northwind-storefront-checkout-service")).toMatchObject({ label: false, counts: true, links: 0, search: 140, inside: true });
 });

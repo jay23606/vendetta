@@ -559,6 +559,11 @@ span.row__delete {
   height: 24px;
   overflow: hidden;
 }
+/* The first link folds away too where it does not fit whole. */
+.project__links::before {
+  content: "";
+  height: 24px;
+}
 .project__link {
   display: inline-flex;
   align-items: center;
