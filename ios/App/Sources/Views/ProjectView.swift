@@ -39,7 +39,7 @@ struct ProjectView: View {
         init(_ asked: Asked, whole: TreeSection?) {
             section = whole.map { $0.matching(asked.query) }
             chats = section?.topics.map(\.id) ?? []
-            let held = Set(chats)
+            let held = Set((whole?.topics ?? []).map(\.id))
             ended = asked.history.filter { entry in
                 entry.exited && entry.projectTitle == asked.project && !(entry.topic.map(held.contains) ?? false)
                     && TreeSection.matches(entry.title, asked.query)
@@ -75,7 +75,7 @@ struct ProjectView: View {
                 .quietListRows()
             }
             Group {
-                if query.isEmpty {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section {
                         places(more: !files.isEmpty)
                         ForEach(files) { ProjectFileRow(file: $0, folder: files.count > 1, rule: $0.id != files.last?.id) }

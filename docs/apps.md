@@ -47,9 +47,10 @@ move one. A project's header shows how many live agents it has, those that need 
 its `vendetta.toml` needs; folded, also how many work. Click or tap it to open the project and its
 rows, and again to fold them; its chevron folds and unfolds without opening. On the iPhone the heading
 also has buttons for its tasks, its schedules, and a new agent (+), and a ··· menu for the rest. A project stays listed
-once all its chats are gone; open it to see its history and start a new agent there. A manager's team
-folds under it: on the iPhone tap the chevron at the end of the manager's row, after its team's words
-("1 needs you"), on the web the one under its state. A member of several managers shows beneath each.
+once all its chats are gone; open it to see its history and start a new agent there. A manager's
+team folds under it: on the iPhone tap the chevron at the end of the manager's row, after its team's
+words ("1 needs you"), on the web the one under its state. A search opens folded teams. A member of
+several managers shows beneath each.
 
 Pin or unpin a project or a chat from its menu; pins are the same on every device and in the
 chooser. **Edit pins**, in the web client's Ctrl+K, and **More → Pins** on the iPhone reorder pinned
@@ -100,7 +101,10 @@ this device: agents, team members, and project headers. Chats keep their size.
   with **Send now**, **Edit** and **Remove** (**Cancel** on one the harness holds) where its harness
   allows them. While its host, its sandbox or whoever shares it is out of reach, a chat is read-only
   and says so there. Under the text are the model and effort, the permission mode, and how much of the
-  context is used (on a phone in the mode's place, from 80%).
+  context is used (on a phone in the mode's place, from 80%). On a phone held sideways, while you type,
+  they stand beside the text, or a note's warning in their place, and the line on its top edge, the pinned
+  pages, and an open search make room for the messages. A search you type in has the box's place; **Search
+  in chat** in the chat's menu brings it back.
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
   arrows or a swipe, long-press a line to comment, and **Send N comments** sends every comment on the
