@@ -40,13 +40,17 @@ pub(crate) struct Lanes {
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
 
+/// What an approval asks, in the words the apps' cards and rows use: the call itself, never only
+/// the agent's own title for it.
 fn approval_text(approval: &wire::Approval) -> String {
-    approval
-        .title
-        .clone()
-        .or_else(|| approval.code.clone())
-        .or_else(|| approval.path.clone())
-        .unwrap_or_else(|| approval.tool.clone())
+    use vendetta_kit::chat_row;
+    match chat_row::held(approval) {
+        Some(call) => chat_row::wants(&call),
+        None => approval
+            .title
+            .clone()
+            .unwrap_or_else(|| approval.tool.clone()),
+    }
 }
 
 /// Whether one press answers it now; unknown counts as yes.
@@ -54,20 +58,14 @@ fn answerable(how: Option<&wire::Answerable>) -> bool {
     how.is_none_or(|how| how.by == wire::AnswerBy::Now)
 }
 
-/// At most `limit` characters on one line, cut after a whole word unless the
-/// first alone is too long.
+/// At most `limit` characters on one line, cut after a whole word unless that
+/// would leave less than half.
 fn line(text: &str, limit: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= limit {
         return flat;
     }
-    let cut: String = flat.chars().take(limit).collect();
-    let mut out: String = match cut.rfind(' ') {
-        Some(end) => cut[..end].trim_end_matches([',', ':', ';', ' ']).to_owned(),
-        None => cut.chars().take(limit - 1).collect(),
-    };
-    out.push('…');
-    out
+    vendetta_kit::command::clip(&flat, limit - 1)
 }
 
 /// What started an agent's or a plugin's activity, as its small line names
@@ -204,23 +202,36 @@ impl State {
         })
     }
 
-    /// The status activity, counted as the Overview's lanes count, without
-    /// muted agents: the fleet's counts, and the longest waits, an approval
-    /// always among them, each with the answers a press sends (its text only
-    /// with `preview`). A tap opens the chat that waits longest, else the most
-    /// recently active working agent's. Each plan's usage follows.
+    /// Whether the owner put a chat away: snoozed until later, or settled.
+    fn put_away(&self, topic: Option<&str>, now_ms: i64) -> bool {
+        topic
+            .and_then(|topic| self.persisted.topics.get(topic))
+            .is_some_and(|meta| {
+                meta.settled.is_some() || meta.snoozed_until_ms.is_some_and(|until| until > now_ms)
+            })
+    }
+
+    /// The status activity, counted as the Overview's lanes count, but for the
+    /// chats the owner put away: the fleet's counts, and the longest waits, an
+    /// approval always among them, each with the answers a press sends (its
+    /// text only with `preview`). A tap opens the chat that waits longest, else
+    /// the most recently active working agent's. Each plan's usage follows.
     /// `None` until the router has read the overview.
     pub(crate) fn live_status(&self, preview: bool) -> Option<StatusLive> {
         let lanes = self.lanes.as_ref()?;
-        let approvals = lanes.needs.iter().filter(|agent| agent.approval).count() as u32;
-        let summary = Summary {
-            needs: lanes.needs.len() as u32,
-            working: lanes.working.len() as u32,
-            approvals,
-            limited: lanes.needs.iter().filter(|agent| agent.limited).count() as u32,
-        };
-        let mut asks: Vec<Ask> = lanes
+        let now_ms = crate::app_devices::now_ms();
+        let needs: Vec<&LaneAgent> = lanes
             .needs
+            .iter()
+            .filter(|agent| !self.put_away(agent.topic.as_deref(), now_ms))
+            .collect();
+        let summary = Summary {
+            needs: needs.len() as u32,
+            working: lanes.working.len() as u32,
+            approvals: needs.iter().filter(|agent| agent.approval).count() as u32,
+            limited: needs.iter().filter(|agent| agent.limited).count() as u32,
+        };
+        let mut asks: Vec<Ask> = needs
             .iter()
             .filter_map(|agent| self.ask(agent, preview))
             .collect();
@@ -233,7 +244,7 @@ impl State {
             asks.swap(most - 1, at);
         }
         asks.truncate(most);
-        let first = lanes.needs.first();
+        let first = asks.first().map(|ask| ask.topic.clone());
         let title = if summary.needs > 0 {
             format!(
                 "{} need{} you",
@@ -250,9 +261,13 @@ impl State {
             summary: Some(summary),
             asks,
             usage: lanes.usage.clone(),
-            topic: first
-                .or(lanes.working.first())
-                .and_then(|agent| agent.topic.clone()),
+            topic: first.or_else(|| {
+                needs
+                    .first()
+                    .copied()
+                    .or(lanes.working.first())
+                    .and_then(|agent| agent.topic.clone())
+            }),
             ..Content::default()
         };
         Some(StatusLive { content })
@@ -472,7 +487,7 @@ mod tests {
             );
             message.approval = Some(wire::Approval {
                 tool: "Bash".into(),
-                title: None,
+                title: Some("Tidy up".into()),
                 code: Some("git push origin checkout".into()),
                 path: None,
                 old: None,
@@ -537,7 +552,11 @@ mod tests {
         );
         let approval = &content.asks[1];
         assert_eq!(approval.kind, AskKind::Approval);
-        assert_eq!(approval.text.as_deref(), Some("git push origin checkout"));
+        assert_eq!(
+            approval.text.as_deref(),
+            Some("Wants to run git push origin checkout"),
+            "the call itself, whatever title its agent gave it"
+        );
         assert_eq!(
             approval.options,
             [AskOption {
@@ -626,6 +645,21 @@ mod tests {
             ("1 needs you", 0)
         );
         assert_eq!(content.topic, chat.thread, "a tap opens its chat");
+        // Put away until later, or settled, it is not said to need the owner; its time over, it is.
+        let topic = chat.thread.unwrap();
+        let away = |until: Option<i64>, settled: bool| {
+            let mut state = hub.lock();
+            let meta = state.persisted.topics.get_mut(&topic).unwrap();
+            meta.snoozed_until_ms = until;
+            meta.settled = settled.then_some(wire::Settled {
+                at_ms: 1,
+                why: wire::SettledWhy::Manual,
+            });
+            state.live_status(true).unwrap().content.title
+        };
+        assert_eq!(away(Some(i64::MAX), false), "Nothing running");
+        assert_eq!(away(None, true), "Nothing running");
+        assert_eq!(away(Some(1), false), "1 needs you");
     }
 
     #[test]
@@ -691,11 +725,19 @@ mod tests {
         let first = ("first".to_owned(), Some("atlas".to_owned()));
         assert_eq!(shown(&hub), [first.clone(), ("push".to_owned(), None)]);
         needs.pop();
+        let newest_first: Vec<StatusAgent> = needs.iter().rev().cloned().collect();
         app.live_status(&StatusSource {
             needs,
             ..StatusSource::default()
         });
         assert_eq!(shown(&hub), [first, ("second".to_owned(), None)]);
+        // The worker lists the newest first; a tap opens the longest wait.
+        app.live_status(&StatusSource {
+            needs: newest_first,
+            ..StatusSource::default()
+        });
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert_eq!(content.topic, Some(topic));
     }
 
     #[test]
@@ -709,6 +751,9 @@ mod tests {
             "Migrate the adapter…"
         );
         assert_eq!(line(&"x".repeat(9), 5), "xxxx…");
+        // A short first word before a long one is no line on its own.
+        let fetch = format!("Wants to run curl https://example.com/{}", "a".repeat(90));
+        assert_eq!(line(&fetch, 60).chars().count(), 60);
     }
 
     #[test]

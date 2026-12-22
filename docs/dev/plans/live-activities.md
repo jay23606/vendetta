@@ -87,7 +87,8 @@ vendetta live end [--after 5m]
 
 Always on (owner, 2026-11-14: "I want them to just appear always"): "Nothing running" when
 nothing happens, never ended on quiet. It counts what the Overview's lanes count
-(owner, 2026-11-15: muted only means no sound), muted agents included. Settings → Notifications → Live Activities turns it off per device (`status` in
+(owner, 2026-11-15: muted only means no sound), muted agents included. One out of usage
+needs you too, unless muted; a chat you snoozed or settled counts nothing. Settings → Notifications → Live Activities turns it off per device (`status` in
 the `live` frame).
 
 - Starts with **push-to-start** (iOS 17.2+), so it works with the app closed; in the

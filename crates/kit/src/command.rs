@@ -430,7 +430,8 @@ fn button(choice: &crate::models::Choice) -> CardButton {
 }
 
 fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
-    let card = approval::card(message.approval.as_ref()?);
+    let approval = message.approval.as_ref()?;
+    let card = approval::card(approval);
     if !card.open || message.buttons.is_empty() {
         return None;
     }
@@ -449,9 +450,9 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         .or_else(|| others().next());
     let tool = Some(card.tool.clone()).filter(|tool| !tool.is_empty());
     let code = card.code.as_deref().map(one_line).or(card.path.clone());
-    let call = tool.clone().zip(code.clone()).map(|(name, code)| Call {
-        name,
-        detail: Some(clip(&code, 80)),
+    let call = chat_row::held(approval).map(|call| Call {
+        detail: call.detail.map(|about| clip(&about, 80)),
+        ..call
     });
     // The call is what it asks for; one without a command or a file is known by its title.
     let (text, headline, said) = match &call {
