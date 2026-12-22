@@ -29,6 +29,7 @@ redacted, reaches the command; and no value is kept anywhere.
 Usage: tests/secrets_exec.py
 """
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -41,6 +42,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owned_worker  # noqa: E402
 import secrets_world  # noqa: E402
 from secrets_world import BINARY, sha, start_time, wait  # noqa: E402
 import stand_in_secrets as fake  # noqa: E402
@@ -824,6 +826,64 @@ def main():
             assert result['code'] == 0 and runs.read_text().count('ran') == 1, result
             assert fake.calls(world.vault, 'save')[-1]['args']['fields']['password']['sha256'] == sha(HELD)
         world.check('a worker that restarts during a save loses no value', save_over_a_restart)
+
+        def save_as_the_worker_starts():
+            world.reset()
+            world.policy(agent_vaults=['test://Agents'], save_vaults=['test://Agents'])
+            socket, said = world.root / 'tmux.sock', world.root / 'said'
+            pane = world.agent('pane', 'alpha', tmux=socket)
+            world.stop()
+            # Its terminal and an outside agent's harness, never declared before, come late.
+            held = [world.root / 'held-codex', world.root / 'held-tmux']
+            for hold in held:
+                hold.write_text('')
+            late = lambda name, hold: 'command = ' + json.dumps(
+                ['sh', '-c', f'while [ -e {hold} ]; do sleep .05; done; exec {BINARY.parent / name}'])
+            world.write_config(fake.table(other, 'other-secrets', 'other') + owned_worker.tmux_table(socket)
+                               + late('vendetta-terminal-tmux', held[1]) + '\n[plugins.harness-codex]\n'
+                               + late('vendetta-harness-codex', held[0]) + '\n')
+            kept = list(world.state.rglob('harnesses/*codex*'))
+            assert kept, 'no declaration of the harness was kept'
+            for declaration in kept:
+                declaration.unlink()
+            control = owned_worker.control_socket(world.env)
+            control.unlink(missing_ok=True)
+            world.env['VENDETTA_TEST_WORKER_STARTING_MS'] = '60000'
+            with ThreadPoolExecutor() as pool:
+                started = pool.submit(world.start)
+                try:
+                    wait(lambda: started.done() or control.exists(), 'the worker did not start')
+                    running = pane.start(['sh', '-c', f'exec "$@" 2> {said}', 'sh', BINARY, 'secret', 'save',
+                                          '--vault', 'Agents', '--title', 'Pane'], stdin=PIPED)
+                    wait(lambda: said.exists() and 'worker is starting' in said.read_text(),
+                         'the save did not say the worker is starting')
+                    # Whoever it cannot place yet hears the same, from every owner-only method.
+                    for method, params in (('secret_policy', {}), ('set_managers', {'agent': 'a', 'managers': []})):
+                        refused = a1.call(method, params, error=True)
+                        assert refused.startswith('worker_starting: '), refused
+                    owner = pool.submit(world.cli, 'requests')
+                    # Its harness known, an agent in a terminal not found yet still waits.
+                    held[0].unlink()
+                    wait(lambda: a1.call('secret_policy', error=True).startswith('owner_only: '),
+                         'the harness was not known')
+                    for _ in range(10):
+                        refused = pane.call('secret_policy', error=True)
+                        assert refused.startswith('worker_starting: '), refused
+                finally:
+                    for hold in held:
+                        hold.unlink(missing_ok=True)
+                started.result(60)
+                del world.env['VENDETTA_TEST_WORKER_STARTING_MS']
+                assert owner.result(60).returncode == 0, owner.result()
+            result = pane.finish(running)
+            clean({**result, 'stderr': said.read_text()})
+            assert result['code'] == 0 and 'test://Agents/Pane' in result['stdout'], (result, said.read_text())
+            assert said.read_text().count('Waiting up to') == 1, said.read_text()
+            assert [call['args']['title'] for call in fake.calls(world.vault, 'save')].count('Pane') == 1
+            a1.listed()
+            assert a1.call('secret_policy', error=True).startswith('owner_only: ')
+        world.check('a save as the worker starts waits for its agent to be known, and is made once; '
+                    "the owner's command waits too", save_as_the_worker_starts)
 
         def nothing_kept():
             assert world.leaks({**NEW, 'app-token': APP_TOKEN}) == [], world.leaks(NEW)

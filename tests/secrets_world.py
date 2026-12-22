@@ -62,10 +62,11 @@ def wait(predicate, message, timeout=30, every=.05):
 # A Codex stand-in outside every tmux server, on its own pty. It runs each
 # command dropped in its folder as `run-ID.json` as its own child, several at
 # once, and writes `done-ID.json`; `session` names a new conversation. It ends
-# when its folder or the test that started it is gone.
+# when its folder or the test that started it is gone. With a sixth argument it
+# is the process it is started as, such as a tmux pane's.
 LAUNCHER = r'''
 import ctypes, json, os, pathlib, pty, select, subprocess, sys, threading, time
-state, ready, folder, session, test = sys.argv[1:]
+state, ready, folder, session, test, *pane = sys.argv[1:]
 folder = pathlib.Path(folder)
 def started(pid):
     return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
@@ -75,10 +76,12 @@ def orphaned():
         return not folder.is_dir() or started(test) != test_start
     except (OSError, IndexError):
         return True
-if os.fork():
-    os._exit(0)
-os.setsid()
-pid, master = pty.fork()
+pid = 0
+if not pane:
+    if os.fork():
+        os._exit(0)
+    os.setsid()
+    pid, master = pty.fork()
 if pid == 0:
     ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0)
     me = os.getpid()
@@ -144,7 +147,7 @@ print(json.dumps(frame))
 
 
 class Agent:
-    def __init__(self, world, name, project, session=None):
+    def __init__(self, world, name, project, session=None, tmux=None):
         self.world, self.name = world, name
         self.project = world.root / 'projects' / project
         (self.project / '.git').mkdir(parents=True, exist_ok=True)
@@ -153,9 +156,11 @@ class Agent:
         ready = self.folder / 'ready'
         launcher = world.root / 'agents' / 'launcher.py'
         launcher.write_text(LAUNCHER)
-        subprocess.run([sys.executable, str(launcher), str(world.hooks), str(ready), str(self.folder),
-                        session if session is not None else f'{name}-{world.root.name}', str(os.getpid())],
-                       cwd=self.project, env=world.env, check=True, timeout=10)
+        command = [sys.executable, str(launcher), str(world.hooks), str(ready), str(self.folder),
+                   session if session is not None else f'{name}-{world.root.name}', str(os.getpid())]
+        if tmux:
+            command = ['tmux', '-S', str(tmux), '-f', '/dev/null', 'new-session', '-d', '-s', name, *command, 'pane']
+        subprocess.run(command, cwd=self.project, env=world.env, check=True, timeout=10)
         self.pid = int(wait(lambda: ready.exists() and ready.read_text(), f'agent {name} did not start'))
         self.started = start_time(self.pid)
         self.counter = 0
@@ -500,15 +505,17 @@ class World:
         `text`, such as its plugins: the only processes this test signals."""
         return owned(self.worker.pid, text, self.root / 'state') if self.worker else []
 
-    def agent(self, name, project, session=None):
-        agent = Agent(self, name, project, session)
+    def agent(self, name, project, session=None, tmux=None):
+        agent = Agent(self, name, project, session, tmux)
         self.agents.append(agent)
-        agent.listed()
+        # One in a tmux server is listed once the worker's config names the server.
+        if not tmux:
+            agent.listed()
         return agent
 
     def owner(self, method, params=None, *, error=False, timeout=120):
         """`method` as the owner, from this test's own terminal."""
-        frame = self.control.receive(self.control.send(method, params), timeout)
+        frame = self.control.frame(method, params, timeout)
         if missing(frame.get('error')):
             raise Pending(frame['error'])
         if error:

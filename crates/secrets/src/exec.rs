@@ -29,6 +29,7 @@ const SLACK: Duration = Duration::from_secs(60);
 
 /// How long a save with a value in hand waits for a worker that restarts.
 const RESTART: Duration = Duration::from_secs(60);
+const SILENT: &str = "does not answer";
 
 #[derive(clap::Args)]
 pub struct ExecArgs {
@@ -470,40 +471,34 @@ pub(crate) fn request(args: RequestArgs) -> Result<()> {
 }
 
 /// A wait for a worker that restarts, while this process holds a value nothing else has.
+#[derive(Default)]
 struct Restart {
-    until: Instant,
-    said: bool,
+    until: Option<Instant>,
+    said: &'static str,
 }
 
 impl Restart {
-    fn new() -> Self {
-        Self {
-            until: Instant::now() + RESTART,
-            said: false,
-        }
-    }
-
     /// Waits a little, saying once what ending the command loses; false when it is over.
-    fn wait(&mut self, step: Duration) -> bool {
-        if Instant::now() >= self.until {
+    fn wait(&mut self, why: &'static str) -> bool {
+        if Instant::now() >= *self.until.get_or_insert_with(|| Instant::now() + RESTART) {
             return false;
         }
-        if !std::mem::replace(&mut self.said, true) {
+        if std::mem::replace(&mut self.said, why) != why {
             eprintln!(
-                "The Vendetta worker does not answer. Waiting up to {} s for it with the value in \
+                "The Vendetta worker {why}. Waiting up to {} s for it with the value in \
                  hand: stopping this command loses the value.",
                 RESTART.as_secs()
             );
         }
-        std::thread::sleep(step);
+        std::thread::sleep(Duration::from_millis(500));
         true
     }
 
     fn worker(&mut self) -> Result<Client> {
         loop {
             match worker() {
-                Err(_) if self.wait(Duration::from_millis(500)) => {}
-                client => return client,
+                Err(_) if self.wait(SILENT) => {}
+                client => return client.map(Client::at_once),
             }
         }
     }
@@ -532,23 +527,27 @@ fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_j
             _ => error,
         });
     }
-    let failed = match Restart::new().worker() {
-        Ok(client) => match save(&client) {
+    let mut restart = Restart::default();
+    let failed = loop {
+        let client = restart.worker().context("The value is lost")?;
+        let error = match save(&client) {
             Ok(answer) => return Ok(answer),
-            Err(error) => match Answer::of(&error) {
-                Answer::Lost | Answer::Stopping | Answer::HostAway => error,
-                Answer::Undecided(_) | Answer::Kept(_) => return Err(error),
-                Answer::Final => return Err(error.context("The worker did not keep the value")),
-            },
-        },
-        Err(error) => return Err(error.context("The value is lost")),
+            Err(error) => error,
+        };
+        match Answer::of(&error) {
+            Answer::Starting if restart.wait("is starting") => {}
+            Answer::Lost | Answer::Stopping | Answer::Starting | Answer::HostAway => break error,
+            Answer::Undecided(_) | Answer::Kept(_) => return Err(error),
+            Answer::Final => return Err(error.context("The worker did not keep the value")),
+        }
     };
+    // From here on, a wait of its own: the save may have waited long for the owner.
+    restart.until = None;
     let hold = serde_json::to_value(SecretSaveArgs {
         request: None,
         hold: true,
         ..params
     })?;
-    let mut restart = Restart::new();
     loop {
         let held = restart
             .worker()
@@ -558,11 +557,11 @@ fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_j
                 // Kept, or on the card an earlier call of this save left open.
                 Answer::Kept(_) | Answer::Undecided(_) => return Err(error),
                 Answer::Final => Some(error),
-                Answer::Lost | Answer::Stopping | Answer::HostAway => None,
+                Answer::Lost | Answer::Stopping | Answer::Starting | Answer::HostAway => None,
             },
             Ok(_) => None,
         };
-        if last.is_none() && restart.wait(Duration::from_secs(1)) {
+        if last.is_none() && restart.wait(SILENT) {
             continue;
         }
         return Err(last

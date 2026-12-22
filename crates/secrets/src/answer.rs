@@ -1,14 +1,17 @@
 //! What a failed call of the worker's `secret_*` methods means to the CLI, read once,
 //! from the error's own code: words further in may quote another error's.
 
+use vendetta_protocol::WORKER_STARTING;
 use vendetta_protocol::secrets::{ErrorCode, KEPT};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
     /// No answer: whether the worker did it is not known.
     Lost,
-    /// This worker is stopping, or does not know its agents yet (`worker_*`).
+    /// This worker is stopping (`worker_stopping`).
     Stopping,
+    /// It just started, and did nothing yet: the same call again is answered.
+    Starting,
     /// Inside a sandbox, its host did not take or answer the call (`host_*`).
     HostAway,
     /// The owner has not decided this request (`secrets_pending: request ID`).
@@ -25,8 +28,10 @@ impl Answer {
             return Self::Lost;
         };
         let code = text.split(':').next().unwrap_or_default().trim();
-        if matches!(code, "worker_stopping" | "worker_starting") {
-            return Self::Stopping;
+        match code {
+            "worker_stopping" => return Self::Stopping,
+            WORKER_STARTING => return Self::Starting,
+            _ => {}
         }
         if code.starts_with("host_") {
             return Self::HostAway;
@@ -81,7 +86,7 @@ mod tests {
             ),
             Answer::Stopping
         );
-        assert_eq!(of("worker_starting: call again"), Answer::Stopping);
+        assert_eq!(of("worker_starting: call again"), Answer::Starting);
         assert_eq!(
             of(&kept("worker_stopping: the worker is restarting")),
             Answer::Stopping
