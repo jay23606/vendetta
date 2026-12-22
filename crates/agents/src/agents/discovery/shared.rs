@@ -59,7 +59,7 @@ pub(super) enum Tie {
 type Title = Option<String>;
 
 /// The lines from the end of a client's screen its harness is given.
-const LAST_LINES: usize = 6;
+const LAST_LINES: usize = 12;
 
 /// What is known of one server's clients.
 #[derive(Default)]

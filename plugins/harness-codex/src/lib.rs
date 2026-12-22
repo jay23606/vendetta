@@ -3,6 +3,7 @@
 
 mod blocker;
 mod commands;
+mod composer;
 mod hooks;
 mod models;
 mod server;
@@ -66,6 +67,10 @@ impl Plugin for Codex {
 
     fn blocker(&self, screen: &str) -> Option<vendetta_harness::native::Blocker> {
         blocker::blocker(screen)
+    }
+
+    fn typed(&self, screen: &str, text: &str) -> Option<vendetta_harness::native::Typed> {
+        composer::typed(screen, text)
     }
 
     fn hook_status(&self, event: &str, value: &Value) -> Option<HookStatus> {

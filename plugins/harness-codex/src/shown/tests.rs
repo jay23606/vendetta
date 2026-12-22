@@ -135,6 +135,76 @@ fn another_terminals_conversation_takes_its_name_under_the_composer_too() {
     assert_eq!(reads(beta, Some(other), Some("b")), "unknown");
 }
 
+/// 0.179 wraps the line under the composer as the terminal narrows, and draws
+/// it beside the agents overview, over the overview's own last lines.
+#[test]
+fn the_line_under_the_composer_is_read_wrapped_and_beside_the_overview() {
+    let prompt =
+        "please look at the long list of parsers in this folder and tell me which one is slowest";
+    let long = Loaded {
+        name: None,
+        first_prompt: Some(prompt.into()),
+        ..loaded("long", "", OTHERS)
+    };
+    let all = [
+        loaded("a", "ALPHA", MINE),
+        loaded("b", "look at the long list", OTHERS),
+        long,
+    ];
+    let reads = |lines: &str| {
+        let rule = "─".repeat(40);
+        let screen = format!("{rule}\n› Ask Codex to do anything\n{rule}\n{lines}");
+        let title = "please look at the long list of parsers in th... | app";
+        let viewer = viewer(Some(title), Some(&screen), None);
+        shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual)
+    };
+    let certain = Shows::Certain(Shown {
+        session_id: "long".into(),
+        transcript: None,
+    });
+    let hints = "\n  ← for agents · ? for shortcuts   ⚠ 1 warning · f2 to view";
+    for lines in [
+        "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list of parsers in this folder and…",
+        "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list of parsers in this folder\n  and…",
+        "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list\n  of parsers in this folder and…",
+        "  gpt-6 default · /tmp/rv-s1-\n  mc9/project · please look at the long\n  list of parsers in this folder and…",
+        "  gpt-6 default · /tmp/rv-s1-mc9/project\n  · please look at the long list of parsers\n  in this folder and…",
+    ] {
+        assert_eq!(reads(lines), certain, "{lines}");
+        assert_eq!(reads(&format!("{lines}{hints}")), certain, "{lines}");
+    }
+    assert_eq!(
+        reads("  gpt-6 default · /tmp/rv\n  · ALPHA"),
+        Shows::Unknown
+    );
+
+    let beside = |last: &str| {
+        let rule = "─".repeat(60);
+        let row = |own: &str, its: &str| format!("{own:<36}│ {its}\n");
+        let screen = [
+            row("  › ○ ALPHA", "• reply"),
+            row("      Ready", ""),
+            row("  ────────────────────────────────  ", &rule),
+            row("", "› Ask Codex to do anything"),
+            row("", &rule),
+            row("  /tmp/other · ALPHA", last),
+            row(
+                "  ^x a focus Command Center",
+                "  ← for agents · ? for shortcuts",
+            ),
+        ];
+        let viewer = viewer(Some("BETA | app"), Some(&screen.concat()), None);
+        let all = [loaded("a", "ALPHA", MINE), loaded("b", "BETA", OTHERS)];
+        shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual)
+    };
+    let certain = Shows::Certain(Shown {
+        session_id: "b".into(),
+        transcript: None,
+    });
+    assert_eq!(beside("  gpt-6 default · ~/app · BETA"), certain);
+    assert_eq!(beside("  gpt-6 default · ~/app · ALPHA"), Shows::Unknown);
+}
+
 #[test]
 fn a_long_or_odd_name_is_known_as_the_title_shortens_it() {
     let long = "Rewrite the configuration loader so that it reads every file once";

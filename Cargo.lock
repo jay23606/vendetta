@@ -5079,6 +5079,7 @@ dependencies = [
  "toml_edit",
  "tungstenite",
  "unicode-segmentation",
+ "unicode-width",
  "vendetta-harness",
  "vendetta-protocol",
  "vendetta-protocol-rt",

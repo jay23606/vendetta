@@ -3,6 +3,7 @@
 //! title, so one that names a conversation another terminal opened counts only
 //! with the name under Codex's composer too.
 
+use crate::composer;
 use pulldown_cmark::{Event, Parser, TagEnd};
 use serde_json::Value;
 use std::{
@@ -18,8 +19,6 @@ const PARTS: &str = " | ";
 /// where it cuts it short.
 const FOOTER_PARTS: &str = " · ";
 const CUT: char = '…';
-/// The lines from the end of a screen that line is among.
-const FOOTER: usize = 3;
 /// The most characters of a name in a title, of an id, and of a project.
 const NAME: usize = 48;
 const ID: usize = 32;
@@ -156,31 +155,36 @@ pub(crate) fn shown(
 enum Footer<'a> {
     Names(&'a str),
     Silent,
-    /// More than one of them.
+    /// More than one of them, or more than one is shown.
     Several,
 }
 
 fn footer<'a>(screen: &str, loaded: &'a [Loaded]) -> Footer<'a> {
-    let lines: Vec<&str> = screen
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-    let lines = &lines[lines.len().saturating_sub(FOOTER)..];
+    let composers = composer::composers(screen);
+    let rows = match &composers[..] {
+        [] => return Footer::Silent,
+        [one] => one.under.iter(),
+        _ => return Footer::Several,
+    };
     // The line itself is over the hints at its right.
-    let lines = lines.iter().map(|line| line.split("  ").next().unwrap());
-    let lines: Vec<&str> = lines
-        .filter(|line| !line.starts_with('\u{203a}') && line.contains(FOOTER_PARTS))
+    let rows: Vec<&str> = rows
+        .map(|line| line.trim_start().split("  ").next().unwrap())
         .collect();
+    // Codex wraps it over several, and puts its hints under it.
+    let hintless = &rows[..rows.len().saturating_sub(1)];
+    let said = [&rows[..], hintless].map(|rows| composer::solid(&rows.concat()));
+    let between = composer::solid(FOOTER_PARTS);
     let named = |one: &&Loaded| {
-        let name = one.name().map(|name| part(&name, usize::MAX));
+        let name = one
+            .name()
+            .map(|name| composer::solid(&part(&name, usize::MAX)));
         name.filter(|name| !name.is_empty()).is_some_and(|name| {
-            lines.iter().any(|line| {
+            said.iter().any(|line| {
                 let cut = line.strip_suffix(CUT).and_then(|line| {
-                    let (_, last) = line.rsplit_once(FOOTER_PARTS)?;
-                    Some(last.trim_end()).filter(|last| !last.is_empty())
+                    let (_, last) = line.rsplit_once(&between)?;
+                    Some(last).filter(|last| !last.is_empty())
                 });
-                has_part(line, &name, FOOTER_PARTS) || cut.is_some_and(|cut| name.starts_with(cut))
+                has_part(line, &name, &between) || cut.is_some_and(|cut| name.starts_with(cut))
             })
         })
     };

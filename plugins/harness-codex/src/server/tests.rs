@@ -273,7 +273,9 @@ fn thread(id: &str, port: Option<u16>, path: &Path) -> Value {
 fn ask(server: &Standing, terminals: &[(&Standing, &str)]) -> Clients {
     let screen = |title: &str| {
         let (name, _) = title.rsplit_once(" | ")?;
-        Some(format!("\u{203a} Ask\n\n  gpt-6 · /src/app · {name}"))
+        Some(format!(
+            "────\n\u{203a} Ask\n────\n  gpt-6 · /src/app · {name}"
+        ))
     };
     let viewer = |(one, title): &(&Standing, &str)| Viewer {
         process: one.process.clone(),
