@@ -767,37 +767,17 @@ pub(super) fn interrupt_agent(
                 return Err(error);
             }
         }
-    } else if still_shown(&agent, &*control.terminals).is_none() {
-        return reject(InputBlockReason::ConversationUnknown);
-    } else if !discovery::end_turn(agent.provider.as_str(), agent.pid)? {
-        let Some(pane) = pane else {
-            return reject(InputBlockReason::NoTerminal);
-        };
-        use vendetta_agents::agents::screen_input::{self, Stop};
-        // A harness that reads its screen types its own stop, key by key
-        // (agy: Esc, then its background tasks killed); others take Ctrl+C.
-        match screen_input::interrupt(
-            &agent,
-            &pane,
-            control.terminals.clone(),
-            control.terminals.pin(&pane)?,
-        )? {
-            Stop::Sent => {}
-            Stop::Busy => return reject(InputBlockReason::Busy),
-            Stop::Unread => return reject(InputBlockReason::ScreenUnread),
-            // Nothing typed: the caller settles at once, nothing uncertain.
-            Stop::Refused(why) => {
-                eprintln!("vendetta: interrupt of {} refused: {why}", args.id);
-                return reject(InputBlockReason::Unavailable);
+    } else {
+        match still_shown(&agent, &*control.terminals) {
+            None => return reject(InputBlockReason::ConversationUnknown),
+            // The very conversation just seen there.
+            Some(discovery::Runs::Shared { server, session_id }) => {
+                discovery::end_turn(agent.provider.as_str(), server, session_id, false)?;
             }
-            Stop::Leaves => {
-                let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
-                    return reject(InputBlockReason::Busy);
-                };
-                control
-                    .terminals
-                    .pin(&pane)?
-                    .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+            Some(discovery::Runs::Itself) => {
+                if let Some(reason) = type_stop(control, &args.id, &agent, pane)? {
+                    return reject(reason);
+                }
             }
         }
     }
@@ -806,6 +786,41 @@ pub(super) fn interrupt_agent(
         interrupt_sent: true,
         ..Interrupted::default()
     })?)
+}
+
+/// Types `agent`'s stop into its pane: why nothing was typed, when not.
+fn type_stop(
+    control: &Control,
+    id: &str,
+    agent: &Agent,
+    pane: Option<Pane>,
+) -> Result<Option<InputBlockReason>> {
+    use vendetta_agents::agents::screen_input::{self, Stop};
+    let Some(pane) = pane else {
+        return Ok(Some(InputBlockReason::NoTerminal));
+    };
+    let pin = || control.terminals.pin(&pane);
+    // A harness that reads its screen types its own stop, key by key
+    // (agy: Esc, then its background tasks killed); others take Ctrl+C.
+    Ok(
+        match screen_input::interrupt(agent, &pane, control.terminals.clone(), pin()?)? {
+            Stop::Sent => None,
+            Stop::Busy => Some(InputBlockReason::Busy),
+            Stop::Unread => Some(InputBlockReason::ScreenUnread),
+            // Nothing typed: the caller settles at once, nothing uncertain.
+            Stop::Refused(why) => {
+                eprintln!("vendetta: interrupt of {id} refused: {why}");
+                Some(InputBlockReason::Unavailable)
+            }
+            Stop::Leaves => {
+                let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
+                    return Ok(Some(InputBlockReason::Busy));
+                };
+                pin()?.key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+                None
+            }
+        },
+    )
 }
 
 /// Who sent a prompt the scheduler submitted from its own process.

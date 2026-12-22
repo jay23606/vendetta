@@ -456,7 +456,7 @@ pub(crate) fn end_conversation(id: &str, client: &Process) -> Option<Ended> {
     if stopping::goes_on(client, &showing) {
         return Some(Ended::ShownElsewhere);
     }
-    Some(match end(id, server, shown.session_id, true) {
+    Some(match end_turn(id, server, shown.session_id, true) {
         Ok(()) => Ended::Yes,
         Err(error) => {
             eprintln!(
@@ -468,16 +468,9 @@ pub(crate) fn end_conversation(id: &str, client: &Process) -> Option<Ended> {
     })
 }
 
-/// Ends the turn of the conversation agent `pid` of harness `id` shows, in
-/// the server it shares; false for an agent that runs its own.
-pub fn end_turn(id: &str, pid: u32) -> Result<bool> {
-    match shares(id).then(|| tie(id, &running(pid))) {
-        Some(Tie::Shows(server, shown)) => end(id, server, shown.session_id, false).map(|()| true),
-        _ => Ok(false),
-    }
-}
-
-fn end(id: &str, server: Process, session_id: String, all: bool) -> Result<()> {
+/// Ends the turn of conversation `session_id` of harness `id`, which its
+/// shared `server` runs, and with `all` everything it runs there.
+pub fn end_turn(id: &str, server: Process, session_id: String, all: bool) -> Result<()> {
     harness_link::link(id)?.get().end_turn(&SharedTurn {
         server,
         session_id,

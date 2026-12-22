@@ -1111,7 +1111,12 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
     sharing.until("each its own", &each);
     assert_eq!(stop(first), Some(Ended::Yes));
     assert_eq!(stop(second), Some(Ended::Refused));
-    assert!(end_turn(SHARED, first).unwrap());
+    // An interrupt ends the turn of the very conversation it saw there.
+    let Some(Runs::Shared { server, session_id }) = still_shows(SHARED, first, &sharing, "ended")
+    else {
+        panic!("it shows its own");
+    };
+    end_turn(SHARED, server, session_id, false).unwrap();
     let ended: Vec<_> = ENDED
         .lock()
         .unwrap()
