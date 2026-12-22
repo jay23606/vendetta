@@ -718,6 +718,14 @@ pub fn logins_row(
         .unwrap_or_default()
 }
 
+/// The one of a project's `places` (JSON) a chat runs on, by its name; none
+/// when the project has no place there (`placement::place_of_chat`).
+#[uniffi::export]
+pub fn placement_of_chat(places: String, chat: crate::placement::KitChatPlace) -> Option<String> {
+    let places: Vec<vendetta_app_wire::ProjectPlace> = serde_json::from_str(&places).ok()?;
+    crate::placement::place_of_chat(&places, &chat)
+}
+
 /// What placement rules deny a harness on a place (`placement::verdict`);
 /// none when the options do not read.
 #[uniffi::export]

@@ -792,6 +792,14 @@ pub fn logins_row(options: &str, place: &str, provider: &str, host: Option<Strin
     serde_json::to_string(&row).unwrap_or_default()
 }
 
+/// The one of a project's `places` (JSON) a chat runs on (`KitChatPlace` JSON),
+/// by its name; none when the project has no place there (`placement::place_of_chat`).
+#[wasm_bindgen(js_name = placementOfChat)]
+pub fn placement_of_chat(places: &str, chat: &str) -> Option<String> {
+    let places: Vec<vendetta_app_wire::ProjectPlace> = serde_json::from_str(places).ok()?;
+    crate::placement::place_of_chat(&places, &serde_json::from_str(chat).ok()?)
+}
+
 /// What placement rules deny a harness on a place, as JSON
 /// (`placement::verdict`); none when the options do not read.
 #[wasm_bindgen(js_name = placementVerdict)]

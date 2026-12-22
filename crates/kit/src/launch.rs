@@ -252,16 +252,16 @@ impl LaunchProject {
     }
 
     /// What `create` names for an agent on `chosen`: a shared project its
-    /// name, folder, and group; Chats nothing but another worker's listed
-    /// place; a record its id and, away from the default, the place shown; a
+    /// name, folder, and group; Chats nothing but the place shown, when it is
+    /// not the worker's own; a record its id and, away from the default, the place shown; a
     /// project with no record its name and folder.
     pub fn create_args(&self, chosen: Option<&str>) -> Value {
         if let Some(group) = &self.group {
             return json!({"project": self.name, "cwd": self.cwd, "group": group});
         }
         if self.chats {
-            return match chosen {
-                Some(place) if place != HOST && self.places.iter().any(|p| p.place == place) => {
+            return match self.place(chosen).map(|p| p.place.as_str()) {
+                Some(place) if place != HOST => {
                     json!({"project_id": self.record.as_deref().unwrap_or("chats"), "place": place})
                 }
                 _ => json!({}),
