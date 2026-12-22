@@ -295,11 +295,16 @@ impl Client {
             .with_context(|| format!("Control request {method} was not sent"))?;
         // A worker just started did nothing yet: asked again a little past its limit.
         let limit = starting_limit() + Duration::from_secs(2);
-        let until = Instant::now() + timeout.unwrap_or(limit).min(limit);
+        let (began, step) = (Instant::now(), Duration::from_millis(100));
         loop {
-            match self.ask(id, method, &line, timeout) {
-                Err(error) if !self.at_once && starting(&error) && Instant::now() < until => {
-                    std::thread::sleep(Duration::from_millis(100));
+            let left = timeout.map(|timeout| timeout.saturating_sub(began.elapsed()));
+            match self.ask(id, method, &line, left) {
+                Err(error)
+                    if !self.at_once
+                        && starting(&error)
+                        && began.elapsed() + step < timeout.unwrap_or(limit).min(limit) =>
+                {
+                    std::thread::sleep(step);
                 }
                 answer => return answer,
             }
@@ -537,6 +542,30 @@ mod tests {
             let error = client.call("secret_policy", json!({})).unwrap_err();
             assert_eq!(error.to_string(), code);
         }
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_call_asked_again_ends_at_its_own_timeout() {
+        let (_directory, path, server) = serve(|reader, writer| {
+            let began = Instant::now();
+            let error = Some("worker_starting: x".to_owned());
+            while began.elapsed() < Duration::from_millis(700) {
+                let (id, _) = request(reader);
+                let (result, error) = (None, error.clone());
+                write_frame(writer, &Frame::Response { id, result, error }).unwrap();
+            }
+            // Then it answers nothing until the client leaves.
+            let _ = std::io::copy(reader, &mut std::io::sink());
+        });
+        let client = Client::connect(&path, "test").unwrap();
+        let began = Instant::now();
+        let error = client
+            .call_timeout("secret_policy", json!({}), Duration::from_secs(1))
+            .unwrap_err();
+        assert!(uncertain(&error), "{error:#}");
+        assert!(began.elapsed() < Duration::from_millis(1600));
+        drop(client);
         server.join().unwrap();
     }
 
