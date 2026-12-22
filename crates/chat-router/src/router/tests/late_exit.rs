@@ -293,3 +293,174 @@ fn a_stop_or_deletion_refused_before_the_signal_says_why() {
         }
     }
 }
+
+/// What cannot restore the conversation is not promised to wait for the exit.
+#[test]
+fn what_cannot_restore_the_conversation_is_refused_while_it_stops() {
+    let (_directory, harness, mut router) = stopping("/stop");
+    say(&mut router, &harness, 11, "/queue later");
+    assert_eq!(said(&harness, "/queue needs a running agent"), 1);
+    router.state.topics[0].session_known = false;
+    say(&mut router, &harness, 12, "hello");
+    assert_eq!(said(&harness, "a message cannot restore it"), 1);
+    assert!(router.held_prompts.is_empty());
+    exit(&harness);
+    let _ = router.tick();
+    assert_eq!(said(&harness, "a prompt here cannot restore it."), 1);
+    assert_eq!(said(&harness, "uncertain"), 0);
+    assert!(resume_calls(&harness).is_empty());
+}
+
+#[test]
+fn a_collected_input_refused_before_it_was_sent_says_so() {
+    let (_directory, harness, mut router) = platform_fixture("idle", true);
+    router.tick().unwrap();
+    let mut queued = rich_update(10, router.state.topics[0].destination.clone().unwrap());
+    queued.text = Some("/queue later".into());
+    harness.lock().agents.clear();
+    router.dispatch_collected_input(&queued).unwrap();
+    assert_eq!(said(&harness, "Nothing was sent:"), 1);
+    assert_eq!(said(&harness, "uncertain"), 0);
+}
+
+#[test]
+fn a_late_deletion_that_fails_is_said_and_not_tried_again() {
+    let (directory, harness, mut router) = stopping("/delete");
+    exit(&harness);
+    harness.lock().fail_history_deletion = Some(directory.path().join("state.json"));
+    assert!(router.tick().is_err());
+    for _ in 0..2 {
+        router.tick().unwrap();
+    }
+    assert_eq!(harness.lock().lifecycle, ["deletion failed"]);
+    assert_eq!(said(&harness, "It is not tried again."), 1);
+    assert_eq!(said(&harness, "interrupted"), 0);
+    let topic = &router.state.topics[0];
+    assert!(topic.pending.is_none() && !topic.deleted);
+}
+
+/// Wherever the history fails before the deletion is handed over, the intent
+/// stays, through a restart as well.
+#[test]
+fn a_late_deletion_is_kept_until_it_is_handed_over() {
+    let mut interrupted = 0;
+    for answers in 0..5 {
+        let (directory, harness, mut router) = stopping("/delete");
+        exit(&harness);
+        harness.lock().history_answers = Some(answers);
+        let _ = router.tick();
+        harness.lock().history_answers = None;
+        if harness.lock().lifecycle.is_empty() {
+            interrupted += 1;
+            assert!(matches!(
+                router.state.topics[0].pending,
+                Some(Pending::Terminate { delete: true, .. })
+            ));
+            drop(router);
+            router = reopen(&directory, &harness);
+            let _ = router.tick();
+        }
+        assert_eq!(
+            harness.lock().lifecycle,
+            ["conversation deleted"],
+            "{answers}"
+        );
+        assert!(router.state.topics[0].pending.is_none());
+        assert!(harness.lock().deleted_topics.is_empty());
+    }
+    assert!(interrupted >= 2, "{interrupted}");
+}
+
+/// The history has the new run before the listing does.
+fn runs_unlisted(harness: &Arc<Mutex<Harness>>) {
+    let mut h = harness.lock();
+    let mut entry = h.history[0].clone();
+    entry["id"] = json!("live-again");
+    entry["process_key"] = json!("process-resumed");
+    entry["exited"] = json!(false);
+    h.history.push(entry);
+}
+
+#[test]
+fn a_conversation_only_the_history_has_running_keeps_its_chat() {
+    // Late, and at once.
+    for late in [true, false] {
+        let (_directory, harness, mut router) = if late {
+            stopping("/delete")
+        } else {
+            let (directory, harness, mut router) = platform_fixture("running", true);
+            router.tick().unwrap();
+            say(&mut router, &harness, 10, "/delete");
+            (directory, harness, router)
+        };
+        exit(&harness);
+        runs_unlisted(&harness);
+        if !late {
+            router.handle(&delete_click(&router, true)).unwrap();
+        }
+        router.tick().unwrap();
+        assert_eq!(said(&harness, "so nothing was deleted"), 1, "{late}");
+        assert!(harness.lock().lifecycle.is_empty());
+        assert!(harness.lock().deleted_topics.is_empty());
+        assert!(!router.state.topics[0].deleted);
+        assert!(router.state.topics[0].pending.is_none());
+    }
+}
+
+#[test]
+fn what_waits_goes_once_the_listing_has_the_new_run() {
+    let (_directory, harness, mut router) = stopping("/stop");
+    say(&mut router, &harness, 11, "waiting");
+    exit(&harness);
+    runs_unlisted(&harness);
+    router.tick().unwrap();
+    assert!(router.state.topics[0].pending.is_some());
+    assert!(!router.state.topics[0].closed);
+    {
+        let mut h = harness.lock();
+        h.agents = h.resumed_agents.take().unwrap();
+    }
+    for _ in 0..2 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["waiting"]);
+    assert!(resume_calls(&harness).is_empty());
+}
+
+#[test]
+fn an_album_first_in_line_goes_to_a_conversation_resumed_elsewhere() {
+    let (_directory, harness, mut router) = stopping("/stop");
+    let topic = &router.state.topics[0];
+    let mut album = rich_update(11, topic.destination.clone().unwrap());
+    album.text = Some("the album".into());
+    album.media_group_id = Some("album".into());
+    album.album_target = Some((topic.conversation_key.clone(), topic.process_key.clone()));
+    router.dispatch_collected_input(&album).unwrap();
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    exit(&harness);
+    {
+        let mut h = harness.lock();
+        h.agents = h.resumed_agents.take().unwrap();
+    }
+    for _ in 0..2 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["the album"]);
+    assert_eq!(said(&harness, "was replaced"), 0);
+}
+
+#[test]
+fn the_masters_chat_does_not_promise_to_hold_messages() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    configure_master(&harness, &mut router);
+    router.tick().unwrap();
+    harness.lock().close_stopping = true;
+    for (sequence, text) in [(10, "/stop"), (11, "meanwhile")] {
+        update(&mut router, &harness, sequence, text, true);
+        router.tick().unwrap();
+    }
+    assert_eq!(said(&harness, "before it has exited are refused."), 1);
+    assert_eq!(said(&harness, "meanwhile wait"), 0);
+    assert_eq!(said(&harness, "The agent is still stopping. Nothing"), 1);
+    assert!(router.held_prompts.is_empty());
+}

@@ -275,12 +275,14 @@ max_seconds = 900  # 60–1800: one voice note, or all of an app send's voice
 - `/stop`, crashes, and the [idle timeout](agents.md#idle-timeout) keep the conversation
   and topic. A new message restores the conversation. An agent that `/stop` does not end
   at once is said to be still stopping: what you send meanwhile waits, and restores the
-  conversation once the agent has exited.
+  conversation once the agent has exited. `/queue`, and messages in the root
+  chat, are refused until then.
 - An agent that waits on an approval or a question is not ended by `/stop` or `/delete` in
   Telegram and the app: the chat says so, and you answer it first.
-- `/delete` (after **Yes, delete** on Telegram) SIGTERMs the exact agent once; after it
-  has exited, however long that takes, its topic is deleted. If the conversation was resumed
-  meanwhile, nothing is deleted. Auto-delete and ephemeral chats delete topics the same
+- `/delete` (after **Yes, delete** on Telegram) SIGTERMs the exact agent once; its topic
+  is deleted after it has exited. On Telegram and in the app, a `/delete` whose agent has
+  not exited after 15 minutes is given up, and the chat says so. If the conversation was
+  resumed meanwhile, nothing is deleted. Auto-delete and ephemeral chats delete topics the same
   way ([Keeping and deleting](agents.md#keeping-and-deleting)).
 - Deleting a topic in Telegram itself does not stop the agent: the Bot API reports no
   such event.

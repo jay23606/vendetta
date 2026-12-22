@@ -13,14 +13,38 @@ fn messages(count: usize) -> String {
 }
 
 impl Router {
-    /// Owner input to a chat whose agent was told to exit, `prompt` when it
-    /// is a message for the agent: it waits for the exit, unless the chat is
-    /// then deleted. Anything else is refused.
+    /// Whether a message may wait for the exit of topic `index`'s agent, as
+    /// only an `ordinary` prompt to a known conversation restores it; else why
+    /// not. `queued`: sent with `/queue`.
+    pub(super) fn restores(
+        &self,
+        index: usize,
+        ordinary: bool,
+        queued: bool,
+    ) -> std::result::Result<(), &'static str> {
+        if queued {
+            Err(
+                "/queue needs a running agent, so nothing was sent. Without /queue, your message waits for the exit.",
+            )
+        } else if !ordinary {
+            Err("Nothing was done; try again once it has exited.")
+        } else if !self.state.topics[index].session_known {
+            Err(
+                "Its conversation was never identified, so a message cannot restore it. Nothing was sent.",
+            )
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Owner input to a chat whose agent was told to exit: a message that
+    /// `restores` the conversation waits for the exit, unless the chat is
+    /// then deleted. Anything else is refused, with `why`.
     pub(super) fn input_while_exiting(
         &mut self,
         update: &Incoming,
         index: usize,
-        prompt: bool,
+        restores: std::result::Result<(), &str>,
     ) -> Result<()> {
         let topic = &self.state.topics[index];
         let Some(Pending::Terminate { sequence, delete }) = topic.pending else {
@@ -37,8 +61,12 @@ impl Router {
                 "This was sent before the agent was stopped. It was dropped.",
             );
         }
-        if !prompt {
-            return self.rejected_input(update, Refusal::Stopping, "The agent is still stopping. Nothing was done; try again once this chat says that it exited.");
+        if let Err(why) = restores {
+            return self.rejected_input(
+                update,
+                Refusal::Stopping,
+                &format!("The agent is still stopping. {why}"),
+            );
         }
         if !self.hold_input(update, &key, &process, "16 messages already wait for the agent to exit. This one was not sent or held; send it again once this chat says that it exited.")? {
             return Ok(());
@@ -68,32 +96,38 @@ impl Router {
             if listed || topic.deleted {
                 continue;
             }
-            match self.exited(index) {
-                Ok(true) => {}
-                Ok(false) => continue,
+            let recorded_run = match self.exited(index) {
+                Ok(Some(runs)) => runs,
+                Ok(None) => continue,
                 Err(error) => {
                     result = result.and(Err(error));
                     continue;
                 }
-            }
+            };
             self.active()?;
             let key = self.state.topics[index].conversation_key.clone();
             // Resumed elsewhere meanwhile: nothing here may touch the new run.
-            let runs = agents.iter().any(|agent| agent.conversation_key == key);
+            let running = agents.iter().find(|agent| agent.conversation_key == key);
+            if delete {
+                let runs = recorded_run || running.is_some();
+                result = result.and(self.finish_deletion(index, sequence, runs));
+                continue;
+            }
+            // Only a listed run can take what waited: the next look may list it.
+            if recorded_run && running.is_none() {
+                continue;
+            }
             self.state.topics[index].pending = None;
             self.save()?;
-            result = result.and(if delete {
-                self.finish_deletion(index, sequence, runs)
-            } else {
-                self.finish_stop(index, sequence, runs)
-            });
+            result = result.and(self.finish_stop(index, sequence, running));
         }
         result
     }
 
     /// Whether the topic's exact process is known to have exited: the history
-    /// says so, or, holding nothing of it, the worker finds it gone.
-    fn exited(&mut self, index: usize) -> Result<bool> {
+    /// says so, or, holding nothing of it, the worker finds it gone. If so,
+    /// whether the history has another process running its conversation.
+    fn exited(&mut self, index: usize) -> Result<Option<bool>> {
         let topic = &self.state.topics[index];
         let (key, process) = (topic.conversation_key.clone(), topic.process_key.clone());
         let history = self.call("list_history", json!({"conversation_key": key}))?;
@@ -103,13 +137,15 @@ impl Router {
         let recorded = entries.iter().find(|entry| {
             entry["conversation_key"] == key.as_str() && entry["process_key"] == process.as_str()
         });
-        Ok(match recorded {
+        let exited = match recorded {
             Some(entry) => entry["exited"] == true,
             None => self.control.process_gone(&process).0,
-        })
+        };
+        Ok(exited.then(|| reset::runs_again(entries, &key, &process)))
     }
 
-    fn finish_stop(&mut self, index: usize, sequence: i64, runs: bool) -> Result<()> {
+    fn finish_stop(&mut self, index: usize, sequence: i64, running: Option<&Agent>) -> Result<()> {
+        let runs = running.is_some();
         let topic = &self.state.topics[index];
         let key = topic.conversation_key.clone();
         let destination = topic
@@ -120,10 +156,7 @@ impl Router {
         let archived = if runs { Ok(true) } else { self.archive(index) };
         let waiting = self.held_prompts.get(&key).map_or(0, |held| held.len());
         let then = match (runs, waiting) {
-            (false, 0) => {
-                "The conversation and topic are preserved; send a new prompt here to restore it."
-                    .to_owned()
-            }
+            (false, 0) => self.preserved(index).to_owned(),
             (false, count) => format!("{} to its restored conversation now.", messages(count)),
             (true, 0) => "Its conversation already runs again.".to_owned(),
             (true, count) => format!(
@@ -136,19 +169,57 @@ impl Router {
             &destination,
             &format!("Agent exit confirmed.{dropped} {then}"),
         );
+        if let Some(agent) = running {
+            self.follow(index, agent)?;
+        }
         self.send_held(index)?;
         archived.map(|_| ()).and(said)
     }
 
-    fn finish_deletion(&mut self, index: usize, sequence: i64, runs: bool) -> Result<()> {
-        if runs {
-            let destination = self.state.topics[index]
-                .destination
-                .clone()
-                .context("Agent topic is unbound")?;
-            return self.notice(&destination, "The agent exited, but its conversation already runs again, so nothing was deleted. Send /delete again to delete it.");
+    /// What a stopped agent's chat keeps, for that chat.
+    pub(super) fn preserved(&self, index: usize) -> &'static str {
+        if self.state.topics[index].session_known {
+            "The conversation and topic are preserved; send a new prompt here to restore it."
+        } else {
+            "The topic is preserved. Its conversation was never identified, so a prompt here cannot restore it."
         }
-        self.delete_exited(index, sequence)
+    }
+
+    /// The deletion stays recorded until it is handed over: what fails before
+    /// that is tried again at the next look, and what fails after is said.
+    fn finish_deletion(&mut self, index: usize, sequence: i64, runs: bool) -> Result<()> {
+        // Deleted from elsewhere meanwhile: that request takes the topic.
+        let key = &self.state.topics[index].conversation_key;
+        if self.local_deletions.contains(key) {
+            self.state.topics[index].pending = None;
+            return self.save();
+        }
+        let done = if runs {
+            self.kept_running(index)
+        } else {
+            self.delete_exited(index, sequence)
+        };
+        let topic = &self.state.topics[index];
+        let handed_over = !matches!(topic.pending, Some(Pending::Terminate { .. }));
+        let retry = if topic.pending.is_none() {
+            " If they are still here, send /delete again."
+        } else {
+            ""
+        };
+        let destination = topic
+            .destination
+            .clone()
+            .context("Agent topic is unbound")?;
+        let told = topic.deleted || runs || self.notice_pending(&destination);
+        if handed_over {
+            self.active()?;
+            if done.is_err() && !told {
+                let _ = self.notice(&destination, &format!("The agent exited, but it could not be confirmed that this chat and its conversation were deleted. It is not tried again.{retry}"));
+            }
+            self.state.update = None;
+            self.save()?;
+        }
+        done
     }
 
     /// Sends what waited for the topic's agent to exit, in order, each as if

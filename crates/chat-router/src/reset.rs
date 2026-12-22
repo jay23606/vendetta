@@ -745,17 +745,28 @@ impl Router {
         // The owner's /delete deletes the conversation as the chooser's x
         // does: its history entry, and through each router's deletion
         // request every topic and chat bound to it, this one included.
-        if self.delete_conversation(index)? {
-            return Ok(());
+        match self.delete_conversation(index, sequence)? {
+            Conversation::Deleted => Ok(()),
+            Conversation::Runs => self.kept_running(index),
+            Conversation::Unrecorded => self.delete_bound_topic(index, sequence),
         }
-        self.delete_bound_topic(index, sequence)
+    }
+
+    /// Ends a deletion whose conversation another process runs now: both stay.
+    pub(super) fn kept_running(&mut self, index: usize) -> Result<()> {
+        self.state.topics[index].pending = None;
+        self.save()?;
+        let destination = self.state.topics[index]
+            .destination
+            .clone()
+            .context("Agent topic is unbound")?;
+        self.notice(&destination, "The agent exited, but its conversation already runs again, so nothing was deleted. Send /delete again to delete it.")
     }
 
     /// Deletes the topic's exited conversation through the worker's own
-    /// confirmed history deletion; false, having changed nothing, when its
-    /// exit is not in the history in time or the worker refuses the plan,
-    /// for the topic alone to go. A failed deletion is never retried.
-    pub(super) fn delete_conversation(&mut self, index: usize) -> Result<bool> {
+    /// confirmed history deletion, unless another process runs it now. A
+    /// failed deletion is never retried.
+    fn delete_conversation(&mut self, index: usize, sequence: i64) -> Result<Conversation> {
         let topic = &self.state.topics[index];
         let (key, process_key) = (topic.conversation_key.clone(), topic.process_key.clone());
         // Its exit reaches the history with the worker's next scan.
@@ -764,6 +775,9 @@ impl Router {
             let history = self.call("list_history", json!({"conversation_key": key}))?;
             let entries = history["entries"].as_array().cloned().unwrap_or_default();
             let ours = |entry: &&Value| entry["conversation_key"] == key.as_str();
+            if runs_again(&entries, &key, &process_key) {
+                return Ok(Conversation::Runs);
+            }
             let live = entries
                 .iter()
                 .filter(ours)
@@ -780,14 +794,46 @@ impl Router {
             std::thread::sleep(Duration::from_millis(250));
         };
         let Some(id) = id else {
-            return Ok(false);
+            return Ok(Conversation::Unrecorded);
         };
         let Ok(planned) = self.call("plan_history_deletion", json!({"id": id})) else {
-            return Ok(false);
+            return Ok(if self.resumed_meanwhile(&key, &process_key)? {
+                Conversation::Runs
+            } else {
+                Conversation::Unrecorded
+            });
         };
-        self.call("delete_history", json!({"plan": planned["plan"]}))
-            .context("Conversation deletion outcome is uncertain; it will not be replayed")?;
-        Ok(true)
+        // A late deletion's intent ends here; the claim explains an
+        // interruption from now on, as it does for a direct /delete.
+        let topic = &mut self.state.topics[index];
+        if matches!(topic.pending, Some(Pending::Terminate { .. })) {
+            topic.pending = None;
+            let destination = topic
+                .destination
+                .clone()
+                .context("Agent topic is unbound")?;
+            self.state.update = Some(UpdateClaim {
+                sequence,
+                destination,
+            });
+            self.save()?;
+        }
+        match self.call("delete_history", json!({"plan": planned["plan"]})) {
+            Ok(_) => Ok(Conversation::Deleted),
+            Err(_) if matches!(self.resumed_meanwhile(&key, &process_key), Ok(true)) => {
+                Ok(Conversation::Runs)
+            }
+            Err(error) => Err(error
+                .context("Conversation deletion outcome is uncertain; it will not be replayed")),
+        }
+    }
+
+    fn resumed_meanwhile(&mut self, key: &str, process_key: &str) -> Result<bool> {
+        let history = self.call("list_history", json!({"conversation_key": key}))?;
+        let entries = history["entries"]
+            .as_array()
+            .context("History is unavailable")?;
+        Ok(runs_again(entries, key, process_key))
     }
 
     pub(super) fn delete_bound_topic(&mut self, index: usize, sequence: i64) -> Result<()> {
@@ -821,6 +867,27 @@ impl Router {
         self.state.update = None;
         self.save()
     }
+}
+
+/// What became of the conversation of a topic to delete.
+enum Conversation {
+    /// Its history went, and its deletion request takes the topic.
+    Deleted,
+    /// Another process runs it: nothing was deleted.
+    Runs,
+    /// The history has no exit of it, or no plan to delete it: the topic
+    /// goes alone.
+    Unrecorded,
+}
+
+/// Whether the history has a process other than `process_key` running the
+/// conversation `key`.
+pub(super) fn runs_again(entries: &[Value], key: &str, process_key: &str) -> bool {
+    entries.iter().any(|entry| {
+        entry["conversation_key"] == key
+            && entry["exited"] == false
+            && entry["process_key"] != process_key
+    })
 }
 
 /// How ending a topic's agent went.
