@@ -246,10 +246,9 @@ pub struct Viewer {
     /// The conversation it was last certain to show, under this same title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known: Option<String>,
-    /// The last lines of its screen, once an answer asked for them
-    /// ([`Client::look`]).
+    /// Its screen, once an answer asked for it ([`Client::look`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub screen: Option<String>,
+    pub screen: Option<crate::native::Drawn>,
 }
 
 /// Which conversation each terminal shows, asked of one shared server

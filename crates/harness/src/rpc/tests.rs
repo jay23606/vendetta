@@ -304,6 +304,16 @@ impl Harness for Echo {
     fn composer(&self, screen: &str) -> Result<Option<bool>> {
         Ok((!screen.is_empty()).then(|| screen.contains('x')))
     }
+    fn holds(
+        &self,
+        screen: &crate::native::Drawn,
+        text: &str,
+    ) -> Result<Option<crate::native::Typed>> {
+        let (column, row) = screen.cursor.context("No cursor")?;
+        let run = &screen.rows[usize::from(row)][0];
+        let holds = column == 2 && run.dim && run.background.is_some() && run.text == text;
+        Ok(holds.then_some(crate::native::Typed::InPrompt))
+    }
     fn commands(&self, request: &CommandsRequest) -> Result<CommandList> {
         Ok(CommandList {
             from_agent: request.reported.is_some(),
@@ -497,11 +507,24 @@ fn every_call_answers_over_the_socket_as_in_process() {
             pid,
             start: format!("{pid}00"),
         };
+        let run = crate::native::Run {
+            text: "› s1".into(),
+            background: Some("#203040".into()),
+            dim: true,
+        };
+        let screen = crate::native::Drawn {
+            rows: vec![Vec::new(), vec![run]],
+            cursor: Some((2, 1)),
+        };
+        use crate::native::Typed;
+        for (text, holds) in [("› s1", Some(Typed::InPrompt)), ("s2", None)] {
+            assert_eq!(harness.holds(&screen, text).unwrap(), holds);
+        }
         let viewer = |pid, title: Option<&str>| crate::wire::Viewer {
             process: process(pid),
             title: title.map(str::to_owned),
             known: title.map(str::to_owned),
-            screen: Some("s1".into()),
+            screen: Some(screen.clone()),
         };
         let clients = crate::wire::ClientsQuery {
             server: process(1),

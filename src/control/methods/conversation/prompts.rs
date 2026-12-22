@@ -274,6 +274,8 @@ fn still_shown(
 const DRAWN: Duration = Duration::from_secs(3);
 const NAMED: Duration = Duration::from_secs(2);
 const LOOKS: Duration = Duration::from_millis(50);
+/// How long an empty prompt is looked for: one being drawn may not show as one.
+const EMPTY: Duration = Duration::from_millis(300);
 /// How long after the paste its Enter may still go: a harness holds its
 /// questions back a moment from someone typing (Codex, for a second), so none
 /// can open under it. `VENDETTA_TEST_ENTERED_MS` in a test.
@@ -341,7 +343,7 @@ pub(in crate::control::methods) fn submit_seen(
     if !shows() {
         return Err(InputBlockReason::ConversationUnknown);
     }
-    if holds(&text) != Some(Typed::Absent) {
+    if !within(EMPTY, || holds(&text) == Some(Typed::Absent)) {
         return Err(InputBlockReason::TerminalPrompt);
     }
     if typing_lock.is_some_and(TypingLock::preempted) {
@@ -365,7 +367,13 @@ pub(in crate::control::methods) fn submit_seen(
     }
     drop(typing);
     // A terminal still switching draws nothing of it until it has.
-    if !within(DRAWN, || !stands()) {
+    let taken = || {
+        !stands() && {
+            std::thread::sleep(LOOKS);
+            !stands()
+        }
+    };
+    if !within(DRAWN, taken) {
         return Ok(Err(anyhow::anyhow!(
             "The terminal did not take what was typed, so whether it runs is not known; look at the terminal"
         )));

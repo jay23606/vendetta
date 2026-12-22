@@ -1,230 +1,240 @@
-//! What Codex's composer holds, read off its screen as 0.179 draws it: a `›`
-//! line and what follows it, between two rules. No menu, question or approval
-//! draws one, and one that has no keys says nothing, so the text shown there
-//! is what Enter takes.
+//! What Codex's composer holds, read off its terminal's cells. How 0.179 draws
+//! one turns on what it knows of the terminal: between two rules, on a shade,
+//! or on nothing at all. Always its text starts by a `›` at the edge of its
+//! pane, and the cursor shows there while it has the keys; no menu, question or
+//! approval shows the cursor at such a place.
 
 use unicode_width::UnicodeWidthChar;
-use vendetta_harness::native::Typed;
+use vendetta_harness::native::{Drawn, Typed};
 
 /// What stands between a conversation and what is open beside it: the agents
 /// overview, a diff, a side chat.
-const DIVIDER: char = '\u{2502}';
-const RULE: char = '\u{2500}';
-/// What an empty composer says while it has the keys.
+const DIVIDER: &str = "\u{2502}";
+const RULE: &str = "\u{2500}";
+/// What marks the composer, the second at the highest effort.
+const MARKS: &[&str] = &["\u{203a}", "\u{bb}"];
+/// The columns from there to its text.
+const INDENT: usize = 2;
+/// What an empty composer says, dim, while it takes what is typed: no text in
+/// it is dim.
 const EMPTY: &[&str] = &["Ask Codex to do anything", "Ask a follow-up question"];
 /// What stands for a paste too long to show.
 const LONG_PASTE: &str = "[Pasted Content ";
 /// The rows the composer shows at least before it scrolls.
 const SCROLLS: usize = 3;
+/// The most rows Codex draws under it.
+const UNDER: usize = 4;
 
-/// A composer, and what is under it.
-pub(crate) struct Composer<'a> {
-    /// Its rows, the first without its `›`.
-    rows: Vec<&'a str>,
-    pub(crate) under: Vec<&'a str>,
+/// The composer that takes what is typed.
+pub(crate) struct Composer {
+    /// The rows of its text.
+    rows: Vec<String>,
+    /// What is under it.
+    pub(crate) under: Vec<String>,
+    /// The cursor is in it, not hidden as while the transcript is browsed.
+    keyed: bool,
+    empty: bool,
 }
 
-impl<'a> Composer<'a> {
-    /// The one on the lines of `pane`.
-    fn of(pane: &[&'a str]) -> Option<Self> {
-        let bottom = pane.iter().rposition(|line| ruled(line))?;
-        let top = pane[..bottom].iter().rposition(|line| ruled(line))?;
-        let mut rows = pane[top + 1..bottom].to_vec();
-        let first = rows.first_mut()?;
-        *first = first.trim_start().strip_prefix('\u{203a}')?;
-        let under = pane[bottom + 1..].to_vec();
-        Some(Self { rows, under })
-    }
+/// A cell: its character, none behind a wide one, on its background.
+#[derive(Clone, Copy)]
+struct Cell<'a> {
+    text: &'a str,
+    background: Option<&'a str>,
+    dim: bool,
 }
 
-/// The composers `screen` shows, one for each conversation side by side.
-pub(crate) fn composers(screen: &str) -> Vec<Composer<'_>> {
-    let lines: Vec<&str> = screen
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.is_empty())
-        .collect();
-    let panes = panes(&lines);
-    panes.iter().filter_map(|pane| Composer::of(pane)).collect()
+/// A pane of the screen's: what is right of its `left` dividers and left of
+/// `right` others. A row's own dividers say where that is, as a character may be
+/// wider on the terminal than here.
+#[derive(Clone, Copy)]
+struct Pane {
+    left: usize,
+    right: usize,
 }
 
-/// `lines` cut where a divider goes down all of them, without those that are
-/// empty then.
-fn panes<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
-    let dividers = |line: &'a str| {
-        let mut cell = 0;
-        line.char_indices().filter_map(move |(at, c)| {
-            let here = cell;
-            cell += c.width().unwrap_or(0);
-            (c == DIVIDER).then_some((here, at))
-        })
-    };
-    let Some((first, rest)) = lines.split_first() else {
-        return Vec::new();
-    };
-    let whole: Vec<usize> = dividers(first)
-        .map(|(cell, _)| cell)
-        .filter(|cell| {
-            let mut rest = rest.iter();
-            rest.all(|line| dividers(line).any(|(at, _)| at == *cell))
-        })
-        .collect();
-    let mut panes = vec![Vec::new(); whole.len() + 1];
-    for line in lines {
-        let mut from = 0;
-        let cuts = dividers(line).filter(|(cell, _)| whole.contains(cell));
-        let ends = cuts.map(|(_, at)| at).chain([line.len()]);
-        for (pane, end) in panes.iter_mut().zip(ends) {
-            let its = line[from..end].trim_end();
-            if !its.is_empty() {
-                pane.push(its);
+struct Screen<'a>(Vec<Vec<Cell<'a>>>);
+
+impl<'a> Screen<'a> {
+    fn of(drawn: &'a Drawn) -> Self {
+        let row = |runs: &'a Vec<vendetta_harness::native::Run>| {
+            let mut cells: Vec<Cell> = Vec::new();
+            for run in runs {
+                let cell = |text| Cell {
+                    text,
+                    background: run.background.as_deref(),
+                    dim: run.dim,
+                };
+                for (at, c) in run.text.char_indices() {
+                    let width = c.width().unwrap_or(0);
+                    if width > 0 {
+                        cells.push(cell(&run.text[at..at + c.len_utf8()]));
+                        cells.extend((1..width).map(|_| cell("")));
+                    }
+                }
             }
-            from = (end + DIVIDER.len_utf8()).min(line.len());
-        }
+            cells
+        };
+        Self(drawn.rows.iter().map(row).collect())
     }
-    panes
+
+    /// The columns of the dividers in `row`.
+    fn dividers(&self, row: usize) -> Vec<usize> {
+        let cells = self.0[row].iter().enumerate();
+        cells
+            .filter(|(_, cell)| cell.text == DIVIDER)
+            .map(|(column, _)| column)
+            .collect()
+    }
+
+    /// The part of `row` that is in `pane`.
+    fn part(&self, row: usize, pane: Pane) -> Option<&[Cell<'a>]> {
+        let dividers = self.dividers(row);
+        let from = match pane.left {
+            0 => 0,
+            nth => dividers.get(nth - 1)? + 1,
+        };
+        let to = match pane.right {
+            0 => self.0[row].len(),
+            nth => *dividers.get(dividers.len().checked_sub(nth)?)?,
+        };
+        self.0[row].get(from..to)
+    }
+
+    /// The composer marked in `row`, in the pane right of `left` dividers, while
+    /// the cursor, if it shows, is in row `cursor`.
+    fn composer(&self, row: usize, left: usize, cursor: Option<usize>) -> Option<Composer> {
+        let marked = self.part(row, Pane { left, right: 0 })?;
+        let blank = |cell: Option<&Cell>| cell.is_none_or(|cell| cell.text == " ");
+        // The overview's divider has a column after it, a side chat's none.
+        let edge = usize::from(left > 0 && blank(marked.first()));
+        let mark = marked.get(edge)?;
+        if !MARKS.contains(&mark.text) || !blank(marked.get(edge + 1)) {
+            return None;
+        }
+        // Over it is its rule or a blank row, and so only the dividers.
+        let over = row.checked_sub(1)?;
+        let right = self.dividers(over).len().checked_sub(left)?;
+        let pane = Pane { left, right };
+        let over = text(self.part(over, pane)?);
+        let ruled = ruled(&over);
+        if !ruled && !over.trim().is_empty() {
+            return None;
+        }
+        let part = |row: usize| self.part(row, pane).unwrap_or_default();
+        let line = |row: usize| text(part(row));
+        let last = cursor.unwrap_or(row);
+        let mut later = row + 1..self.0.len();
+        let end = if ruled {
+            later.find(|row| self::ruled(&line(*row)))?
+        } else if mark.background.is_some() {
+            let shaded = |row: usize| part(row).get(edge).and_then(|cell| cell.background);
+            later
+                .find(|row| shaded(*row) != mark.background)
+                .unwrap_or(self.0.len())
+        } else {
+            later
+                .find(|row| *row > last && line(*row).trim().is_empty())
+                .unwrap_or(self.0.len())
+        };
+        if last >= end {
+            return None;
+        }
+        let first = part(row).get(edge + INDENT);
+        let mut rows = vec![text(part(row).get(edge + INDENT..).unwrap_or_default())];
+        for row in row + 1..end {
+            let (indent, own) = part(row).split_at((edge + INDENT).min(part(row).len()));
+            if !text(indent).trim().is_empty() {
+                return None;
+            }
+            rows.push(text(own));
+        }
+        while rows.len() > 1 && rows.last().is_some_and(|row| row.trim().is_empty()) {
+            rows.pop();
+        }
+        let empty = first.is_some_and(|cell| cell.dim)
+            && EMPTY.iter().any(|empty| rows[0].starts_with(empty));
+        let under = (end..self.0.len()).map(line);
+        let under = under.filter(|line| !line.trim().is_empty() && !self::ruled(line));
+        let mut under: Vec<String> = under.collect();
+        if under.len() > UNDER {
+            under.clear();
+        }
+        Some(Composer {
+            rows,
+            under,
+            keyed: cursor.is_some(),
+            empty,
+        })
+    }
 }
 
-/// Whether `text` is all that the composer with the keys on `screen` holds,
-/// unsent, or it holds nothing; none when it holds something else, or none
-/// has the keys for certain.
-pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
-    // Its arrows say it is scrolled.
-    let row = |row: &&str| solid(row.trim_end().trim_end_matches(['\u{2191}', '\u{2193}']));
-    let holds = |one: &Composer| one.rows.iter().map(row).collect::<String>();
-    let composers = composers(screen);
-    let mut keyed = composers.iter().filter(|one| !holds(one).is_empty());
-    let (Some(one), None) = (keyed.next(), keyed.next()) else {
-        return None;
+/// The composer on `drawn` that takes what is typed: the one the cursor is in,
+/// or, while none shows, the one that says so.
+pub(crate) fn composer(drawn: &Drawn) -> Option<Composer> {
+    let screen = Screen::of(drawn);
+    let Some((column, row)) = drawn.cursor.map(|(x, y)| (usize::from(x), usize::from(y))) else {
+        let mut rows = (0..screen.0.len()).rev();
+        return rows.find_map(|row| {
+            let mut panes = 0..=screen.dividers(row).len();
+            let own = panes.find_map(|left| screen.composer(row, left, None));
+            own.filter(|composer| composer.empty)
+        });
     };
-    let (holds, rows) = (holds(one), one.rows.len());
-    let (text, length) = (solid(text), text.chars().count());
-    if rows == 1 && EMPTY.iter().any(|empty| solid(empty) == holds) {
+    let dividers = (row < screen.0.len()).then(|| screen.dividers(row))?;
+    let before = dividers.iter().filter(|at| **at < column).count();
+    // Its text may have the divider's character in it too.
+    let composer = (0..=before).rev().find_map(|left| {
+        let mut rows = (0..=row).rev();
+        rows.find_map(|top| screen.composer(top, left, Some(row)))
+    })?;
+    // The cursor is below its text, as in the search for a line.
+    let left_it = composer.empty && !composer.rows[1..].iter().all(|row| row.trim().is_empty());
+    (!left_it).then_some(composer)
+}
+
+/// Whether `text` is all that the composer that has the keys on `drawn` holds,
+/// unsent, or the one that takes what is typed holds nothing; none for
+/// anything else.
+pub(crate) fn typed(drawn: &Drawn, text: &str) -> Option<Typed> {
+    let composer = composer(drawn)?;
+    if composer.empty {
         return Some(Typed::Absent);
     }
-    let long = holds
-        .strip_prefix(&solid(LONG_PASTE))
-        .and_then(|rest| rest.strip_suffix("chars]")?.parse().ok());
-    let whole =
-        holds == text || (rows >= SCROLLS && text.ends_with(&holds)) || long == Some(length);
-    whole.then_some(Typed::InPrompt)
+    let (text, length) = (solid(text), text.chars().count());
+    // Its arrows say it is scrolled.
+    let arrows = ['\u{2191}', '\u{2193}'];
+    let scrolled = |row: &String| solid(row.trim_end().trim_end_matches(arrows));
+    let whole = |holds: String| {
+        let long = holds
+            .strip_prefix(&solid(LONG_PASTE))
+            .and_then(|rest| rest.strip_suffix("chars]")?.parse().ok());
+        holds == text
+            || (composer.rows.len() >= SCROLLS && !holds.is_empty() && text.ends_with(&holds))
+            || long == Some(length)
+    };
+    let rows = &composer.rows;
+    let holds = whole(solid(&rows.concat())) || whole(rows.iter().map(scrolled).collect());
+    (composer.keyed && holds).then_some(Typed::InPrompt)
+}
+
+fn text(cells: &[Cell]) -> String {
+    let text: String = cells.iter().map(|cell| cell.text).collect();
+    text.trim_end().to_owned()
 }
 
 /// Whether `line` is one of the rules around the composer.
 fn ruled(line: &str) -> bool {
     let line = line.trim();
-    line.chars().count() > 1 && line.chars().all(|c| c == RULE)
+    line.chars().count() > 1 && line.replace(RULE, "").is_empty()
 }
 
-/// `text` without its spaces, which wrapping changes.
+/// `text` without its spaces, which wrapping changes, and what has no cell of
+/// its own.
 pub(crate) fn solid(text: &str) -> String {
-    text.chars().filter(|c| !c.is_whitespace()).collect()
+    let shown = |c: &char| !c.is_whitespace() && c.width().is_some_and(|width| width > 0);
+    text.chars().filter(shown).collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 0.179's screen with `rows` between its composer's rules, `width` wide.
-    fn screen(width: usize, rows: &str) -> String {
-        let rule = "─".repeat(width);
-        format!(
-            "  >_ OpenAI Codex (v0.179.0)\n     ~/app\n\n› hello\n\n• reply to hello\n\n{rule}\n{rows}\n{rule}\n  gpt-6 default · ~/app · hello\n  ← for agents · ? for shortcuts      ⚠ 1 warning · f2 to view\n"
-        )
-    }
-
-    /// The same beside the agents overview, which has the keys or not.
-    fn beside(rows: &str, last: &str) -> String {
-        let own = ["  Command Center  by Project  ^g", "   All 1   Needs you 0"];
-        let conversation = screen(60, rows);
-        let lines = conversation.lines().enumerate().map(|(at, line)| {
-            let its = match conversation.lines().count() - 1 == at {
-                true => last,
-                false => own.get(at).copied().unwrap_or_default(),
-            };
-            format!("{its:<36}│ {line}\n")
-        });
-        lines.collect()
-    }
-
-    #[test]
-    fn an_empty_composer_takes_text_and_one_in_use_does_not() {
-        for empty in ["› Ask Codex to do anything", "› Ask a follow-up question"] {
-            for screen in [
-                screen(60, empty),
-                beside(empty, "  ^x a focus Command Center"),
-            ] {
-                assert_eq!(typed(&screen, "/status"), Some(Typed::Absent), "{screen}");
-            }
-        }
-        for used in ["› half a message", "› Add notes", "› half a message/status"] {
-            assert_eq!(typed(&screen(60, used), "/status"), None, "{used}");
-        }
-    }
-
-    #[test]
-    fn text_is_in_the_composer_when_it_is_all_that_stands_there() {
-        let lines: String = (0..40).map(|n| format!("line {n}\n")).collect();
-        let large = "x".repeat(1500);
-        for (rows, text) in [
-            ("› /status", "/status"),
-            ("› /review the parser", "/review the parser "),
-            (
-                "› first line\n  second line\n\n  fourth",
-                "first line\nsecond line\n\nfourth",
-            ),
-            ("› 1. one", "1. one"),
-            ("› 👍 тест ẞ漢字", "👍 тест ẞ漢字"),
-            ("› a long mes\n  sage", "a long message"),
-            // It shows its last rows, and an arrow for those above.
-            (
-                "› line 36                ↑\n  line 37\n  line 38\n  line 39",
-                &lines,
-            ),
-            ("› [Pasted Content 1500\n  chars]", &large),
-        ] {
-            for screen in [screen(60, rows), beside(rows, "")] {
-                assert_eq!(typed(&screen, text), Some(Typed::InPrompt), "{screen}");
-            }
-        }
-        for (rows, text) in [
-            ("› /status", "/statusline"),
-            ("› /status/status", "/status"),
-            ("› status", "/status"),
-            ("› [Pasted Content 1499 chars]", large.as_str()),
-        ] {
-            assert_eq!(typed(&screen(60, rows), text), None, "{rows}");
-        }
-    }
-
-    /// What Enter would pick from shows no composer, though the conversation
-    /// above has the same words.
-    #[test]
-    fn a_question_or_a_menu_shows_no_composer() {
-        let approval = "› /status\n\n  Would you like to run the following command?\n\n  $ touch x\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel\n";
-        let menu = "────────\n› hello\n────────\n\n  Select Model\n\n› 1. gpt-6 (default)\n  2. gpt-6-mini\n\n  enter select · esc back\n";
-        for screen in [approval, "", "$ \n"] {
-            assert_eq!(typed(screen, "/status"), None, "{screen}");
-        }
-        assert_eq!(typed(menu, "/status"), None);
-        // The overview has the keys, or what `/diff` opens does: the composer
-        // beside it says nothing, and takes nothing.
-        assert_eq!(typed(&beside("›", "  ? help · esc back"), "/status"), None);
-        for (rows, its) in [
-            ("›", None),
-            ("› Ask Codex to do anything", Some(Typed::Absent)),
-        ] {
-            let diff: String = screen(60, rows)
-                .lines()
-                .map(|line| format!("{line:<64}│ Diff   ×\n"))
-                .collect();
-            assert_eq!(typed(&diff, "/status"), its, "{diff}");
-        }
-        // Two may have them.
-        let both: String = screen(60, "› /status")
-            .lines()
-            .map(|line| format!("{line:<64}│ {line}\n"))
-            .collect();
-        assert_eq!(typed(&both, "/status"), None, "{both}");
-    }
-}
+pub(crate) mod tests;

@@ -347,8 +347,11 @@ impl Plugin for Shared {
         let shown = SHOWN.lock().unwrap();
         let clients = query.clients.iter().filter_map(|client| {
             let shows = shown.get(&client.process.pid)?.clone();
+            let says = |screen: &vendetta_harness::native::Drawn| {
+                screen.rows.iter().flatten().any(|run| run.text == "Sure")
+            };
             let sure = !UNREAD.lock().unwrap().contains(&client.process.pid)
-                || client.screen.as_deref() == Some("Sure");
+                || client.screen.as_ref().is_some_and(says);
             Some(Client {
                 process: client.process.clone(),
                 look: !sure && client.screen.is_none(),

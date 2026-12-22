@@ -3,6 +3,7 @@
 //! It and the terminals are this test binary, run again as [`stand_in`].
 
 use super::*;
+use crate::composer::tests::{Form, drawn};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
@@ -283,9 +284,8 @@ fn thread(id: &str, port: Option<u16>, path: &Path) -> Value {
 fn ask(server: &Standing, terminals: &[(&Standing, &str)]) -> Clients {
     let screen = |title: &str| {
         let (name, _) = title.rsplit_once(" | ")?;
-        Some(format!(
-            "────\n\u{203a} Ask\n────\n  gpt-6 · /src/app · {name}"
-        ))
+        let screen = format!("≡\n≡\u{203a} \0\n≡\n  gpt-6 · /src/app · {name}");
+        Some(drawn(Form::Shaded, &screen))
     };
     let viewer = |(one, title): &(&Standing, &str)| Viewer {
         process: one.process.clone(),

@@ -3,6 +3,7 @@
 use super::*;
 use crate::agents::stopping;
 use std::fs;
+use vendetta_harness::native::{Drawn, Run};
 
 /// Not a test: what [`idler`] runs on macOS, idling until killed.
 #[test]
@@ -911,7 +912,7 @@ impl Drop for Sharing {
 }
 
 /// What the panes of these clients show.
-static SCREENS: std::sync::Mutex<BTreeMap<u32, String>> = std::sync::Mutex::new(BTreeMap::new());
+static SCREENS: std::sync::Mutex<BTreeMap<u32, Drawn>> = std::sync::Mutex::new(BTreeMap::new());
 
 struct Screens;
 
@@ -920,7 +921,7 @@ impl Looks for Screens {
         Vec::new()
     }
 
-    fn screen(&self, pane: &Pane) -> Option<String> {
+    fn screen(&self, pane: &Pane) -> Option<Drawn> {
         SCREENS.lock().unwrap().get(&pane.pid).cloned()
     }
 }
@@ -937,7 +938,7 @@ impl Looks for Sharing {
         self.panes.clone()
     }
 
-    fn screen(&self, pane: &Pane) -> Option<String> {
+    fn screen(&self, pane: &Pane) -> Option<Drawn> {
         SCREENS.lock().unwrap().get(&pane.pid).cloned()
     }
 }
@@ -1096,11 +1097,18 @@ fn a_client_whose_title_may_be_anothers_is_known_by_its_screen() {
         .lock()
         .unwrap()
         .extend([first, second]);
-    let screens = [(first, "\n\nSure\n"), (second, "Another")];
-    SCREENS
-        .lock()
-        .unwrap()
-        .extend(screens.map(|(pid, screen)| (pid, screen.to_owned())));
+    let row = |text: &str| Run {
+        text: text.into(),
+        ..Run::default()
+    };
+    let shows = |row| Drawn {
+        rows: vec![vec![row]],
+        cursor: None,
+    };
+    // One too big to send costs the other nothing.
+    let huge = row(&"x".repeat(2 << 20));
+    let screens = [(first, shows(row("Sure"))), (second, shows(huge))];
+    SCREENS.lock().unwrap().extend(screens);
     sharing.show(0, Some("a"), Some("running"));
     sharing.show(1, Some("b"), Some("running"));
     let read = [("a", State::Running), ("", State::Unknown)];

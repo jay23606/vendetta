@@ -3,8 +3,8 @@
 
 A stand-in `codex` on an owned tmux server and worker draws Codex's composer,
 its numbered model picker, and a list Vendetta does not know, as Codex does,
-and logs each prompt it is given. Each screen is opened by typing into its
-terminal, as a person would, then the owner's message arrives:
+and logs each prompt it is given, once in each form Codex draws its composer in
+(fixtures/codex_screen.py). Each screen is opened by typing into its terminal, as a person would, then the owner's message arrives:
 
 - The picker: the message is refused `terminal_prompt`, never typed into it;
   read_agent_dialog mirrors its options, then Cancel (Esc) and Leave it; Leave
@@ -25,7 +25,7 @@ import tempfile
 import time
 
 import owned_worker
-from fixtures import build  # noqa: E402
+from fixtures import build, codex_screen  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
 HOOK = build.BIN / 'vendetta-harness-codex'
@@ -33,16 +33,20 @@ SERVER = f'vendetta-codex-unblock-{os.getpid()}'
 ENV = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '200'}
 for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID'):
     ENV.pop(key, None)
+codex_screen.each_form()
 
 STAND_IN = r'''
 import json, os, subprocess, sys, termios, tty
 LOG, HOOK = sys.argv[1], sys.argv[2]
+sys.path.append(sys.argv[3])
+from codex_screen import Screen
+tty.setraw(0)
+screen = Screen()
 subprocess.run([HOOK, "hook"], input=json.dumps({"session_id": "unblock-session",
                "hook_event_name": "SessionStart"}), text=True, timeout=30)
 HEAD = ["╭──────────────────────────────╮", "│ >_ OpenAI Codex (v0.153.4)   │",
         "╰──────────────────────────────╯", ""]
 VIEWS = {
-    "composer": ["› Ask Codex to do anything", "", "  gpt-6 xhigh · ~/project"],
     "picker": ["  Select Model and Effort", "", "› 1. alpha-model (default)  The first model.",
                "  2. beta-model  The second model.", "", "  Press enter to confirm or esc to go back"],
     "resume": [" Resume a previous session", " Type to search    Filter: [Cwd] All",
@@ -55,13 +59,9 @@ def log(**entry):
         out.write(json.dumps(entry) + "\n")
 
 def draw():
-    lines = HEAD + VIEWS[view]
-    if view == "composer" and typed:
-        lines = HEAD + ["› " + typed] + VIEWS[view][1:]
-    sys.stdout.write("\x1b[H\x1b[2J" + "\r\n".join(lines))
-    sys.stdout.flush()
+    below = VIEWS.get(view) or [*screen.composer(typed), "  gpt-6 xhigh · ~/project"]
+    screen.draw(HEAD + below)
 
-tty.setraw(0)
 draw()
 while True:
     data = os.read(0, 4096).decode(errors="replace")
@@ -120,12 +120,12 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
     script = temp / 'stand_in.py'
     script.write_text(STAND_IN)
     codex = fake_bin / 'codex'
+    fixtures = Path(codex_screen.__file__).parent
     codex.write_text(f'#!{sys.executable}\nimport runpy, sys\n'
-                     f'sys.argv[1:] = [{str(log)!r}, {str(HOOK)!r}]\n'
+                     f'sys.argv[1:] = [{str(log)!r}, {str(HOOK)!r}, {str(fixtures)!r}]\n'
                      f'runpy.run_path({str(script)!r}, run_name="__main__")\n')
     codex.chmod(0o755)
-    tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'codex', '-x', '120', '-y', '30',
-         '-c', str(project), str(codex))
+    codex_screen.start(tmux, SERVER, 'codex', str(project), [str(codex)], ENV)
     socket = tmux('display-message', '-p', '#{socket_path}')
     config = temp / 'worker.toml'
     config.write_text(f'[plugins.terminal-tmux]\nsocket = "{socket}"\n')
@@ -213,3 +213,4 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             control.close()
     finally:
         subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)
+        codex_screen.detach()

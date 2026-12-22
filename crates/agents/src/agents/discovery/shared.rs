@@ -4,7 +4,10 @@
 //! client not known for certain is shown with no conversation.
 
 use crate::agents::{harness::detect, harness_link, harness_plugins, hooks, stopping};
-use crate::terminals::terminal::{Pane, Terminal};
+use crate::terminals::{
+    screen::drawn,
+    terminal::{Pane, Terminal},
+};
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -13,6 +16,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use vendetta_harness::{
+    native::Drawn,
     status::HookRecord,
     wire::{Clients, ClientsQuery, Process, SharedPrompt, SharedTurn, Shown, Took, Viewer},
 };
@@ -58,8 +62,8 @@ pub(super) enum Tie {
 /// A client's title, none where it cannot be read.
 type Title = Option<String>;
 
-/// The lines from the end of a client's screen its harness is given.
-const LAST_LINES: usize = 12;
+/// The most bytes of screens one server is asked about at once.
+const SCREENS: usize = 900 * 1024;
 
 /// What is known of one server's clients.
 #[derive(Default)]
@@ -262,7 +266,7 @@ fn asked(
     id: &str,
     server: &Process,
     clients: &[(Process, Title, Option<Pane>)],
-    screen: &dyn Fn(&Pane) -> Option<String>,
+    screen: &dyn Fn(&Pane) -> Option<Drawn>,
 ) -> Result<Clients> {
     let link = harness_link::link(id)?;
     let ask = |clients| {
@@ -295,14 +299,15 @@ fn asked(
         .collect();
     for viewer in &mut read {
         let its = clients.iter().find(|(one, ..)| *one == viewer.process);
-        let text = its.and_then(|(_, _, pane)| screen(pane.as_ref()?));
-        viewer.screen = text.map(|text| {
-            let lines = text.lines().filter(|line| !line.trim().is_empty());
-            let lines: Vec<&str> = lines.collect();
-            lines[lines.len().saturating_sub(LAST_LINES)..].join("\n")
-        });
+        viewer.screen = its.and_then(|(_, _, pane)| screen(pane.as_ref()?));
     }
-    read.retain(|viewer| viewer.screen.is_some());
+    let mut room = SCREENS;
+    read.retain(|viewer| {
+        let size = viewer.screen.as_ref().map(serde_json::to_vec);
+        let left = size.and_then(|size| room.checked_sub(size.ok()?.len()));
+        room = left.unwrap_or(room);
+        left.is_some()
+    });
     if !read.is_empty() {
         let again = ask(read)?;
         answer.silent |= again.silent;
@@ -403,8 +408,8 @@ fn shares(id: &str) -> bool {
 /// What is read of the terminals that show agents.
 pub trait Looks {
     fn panes(&self) -> Vec<Pane>;
-    /// The text `pane` shows.
-    fn screen(&self, pane: &Pane) -> Option<String>;
+    /// What `pane` shows.
+    fn screen(&self, pane: &Pane) -> Option<Drawn>;
 }
 
 impl<T: Terminal + ?Sized> Looks for T {
@@ -412,8 +417,8 @@ impl<T: Terminal + ?Sized> Looks for T {
         Terminal::panes(self).unwrap_or_default()
     }
 
-    fn screen(&self, pane: &Pane) -> Option<String> {
-        self.capture(pane, 0).ok()
+    fn screen(&self, pane: &Pane) -> Option<Drawn> {
+        Some(drawn(&Terminal::screen(self, pane).ok()?))
     }
 }
 

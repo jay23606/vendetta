@@ -307,10 +307,17 @@ pub trait Plugin: Send + Sync {
 
     /// Where `text`, just typed into the agent's prompt and submitted, is on
     /// `screen` (plain text); `None` when the harness cannot tell, and the
-    /// worker trusts the keys took. For a terminal of a shared server, asked
-    /// before Enter too: `Absent` only for an empty prompt that has the keys,
-    /// `InPrompt` only when it holds `text` alone, and Enter waits for that.
+    /// worker trusts the keys took.
     fn typed(&self, _screen: &str, _text: &str) -> Option<crate::native::Typed> {
+        None
+    }
+
+    /// What the prompt on `screen`, a shared server's terminal, holds of
+    /// `text`: `Absent` for an empty one that would take a paste, where
+    /// `text` is then pasted; `InPrompt` for one that has the keys and holds
+    /// `text` alone, where Enter is then pressed. `None` for anything else,
+    /// and nothing is typed.
+    fn holds(&self, _screen: &crate::native::Drawn, _text: &str) -> Option<crate::native::Typed> {
         None
     }
 

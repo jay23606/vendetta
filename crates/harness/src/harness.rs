@@ -105,10 +105,19 @@ pub trait Harness: Send + Sync {
         unsupported("clear_key")
     }
     /// Where `text`, just submitted into the agent's prompt, is on `screen`;
-    /// `None` when the harness cannot tell. For a terminal of a shared server,
-    /// asked before Enter too.
+    /// `None` when the harness cannot tell.
     fn typed(&self, _screen: &str, _text: &str) -> Result<Option<crate::native::Typed>> {
         unsupported("typed")
+    }
+    /// What the prompt that has the keys on `screen`, a shared server's
+    /// terminal, holds of `text`: `Absent`, nothing at all, or `InPrompt`,
+    /// that alone.
+    fn holds(
+        &self,
+        _screen: &crate::native::Drawn,
+        _text: &str,
+    ) -> Result<Option<crate::native::Typed>> {
+        unsupported("holds")
     }
     /// The whole set of live agents whose status the harness derives from
     /// their transcripts. A newly watched path's status comes from its tail.

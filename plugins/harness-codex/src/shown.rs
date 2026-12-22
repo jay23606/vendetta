@@ -11,7 +11,10 @@ use std::{
     path::{Path, PathBuf},
 };
 use unicode_segmentation::UnicodeSegmentation;
-use vendetta_harness::wire::{Shown, Viewer};
+use vendetta_harness::{
+    native::Drawn,
+    wire::{Shown, Viewer},
+};
 
 /// What Codex puts between a title's parts.
 const PARTS: &str = " | ";
@@ -132,11 +135,7 @@ pub(crate) fn shown(
     };
     if !one.port.is_some_and(|port| ports.contains(&port)) {
         let known = viewer.known.as_ref() == Some(&one.id);
-        match viewer
-            .screen
-            .as_deref()
-            .map(|screen| footer(screen, loaded))
-        {
+        match viewer.screen.as_ref().map(|screen| footer(screen, loaded)) {
             None => return Shows::Look,
             Some(Footer::Names(id)) if id == one.id => {}
             // A menu covers it, or it is set to say no name.
@@ -155,19 +154,18 @@ pub(crate) fn shown(
 enum Footer<'a> {
     Names(&'a str),
     Silent,
-    /// More than one of them, or more than one is shown.
+    /// More than one of them.
     Several,
 }
 
-fn footer<'a>(screen: &str, loaded: &'a [Loaded]) -> Footer<'a> {
-    let composers = composer::composers(screen);
-    let rows = match &composers[..] {
-        [] => return Footer::Silent,
-        [one] => one.under.iter(),
-        _ => return Footer::Several,
+fn footer<'a>(screen: &Drawn, loaded: &'a [Loaded]) -> Footer<'a> {
+    let Some(composer) = composer::composer(screen) else {
+        return Footer::Silent;
     };
     // The line itself is over the hints at its right.
-    let rows: Vec<&str> = rows
+    let rows: Vec<&str> = composer
+        .under
+        .iter()
         .map(|line| line.trim_start().split("  ").next().unwrap())
         .collect();
     // Codex wraps it over several, and puts its hints under it.

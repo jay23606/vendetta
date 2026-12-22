@@ -1,6 +1,7 @@
 //! The tie on titles as Codex 0.179 writes them.
 
 use super::*;
+use crate::composer::tests::{FORMS, Form, drawn};
 use serde_json::json;
 use vendetta_harness::{Plugin, wire::Process};
 
@@ -20,7 +21,7 @@ fn loaded(id: &str, name: &str, port: u16) -> Loaded {
 }
 
 /// A terminal titled `title`, once its screen was read and before.
-fn viewer(title: Option<&str>, screen: Option<&str>, known: Option<&str>) -> Viewer {
+fn viewer(title: Option<&str>, screen: Option<Drawn>, known: Option<&str>) -> Viewer {
     Viewer {
         process: Process {
             pid: 1,
@@ -28,7 +29,7 @@ fn viewer(title: Option<&str>, screen: Option<&str>, known: Option<&str>) -> Vie
         },
         title: title.map(str::to_owned),
         known: known.map(str::to_owned),
-        screen: screen.map(str::to_owned),
+        screen,
     }
 }
 
@@ -99,12 +100,12 @@ fn another_terminals_conversation_takes_its_name_under_the_composer_too() {
     ];
     let screen = |line: &str| {
         format!(
-            "\u{203a} ALPHA\n\n\u{2022} It · BETA\n\n────\n\u{203a} on · BETA\n────\n  {line}\n  ← for agents"
+            "\u{203a} ALPHA\n\n\u{2022} It · BETA\n\n≡\n≡\u{203a} on · BETA\0\n≡\n  {line}\n  ← for agents"
         )
     };
     let reads = |title: &str, line: Option<&str>, known: Option<&str>| {
-        let screen = line.map(screen);
-        let viewer = viewer(Some(title), screen.as_deref(), known);
+        let screen = line.map(|line| drawn(Form::Shaded, &screen(line)));
+        let viewer = viewer(Some(title), screen, known);
         match shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual) {
             Shows::Certain(shown) => shown.session_id,
             Shows::Look => "look".into(),
@@ -129,6 +130,19 @@ fn another_terminals_conversation_takes_its_name_under_the_composer_too() {
     let two = "BETA two | app";
     let cut = "gpt-6 high · ~/app · BETA t…";
     assert_eq!(reads(two, Some(cut), None), "c");
+    let reads_form = |form, known| {
+        let screen = drawn(form, &screen("gpt-6 high · ~/app · BETA"));
+        // A menu covers it: what it says is not its composer's.
+        let menu = drawn(form, "• It\n\n≡\n≡\u{203a} 1. on\n≡\n  gpt-6 · BETA");
+        [screen, menu].map(|screen| {
+            let viewer = viewer(Some(beta), Some(screen), known);
+            shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual) != Shows::Unknown
+        })
+    };
+    for form in FORMS {
+        assert_eq!(reads_form(form, None), [true, false], "{form:?}");
+        assert_eq!(reads_form(form, Some("b")), [true, true], "{form:?}");
+    }
     // Known by it before, a menu may cover it since.
     assert_eq!(reads(beta, Some("gpt-6 high · ~/app"), Some("b")), "b");
     let other = "gpt-6 high · ~/app · ALPHA";
@@ -151,11 +165,12 @@ fn the_line_under_the_composer_is_read_wrapped_and_beside_the_overview() {
         loaded("b", "look at the long list", OTHERS),
         long,
     ];
+    let form = std::cell::Cell::new(Form::Ruled);
     let reads = |lines: &str| {
-        let rule = "─".repeat(40);
-        let screen = format!("{rule}\n› Ask Codex to do anything\n{rule}\n{lines}");
+        let screen = format!("≡\n≡› \0~Ask Codex to do anything~\n≡\n{lines}");
         let title = "please look at the long list of parsers in th... | app";
-        let viewer = viewer(Some(title), Some(&screen), None);
+        let screen = drawn(form.get(), &screen);
+        let viewer = viewer(Some(title), Some(screen), None);
         shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual)
     };
     let certain = Shows::Certain(Shown {
@@ -163,37 +178,43 @@ fn the_line_under_the_composer_is_read_wrapped_and_beside_the_overview() {
         transcript: None,
     });
     let hints = "\n  ← for agents · ? for shortcuts   ⚠ 1 warning · f2 to view";
-    for lines in [
-        "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list of parsers in this folder and…",
-        "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list of parsers in this folder\n  and…",
-        "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list\n  of parsers in this folder and…",
-        "  gpt-6 default · /tmp/rv-s1-\n  mc9/project · please look at the long\n  list of parsers in this folder and…",
-        "  gpt-6 default · /tmp/rv-s1-mc9/project\n  · please look at the long list of parsers\n  in this folder and…",
-    ] {
-        assert_eq!(reads(lines), certain, "{lines}");
-        assert_eq!(reads(&format!("{lines}{hints}")), certain, "{lines}");
+    for each in FORMS {
+        form.set(each);
+        for lines in [
+            "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list of parsers in this folder and…",
+            "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list of parsers in this folder\n  and…",
+            "  gpt-6 default · /tmp/rv-s1-mc9/project · please look at the long list\n  of parsers in this folder and…",
+            "  gpt-6 default · /tmp/rv-s1-\n  mc9/project · please look at the long\n  list of parsers in this folder and…",
+            "  gpt-6 default · /tmp/rv-s1-mc9/project\n  · please look at the long list of parsers\n  in this folder and…",
+        ] {
+            assert_eq!(reads(lines), certain, "{lines}");
+            assert_eq!(reads(&format!("{lines}{hints}")), certain, "{lines}");
+        }
+        assert_eq!(
+            reads("  gpt-6 default · /tmp/rv\n  · ALPHA"),
+            Shows::Unknown
+        );
     }
-    assert_eq!(
-        reads("  gpt-6 default · /tmp/rv\n  · ALPHA"),
-        Shows::Unknown
-    );
 
     let beside = |last: &str| {
-        let rule = "─".repeat(60);
         let row = |own: &str, its: &str| format!("{own:<36}│ {its}\n");
         let screen = [
             row("  › ○ ALPHA", "• reply"),
             row("      Ready", ""),
-            row("  ────────────────────────────────  ", &rule),
-            row("", "› Ask Codex to do anything"),
-            row("", &rule),
+            row("  ────────────────────────────────  ", "≡"),
+            row("", "≡› \0~Ask Codex to do anything~"),
+            row("", "≡"),
             row("  /tmp/other · ALPHA", last),
             row(
                 "  ^x a focus Command Center",
                 "  ← for agents · ? for shortcuts",
             ),
         ];
-        let viewer = viewer(Some("BETA | app"), Some(&screen.concat()), None);
+        let viewer = viewer(
+            Some("BETA | app"),
+            Some(drawn(form.get(), &screen.concat())),
+            None,
+        );
         let all = [loaded("a", "ALPHA", MINE), loaded("b", "BETA", OTHERS)];
         shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual)
     };
@@ -201,8 +222,11 @@ fn the_line_under_the_composer_is_read_wrapped_and_beside_the_overview() {
         session_id: "b".into(),
         transcript: None,
     });
-    assert_eq!(beside("  gpt-6 default · ~/app · BETA"), certain);
-    assert_eq!(beside("  gpt-6 default · ~/app · ALPHA"), Shows::Unknown);
+    for each in FORMS {
+        form.set(each);
+        assert_eq!(beside("  gpt-6 default · ~/app · BETA"), certain);
+        assert_eq!(beside("  gpt-6 default · ~/app · ALPHA"), Shows::Unknown);
+    }
 }
 
 #[test]

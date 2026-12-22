@@ -7,7 +7,8 @@ terminals of one folder, each hosting its loopback MCP server and titled with
 the conversation it shows, and the `codex app-server` the first starts, which
 holds their rollouts open, runs their hooks and tools, and answers its control
 socket. It keeps saying a conversation is of the terminal that opened it, and
-keeps the ones terminals left.
+keeps the ones terminals left. All of it runs once in each form Codex draws its
+composer in (fixtures/codex_screen.py).
 
 - Both terminals are listed, each with its own state, conversation, and title;
   the server is not.
@@ -45,7 +46,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import owned_worker
-from fixtures import build  # noqa: E402
+from fixtures import build, codex_screen  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
 HOOK = build.BIN / 'vendetta-harness-codex'
@@ -56,18 +57,23 @@ ENV = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '2
        'VENDETTA_TEST_ENTERED_MS': '2000', 'TEST_HOLDS': '2.2'}
 for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID'):
     ENV.pop(key, None)
+codex_screen.each_form()
 
 # A terminal: hosts its MCP port, starts the server when there is none, titles
 # itself with the conversation it shows, and passes on what is typed.
 TERMINAL = r'''
 import json, os, re, socket, subprocess, sys, threading, time, tty
+sys.path.append(os.environ["TEST_FIXTURES"])
+from codex_screen import Screen
 HOME = os.environ["CODEX_HOME"]
+tty.setraw(0)
+terminal = Screen()
 mcp = socket.create_server(("127.0.0.1", 0))
 port = mcp.getsockname()[1]
 # The conversation that has the keyboard, and the one drawn and in the title.
 shows = drawn = None
 # What each one's composer holds, and the commands its terminal ran.
-composers, ran = {}, ""
+composers, ran = {}, []
 # When something was last pasted: a question waits a while after that.
 pasted, HOLDS = 0, float(os.environ["TEST_HOLDS"])
 
@@ -92,17 +98,16 @@ def draw():
         title = ["[ ! ] Action Required"] if asks else []
         title = " | ".join(filter(None, [*title, view["name"], os.path.basename(os.getcwd())]))
         title = ("⠙ " if view["runs"] and not asks else "") + title
-        rule = "─" * os.get_terminal_size().columns
         if asks:
             below = ["  Would you like to run the following command?", "", "› 1. Yes, proceed (y)",
                      "  2. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel"]
         else:
-            below = [rule, "› " + (composers.get(drawn) or "Ask Codex to do anything"), rule,
+            below = [*terminal.composer(composers.get(drawn)),
                      " · ".join(filter(None, ["  gpt-6", "~/project", view["name"]])), "  ← for agents"]
-        screen = "\r\n".join([">_ OpenAI Codex (v0.179.0)", "", ran, *below])
+        screen = [">_ OpenAI Codex (v0.179.0)", "", *ran, "", *below]
         if (title, screen) != said:
             said = (title, screen)
-            print("\x1b]0;" + title + "\x07\x1b[H\x1b[2J" + screen, end="", flush=True)
+            terminal.draw(screen, "\x1b]0;" + title + "\x07")
         time.sleep(.03)
 
 def switch(to):
@@ -132,7 +137,7 @@ def enter(text):
     elif text:
         threading.Thread(target=queue, args=(shows, text)).start()
         if text.startswith("/"):
-            ran += "› " + text + "\r\n"
+            ran.append("› " + text)
 
 try:
     shows = ask(open=True)["id"]
@@ -145,7 +150,6 @@ except OSError:
         time.sleep(.02)
     shows = ask(open=True)["id"]
 drawn = shows
-tty.setraw(0)
 print("\x1b[?2004h", end="", flush=True)
 threading.Thread(target=draw, daemon=True).start()
 typed = ""
@@ -396,7 +400,8 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
     for folder in (home, other):
         (folder / 'lag').write_text('.3')
     ENV.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'),
-               CODEX_HOME=str(home), TEST_HOOK=str(HOOK), TEST_PROJECT=str(project))
+               CODEX_HOME=str(home), TEST_HOOK=str(HOOK), TEST_PROJECT=str(project),
+               TEST_FIXTURES=str(Path(codex_screen.__file__).parent))
     (temp / 'runtime').mkdir(mode=0o700)
     codex = scripts / 'codex'
     codex.write_text(f'#!{sys.executable}\n{TERMINAL}')
@@ -433,8 +438,8 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 return once(view=once(named=named)['id'], **request)
 
             def start(name, home=home):
-                tmux('new-session', '-d', '-s', name, '-x', '120', '-y', '30', '-c', str(project),
-                     '-e', f'CODEX_HOME={home}', str(codex))
+                codex_screen.start(tmux, SERVER, name, str(project), [str(codex)], ENV,
+                                   more=('-e', f'CODEX_HOME={home}'))
                 pids[name] = int(tmux('display-message', '-p', '-t', name, '#{pane_pid}'))
                 wait_for(lambda: agent(name), lambda: f'{name} is not listed: {shown()}')
                 wait_for(lambda: 'Ask Codex' in tmux('capture-pane', '-p', '-t', name), f'{name} drew nothing')
@@ -679,3 +684,4 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             if ready.exists() and alive(int(ready.read_text())):
                 os.kill(int(ready.read_text()), signal.SIGKILL)
         subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)
+        codex_screen.detach()

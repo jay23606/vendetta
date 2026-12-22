@@ -332,6 +332,14 @@ impl Harness for Served {
         Ok(self.kit.typed(screen, text))
     }
 
+    fn holds(
+        &self,
+        screen: &crate::native::Drawn,
+        text: &str,
+    ) -> Result<Option<crate::native::Typed>> {
+        Ok(self.kit.holds(screen, text))
+    }
+
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
         calls::launch(&self.kit, launch)
     }

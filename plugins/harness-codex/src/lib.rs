@@ -69,7 +69,11 @@ impl Plugin for Codex {
         blocker::blocker(screen)
     }
 
-    fn typed(&self, screen: &str, text: &str) -> Option<vendetta_harness::native::Typed> {
+    fn holds(
+        &self,
+        screen: &vendetta_harness::native::Drawn,
+        text: &str,
+    ) -> Option<vendetta_harness::native::Typed> {
         composer::typed(screen, text)
     }
 

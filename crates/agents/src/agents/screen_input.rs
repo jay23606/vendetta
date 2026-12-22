@@ -544,9 +544,9 @@ fn queued_now(typed: &Typed, was: &Typed) -> bool {
 /// What the prompt of `agent`'s terminal holds of `text`, as its harness reads
 /// the screen now; none when the prompt does not show or holds anything else.
 pub fn holds(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal, text: &str) -> Option<Typed> {
-    let screen = host.capture(pane?, 0).ok()?;
+    let screen = crate::terminals::screen::drawn(&host.screen(pane?).ok()?);
     let link = crate::agents::harness_link::link(agent.provider.as_str()).ok()?;
-    link.get().typed(&screen, text).ok().flatten()
+    link.get().holds(&screen, text).ok().flatten()
 }
 
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell
