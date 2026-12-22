@@ -11,6 +11,7 @@ import { pageKey } from "../../model/slices/ui";
 import { store, useApp } from "../../model/store";
 import { bring, inSight } from "../answerGuard";
 import { type Confirmation, ConfirmDialog, Dialog, Empty, SkeletonRows, cx } from "../common";
+import { covered } from "../viewport";
 import { FilterSheetBody, facetsOf } from "./filters";
 import { useFlip } from "./motion";
 import { type AppDialog, AppDialogs, type LaneCards, Page, type PageContext, RESTORE_MS, SPLIT_WIDTH, followOn, openingName, shown, shownChildren, text, toneClass } from "./page/context";
@@ -139,7 +140,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable], dialog, .menu-layer") || document.querySelector("dialog[open]")) return;
+      if (target?.closest("input, textarea, select, [contenteditable], dialog, .menu-layer") || covered()) return;
       // A button on a card takes its own press.
       if ((event.key === "Enter" || event.key === " ") && target?.closest("button, a")) return;
       if (event.key === "/" && search.current) {

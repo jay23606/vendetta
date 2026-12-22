@@ -7,6 +7,7 @@ import type { VoicePhase } from "../model/speech";
 import type { CallPhase } from "../model/voice/call";
 import { store, useApp } from "../model/store";
 import { Button, TeamTags, cx } from "./common";
+import { covered } from "./viewport";
 
 /** Blue while it is the owner's turn, green while either speaks, as on iOS. */
 function phaseText(phase: VoicePhase, heard: boolean): { status: string; hint: string; tone: string } {
@@ -66,6 +67,23 @@ function Who({ name, topic }: { name: string; topic: string | undefined }) {
   );
 }
 
+/** Escape ends the talk, but not one that closes what stands over the page: that is read before anything closes. */
+function useEscapeEnds() {
+  useEffect(() => {
+    let over = false;
+    const read = () => void (over = covered());
+    const end = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !over) store.endVoiceMode();
+    };
+    window.addEventListener("keydown", read, true);
+    window.addEventListener("keydown", end);
+    return () => {
+      window.removeEventListener("keydown", read, true);
+      window.removeEventListener("keydown", end);
+    };
+  }, []);
+}
+
 /** Talking with the agent instead of typing: an orb that follows your voice, what is happening, and how to leave. */
 export function VoicePanel({ showsChat, floating }: { showsChat?: boolean; floating?: boolean }) {
   const call = useApp((s) => !!s.voiceCall);
@@ -80,13 +98,7 @@ function ModePanel({ showsChat, floating }: { showsChat?: boolean; floating?: bo
   const name = useApp((s) => (s.voiceMode ? (s.voiceMode.topic && s.state.topics[s.voiceMode.topic]?.master ? "Master" : displayName(s.state, s.voiceMode.topic)) : ""));
   const [drag, setDrag] = useState(0);
   const start = useRef<number | null>(null);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector("dialog[open]")) store.endVoiceMode();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
+  useEscapeEnds();
   if (!voice) return null;
   const { status, hint, tone } = phaseText(phase, heard);
   return (
@@ -245,13 +257,7 @@ function MuteButton({ size }: { size?: "sm" }): ReactNode {
 function CallPanel({ showsChat, floating }: { showsChat?: boolean; floating?: boolean }) {
   const { call, phase, working, name } = useCall();
   const level = useApp((s) => s.voiceCall?.level ?? 0);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector("dialog[open]")) store.endVoiceMode();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
+  useEscapeEnds();
   if (!call) return null;
   const { status, hint, tone } = callText(phase, name, working);
   const moving = phase === "listening" || phase === "hearing" || phase === "speaking";

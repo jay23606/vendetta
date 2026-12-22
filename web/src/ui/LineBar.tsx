@@ -74,10 +74,10 @@ export function LineBar({ strip }: { strip: boolean }) {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
       const letter = event.key.toLowerCase();
-      // Whatever stands over the line, M still mutes it.
+      // Whatever stands over the line, M mutes it; it listens again only in sight.
       if (letter === "m" && !event.defaultPrevented && !(target && isTextField(target))) {
         event.preventDefault();
-        store.voiceMode?.setMuted(store.voiceMode.phase !== "muted");
+        if (!event.repeat) store.voiceMode?.setMuted(covered() || store.voiceMode.phase !== "muted");
         return;
       }
       if (covered()) return;

@@ -2,7 +2,7 @@
 // what stood there before. A key held down answers nothing, and a key or a word nothing that can't be seen.
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type OpenOptions, all, mock, openApp, openPhoto, poll, screen, sentFrames, waitFor, within } from "../test/app";
+import { type OpenOptions, all, mock, openApp, openPhoto, poll, row, screen, sentFrames, waitFor, within } from "../test/app";
 
 /** How long the answers hold still here: until `settle`, however slow the machine. */
 const HOLD = 61_234;
@@ -338,18 +338,43 @@ test("Chat: no digit or Ctrl+Enter answers a question behind a photo", async () 
   await poll(() => presses.length, (n) => expect(n).toBe(1));
 });
 
-test("Command mode: a photo over it takes Escape alone, and M still mutes", async () => {
+test("Command mode: a photo over it takes Escape alone, and M only mutes", async () => {
   const { store, user } = await open("#/");
   act(() => store.enterCommand());
   await waitFor(() => expect(store.voiceMode).toBeDefined());
   const { openMedia } = await import("../model/viewer");
   act(() => openPhoto(openMedia));
   await screen.findByRole("dialog", { name: "Photos and videos" });
-  await user.keyboard("m");
+  // Unseen, it never listens again.
+  await user.keyboard("mm");
   expect(store.voiceMode!.phase).toBe("muted");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Photos and videos" })).toBeNull());
   expect(store.command).toBeDefined();
+  await user.keyboard("m");
+  expect(store.voiceMode!.phase).not.toBe("muted");
+  // Held down, once.
+  fireEvent.keyDown(document.body, { key: "m", code: "KeyM", repeat: true });
+  expect(store.voiceMode!.phase).not.toBe("muted");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(store.command).toBeUndefined());
+});
+
+test("Voice mode: Escape that closes a photo or a menu over it ends no talk", async () => {
+  const { store, user } = await open("#/tasks");
+  act(() => store.startVoiceMode("t4"));
+  await waitFor(() => expect(document.querySelector(".voice-panel")).not.toBeNull());
+  const { openMedia } = await import("../model/viewer");
+  act(() => openPhoto(openMedia));
+  await screen.findByRole("dialog", { name: "Photos and videos" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Photos and videos" })).toBeNull());
+  expect(store.voiceMode).toBeDefined();
+  await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
+  await screen.findByRole("menu");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  expect(store.voiceMode).toBeDefined();
+  await user.keyboard("{Escape}");
+  expect(store.voiceMode).toBeUndefined();
 });
