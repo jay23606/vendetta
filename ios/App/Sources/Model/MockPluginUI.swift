@@ -231,6 +231,7 @@ extension MockSocket {
         var laneKeys: [JSON] = []
         var needs = 0
         var projects: [(needs: Bool, name: String)] = []
+        var liveProjects: Set<String> = []
         var providers: Set<String> = []
         var leaders: [(key: String, title: String)] = []
         for lane in lanes {
@@ -239,6 +240,7 @@ extension MockSocket {
                 let card = key(agent)
                 let project = agent["project"].string ?? ""
                 let provider = agent["provider"].string ?? ""
+                if lane.id != "ended", !project.isEmpty { liveProjects.insert(project) }
                 if let at = projects.firstIndex(where: { $0.name == project }) {
                     projects[at].needs = projects[at].needs || lane.id == "needs"
                 } else {
@@ -402,7 +404,7 @@ extension MockSocket {
             coming.append(.string("task:\(id)"))
         }
         let projectNames = Set(projects.map(\.name).filter { !$0.isEmpty } + Self.projects.values)
-        let activeCount = projects.filter { !$0.name.isEmpty }.count
+        let activeCount = liveProjects.count
         let projectsText = projectNames.isEmpty ? "No projects"
             : activeCount > 0 ? "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects") · \(activeCount) active"
             : "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects")"

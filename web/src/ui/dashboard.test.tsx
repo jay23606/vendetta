@@ -238,7 +238,8 @@ describe("desktop", () => {
     for (const title of ["Docs lead", "Changelog sweep", "API reference lead", "Endpoint examples", "Error codes table"]) expect(card(title)).not.toBeNull();
     expect(card("Web client parity")).toBeNull();
     // With a project: only the team's agents in it.
-    await user.click(filters().getByRole("button", { name: "docs-site" }));
+    await user.click(filters().getByRole("button", { name: "Any project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await waitFor(() => expect(card("Changelog sweep")).toBeNull());
     expect(card("Endpoint examples")).not.toBeNull();
     expect(within(active()!).getByText("Team: Docs lead")).toBeInTheDocument();

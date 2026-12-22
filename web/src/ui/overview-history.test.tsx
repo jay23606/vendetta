@@ -171,10 +171,11 @@ test("moves a conversation to the top of History with a fresh age when its turn 
   await waitFor(() => expect(pantry()).toBeDefined());
   expect(pantry()!.querySelector(".row__time")).not.toHaveTextContent(/^now$/);
   expect(live()[1].querySelector(".row__title")).not.toHaveTextContent(/^Pantry sync$/);
-  // A turn starts and ends with History open: only its chat's topic events reach the app.
+  // A turn starts and ends with History open: only its chat's own events reach the app.
   await mock("/state?topic=t9&state=running");
+  await mock("/say?topic=t9&text=Synced.");
   await mock("/state?topic=t9&state=idle");
-  // Right after the running agent (the muted one starting sits below), with the age the worker now lists.
+  // Right after the running agent (the muted one starting sits below), with the age its chat now has.
   await waitFor(() => expect(live()[1].querySelector(".row__title")).toHaveTextContent(/^Pantry sync$/));
   await waitFor(() => expect(pantry()!.querySelector(".row__time")).toHaveTextContent(/^now$/));
 });

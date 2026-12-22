@@ -312,6 +312,7 @@ pub fn build_with(
     let (asking, busy) = (seen(&shown.needs), seen(&shown.working));
     let mut lanes = Vec::new();
     let mut projects: Vec<(bool, String)> = Vec::new();
+    let mut live_projects = BTreeSet::new();
     let mut providers = BTreeSet::new();
     let mut leaders: Vec<(String, String)> = Vec::new();
     // Every card in lane order: its key, and whether it needs the owner.
@@ -333,6 +334,9 @@ pub fn build_with(
             let needs = id == "needs";
             let agent_project = text(&agent["project"]).to_owned();
             let provider = text(&agent["provider"]).to_owned();
+            if name != "ended" && !agent_project.is_empty() {
+                live_projects.insert(agent_project.clone());
+            }
             match projects.iter_mut().find(|(_, p)| *p == agent_project) {
                 Some(entry) => entry.0 |= needs,
                 None => projects.push((needs, agent_project.clone())),
@@ -547,7 +551,7 @@ pub fn build_with(
         }
         seen.len()
     };
-    let active_projects = projects.iter().filter(|(_, p)| !p.is_empty()).count();
+    let active_projects = live_projects.len();
     let projects_text = if total_projects == 0 {
         "None yet".to_owned()
     } else if active_projects > 0 {

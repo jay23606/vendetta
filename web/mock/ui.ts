@@ -223,7 +223,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   const knownProjects = new Set(projects.filter((p) => p.name).map((p) => p.name));
   for (const r of projectChoices(false).projects) if (r.name) knownProjects.add(r.name);
   const totalProjects = knownProjects.size;
-  const activeProjects = projects.filter((p) => p.name).length;
+  const activeProjects = new Set([...o.attention, ...o.running, ...o.ready].map((a) => a.project).filter(Boolean)).size;
   const projectsText = totalProjects === 0 ? "None yet" : activeProjects > 0 ? `${totalProjects} · ${activeProjects} active` : String(totalProjects);
   nodes["coming:projects"] = { kind: "row", title: "Projects", spans: [{ text: projectsText, faint: true }], on: { page: "projects" } };
   coming.push("coming:projects");
