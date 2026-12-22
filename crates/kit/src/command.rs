@@ -511,6 +511,24 @@ pub fn priority_cards(
     topics: &BTreeMap<String, Topic>,
     messages: &BTreeMap<String, Vec<Message>>,
 ) -> Vec<PriorityCard> {
+    cards(topics, messages, covered)
+}
+
+/// The same for every agent, a team's members too: what the owner can answer where it shows.
+pub fn open_cards(
+    topics: &BTreeMap<String, Topic>,
+    messages: &BTreeMap<String, Vec<Message>>,
+) -> Vec<PriorityCard> {
+    cards(topics, messages, |topic, _| {
+        !topic.master && topic.state != AgentState::Exited
+    })
+}
+
+fn cards(
+    topics: &BTreeMap<String, Topic>,
+    messages: &BTreeMap<String, Vec<Message>>,
+    covered: impl Fn(&Topic, CardKind) -> bool,
+) -> Vec<PriorityCard> {
     let mut out = Vec::new();
     for topic in topics.values() {
         let Some(list) = messages.get(&topic.id) else {

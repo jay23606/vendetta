@@ -93,9 +93,6 @@ struct ChatStrip: View {
         if let strip = feed.strip { return strip }
         guard let info = feed.topic else { return nil }
         let state = model.shownState(info)
-        if state == .exited {
-            return StripLine(state: state, text: info.ended == nil ? "Ended, a message starts it again" : "Ended")
-        }
         if let plan = feed.plan { return StripLine(state: state, text: plan.step ?? "Plan done") }
         if feed.queued || feed.cards != nil { return StripLine(state: state, text: Self.queued(feed) ?? "Queued") }
         if let subagents = feed.words.subagents { return StripLine(state: state, text: "\(subagents) working") }
@@ -280,7 +277,7 @@ struct WorkSheet: View {
                     .secondFont().foregroundStyle(Quiet.ink2).modifier(WorkRow())
             }
             ForEach(cards) { card in
-                QueuedCardView(topic: topic, card: card, lines: 4) { editing = card }
+                QueuedCardView(topic: topic, card: card, lines: 4, headed: true) { editing = card }
                     .modifier(WorkRow())
                     .moveDisabled(!items.contains { $0.id == card.id } || items.count < 2)
             }
@@ -348,6 +345,8 @@ struct QueuedCardView: View {
     let topic: String
     let card: QueuedCard
     var lines = 2
+    /// Its list stands under its own "Queued".
+    var headed = false
     let edit: () -> Void
 
     var body: some View {
@@ -355,7 +354,9 @@ struct QueuedCardView: View {
             Text(card.text).secondFont().foregroundStyle(Quiet.ink).lineLimit(lines)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 20) {
-                Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                if card.sending || !headed {
+                    Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                }
                 Spacer(minLength: 0)
                 ForEach(card.actions, id: \.self) { action in
                     Button(label(action)) { run(action) }
@@ -372,7 +373,8 @@ struct QueuedCardView: View {
         switch action {
         case .sendNow: "Send now"
         case .edit: "Edit"
-        case .remove: "Remove"
+        // A prompt its harness holds is cancelled, as its mark in the chat then says.
+        case .remove: card.waits == .harness ? "Cancel" : "Remove"
         }
     }
 

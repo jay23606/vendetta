@@ -137,6 +137,8 @@ public struct StripLine: Equatable, Sendable {
         public var resetsMs: Int64?
         /// When the turn started, or when it began to wait.
         public var sinceMs: Int64?
+        /// An ended conversation that a message can't start again.
+        public var over = false
         public var nowMs: Int64 = 0
 
         public init(state: AgentState) { self.state = state.rawValue }

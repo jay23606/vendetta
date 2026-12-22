@@ -7,8 +7,9 @@ import { fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
 import { questionCard } from "../kit/question";
 import { type Schedule, scheduleName } from "../kit/schedules";
 import { type PersonalTask, agenda, overdue, snoozed } from "../kit/tasks";
+import { formatTime, validZone } from "../kit/time";
 import { ago } from "../kit/words";
-import { type PriorityCard, priorityCards } from "../model/priority";
+import { type PriorityCard, openCards } from "../model/priority";
 import { routePath, store, useApp } from "../model/store";
 import { AskCard, approvalSays } from "./AskCard";
 import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx } from "./common";
@@ -115,14 +116,24 @@ function Asking({ card }: { card: PriorityCard }) {
   );
 }
 
-/** One that waits with nothing to press here: out of usage, or a question answered only in its chat. */
+/** One that waits with nothing to press here: out of usage, or a dialog only its chat or terminal answers. */
 function Waiting({ topic }: { topic: string }) {
   const info = useApp((s) => s.state.topics[topic]);
   const since = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
   const words = useRowWords(info);
   useMinute();
   if (!info) return null;
-  return <AskCard topic={topic} state={info.state} href={hrefOfTopic(topic)} says={words.ask ?? undefined} end={since ? <span className="num">{ago(since)}</span> : undefined} />;
+  return (
+    <AskCard topic={topic} state={info.state} href={hrefOfTopic(topic)} says={words.ask ?? undefined} end={since ? <span className="num">{ago(since)}</span> : undefined}>
+      {info.state !== "limited" && (
+        <div className="card__actions">
+          <Button size="sm" onClick={() => store.show({ kind: "topic", topic })}>
+            Open
+          </Button>
+        </div>
+      )}
+    </AskCard>
+  );
 }
 
 /** A line of what comes up: when, what, and where it belongs. */
@@ -147,7 +158,7 @@ function Next({ schedules }: { schedules: Schedule[] }) {
       {next.length === 0 && <p className="home__none">Nothing scheduled</p>}
       <div className="rows when-lines">
         {next.map((x) => (
-          <Line key={x.id} href={`#/${routePath({ kind: "schedule", id: x.id })}`} at={when(x.nextRun!.getTime(), Date.now(), x.timezone).split(" · ")[0]} what={scheduleName(x)} where={x.tmuxSession} />
+          <Line key={x.id} href={`#/${routePath({ kind: "schedule", id: x.id })}`} at={when(x.nextRun!.getTime()).split(" · ")[0]} what={scheduleName(x)} where={x.tmuxSession} />
         ))}
       </div>
     </Part>
@@ -169,6 +180,7 @@ function Today() {
   }, [list]);
   // Without a task list, or before it is read, there is nothing to say of today.
   if (!list?.available) return null;
+  const zone = validZone(list.timezone) ? list.timezone : undefined;
   return (
     <Part title="Today">
       {rows.length === 0 && <p className="home__none">Nothing due</p>}
@@ -177,7 +189,7 @@ function Today() {
           <Line
             key={row.id}
             href={`#/${routePath({ kind: "tasks", task: row.task.id })}`}
-            at={row.late ? "overdue" : row.time ? row.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "today"}
+            at={row.late ? "overdue" : row.time ? formatTime(row.time, zone) : "today"}
             late={row.late}
             what={row.task.title}
             where={row.task.projectIds[0]}
@@ -207,7 +219,7 @@ export function Home() {
   const [confirm, setConfirm] = useState<Confirmation>();
   // The list's own Needs you, in its order: a snoozed or settled chat's ask stays out.
   const needs = useMemo(() => {
-    const cards = [...priorityCards(state)].sort((a, b) => a.ts - b.ts);
+    const cards = openCards(state).sort((a, b) => a.ts - b.ts);
     return (sectionOf(sections, "needs_you")?.rows ?? []).map((row) => ({ topic: row.topic, cards: cards.filter((card) => card.topic === row.topic) }));
   }, [state, sections]);
   const unread = useMemo(() => (sectionOf(sections, "review")?.rows ?? []).flatMap((row) => (state.topics[row.topic] && !state.topics[row.topic].master && chat.unread(state, row.topic) > 0 ? [state.topics[row.topic]] : [])), [sections, state]);
