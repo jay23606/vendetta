@@ -159,8 +159,9 @@ export const TopicRow = memo(function TopicRow({
   const words = useRowWords(topic, look.state);
   const says = useSays(topic, words, look.unread);
   const manager = useApp((s) => (depth === 0 && !topic.master ? s.managerNameOf(topic.id) : undefined));
-  // Put away or over, its title is enough, but where a search found it.
-  const brief = !query.trim() && (topic.state === "exited" || !!topic.settled || (topic.snoozedUntilMs ?? 0) > Date.now()) && !topic.start && !topic.master;
+  const over = !query.trim() && (topic.state === "exited" || !!topic.settled || (topic.snoozedUntilMs ?? 0) > Date.now()) && !topic.start && !topic.master;
+  // Put away or over, its title is enough, but where a search found it, or it folds its team on its second line.
+  const brief = over && team === undefined;
   const body = (
     <>
       {selecting && (
@@ -210,7 +211,7 @@ export const TopicRow = memo(function TopicRow({
   return (
     <div
       // While choosing, only the chosen rows stand out.
-      className={cx("row", "row--chat", selected && !selecting && "is-selected", look.unread && "is-unread", words.ask && "is-asking", brief && "is-over", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
+      className={cx("row", "row--chat", selected && !selecting && "is-selected", look.unread && "is-unread", words.ask && "is-asking", over && "is-over", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
       ref={swipe.ref}
       style={depth > 0 ? { ...swipe.style, "--depth": depth } as React.CSSProperties : swipe.style}
       data-depth={depth || undefined}
