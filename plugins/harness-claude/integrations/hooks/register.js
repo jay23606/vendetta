@@ -478,10 +478,12 @@ export const register = on => {
     }
     catch (error) { bridge.state = 'unknown'; void bridge.publish(api); throw error; }
   });
-  // The main loop's call runs: its check, and the dialog or auto mode's
-  // review of an ask, are behind it, and its turn runs (#225).
+  // A call runs: its check, and the dialog or auto mode's review of an ask,
+  // are behind it, and the main loop's turn runs (#225).
   on('tool.run', async ($, e, next) => {
-    if (e.agentId === undefined && bridge.toolRuns(e.tool_use_id)) void bridge.publish(nativeApi($));
+    const closed = bridge.askRuns(e.tool_use_id);
+    const runs = e.agentId === undefined && bridge.toolRuns(e.tool_use_id);
+    if (closed || runs) void bridge.publish(nativeApi($));
     return next(e);
   });
 };

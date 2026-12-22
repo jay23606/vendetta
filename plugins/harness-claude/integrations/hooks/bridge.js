@@ -684,9 +684,9 @@ export class NativeBridge {
   }
   // A permission dialog, the main loop's or a subagent's, holds the session
   // until the owner answers it in the terminal. Claude tells only when one
-  // opens, after an ask for a person; the call it asks about ending, or its
-  // loop's turn, closes it. An allowed call so reads as an approval until it
-  // ends. True when a dialog is known open for it at once.
+  // opens, after an ask for a person; the call it asks about running or ending,
+  // or its loop's turn ending, closes it. True when a dialog is known open for
+  // it at once.
   checked(e, result) {
     if (typeof e.tool_use_id !== 'string' || result?.decision !== 'ask' || e.approver !== 'person' ||
         e.tool === 'AskUserQuestion') return false;
@@ -800,6 +800,13 @@ export class NativeBridge {
     }
     ask.shown = true;
     return true;
+  }
+  // A call that runs is past its dialog, or auto mode let it run with none.
+  // True when its dialog was shown.
+  askRuns(id) {
+    const shown = this.asks.get(id)?.shown === true;
+    this.asks.delete(id);
+    return shown;
   }
   // A subagent's call ending closes its ask; true when what is shown changed.
   callEnded(id) {
@@ -1603,10 +1610,18 @@ export class NativeBridge {
     this.waits++;
     this.waitingBeats = 0;
     if (this.dialog?.key.startsWith('waiting:')) this.closeDialog(api);
-    if (!this.dialogsByState || waitingOn !== PERMISSION_PROMPT) return;
-    const opened = [...this.asks.values()].filter(ask => !ask.shown);
-    for (const ask of opened) ask.shown = true;
-    if (opened.length) this.dialogShown(api, opened.map(ask => ask.agent).filter(agent => agent !== null));
+    if (!this.dialogsByState) return;
+    // Which call it waits on Claude does not say: each asked about that has
+    // not run may be it. One that auto mode still reviews is told with it, at
+    // the longest until Claude waits on nobody.
+    if (waitingOn === PERMISSION_PROMPT) {
+      const opened = [...this.asks.values()].filter(ask => !ask.shown);
+      for (const ask of opened) ask.shown = true;
+      if (opened.length) this.dialogShown(api, opened.map(ask => ask.agent).filter(agent => agent !== null));
+    } else if (waitingOn === null && this.asking()) {
+      for (const ask of this.asks.values()) ask.shown = false;
+      void this.publish(api);
+    }
   }
   // Tells of a dialog nothing described that a running turn waits on (Claude's
   // own, after a flagged message), and looks whether a known one still holds
