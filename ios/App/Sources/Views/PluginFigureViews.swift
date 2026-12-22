@@ -101,10 +101,13 @@ struct UiGauges: View {
     var scope: UiScope
     /// Spread over the whole width, as under a phone's title.
     var fills = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if !keys.isEmpty {
-            HStack(spacing: 16) {
+            // At the largest letters a name and its figure take a line of their own.
+            let layout = fills && typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
                 ForEach(keys, id: \.self) { key in
                     if let meter = scope.read(key).meter { UiMeterView(meter: meter, fills: fills) }
                 }

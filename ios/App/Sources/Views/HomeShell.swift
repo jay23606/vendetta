@@ -199,7 +199,7 @@ struct HomeHeader: View {
             } else {
                 Menu { items } label: {
                     HStack(spacing: 6) {
-                        Text(grouping.title).screenTitle()
+                        Text(grouping.title).screenTitle().minimumScaleFactor(0.6)
                         Image(systemName: "chevron.down").symbolSize(14, .semibold).foregroundStyle(Quiet.muted)
                             .padding(.top, 4)
                     }
