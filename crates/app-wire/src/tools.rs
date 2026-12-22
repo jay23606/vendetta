@@ -202,8 +202,6 @@ pub struct ToolRun {
     pub spoken: String,
     /// What it did, in the order a line shows it: only the kinds it has.
     pub work: Vec<WorkCount>,
-    /// Calls in the run, edits included.
-    pub tools: u32,
     /// How long it took, in seconds, when the chat's times tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seconds: Option<u32>,

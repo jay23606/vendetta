@@ -298,7 +298,6 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
                 spoken: spoken(&label, &work, run.added, run.removed),
                 label,
                 work,
-                tools: calls,
                 seconds,
                 added: run.added,
                 removed: run.removed,

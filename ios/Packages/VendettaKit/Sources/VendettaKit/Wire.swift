@@ -2120,8 +2120,6 @@ public struct WireToolRun: Codable, Equatable, Sendable {
 	public let spoken: String
 	/// What it did, in the order a line shows it: only the kinds it has.
 	public let work: [WireWorkCount]
-	/// Calls in the run, edits included.
-	public let tools: UInt32
 	/// How long it took, in seconds, when the chat's times tell.
 	public let seconds: UInt32?
 	/// Lines the run's live edits added and removed; zero without any.
@@ -2132,11 +2130,10 @@ public struct WireToolRun: Codable, Equatable, Sendable {
 	/// The `Tool` and `Thinking` parts it folds, in order; its edit cards follow it as parts of their own.
 	public let parts: [WirePart]
 
-	public init(label: String, spoken: String, work: [WireWorkCount], tools: UInt32, seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
+	public init(label: String, spoken: String, work: [WireWorkCount], seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
 		self.label = label
 		self.spoken = spoken
 		self.work = work
-		self.tools = tools
 		self.seconds = seconds
 		self.added = added
 		self.removed = removed
