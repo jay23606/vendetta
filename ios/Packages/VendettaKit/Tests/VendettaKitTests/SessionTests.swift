@@ -335,6 +335,53 @@ final class SessionTests: XCTestCase {
         await session.stop()
     }
 
+    /// A request that waits behind a message as its link is replaced is lost with the link: never written to the
+    /// next, nor called offline once that one is up, when its caller may have asked again.
+    func testARequestInLineIsLostWithItsLink() async throws {
+        let welcome = #"{"type":"welcome","epoch":"e","seq":0}"#
+        let factory = ScriptedFactory([[welcome], [welcome]])
+        let session = await online(factory)
+        let message = Task { await session.sendChecked(["type": "message"], staleAfter: 0, pingWait: 60) }
+        let pinged = await eventually { factory.sent[0].contains(#"{"type":"ping"}"#) }
+        XCTAssertTrue(pinged)
+        let before = await session.last
+        let request = Task { await session.send(["type": "stop"]) }
+        let inLine = await eventually { await session.last != before }
+        XCTAssertTrue(inLine)
+        await session.reconnect()
+        let delivery = await message.value
+        XCTAssertEqual(delivery, .written)
+        let taken = await request.value
+        XCTAssertTrue(taken)
+        let types = try factory.sent.map { try $0.map { try JSON.parse($0)["type"].string } }
+        XCTAssertEqual(types, [["hello", "ping"], ["hello", "message"]])
+        await session.stop()
+    }
+
+    /// A check that ends unanswered after its link was replaced leaves the new one alone, still connecting.
+    func testACheckLeavesALinkReplacedMeanwhileAlone() async throws {
+        let welcome = #"{"type":"welcome","epoch":"e","seq":0}"#
+        let factory = ScriptedFactory([[welcome], []])
+        let session = await online(factory)
+        let silent = factory.connections[0]
+        silent.lock.withLock { silent.held = "ping" }
+        let sending = Task { await session.sendChecked(["type": "message"], staleAfter: 0, pingWait: 0, reconnectWait: 60) }
+        let pinged = await eventually { silent.lock.withLock { silent.asked == 2 } }
+        XCTAssertTrue(pinged)
+        await session.reconnect()
+        let replaced = await eventually { factory.sent.count == 2 && factory.sent[1].count == 1 }
+        XCTAssertTrue(replaced)
+        let next = factory.connections[1]
+        silent.lock.withLock { silent.held = nil }
+        let closed = await eventually(0.5) { next.isClosed }
+        XCTAssertFalse(closed)
+        next.reply(welcome)
+        let delivery = await sending.value
+        XCTAssertEqual(delivery, .written)
+        XCTAssertEqual(factory.sent.count, 2)
+        await session.stop()
+    }
+
     /// A silent link is pinged first; a pong means it lives, and the send goes on it.
     func testASilentLinkThatAnswersItsPingTakesTheSend() async throws {
         let factory = ScriptedFactory([[#"{"type":"welcome","epoch":"e","seq":0}"#]])

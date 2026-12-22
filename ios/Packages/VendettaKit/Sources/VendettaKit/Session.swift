@@ -72,7 +72,7 @@ public actor Session {
     var socket: SocketConnection?
     var task: Task<Void, Never>?
     /// The frame sent last, written or given up: the next one is written after it.
-    private var last: Task<SendDelivery, Never>?
+    private(set) var last: Task<SendDelivery, Never>?
     /// The closed link is being replaced on purpose: connect again without waiting.
     var replacing = false
     var wake: CheckedContinuation<Void, Never>?
@@ -191,11 +191,12 @@ public actor Session {
         return await write.value
     }
 
-    /// Send a request on the live connection; false when offline.
+    /// Send a request on the live connection; false when offline. One whose connection ends while it waits
+    /// its turn is lost with it, as one just written to it: the caller hears of both as the link changes.
     @discardableResult
     public func send(_ frame: JSON) async -> Bool {
         guard state == .online, let socket else { return false }
-        return await write(frame, on: socket) == .written
+        return await write(frame, on: socket) != .unconfirmed
     }
 
     /// Sends a message the owner wrote, checking the link first when it has
