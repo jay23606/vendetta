@@ -1,7 +1,7 @@
-//! One MCP client session to an upstream server: the server runs as the
-//! admin through `share::bridge` on one end of a socket pair, and this end
-//! speaks MCP to it. The gateway keeps one per upstream to list its tools,
-//! and one per upstream a target's session calls.
+//! One MCP client session to an upstream server: `http::serve` speaks to the
+//! server's URL on one end of a socket pair, and this end speaks MCP to it.
+//! The gateway keeps one per upstream to list its tools, and one per upstream
+//! a target's session calls.
 use super::{
     http::{self, CALLER_FIELD, MAX_LINE, Outcome},
     oauth::Tokens,
