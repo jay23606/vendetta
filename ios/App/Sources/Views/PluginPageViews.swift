@@ -32,6 +32,7 @@ enum UiSymbol {
         case "calculator": return "plus.forwardslash.minus"
         case "pin": return "pin"
         case "undo": return "arrow.uturn.backward"
+        case "refresh": return "arrow.clockwise"
         default: return ProviderSymbol(symbol ?? "box").systemName
         }
     }

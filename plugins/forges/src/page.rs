@@ -230,7 +230,7 @@ pub fn build(view: &View) -> (Value, usize) {
     );
     nodes.insert(
         "refresh".into(),
-        json!({"kind": "button", "label": "Refresh",
+        json!({"kind": "button", "label": "Refresh", "icon": {"symbol": "refresh"},
         "style": "ghost", "on": {"action": "refresh"}}),
     );
     nodes.insert("filters".into(), json!({"kind": "filter_bar", "facets": [

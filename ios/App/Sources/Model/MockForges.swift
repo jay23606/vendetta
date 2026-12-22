@@ -140,7 +140,7 @@ extension MockSocket {
             "kind": "header", "title": "Issues and pull requests", "subtitle": .string("\(open.count) open · \(mine) yours"),
             "search": true, "search_label": "Search issues and pull requests", "trailing": ["refresh"],
         ]
-        nodes["refresh"] = ["kind": "button", "label": "Refresh", "style": "ghost", "on": ["action": "refresh"]]
+        nodes["refresh"] = ["kind": "button", "label": "Refresh", "icon": ["symbol": "refresh"], "style": "ghost", "on": ["action": "refresh"]]
         nodes["filters"] = [
             "kind": "filter_bar",
             "facets": [

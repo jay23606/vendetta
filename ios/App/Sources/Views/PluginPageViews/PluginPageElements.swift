@@ -95,6 +95,14 @@ struct UiButton: View {
         Group {
             if iconOnly, let symbol {
                 Button(action: press) { Image(systemName: UiSymbol.system(symbol)) }
+            } else if style == "ghost", let symbol {
+                // A quiet one with an icon is its icon alone.
+                Button(action: press) {
+                    Image(systemName: UiSymbol.system(symbol))
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Quiet.ink2)
+                        .frame(width: 44, height: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             } else {
                 Button(action: press) {
                     HStack(spacing: 5) {

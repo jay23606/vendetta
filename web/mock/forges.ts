@@ -130,7 +130,7 @@ function listPage(): { title: string; root: string; nodes: Record<string, J> } {
   const yours = forgesBadge();
   nodes.top = { kind: "stack", axis: "column", children: ["head", "filters", "notices", "open", "closed"] };
   nodes.head = { kind: "header", title: "Issues and pull requests", subtitle: open.length ? `${open.length} open${yours ? ` · ${yours} yours` : ""}` : "Nothing open", search: true, search_label: "Search issues and pull requests", trailing: ["refresh"] };
-  nodes.refresh = { kind: "button", label: "Refresh", style: "ghost", on: { action: "refresh" } };
+  nodes.refresh = { kind: "button", label: "Refresh", icon: { symbol: "refresh" }, style: "ghost", on: { action: "refresh" } };
   nodes.filters = {
     kind: "filter_bar",
     facets: [

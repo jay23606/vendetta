@@ -168,10 +168,13 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
     );
   }
   const ask = readOf(node).ask;
-  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow.
+  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow. A phone has one.
   const icon = node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : node.back === true ? <ArrowLeft size={15} aria-hidden /> : undefined;
   const busy = useApp((s) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId })));
   const [asking, setAsking] = useState<UiAsk>();
+  if (node.back === true && c.narrow && !c.embedded) return null;
+  // A quiet one with an icon is its icon alone.
+  const alone = style === "ghost" && !!node.icon;
   const run = () => {
     if (ask) return setAsking(ask);
     if (!on) return;
@@ -180,8 +183,8 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
   };
   return (
     <>
-      <Button size="sm" variant={style} busy={busy} icon={icon} onClick={run} className={node.back === true ? "page-back" : undefined}>
-        {label}
+      <Button size="sm" variant={style} busy={busy} icon={icon} label={alone ? label : undefined} onClick={run} className={node.back === true ? "page-back" : undefined}>
+        {alone ? undefined : label}
       </Button>
       {asking && <AskDialog ask={asking} title={label} onClose={() => setAsking(undefined)} onChoose={(choice, fields) => c.follow(choice.on!, k, undefined, choice.index, false, fields)} />}
     </>
