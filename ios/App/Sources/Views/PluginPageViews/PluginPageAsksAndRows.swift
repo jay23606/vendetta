@@ -78,7 +78,6 @@ struct UiAskSheet: View {
                             Toggle(isOn: Binding(get: { switches[field.id] ?? field.value }, set: { switches[field.id] = $0 })) {
                                 Text(field.label).secondFont().foregroundStyle(Quiet.ink)
                             }
-                            .tint(Color.app)
                             .accessibilityIdentifier("ui-ask-field-\(field.id)")
                         } else if field.multiline {
                             // Text over lines: Return adds one; it scrolls within its box, so the choices stay below.

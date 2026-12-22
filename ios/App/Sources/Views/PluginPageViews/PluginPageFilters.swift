@@ -91,18 +91,17 @@ struct UiFilterBar: View {
 
     var body: some View {
         let all = (node["facets"].array ?? []).map(UiFacet.init)
-        // Switches lead, on every width; the rest are chips and menus.
+        // In a wide window switches lead, then chips and menus; a phone has them all in its filter sheet.
         let toggles = all.filter { $0.toggle && $0.options.count == 1 }
         let facets = all.filter { !($0.toggle && $0.options.count == 1) }
         VStack(alignment: .leading, spacing: 0) {
-            if !toggles.isEmpty {
+            if scope.wide, !toggles.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(toggles) { FacetToggle(facet: $0, filter: scope.filter, set: scope.setFilter) }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.side : 16)
+                .padding(.horizontal, Quiet.Metrics.side)
                 .padding(.top, 8)
-                .padding(.bottom, scope.wide ? 0 : 8)
             }
             if scope.wide {
                 ScrollView(.horizontal) {
@@ -305,7 +304,7 @@ struct ActiveFilters: View {
     }
 }
 
-/// The phone's filters: each facet's options as chips, in a sheet.
+/// The phone's filters in a sheet: its switches, then each facet's options as chips.
 struct FilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     var facets: [JSON]
@@ -315,8 +314,11 @@ struct FilterSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // The bar's switches stay on the page itself.
-                    ForEach(facets.map(UiFacet.init).filter { !$0.toggle }) { facet in
+                    let all = facets.map(UiFacet.init)
+                    ForEach(all.filter { $0.toggle && $0.options.count == 1 }) { facet in
+                        FacetToggle(facet: facet, filter: filter) { filter = $0 }
+                    }
+                    ForEach(all.filter { !($0.toggle && $0.options.count == 1) }) { facet in
                         if !facet.options.isEmpty || !filter.picked(facet.id).isEmpty {
                             Text(facet.label).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
                             FlowLayout(spacing: 6) {

@@ -125,7 +125,7 @@ struct TasksView: View {
                         Text(tasks.message ?? "Try again later.")
                     } actions: {
                         Button("Try Again") { model.refreshTasks() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(QuietButtonStyle(primary: true))
                     }
                 } else {
                     content(tasks)
@@ -173,10 +173,10 @@ struct TasksView: View {
             } description: {
                 Text(project.map { "No active tasks in \($0)." } ?? "No active tasks.")
             } actions: {
-                Button("New Task") { editing = .new(project) }.buttonStyle(.borderedProminent)
+                Button("New Task") { editing = .new(project) }.buttonStyle(QuietButtonStyle(primary: true))
             }
         }
-        // Every task by project, personal first, snoozed ones apart; or one project's by when.
+        // What is late or due today, then personal tasks and each project's, snoozed ones last; or one project's by when.
         ForEach(sections) { section in
             if let name = section.project {
                 Section {
@@ -191,7 +191,7 @@ struct TasksView: View {
                     rows(section.tasks)
                 }
             } else {
-                labelled(section.title, section.tasks)
+                labelled(section)
             }
         }
         if !finished.isEmpty {
@@ -219,7 +219,9 @@ struct TasksView: View {
             Section {
                 HStack(spacing: Quiet.Metrics.iconGap) {
                     Image(systemName: "tray").frame(width: Quiet.Metrics.icon).accessibilityHidden(true)
-                    Text(tasks.pending == 1 ? "1 capture is waiting for Master." : "\(tasks.pending) captures are waiting for Master.")
+                    Text(tasks.pending == 1
+                        ? "1 note is waiting for Master to make it a task."
+                        : "\(tasks.pending) notes are waiting for Master to make them tasks.")
                 }
                     .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
                     .padding(.top, Quiet.Metrics.labelAbove)
@@ -228,16 +230,17 @@ struct TasksView: View {
         }
     }
 
-    private func labelled(_ title: String, _ tasks: [PersonalTask]) -> some View {
+    /// Overdue, Today and the like. Their rows name their project, which the label does not.
+    private func labelled(_ section: TaskSection) -> some View {
         Section {
-            ListLabel(title, count: tasks.count).quietLabelRow()
-            rows(tasks)
+            ListLabel(section.title, count: section.tasks.count, tint: section.overdue ? Quiet.alarmInk : Quiet.muted).quietLabelRow()
+            rows(section.tasks, named: project == nil && !section.personal)
         }
     }
 
-    private func rows(_ tasks: [PersonalTask]) -> some View {
+    private func rows(_ tasks: [PersonalTask], named: Bool = false) -> some View {
         ForEach(tasks) { task in
-            TaskRow(task: task, busy: working.contains(task.id), complete: { complete(task) }, edit: { editing = .edit(task) })
+            TaskRow(task: task, named: named, busy: working.contains(task.id), complete: { complete(task) }, edit: { editing = .edit(task) })
                 .quietTaskRow()
                 .swipeActions(edge: .leading) {
                     Button { complete(task) } label: { Label("Done", systemImage: "checkmark") }
@@ -375,6 +378,8 @@ struct TaskMenu: View {
 
 struct TaskRow: View {
     let task: PersonalTask
+    /// Whether it says which project it is in: its section does not.
+    var named = false
     var busy = false
     let complete: () -> Void
     let edit: () -> Void
@@ -407,12 +412,8 @@ struct TaskRow: View {
                         .font(Quiet.Fonts.rowTitle)
                         .foregroundStyle(Quiet.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !task.details.isEmpty {
-                        Text(task.details).secondLine().lineLimit(2)
-                    }
-                    // When it is due, how urgent, and how it stands.
-                    if let line = TaskWords(task: task, now: now).line {
-                        line.font(Quiet.Fonts.meta).lineLimit(2)
+                    if let line = TaskWords(task: task, now: now, named: named).line {
+                        line.secondFont().lineLimit(2)
                     }
                 }
                 .padding(.vertical, 11)
@@ -449,11 +450,12 @@ struct TaskCheck: View {
     }
 }
 
-/// What matters about a task, each a word in its own tone: due (alarm once overdue, ask today),
-/// priority (alarm when urgent), started or blocked, and when a start or snooze falls.
+/// A task's second line: until when it is snoozed, when it is due and starts, how urgent it is, how it
+/// stands, its project where its section does not say it, and the first line of its notes.
 struct TaskWords {
     let task: PersonalTask
     let now: Date
+    var named = false
 
     var line: Text? {
         let words = words
@@ -465,21 +467,25 @@ struct TaskWords {
 
     var words: [(String, Color)] {
         var words: [(String, Color)] = []
-        if let deadline = task.deadline {
-            let calendar = Calendar.gregorian(TimeZone(identifier: deadline.zone) ?? .current)
-            let today = deadline.start.map { calendar.isDateInToday($0) } ?? false
-            words.append(("Due \(HubTimeText.describe(deadline))",
-                          task.overdue(at: now) ? Quiet.alarmInk : today ? Quiet.askInk : Quiet.ink2))
-        }
-        if task.priority >= .high {
-            words.append((task.priority.label, task.priority == .urgent ? Quiet.alarmInk : Quiet.ink))
-        }
-        if task.status == .inProgress { words.append((task.status.label, Quiet.liveInk)) }
-        if task.status == .blocked { words.append((task.status.label, Quiet.alarmInk)) }
-        if let scheduled = task.scheduled { words.append((HubTimeText.describe(scheduled), Quiet.ink2)) }
         if let snoozed = task.snoozedUntil, snoozed > now {
-            words.append(("Until \(HubTimeText.moment(snoozed, zone: task.deadline?.zone ?? task.scheduled?.zone))", Quiet.ink2))
+            let until = HubTimeText.moment(snoozed, zone: task.deadline?.zone ?? task.scheduled?.zone)
+            words.append(("Snoozed until \(HubTimeText.within(until))", Quiet.ink2))
         }
+        if let deadline = task.deadline {
+            words.append(("Due \(HubTimeText.within(HubTimeText.describe(deadline)))", task.overdue(at: now) ? Quiet.alarmInk : Quiet.ink2))
+        }
+        if let scheduled = task.scheduled {
+            let past = scheduled.start.map { $0 < Calendar.gregorian(scheduled.timeZone).startOfDay(for: now) } ?? false
+            words.append(("\(past ? "Planned" : "Starts") \(HubTimeText.within(HubTimeText.describe(scheduled)))", Quiet.ink2))
+        }
+        if task.priority >= .high { words.append((task.priority.label, Quiet.askInk)) }
+        if task.status == .inProgress { words.append(("In progress", Quiet.liveInk)) }
+        if task.status == .blocked { words.append((task.status.label, Quiet.askInk)) }
+        if named, let project = task.project { words.append((project, Quiet.ink2)) }
+        // Its first line, without a list's dash.
+        let notes = task.details.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isNewline }
+            .replacing(#/^[-*]\s+/#, with: "")
+        if !notes.isEmpty { words.append((String(notes), Quiet.muted)) }
         return words
     }
 }
@@ -516,6 +522,12 @@ enum HubTimeText {
         let timeZone = zone.flatMap { TimeZone(identifier: $0) } ?? .current
         let time = date.formatted(Date.FormatStyle(timeZone: timeZone).hour().minute())
         return "\(day(date, zone: zone)) \(time)"
+    }
+
+    /// The words inside a sentence: "today 14:00".
+    static func within(_ words: String) -> String {
+        for day in ["Today", "Tomorrow", "Yesterday"] where words.hasPrefix(day) { return words.prefix(1).lowercased() + words.dropFirst() }
+        return words
     }
 
     static func day(_ date: Date, zone: String?) -> String {

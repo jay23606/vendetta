@@ -2459,7 +2459,7 @@ RustBuffer uniffi_vendetta_kit_fn_func_task_priority_label(RustBuffer priority, 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_SECTIONS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_SECTIONS
-RustBuffer uniffi_vendetta_kit_fn_func_task_sections(RustBuffer tasks, double now_ms, int8_t by_project, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_func_task_sections(RustBuffer tasks, double now_ms, double tomorrow_ms, int8_t by_project, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_STATUS_LABEL

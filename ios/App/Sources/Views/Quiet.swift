@@ -443,18 +443,20 @@ struct ListLabel<Trailing: View>: View {
     var title: String
     var count: Int?
     var open: Bool?
+    var tint = Quiet.muted
     @ViewBuilder var trailing: Trailing
 
-    init(_ title: String, count: Int? = nil, open: Bool? = nil, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, tint: Color = Quiet.muted, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.count = count
         self.open = open
+        self.tint = tint
         self.trailing = trailing()
     }
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted).lineLimit(1).layoutPriority(1)
+            Text(title).font(Quiet.Fonts.section).foregroundStyle(tint).lineLimit(1).layoutPriority(1)
             if let count { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint) }
             if let open {
                 Image(systemName: "chevron.down")
@@ -473,8 +475,8 @@ struct ListLabel<Trailing: View>: View {
 }
 
 extension ListLabel where Trailing == EmptyView {
-    init(_ title: String, count: Int? = nil, open: Bool? = nil) {
-        self.init(title, count: count, open: open) { EmptyView() }
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, tint: Color = Quiet.muted) {
+        self.init(title, count: count, open: open, tint: tint) { EmptyView() }
     }
 }
 
@@ -577,6 +579,27 @@ extension View {
         overlay(alignment: .bottom) {
             if shown { Hairline().padding(.leading, leading).padding(.trailing, -Quiet.Metrics.side) }
         }
+    }
+}
+
+/// A button in words: the one that goes on filled with ink, every other outlined.
+struct QuietButtonStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+        configuration.label
+            .secondFont(primary ? .semibold : .medium)
+            .lineLimit(1)
+            .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(primary ? Quiet.ink : Color.clear, in: shape)
+            .overlay(shape.strokeBorder(primary ? Color.clear : Quiet.rule2))
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+            // 44 pt to tap, 36 pt to see.
+            .contentShape(Rectangle().inset(by: -4))
     }
 }
 

@@ -172,36 +172,89 @@ enum UiTime {
     }
 }
 
-/// A row's inline parts.
-/// A row's quiet line: its project's mark and name, then its parts, apart by
-/// dots, in one text that wraps between words rather than cutting any.
+/// What a row is of and how it stands, one part after another in one grey: its kicker, its project
+/// unless the row already says it, then its parts. The time and the lines added and removed end it,
+/// whole however long the rest is.
 struct UiSpanLine: View {
-    var spans: [JSON]
-    /// The project's name and colour, leading the line.
-    var project: (name: String, color: Color?)?
+    var node: JSON
     var now: Date
+    /// Runs over as many lines as it takes, as on a narrow card.
+    var wraps = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(node: JSON, now: Date, wraps: Bool = false) {
+        self.node = node
+        self.now = now
+        self.wraps = wraps
+    }
+
+    /// Parts alone, as a picker's options have.
+    init(spans: [JSON], now: Date) {
+        self.init(node: ["spans": .array(spans)], now: now)
+    }
+
+    static func draws(_ node: JSON) -> Bool {
+        node["spans"].array?.isEmpty == false || named(node) != nil || (node["title"].string != nil && node["kicker"].string?.isEmpty == false)
+    }
+
+    private static func named(_ node: JSON) -> String? {
+        guard let project = node["project"]["name"].string, project != node["title"].string else { return nil }
+        let said = (node["kicker"].string ?? "").split { $0 == "/" || $0 == " " }.contains { $0 == project }
+        return said ? nil : project
+    }
+
+    /// Its words of its own, which join the line of a row in a list.
+    private var words: Text? {
+        guard !wraps, let text = node["text"].string, !text.isEmpty else { return nil }
+        return Text(text).foregroundStyle(Quiet.ink2)
+    }
 
     var body: some View {
-        var parts: [Text] = []
-        if let project {
-            parts.append(
-                Text(Image(systemName: "square.fill")).font(.system(size: 9)).foregroundColor(project.color ?? Quiet.rule2)
-                    + Text("\u{2009}" + project.name).foregroundColor(Quiet.ink2))
-        }
-        for span in spans {
-            if span["time"].number != nil {
-                parts.append(Text(UiTime.words(span, now: now, short: false).replacingOccurrences(of: " ", with: "\u{00A0}")).foregroundColor(UiTone.color(span["tone"].string) ?? Quiet.muted))
-            } else if let text = span["text"].string, !text.isEmpty {
-                let color = UiTone.color(span["tone"].string) ?? (span["faint"] == true ? Quiet.muted : Quiet.ink2)
-                let part = Text(text.replacingOccurrences(of: " ", with: "\u{00A0}")).foregroundColor(color)
-                parts.append(span["mono"] == true ? part.font(Quiet.Fonts.time) : part)
+        let spans = node["spans"].array ?? []
+        let ends = spans.last?["time"].number != nil
+        let stats = spans.first { Self.stats($0) != nil }.flatMap(Self.stats)
+        let facts: [Text] =
+            [node["kicker"].string.flatMap { $0.isEmpty ? nil : Text($0).foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ink2) },
+             Self.named(node).map { Text($0).foregroundStyle(Quiet.ink2) }].compactMap { $0 }
+            + (ends ? spans.dropLast() : spans[...]).filter { Self.stats($0) == nil }.compactMap(part) + [words].compactMap { $0 }
+        let time = ends ? spans.last.flatMap(part) : nil
+        if wraps || typeSize.isAccessibilitySize {
+            joined(facts + [time, stats].compactMap { $0 }).secondFont()
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(spacing: 0) {
+                if !facts.isEmpty { joined(facts).lineLimit(1) }
+                if let time { (facts.isEmpty ? time : Self.dot + time).lineLimit(1).fixedSize() }
+                if let stats {
+                    Spacer(minLength: 8)
+                    stats.lineLimit(1).fixedSize()
+                }
             }
+            .secondFont()
         }
-        let dot = Text(" · ").foregroundColor(Quiet.faint)
-        let line = parts.enumerated().reduce(Text("")) { line, item in item.offset == 0 ? item.element : line + dot + item.element }
-        return line.secondFont()
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static var dot: Text { Text(" · ").foregroundStyle(Quiet.faint) }
+
+    private func joined(_ parts: [Text]) -> Text {
+        parts.dropFirst().reduce(parts.first ?? Text("")) { $0 + Self.dot + $1 }
+    }
+
+    private func part(_ span: JSON) -> Text? {
+        let color = UiTone.color(span["tone"].string)
+        if span["time"].number != nil {
+            return Text(UiTime.words(span, now: now, short: false)).foregroundStyle(color ?? Quiet.muted)
+        }
+        guard let text = span["text"].string, !text.isEmpty else { return nil }
+        let words = Text(text).foregroundStyle(color ?? (span["faint"] == true ? Quiet.muted : Quiet.ink2))
+        return span["mono"] == true ? words.font(Quiet.Fonts.time) : words
+    }
+
+    /// Lines added and removed, as a plugin words them: "+12 −3".
+    private static func stats(_ span: JSON) -> Text? {
+        guard let match = span["text"].string?.wholeMatch(of: #/(\+\d+) (−\d+)/#) else { return nil }
+        return (Text(match.1).foregroundStyle(Quiet.liveInk) + Text(" ") + Text(match.2).foregroundStyle(Quiet.alarmInk)).monospacedDigit()
     }
 }
 
@@ -256,8 +309,6 @@ struct UiRow: View {
     private func cardBody(_ media: UiPagePreview) -> some View {
         let actions = scope.read(key).actions
         let tone = UiTone.color(node["tone"].string)
-        let spans = node["spans"].array ?? []
-        let project = node["project"]["name"].string
         let radius = Quiet.Metrics.insetRadius - 2
         return Button(action: open) {
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
@@ -282,9 +333,7 @@ struct UiRow: View {
                         words
                     }
                 }
-                if !spans.isEmpty || project != nil {
-                    UiSpanLine(spans: spans, project: project.map { ($0, model.projectColor($0).map(Quiet.project)) }, now: scope.now)
-                }
+                if UiSpanLine.draws(node) { UiSpanLine(node: node, now: scope.now, wraps: true) }
                 if let text = node["text"].string, !text.isEmpty {
                     Text(text).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(2)
                 }
@@ -384,7 +433,6 @@ struct UiRow: View {
             }
             .contentShape(Rectangle())
         } else {
-            let project = node["project"]["name"].string
             let icon = node["icon"]["symbol"].string
             HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
                 // An icon leads the row, in the column a chat's state has.
@@ -396,18 +444,17 @@ struct UiRow: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                    if let kicker = node["kicker"].string {
-                        Text(kicker).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
-                    }
                     if let title = node["title"].string {
-                        Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(tone ?? Quiet.ink)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            // A project's own row has its colour.
+                            if title == node["project"]["name"].string { ProjectSquare(project: title).alignmentGuide(.firstTextBaseline) { $0[.bottom] } }
+                            Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    if !spans.isEmpty || project != nil {
-                        UiSpanLine(spans: spans, project: project.map { ($0, model.projectColor($0).map(Quiet.project)) }, now: scope.now)
-                    }
-                    if let text = node["text"].string, !text.isEmpty {
+                    if UiSpanLine.draws(node) { UiSpanLine(node: node, now: scope.now) }
+                    if !UiSpanLine.draws(node), let text = node["text"].string, !text.isEmpty {
                         // A line under the title, two at most.
                         Text(text).secondLine()
                             .lineLimit(2)
@@ -476,22 +523,23 @@ struct UiRow: View {
     }
 }
 
-/// A project's colour mark and name.
-struct ProjectMark: View {
-    @Environment(AppModel.self) private var model
-    var project: String
+/// One small item: what is wrong in its tone, then what it is about, then its project.
+private struct NoticeWords: View {
+    var node: JSON
 
     var body: some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(model.projectColor(project).map(Quiet.project) ?? Quiet.rule2)
-                .frame(width: 8, height: 8)
-            Text(project).lineLimit(1)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(node["kicker"].string ?? "").secondFont(.semibold)
+                .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.askInk)
+                .layoutPriority(2)
+            if let text = node["text"].string, !text.isEmpty { Text(text).secondLine().layoutPriority(1) }
+            if let project = node["project"]["name"].string { Text(project).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).fixedSize() }
         }
+        .lineLimit(1)
     }
 }
 
-/// One small item: what is wrong in its tone, then what it is about.
+/// A notice on its own line in a wide window's row of them.
 struct UiNotice: View {
     @Environment(AppModel.self) private var model
     var key: String
@@ -504,26 +552,18 @@ struct UiNotice: View {
             Haptics.select()
             if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
         } label: {
-            HStack(spacing: 5) {
-                Text(node["kicker"].string ?? "").font(Quiet.Fonts.meta.weight(.semibold))
-                    .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ask)
-                if let project = node["project"]["name"].string {
-                    ProjectMark(project: project).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-                }
-                Text(node["text"].string ?? "").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: 420, minHeight: 26)
-            .overlay(shape.strokeBorder(Quiet.rule2, lineWidth: 1))
-            .contentShape(shape)
+            NoticeWords(node: node)
+                .padding(.horizontal, 9)
+                .frame(maxWidth: 420, minHeight: 28)
+                .overlay(shape.strokeBorder(Quiet.rule2, lineWidth: 1))
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A phone's notices, a row each so none is cut: the first ones, and the rest once asked.
+/// A phone's notices, a line each: the first two, and the rest once asked for at the second one's end.
 struct UiNoticeRows: View {
     @Environment(AppModel.self) private var model
     var keys: [String]
@@ -533,48 +573,38 @@ struct UiNoticeRows: View {
     static let first = 2
 
     var body: some View {
-        let shown = all || keys.count <= Self.first + 1 ? keys : Array(keys.prefix(Self.first))
+        let shown = all ? keys : Array(keys.prefix(Self.first))
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(shown, id: \.self) { row($0) }
-            if shown.count < keys.count {
-                Button {
-                    Haptics.select()
-                    withAnimation(.quietMotion) { all = true }
-                } label: {
-                    Text("\(keys.count - shown.count) more").secondLine(weight: .medium).frame(minHeight: 40).contentShape(Rectangle())
+            ForEach(shown, id: \.self) { key in
+                HStack(spacing: 12) {
+                    Button {
+                        Haptics.select()
+                        if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
+                    } label: {
+                        NoticeWords(node: scope.node(key))
+                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    if key == shown.last, keys.count > Self.first {
+                        Button(all ? "Show fewer" : "\(keys.count - Self.first) more") {
+                            Haptics.select()
+                            withAnimation(.quietMotion) { all.toggle() }
+                        }
+                        .buttonStyle(.plain)
+                        .secondLine(weight: .medium)
+                        .frame(minHeight: 38)
+                        .contentShape(Rectangle())
+                        .fixedSize()
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, Quiet.Metrics.side)
         .padding(.bottom, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui-notices")
-    }
-
-    private func row(_ key: String) -> some View {
-        let node = scope.node(key)
-        let about = [node["project"]["name"].string, node["text"].string].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return Button {
-            Haptics.select()
-            if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
-        } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(node["kicker"].string ?? "").secondLine(UiTone.color(node["tone"].string) ?? Quiet.askInk, weight: .semibold)
-                    if !about.isEmpty { Text(about).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(2) }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                RowChevron()
-            }
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .rowRule(leading: 0)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
     }
 }
 

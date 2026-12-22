@@ -68,7 +68,8 @@ actions, which include every screen. Ctrl+1 to 9 open the numbered chats.
 On the iPhone and iPad, a tab bar holds Inbox (with how many agents need you), Tasks, Voice, and
 More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or
 what it has new, then Schedules, History and Settings. More's own number counts what those screens
-have new. Tap **Tasks** for the list or the calendar. A project's screen has its tasks and schedules
+have new. Tap **Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the
+row says when it waits for you, and opens its details with Trust or Untrust), its tasks and schedules
 as rows, then its agents; New Agent and its menu are at the top. Swiping a row left shows Delete,
 Stop, and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 

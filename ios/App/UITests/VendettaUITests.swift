@@ -512,6 +512,21 @@ final class VendettaUITests: XCTestCase {
         XCTAssertEqual(model.value as? String, "opus")
     }
 
+    /// A project's vendetta.toml is one row: what it waits for, and its details with Untrust.
+    func testAProjectsFileOpensItsDetails() {
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["More"].waitForExistence(timeout: 5))
+        app.open(URL(string: "vendetta://project/shop")!)
+        let file = app.buttons["project-file"]
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        XCTAssertTrue(file.label.contains("to approve"), file.label)
+        XCTAssertTrue(app.buttons["approve-agent-reviews"].exists, "on the agent's own row")
+        file.tap()
+        XCTAssertTrue(app.buttons["approve-schedule-weekly-digest"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["file-info-untrust"].exists)
+        screenshot(app, "project-file")
+    }
+
     func testTheOverviewShowsLanesAndMovesBetweenThem() {
         let app = launch()
         goTo(app, "more-overview")
@@ -523,12 +538,19 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(element(app, "card-conv-t-lead").waitForExistence(timeout: 5))
         // Fix flaky tests is muted: hidden under Hide muted, shown under Show muted. The
         // filter is kept between launches, so each is picked here.
-        app.buttons["Hide muted"].tap()
+        func muted(_ choice: String) {
+            app.buttons["ui-filter"].tap()
+            XCTAssertTrue(app.buttons[choice].waitForExistence(timeout: 5))
+            app.buttons[choice].tap()
+            screenshot(app, "overview-filter")
+            app.buttons["Done"].tap()
+        }
+        muted("Hide muted")
         XCTAssertTrue(element(app, "card-conv-t-running").waitForNonExistence(timeout: 5))
-        app.buttons["Show muted"].tap()
+        muted("Show muted")
         XCTAssertTrue(element(app, "card-conv-t-running").waitForExistence(timeout: 5))
         screenshot(app, "dashboard-working")
-        app.buttons["Hide muted"].tap()
+        muted("Hide muted")
         // Projects sits in the phone's bar.
         app.buttons["ui-button-projects_btn"].tap()
         XCTAssertTrue(element(app, "ui-row-project:vendetta").waitForExistence(timeout: 5))
@@ -557,11 +579,12 @@ final class VendettaUITests: XCTestCase {
     func testTasksList() {
         let app = launch()
         goTo(app, "Tasks")
-        // Every task, by project, personal first: a row is a button that reads its title and due date.
+        // What is late or due today, then the rest by project: a row is a button that reads its title and due date.
         let passport = app.buttons["task-task-passport"]
         XCTAssertTrue(passport.waitForExistence(timeout: 5))
         XCTAssertTrue(passport.label.hasPrefix("Renew passport"), passport.label)
         XCTAssertTrue(passport.label.contains("Due"), passport.label)
+        XCTAssertTrue(app.staticTexts["Overdue"].exists)
         XCTAssertTrue(app.staticTexts["Personal"].exists)
         screenshot(app, "tasks")
     }

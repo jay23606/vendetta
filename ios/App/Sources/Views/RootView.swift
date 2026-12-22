@@ -14,6 +14,8 @@ struct RootView: View {
     var body: some View {
         content
             .tint(Color.app)
+            // Every switch, whatever its screen's tint: green while on.
+            .toggleStyle(SwitchToggleStyle(tint: Quiet.live))
             .onChange(of: AccentStore.shared.choice, initial: true) { _, _ in AccentStore.shared.applyToWindows() }
             .onChange(of: AccentStore.shared.custom) { _, _ in AccentStore.shared.applyToWindows() }
             .onChange(of: AccentStore.shared.matchProjects) { _, _ in AccentStore.shared.applyToWindows() }
@@ -320,7 +322,7 @@ struct InspectionSheet: View {
                 Label(failed, systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { model.inspect(topic: current.topic) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(QuietButtonStyle())
             }
         } else {
             VStack(spacing: 12) {
