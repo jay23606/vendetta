@@ -325,32 +325,45 @@ struct AnswerButtonStyle: ButtonStyle {
     }
 }
 
+/// How much of what an agent waits for its card shows: four lines, until it is opened.
+struct AskFold: Equatable {
+    static let lines = 4
+    var open = false
+    /// The heights of all of it and of its first lines, once measured.
+    var whole: CGFloat = 0
+    var first: CGFloat = 0
+
+    /// Whether it has more than its first lines; nil until measured.
+    var long: Bool? { whole > 0 && first > 0 ? whole > first + 1 : nil }
+    /// Whether some of it is out of sight now.
+    var cut: Bool? { long.map { $0 && !open } }
+}
+
 /// What an agent waits for: a long one is cut at four lines, and opens to all of it.
 struct AskLine: View {
     var text: String
-    @State private var open = false
-    @State private var whole: CGFloat = 0
-    @State private var shown: CGFloat = 0
+    @Binding var fold: AskFold
+    /// Whether "Show all" stands among the answers, in place of the one it is needed for.
+    var opensBelow = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-            Text(text).secondLine(Quiet.ink).lineLimit(open ? nil : 4)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+            line(fold.open ? nil : AskFold.lines)
                 .background(alignment: .top) {
                     // Beside another view, as isim holds a background of one to the height it covers.
                     Color.clear
-                    Text(text).secondLine(Quiet.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
-                        .hidden()
-                        .accessibilityHidden(true)
+                    Group {
+                        line(nil).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fold.whole = $0 }
+                        line(AskFold.lines).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fold.first = $0 }
+                    }
+                    .hidden()
+                    .accessibilityHidden(true)
                 }
-            if open || whole > shown + 1 {
+            if fold.long == true, fold.open || !opensBelow {
                 Button {
-                    withAnimation(.quietMotion) { open.toggle() }
+                    withAnimation(.quietMotion) { fold.open.toggle() }
                 } label: {
-                    Text(open ? "Show less" : "Show all")
+                    Text(fold.open ? "Show less" : "Show all")
                         .font(Quiet.Fonts.meta)
                         .foregroundStyle(Quiet.muted)
                         .tapArea(above: 14, below: 14, sides: 8)
@@ -358,7 +371,11 @@ struct AskLine: View {
                 .buttonStyle(.plain)
             }
         }
-        .onChange(of: text) { open = false }
+        .onChange(of: text) { fold.open = false }
+    }
+
+    private func line(_ limit: Int?) -> some View {
+        Text(text).secondLine(Quiet.ink).lineLimit(limit).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -393,6 +410,7 @@ struct CardBody: View, Equatable {
     var team: String?
     /// Runs it: the dashboard's narrows the page to this manager's team.
     var showTeam: () -> Void = {}
+    @State private var ask = AskFold()
     @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
 
     static func == (a: CardBody, b: CardBody) -> Bool {
@@ -404,6 +422,9 @@ struct CardBody: View, Equatable {
     }
 
     private var ago: String { Overview.ago(active, now: now) }
+    private var asksApproval: Bool { if case .approval = answer { true } else { false } }
+    /// Allow comes to stand where "Show all" stood, so it is held as another request's.
+    private var asked: String? { answer?.message.map { asksApproval && ask.cut == true ? $0 + " cut" : $0 } }
     private var state: AgentState { restarting ? .starting : away ? .unknown : AgentState(agent.state) }
 
     var body: some View {
@@ -413,7 +434,7 @@ struct CardBody: View, Equatable {
                 head
                 if ended { if replyExpanded { reply.padding(.vertical, 4) } } else { line }
                 foot
-                if let answer { AnswerGuard(request: answer.message) { answerRow(answer) }.padding(.top, 7) }
+                if let answer { AnswerGuard(request: asked) { answerRow(answer) }.padding(.top, 7) }
                 if let error {
                     Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk)
                 }
@@ -446,7 +467,7 @@ struct CardBody: View, Equatable {
     /// What it asks, whole; what it is doing; or its last reply.
     @ViewBuilder private var line: some View {
         if state.waitsOnOwner {
-            AskLine(text: words.ask ?? agent.detail)
+            AskLine(text: words.ask ?? agent.detail, fold: $ask, opensBelow: asksApproval)
         } else if state == .running || state == .starting {
             let text = doing ?? agent.detail
             if !text.isEmpty { Text(text).secondLine().lineLimit(1) }
@@ -533,7 +554,13 @@ struct CardBody: View, Equatable {
             }
         case .approval(let message, let allow, let deny):
             HStack(spacing: 6) {
-                choice(allow.text, filled: true, id: "approve-\(agent.cardKey)") { answerWith(allow, message) }
+                // Allow stands only beside all it allows.
+                if ask.cut == true {
+                    choice("Show all", filled: false, id: "show-all-\(agent.cardKey)") { withAnimation(.quietMotion) { ask.open = true } }
+                } else {
+                    choice(allow.text, filled: true, id: "approve-\(agent.cardKey)") { answerWith(allow, message) }
+                        .disabled(ask.cut == nil)
+                }
                 choice(deny.text, filled: false, id: "deny-\(agent.cardKey)") { answerWith(deny, message) }
             }
         case .open:

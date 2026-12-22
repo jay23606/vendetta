@@ -949,6 +949,29 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
     }
 
+    /// On the Overview, Allow stands only beside all it allows: a longer request offers Show all first.
+    func testAnOverviewCardAllowsOnlyWhatItShows() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_APPROVAL"] = "long"
+        app.launch()
+        goTo(app, "more-overview")
+        let whole = app.buttons["Show all"], allow = app.buttons["Allow once"], deny = app.buttons["Deny"]
+        XCTAssertTrue(whole.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Show all'")).count, 1)
+        XCTAssertFalse(allow.exists)
+        XCTAssertTrue(deny.exists)
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: whole)
+        waitForExpectations(timeout: 5)
+        whole.tap()
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        XCTAssertFalse(whole.exists)
+        XCTAssertTrue(deny.exists)
+        app.buttons["Show less"].tap()
+        XCTAssertTrue(whole.waitForExistence(timeout: 5))
+        XCTAssertFalse(allow.exists)
+    }
+
     /// A project's vendetta.toml is one row: what it waits for, and its details with Untrust.
     func testAProjectsFileOpensItsDetails() {
         let app = launch()
