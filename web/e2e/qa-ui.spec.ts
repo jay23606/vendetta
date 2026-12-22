@@ -50,10 +50,13 @@ test("a project page's Resume rows: on a phone nothing sits over the row's words
   const row = resume.locator(".row").first();
   await row.scrollIntoViewIfNeeded();
   await expect(row).toBeVisible();
-  await expect(row.locator(".row__delete")).toBeHidden();
+  // Not drawn, and a tap goes through it.
+  await expect(row.locator(".row__delete")).toHaveCSS("opacity", "0");
+  await expect(row.locator(".row__delete")).toHaveCSS("pointer-events", "none");
   // Every visible control in the row lies clear of its text.
   const words = (await row.locator(".row__deletes, .row__time, .num").last().boundingBox())!;
   for (const control of await row.locator("button:visible:not(.row__link)").all()) {
+    if (await control.evaluate((el) => getComputedStyle(el).opacity === "0")) continue;
     const box = (await control.boundingBox())!;
     const overlaps = box.x < words.x + words.width && words.x < box.x + box.width && box.y < words.y + words.height && words.y < box.y + box.height;
     expect(overlaps).toBe(false);

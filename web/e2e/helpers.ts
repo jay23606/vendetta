@@ -93,6 +93,16 @@ export async function chatAtRest(page: Page) {
   }, null, { polling: 100 });
 }
 
+/** Whether a press lands on a control `reach` pixels to the left, right, top and bottom of its middle, drawn that large or not. */
+export const pressed = (control: Locator, reach: number) =>
+  control.evaluate((el, reach) => {
+    const box = el.getBoundingClientRect();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    return [[-reach, 0], [reach, 0], [0, -reach], [0, reach]].map(([dx, dy]) => el.contains(document.elementFromPoint(x + dx, y + dy)));
+  }, reach);
+/** All four of `pressed`'s. */
+export const ALL_AROUND = [true, true, true, true];
+
 /** A sidebar row by its title, never by a preview that names another chat. */
 export const row = (page: Page, title: string) =>
   page.locator(".sidebar .row", { has: page.locator(".row__title", { hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) });
