@@ -691,7 +691,7 @@ final class ScreenRowTests: XCTestCase {
         }
         let long = "Read the new office contract and write down what is still open before the meeting on Thursday"
         func height(_ entries: [AgendaEntry], _ size: DynamicTypeSize) -> CGFloat {
-            let view = TaskTimeline(entries: entries, calendar: calendar, zone: zone, day: start.addingTimeInterval(-86_400)) { _ in }
+            let view = TaskTimeline(entries: entries, calendar: calendar, zone: zone, day: start.addingTimeInterval(-86_400), now: start) { _ in }
             return show(view.environment(\.dynamicTypeSize, size), width: 402).height
         }
         let hours = height([], .large)
@@ -701,6 +701,62 @@ final class ScreenRowTests: XCTestCase {
             let short = height([entry("b", 540)], size), whole = height([entry(long, 540)], size)
             XCTAssertGreaterThan(whole, short, "\(size): the hour grows for a long title")
             XCTAssertGreaterThan(height([entry(long, 540), entry(long + "!", 560)], size), whole, "\(size): two within an hour")
+        }
+    }
+
+    /// An hour's label fits its column on one line at every text size, on a clock of 24 hours or of 12.
+    func testTheCalendarsHoursFitTheirColumn() {
+        let sizes: [(DynamicTypeSize, UIContentSizeCategory)] = [
+            (.large, .large), (.xLarge, .extraLarge), (.xxxLarge, .extraExtraExtraLarge), (.accessibility5, .accessibilityExtraExtraExtraLarge),
+        ]
+        XCTAssertEqual(TaskTimeline.label(14, twelve: false), "14:00")
+        for (size, category) in sizes {
+            let scale = UIFontMetrics(forTextStyle: .footnote)
+                .scaledValue(for: 1, compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+            for twelve in [false, true] {
+                // The simulator's own clock may be of 24 hours.
+                let labels = twelve ? ["12 AM", "10 PM", "12 PM"] : (0..<24).map { TaskTimeline.label($0, twelve: false) }
+                let widest = labels.map { label in
+                    UIHostingController(
+                        rootView: Text(label).font(Quiet.Fonts.time).fixedSize()
+                            .environment(\.dynamicTypeSize, size)
+                    ).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width
+                }.max() ?? 0
+                XCTAssertGreaterThan(widest, 20)
+                XCTAssertLessThanOrEqual(widest, TaskTimeline.labelWidth(scale, twelve: twelve) + 0.5, "\(size) \(twelve)")
+            }
+        }
+    }
+
+    /// Items share the width by the clock's minutes: in the night an hour comes twice, both its rounds stand side by side.
+    func testTheCalendarsColumnsGoByTheClock() throws {
+        let zone = "Europe/Athens"
+        let calendar = Calendar.gregorian(try XCTUnwrap(TimeZone(identifier: zone)))
+        // 25 October 2026: at 04:00 the clocks go back to 03:00, at 01:00 UTC.
+        let back = Date(timeIntervalSince1970: 1_792_890_000)
+        func entry(_ id: String, _ minutes: Double) -> AgendaEntry {
+            let time = back.addingTimeInterval(minutes * 60)
+            return AgendaEntry(task: PersonalTask(id: id, hash: "", title: id, deadline: .moment(time, zone: zone)), kind: .deadline, time: time)
+        }
+        let entries = TaskTimeline.byClock([entry("first", -30), entry("second", 30), entry("four", 60), entry("later", 200)], calendar)
+        XCTAssertEqual(entries.map { TaskTimeline.minute($0.time!, calendar) }, [210, 210, 240, 380])
+        let columns = TaskTimeline.columns(entries, calendar: calendar)
+        XCTAssertEqual(entries.map { columns[$0.id]?.0 }, [0, 1, 2, 0])
+        XCTAssertEqual(entries.map { columns[$0.id]?.1 }, [3, 3, 3, 1])
+        XCTAssertFalse(TaskTimeline.between(.large, columns), "the default keeps three beside each other")
+        XCTAssertTrue(TaskTimeline.between(.xLarge, columns))
+        XCTAssertFalse(TaskTimeline.between(.xxxLarge, ["a": (0, 2)]))
+        XCTAssertTrue(TaskTimeline.between(.accessibility1, [:]))
+    }
+
+    /// The week fits the narrowest phone at every text size.
+    func testTheCalendarsWeekFitsASmallPhone() {
+        let tasks = TaskList(available: true, timezone: "Europe/Athens")
+        for size in [DynamicTypeSize.large, .xLarge, .accessibility1, .accessibility5] {
+            let strip = WeekStrip(tasks: tasks, day: .constant(Date().addingTimeInterval(-40 * 86_400))).environment(\.dynamicTypeSize, size)
+            let fits = UIHostingController(rootView: strip).sizeThatFits(in: CGSize(width: 320, height: 800))
+            XCTAssertLessThanOrEqual(fits.width, 320.5, "\(size)")
+            XCTAssertLessThan(fits.height, 260, "\(size)")
         }
     }
 }

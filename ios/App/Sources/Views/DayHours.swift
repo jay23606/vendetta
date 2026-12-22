@@ -68,12 +68,13 @@ struct DayGrid: Layout {
         static let defaultValue = Part.hour
     }
 
+    /// An hour's height beside its items; between them it is twice its label's.
     var hour: CGFloat
     /// The hours' column with the gap after it.
     var lead: CGFloat
     /// How far an hour's label stands above its line.
     var rise: CGFloat
-    /// An item's own height; nil gives each what its words need, `hour`'s four fifths at least.
+    /// An item's own height; nil gives each what its words need, beside the hours four fifths of one at least.
     var itemHeight: CGFloat?
     /// Items on lines of their own between the hours, across the whole width.
     var between: Bool
@@ -99,7 +100,6 @@ struct DayGrid: Layout {
         guard between else { return Plan(hours: DayHours(beside: items, hour: hour), heights: items.map(\.height)) }
         let label = subviews.first { if case .hour = $0[Part.self] { true } else { false } }?
             .sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? 0
-        // Twice its label: an hour with nothing in it takes little of the screen.
         return Plan(hours: DayHours(between: items, hour: label * 2, label: label), heights: items.map(\.height))
     }
 
