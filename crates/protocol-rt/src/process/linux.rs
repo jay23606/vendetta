@@ -220,15 +220,32 @@ pub fn input_terminal(pid: u32) -> Option<super::Terminal> {
 
 pub fn session_maker(pid: u32) -> Option<super::SessionMaker> {
     let leader = with_stat(pid, |fields| fields.get(3)?.parse::<u32>().ok()).flatten()?;
-    match info(leader)?.0 {
-        0 => Some(super::SessionMaker::Outside),
-        // It adopts any orphan, whoever made its session.
-        1 => None,
-        maker => Some(super::SessionMaker::Process {
+    Some(maker_of(leader, info(leader)?.0, real_uid, terminal))
+}
+
+/// What made the session `leader` leads, from its `parent`, the `user` of a
+/// process and whether it is on a `terminal`.
+fn maker_of(
+    leader: u32,
+    parent: u32,
+    user: impl Fn(u32) -> Option<u32>,
+    terminal: impl Fn(u32) -> bool,
+) -> super::SessionMaker {
+    match parent {
+        0 => super::SessionMaker::Outside,
+        // It starts services and adopts any orphan, so it says nothing of who
+        // made the session: the leader itself does, as a console's `login`
+        // that stays its leader. Its terminal is the session's.
+        1 => super::SessionMaker::Process {
+            pid: leader,
+            user: user(leader),
+            terminal: false,
+        },
+        maker => super::SessionMaker::Process {
             pid: maker,
-            user: real_uid(maker),
+            user: user(maker),
             terminal: terminal(maker),
-        }),
+        },
     }
 }
 
@@ -365,12 +382,12 @@ fn holds(holder: u32, wanted: &str, files: u64) -> bool {
 }
 
 /// The `/dev/pts` entry whose device is `device`.
+/// The index of pseudo-terminal `device` in its own device file system, its
+/// minor number; `None` for any other device.
 fn pts_index(device: u64) -> Option<u32> {
-    fs::read_dir("/dev/pts")
-        .ok()?
-        .flatten()
-        .find(|entry| fs::metadata(entry.path()).is_ok_and(|meta| meta.rdev() == device))
-        .and_then(|entry| entry.file_name().to_str()?.parse().ok())
+    /// `UNIX98_PTY_SLAVE_MAJOR`, of every `/dev/pts` entry.
+    const PTS: u32 = 136;
+    (libc::major(device) == PTS).then(|| libc::minor(device))
 }
 
 pub fn ssh_client(pid: u32) -> Option<super::SshClient> {
@@ -808,6 +825,51 @@ pub fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_session_is_made_by_its_leaders_parent_or_by_a_leader_init_started() {
+        use crate::process::SessionMaker;
+        // 20: root's `login`; 30: this user's; 40: root's `sudo`, on a
+        // terminal; 50: gone.
+        let of = |leader, parent| {
+            super::maker_of(
+                leader,
+                parent,
+                |pid| match pid {
+                    20 | 40 => Some(0),
+                    30 => Some(1000),
+                    _ => None,
+                },
+                |pid| pid != 21,
+            )
+        };
+        let process = |pid, user, terminal| SessionMaker::Process {
+            pid,
+            user,
+            terminal,
+        };
+        // Entered from outside this PID namespace, whoever leads it.
+        assert_eq!(of(30, 0), SessionMaker::Outside);
+        assert_eq!(of(20, 0), SessionMaker::Outside);
+        // Init's child: the leader, whose terminal is the session's own.
+        assert_eq!(of(20, 1), process(20, Some(0), false));
+        assert_eq!(of(30, 1), process(30, Some(1000), false));
+        assert_eq!(of(50, 1), process(50, None, false));
+        // Any other parent, on a terminal of its own or not.
+        assert_eq!(of(30, 40), process(40, Some(0), true));
+        assert_eq!(of(30, 21), process(21, None, false));
+    }
+
+    #[test]
+    fn a_pseudo_terminals_index_is_its_devices() {
+        for index in [0, 7, 255, 256, 282, 70_000] {
+            assert_eq!(super::pts_index(libc::makedev(136, index)), Some(index));
+        }
+        // A console, a serial line, and /dev/tty.
+        for (major, minor) in [(4, 1), (4, 64), (5, 0)] {
+            assert_eq!(super::pts_index(libc::makedev(major, minor)), None);
+        }
+    }
+
     #[test]
     fn a_master_is_of_the_terminals_own_device_file_system() {
         // This host's /dev (9) and /dev/pts (29); a container's /dev/pts (70),

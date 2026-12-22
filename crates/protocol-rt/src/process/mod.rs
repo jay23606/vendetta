@@ -116,7 +116,8 @@ pub fn terminal_holders(pid: u32, terminal: Terminal) -> Vec<u32> {
     imp::terminal_holders(pid, terminal)
 }
 
-/// What made a process's terminal session: its session leader's parent.
+/// What made a process's terminal session: its session leader's parent, or
+/// the leader itself where init started or adopted it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionMaker {
     /// A process outside this PID namespace, as the runtime that enters a
@@ -126,8 +127,8 @@ pub enum SessionMaker {
         pid: u32,
         /// Its real user, when it can be read.
         user: Option<u32>,
-        /// Whether it has a controlling terminal itself, as `sudo` has and a
-        /// login service has not.
+        /// Whether it is on a terminal other than the session's, as `sudo`
+        /// is and a login service is not.
         terminal: bool,
     },
 }
