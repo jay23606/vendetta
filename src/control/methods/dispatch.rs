@@ -115,13 +115,19 @@ impl Control {
         self.call_inner_reply(name, arguments)
     }
 
-    /// `name` from within another call, answered as the caller's own call is:
-    /// with the sandboxes, people and other workers the caller may see.
-    pub(super) fn call_as_caller(&mut self, name: &str, arguments: Value) -> Result<Value> {
+    /// `name` from within another call, answered as [`Self::call_inner`]
+    /// answers the caller's own: this worker, with the sandboxes and people
+    /// the caller may see.
+    pub(super) fn call_here(&mut self, name: &str, arguments: Value) -> Result<Value> {
         let depth = std::mem::take(&mut self.depth);
-        let result = self.call(name, arguments);
+        let result = self.call_inner(name, arguments);
         self.depth = depth;
         result
+    }
+
+    /// Whether the caller's own calls reach the other workers of the fleet.
+    pub(super) fn sees_fleet(&self) -> bool {
+        !self.local_only && !self.coordinator_link
     }
 
     /// [`Self::call`] without other workers: this worker's own answer with

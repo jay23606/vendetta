@@ -399,6 +399,11 @@ type Listed = (Vec<(String, String, Value)>, Vec<Unanswered>);
 /// whose call failed. None while the coordinator last said this worker is
 /// alone.
 fn listed(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
+    listed_within(link, method, args, LISTING_TIME)
+}
+
+/// [`listed`], the coordinator given `time` to answer.
+fn listed_within(link: &Arc<Link>, method: &str, args: &Value, time: Duration) -> Result<Listed> {
     if ALONE
         .lock()
         .unwrap()
@@ -418,7 +423,7 @@ fn listed(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
         None => None,
     };
     load::count(load::Count::Asked(load::method(method)));
-    let listed = ask_fleet(link, method, args)?;
+    let listed = ask_fleet(link, method, args, time)?;
     if let Some((key, generation)) = generation {
         keep(key, generation, &listed);
     }
@@ -426,12 +431,12 @@ fn listed(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
 }
 
 /// The coordinator's `fleet_list`, asked.
-fn ask_fleet(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
+fn ask_fleet(link: &Arc<Link>, method: &str, args: &Value, time: Duration) -> Result<Listed> {
     let answer = ask(
         link,
         "fleet_list",
         json!({"method": method, "params": args}),
-        LISTING_TIME,
+        time,
     )
     .inspect_err(|error| eprintln!("Coordinator: {method} of the fleet: {error:#}"))?;
     let workers = answer["workers"].as_array().cloned().unwrap_or_default();
@@ -685,6 +690,55 @@ pub(crate) fn others(
     // Pictures this worker draws, as `Control::call` marks the routed listing.
     vendetta_agents::agents::pictures::mark(&mut entries);
     entries
+}
+
+/// The other workers' live and recorded conversations by `deadline`, and
+/// whether that is all of them: false while an enrolled worker or the
+/// coordinator does not answer in time.
+pub(crate) fn conversations(
+    control: &mut Control,
+    deadline: std::time::Instant,
+) -> (Vec<Value>, bool) {
+    let Some(link) = link() else {
+        return (
+            Vec::new(),
+            !vendetta_projects::projects::registry::coordinated(),
+        );
+    };
+    let mut whole = true;
+    let mut entries = Vec::new();
+    for (method, args, list, history) in [
+        ("list_agents", json!({}), "agents", false),
+        ("list_history", json!({"limit": 2000}), "entries", true),
+    ] {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let Ok((answered, unanswered)) = listed_within(&link, method, &args, left) else {
+            return (entries, false);
+        };
+        whole &= unanswered.is_empty()
+            && enrolled()
+                .iter()
+                .all(|(id, _)| answered.iter().any(|(answered, ..)| answered == id));
+        for (id, name, result) in answered {
+            for entry in result[list].as_array().cloned().unwrap_or_default() {
+                entries.push(adopt(control, &id, &name, entry, history));
+            }
+        }
+    }
+    (entries, whole)
+}
+
+/// What another worker's `method` reads of the agent or entry `args` names
+/// by its handle here, by `deadline`.
+pub(crate) fn read_by(
+    control: &mut Control,
+    method: &str,
+    args: &Value,
+    deadline: std::time::Instant,
+) -> Result<Value> {
+    let link = link().context("The coordinator is not linked")?;
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    by_id_within(control, &link, method, args, left)?.context("No other worker's agent has that id")
 }
 
 /// This worker's sandboxes, then each other linked worker's, marked with it.
@@ -1031,6 +1085,17 @@ fn by_id(
     name: &str,
     args: &Value,
 ) -> Result<Option<Value>> {
+    by_id_within(control, link, name, args, CALL_TIME)
+}
+
+/// [`by_id`], the other worker given `time` to answer.
+fn by_id_within(
+    control: &mut Control,
+    link: &Arc<Link>,
+    name: &str,
+    args: &Value,
+    time: Duration,
+) -> Result<Option<Value>> {
     let target = match args["id"].as_str() {
         Some(id) => match control.fleet_target(id) {
             Some(target) => target,
@@ -1063,7 +1128,7 @@ fn by_id(
         link,
         "fleet_call",
         json!({"key": target.key, "history": target.history, "method": name, "params": forwarded}),
-        CALL_TIME,
+        time,
     )?;
     restore_id(&mut result, host_id);
     Ok(Some(result))
