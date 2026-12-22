@@ -162,7 +162,7 @@ struct ScheduleRow: View {
                 if schedule.recoveryNeeded {
                     OutcomeSign(status: schedule.lastOutcome?.status == .failed ? .failed : .uncertain)
                 } else {
-                    Text(schedule.nextRun?.formatted(date: .omitted, time: .shortened) ?? "")
+                    Text(schedule.nextRun?.formatted(.dateTime.hour().minute()) ?? "")
                         .font(Quiet.Fonts.time)
                         .foregroundStyle(Quiet.ink2)
                         .lineLimit(1)
@@ -250,7 +250,7 @@ enum ScheduleText {
 
     static func when(_ date: Date) -> String {
         let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = date.formatted(.dateTime.hour().minute())
         if calendar.isDateInToday(date) { return "Today \(time)" }
         if calendar.isDateInTomorrow(date) { return "Tomorrow \(time)" }
         if calendar.isDateInYesterday(date) { return "Yesterday \(time)" }
@@ -406,7 +406,7 @@ struct ScheduleDetailView: View {
                         Text(ScheduleText.timing(schedule))
                             + Text(ScheduleText.zone(schedule).map { ", \($0)" } ?? "").foregroundStyle(Quiet.muted)
                     }
-                    if let cron = schedule.cron { RuledRow("Cron", cron, mono: true) }
+                    if let cron = schedule.cron { RuledRow(label: "Cron") { Text(cron).font(Quiet.Fonts.code) } }
                     if let next = schedule.nextRun {
                         RuledRow("Next run", ScheduleText.when(next))
                     } else if schedule.consumed {

@@ -479,7 +479,7 @@ struct TaskWords {
             words.append(("\(past ? "Planned" : "Starts") \(HubTimeText.within(HubTimeText.describe(scheduled)))", Quiet.ink2))
         }
         if task.priority >= .high { words.append((task.priority.label, Quiet.askInk)) }
-        if task.status == .inProgress { words.append((task.status.label, Quiet.liveInk)) }
+        if task.status == .inProgress { words.append(("In progress", Quiet.liveInk)) }
         if task.status == .blocked { words.append((task.status.label, Quiet.askInk)) }
         if named, let project = task.project { words.append((project, Quiet.ink2)) }
         // Its first line, without a list's dash.
