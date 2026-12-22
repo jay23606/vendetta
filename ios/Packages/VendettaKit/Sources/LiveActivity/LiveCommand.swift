@@ -68,13 +68,14 @@ public struct LiveCommandLabel: View {
     }
 
     public var body: some View {
+        let ink = LiveTone.text(island: island)
         Text(title)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(action == .end ? Color.white : island ? Color.white : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 40)
+            .foregroundStyle(action == .end ? LiveTone.on(island: island) : ink)
+            .frame(maxWidth: .infinity, minHeight: 36)
             .background(
-                action == .end ? LiveTone.color("alarm") : (island ? Color.white : Color.primary).opacity(0.14),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                action == .end ? LiveTone.color("alarm", island: island) : ink.opacity(LiveStyle.buttonFill),
+                in: RoundedRectangle(cornerRadius: LiveStyle.radius, style: .continuous))
             .accessibilityIdentifier("live-command-\(action.rawValue)")
     }
 }
@@ -95,24 +96,23 @@ public struct LiveCommandView<Button: View>: View {
 
     public var body: some View {
         let muted = LiveCommand.muted(content)
-        let tint = island ? LiveTone.island(content.tone) : LiveTone.color(content.tone)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: muted ? "mic.slash.fill" : "headphones")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
-                LiveLine(content.title).font(.headline)
-                    .foregroundStyle(island ? Color.white : Color.primary)
-                Spacer(minLength: 4)
-                if let timer = content.timer {
-                    LiveClock(timer, alignment: .trailing)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Image(systemName: muted ? "mic.slash.fill" : "headphones")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LiveTone.color(content.tone, island: island))
+                    LiveLine(content.title).font(.headline).foregroundStyle(LiveTone.text(island: island))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let timer = content.timer {
+                        LiveClock(timer, alignment: .trailing)
+                            .font(.footnote)
+                            .foregroundStyle(LiveTone.faint(island: island))
+                    }
                 }
-            }
-            if let subtitle = content.subtitle {
-                LiveLine(subtitle).font(.subheadline)
-                    .foregroundStyle(island ? Color.white.opacity(0.7) : Color.secondary)
+                if let subtitle = content.subtitle {
+                    LiveLine(subtitle).font(.subheadline).foregroundStyle(LiveTone.faint(island: island))
+                }
             }
             HStack(spacing: 8) {
                 ForEach(LiveCommand.Action.allCases, id: \.self) { action in
@@ -120,8 +120,9 @@ public struct LiveCommandView<Button: View>: View {
                 }
             }
         }
-        .padding(.horizontal, island ? 6 : 16)
-        .padding(.vertical, island ? 4 : 14)
+        .padding(.horizontal, island ? 6 : LiveStyle.margin)
+        .padding(.vertical, island ? 4 : LiveStyle.vertical)
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 

@@ -8,11 +8,10 @@ ActivityKit and APNs documentation.
 
 ## Two kinds of activity
 
-- **Status**: one per paired iPhone, built by messaging: the fleet view. A ring with one
-  segment per agent in its state colour (approval, question, working, ready), "N need you",
-  "3 working · 2 ready · across 2 machines", then the longest-waiting question with up to
-  two answers plus Open, and the longest-waiting approval with Allow. Tapping opens that
-  chat (`vendetta://topic/ID`, the existing deep link).
+- **Status**: one per paired iPhone, built by messaging: the fleet view. "3 need you" with
+  its state icon and "12 working" beside it, then up to two of the longest waits; else
+  "12 working" or "Nothing running" and a row per plan with how much of it is used. A tap
+  opens the chat that waits longest, a tap on a row that row's chat (`vendetta://topic/ID`, the existing deep link).
 - **Agent**: published by an agent (`vendetta live`) or a plugin, from a small typed
   schema. The coach's "Squats · set 3 of 5", a rest countdown, progress. Tapping opens
   the agent's chat.
@@ -39,11 +38,10 @@ Content {
   counters? [{label ≤ 12, value ≤ 8}]          // at most 3
   icon?                       // an SF Symbol name; unknown draws a square
   tone?                       // ask | alarm | ok | accent | muted
-  summary?  {needs, working, approvals?, ready?, machines?}   // the status activity only: the fleet's ring
-  asks?     [{kind: question|approval, topic, message, agent ≤ 32, text? ≤ 80, since?, options ≤ 2 [{label ≤ 20, data ≤ 64}]}]   // the status activity's longest-waiting question and approval
-  projects? [{name ≤ 32, count}], more?   // the status activity only, at most 4: one plain line "atlas-api 2 · infra 1", shown when no ask waits; `more` counts the rest
+  summary?  {needs, working, approvals?}       // the status activity only: the headline
+  asks?     [{kind: question|approval, topic, message, agent ≤ 48, host? ≤ 16, text? ≤ 100, since?, options ≤ 2 [{label ≤ 20, data ≤ 64}]}]   // the status activity's two longest waits, an approval always among them
   failure?                    // ≤ 60; the phone's own update when an answer did not go through; the next push clears it
-  usage?    [{name ≤ 12, left 0–100, window ≤ 8, resets?}]  // the status activity only, at most 2
+  usage?    [{name ≤ 18, used 0–100, window ≤ 8, resets?}]  // the status activity only, at most 3
   topic?                      // the chat a tap opens; messaging sets it
   source?                     // ≤ 40; the agent's title, or the plugin's or process's name; messaging sets it, never on the status activity
 }
@@ -87,7 +85,7 @@ vendetta live end [--after 5m]
 
 ## Status activity: when it runs
 
-Always on (owner, 2026-11-14: "I want them to just appear always"): "All quiet" when
+Always on (owner, 2026-11-14: "I want them to just appear always"): "Nothing running" when
 nothing happens, never ended on quiet. It counts what the Overview's lanes count
 (owner, 2026-11-15: muted only means no sound), muted agents included. Settings → Notifications → Live Activities turns it off per device (`status` in
 the `live` frame).
@@ -118,21 +116,19 @@ New `plugins/app/src/live_activity.rs`; `apns.rs` grows a second push type.
   after agents change (at most every 2 s, at least each minute) and splits it with
   `vendetta_protocol::overview::lanes`, the rule the dashboard plugin draws its lanes
   with (each conversation once, in its first lane; a team-working manager, listed in
-  `running`, counts as working: its whole tree is not done yet). The ring's counts are the lanes' (approvals among the needing agents,
-  the ready lane, and the distinct machines the agents run on); beside them the longest-waiting
-  question and the longest-waiting approval, each with its chat, message, and up to two
-  answers. A tap opens the chat that waits longest, else the most recently active working agent's.
-- Under the asks (shown when none waits), one plain line of per-project counts (agents needing you or working, needs first, then busiest), then each provider's usage left (owner, 2026-11-15), Claude then Codex: the
+  `running`, counts as working: its whole tree is not done yet). The counts are the lanes' (approvals among the needing agents);
+  beside them the two longest waits (an approval that waits is always one of them), each with its
+  chat, message, host, and up to two answers. A tap opens the chat that waits longest, else the most recently active working agent's.
+- Each plan's usage follows (owner, 2026-11-15), the Master's account first: the
   router reads `agent_info` of the Master's conversation for its provider, as the apps'
-  usage strip does, and of the provider's first agent in the lanes for the other (this
+  usage strip does, and of each other provider's first agent in the lanes (this
   host's before a sandbox's, never another person's), at most each minute or
   when the providers change. `vendetta_kit::live::usage` orders a provider's windows weekly
-  first, then 5-hour (of those binding all use): left is 100 less the strip's rounded used
-  percent, the window its label ("wk", "5h"). One provider shows both; with several, each
-  one's weekly (owner, 2026-11-16: "I care more about weekly"). Usage moving alone never pushes, only crossing 20% or 10% left
-  (priority 5); any other update carries the newest figures. The line is quiet, the
-  percent and its bar in the attention tone under 20%; under 10%, with nothing needing
-  the owner, the compact island and minimal show a gauge and the percent instead of the count. Agent content comes from the
+  first, then 5-hour (of those binding all use), each the percent used and its window in a word
+  ("week", "5h"). One account shows both; with several, each
+  one's weekly (owner, 2026-11-16: "I care more about weekly"), at most three, those nearly used
+  up kept. Usage moving alone never pushes, only crossing 70%, 80% or 90% used
+  (priority 5); any other update carries the newest figures. Agent content comes from the
   worker's `live` event; messaging maps the conversation to the chat's topic for the tap.
 - One coalescer per device and activity: last content, last sent, next allowed send,
   priority wanted, a 1 s tick. It owns the 8 h rotation and the end delay.
@@ -211,7 +207,7 @@ the new extension in the same IPA; no review step is involved for internal teste
   `live::Content` as the push's `content-state`, decoded with plain `Codable` (one-word
   keys, millisecond integers, never `Date`); `LiveActivityTests` replays
   `fixtures/kit/live.json`. The views live in the library so the app draws them too:
-  `-UITestScenario liveactivity` with `MUX_LIVE_GALLERY` (`status`, `many`, `needs`, `needs-busy`, `long`, `quiet`, `coach`, `print`, `ended`, `usage`, `usage-low`, `usage-critical`, `usage-critical-needs`, `usage-two`) shows every presentation over a busy wallpaper for isim.
+  `-UITestScenario liveactivity` with `MUX_LIVE_GALLERY` (a name in `LiveActivityGallery.scenarios`) shows every presentation over a busy wallpaper for isim.
   The app reports its push-to-start token and each activity's key and update token in the
   `live` frame (`App/Sources/Model/LiveActivities.swift`) once `features.live_activities`
   says the server takes it. Its bundle ID is the app's plus `.widgets`, with the App Group
@@ -259,6 +255,24 @@ worker and the iOS widget can go in parallel once the schema is committed.
   one replaces the old.
 - **D6 Images in agent activities.** (a) symbols only (recommended); (b) small images,
   needing an App Group on the widget's App ID (portal step).
+
+## Layout
+
+- Type is 17/600 for the headline, 15 for rows, 13 for details. Colours are the web's state
+  tones (`LivePalette.swift`), icons its `StateGlyph`: a disc with ?, ! or a clock, a still
+  three-quarter ring for working, an empty ring for nothing. An approval makes the headline red.
+- One ask: its question on up to two lines, its answers and Open. Two: a row each (icon, title,
+  host, wait, what it asks) that opens its chat; the expanded island answers both in place.
+- The plans go under the asks in one line. `LiveCap` offers the content the room left of 160 pt and
+  `ViewThatFits` takes the fullest version that fits: a plan from 80% used takes the question's
+  second line, any other plan gives way. The host goes before the title is shortened.
+- A plan's bar is blue-grey, amber from 70% used, red from 90%. From 90%, with nothing needing the
+  owner, the compact island and minimal show a gauge (the clock at 100%) and the percent instead
+  of the count.
+- The gallery draws the views in the app, so it misses what only the system does: the island's corners
+  clip, its camera takes the middle of the top line, and a text in one of iOS 18's live formats blanks
+  everything after it. Check those with a real activity on a simulator.
+- Text is shortened at a word with "…" (`LiveWords`), on the server too.
 
 ## Answering from the lock screen
 

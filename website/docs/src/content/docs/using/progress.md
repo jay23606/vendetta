@@ -64,11 +64,9 @@ Each card on the [overview](/using/overview/) shows a thin bar and done of total
 
 On an iPhone, a status :term[Live Activity] sits on the lock screen and in the Dynamic Island. It needs push set up on the host, which the TestFlight build can't use with a key of your own: see [The iPhone app](/running/iphone-app/#push-notifications). It shows:
 
-- a ring with one segment per agent in its state's colour;
-- how many agents need you, or else how many work, with the ready count and the machines they run on;
-- the question and the approval waiting longest, each with its agent and wait, up to two answer buttons for a question, and Open; Allow sits behind Face ID, and a failed answer says so on the activity;
-- with no ask waiting, one plain line of busy projects, such as "atlas-api 2 · infra 1 · shop 1", and how much usage is left, a row per window, such as "62% left · 5h resets 14:20";
-- "All quiet" when nothing is going on.
+- how many agents need you, with how many work beside it, or else how many work, or "Nothing running";
+- the two longest waits, each with its agent, machine, wait, and question; one that waits alone has up to two answer buttons and Open, and with two you tap a row to open its chat or hold the island to answer there. Allow sits behind Face ID, and a failed answer says so on the activity;
+- how much of each plan is used, a row per plan with a bar and when it resets, such as "Claude week 72% Wed 16:00". While agents wait it takes one line, if there is room.
 
 Tap it to open the chat. Settings → Notifications → **Live Activities** turns it off on that iPhone.
 
@@ -103,7 +101,7 @@ It refreshes while open, and **Refresh** reads it again.
 | Where | Shows |
 | --- | --- |
 | Web client, overview strip | The Master's provider with its first two limits as meters, on a wide screen. Click it for the full figures. |
-| iPhone lock screen | With one provider, its weekly and 5-hour windows; with Claude and Codex both, each one's weekly. Under 20% left it takes the attention colour. |
+| iPhone lock screen | With one provider, its weekly and 5-hour windows; with several, each one's weekly. The bar turns amber at 70% used and red at 90%. |
 
 The iPhone app's overview and the terminal overview do not show the strip.
 

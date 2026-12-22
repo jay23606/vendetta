@@ -977,7 +977,7 @@ impl State {
     /// for a bound chat this endpoint's worker lists as its own, that worker (on
     /// the coordinator's own app, the one it is relayed through), else the one
     /// it last named. Every chat off a coordinator names none.
-    fn topic_worker(&self, topic: &str) -> Option<wire::TopicWorker> {
+    pub(super) fn topic_worker(&self, topic: &str) -> Option<wire::TopicWorker> {
         self.listed_worker(topic).or_else(|| {
             self.in_fleet()
                 .then(|| self.persisted.topics.get(topic)?.worker.clone())

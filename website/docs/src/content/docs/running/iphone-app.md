@@ -61,7 +61,7 @@ What pushes, and the app's notification settings: [Notifications](/using/notific
 
 ## Live Activities
 
-With `[plugins.app.apns]` set up for your build, the lock screen shows the agents that need you and their projects. Settings → Notifications → Live Activities turns it off on that iPhone and says whether the iPhone has registered. See [Following an agent's progress](/using/progress/#on-the-lock-screen).
+With `[plugins.app.apns]` set up for your build, the lock screen shows the agents that need you, what they ask, and how much of each plan is used. Settings → Notifications → Live Activities turns it off on that iPhone and says whether the iPhone has registered. See [Following an agent's progress](/using/progress/#on-the-lock-screen).
 
 ## Share sheet
 

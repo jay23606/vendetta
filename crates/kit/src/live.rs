@@ -8,8 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 pub use vendetta_app_wire::live::{
-    Ask, AskKind, AskOption, Content, Counter, Progress, ProjectCount, Status, Summary, Timer,
-    Tone, Update, Usage,
+    Ask, AskKind, AskOption, Content, Counter, Progress, Status, Summary, Timer, Tone, Update,
+    Usage,
 };
 
 pub const MAX_TITLE: usize = 40;
@@ -23,29 +23,29 @@ pub const MAX_PROGRESS: u32 = 10_000;
 pub const MAX_ICON: usize = 64;
 /// The encoded content's limit, leaving room for the rest of a 4 KB push.
 pub const MAX_BYTES: usize = 2048;
-/// Projects the status activity lists; the rest are `more`.
-pub const MAX_PROJECTS: usize = 4;
-pub const MAX_PROJECT_NAME: usize = 32;
 /// Questions and approvals the status activity carries.
 pub const MAX_ASKS: usize = 2;
 /// Answers an ask carries.
 pub const MAX_ASK_OPTIONS: usize = 2;
-pub const MAX_AGENT: usize = 32;
-pub const MAX_ASK_TEXT: usize = 80;
+pub const MAX_AGENT: usize = 48;
+pub const MAX_HOST: usize = 16;
+/// Two lines of the lock screen.
+pub const MAX_ASK_TEXT: usize = 100;
 pub const MAX_OPTION_LABEL: usize = 20;
 /// A button's own data; an answer whose data is longer is left to Open.
 pub const MAX_OPTION_DATA: usize = 64;
 /// A failure the phone shows.
 pub const MAX_FAILURE: usize = 60;
-/// Providers whose usage the status activity carries.
-pub const MAX_USAGE: usize = 2;
-pub const MAX_USAGE_NAME: usize = 12;
+/// Plans whose usage the status activity carries.
+pub const MAX_USAGE: usize = 3;
+/// Windows of the one plan it shows more than the week of.
+const MAX_WINDOWS: usize = 2;
+pub const MAX_USAGE_NAME: usize = 18;
 pub const MAX_USAGE_WINDOW: usize = 8;
-/// Usage left under this many percent is low: drawn in the attention colour,
-/// and crossing it pushes on its own.
-pub const USAGE_LOW: u32 = 20;
-/// Under this it is critical: the compact island shows it too.
-pub const USAGE_CRITICAL: u32 = 10;
+/// Percent used at which a plan is drawn amber, at which it shows whatever
+/// else does, and at which it is red and in the compact island. Crossing one
+/// pushes on its own.
+pub const USAGE_BANDS: [u32; 3] = [70, 80, 90];
 /// The furthest a timer may end or have started from now: Apple's 8 hours.
 pub const MAX_TIMER_MS: i64 = 8 * 60 * 60 * 1000;
 
@@ -65,12 +65,11 @@ pub struct Limit {
     pub as_of_ms: Option<i64>,
 }
 
-/// A limit's window in a few letters, as the Overview's usage strip writes
-/// it: "5h", "wk", "day"; its name without a window.
+/// A limit's window in a word: "5h", "week", "day"; its name without a window.
 pub fn short_window(limit: &Limit) -> String {
     match limit.window_minutes {
         None | Some(0) => limit.name.clone(),
-        Some(10_080) => "wk".into(),
+        Some(10_080) => "week".into(),
         Some(1440) => "day".into(),
         Some(minutes) if minutes < 60 => format!("{minutes}m"),
         Some(minutes) if minutes < 1440 => format!("{}h", (f64::from(minutes) / 60.0).round()),
@@ -79,7 +78,7 @@ pub fn short_window(limit: &Limit) -> String {
 }
 
 /// What a provider shows: its weekly window first, then its 5-hour one,
-/// at most [`MAX_USAGE`], of the limits that bind all use (else of all);
+/// at most two, of the limits that bind all use (else of all);
 /// without those, its shortest windows. The percent is the apps' own,
 /// `used_percent` rounded. A status with several providers keeps only each
 /// one's first.
@@ -105,12 +104,12 @@ pub fn usage(provider_name: &str, limits: &[Limit]) -> Vec<Usage> {
         name = "Agent".into();
     }
     pool.into_iter()
-        .take(MAX_USAGE)
+        .take(MAX_WINDOWS)
         .map(|limit| {
             let window: String = short_window(limit).chars().take(MAX_USAGE_WINDOW).collect();
             Usage {
                 name: name.clone(),
-                left: 100 - limit.used_percent.round().clamp(0.0, 100.0) as u32,
+                used: limit.used_percent.round().clamp(0.0, 100.0) as u32,
                 window: if window.trim().is_empty() {
                     "limit".into()
                 } else {
@@ -122,16 +121,9 @@ pub fn usage(provider_name: &str, limits: &[Limit]) -> Vec<Usage> {
         .collect()
 }
 
-/// How low usage is: 0 at or over [`USAGE_LOW`], 1 under it, 2 under
-/// [`USAGE_CRITICAL`].
-pub fn usage_band(left: u32) -> u8 {
-    if left < USAGE_CRITICAL {
-        2
-    } else if left < USAGE_LOW {
-        1
-    } else {
-        0
-    }
+/// How many of [`USAGE_BANDS`] a plan has reached.
+pub fn usage_band(used: u32) -> usize {
+    USAGE_BANDS.iter().filter(|band| used >= **band).count()
 }
 
 /// Which of the two activities: messaging's status or an agent's own.
@@ -218,14 +210,6 @@ pub fn validate(content: &Content, now_ms: i64) -> Result<(), String> {
     {
         return Err("A live activity's icon is an SF Symbol name, like figure.run".into());
     }
-    if content.projects.len() > MAX_PROJECTS {
-        return Err(format!(
-            "A live activity lists at most {MAX_PROJECTS} projects"
-        ));
-    }
-    for row in &content.projects {
-        text("project name", &row.name, MAX_PROJECT_NAME, false)?;
-    }
     if content.asks.len() > MAX_ASKS {
         return Err(format!(
             "A live activity carries at most {MAX_ASKS} questions or approvals"
@@ -235,6 +219,9 @@ pub fn validate(content: &Content, now_ms: i64) -> Result<(), String> {
         text("ask topic", &ask.topic, 128, false)?;
         text("ask message", &ask.message, 64, false)?;
         text("ask agent", &ask.agent, MAX_AGENT, false)?;
+        if let Some(host) = &ask.host {
+            text("ask host", host, MAX_HOST, false)?;
+        }
         if let Some(asked) = &ask.text {
             text("ask text", asked, MAX_ASK_TEXT, false)?;
         }
@@ -251,14 +238,14 @@ pub fn validate(content: &Content, now_ms: i64) -> Result<(), String> {
     }
     if content.usage.len() > MAX_USAGE {
         return Err(format!(
-            "A live activity shows at most {MAX_USAGE} providers' usage"
+            "A live activity shows at most {MAX_USAGE} plans' usage"
         ));
     }
     for usage in &content.usage {
         text("usage name", &usage.name, MAX_USAGE_NAME, false)?;
         text("usage window", &usage.window, MAX_USAGE_WINDOW, false)?;
-        if usage.left > 100 {
-            return Err("A provider's usage left is 0 to 100 percent".into());
+        if usage.used > 100 {
+            return Err("A plan's usage is 0 to 100 percent".into());
         }
     }
     if let Some(topic) = &content.topic {

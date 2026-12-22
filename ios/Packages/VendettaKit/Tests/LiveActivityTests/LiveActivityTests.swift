@@ -59,48 +59,57 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(LiveContent.Progress(value: 3, total: 5).fraction, 0.6, accuracy: 1e-9)
     }
 
-    func testUsageIsLowUnderTwentyAndCriticalUnderTen() throws {
+    func testUsageTurnsAmberAtSeventyAndRedAtNinety() throws {
         let content = try JSONDecoder().decode(
             LiveContent.self,
-            from: Data(#"{"title":"x","usage":[{"name":"Claude","left":20,"window":"5h","resets":1800000000000},{"name":"Codex","left":9,"window":"wk"}]}"#.utf8))
+            from: Data(#"{"title":"x","usage":[{"name":"Claude","used":69,"window":"week","resets":1800000000000},{"name":"OpenAI","used":90,"window":"5h"}]}"#.utf8))
         let usage = try XCTUnwrap(content.usage)
-        XCTAssertEqual(usage.map(\.low), [false, true])
+        XCTAssertEqual(usage.map(\.tone), ["bar", "alarm"])
         XCTAssertEqual(usage.map(\.critical), [false, true])
         XCTAssertEqual(usage[0].resets, 1_800_000_000_000)
-        XCTAssertFalse(LiveContent.Usage(name: "Claude", left: 10, window: "5h").critical)
-        XCTAssertTrue(LiveContent.Usage(name: "Claude", left: 19, window: "5h").low)
+        let at = { LiveContent.Usage(name: "Claude", used: $0, window: "week") }
+        XCTAssertEqual([70, 79, 89].map { at($0).tone }, ["ask", "ask", "ask"])
+        XCTAssertEqual([79, 80].map { at($0).high }, [false, true])
     }
 
-    func testTheFleetWordsItselfAndDrawsOneSegmentPerAgent() {
-        let busy = LiveFleet(.init(needs: 2, working: 3, approvals: 1, ready: 2, machines: 2))
-        XCTAssertEqual(busy.headline, "2 need you")
-        XCTAssertEqual(busy.subline, "3 working · 2 ready · across 2 machines")
-        XCTAssertEqual(busy.segments.map(\.tone), ["alarm", "ask", "live", "accent"])
-        XCTAssertEqual(busy.segments.map(\.count), [1, 1, 3, 2])
-        XCTAssertEqual(busy.total, 7)
+    func testTheFleetLeadsWithWhoNeedsTheOwner() {
+        let busy = LiveFleet(.init(needs: 3, working: 12))
+        XCTAssertEqual(busy.headline, "3 need you")
+        XCTAssertEqual(busy.aside, "12 working")
+        XCTAssertEqual(busy.state, .question)
+        XCTAssertEqual(busy.count, 3)
+        XCTAssertEqual(LiveFleet(.init(needs: 2, working: 0, approvals: 1)).state, .approval)
+        XCTAssertNil(LiveFleet(.init(needs: 1, working: 0)).aside)
         XCTAssertEqual(LiveFleet(.init(needs: 1, working: 0)).headline, "1 needs you")
-        let working = LiveFleet(.init(needs: 0, working: 4, machines: 2))
+        let working = LiveFleet(.init(needs: 0, working: 4))
         XCTAssertEqual(working.headline, "4 working")
-        XCTAssertEqual(working.subline, "across 2 machines")
-        let ready = LiveFleet(.init(needs: 0, working: 0, ready: 3, machines: 1))
-        XCTAssertEqual(ready.headline, "3 ready")
-        XCTAssertNil(ready.subline)
+        XCTAssertEqual(working.state, .working)
+        XCTAssertNil(working.aside)
         let quiet = LiveFleet(nil)
-        XCTAssertEqual(quiet.headline, "All quiet")
-        XCTAssertNil(quiet.subline)
-        XCTAssertEqual(quiet.total, 0)
-        // Approvals never outnumber what needs the owner.
-        XCTAssertEqual(LiveFleet(.init(needs: 1, working: 0, approvals: 5)).segments.map(\.count), [1])
+        XCTAssertEqual(quiet.headline, "Nothing running")
+        XCTAssertEqual(quiet.state, .quiet)
+        XCTAssertNil(quiet.count)
+    }
+
+    func testTextShortensAtAWord() {
+        XCTAssertEqual(
+            LiveWords.candidates("Move the checkout, now"),
+            ["Move the checkout, now", "Move the checkout…", "Move the…", "Move…"])
+        XCTAssertEqual(LiveWords.candidates("infra-tools"), ["infra-tools", "infra…"])
+        // One the server already shortened gets no second ellipsis.
+        XCTAssertEqual(LiveWords.candidates("Move the…"), ["Move the…", "Move…"])
+        XCTAssertEqual(LiveWords.candidates("one"), ["one"])
     }
 
     func testAsksDecodeWithTheirAnswersAndLinkTheirChat() throws {
         let content = try JSONDecoder().decode(
             LiveContent.self,
             from: Data(
-                #"{"title":"x","asks":[{"kind":"approval","topic":"t 1","message":"m2","agent":"Checkout","options":[{"label":"Allow","data":"a:allow"}]}],"failure":"Not sent"}"#
+                #"{"title":"x","asks":[{"kind":"approval","topic":"t 1","message":"m2","agent":"Checkout","host":"forge","options":[{"label":"Allow","data":"a:allow"}]}],"failure":"Not sent"}"#
                     .utf8))
         let ask = try XCTUnwrap(content.asks?.first)
         XCTAssertTrue(ask.approval)
+        XCTAssertEqual(ask.host, "forge")
         XCTAssertEqual(ask.options?.first?.data, "a:allow")
         XCTAssertEqual(ask.link?.absoluteString, "vendetta://topic/t%201")
         XCTAssertEqual(content.failure, "Not sent")

@@ -3,16 +3,15 @@ import SwiftUI
 
 #if DEBUG
 
-/// `-UITestScenario liveactivity` with `MUX_LIVE_GALLERY` one of `status`,
-/// `many`, `needs`, `needs-busy`, `approval`, `private`, `failure`, `long`, `quiet`, `coach`, `print`, `ended`, `command`, `command-muted`, and with usage `usage`,
-/// `usage-low`, `usage-critical`, `usage-critical-needs`, `usage-two`: the Live Activity views as the
-/// lock screen and the Dynamic Island place them, over a busy wallpaper, for
-/// screenshots where WidgetKit cannot run.
+/// `-UITestScenario liveactivity` with `MUX_LIVE_GALLERY` one of `scenarios`:
+/// the Live Activity views as the lock screen and the Dynamic Island place
+/// them, over a busy wallpaper, for screenshots where WidgetKit cannot run.
 struct LiveActivityGallery: View {
     let kind: LiveKind
     let content: LiveContent
-    /// The lock screen card's height as drawn, for checking it against iOS's limit.
+    /// The lock screen card's and the expanded island's heights as drawn, for checking them against iOS's 160 pt.
     @State private var lockHeight: CGFloat = 0
+    @State private var islandHeight: CGFloat = 0
 
     static var current: LiveActivityGallery? {
         let env = ProcessInfo.processInfo.environment["MUX_LIVE_GALLERY"]
@@ -22,63 +21,73 @@ struct LiveActivityGallery: View {
 
     static func ms(_ seconds: Double) -> Int64 { Int64((Date().timeIntervalSince1970 + seconds) * 1000) }
 
-    static func question(_ since: Double = -2640, options: [String] = ["Redis", "In-memory"]) -> LiveContent.Ask {
+    static func question(
+        _ agent: String = "Add rate limiting", _ text: String? = "Which limiter backend?", host: String? = "atlas",
+        since: Double = -2640, options: [String] = ["Redis", "In-memory"]
+    ) -> LiveContent.Ask {
         .init(
-            kind: "question", topic: "t-rate", message: "m1", agent: "Add rate limiting", text: "Which limiter backend?",
+            kind: "question", topic: "t-rate", message: "m1", agent: agent, host: host, text: text,
             since: ms(since), options: options.enumerated().map { .init(label: $1, data: "q:\($0 + 1)") })
     }
 
-    static func approval(_ since: Double = -900) -> LiveContent.Ask {
+    static func approval(_ text: String? = "git push origin checkout") -> LiveContent.Ask {
         .init(
-            kind: "approval", topic: "t-checkout", message: "m2", agent: "Checkout redesign", text: "git push origin checkout",
-            since: ms(since), options: [.init(label: "Allow", data: "a:m2:allow")])
+            kind: "approval", topic: "t-checkout", message: "m2", agent: "Checkout redesign", host: "forge", text: text,
+            since: ms(-900), options: [.init(label: "Allow", data: "a:m2:allow")])
     }
 
-    /// The status activity as the server sends it: the fleet's counts and the asks waiting.
+    /// The status activity as the server sends it: the fleet's counts, the asks waiting, and the plans.
     static func status(
-        needs: Int = 0, approvals: Int = 0, working: Int, ready: Int = 0, machines: Int = 1,
-        asks: [LiveContent.Ask] = [], projects: [LiveContent.ProjectCount]? = nil, more: Int? = nil, failure: String? = nil, usage: [LiveContent.Usage]? = nil
+        needs: Int = 0, approvals: Int = 0, working: Int, asks: [LiveContent.Ask] = [], failure: String? = nil,
+        usage: [LiveContent.Usage]? = nil
     ) -> LiveActivityGallery {
-        let summary = LiveContent.Summary(needs: needs, working: working, approvals: approvals, ready: ready, machines: machines)
+        let summary = LiveContent.Summary(needs: needs, working: working, approvals: approvals)
         return .init(kind: .status, content: LiveContent(
-            title: LiveFleet(summary).headline, icon: needs > 0 ? "questionmark.bubble" : "gearshape.2",
-            tone: needs > 0 ? "ask" : "accent", summary: summary, asks: asks, projects: projects, more: more, failure: failure, usage: usage, topic: "t-rate"))
+            title: LiveFleet(summary).headline, summary: summary, asks: asks, failure: failure, usage: usage, topic: "t-rate"))
     }
 
-    /// A provider's usage, its window resetting `hours` from now.
-    static func usage(_ name: String, _ left: Int, _ window: String, hours: Double) -> LiveContent.Usage {
-        .init(name: name, left: left, window: window, resets: ms(hours * 3600))
+    /// A plan's usage, its window resetting `hours` from now.
+    static func usage(_ name: String, _ used: Int, _ window: String, hours: Double) -> LiveContent.Usage {
+        .init(name: name, used: used, window: window, resets: ms(hours * 3600))
     }
 
-    static let status = Self.status(working: 4, ready: 2, machines: 2, projects: [.init(name: "atlas-api", count: 2), .init(name: "infra", count: 1), .init(name: "shop", count: 1)])
+    static let claude = [usage("Claude", 30, "week", hours: 52), usage("Claude", 38, "5h", hours: 2.3)]
+    static let status = Self.status(working: 4, usage: claude)
+    static let longTitles = [
+        question("Provision the infrastructure tools and their hosts",
+                 "Should I also migrate the Discord adapter to the new checkpoint format now, or leave it?", since: -7300, options: ["Yes, migrate", "Not now"]),
+        question("Rewrite the onboarding emails for new workspaces",
+                 "Which of the three subject lines do you want in the first one?", since: -420, options: []),
+    ]
 
     static let scenarios: [String: LiveActivityGallery] = [
         "status": status,
-        "many": Self.status(working: 27, ready: 4, machines: 3, projects: [.init(name: "atlas-api", count: 12), .init(name: "infra", count: 9), .init(name: "shop", count: 6), .init(name: "web", count: 4)], more: 3),
-        "needs": Self.status(needs: 1, working: 3, ready: 2, machines: 2, asks: [question()]),
-        "needs-busy": Self.status(needs: 2, approvals: 1, working: 3, ready: 2, machines: 2, asks: [question(), approval()]),
-        "approval": Self.status(needs: 1, approvals: 1, working: 2, ready: 1, asks: [approval()]),
+        "many": Self.status(working: 27, usage: claude),
+        "plans": Self.status(working: 12, usage: [
+            usage("Claude", 72, "week", hours: 52), usage("OpenAI", 18, "week", hours: 100), usage("Gemini", 1, "week", hours: 75),
+        ]),
+        "needs": Self.status(needs: 1, working: 3, asks: [question()], usage: claude),
+        "needs-busy": Self.status(needs: 2, approvals: 1, working: 3, asks: [question(), approval()], usage: claude),
+        "needs-long": Self.status(needs: 3, working: 12, asks: longTitles, usage: claude),
+        "needs-long-high": Self.status(
+            needs: 3, working: 12, asks: longTitles, usage: [usage("Claude", 86, "week", hours: 52), usage("OpenAI", 18, "week", hours: 75)]),
+        "approval": Self.status(needs: 1, approvals: 1, working: 2, asks: [approval()], usage: claude),
         "private": Self.status(
-            needs: 2, approvals: 1, working: 3, ready: 2, machines: 2,
-            asks: [{ var ask = question(options: []); ask.text = nil; return ask }(), { var ask = approval(); ask.text = nil; return ask }()]),
-        "failure": Self.status(needs: 1, working: 3, ready: 2, machines: 2, asks: [question()], failure: "Not sent: Vendetta is offline"),
+            needs: 2, approvals: 1, working: 3, asks: [question("Add rate limiting", nil, options: []), approval(nil)]),
+        "failure": Self.status(needs: 1, working: 3, asks: [question()], failure: "Not sent: Vendetta is offline", usage: claude),
         "failure-busy": Self.status(
-            needs: 2, approvals: 1, working: 3, ready: 2, machines: 2, asks: [question(), approval()],
-            failure: "Not sent: Vendetta is offline"),
-        "long": Self.status(
-            needs: 1, working: 7, machines: 2,
-            asks: [.init(kind: "question", topic: "t-1", message: "m1", agent: "infrastructure-provisioning-tools",
-                         text: "Should I also migrate the Discord adapter to the new checkpoint format now?",
-                         since: ms(-7300), options: [.init(label: "Yes, migrate", data: "q:1"), .init(label: "Not now", data: "q:2")])]),
-        "usage": Self.status(working: 4, ready: 1, projects: [.init(name: "atlas-api", count: 2), .init(name: "infra", count: 1), .init(name: "shop", count: 1)], usage: [usage("Claude", 70, "wk", hours: 52), usage("Claude", 62, "5h", hours: 2.3)]),
-        "usage-low": Self.status(working: 4, usage: [usage("Claude", 18, "wk", hours: 52), usage("Claude", 55, "5h", hours: 2.3)]),
-        "usage-critical": Self.status(working: 3, usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
-        "usage-critical-needs": Self.status(needs: 1, working: 3, asks: [question()],
-                                            usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
-        "usage-two": Self.status(working: 7, ready: 1, machines: 2,
-                                 usage: [usage("Claude", 70, "wk", hours: 52), usage("Codex", 15, "wk", hours: 75)]),
-        "quiet": .init(kind: .status, content: LiveContent(title: "All quiet", icon: "checkmark.circle", tone: "ok",
-                                                          summary: .init(needs: 0, working: 0, machines: 1))),
+            needs: 2, approvals: 1, working: 3, asks: [question(), approval()], failure: "Not sent: Vendetta is offline", usage: claude),
+        "long": Self.status(needs: 1, working: 7, asks: [longTitles[0]], usage: claude),
+        "usage": Self.status(working: 4, usage: claude),
+        "usage-low": Self.status(working: 4, usage: [usage("Claude", 82, "week", hours: 52), usage("Claude", 45, "5h", hours: 2.3)]),
+        "usage-critical": Self.status(working: 3, usage: [usage("Claude", 95, "week", hours: 30), usage("Claude", 60, "5h", hours: 1.2)]),
+        "usage-critical-needs": Self.status(
+            needs: 1, working: 3, asks: [longTitles[0]], usage: [usage("Claude", 95, "week", hours: 30), usage("Claude", 60, "5h", hours: 1.2)]),
+        "usage-out": Self.status(working: 3, usage: [usage("Claude", 100, "week", hours: 30), usage("Claude", 60, "5h", hours: 1.2)]),
+        "usage-two": Self.status(
+            working: 7, usage: [usage("Claude max", 30, "week", hours: 52), usage("Claude enterprise", 85, "week", hours: 75)]),
+        "quiet": Self.status(working: 0),
+        "quiet-usage": Self.status(working: 0, usage: claude),
         "coach": .init(
             kind: .agent,
             content: LiveContent(
@@ -91,7 +100,7 @@ struct LiveActivityGallery: View {
             kind: .agent,
             content: LiveContent(
                 title: "Bracket print", subtitle: "Layer 112 of 240",
-                status: .init(text: "Printing", tone: "live"), progress: .init(value: 47, total: 100),
+                status: .init(text: "Printing", tone: "ok"), progress: .init(value: 47, total: 100),
                 icon: "printer.fill", tone: "ok", source: "bambu-watch-p1p")),
         "command": .init(
             kind: .command,
@@ -119,19 +128,13 @@ struct LiveActivityGallery: View {
                 }
             }
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .background(GeometryReader { proxy in
-                Color.clear.onAppear { lockHeight = proxy.size.height }
-                    .onChange(of: proxy.size.height) { _, height in lockHeight = height }
-            })
-            label("Dynamic Island, expanded")
-            if kind == .command {
-                LiveCommandView(content: content, island: true) { action, muted in LiveCommandLabel(action, muted: muted, island: true) }
-                    .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 18)
-                    .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
-                    .environment(\.colorScheme, .dark)
-            } else {
-                expanded
-            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lockHeight = $0 }
+            label("Dynamic Island, expanded · \(Int(islandHeight.rounded())) pt")
+            expanded
+                .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, 14)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+                .environment(\.colorScheme, .dark)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { islandHeight = $0 }
             label("Compact and minimal")
             HStack(spacing: 10) {
                 HStack(spacing: 0) {
@@ -154,20 +157,36 @@ struct LiveActivityGallery: View {
         .background { wallpaper }
     }
 
-    /// The expanded island: leading and trailing beside the camera, center
-    /// between them, bottom across.
-    private var expanded: some View {
-        VStack(spacing: 4) {
-            HStack(alignment: .top, spacing: 10) {
+    /// The expanded island: leading and trailing beside the camera, a
+    /// status's words beneath it, an agent's center between them.
+    @ViewBuilder private var expanded: some View {
+        if kind == .command {
+            LiveCommandView(content: content, island: true) { action, muted in LiveCommandLabel(action, muted: muted, island: true) }
+                .padding(.top, 26)
+        } else if LivePresentation(kind: kind, content: content).isQuiet {
+            // As the widget places it: too wide for beside the camera, so beneath.
+            VStack(alignment: .leading, spacing: 4) {
                 LiveExpandedLeading(kind: kind, content: content)
-                LiveExpandedCenter(kind: kind, content: content).padding(.top, 2)
-                LiveExpandedTrailing(kind: kind, content: content).padding(.top, 4)
+                LiveExpandedBottom(kind: kind, content: content)
             }
-            LiveExpandedBottom(kind: kind, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 26)
+        } else {
+            VStack(spacing: 4) {
+                HStack(alignment: .top, spacing: 10) {
+                    if kind == .status {
+                        LiveExpandedLeading(kind: kind, content: content).frame(maxWidth: .infinity, alignment: .leading)
+                        Capsule().fill(Color.white.opacity(0.07)).frame(width: 110, height: 26)
+                        HStack { LiveExpandedTrailing(kind: kind, content: content) }.frame(maxWidth: .infinity, alignment: .trailing)
+                    } else {
+                        LiveExpandedLeading(kind: kind, content: content)
+                        LiveExpandedCenter(kind: kind, content: content)
+                        LiveExpandedTrailing(kind: kind, content: content)
+                    }
+                }
+                LiveExpandedBottom(kind: kind, content: content)
+            }
         }
-        .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 18)
-        .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
-        .environment(\.colorScheme, .dark)
     }
 
     /// A busy wallpaper, so legibility over it shows.

@@ -3,7 +3,7 @@
 //! its transport with each activity's chat. The status activity counts the
 //! Overview's lanes: the router rereads the worker's `overview` after agents
 //! change, at most every [`OVERVIEW_GAP`], and hands the lanes on with each
-//! agent's chat. Beside them, each account's usage left, read with the
+//! agent's chat. Beside them, each account's usage, read with the
 //! `agent_info` the apps' usage strip reads, of the Master's conversation for
 //! its harness and of the most pressing other agent of each harness on each
 //! worker and sandbox, at most every [`USAGE_EVERY`]: harnesses on one
@@ -51,9 +51,6 @@ pub struct StatusAgent {
     pub approval: bool,
 }
 
-/// One project with agents that need the owner or work.
-pub type ProjectCount = vendetta_kit::live::ProjectCount;
-
 /// The Overview's live lanes, as the dashboard draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatusSource {
@@ -61,28 +58,31 @@ pub struct StatusSource {
     pub needs: Vec<StatusAgent>,
     /// The most recently active first.
     pub working: Vec<StatusAgent>,
-    /// Those needing the owner first, then the busiest, then by name.
-    pub projects: Vec<ProjectCount>,
-    /// Agents with a reply to read or changes to review.
-    pub ready: u32,
-    /// Machines the lanes' agents run on.
-    pub machines: u32,
     /// One account's weekly and 5-hour windows, or each account's weekly.
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
 
 /// What the status shows of each account's windows: one account's weekly
 /// and 5-hour, several accounts' weekly each (the owner cares most for it).
+/// With more accounts than fit, those nearly used up stay.
 pub(crate) fn shown_usage(
     read: &[(String, Vec<vendetta_kit::live::Usage>)],
 ) -> Vec<vendetta_kit::live::Usage> {
     match read {
         [(_, windows)] => windows.clone(),
-        _ => read
-            .iter()
-            .filter_map(|(_, windows)| windows.first().cloned())
-            .take(vendetta_kit::live::MAX_USAGE)
-            .collect(),
+        _ => {
+            let mut shown: Vec<_> = read
+                .iter()
+                .filter_map(|(_, windows)| windows.first().cloned())
+                .enumerate()
+                .collect();
+            shown.sort_by_key(|(_, usage)| {
+                std::cmp::Reverse(vendetta_kit::live::usage_band(usage.used))
+            });
+            shown.truncate(vendetta_kit::live::MAX_USAGE);
+            shown.sort_by_key(|(index, _)| *index);
+            shown.into_iter().map(|(_, usage)| usage).collect()
+        }
     }
 }
 
@@ -291,59 +291,6 @@ pub(crate) fn usage_targets(
     targets
 }
 
-/// Each project with agents in Needs you or Working, in the order the
-/// status shows them: those needing the owner first, then the busiest.
-pub(crate) fn project_counts(lanes: &vendetta_protocol::overview::Lanes) -> Vec<ProjectCount> {
-    let mut counts: Vec<(String, u32, u32)> = Vec::new();
-    for (lane, needs) in [(&lanes.needs, true), (&lanes.working, false)] {
-        for agent in lane {
-            let project = agent["project"].as_str().unwrap_or_default().to_owned();
-            let at = match counts.iter().position(|(name, ..)| *name == project) {
-                Some(at) => at,
-                None => {
-                    counts.push((project, 0, 0));
-                    counts.len() - 1
-                }
-            };
-            if needs {
-                counts[at].1 += 1;
-            } else {
-                counts[at].2 += 1;
-            }
-        }
-    }
-    counts.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then((b.1 + b.2).cmp(&(a.1 + a.2)))
-            .then(a.0.cmp(&b.0))
-    });
-    counts
-        .into_iter()
-        .map(|(project, needs, working)| ProjectCount {
-            name: if project.is_empty() {
-                "No project".into()
-            } else {
-                crate::project_label(&project).into_owned()
-            },
-            count: needs + working,
-        })
-        .collect()
-}
-
-/// The machines the lanes' agents run on: this one, each other worker, each
-/// linked machine, counted once.
-pub(crate) fn machines(lanes: &vendetta_protocol::overview::Lanes) -> u32 {
-    let mut seen: Vec<&str> = Vec::new();
-    for agent in lanes.needs.iter().chain(&lanes.working).chain(&lanes.ready) {
-        let key = agent["conversation_key"].as_str().unwrap_or_default();
-        let machine = vendetta_protocol::worker_identity(key).map_or("", |(worker, _)| worker);
-        if !seen.contains(&machine) {
-            seen.push(machine);
-        }
-    }
-    seen.len() as u32
-}
-
 /// One activity as the worker lists it, and its chat.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Listed {
@@ -457,9 +404,6 @@ impl Router {
         let mut source = StatusSource {
             needs: lanes.needs.iter().map(agent).collect(),
             working: lanes.working.iter().map(agent).collect(),
-            projects: project_counts(&lanes),
-            ready: lanes.ready.len() as u32,
-            machines: machines(&lanes),
             usage: Vec::new(),
         };
         let master = self.personal_master.as_ref().map(|(key, _)| key.clone());
@@ -584,62 +528,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn projects_count_the_lanes_needing_the_owner_first_then_the_busiest() {
-        let overview = json!({
-            "attention": [{"id": "q", "conversation_key": "q", "project": "fit"}],
-            "running": [
-                {"id": "a", "conversation_key": "a", "project": "vendetta"},
-                {"id": "b", "conversation_key": "b", "project": "vendetta"},
-                {"id": "c", "conversation_key": "c", "project": "dot"},
-                {"id": "q2", "conversation_key": "q", "project": "fit"},
-                {"id": "d", "conversation_key": "d", "project": "fit"},
-                {"id": "e", "conversation_key": "e", "project": ""},
-            ],
-            "ready": [{"id": "r", "conversation_key": "r", "project": "idle-only"}],
-            "ended": [],
-        });
-        let lanes = vendetta_protocol::overview::lanes(&overview);
-        let rows: Vec<_> = project_counts(&lanes)
-            .into_iter()
-            .map(|row| (row.name, row.count))
-            .collect();
-        assert_eq!(
-            rows,
-            [
-                ("fit".to_owned(), 2),
-                ("vendetta".to_owned(), 2),
-                ("No project".to_owned(), 1),
-                ("dot".to_owned(), 1),
-            ]
-        );
-    }
-
-    #[test]
-    fn machines_count_each_worker_the_lanes_agents_run_on_once() {
-        let inner = "vendetta:conversation:v1/6:claude/1:s";
-        let on = |worker: &str| {
-            format!(
-                "vendetta:worker:v1/{}:{worker}/{}:{inner}",
-                worker.len(),
-                inner.len()
-            )
-        };
-        let (mac, box_) = (on("57d7de7dc0f986f4"), on("1122334455667788"));
-        let overview = json!({
-            "attention": [{"id": "q", "conversation_key": "q"}],
-            "running": [{"id": "a", "conversation_key": mac}, {"id": "b", "conversation_key": "b"}],
-            "ready": [{"id": "r", "conversation_key": box_}, {"id": "m", "conversation_key": mac}],
-            "ended": [{"id": "x", "conversation_key": on("ffffffffffffffff")}],
-        });
-        let lanes = vendetta_protocol::overview::lanes(&overview);
-        assert_eq!(
-            machines(&lanes),
-            3,
-            "here, the mac, and the box; ended ones do not count"
-        );
-    }
-
-    #[test]
     fn a_slow_usage_read_leaves_the_rest_unread_within_the_budget() {
         let budget = std::time::Duration::from_millis(60);
         let targets = ["a", "b", "c"]
@@ -731,61 +619,61 @@ mod tests {
             plan: plan.map(str::to_owned),
             limits,
         };
-        let left = |accounts: Vec<(String, Vec<vendetta_kit::live::Usage>)>| {
+        let used = |accounts: Vec<(String, Vec<vendetta_kit::live::Usage>)>| {
             accounts
                 .into_iter()
-                .map(|(name, usage)| (name, usage[0].left))
+                .map(|(name, usage)| (name, usage[0].used))
                 .collect::<Vec<_>>()
         };
         // Claude Code read now, omp two days ago: one account, now's reading.
         let claude = reading("Claude", Some("max 20x"), vec![week(24.0, 900, 50)]);
         let omp = reading("Claude", None, vec![week(3.0, 900, 10)]);
         assert_eq!(
-            left(accounts(&[claude.clone(), omp.clone()])),
-            [("Claude".into(), 76)]
+            used(accounts(&[claude.clone(), omp.clone()])),
+            [("Claude".into(), 24)]
         );
         assert_eq!(
-            left(accounts(&[omp.clone(), claude.clone()])),
-            [("Claude".into(), 76)]
+            used(accounts(&[omp.clone(), claude.clone()])),
+            [("Claude".into(), 24)]
         );
         // Read before this week's reset, a week earlier: the same account,
         // the reading past the reset.
         let week_ms = 10_080 * 60_000;
         let before = reading("Claude", None, vec![week(97.0, 900 - week_ms, 70)]);
         assert_eq!(
-            left(accounts(&[before.clone(), claude.clone()])),
-            [("Claude".into(), 76)]
+            used(accounts(&[before.clone(), claude.clone()])),
+            [("Claude".into(), 24)]
         );
         assert_eq!(
-            left(accounts(&[claude.clone(), before])),
-            [("Claude".into(), 76)]
+            used(accounts(&[claude.clone(), before])),
+            [("Claude".into(), 24)]
         );
         // Another account of that vendor resets at another moment: its own row,
         // the two told apart by plan, else by number.
         let enterprise = reading(
             "Claude",
             Some("enterprise"),
-            vec![week(40.0, 3_600_900, 60)],
+            vec![week(40.0, 3_600_900, 40)],
         );
         assert_eq!(
-            left(accounts(&[claude.clone(), enterprise.clone(), omp])),
-            [("Claude max".into(), 76), ("Claude enterprise".into(), 60)]
+            used(accounts(&[claude.clone(), enterprise.clone(), omp])),
+            [("Claude max".into(), 24), ("Claude enterprise".into(), 40)]
         );
-        let unnamed = reading("Claude", None, vec![week(40.0, 3_600_900, 60)]);
+        let unnamed = reading("Claude", None, vec![week(40.0, 3_600_900, 40)]);
         let unplanned = reading("Claude", None, vec![week(24.0, 900, 50)]);
         assert_eq!(
-            left(accounts(&[unplanned, unnamed])),
-            [("Claude".into(), 76), ("Claude 2".into(), 60)]
+            used(accounts(&[unplanned, unnamed])),
+            [("Claude".into(), 24), ("Claude 2".into(), 40)]
         );
         // Another vendor with the same reset is another account.
         let codex = reading("OpenAI", None, vec![week(50.0, 900, 50)]);
         assert_eq!(
-            left(accounts(&[
+            used(accounts(&[
                 claude,
                 codex,
                 reading("Gemini", None, Vec::new())
             ])),
-            [("Claude".into(), 76), ("OpenAI".into(), 50)]
+            [("Claude".into(), 24), ("OpenAI".into(), 50)]
         );
     }
 
@@ -826,19 +714,30 @@ mod tests {
 
     #[test]
     fn one_provider_shows_its_week_and_five_hours_and_several_their_weeks() {
-        let window = |name: &str, window: &str, left| vendetta_kit::live::Usage {
+        let window = |name: &str, window: &str, used| vendetta_kit::live::Usage {
             name: name.into(),
-            left,
+            used,
             window: window.into(),
             resets: None,
         };
-        let claude = vec![window("Claude", "wk", 79), window("Claude", "5h", 62)];
-        let codex = vec![window("Codex", "wk", 50), window("Codex", "5h", 88)];
+        let claude = vec![window("Claude", "week", 79), window("Claude", "5h", 62)];
+        let codex = vec![window("Codex", "week", 50), window("Codex", "5h", 88)];
         assert_eq!(shown_usage(&[("claude".into(), claude.clone())]), claude);
         assert_eq!(
             shown_usage(&[("claude".into(), claude), ("codex".into(), codex)]),
-            [window("Claude", "wk", 79), window("Codex", "wk", 50)]
+            [window("Claude", "week", 79), window("Codex", "week", 50)]
         );
         assert!(shown_usage(&[]).is_empty());
+        let several = [10, 20, 30, 85].map(|used| {
+            (
+                used.to_string(),
+                vec![window(&used.to_string(), "week", used)],
+            )
+        });
+        let used: Vec<u32> = shown_usage(&several)
+            .iter()
+            .map(|usage| usage.used)
+            .collect();
+        assert_eq!(used, [10, 20, 85]);
     }
 }
