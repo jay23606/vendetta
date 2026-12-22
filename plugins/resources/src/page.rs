@@ -82,6 +82,16 @@ impl HostView {
         out
     }
 
+    /// A warning as a notice words it: a late host's says when it was read.
+    fn notice(&self, warning: &Warning, now_ms: i64) -> String {
+        match self.state {
+            State::Late { heard_ms } => {
+                format!("{} · as of {}", warning.text, clock(heard_ms, now_ms))
+            }
+            _ => warning.text.clone(),
+        }
+    }
+
     fn fullest_disk(&self) -> Option<f64> {
         self.snapshot
             .disks
@@ -112,7 +122,7 @@ impl HostView {
             out["warnings"] = self
                 .warnings()
                 .iter()
-                .map(|w| json!({"kind": w.kind, "text": w.text}))
+                .map(|w| json!({"kind": w.kind, "text": self.notice(w, now_ms)}))
                 .collect();
         }
         out
@@ -492,7 +502,7 @@ pub fn build(hosts: &[HostView], now_ms: i64) -> Value {
             let key = format!("warn:{}:{}", view.name(), warning.kind);
             nodes.insert(
                 key.clone(),
-                json!({"kind": "notice", "kicker": view.name(), "text": warning.text, "tone": "ask"}),
+                json!({"kind": "notice", "kicker": view.name(), "text": view.notice(&warning, now_ms), "tone": "ask"}),
             );
             notices.push(key);
         }
@@ -986,6 +996,18 @@ mod tests {
         let summary = hosts[2].summary(NOW);
         assert_eq!(summary["state"], "live");
         assert_eq!(summary["as_of"], json!(clock(heard_ms, NOW)));
+
+        // Its warnings say when they were read, on the page and the Overview.
+        hosts[0].state = State::Late { heard_ms };
+        let dated = format!(" · as of {}", clock(heard_ms, NOW));
+        let page = build(&hosts, NOW);
+        let warnings = hosts[0].summary(NOW)["warnings"].clone();
+        assert!(!warnings.as_array().unwrap().is_empty());
+        for warning in warnings.as_array().unwrap() {
+            assert!(warning["text"].as_str().unwrap().ends_with(&dated));
+            let key = format!("warn:arch:{}", warning["kind"].as_str().unwrap());
+            assert_eq!(page["nodes"][&key]["text"], warning["text"]);
+        }
     }
 
     #[test]

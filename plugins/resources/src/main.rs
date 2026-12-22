@@ -99,6 +99,13 @@ struct Fleet {
     gone_since: Option<i64>,
 }
 
+impl Fleet {
+    /// It has figures to hold.
+    fn measured(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(|s| s.cpu.is_some())
+    }
+}
+
 /// This worker's own agents: running here, not in a sandbox or elsewhere.
 fn agents(client: &Client) -> Result<Vec<host::Agent>> {
     let listed = client.call_timeout("list_agents", json!({"local": true}), CALL_TIME)?;
@@ -171,8 +178,7 @@ fn remote_loop(client: Client, remote: Arc<Mutex<Remote>>) {
             Ok(answer) => fleet_answer(&mut remote.lock().unwrap().fleet, &answer, now_ms()),
             Err(error) => {
                 eprintln!("vendetta-resources: fleet: {error:#}");
-                // Nobody answered: what is held ages like a late host's.
-                fleet_answer(&mut remote.lock().unwrap().fleet, &json!({}), now_ms());
+                fleet_missed(&mut remote.lock().unwrap().fleet, now_ms());
             }
         }
         if client.closed() {
@@ -182,9 +188,17 @@ fn remote_loop(client: Client, remote: Arc<Mutex<Remote>>) {
     }
 }
 
-/// Takes the fleet's answer: each linked worker's snapshot, or off; a worker
-/// seen before and missing now, or one the fleet names `unreachable`, is
-/// unreachable since then.
+/// No answer from the fleet at all: the figures held are late from now on; a
+/// host without any stays as it was.
+fn fleet_missed(fleet: &mut BTreeMap<String, Fleet>, now: i64) {
+    for entry in fleet.values_mut().filter(|entry| entry.measured()) {
+        entry.gone_since.get_or_insert(now);
+    }
+}
+
+/// Takes the fleet's answer: each linked worker's snapshot, or off; one the
+/// fleet names `unreachable` is late since then, its figures held; one it no
+/// longer names has left, and its figures go.
 fn fleet_answer(fleet: &mut BTreeMap<String, Fleet>, answer: &Value, now: i64) {
     let mut linked = Vec::new();
     for worker in answer["workers"].as_array().into_iter().flatten() {
@@ -226,15 +240,27 @@ fn fleet_answer(fleet: &mut BTreeMap<String, Fleet>, answer: &Value, now: i64) {
         );
     }
     for (id, entry) in fleet.iter_mut() {
-        if !linked.contains(id) && entry.gone_since.is_none() {
-            entry.gone_since = Some(now);
+        if !linked.contains(id) {
+            entry.gone_since.get_or_insert(now);
+            entry.snapshot = None;
         }
     }
 }
 
 /// How long a host that stopped answering keeps its last figures on the page: a busy one
-/// often answers too late, and is back within a pass or two.
+/// often answers too late, and is back within a pass or two. An owned test worker
+/// shortens it with `VENDETTA_TEST_RESOURCES_HOLD_MS`.
 const HOLD_MS: i64 = 10 * 60_000;
+
+fn hold_ms() -> i64 {
+    static HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| {
+        std::env::var("VENDETTA_TEST_RESOURCES_HOLD_MS")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .unwrap_or(HOLD_MS)
+    });
+    *HOLD
+}
 
 /// Every host as the page shows it: this one first, then the others by name.
 fn views(this: &Snapshot, remote: &Remote, now: i64) -> Vec<HostView> {
@@ -244,9 +270,7 @@ fn views(this: &Snapshot, remote: &Remote, now: i64) -> Vec<HostView> {
         .fleet
         .values()
         .map(|entry| match (&entry.snapshot, entry.gone_since) {
-            (Some(snapshot), Some(_))
-                if snapshot.cpu.is_some() && now - entry.heard_ms < HOLD_MS =>
-            {
+            (Some(snapshot), Some(_)) if entry.measured() && now - entry.heard_ms < hold_ms() => {
                 HostView {
                     snapshot: snapshot.clone(),
                     state: State::Late {
@@ -433,6 +457,15 @@ mod tests {
         fleet_answer(&mut fleet, &json!({"workers": []}), 2000);
         fleet_answer(&mut fleet, &json!({"workers": []}), 3000);
         assert_eq!(fleet["w1"].gone_since, Some(2000));
+        // It left, so its figures are not held as a late host's are.
+        let remote = Remote {
+            fleet,
+            ..Remote::default()
+        };
+        assert_eq!(
+            views(&this, &remote, 3000)[1].state,
+            State::Unreachable { since_ms: 2000 }
+        );
     }
 
     #[test]
@@ -449,8 +482,6 @@ mod tests {
         fleet_answer(&mut remote.fleet, &missed, 11_000);
         let late = State::Late { heard_ms: 1000 };
         assert_eq!(mac(&remote, 11_000), (Some(0.9), late.clone()));
-        // No answer from the fleet at all ages it the same.
-        fleet_answer(&mut remote.fleet, &json!({}), 21_000);
         assert_eq!(mac(&remote, 1000 + HOLD_MS - 1), (Some(0.9), late));
         assert_eq!(
             mac(&remote, 1000 + HOLD_MS),
@@ -458,6 +489,26 @@ mod tests {
         );
         fleet_answer(&mut remote.fleet, &heard, 700_000);
         assert_eq!(mac(&remote, 700_000), (Some(0.9), State::Live));
+    }
+
+    #[test]
+    fn a_failed_fleet_call_holds_figures_and_leaves_a_host_without_any_as_it_was() {
+        let mut remote = Remote::default();
+        let heard = json!({"workers": [
+            {"id": "w1", "name": "mac", "result": {"cores": 8, "cpu": 0.9}},
+            {"id": "w2", "name": "new", "result": {"cores": 8}},
+            {"id": "w3", "name": "studio", "result": {"off": true}}]});
+        fleet_answer(&mut remote.fleet, &heard, 1000);
+        fleet_missed(&mut remote.fleet, 11_000);
+        let states: Vec<State> = views(&Snapshot::default(), &remote, 11_000)
+            .into_iter()
+            .skip(1)
+            .map(|v| v.state)
+            .collect();
+        assert_eq!(
+            states,
+            [State::Late { heard_ms: 1000 }, State::Live, State::Off]
+        );
     }
 
     #[test]

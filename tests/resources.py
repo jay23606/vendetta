@@ -5,7 +5,7 @@ live status and key, the `resources` service's summary, and the Overview's Hosts
 row; with systemd's user manager, a fixture agent moved into its scope shows in
 the Agents table. Then an owned coordinator links three owned workers: A's page
 lists B with its figures and C, which runs no resources plugin, as off; B stopped
-reads as unreachable.
+reads as unreachable once its figures are no longer held.
 
 Run after the itest build: python3 tests/resources.py"""
 import contextlib
@@ -57,7 +57,8 @@ def main():
         def environment(name):
             env = {**base, 'XDG_STATE_HOME': str(temp / name / 'state'),
                    'XDG_CONFIG_HOME': str(temp / name / 'config'), 'TERM': 'xterm-256color',
-                   'VENDETTA_TEST_RESOURCES_SLOW_MS': '500', 'VENDETTA_TEST_DASHBOARD_RESOURCES_MS': '500', 'VENDETTA_TEST_COORDINATOR_POLL_MS': '200'}
+                   'VENDETTA_TEST_RESOURCES_SLOW_MS': '500', 'VENDETTA_TEST_RESOURCES_HOLD_MS': '3000',
+                   'VENDETTA_TEST_DASHBOARD_RESOURCES_MS': '500', 'VENDETTA_TEST_COORDINATOR_POLL_MS': '200'}
             (temp / name / 'config/vendetta').mkdir(parents=True)
             return env
 
@@ -188,7 +189,7 @@ def main():
                                      .startswith('Unreachable since ') else None)(nodes(a)),
                             lambda: f'B is not unreachable: {nodes(a).get("host:b")}\n{tail()}', 60)
         assert gone['tone'] == 'muted' and gone['children'] == [] and 'trailing' not in gone, gone
-        print('PASS a worker that leaves the fleet reads unreachable since it went')
+        print('PASS a worker that stops reads unreachable since it went, once its figures are no longer held')
         logged = log_a.read_text(errors='replace')
         assert 'panicked' not in logged, logged[-3000:]
 
