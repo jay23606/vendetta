@@ -176,6 +176,13 @@ enum Quiet {
 
     enum Metrics {
         static let gutter: CGFloat = 20
+        /// The margin at both sides of every screen that is not a chat.
+        static let side: CGFloat = 16
+        /// A list row's leading icon, its state or what it is, and where its words start after it.
+        static let icon: CGFloat = 18
+        static let iconGap: CGFloat = 12
+        /// The room above a section's label.
+        static let labelAbove: CGFloat = 14
         static let rowPad: CGFloat = 10
         static let lineGap: CGFloat = 3
         /// A row's leading mark: a monochrome circle with the state at its corner.
@@ -443,6 +450,187 @@ struct Hairline: View {
     }
 }
 
+/// A list section's name and count, in grey: "Needs you 3". `open` draws its fold; folding stays with the caller.
+struct ListLabel<Trailing: View>: View {
+    var title: String
+    var count: Int?
+    var open: Bool?
+    @ViewBuilder var trailing: Trailing
+
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.count = count
+        self.open = open
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted).lineLimit(1).layoutPriority(1)
+            if let count { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint) }
+            if let open {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Quiet.faint)
+                    .rotationEffect(.degrees(open ? 0 : -90))
+                    .accessibilityHidden(true)
+            }
+            Spacer(minLength: 4)
+            trailing
+        }
+        .textCase(nil)
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+    }
+}
+
+extension ListLabel where Trailing == EmptyView {
+    init(_ title: String, count: Int? = nil, open: Bool? = nil) {
+        self.init(title, count: count, open: open) { EmptyView() }
+    }
+}
+
+extension Section where Parent == ListLabel<EmptyView>, Content: View, Footer == EmptyView {
+    /// A form's section under the app's own label.
+    init(label: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { ListLabel(label) })
+    }
+}
+
+/// A row that opens or sets something: an outline icon in the state column, its name, its value at the end.
+struct IconRow<Trailing: View>: View {
+    var title: String
+    var symbol: String
+    var rule: Bool
+    @ViewBuilder var trailing: Trailing
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    init(_ title: String, symbol: String, rule: Bool = true, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.symbol = symbol
+        self.rule = rule
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        let icon = Quiet.Metrics.icon * min(scale, 2)
+        HStack(spacing: Quiet.Metrics.iconGap) {
+            Image(systemName: symbol)
+                .font(.system(size: 16 * min(scale, 2)))
+                .foregroundStyle(Quiet.ink2)
+                .frame(width: icon)
+                .accessibilityHidden(true)
+            Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .frame(minHeight: 48)
+        .rowRule(rule, leading: icon + Quiet.Metrics.iconGap)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The chevron at the end of a row that opens a screen.
+struct RowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Quiet.faint)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A size between the text styles, growing with the reader's text size as `style` does.
+private struct SizedFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    var weight: Font.Weight
+
+    init(size: CGFloat, weight: Font.Weight, style: Font.TextStyle) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+    }
+
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight)) }
+}
+
+extension View {
+    /// A row's middle line, 14 pt: what it asks, its last words, a thing's detail.
+    func secondLine(_ ink: Color = Quiet.ink2, weight: Font.Weight = .regular) -> some View {
+        secondFont(weight).foregroundStyle(ink)
+    }
+
+    /// The middle line's size alone, for words that bring their own ink.
+    func secondFont(_ weight: Font.Weight = .regular) -> some View {
+        modifier(SizedFont(size: 14, weight: weight, style: .subheadline))
+    }
+
+    /// A form on the app's page, its controls in ink. Its rows take `quietFormRows`.
+    func quietForm() -> some View {
+        scrollContentBackground(.hidden).background(Quiet.paper).tint(Quiet.ink)
+    }
+
+    /// The raised ground of a form's rows.
+    func quietFormRows() -> some View {
+        listRowBackground(Quiet.paper2).listRowSeparatorTint(Quiet.rule)
+    }
+
+    /// A screen's own title, 30 pt.
+    func screenTitle() -> some View {
+        modifier(SizedFont(size: 30, weight: .bold, style: .title)).foregroundStyle(Quiet.ink)
+    }
+
+    /// A list's own separator run on to the screen's edge, as `rowRule`'s does.
+    func rowSeparatorToEdge() -> some View {
+        alignmentGuide(.listRowSeparatorTrailing) { $0.width + Quiet.Metrics.side }
+    }
+
+    /// The hairline under a list row, from where its words start to the screen's edge.
+    func rowRule(_ shown: Bool = true, leading: CGFloat = Quiet.Metrics.icon + Quiet.Metrics.iconGap) -> some View {
+        overlay(alignment: .bottom) {
+            if shown { Hairline().padding(.leading, leading).padding(.trailing, -Quiet.Metrics.side) }
+        }
+    }
+}
+
+/// A round button on a screen's own header, in the system's glass where it has it.
+struct RoundButton: View {
+    var label: String
+    var symbol: String
+    var action: () -> Void
+
+    init(_ label: String, symbol: String, action: @escaping () -> Void) {
+        self.label = label
+        self.symbol = symbol
+        self.action = action
+    }
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Quiet.ink)
+                .frame(width: 44, height: 44)
+                .modifier(RoundGlass())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct RoundGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content.background(Quiet.paper2, in: Circle()).overlay(Circle().strokeBorder(Quiet.rule2, lineWidth: 1))
+        }
+    }
+}
+
 // MARK: - Meta line and chips
 
 /// Names about a thing in one muted line: `atlas-api · opus · main`. Empty parts drop out.
@@ -626,6 +814,12 @@ struct LimitBar: View {
     private func fill(_ used: Double) -> Color {
         used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.ink
     }
+}
+
+extension Quiet {
+    /// The room a time of day takes in a list's leading column: more where the clock says AM and PM.
+    static let timeColumn: CGFloat =
+        DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true ? 62 : 38
 }
 
 // MARK: - Status, unread, inset
