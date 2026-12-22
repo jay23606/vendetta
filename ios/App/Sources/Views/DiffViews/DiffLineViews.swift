@@ -189,6 +189,7 @@ struct HunkHead: View {
     let header: String
     /// Right under its file's head, whose rule is the only one.
     var first = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let scale = CodeScale()
 
     /// `@@ -10,5 +12,8 @@ fn send(` as its numbers and what follows them.
@@ -212,7 +213,7 @@ struct HunkHead: View {
                 Text(place)
                     .font(scale.font)
                     .foregroundStyle(Quiet.muted)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)

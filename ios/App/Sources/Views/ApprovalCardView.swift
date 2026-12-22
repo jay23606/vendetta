@@ -82,11 +82,16 @@ struct ApprovalCardView: View {
 
     private var header: some View {
         AskHeader {
-            KindIcon(symbol: ToolIcon.symbol(card.kind), color: Color(uiColor: Quiet.kindUI(card.kind)))
-            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2).unhyphenated()
-                .fixedSize(horizontal: false, vertical: true)
+            if titled {
+                KindIcon(symbol: ToolIcon.symbol(card.kind), color: Color(uiColor: Quiet.kindUI(card.kind)))
+                Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2).unhyphenated()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
+
+    /// Whether the call says what it is for; one that does not has its tool's name for a title, said once.
+    private var titled: Bool { card.title != card.tool }
 
     private var actions: some View {
         let buttons = message.buttons.flatMap { $0 }
@@ -106,9 +111,9 @@ struct ApprovalCardView: View {
         VStack(alignment: .leading, spacing: 4) {
             QuietLine(
                 symbol: Self.symbol(card.outcome), tone: Self.tone(card.outcome), lead: card.outcome ?? "",
-                what: opened || card.title == card.tool ? card.tool : "\(card.tool) · \(card.title)", open: opened
+                what: opened ? titled ? card.tool : "" : titled ? "\(card.tool) · \(card.title)" : card.tool, open: opened
             ) { opened.toggle() }
-            .accessibilityLabel("\(card.outcome ?? ""): \(card.tool), \(card.title)")
+            .accessibilityLabel("\(card.outcome ?? ""): \(titled ? "\(card.tool), \(card.title)" : card.tool)")
             .accessibilityHint(opened ? "Folds the approval" : "Shows the call")
             if let note = card.note { ApprovalNote(text: note) }
             if opened {

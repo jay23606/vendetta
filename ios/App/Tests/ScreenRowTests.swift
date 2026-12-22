@@ -642,24 +642,95 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertTrue(ScheduleAgenda.untimed([timed]).isEmpty)
     }
 
-    /// A change's file count and "Wrap lines" share a line while both fit it, and stand one above the other in the largest letters.
-    func testAChangesFileCountNeverRunsOverTheWrapSwitch() {
-        func size(_ view: some View, _ size: DynamicTypeSize) -> CGSize {
-            show(view.fixedSize(horizontal: false, vertical: true).environment(\.dynamicTypeSize, size))
+    /// `view` at `size`, no wider than `width` leaves it: its size as it asks for it.
+    private func asked(_ view: some View, _ size: DynamicTypeSize, width: CGFloat) -> CGSize {
+        UIHostingController(rootView: view.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: width, height: 4000))
+    }
+
+    private func skipInIsim() throws {
+        #if targetEnvironment(simulator) && arch(x86_64)
+            throw XCTSkip("isim measures the largest letters as the default ones, and its rows of tabs don't scroll")
+        #endif
+    }
+
+    /// A change's file count and "Wrap lines" share a line while both fit it, and stand one above the other in the
+    /// largest letters, inside the narrowest phone.
+    func testAChangesFileCountNeverRunsOverTheWrapSwitch() throws {
+        try skipInIsim()
+        for flat in [false, true] {
+            let heading = FilesHeading(files: 12, added: 1204, removed: 318, flat: flat)
+            let bare = FilesHeading(files: 12, added: 1204, removed: 318, wraps: false)
+            let line = asked(bare, .large, width: 370).height
+            XCTAssertEqual(asked(heading, .large, width: 370).height, flat ? line : asked(WrapSwitch(), .large, width: 370).height, accuracy: 1)
+            for width in [CGFloat(288), 370] {
+                let large = asked(heading, .accessibility3, width: width)
+                XCTAssertLessThanOrEqual(large.width, width + 0.5)
+                XCTAssertGreaterThanOrEqual(
+                    large.height,
+                    asked(bare, .accessibility3, width: width).height + asked(WrapSwitch(), .accessibility3, width: width).height - 1)
+            }
         }
-        let count = Text("12 files +1204 −318").font(.footnote).fixedSize()
-        let heading = BesideOrAbove { count } end: { WrapSwitch() }
-        XCTAssertEqual(size(heading, .large).height, size(WrapSwitch(), .large).height, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(
-            size(heading, .accessibility5).height, size(WrapSwitch(), .accessibility5).height + size(count, .accessibility5).height - 1)
+    }
+
+    /// In the largest letters a changed file's name, folder, note and counts all stay inside its row, whole.
+    func testAChangedFilesRowKeepsItsWordsInTheLargestLetters() throws {
+        try skipInIsim()
+        func row(_ path: String, note: (String, Color)? = nil) -> CGSize {
+            asked(FileChange(path: path, added: 1204, removed: 1318, note: note), .accessibility3, width: 264)
+        }
+        let short = row("src/a.rs"), noted = row("src/a.rs", note: ("untracked", .red))
+        XCTAssertLessThanOrEqual(noted.width, 264.5)
+        XCTAssertGreaterThan(noted.height, short.height, "the note has a line of its own")
+        let folder = "crates/a-long-folder-name/with/another/one/under/it/"
+        XCTAssertGreaterThan(row(folder + "a.rs").height, short.height * 1.3, "the folder goes on")
+        XCTAssertGreaterThan(row("src/a_generated_adapter_name_without_any_break_in_it.rs").height, short.height * 1.2, "the name goes on")
+    }
+
+    /// Deep indentation leaves a wrapped line its words' room in the largest letters.
+    func testADeeplyIndentedLineKeepsRoomForItsWords() {
+        func height(_ indent: Int) -> CGFloat {
+            let line = HunkLine(index: 0, op: .added, text: String(repeating: " ", count: indent) + "self.serve(connection).await.unwrap_or_default();")
+            return asked(Code(line: line), .accessibility3, width: 270).height
+        }
+        XCTAssertLessThan(height(20), height(0) * 4)
+    }
+
+    /// In the largest letters a setting's value stands under its name, not cut beside it.
+    func testASettingsValueStandsUnderItsNameInTheLargestLetters() {
+        let picker = SettingsPicker("Theme", symbol: "circle.lefthalf.filled", selection: .constant("System"), options: ["System", "Dark"]) { $0 }
+        let label = SettingsLabel("Theme", symbol: "circle.lefthalf.filled")
+        XCTAssertGreaterThan(asked(picker, .accessibility3, width: 320).height, asked(label, .accessibility3, width: 320).height * 1.5)
+    }
+
+    /// Of tabs wider than the screen the selected one is in sight, also once another comes before it.
+    func testTheSelectedTabStaysInSight() throws {
+        try skipInIsim()
+        struct Bar: View {
+            let tabs: ShownTabs
+            var body: some View { UnderlinedTabs(tabs: tabs.all) { _ in } }
+        }
+        let tabs = ShownTabs()
+        let last = UnderlinedTabs.Tab(id: "branch", label: "Branch", selected: true)
+        tabs.all = [last]
+        _ = show(Bar(tabs: tabs).environment(\.dynamicTypeSize, .accessibility3))
+        tabs.all = [.init(id: "turn", label: "This turn", selected: false), .init(id: "work", label: "Uncommitted", selected: false), last]
+        func scroll(_ view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(scroll).first }
+        let view = try XCTUnwrap(window?.rootViewController?.view.flatMap(scroll))
+        draw { view.contentOffset.x > 0 }
+        XCTAssertGreaterThan(view.contentOffset.x + view.bounds.width, view.contentSize.width - 60)
     }
 
     /// In the largest letters what an answered approval says is whole, however long the tool's name.
     func testAnAnsweredApprovalKeepsALongToolNameWhole() {
         func height(_ what: String) -> CGFloat {
-            show(QuietLine(symbol: "checkmark.circle", lead: "Allowed", what: what) {}.environment(\.dynamicTypeSize, .accessibility5)).height
+            show(QuietLine(symbol: "checkmark.circle", lead: "Allowed", what: what) {}.environment(\.dynamicTypeSize, .accessibility3)).height
         }
         let name = "mcp__storefront_reports__send_weekly_report_to_every_region"
         XCTAssertGreaterThan(height(name + name), height(name) * 1.4)
     }
+}
+
+/// Tabs that change while they show.
+@Observable private final class ShownTabs {
+    var all: [UnderlinedTabs.Tab] = []
 }

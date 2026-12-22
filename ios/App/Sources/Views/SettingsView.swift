@@ -26,7 +26,7 @@ struct SettingsView: View {
                 Text(model.server?.host() ?? "Not paired")
                     .font(Quiet.Fonts.heading)
                     .foregroundStyle(Quiet.ink)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1).unhyphenated()
                 connection.labelStyle(InlineLabel()).secondFont()
             }
             .padding(.vertical, 10)
