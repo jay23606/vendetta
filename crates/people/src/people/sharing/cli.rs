@@ -101,13 +101,12 @@ impl Share {
 }
 
 fn worker() -> Result<Client> {
-    Client::connect(&vendetta_protocol_rt::socket_path()?, "cli")
-        .context("The Vendetta worker is not running; start it with `vendetta notify start`")
+    vendetta_protocol_rt::worker("cli")
 }
 
 /// A refusal as the CLI says it: exit 1, or 2 when the outcome is uncertain.
 fn refused(error: &anyhow::Error) -> ! {
-    eprintln!("{error:#}");
+    vendetta_protocol_rt::print_error(error);
     std::process::exit(if vendetta_protocol_rt::uncertain(error) {
         2
     } else {

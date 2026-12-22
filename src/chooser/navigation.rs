@@ -10,8 +10,7 @@ use vendetta_terminal::keys::{ChooserView, chooser_args};
 
 /// The worker, which finds agents; navigation only shows what it names.
 fn worker(name: &str) -> Result<vendetta_protocol_rt::Client> {
-    vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, name)
-        .context("Opening an agent needs the worker; start it with `vendetta notify start`")
+    vendetta_protocol_rt::worker(name)
 }
 
 /// Open the exact pane running the Master agent, never merely the project's

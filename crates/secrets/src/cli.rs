@@ -1,7 +1,7 @@
 //! `vendetta secret`: the worker's secrets from a terminal. It prints
 //! metadata, never a value.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, IsTerminal, Write};
 use vendetta_protocol::secrets::{
@@ -186,8 +186,7 @@ fn sync(client: &Client, command: SyncCommand) -> Result<()> {
 }
 
 fn worker() -> Result<Client> {
-    Client::connect(&vendetta_protocol_rt::socket_path()?, "cli")
-        .context("The Vendetta worker is not running; start it with `vendetta notify start`")
+    vendetta_protocol_rt::worker("cli")
 }
 
 fn print_json(value: &Value) -> Result<()> {

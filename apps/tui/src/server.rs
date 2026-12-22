@@ -1,7 +1,7 @@
 //! The chooser's connection to the worker's control socket. Agent, schedule,
 //! task, and history actions use the same core methods as the app and
 //! messaging; tmux stays local for the pane tree and navigation.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::{
     path::Path,
@@ -17,9 +17,7 @@ impl Server {
         if let Some(worker) = fake::serving(tmux_socket) {
             return Ok(Self(Client::over(worker.connect(), "chooser")?));
         }
-        let path = vendetta_protocol_rt::socket_path()?;
-        let client = Client::connect(&path, "chooser")
-            .context("The Vendetta worker is not running; start it with `vendetta notify start`")?;
+        let client = vendetta_protocol_rt::worker("chooser")?;
         let canonical =
             |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let served = &client.welcome().tmux_socket;

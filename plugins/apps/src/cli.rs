@@ -219,8 +219,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 }
 
 fn connect() -> Result<Client> {
-    let socket = vendetta_protocol_rt::socket_path()?;
-    Client::connect(&socket, "vendetta-apps-cli").context("The Vendetta worker is not running")
+    vendetta_protocol_rt::worker("vendetta-apps-cli")
 }
 
 /// Asks the plugin, which may run on this sandbox's host.

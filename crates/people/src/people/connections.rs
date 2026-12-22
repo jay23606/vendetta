@@ -651,8 +651,7 @@ pub enum Command {
 }
 
 fn worker() -> Result<vendetta_protocol_rt::Client> {
-    vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "providers")
-        .context("The worker is not running: vendetta notify start")
+    vendetta_protocol_rt::worker("providers")
 }
 
 /// A `connections` contribution's provider node, where it lives.

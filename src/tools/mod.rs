@@ -187,10 +187,7 @@ fn pending(wanted: &[ProxyTarget], reported: &[ToolsTargetState]) -> Vec<String>
 
 /// `vendetta tools status [--json]`: as the worker last heard it.
 pub fn status_command(json_output: bool) -> Result<()> {
-    let client = vendetta_protocol_rt::Client::connect(
-        &vendetta_protocol_rt::socket_path()?,
-        "tools-status",
-    )?;
+    let client = vendetta_protocol_rt::worker("tools-status")?;
     let status = client.call("tools_status", json!({}))?;
     // A sandbox's worker has no picks to list; its registrations still show.
     let sources = client

@@ -1,7 +1,7 @@
 //! `vendetta claude-proxy status` and `vendetta git-proxy status [--json]`,
 //! which both proxy plugins register: the worker's answer to the plugin's
 //! status method, as JSON or in the plugin's words.
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::Value;
 
 /// Asks the worker `method` as `client` and prints the answer.
@@ -11,9 +11,7 @@ pub fn command(
     json_output: bool,
     describe: fn(&Value, u64) -> String,
 ) -> Result<()> {
-    let client =
-        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, client)
-            .context("The worker is not running: vendetta notify start")?;
+    let client = vendetta_protocol_rt::worker(client)?;
     let status = client.call(method, serde_json::json!({}))?;
     if json_output {
         println!("{}", serde_json::to_string_pretty(&status)?);

@@ -476,7 +476,18 @@ fn configure(path: Option<PathBuf>) -> Result<vendetta_base::config::Config> {
     Ok(config)
 }
 
-fn main() -> Result<()> {
+fn main() -> std::process::ExitCode {
+    vendetta_protocol_rt::agent_told_by(|| interactive::agent_runs(std::process::id()));
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            vendetta_protocol_rt::print_error(&error);
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let (config_path, words) = command_words(std::env::args().skip(1));
     // The worker serves control calls on many threads at once: more arenas.
     let worker =

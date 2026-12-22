@@ -71,12 +71,7 @@ pub(crate) fn command(
             validate(settings)?;
             let mut failed = Vec::new();
             // The HUD's alerts, and every plugin's that delivers them, come from the worker.
-            let tested = vendetta_protocol_rt::Client::connect(
-                &vendetta_protocol_rt::socket_path()?,
-                "notify-test",
-            )
-            .context("Alerts come from the worker; start it with `vendetta notify start`")?
-            .call_timeout(
+            let tested = vendetta_protocol_rt::worker("notify-test")?.call_timeout(
                 "test_notification",
                 serde_json::json!({}),
                 TEST_WAIT + Duration::from_secs(5),
@@ -112,12 +107,9 @@ pub(crate) fn command(
 /// Prints `worker_memory`: each place with its frames named by `addr2line`
 /// from the binaries' symbols, the allocator's own frames left out.
 fn memory(top: usize, json: bool) -> Result<()> {
-    let report: vendetta_protocol::rpc::control::Report = vendetta_protocol_rt::Client::connect(
-        &vendetta_protocol_rt::socket_path()?,
-        "notify-memory",
-    )
-    .context("No worker runs; start it with `vendetta notify start`")?
-    .request(&vendetta_protocol::rpc::control::WorkerMemory { top: Some(top) })?;
+    let report: vendetta_protocol::rpc::control::Report =
+        vendetta_protocol_rt::worker("notify-memory")?
+            .request(&vendetta_protocol::rpc::control::WorkerMemory { top: Some(top) })?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());

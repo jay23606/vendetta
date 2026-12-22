@@ -352,10 +352,7 @@ pub(crate) fn command(command: Command) -> Result<()> {
     if let Some(agent) = crate::worker::alerts::agent() {
         params["agent"] = json!(agent);
     }
-    let socket = vendetta_protocol_rt::socket_path()?;
-    let reply = vendetta_protocol_rt::Client::connect(&socket, "live")
-        .context("The Vendetta worker is not running; start it with `vendetta notify start`")?
-        .call(method, params)?;
+    let reply = vendetta_protocol_rt::worker("live")?.call(method, params)?;
     let chat = match reply["conversation_key"].as_str() {
         Some(_) if crate::worker::alerts::agent().is_none() => "this agent's".to_owned(),
         Some(key) => format!("{}'s", reply["origin"]["name"].as_str().unwrap_or(key)),
