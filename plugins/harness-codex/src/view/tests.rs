@@ -165,7 +165,9 @@ fn any_other_view_is_its_text() {
         let text = shows(screen(name));
         assert!(text.contains(first), "{name}: {text}");
         assert!(text.ends_with(last), "{name}: {text}");
-        assert!(!text.contains("OpenAI Codex"), "{name}: {text}");
+        for above in ["OpenAI Codex", "Worked for"] {
+            assert!(!text.contains(above), "{name}: {text}");
+        }
     }
 }
 

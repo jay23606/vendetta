@@ -542,7 +542,8 @@ fn queued_now(typed: &Typed, was: &Typed) -> bool {
 }
 
 /// What has the keys of `agent`'s terminal now, and whether its prompt holds
-/// `text`, as its harness reads the screen; none when it cannot tell. An error, with its `InputBlockReason`, when that is not known.
+/// `text`, as its harness reads the screen; none when it cannot tell. An error,
+/// with its `InputBlockReason`, when the screen was not read.
 pub fn holds(
     agent: &Agent,
     pane: Option<&Pane>,

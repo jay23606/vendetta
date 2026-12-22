@@ -13,8 +13,8 @@
 //! (`terminal_holds`, Codex) is read once a second while its pane's title asks
 //! for the owner, as not every question or approval has an event: it asks what
 //! the screen does. One that never reported is read every 10 s, as it may ask
-//! whether to trust its folder first. A pane that cannot be read keeps what it last showed, and
-//! is read again after 10 s. Reading types nothing.
+//! whether to trust its folder first. A pane that cannot be read keeps what it
+//! last showed, and is read again after 10 s. Reading types nothing.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Pane, Terminal};

@@ -134,9 +134,12 @@ fn read(rows: &[Row]) -> Holds {
         .filter(|line| line.chars().any(char::is_alphanumeric))
         .collect();
     let lines = &lines[lines.len().saturating_sub(VIEW_LINES)..];
-    // Its own lines are indented, the conversation's above it are not.
-    let own =
-        |line: &&str| line.starts_with([' ', '\u{203a}', '\u{258c}', '\u{2500}']) || keys(line);
+    // Its own lines are indented; of the conversation's above it, only the one
+    // a turn ends with is.
+    let own = |line: &&str| {
+        !line.trim_start().starts_with("Worked for ")
+            && (line.starts_with([' ', '\u{203a}', '\u{258c}', '\u{2500}']) || keys(line))
+    };
     let start = lines.iter().rposition(|line| !own(line));
     let start = start.map_or(0, |at| at + 1);
     let shown = if start < lines.len() {
