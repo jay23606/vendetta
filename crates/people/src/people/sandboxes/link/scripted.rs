@@ -81,6 +81,7 @@ impl Sandboxed {
                     else {
                         continue;
                     };
+                    let after = params["after"].as_u64().unwrap_or(0);
                     self.asked.lock().unwrap().push((method.clone(), params));
                     if method == "hold" {
                         continue;
@@ -93,7 +94,15 @@ impl Sandboxed {
                     }
                     drop(answers);
                     let (result, error) = match answer.unwrap_or_else(|| Ok(json!({}))) {
-                        Ok(result) => (Some(result), None),
+                        Ok(mut result) => {
+                            // Paged as a worker's feed is.
+                            if method == "activity"
+                                && let Some(events) = result["events"].as_array_mut()
+                            {
+                                events.retain(|entry| entry["seq"].as_u64() > Some(after));
+                            }
+                            (Some(result), None)
+                        }
                         Err(error) => (None, Some(error)),
                     };
                     self.frame(c, &Frame::Response { id, result, error });
