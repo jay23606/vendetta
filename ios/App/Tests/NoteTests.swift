@@ -438,6 +438,13 @@ extension AppModelTests {
             window.isHidden = true
         }
         var field: PastingTextView? { views(window).lazy.compactMap { $0 as? PastingTextView }.first }
+        /// The field of the search in the chat.
+        var search: UITextField? { views(window).lazy.compactMap { $0 as? UITextField }.first }
+        /// How much of the messages shows, between the header and what stands below them.
+        var messages: CGFloat {
+            views(window).lazy.compactMap { $0 as? ChatCollectionView }.first
+                .map { $0.bounds.height - $0.contentInset.top - $0.contentInset.bottom } ?? 0
+        }
         var list: UIScrollView? {
             views(window).lazy.compactMap { $0 as? UIScrollView }
                 .first { !($0 is UITextView) && !($0 is UICollectionView) && $0.contentSize.height >= 6 * 44 }
@@ -501,6 +508,20 @@ extension AppModelTests {
             chat.header > 0 && chat.header < chat.place.minY + 2 && chat.box.minY - chat.header >= PickerSpace.row
                 && chat.box.maxY <= chat.place.maxY
         }
+    }
+
+    /// While the search is typed in there, the message box leaves its row to the messages; it is back after.
+    func testASearchOnItsSideHasTheMessageBoxsRoomForWhatItFinds() async throws {
+        setenv("MUX_CHAT_FIND", "retry", 1)
+        addTeardownBlock { unsetenv("MUX_CHAT_FIND") }
+        let model = await mentioningModel()
+        let chat = try RoomyChat(model, width: 852, room: 100)
+        addTeardownBlock { @MainActor in chat.close() }
+        let found = await wait { chat.settle(); return chat.search?.isFirstResponder == true && chat.messages >= PickerSpace.row }
+        XCTAssertTrue(found, "the messages have \(chat.messages); \(chat.looks)")
+        chat.search?.resignFirstResponder()
+        let back = await wait { chat.settle(); return chat.messages < PickerSpace.row }
+        XCTAssertTrue(back, "the messages have \(chat.messages); \(chat.looks)")
     }
 
     /// With no room at all it isn't there, rather than beneath the title, and is back with it.

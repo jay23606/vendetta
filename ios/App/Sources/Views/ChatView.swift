@@ -171,6 +171,7 @@ struct ChatView: View {
                                 match = (match + step + found.count) % found.count
                                 showMatch(found[match])
                             },
+                            typing: { pickerSpace.searching = $0 },
                             done: { finding = nil })
                     }
                 }
@@ -242,6 +243,7 @@ struct ChatView: View {
                                 queues: feed.start?.view().queues == true)
                         }
                     }
+                    .modifier(Aside(away: pickerSpace.boxGivesWay))
                 }
             }
             .environment(\.pickerSpace, pickerSpace)
@@ -307,6 +309,8 @@ struct ChatView: View {
             // `MUX_OPEN_INFO=agent|usage` opens the info sheet with the chat.
             if let page = environment["MUX_OPEN_INFO"] { inspecting = AgentInfoPage(rawValue: page) }
             if let mode = environment["MUX_CHAT_MODE"] { modeSetting = mode }
+            // `MUX_CHAT_FIND=words` opens the search in the chat.
+            if let words = environment["MUX_CHAT_FIND"] { finding = words }
             #endif
             model.pruneMarkDrafts()
             model.markRead(topic)

@@ -102,6 +102,7 @@ this device: agents, team members, and project headers. Chats keep their size.
   and says so there. Under the text are the model and effort, the permission mode, and how much of the
   context is used (on a phone in the mode's place, from 80%). On a phone held sideways, while you type,
   they stand beside the text, and the line on its top edge and the pinned pages make room for the messages.
+  A search in the chat has the box's place while you type it.
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
   arrows or a swipe, long-press a line to comment, and **Send N comments** sends every comment on the

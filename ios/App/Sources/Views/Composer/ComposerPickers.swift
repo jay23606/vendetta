@@ -30,6 +30,8 @@ final class PickerSpace {
     var box: CGFloat?
     /// Something can be written: neither a call nor a note stands in the box's place.
     var written = true
+    /// The search in the chat is being typed in.
+    var searching = false
     /// How tall each part stands, or would while it is out of the way.
     private var heights: [Part: CGFloat] = [:]
     /// The open list.
@@ -41,6 +43,9 @@ final class PickerSpace {
     /// How tall the text being written may stand in so little room, over 4 points, under 4, and 4 under the box:
     /// an open list keeps its row, and else the message's quote and attachments their place.
     var text: CGFloat { short ? place.height - (list == nil ? heights[.attached] ?? 0 : Self.row) - 12 : .infinity }
+
+    /// A search typed in so little room has the box's place too: the messages move there to what it finds.
+    var boxGivesWay: Bool { short && searching }
 
     func givesWay(_ part: Part) -> Bool {
         // With every part before it out of the way.
@@ -139,14 +144,21 @@ struct GivesWay: ViewModifier {
     var space: PickerSpace?
 
     func body(content: Content) -> some View {
-        let away = space?.givesWay(part) ?? false
         // It keeps its own height out of the way, so what it reports is always that.
-        OwnHeight(most: away ? 0 : .infinity) {
-            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
-        }
-        .opacity(away ? 0 : 1)
-        .allowsHitTesting(!away)
-        .accessibilityHidden(away)
+        content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
+            .modifier(Aside(away: space?.givesWay(part) ?? false))
+    }
+}
+
+/// Takes no room while it is out of the way, and keeps what it holds.
+struct Aside: ViewModifier {
+    var away: Bool
+
+    func body(content: Content) -> some View {
+        OwnHeight(most: away ? 0 : .infinity) { content }
+            .opacity(away ? 0 : 1)
+            .allowsHitTesting(!away)
+            .accessibilityHidden(away)
     }
 }
 
