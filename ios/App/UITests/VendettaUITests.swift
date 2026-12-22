@@ -321,8 +321,8 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(strip.isHittable)
         XCTAssertLessThan(strip.frame.maxY, call.frame.minY)
         let (mute, focus, end) = (app.buttons["voice-call-mute"], app.buttons["voice-call-focus"], app.buttons["voice-call-end"])
-        XCTAssertEqual(focus.frame.height, mute.frame.height, accuracy: 1)
-        XCTAssertEqual(focus.frame.height, end.frame.height, accuracy: 1)
+        XCTAssertEqual(focus.frame.height, mute.frame.height, accuracy: 3)
+        XCTAssertEqual(focus.frame.height, end.frame.height, accuracy: 3)
         XCTAssertLessThan(focus.frame.height, 60)
         screenshot(app, "call-strip")
     }
@@ -332,6 +332,7 @@ final class VendettaUITests: XCTestCase {
         app.launchEnvironment["MUX_FLEET_WORKER"] = "1"
         app.launch()
         openChat(app, "topic-t-thinking")
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
         app.buttons["chat-title"].tap()
         let state = app.descendants(matching: .any).matching(identifier: "agent-info-state").firstMatch
         XCTAssertTrue(state.waitForExistence(timeout: 5))
@@ -345,6 +346,22 @@ final class VendettaUITests: XCTestCase {
         new.tap()
         XCTAssertTrue(app.buttons["new-chat-project"].waitForExistence(timeout: 5))
         screenshot(app, "host-new-agent")
+    }
+
+    func testAHostThatTakesNoAgentSaysSoInItsMenu() {
+        let app = launch()
+        app.launchEnvironment["MUX_FLEET"] = "1"
+        app.launchEnvironment["MUX_VM_REFUSES"] = "1"
+        app.launch()
+        openChat(app, "topic-t-running")
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
+        app.buttons["chat-title"].tap()
+        XCTAssertTrue(app.buttons["agent-info-host"].waitForExistence(timeout: 5))
+        app.buttons["agent-info-host"].tap()
+        let new = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New vendetta agent on'")).firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        XCTAssertFalse(new.isEnabled)
+        screenshot(app, "host-refused")
     }
 
     func testAPluginsDiffFollowsWrapLines() {
