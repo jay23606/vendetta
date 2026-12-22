@@ -1,7 +1,7 @@
 ---
 title: "Telegram and Discord"
 description: "Messaging gives each conversation its own Telegram topic or Discord channel."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -361,11 +361,12 @@ title = "^backend-.*"                # regex matched against the agent's title
   leaves out that reply. The group never sees why a message waits or fails: a message no agent
   took gets 👎 (🤷 when delivery is uncertain), and the reason (delivery failed, binding
   conflicting, ambiguous, or matching no agent) comes to you as an alert. You also get one when an
-  answer may not have reached the group: it was only images, it also answered a prompt of yours,
-  the agent stopped at a usage limit or an error, it or its transcript could not be reached, or
-  Telegram may not have posted it. That is decided ten minutes after the agent stops, or sooner
-  when another message waits. A message you ended yourself, by interrupting the agent or by
-  clearing, closing or deleting it, brings no alert. Questions and
+  answer may not have reached the group: it also answered a prompt of yours, the agent stopped at a
+  usage limit or an error, it exited, it or its transcript could not be reached, or Telegram may
+  not have posted it. That is decided ten minutes after the agent stops, or after 30 seconds when
+  only this keeps another message waiting; an answer that comes before then is posted, after a
+  restart of the agent too. A message you ended yourself, by interrupting the agent, or by
+  clearing or deleting its conversation, brings no alert. Questions and
   approvals reach you as usual and are not announced in the group.
 - **Fleet lease.** On a fleet with a [coordinator](/running/coordinator/#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
@@ -384,10 +385,12 @@ title = "^backend-.*"                # regex matched against the agent's title
   document while mentioning `@bot`) can include photos, image documents, documents
   (PDF, DOCX, XLSX, etc.), videos, audio, voice notes, and multi-item albums
   (`media_group_id`), downloaded through `getFile` into the private 24-hour expiring media
-  store and handed to the agent by private local path. When the agent's final reply links
-  local images, videos, audio, or files in Markdown, they are sent back to the group
+  store and handed to the agent by private local path. The images in the agent's final reply,
+  and the local images, videos, audio, or files it links in Markdown, are sent back to the group
   (`sendPhoto`, `sendMediaGroup`, `sendVideo`, `sendAudio`, or `sendDocument`) in the same
-  forum topic, replying to the asker's message.
+  forum topic, replying to the asker's message. A tool's screenshots are not. An agent on another
+  computer sends its images only, and a sandboxed one no images or files: a note in the group
+  says what was left out.
 - **Sandboxing.** Because whitelisted group members can prompt the bound agent, run
   shared agents inside a [sandbox](/running/sandboxes/) project whenever other people are
   listed in `allowed_user_ids`.

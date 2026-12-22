@@ -181,7 +181,7 @@ struct MockControlState {
     /// A message the transcript gains once a read returns messages.
     append_after_reply_read: Option<Value>,
     /// Prompts and final replies `read_agent_history` shows, the plugin's prompts among
-    /// them; none: the harness keeps no history.
+    /// them; none: the plugin's prompts and `messages`, as they came.
     transcript: Option<Vec<Value>>,
     /// Held by the next `read_agent_messages` once it has its answer: it says it holds,
     /// then waits for a release.
@@ -206,9 +206,12 @@ struct MockControlState {
     /// Just before the plugin's prompt: the owner sends these words, and the agent takes
     /// them.
     prompt_before_ours: Option<String>,
+    /// Final replies, unless one says it has no `final_reference`.
     messages: Vec<Value>,
     cursor: usize,
     prompts: Vec<Value>,
+    /// How many `messages` there were at each of `prompts`.
+    prompted_at: Vec<usize>,
     fail_prompt_uncertain: bool,
     reject_prompt_reason: Option<String>,
     /// `reject_prompt_reason` refuses every prompt, not only the first.
@@ -332,7 +335,7 @@ fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlS
                                     .and_then(|s| s.parse().ok())
                                     .unwrap_or(0);
                                 let msgs = if start < guard.messages.len() {
-                                    guard.messages[start..].to_vec()
+                                    guard.messages[start..].iter().map(as_final).collect()
                                 } else {
                                     Vec::new()
                                 };
@@ -379,25 +382,14 @@ fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlS
                                 let asked = params["hidden"] == true;
                                 let answer = match &guard.transcript {
                                     Some(entries) => {
+                                        let entries = with_records(entries, &guard.messages);
                                         let shown: Vec<&Value> = entries
                                             .iter()
                                             .filter(|entry| asked || entry["hidden"] != true)
                                             .collect();
                                         json!({"supported": true, "messages": shown})
                                     }
-                                    // The prompts it was sent, and no reply yet.
-                                    None => {
-                                        let sent = guard.prompts.iter().enumerate();
-                                        let shown: Vec<Value> = sent
-                                            .map(|(at, prompt)| {
-                                                json!({
-                                                    "owner": true, "text": prompt["text"],
-                                                    "ts_ms": 0, "key": at + 1
-                                                })
-                                            })
-                                            .collect();
-                                        json!({"supported": true, "messages": shown})
-                                    }
+                                    None => json!({"supported": true, "messages": as_came(&guard)}),
                                 };
                                 if let Some((words, reply)) =
                                     guard.owner_copy_after_first_read.take()
@@ -418,6 +410,8 @@ fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlS
                         "plugin_prompt" => {
                             let mut guard = state.lock();
                             guard.prompts.push(params.clone());
+                            let came = guard.messages.len();
+                            guard.prompted_at.push(came);
                             let key = guard.prompts.len() as u64;
                             let sent = params["text"].as_str().unwrap_or_default();
                             if let Some(reply) = guard.owner_copy_before_prompt.take() {
@@ -1546,12 +1540,58 @@ fn listed(listing: &[Value], text: &str, kind: &str) -> Value {
     })
 }
 
-/// A `read_agent_messages` reference marking a message as a final reply.
-fn final_reference() -> Value {
+/// A `read_agent_messages` reference marking a message as the final reply of `record`.
+fn final_reference(record: &str) -> Value {
     json!({
         "provider": "claude", "session_id": "s", "conversation": "c", "path": "/t",
-        "record_id": "r", "digest": "d", "offset": 0, "device": 0, "inode": 0
+        "record_id": record, "digest": "d", "offset": 0, "device": 0, "inode": 0
     })
+}
+
+/// A message as the worker gives it: a final reply of its own record, unless it says otherwise.
+fn as_final(message: &Value) -> Value {
+    let mut message = message.clone();
+    if message.get("final_reference").is_none() {
+        message["final_reference"] = final_reference(message["id"].as_str().unwrap());
+    }
+    message
+}
+
+/// `entries` with each reply's record: that of the first of `messages` with its text, each once.
+fn with_records(entries: &[Value], messages: &[Value]) -> Vec<Value> {
+    let mut left: Vec<Value> = messages.iter().map(as_final).collect();
+    let mut entries = entries.to_vec();
+    for entry in &mut entries {
+        if entry["owner"] == false
+            && entry["record"].is_null()
+            && let Some(at) = left.iter().position(|m| m["text"] == entry["text"])
+        {
+            entry["record"] = left.remove(at)["final_reference"]["record_id"].clone();
+        }
+    }
+    entries
+}
+
+/// The plugin's prompts and the replies between them, as a transcript shows them.
+fn as_came(control: &MockControlState) -> Vec<Value> {
+    let mut shown = Vec::new();
+    let mut from = 0;
+    let replies = |shown: &mut Vec<Value>, from: usize, to: usize| {
+        for (at, message) in control.messages[from..to].iter().enumerate() {
+            let mut entry = history_reply(message["text"].as_str().unwrap());
+            entry["key"] = json!(500 + from + at);
+            entry["record"] = as_final(message)["final_reference"]["record_id"].clone();
+            shown.push(entry);
+        }
+    };
+    for (at, prompt) in control.prompts.iter().enumerate() {
+        let to = control.prompted_at[at];
+        replies(&mut shown, from, to);
+        shown.push(json!({"owner": true, "text": prompt["text"], "ts_ms": 0, "key": at + 1}));
+        from = to;
+    }
+    replies(&mut shown, from, control.messages.len());
+    shown
 }
 
 fn history_reply(text: &str) -> Value {

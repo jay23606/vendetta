@@ -46,7 +46,7 @@ const EVENT_WAIT: Duration = Duration::from_millis(150);
 const TYPING_INTERVAL: Duration = Duration::from_secs(4);
 const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
 const READ_RETRY: Duration = Duration::from_secs(2);
-const FINISHING_TURN_GRACE: Duration = Duration::from_secs(8);
+const FINISHING_TURN_GRACE: Duration = Duration::from_secs(30);
 const RESUME_WAIT: Duration = Duration::from_secs(30);
 const RESUME_POLL: Duration = Duration::from_millis(150);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
@@ -67,8 +67,8 @@ use actions::{SendGate, actions_worker};
 use delivery::{deliver_new_replies, sync_baselines};
 use outbound::{PendingSend, drain_outbound_queue_with_retry_bounds, enqueue_plain};
 use prompts::{
-    GroupPrompt, MAX_REFUSALS, OwnerNotes, Waiting, flush_pending_albums, release_waiting,
-    say_unsent, submit_group_prompt, unsent,
+    GroupPrompt, MAX_REFUSALS, OwnerNotes, Waiting, flush_pending_albums, held_back,
+    release_waiting, say_unsent, submit_group_prompt, unsent,
 };
 use service::{handle_service_call, service_declaration};
 use turns::{refresh_typing, restore_persisted_turns, settle_turns, sync_persisted_turns};
@@ -125,11 +125,12 @@ pub(crate) struct PollConfig {
     pub poll_error_backoff: Duration,
     pub event_wait: Duration,
     pub typing_interval: Duration,
-    /// How long a request without a known answer may hold a later message once its agent is done.
+    /// How long a request without a known answer may be all that keeps a later message waiting.
     pub finishing_turn_grace: Duration,
     /// How long it stays open when none waits.
     pub turn_reply_ttl: Duration,
-    /// How soon replies a read could not yet tell the group's are read again.
+    /// How soon a request is read again after a read that did not settle it; each more takes
+    /// twice as long, up to 16 times.
     pub read_retry: Duration,
     pub album_quiet: Duration,
     pub album_deadline: Duration,
@@ -166,6 +167,10 @@ struct GroupTurn {
     reply_to_message_id: Option<i64>,
     /// Since when its agent is not at work, or not listed.
     idle_since: Option<Instant>,
+    /// Since when it alone keeps a later message from its agent.
+    holds_since: Option<Instant>,
+    /// Until when its harness holds back what the agent wrote last, as it may go on past it.
+    held_until_ms: Option<i64>,
     last_typing_at: Option<Instant>,
     submitted: bool,
     replied: bool,
@@ -179,8 +184,23 @@ struct GroupTurn {
     listed: Listed,
     /// Its agent, as last listed.
     process_key: String,
-    /// The last read that left it open with its agent done, or could not tell.
-    read_at: Option<Instant>,
+    /// The last read that left it open with its agent done, or could not tell, and how many
+    /// did in a row.
+    unsettled: Option<(Instant, u32)>,
+}
+
+impl GroupTurn {
+    /// A read starts: it counts as one that settled nothing until it does.
+    fn reading(&mut self) {
+        let before = self.unsettled.map_or(0, |(_, reads)| reads);
+        self.unsettled = Some((Instant::now(), before + 1));
+    }
+
+    /// Whether it is time to read again after a read that settled nothing.
+    fn read_due(&self, retry: Duration) -> bool {
+        self.unsettled
+            .is_none_or(|(at, reads)| at.elapsed() >= retry * (1 << (reads.clamp(1, 5) - 1)))
+    }
 }
 
 type AlbumKey = (i64, Option<i64>, i64, String);
@@ -725,7 +745,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             // An answer posted is whole once its agent is still done in a newer listing.
             let mut refresh_agents = active_turns
                 .values()
-                .any(|turn| turn.replied && turn.idle_since.is_some() && turn.read_at.is_none());
+                .any(|turn| turn.replied && turn.idle_since.is_some() && turn.unsettled.is_none());
             let mut refresh_history = false;
             let mut resync = false;
             let mut service_calls: Vec<u64> = Vec::new();
@@ -815,7 +835,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 },
                 &agents,
                 &resolved,
-                &waiting,
+                &held_back(&settings, &resolved, &waiting),
                 &heartbeat,
                 &config,
             );
@@ -920,7 +940,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     }
     if !active_turns.is_empty() && lease_moved(&feed) {
         // Nobody reads these answers any more: the next holder knows nothing of the turns.
-        active_turns.give_up_all();
+        active_turns.leave_all();
     }
     for (key, chat_id) in active_turns.take_unposted() {
         notes.unposted(Some(&key), chat_id);

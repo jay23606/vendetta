@@ -2,7 +2,7 @@
 
 use super::{
     GroupTurn, PendingSend, RPC_TIMEOUT, WorkerClient,
-    outbound::{enqueue_chunks, enqueue_reply_media},
+    outbound::{Files, enqueue_chunks, enqueue_reply_media},
     turns::{OpenTurns, agent_is_busy_or_waiting},
     worker_request,
 };
@@ -10,12 +10,12 @@ use crate::{
     resolve::{BindingStatus, ResolvedBindings, TargetAgent},
     state::ListedBefore,
     state::PromptBefore,
+    telegram_io::ReplyTarget,
 };
 use anyhow::Result;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    path::Path,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use vendetta_protocol::{
     AgentInfo,
@@ -97,13 +97,10 @@ pub(super) struct ReplyFilter<'a> {
 pub(super) struct ConversationTarget<'a> {
     pub(super) key: &'a str,
     pub(super) agent_id: &'a str,
-    pub(super) agent_cwd: &'a Path,
-    pub(super) is_sandboxed: bool,
+    pub(super) files: Files<'a>,
     pub(super) is_busy_or_waiting: bool,
     /// Conflicted, or no binding's any more: nothing of it is posted.
     pub(super) is_unbound: bool,
-    /// Its process ended: nothing more is written.
-    pub(super) has_exited: bool,
 }
 
 pub(super) fn deliver_new_replies(
@@ -141,8 +138,7 @@ pub(super) fn deliver_new_replies(
             && state
                 .active_turns
                 .get(key)
-                .and_then(|turn| turn.read_at)
-                .is_some_and(|tried| tried.elapsed() < read_retry)
+                .is_some_and(|turn| !turn.read_due(read_retry))
         {
             continue;
         }
@@ -152,11 +148,9 @@ pub(super) fn deliver_new_replies(
             ConversationTarget {
                 key,
                 agent_id: &agent.id,
-                agent_cwd: Path::new(&agent.cwd),
-                is_sandboxed: agent.sandbox.is_some(),
+                files: Files::of_agent(agent),
                 is_busy_or_waiting: agent_is_busy_or_waiting(agent),
                 is_unbound: resolved.conflicted_keys.contains(key),
-                has_exited: false,
             },
             heartbeat,
         );
@@ -180,11 +174,9 @@ pub(super) fn deliver_new_replies(
             ConversationTarget {
                 key,
                 agent_id: &agent.id,
-                agent_cwd: Path::new(&agent.cwd),
-                is_sandboxed: agent.sandbox.is_some(),
+                files: Files::of_agent(agent),
                 is_busy_or_waiting: agent_is_busy_or_waiting(agent),
                 is_unbound: true,
-                has_exited: false,
             },
             heartbeat,
         );
@@ -208,11 +200,9 @@ pub(super) fn deliver_for_conversation(
     let ConversationTarget {
         key,
         agent_id,
-        agent_cwd,
-        is_sandboxed,
+        files,
         is_busy_or_waiting,
         is_unbound,
-        has_exited,
     } = target;
     if let Some(turn) = active_turns.get_mut(key) {
         // Its message has not reached the agent: what the transcript has now answers another. It
@@ -220,13 +210,15 @@ pub(super) fn deliver_for_conversation(
         if !turn.submitted {
             return;
         }
-        turn.read_at = Some(Instant::now());
+        turn.reading();
     }
     let Some(mut cursor) = cursors.get(key).cloned() else {
         eprintln!("vendetta-telegram-group: skipping reply delivery for {key}: no baseline cursor");
         return;
     };
     let mut collected = Vec::new();
+    let mut local_root = None;
+    let mut held_until_ms = None;
     for _ in 0..MAX_TRANSCRIPT_PAGES {
         heartbeat.beat();
         let resp = match worker_request(
@@ -235,7 +227,8 @@ pub(super) fn deliver_for_conversation(
                 id: agent_id.to_owned(),
                 cursor: Some(cursor.clone()),
                 since_start: false,
-                load_images: false,
+                // Another computer's worker reads the images its agent names.
+                load_images: matches!(files, Files::Away),
             },
             RPC_TIMEOUT,
         ) {
@@ -248,6 +241,8 @@ pub(super) fn deliver_for_conversation(
             }
         };
         cursor = resp.cursor;
+        local_root = resp.local_root;
+        held_until_ms = resp.held_until_ms;
         if resp.reset {
             // Cursor reset to transcript end; do not replay old entries.
             eprintln!(
@@ -272,97 +267,82 @@ pub(super) fn deliver_for_conversation(
         }
         return;
     };
+    turn.held_until_ms = held_until_ms;
     if collected.is_empty() && (is_busy_or_waiting || turn.replied) {
         cursors.insert(key.to_owned(), cursor);
-        turn.read_at = None;
+        turn.unsettled = None;
         if !is_busy_or_waiting {
             active_turns.settle(key);
         }
         return;
     }
 
-    // Replies past a later prompt answer that prompt, not the group. Until the transcript says
-    // which these are, they stay unread and the turn reads them again.
-    let anchors = reply_anchors_of(&collected);
-    // Only final replies name a place in history; a tool's images don't.
-    let finals: Vec<String> = anchors
-        .iter()
-        .filter(|(_, is_final)| *is_final)
-        .map(|(anchor, _)| anchor.clone())
-        .collect();
+    // Only the final replies the transcript shows between the group's prompt and the next are the
+    // group's. Until it can say which these are, they stay unread and the turn reads them again.
+    let records = final_records(&collected);
+    let finals: HashSet<&String> = records.iter().flatten().collect();
     let Some(replies) = group_replies(feed, key, agent_id, turn, &finals, heartbeat) else {
         return;
     };
     let read = collected.len();
     let ours: Vec<AgentMessage> = collected
         .into_iter()
-        .zip(anchors)
-        .filter(|(_, (anchor, _))| replies.has(anchor))
+        .zip(&records)
+        .filter(|(_, record)| record.as_ref().is_some_and(|id| replies.group.contains(id)))
         .map(|(message, _)| message)
         .collect();
     if ours.len() < read {
         eprintln!(
-            "vendetta-telegram-group: not posting {} reply message(s) for {key}: they answer another prompt",
+            "vendetta-telegram-group: not posting {} message(s) for {key}: they are no answer to the group's prompt",
             read - ours.len()
         );
     }
-    let has_text = |message: &AgentMessage| !message.text.trim().is_empty();
-    // An answer of images alone is never posted: the worker's history doesn't show whose it is.
-    let answered = ours
-        .iter()
-        .any(|message| has_text(message) || message.final_reference.is_some());
-    let postable = !is_unbound && ours.iter().any(has_text);
-    if answered && !postable && is_busy_or_waiting && !is_unbound {
-        // It may write text yet. Read again then, so this one isn't forgotten.
-        return;
-    }
     cursors.insert(key.to_owned(), cursor);
-    turn.read_at = None;
+    let unsettled = turn.unsettled.take();
 
-    for message in ours.iter().filter(|message| postable && has_text(message)) {
+    let mut lost = is_unbound && !ours.is_empty();
+    for message in ours.iter().filter(|_| !is_unbound) {
         heartbeat.beat();
-        let reply_anchor = turn.reply_to_message_id;
+        let to = ReplyTarget {
+            chat_id: turn.chat_id,
+            thread_id: turn.thread_id,
+            reply_to_message_id: turn.reply_to_message_id,
+        };
         let chunks = render_markdown_default(&message.text);
         let has_chunks = chunks.iter().any(|chunk| !chunk.text.trim().is_empty());
         if has_chunks {
             enqueue_chunks(
                 outbound_queue,
-                turn.chat_id,
-                turn.thread_id,
-                reply_anchor,
+                to.chat_id,
+                to.thread_id,
+                to.reply_to_message_id,
                 chunks,
             );
         }
-        let has_media = enqueue_reply_media(
-            outbound_queue,
-            turn.chat_id,
-            turn.thread_id,
-            reply_anchor,
-            &message.text,
-            agent_cwd,
-            is_sandboxed,
-        );
+        let has_media =
+            enqueue_reply_media(outbound_queue, to, message, files, local_root.as_deref());
         if has_chunks || has_media {
             turn.reply_to_message_id = None;
             turn.replied = true;
+        } else {
+            lost = true;
         }
     }
 
-    if turn.replied {
+    if lost {
+        active_turns.give_up(key);
+    } else if turn.replied {
         // Without a later prompt, the next read finds it done, or still writing.
         if replies.followed {
             active_turns.settle(key);
         }
-    } else if answered {
-        active_turns.give_up(key);
     } else {
         match replies.first {
             Some(First::Interrupt) => active_turns.settle(key),
             Some(First::Another) => active_turns.give_up(key),
             // Shown, yet the read went past it: a cursor reset skipped it.
-            Some(First::Group) if replies.followed && read > 0 => active_turns.give_up(key),
-            None if has_exited => active_turns.settle(key),
-            _ => turn.read_at = Some(Instant::now()),
+            Some(First::Group) if replies.passed => active_turns.give_up(key),
+            _ => turn.unsettled = unsettled,
         }
     }
 }
@@ -380,18 +360,18 @@ pub(super) fn prompt_hashes(prompt: &str) -> Vec<String> {
     hashes
 }
 
-/// Which replies a group turn's transcript gives the group, by their anchors.
+/// Which replies a group turn's transcript gives the group, by their records.
 struct GroupReplies {
     /// The replies to the group's prompt, up to the next.
     group: HashSet<String>,
-    /// Replies to prompts before the group's.
-    earlier: HashSet<String>,
-    /// A prompt came after the group's: only `group` is the group's.
+    /// A prompt came after the group's.
     followed: bool,
+    /// The read brought a reply to a later prompt.
+    passed: bool,
     first: Option<First>,
 }
 
-/// What the transcript shows first after the group's prompt, other prompts aside.
+/// What the transcript shows first after the group's prompt, other prompts and errors aside.
 #[derive(Clone, Copy)]
 enum First {
     /// A reply to it.
@@ -402,16 +382,6 @@ enum First {
     Interrupt,
 }
 
-impl GroupReplies {
-    fn has(&self, anchor: &String) -> bool {
-        if self.followed {
-            self.group.contains(anchor)
-        } else {
-            !self.earlier.contains(anchor)
-        }
-    }
-}
-
 /// History entries read first; a group prompt further back reads the most there are.
 const HISTORY_READS: [usize; 2] = [8, 60];
 
@@ -419,11 +389,11 @@ fn is_prompt(entry: &HistoryMessage) -> bool {
     entry.owner && !entry.response && !entry.thinking
 }
 
-fn reply_anchors(entries: &[HistoryMessage]) -> HashSet<String> {
+fn records_of(entries: &[HistoryMessage]) -> HashSet<String> {
     entries
         .iter()
-        .filter(|entry| !entry.owner && !entry.response)
-        .filter_map(|entry| entry.anchor.clone())
+        .filter(|entry| !entry.error)
+        .filter_map(|entry| entry.record.clone())
         .collect()
 }
 
@@ -528,44 +498,30 @@ fn listed_around(
     Ok((copies, later))
 }
 
-/// Each collected message's reply anchor, and whether it is a final reply. A reply too long
-/// for one read comes in pieces: they share the anchor of their whole text.
-fn reply_anchors_of(collected: &[AgentMessage]) -> Vec<(String, bool)> {
-    let record = |msg: &AgentMessage| {
-        let rest = msg.id.strip_prefix("vendetta-part:")?;
-        rest.rsplit_once(':').map(|(record, _)| record.to_owned())
+/// The record of the final reply each collected message is, or is a piece of: one too long for
+/// one read comes in several, and only the last names it. None for a tool's images, an error, or
+/// a note of the harness.
+fn final_records(collected: &[AgentMessage]) -> Vec<Option<String>> {
+    let part = |message: &AgentMessage| {
+        let rest = message.id.strip_prefix("vendetta-part:")?;
+        rest.rsplit_once(':').map(|(whole, _)| whole.to_owned())
     };
-    let mut anchors = Vec::with_capacity(collected.len());
-    let mut at = 0;
-    while at < collected.len() {
-        let Some(id) = record(&collected[at]) else {
-            let msg = &collected[at];
-            anchors.push((
-                vendetta_protocol::reference::reply_anchor(&msg.text),
-                msg.final_reference.is_some(),
-            ));
-            at += 1;
-            continue;
-        };
-        let pieces = collected[at..]
+    let record = |at: usize| {
+        let whole = part(&collected[at]);
+        let last = collected[at..]
             .iter()
-            .take_while(|msg| record(msg).as_deref() == Some(id.as_str()))
-            .count();
-        let whole: String = collected[at..at + pieces]
-            .iter()
-            .map(|msg| msg.text.as_str())
-            .collect();
-        let is_final = collected[at + pieces - 1].final_reference.is_some();
-        let anchor = vendetta_protocol::reference::reply_anchor(&whole);
-        anchors.extend(std::iter::repeat_n((anchor, is_final), pieces));
-        at += pieces;
-    }
-    anchors
+            .take_while(|message| whole.is_some() && part(message) == whole)
+            .last()
+            .unwrap_or(&collected[at]);
+        let reference = last.final_reference.as_ref().filter(|_| !last.error)?;
+        Some(reference.record_id.clone())
+    };
+    (0..collected.len()).map(record).collect()
 }
 
 /// What the transcript says of the replies to the group's prompt: the first prompt with one of
 /// its hashes after the prompt before it (by the turn's start when that isn't known), up to the
-/// next prompt of any kind. `collected` are the anchors about to be posted: one the first read
+/// next prompt of any kind. `finals` are the records of the replies read: one the first read
 /// doesn't place reads the most there are. None while the transcript can't say: unreadable, or the
 /// group's prompt not in it.
 fn group_replies(
@@ -573,7 +529,7 @@ fn group_replies(
     key: &str,
     agent_id: &str,
     turn: &GroupTurn,
-    collected: &[String],
+    finals: &HashSet<&String>,
     heartbeat: &Heartbeat,
 ) -> Option<GroupReplies> {
     // Who sent what, in the order the worker took them: prompts sent after the group's, and
@@ -661,22 +617,16 @@ fn group_replies(
             }
             continue;
         }
-        let group = reply_anchors(&after[..end.unwrap_or(after.len())]);
-        let earlier: HashSet<String> = reply_anchors(&entries[..start])
-            .difference(&group)
-            .cloned()
-            .collect();
-        let later = end.map_or_else(HashSet::new, |end| reply_anchors(&after[end..]));
-        let placed = |anchor: &String| {
-            group.contains(anchor) || earlier.contains(anchor) || later.contains(anchor)
-        };
-        if !whole && !last && !collected.iter().all(placed) {
+        let shown = records_of(entries);
+        if !whole && !last && !finals.iter().all(|record| shown.contains(*record)) {
             continue;
         }
+        let (group, later) = after.split_at(end.unwrap_or(after.len()));
+        let later = records_of(later);
         let first = after.iter().enumerate().find_map(|(at, entry)| {
             if entry.interrupted {
                 Some(First::Interrupt)
-            } else if entry.owner || entry.response {
+            } else if entry.owner || entry.response || entry.error {
                 None
             } else if end.is_some_and(|end| at > end) {
                 Some(First::Another)
@@ -685,9 +635,9 @@ fn group_replies(
             }
         });
         return Some(GroupReplies {
-            group,
-            earlier,
+            group: records_of(group),
             followed: end.is_some(),
+            passed: finals.iter().any(|record| later.contains(*record)),
             first,
         });
     }
@@ -695,8 +645,8 @@ fn group_replies(
         // Another prompt came since the group's was sent, and the group's isn't to be found.
         Some(GroupReplies {
             group: HashSet::new(),
-            earlier: HashSet::new(),
             followed: true,
+            passed: false,
             first: Some(First::Another),
         })
     } else {

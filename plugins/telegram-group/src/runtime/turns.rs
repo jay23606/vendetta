@@ -3,7 +3,8 @@
 use super::{
     GroupTurn, PendingSend, PollConfig, RPC_TIMEOUT, WorkerClient,
     delivery::{ConversationTarget, DeliveryState, deliver_for_conversation},
-    prompts::{OwnerNotes, Waiting},
+    outbound::Files,
+    prompts::OwnerNotes,
     worker_request,
 };
 use crate::{
@@ -12,13 +13,12 @@ use crate::{
 };
 use anyhow::Result;
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     ops::Deref,
-    path::Path,
     time::{Duration, Instant},
 };
 use vendetta_protocol::{
-    AgentInfo, State,
+    AgentInfo, State, now_ms,
     rpc::agents::{HistoryListing, ListHistory, ProcessGone},
 };
 use vendetta_protocol_rt::Heartbeat;
@@ -44,7 +44,7 @@ impl Deref for OpenTurns {
 
 impl OpenTurns {
     pub(super) fn open(&mut self, key: String, turn: GroupTurn) {
-        self.give_up(&key);
+        self.leave(&key);
         self.turns.insert(key, turn);
     }
 
@@ -64,14 +64,23 @@ impl OpenTurns {
         }
     }
 
+    /// Ends a request that is read no more: settled if its answer is out and nothing is known to
+    /// be unread since, else given up.
+    pub(super) fn leave(&mut self, key: &str) {
+        match self.turns.get(key) {
+            Some(turn) if turn.replied && turn.unsettled.is_none() => self.settle(key),
+            _ => self.give_up(key),
+        }
+    }
+
     /// Drops the turns whose message never went to its agent.
     pub(super) fn forget_unsent(&mut self) {
         self.turns.retain(|_, turn| turn.submitted);
     }
 
-    pub(super) fn give_up_all(&mut self) {
+    pub(super) fn leave_all(&mut self) {
         for key in self.turns.keys().cloned().collect::<Vec<_>>() {
-            self.give_up(&key);
+            self.leave(&key);
         }
     }
 
@@ -91,6 +100,8 @@ pub(super) fn restore_persisted_turns(state: &StateStore) -> (OpenTurns, HashMap
                 thread_id: persisted.thread_id,
                 reply_to_message_id: persisted.reply_to_message_id,
                 idle_since: None,
+                holds_since: None,
+                held_until_ms: None,
                 last_typing_at: None,
                 submitted: true,
                 replied: persisted.replied,
@@ -99,7 +110,7 @@ pub(super) fn restore_persisted_turns(state: &StateStore) -> (OpenTurns, HashMap
                 prompt_before: persisted.prompt_before,
                 listed: persisted.listed.clone(),
                 process_key: persisted.process_key.clone(),
-                read_at: None,
+                unsettled: None,
             },
         );
     }
@@ -170,24 +181,32 @@ fn left_behind(feed: &dyn WorkerClient, key: &str) -> Result<Option<HistoryListi
     Ok(entries.find(|entry| entry.conversation_key == key))
 }
 
-/// Whether an agent whose conversation is nowhere to be found has left it: its process runs
-/// another now, as after a clear, or ended. One the worker only fails to list has not.
-fn has_left(feed: &dyn WorkerClient, agents: &[AgentInfo], process_key: &str) -> Result<bool> {
-    if agents.iter().any(|agent| agent.process_key == process_key) {
+/// Whether the owner took a conversation listed nowhere from its agent: its process runs another
+/// now, as after a clear, or it was deleted. One the worker only fails to list is neither.
+fn was_left(feed: &dyn WorkerClient, agents: &[AgentInfo], process_key: &str) -> Result<bool> {
+    // An agent whose conversation is not known goes by its process.
+    let runs_another = |agent: &AgentInfo| {
+        agent.process_key == process_key
+            && !agent.conversation_key.is_empty()
+            && agent.conversation_key != process_key
+    };
+    if agents.iter().any(runs_another) {
         return Ok(true);
     }
     let process_key = process_key.to_owned();
-    Ok(worker_request(feed, &ProcessGone { process_key }, RPC_TIMEOUT)?.gone)
+    let gone = worker_request(feed, &ProcessGone { process_key }, RPC_TIMEOUT)?;
+    Ok(gone.deleted || gone.project_removed)
 }
 
 /// Reads each request whose agent is not at work on it, until it is settled. One that isn't by
-/// `turn_reply_ttl`, or by the grace when a later message waits for it, is given up.
+/// `turn_reply_ttl`, or once it alone kept a later message waiting for `finishing_turn_grace`, is
+/// given up. `held_back` are the conversations such messages could go to.
 pub(super) fn settle_turns(
     feed: &dyn WorkerClient,
     state: &mut DeliveryState<'_>,
     agents: &[AgentInfo],
     resolved: &ResolvedBindings,
-    waiting: &Waiting,
+    held_back: &HashSet<String>,
     heartbeat: &Heartbeat,
     config: &PollConfig,
 ) {
@@ -201,14 +220,16 @@ pub(super) fn settle_turns(
             turn.process_key.clone_from(&agent.process_key);
         }
         let busy = live.is_some_and(agent_is_busy_or_waiting);
+        if busy == turn.idle_since.is_some()
+            && let Some((_, reads)) = &mut turn.unsettled
+        {
+            // It stopped, or went on: what it wrote since is read soon again.
+            *reads = 0;
+        }
         if !turn.submitted || busy {
             turn.idle_since = None;
             // At work, only a read that failed is tried again.
-            if !turn.submitted
-                || turn
-                    .read_at
-                    .is_none_or(|at| at.elapsed() < config.read_retry)
-            {
+            if !turn.submitted || turn.unsettled.is_none() || !turn.read_due(config.read_retry) {
                 continue;
             }
         } else if turn.idle_since.is_none() && turn.replied {
@@ -221,23 +242,27 @@ pub(super) fn settle_turns(
         } else {
             turn.idle_since.get_or_insert_with(Instant::now).elapsed()
         };
-        let past_grace = idle >= config.finishing_turn_grace;
-        let over = past_grace && waiting.has(turn.chat_id) || idle >= config.turn_reply_ttl;
-        if !over
+        let holds = held_back.contains(&key)
             && turn
-                .read_at
-                .is_some_and(|at| at.elapsed() < config.read_retry)
-        {
+                .held_until_ms
+                .is_none_or(|until| until <= now_ms() as i64);
+        let held = if holds {
+            turn.holds_since.get_or_insert_with(Instant::now).elapsed()
+        } else {
+            turn.holds_since = None;
+            Duration::ZERO
+        };
+        let over = holds && held >= config.finishing_turn_grace || idle >= config.turn_reply_ttl;
+        if !over && !turn.read_due(config.read_retry) {
             continue;
         }
-        turn.read_at = Some(Instant::now());
-        let mut left = None;
+        let mut exited = None;
         if live.is_none() {
-            let gone = left_behind(feed, &key).and_then(|found| {
-                left = found;
-                Ok(left.is_none() && past_grace && has_left(feed, agents, &turn.process_key)?)
+            let left = left_behind(feed, &key).and_then(|found| {
+                exited = found;
+                Ok(exited.is_none() && was_left(feed, agents, &turn.process_key)?)
             });
-            match gone {
+            match left {
                 Ok(true) => {
                     state.active_turns.settle(&key);
                     continue;
@@ -248,12 +273,12 @@ pub(super) fn settle_turns(
                 }
             }
         }
-        let found = match (live, &left) {
-            (Some(agent), _) => Some((&agent.id, agent.cwd.as_path(), &agent.sandbox)),
-            (None, Some(entry)) => Some((&entry.id, Path::new(&entry.entry.cwd), &entry.sandbox)),
+        let found = match (live, &exited) {
+            (Some(agent), _) => Some((&agent.id, Files::of_agent(agent))),
+            (None, Some(entry)) => Some((&entry.id, Files::of_listing(entry))),
             (None, None) => None,
         };
-        if let Some((agent_id, agent_cwd, sandbox)) = found {
+        if let Some((agent_id, files)) = found {
             let bound = resolved.per_binding.iter().any(|status| {
                 matches!(status, BindingStatus::Exact(target) if target.conversation_key() == key)
             });
@@ -263,17 +288,17 @@ pub(super) fn settle_turns(
                 ConversationTarget {
                     key: &key,
                     agent_id,
-                    agent_cwd,
-                    is_sandboxed: sandbox.is_some(),
+                    files,
                     is_busy_or_waiting: busy,
                     is_unbound: !bound || resolved.conflicted_keys.contains(&key),
-                    has_exited: past_grace && left.as_ref().is_some_and(|entry| entry.exited),
                 },
                 heartbeat,
             );
+        } else {
+            turn.reading();
         }
         if over {
-            state.active_turns.give_up(&key);
+            state.active_turns.leave(&key);
         }
     }
 }

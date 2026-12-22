@@ -49,6 +49,9 @@ static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// A limit a test waits out.
+const SOON: Duration = Duration::from_millis(250);
+
 /// So long that a test ends before it.
 const NEVER: Duration = Duration::from_secs(600);
 
@@ -646,8 +649,10 @@ struct FakeWorkerState {
     reset: bool,
     /// While set, the worker that has a conversation asked for by name can't be asked.
     unreachable: bool,
-    /// While set, agents that are not listed still run.
-    unseen: bool,
+    /// The conversations of processes that exited were deleted.
+    deleted: bool,
+    /// Until when the agent's last record is held back from its reads.
+    held_until_ms: Option<i64>,
     /// How often a conversation was read or asked for by name.
     asked: usize,
     /// Each conversation's history as the worker lists it.
@@ -687,7 +692,8 @@ impl FakeWorkerState {
             no_history: false,
             reset: false,
             unreachable: false,
-            unseen: false,
+            deleted: false,
+            held_until_ms: None,
             asked: 0,
             shown: HashMap::new(),
             refuse_alerts: false,
@@ -699,17 +705,40 @@ impl FakeWorkerState {
 }
 
 impl FakeWorkerState {
-    /// Adds a prompt or a final reply to the history of `key`.
-    fn show(&mut self, key: &str, owner: bool, text: &str) {
+    /// Adds a prompt, or another entry `more` tells of, to the history of `key`.
+    fn show(&mut self, key: &str, text: &str, more: Value) {
         let shown = self.shown.entry(key.to_owned()).or_default();
         let mut entry = json!({
-            "owner": owner, "text": text, "key": shown.len() + 1,
+            "owner": true, "text": text, "key": shown.len() + 1,
             "ts_ms": vendetta_protocol::now_ms()
         });
-        if !owner {
-            entry["anchor"] = json!(vendetta_protocol::reference::reply_anchor(text));
-        }
+        let entry_fields = entry.as_object_mut().unwrap();
+        entry_fields.extend(more.as_object().unwrap().clone());
         shown.push(entry);
+    }
+
+    /// The agent of `key` writes a final reply, as its record `id`: its reads and its history
+    /// have it. `more` is what else it carries.
+    fn reply(&mut self, key: &str, id: &str, text: &str, more: Value) {
+        let mut message = json!({
+            "id": id, "text": text, "schedule_run": null,
+            "final_reference": {
+                "provider": "claude", "session_id": "s", "conversation": "c", "path": "/t",
+                "record_id": id, "digest": "d", "offset": 0, "device": 0, "inode": 0
+            }
+        });
+        let message_fields = message.as_object_mut().unwrap();
+        message_fields.extend(more.as_object().unwrap().clone());
+        let error = message["error"] == true;
+        self.transcripts
+            .entry(key.to_owned())
+            .or_default()
+            .push(message);
+        self.show(
+            key,
+            text,
+            json!({"owner": false, "record": id, "error": error}),
+        );
     }
 
     /// The conversation an agent's or a history entry's `id` names.
@@ -799,15 +828,7 @@ impl FakeWorker {
     fn append_reply(&self, conversation_key: &str, id: &str, text: &str, emit_transcript: bool) {
         let (lock, cv) = &*self.shared;
         let mut g = lock.lock();
-        g.transcripts
-            .entry(conversation_key.to_owned())
-            .or_default()
-            .push(json!({
-                "id": id,
-                "text": text,
-                "schedule_run": null,
-            }));
-        g.show(conversation_key, false, text);
+        g.reply(conversation_key, id, text, json!({}));
         if emit_transcript {
             let process_key = g
                 .agents
@@ -1101,6 +1122,7 @@ impl WorkerClient for FakeWorkerClient {
                     "has_more": false,
                     "untrusted": false,
                     "local_root": null,
+                    "held_until_ms": g.held_until_ms,
                 }))
             }
             "plugin_prompt" => {
@@ -1125,7 +1147,7 @@ impl WorkerClient for FakeWorkerClient {
                 if let Some(script) = g.scripted_prompts.pop_front() {
                     let taken = matches!(&script.result, Ok(val) if val["submitted"] == true);
                     if taken {
-                        g.show(&key, true, &text);
+                        g.show(&key, &text, json!({}));
                     }
                     if taken && let Some((new_state, opt_reply)) = script.on_submit {
                         let state_enum: State =
@@ -1135,12 +1157,7 @@ impl WorkerClient for FakeWorkerClient {
                         }
                         if let Some(reply) = opt_reply {
                             let msg_id = format!("auto-{}", g.prompts.len());
-                            g.show(&key, false, &reply);
-                            g.transcripts.entry(key).or_default().push(json!({
-                                "id": msg_id,
-                                "text": reply,
-                                "schedule_run": null,
-                            }));
+                            g.reply(&key, &msg_id, &reply, json!({}));
                         }
                     }
                     cv.notify_all();
@@ -1153,7 +1170,7 @@ impl WorkerClient for FakeWorkerClient {
                     .map(|a| (a.state, a.question_pending));
                 let out = match live_state {
                     Some((State::Input, false)) => {
-                        g.show(&key, true, &text);
+                        g.show(&key, &text, json!({}));
                         Ok(json!({ "id": id, "submitted": true }))
                     }
                     Some((State::Approval, _)) => Ok(json!({
@@ -1184,7 +1201,10 @@ impl WorkerClient for FakeWorkerClient {
                 cv.notify_all();
                 out
             }
-            "process_gone" => Ok(json!({"gone": !lock.lock().unseen, "project_removed": false})),
+            "process_gone" => {
+                let deleted = lock.lock().deleted;
+                Ok(json!({"gone": true, "project_removed": false, "deleted": deleted}))
+            }
             "read_agent_history" => {
                 let g = lock.lock();
                 if g.no_history {
@@ -3401,29 +3421,16 @@ fn e2e_what_the_agent_writes_before_a_members_message_reaches_it_stays_out_of_th
     assert!(!leaked);
 }
 
-/// How often the owner was told that an answer may not have been posted.
-fn told_unposted(worker: &FakeWorkerState) -> usize {
-    let alerts = worker.alerts.iter();
-    alerts
-        .filter(|alert| {
-            alert["text"]
-                .as_str()
-                .is_some_and(|text| text.contains("may not have been posted"))
-        })
-        .count()
+/// Whether an alert says that an answer may not have been posted.
+fn is_unposted(alert: &Value) -> bool {
+    let text = alert["text"].as_str();
+    text.is_some_and(|text| text.contains("may not have been posted"))
 }
 
-/// Waits for the alerts the owner got to be `count`, each in the chat of `conv-1`.
-fn alerted(harness: &TestHarness, count: usize) {
-    harness
-        .worker
-        .wait_until("the owner alerted", |w| w.alerts.len() == count);
-    let worker = harness.worker.shared.0.lock();
-    assert!(
-        worker.alerts.iter().all(|a| a["agent"] == "conv-1"),
-        "{:?}",
-        worker.alerts
-    );
+/// How often the owner was told so.
+fn told_unposted(worker: &FakeWorkerState) -> usize {
+    let alerts = worker.alerts.iter();
+    alerts.filter(|alert| is_unposted(alert)).count()
 }
 
 fn posts(harness: &TestHarness, text: &str) -> usize {
@@ -3432,30 +3439,18 @@ fn posts(harness: &TestHarness, text: &str) -> usize {
     sent.filter(|m| m["text"] == text).count()
 }
 
-/// `conv-1`'s final answer: `text`, and an image the worker gives with it.
+/// `conv-1`'s final answer: `text`, and an image of its own.
 fn answer_with_image(harness: &TestHarness, id: &str, text: &str) {
-    let mut worker = harness.worker.shared.0.lock();
     let image = json!({
         "mime_type": "image/png",
         "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
     });
-    let answer = json!({
-        "id": id, "text": text, "schedule_run": null, "images": [image],
-        "final_reference": {
-            "provider": "claude", "session_id": "s", "conversation": "c", "path": "/t",
-            "record_id": id, "digest": "d", "offset": 0, "device": 0, "inode": 0
-        }
-    });
-    let transcript = worker.transcripts.entry("conv-1".into()).or_default();
-    transcript.push(answer);
-    // The worker's history leaves out an answer without text.
-    if !text.is_empty() {
-        worker.show("conv-1", false, text);
-    }
+    let mut worker = harness.worker.shared.0.lock();
+    worker.reply("conv-1", id, text, json!({"images": [image]}));
 }
 
 #[test]
-fn e2e_an_answer_of_images_alone_is_never_posted_and_the_groups_own_alerts_the_owner() {
+fn e2e_an_answers_images_are_posted_but_not_the_owners_nor_a_tools() {
     let harness = one_group(fast_poll_config());
     {
         let mut bot = harness.bot.snapshot();
@@ -3471,17 +3466,36 @@ fn e2e_an_answer_of_images_alone_is_never_posted_and_the_groups_own_alerts_the_o
         .wait_until("its photo being fetched", |b| b.held_files == 1);
     answer_with_image(&harness, "owners", "");
     harness.bot.snapshot().hold_get_file = false;
+    working(&harness, 1);
+    {
+        // A tool's screenshot is a message of its own, and no final reply.
+        let mut worker = harness.worker.shared.0.lock();
+        let mut shot = worker.transcripts["conv-1"][0].clone();
+        shot["id"] = json!("shot");
+        shot.as_object_mut().unwrap().remove("final_reference");
+        worker.transcripts.get_mut("conv-1").unwrap().push(shot);
+    }
     answers(&harness, 1, "the group's answer", 101);
-    assert!(harness.worker.shared.0.lock().alerts.is_empty());
-
-    harness
-        .bot
-        .push_update(message(2, CHATS[0], "draw it", None));
-    working(&harness, 2);
-    answer_with_image(&harness, "groups", "");
-    harness.worker.set_agent_state("ag-1", State::Input, false);
-    alerted(&harness, 1);
     assert!(harness.bot.snapshot().uploads.is_empty());
+
+    for (nth, text) in [(2, ""), (3, "Here it is.")] {
+        let update = nth as i64;
+        harness
+            .bot
+            .push_update(message(update, CHATS[0], "draw it", None));
+        working(&harness, nth);
+        answer_with_image(&harness, &format!("groups {nth}"), text);
+        harness.worker.set_agent_state("ag-1", State::Input, false);
+        harness.bot.wait_until("the image posted", |b| {
+            b.uploads.iter().filter(|u| u.method == "sendPhoto").count() == nth - 1
+        });
+        harness.wait_saved("the turn over", |s| {
+            !s.is_null() && s["active_turns"]["conv-1"].is_null()
+        });
+    }
+    assert_eq!(posts(&harness, "Here it is."), 1);
+    assert_eq!(harness.bot.snapshot().uploads.len(), 2);
+    assert!(harness.worker.shared.0.lock().alerts.is_empty());
 }
 
 #[test]
@@ -3639,27 +3653,51 @@ impl Turn {
     }
 
     fn owner_prompts(&self) {
-        self.worker(|w| w.show("conv-1", true, "the owner's"));
+        self.worker(|w| w.show("conv-1", "the owner's", json!({})));
     }
 
     fn interrupted(&self) {
-        self.worker(|w| {
-            w.show("conv-1", true, "");
-            let entry = w.shown.get_mut("conv-1").unwrap().last_mut().unwrap();
-            entry["hidden"] = json!(true);
-            entry["interrupted"] = json!(true);
-        });
+        let stopped = json!({"hidden": true, "interrupted": true});
+        self.worker(|w| w.show("conv-1", "", stopped));
     }
 
     /// An error the worker holds back from the reads while the agent may go on after it.
     fn error_shown(&self) {
-        self.worker(|w| w.show("conv-1", false, "API Error: 529"));
+        self.worker(|w| {
+            let error = json!({"owner": false, "record": "error", "error": true});
+            w.show("conv-1", "API Error: 529", error);
+            w.held_until_ms = Some(vendetta_protocol::now_ms() as i64 + 600_000);
+        });
     }
 
     /// The agent goes on by itself: the error is shown no more.
     fn goes_on(&self) {
-        self.worker(|w| w.shown.get_mut("conv-1").unwrap().pop());
+        self.worker(|w| {
+            w.shown.get_mut("conv-1").unwrap().pop();
+            w.held_until_ms = None;
+        });
         self.state(State::Running);
+    }
+
+    /// The agent's turn ends on its harness's own words, such as a usage limit's.
+    fn fails(&self) {
+        self.worker(|w| w.reply("conv-1", "error", OWNERS, json!({"error": true})));
+        self.idle();
+    }
+
+    /// Its conversation, listed under its process while it is not known, or known again.
+    fn listed_as(&self, key: &str, state: State) {
+        self.worker(|w| w.agents[0].conversation_key = key.to_owned());
+        self.state(state);
+        self.seen();
+    }
+
+    /// Works on, answers and is done, once what kept it is over.
+    fn answers_after_all(&self) {
+        self.state(State::Running);
+        self.seen();
+        self.writes(ANSWER);
+        self.idle();
     }
 
     fn leaves(&self) {
@@ -3699,7 +3737,7 @@ const fn ending(name: &'static str, answered: bool, alerts: usize, acts: fn(&mut
     }
 }
 
-/// These end whether or not a later message waits for the agent.
+/// These end whether or not a later message waits for the agent, and soon if one could go to it.
 const ENDINGS: &[Ending] = &[
     ending("answered", true, 0, |t| {
         t.writes(ANSWER);
@@ -3747,7 +3785,6 @@ const ENDINGS: &[Ending] = &[
         t.interrupted();
         t.idle();
     }),
-    ending("closed", false, 0, |t| t.leaves()),
     ending("cleared", false, 0, |t| {
         t.worker(|w| {
             w.agents[0].conversation_key = "conv-2".into();
@@ -3755,14 +3792,32 @@ const ENDINGS: &[Ending] = &[
             w.events.push_back(Event::Agents);
         });
     }),
-    ending("deleted", false, 0, |t| drop(t.unlisted())),
+    ending("deleted", false, 0, |t| {
+        t.worker(|w| w.deleted = true);
+        t.unlisted();
+    }),
     ending("deleted, its transcript unreadable", false, 0, |t| {
-        t.worker(|w| w.unreadable = true);
+        t.worker(|w| {
+            w.unreadable = true;
+            w.deleted = true;
+        });
         t.writes("half");
         t.seen();
         t.unlisted();
     }),
-    ending("a usage limit", false, 1, |t| t.state(State::Limited)),
+    ending("its process gone", false, 1, |t| t.leaves()),
+    ending("an error, then its process gone", false, 1, |t| {
+        t.fails();
+        t.leaves();
+    }),
+    ending("an error for an answer", false, 1, |t| t.fails()),
+    ending("the same, the owner going on", false, 1, |t| {
+        t.fails();
+        t.owner_prompts();
+        t.state(State::Running);
+        t.writes(OWNERS);
+        t.idle();
+    }),
     ending("a usage limit, then going on when told to", false, 1, |t| {
         t.state(State::Limited);
         t.seen();
@@ -3789,25 +3844,12 @@ const ENDINGS: &[Ending] = &[
         t.worker(|w| w.unreadable = false);
         t.idle();
     }),
-    ending("images alone", false, 1, |t| {
-        answer_with_image(&t.0, "m1", "");
-        t.idle();
-    }),
-    ending("images alone, then closed", false, 1, |t| {
-        answer_with_image(&t.0, "m1", "");
-        t.worker(|w| {
-            let process_key = w.agents[0].process_key.clone();
-            w.events.push_back(Event::Transcript { process_key });
-        });
-        t.seen();
-        t.leaves();
-    }),
     ending("its answer skipped by a cursor reset", false, 1, |t| {
         t.worker(|w| w.reset = true);
         t.writes(ANSWER);
         t.idle();
     }),
-    ending("the same, the owner going on", false, 1, |t| {
+    ending("a cursor reset, the owner going on", false, 1, |t| {
         t.worker(|w| w.reset = true);
         t.writes(ANSWER);
         t.idle();
@@ -3826,13 +3868,47 @@ const ENDINGS: &[Ending] = &[
         t.writes(ANSWER);
         t.idle();
     }),
+];
+
+/// These end at the limit: a later message could not go to the agent anyway.
+const UNREACHED: &[Ending] = &[
+    ending("a usage limit", false, 1, |t| t.state(State::Limited)),
+    ending("a state never known", false, 1, |t| t.state(State::Unknown)),
+    ending("a conversation never known again", false, 1, |t| {
+        t.listed_as("proc-ag-1", State::Unknown);
+    }),
     ending("out of sight for good", false, 1, |t| {
         t.worker(|w| w.unreachable = true);
         t.unlisted();
     }),
-    ending("still running, yet listed nowhere", false, 1, |t| {
-        t.worker(|w| w.unseen = true);
-        t.unlisted();
+    ending("listed nowhere", false, 1, |t| drop(t.unlisted())),
+];
+
+/// The agent answers after what kept it, for longer than a later message waits for a request
+/// that alone is in its way.
+const KEPT: &[Ending] = &[
+    ending("after a usage limit", true, 0, |t| {
+        t.state(State::Limited);
+        t.outlasts_grace();
+        t.answers_after_all();
+    }),
+    ending("after a while in no known state", true, 0, |t| {
+        t.state(State::Unknown);
+        t.outlasts_grace();
+        t.answers_after_all();
+    }),
+    ending("after a while without its conversation", true, 0, |t| {
+        t.listed_as("proc-ag-1", State::Unknown);
+        t.outlasts_grace();
+        t.listed_as("conv-1", State::Running);
+        t.answers_after_all();
+    }),
+    ending("after an error it goes on from", true, 0, |t| {
+        t.error_shown();
+        t.idle();
+        t.outlasts_grace();
+        t.goes_on();
+        t.answers_after_all();
     }),
 ];
 
@@ -3912,6 +3988,18 @@ const LATE: &[Ending] = &[
         t.worker(|w| w.shown.insert("conv-1".into(), shown));
         t.writes(ANSWER);
     }),
+    ending("after an error and a restart of its agent", true, 0, |t| {
+        t.idle();
+        let mut agent = t.worker(|w| w.agents[0].clone());
+        t.leaves();
+        t.outlasts_grace();
+        agent.process_key = "proc-new".into();
+        t.worker(|w| {
+            w.history.clear();
+            w.agents.push(agent);
+        });
+        t.answers_after_all();
+    }),
     ending("after its worker was away", true, 0, |t| {
         t.worker(|w| w.unreachable = true);
         let agent = t.unlisted();
@@ -3926,28 +4014,28 @@ const LATE: &[Ending] = &[
     }),
 ];
 
-/// Runs the endings side by side. One that alerts the owner has `limit` to settle.
-fn all_end(endings: &[Ending], waits: bool, limit: Duration) {
+/// Runs the endings side by side. One that alerts the owner has `limit` to settle, or the grace
+/// when a later message `waits`; the others have `grace`.
+fn all_end(endings: &[Ending], waits: bool, limit: Duration, grace: Duration) {
     thread::scope(|scope| {
         for ending in endings {
+            // Only what an ending needs is short, so a slow machine changes none.
+            let mut config = fast_poll_config();
+            if ending.alerts > 0 {
+                config.turn_reply_ttl = limit;
+            } else {
+                config.finishing_turn_grace = grace;
+            }
             thread::Builder::new()
                 .name(format!("{}, a later message waiting: {waits}", ending.name))
-                .spawn_scoped(scope, move || ends(ending, waits, limit))
+                .spawn_scoped(scope, move || ends(ending, waits, config))
                 .unwrap();
         }
     });
 }
 
 /// Runs an ending from an agent at work on the group's request.
-fn ends(ending: &Ending, waits: bool, limit: Duration) {
-    // Only what an ending needs is short, so a slow machine changes none.
-    let mut config = fast_poll_config();
-    if ending.answered && waits {
-        config.finishing_turn_grace = NEVER;
-    }
-    if ending.alerts > 0 {
-        config.turn_reply_ttl = limit;
-    }
+fn ends(ending: &Ending, waits: bool, config: PollConfig) {
     let mut turn = Turn(one_group(config));
     turn.0
         .bot
@@ -3996,21 +4084,39 @@ fn ends(ending: &Ending, waits: bool, limit: Duration) {
     assert_eq!(posts(harness, OWNERS), 0);
     let worker = harness.worker.shared.0.lock();
     assert_eq!(told_unposted(&worker), ending.alerts, "{:?}", worker.alerts);
+    // In the chat of the agent it is about.
+    let mut unposted = worker.alerts.iter().filter(|a| is_unposted(a));
+    assert!(
+        unposted.all(|a| a["agent"] == "conv-1"),
+        "{:?}",
+        worker.alerts
+    );
 }
 
 #[test]
 fn e2e_a_request_ends_answered_or_known_to_have_none_or_the_owner_hears_of_it_once() {
-    all_end(ENDINGS, false, Duration::from_millis(250));
+    all_end(ENDINGS, false, SOON, NEVER);
 }
 
 #[test]
 fn e2e_a_later_message_waits_for_a_request_no_longer_than_its_grace() {
-    all_end(ENDINGS, true, NEVER);
+    all_end(ENDINGS, true, NEVER, NEVER);
+}
+
+#[test]
+fn e2e_a_request_alone_in_no_ones_way_waits_for_its_answer_to_the_limit() {
+    let grace = fast_poll_config().finishing_turn_grace;
+    thread::scope(|scope| {
+        for waits in [false, true] {
+            scope.spawn(move || all_end(UNREACHED, waits, SOON, NEVER));
+            scope.spawn(move || all_end(KEPT, waits, NEVER, grace));
+        }
+    });
 }
 
 #[test]
 fn e2e_an_answer_that_comes_late_is_still_posted() {
-    all_end(LATE, false, NEVER);
+    all_end(LATE, false, NEVER, NEVER);
 }
 
 #[test]
@@ -4043,8 +4149,8 @@ fn e2e_an_unreadable_transcript_does_not_rewrite_the_state_each_time_it_is_tried
 }
 
 #[test]
-fn e2e_a_request_open_when_the_lease_moves_alerts_the_owner_and_a_restart_does_not() {
-    for moved in [true, false] {
+fn e2e_only_a_request_unanswered_when_the_lease_moves_alerts_the_owner() {
+    for (moved, answered) in [(true, false), (true, true), (false, false)] {
         let mut harness = one_group(fast_poll_config());
         let lease = json!({"job": PLUGIN, "holder": "here", "epoch": 1, "expires_ms": 1});
         let leases = if moved { vec![] } else { vec![lease] };
@@ -4053,9 +4159,16 @@ fn e2e_a_request_open_when_the_lease_moves_alerts_the_owner_and_a_restart_does_n
             .bot
             .push_update(message(1, CHATS[0], "first request", None));
         working(&harness, 1);
+        if answered {
+            // Its agent is still at work, as with a task in the background.
+            harness
+                .worker
+                .append_reply("conv-1", "m1", "first answer", true);
+            posted(&harness, "first answer", 101);
+        }
         harness.stop_loop();
         let alerts = harness.worker.shared.0.lock().alerts.len();
-        assert_eq!(alerts, usize::from(moved));
+        assert_eq!(alerts, usize::from(moved && !answered));
         if !moved {
             harness.restart();
             answers(&harness, 1, "first answer", 101);

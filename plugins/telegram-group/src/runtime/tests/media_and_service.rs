@@ -3,21 +3,23 @@
 use super::*;
 use crate::resolve::resolve_all_bindings;
 use crate::runtime::turns::OpenTurns;
-use crate::telegram_io::{AlbumMember, InboundMedia};
+use crate::telegram_io::{AlbumMember, InboundMedia, ReplyTarget};
+use std::path::Path;
+use vendetta_protocol::rpc::conversation::AgentMessage;
+
+const TEST_PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5, 0x1c, 0x0c,
+    0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xff, 0x1f, 0x00,
+    0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+    0xae, 0x42, 0x60, 0x82,
+];
 
 #[test]
 fn prepare_prompt_downloads_photo_and_document_into_private_cache() {
     use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
     use std::os::unix::fs::PermissionsExt;
-
-    const TEST_PNG: &[u8] = &[
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
-        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
-        0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99, 0x00, 0x00, 0x00, 0x00,
-        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-    ];
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -335,15 +337,128 @@ fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
     }
 }
 
+/// Where the replies of these tests go.
+const TOPIC: ReplyTarget = ReplyTarget {
+    chat_id: -1001,
+    thread_id: Some(77),
+    reply_to_message_id: Some(55),
+};
+
+fn answer(text: &str) -> AgentMessage {
+    AgentMessage {
+        text: text.to_owned(),
+        ..Default::default()
+    }
+}
+
+/// `text` with an image of its own.
+fn answer_with_image(text: &str) -> AgentMessage {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    AgentMessage {
+        images: vec![vendetta_protocol::MessageImage {
+            mime_type: "image/png".into(),
+            data: STANDARD.encode(TEST_PNG),
+        }],
+        ..answer(text)
+    }
+}
+
+/// What a reply puts in the group: each send by its kind, a note by its text.
+fn media_of(message: &AgentMessage, files: Files<'_>, local_root: Option<&Path>) -> Vec<String> {
+    let mut queue = VecDeque::new();
+    let any = enqueue_reply_media(&mut queue, TOPIC, message, files, local_root);
+    assert_eq!(any, !queue.is_empty());
+    queue
+        .into_iter()
+        .map(|send| match send.payload {
+            OutboundPayload::Photo(_) => "photo".to_owned(),
+            OutboundPayload::MediaGroup(images) => format!("{} photos", images.len()),
+            OutboundPayload::Chunk(chunk) => chunk.text,
+            OutboundPayload::Document { name, .. } => name,
+            _ => "other".to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn an_answers_own_images_are_posted_but_never_out_of_a_sandbox() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.png"), TEST_PNG).unwrap();
+    let here = Files::Here(dir.path());
+    let linked = "![one](a.png)";
+    assert_eq!(media_of(&answer_with_image(""), here, None), ["photo"]);
+    assert_eq!(
+        media_of(&answer_with_image(linked), here, None),
+        ["2 photos"]
+    );
+    let kept = ["Images and files stay in the project sandbox and were not attached."];
+    for text in ["", linked] {
+        assert_eq!(
+            media_of(&answer_with_image(text), Files::Sandbox, None),
+            kept
+        );
+    }
+    let mut broken = answer_with_image("");
+    broken.images[0].data = "not base64".into();
+    let note = ["Couldn't attach an image: unreadable file"];
+    assert_eq!(media_of(&broken, here, None), note);
+}
+
+#[test]
+fn an_agent_on_another_computer_gives_its_images_and_none_of_this_ones_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (image, report) = (dir.path().join("a.png"), dir.path().join("report.pdf"));
+    std::fs::write(&image, TEST_PNG).unwrap();
+    std::fs::write(&report, b"%PDF-1.4\n").unwrap();
+    let text = format!(
+        "![one]({})\n[Report]({})",
+        image.display(),
+        report.display()
+    );
+    let note = "Linked files are on another computer and were not attached.";
+    assert_eq!(media_of(&answer(&text), Files::Away, None), [note]);
+    let given = media_of(&answer_with_image(&text), Files::Away, None);
+    assert_eq!(given, ["photo", note]);
+    let unread = AgentMessage {
+        images_error: Some("gone".into()),
+        ..answer("![one](/x/a.png)")
+    };
+    let note = ["Couldn't attach the linked images: unreadable"];
+    assert_eq!(media_of(&unread, Files::Away, None), note);
+}
+
+#[test]
+fn local_images_come_from_the_agents_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("shot.png"), TEST_PNG).unwrap();
+    let message = answer("![shot](local://shot.png)");
+    let here = Files::Here(Path::new("/nonexistent"));
+    assert_eq!(media_of(&message, here, Some(dir.path())), ["photo"]);
+    let note = ["Couldn't attach shot.png: unreadable file"];
+    assert_eq!(media_of(&message, here, None), note);
+}
+
+#[test]
+fn more_files_than_a_reply_may_link_are_said_not_to_be_attached() {
+    let dir = tempfile::tempdir().unwrap();
+    let most = vendetta_media::file::MAX_FILES;
+    let link = |n: usize| {
+        let path = dir.path().join(format!("{n}.pdf"));
+        std::fs::write(&path, b"%PDF-1.4\n").unwrap();
+        format!("[Report {n}]({})\n", path.display())
+    };
+    let text: String = (0..=most).map(link).collect();
+    let note = [format!(
+        "Couldn't attach the files: more than {most} linked"
+    )];
+    assert_eq!(
+        media_of(&answer(&text), Files::Here(dir.path()), None),
+        note
+    );
+}
+
 #[test]
 fn enqueue_reply_media_handles_single_photo_album_and_documents() {
-    const TEST_PNG: &[u8] = &[
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
-        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
-        0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99, 0x00, 0x00, 0x00, 0x00,
-        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-    ];
     let dir = tempfile::tempdir().unwrap();
     let img1 = dir.path().join("a.png");
     let img2 = dir.path().join("b.png");
@@ -368,12 +483,10 @@ fn enqueue_reply_media_handles_single_photo_album_and_documents() {
     );
     assert!(enqueue_reply_media(
         &mut queue,
-        -1001,
-        Some(77),
-        Some(55),
-        &body,
-        dir.path(),
-        false,
+        TOPIC,
+        &answer(&body),
+        Files::Here(dir.path()),
+        None,
     ));
     assert_eq!(queue.len(), 5);
     assert!(matches!(queue[0].payload, OutboundPayload::Photo(_)));
@@ -389,12 +502,10 @@ fn enqueue_reply_media_handles_single_photo_album_and_documents() {
     let body2 = "![one](a.png)\n![two](b.png)";
     assert!(enqueue_reply_media(
         &mut queue2,
-        -1001,
-        Some(77),
-        Some(55),
-        body2,
-        dir.path(),
-        false,
+        TOPIC,
+        &answer(body2),
+        Files::Here(dir.path()),
+        None,
     ));
     assert_eq!(queue2.len(), 1);
     match &queue2[0].payload {
@@ -406,19 +517,17 @@ fn enqueue_reply_media_handles_single_photo_album_and_documents() {
     let mut sandbox_queue = VecDeque::new();
     assert!(enqueue_reply_media(
         &mut sandbox_queue,
-        -1001,
-        Some(77),
-        Some(55),
-        &body,
-        dir.path(),
-        true,
+        TOPIC,
+        &answer(&body),
+        Files::Sandbox,
+        None,
     ));
     assert_eq!(sandbox_queue.len(), 1);
     match &sandbox_queue[0].payload {
         OutboundPayload::Chunk(chunk) => {
             assert_eq!(
                 chunk.text,
-                "Linked files stay in the project sandbox and were not attached."
+                "Images and files stay in the project sandbox and were not attached."
             );
         }
         _ => panic!("expected Chunk notice for sandboxed agent"),
@@ -426,12 +535,10 @@ fn enqueue_reply_media_handles_single_photo_album_and_documents() {
     let mut sandbox_plain = VecDeque::new();
     assert!(!enqueue_reply_media(
         &mut sandbox_plain,
-        -1001,
-        Some(77),
-        Some(55),
-        "plain text without links",
-        dir.path(),
-        true,
+        TOPIC,
+        &answer("plain text without links"),
+        Files::Sandbox,
+        None,
     ));
     assert!(sandbox_plain.is_empty());
 }
@@ -629,12 +736,10 @@ fn enqueue_reply_media_posts_note_when_linked_file_is_missing() {
     let mut queue = VecDeque::new();
     assert!(enqueue_reply_media(
         &mut queue,
-        -1001,
-        Some(77),
-        Some(55),
-        &body,
-        dir.path(),
-        false,
+        TOPIC,
+        &answer(&body),
+        Files::Here(dir.path()),
+        None,
     ));
     assert_eq!(queue.len(), 1);
     assert_eq!(queue[0].chat_id, -1001);
@@ -776,13 +881,6 @@ fn service_post_sends_markdown_and_local_files_to_bound_group_and_topic() {
     let tmp_files = tempfile::tempdir().unwrap();
     let img_path = tmp_files.path().join("chart.png");
     let doc_path = tmp_files.path().join("summary.pdf");
-    const TEST_PNG: &[u8] = &[
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
-        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
-        0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99, 0x00, 0x00, 0x00, 0x00,
-        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-    ];
     std::fs::write(&img_path, TEST_PNG).unwrap();
     std::fs::write(&doc_path, b"%PDF-1.4 test\n").unwrap();
 

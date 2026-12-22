@@ -46,15 +46,6 @@ pub(super) struct Waiting {
     pub(super) held: HashSet<i64>,
 }
 
-impl Waiting {
-    /// Whether a message of `chat_id` waits for its agent.
-    pub(super) fn has(&self, chat_id: i64) -> bool {
-        self.queues
-            .get(&chat_id)
-            .is_some_and(|queue| !queue.is_empty())
-    }
-}
-
 const MAX_WAITING_PER_GROUP: usize = 20;
 pub(super) const MAX_REFUSALS: u8 = 3;
 const OWNER_NOTE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -168,15 +159,38 @@ pub(super) fn binding_busy(
     if resolved.conflicted_keys.contains(target.conversation_key()) {
         return false;
     }
-    let live_busy = match target {
+    // A turn stays open until its answer is read: another in its place would lose that answer.
+    takes_none(target) || active_turns.contains_key(target.conversation_key())
+}
+
+/// Whether the agent takes no message now, whatever group turn is open.
+fn takes_none(target: &TargetAgent) -> bool {
+    match target {
         TargetAgent::Live(agent) => {
             agent_is_busy_or_waiting(agent)
                 || matches!(agent.state, State::Limited | State::Unknown)
         }
         TargetAgent::History(_) => false,
-    };
-    // A turn stays open until its answer is read: another in its place would lose that answer.
-    live_busy || active_turns.contains_key(target.conversation_key())
+    }
+}
+
+/// The conversations a waiting message could go to now, were no request of theirs still open.
+pub(super) fn held_back(
+    settings: &Settings,
+    resolved: &ResolvedBindings,
+    waiting: &Waiting,
+) -> HashSet<String> {
+    let queues = waiting.queues.iter().filter(|(_, queue)| !queue.is_empty());
+    queues
+        .filter(|(chat_id, _)| !waiting.held.contains(chat_id))
+        .filter_map(|(chat_id, _)| find_binding_with_status(settings, resolved, *chat_id))
+        .filter_map(|(_, status)| match status {
+            BindingStatus::Exact(target) if !takes_none(target) => Some(target.conversation_key()),
+            _ => None,
+        })
+        .filter(|key| !resolved.conflicted_keys.contains(*key))
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(super) struct PromptDispatch<'a> {
@@ -388,6 +402,8 @@ fn start_group_prompt(
                     thread_id: prompt.thread_id,
                     reply_to_message_id: Some(prompt.message_id),
                     idle_since: None,
+                    holds_since: None,
+                    held_until_ms: None,
                     last_typing_at: None,
                     submitted: false,
                     replied: false,
@@ -396,7 +412,7 @@ fn start_group_prompt(
                     prompt_before: None,
                     listed: Listed::default(),
                     process_key: String::new(),
-                    read_at: None,
+                    unsettled: None,
                 },
             );
             waiting.sent.insert(target_key.clone(), prompt.clone());
