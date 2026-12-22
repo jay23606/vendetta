@@ -69,6 +69,9 @@ const SERVICE: &str = "diff";
 /// How long after a prompt an owner's transcript is read for marks: a
 /// message sent while the agent works lands in it later.
 pub(crate) const MARKS_FOR: Duration = Duration::from_secs(10 * 60);
+/// Reading the branches again before a close: well under the 10 s the worker
+/// waits for an action's answer.
+pub(crate) const LOOK: Duration = Duration::from_secs(5);
 /// A pass's share of the heartbeat's 120 s: a new base checks every open
 /// change against it, about a second each, so a repo's pass spans turns.
 pub(crate) const PASS: Duration = Duration::from_secs(20);
@@ -173,7 +176,7 @@ fn run() -> Result<()> {
                     }
                 }
                 Event::UiCall { call, plugin: name } if name == PLUGIN => {
-                    dirty |= plugin.answer(call)?;
+                    dirty |= plugin.answer(call);
                 }
                 Event::ServiceCall { call, service } if service == SERVICE => {
                     // From memory, so it answers inside the loop; never resent.

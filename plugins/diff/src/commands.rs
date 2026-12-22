@@ -351,8 +351,9 @@ impl Plugin {
             active_ms: now,
             checked: None,
             wait: None,
+            judged: None,
         };
-        change.refresh(self.mirror(&place.common)?, now)?;
+        change.refresh(self.mirror(&place.common)?, false, now)?;
         ensure!(
             !change.revisions.is_empty(),
             "Nothing to show: {} has no commits",

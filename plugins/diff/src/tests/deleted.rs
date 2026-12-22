@@ -80,7 +80,7 @@ impl Rig {
     fn send(&mut self, on: &Value, owner: bool) -> Value {
         self.worker.lock().unwrap().taken = json!({"page": "changes", "node": "close",
             "action": on["action"], "args": on["args"], "context": {}, "caller": {"owner": owner}});
-        self.plugin.answer(1).unwrap();
+        self.plugin.answer(1);
         self.plugin.publish().unwrap();
         self.worker.lock().unwrap().replied.clone()
     }
@@ -201,25 +201,161 @@ fn a_change_whose_commits_another_branch_still_holds_is_not_gone() {
 }
 
 #[test]
-fn closing_those_with_no_branch_reads_the_branches_again_first() {
+fn every_choice_reads_the_branches_again_before_it_closes() {
     let temp = tempfile::tempdir().unwrap();
     let repo = repo(temp.path(), &["back", "there"]);
     let mut rig = rig(temp);
     let back = rig.change(&repo, KEY, "back");
-    rig.change(&repo, KEY, "there");
+    let there = rig.change(&repo, KEY, "there");
     let tip = git(&repo, &["rev-parse", "back"]);
     git(&repo, &["branch", "-q", "-D", "back"]);
     let mut rig = rig.restarted(Some(&[receipt(KEY, "deleted")]));
-    let (key, _) = rig.close_button().unwrap();
-    // Restored since the page was drawn.
+    let refused = |rig: &mut Rig| {
+        let (key, _) = rig.close_button().unwrap();
+        let refused = rig.tap(0, true);
+        let error = refused["error"].as_str().unwrap_or_default();
+        assert!(error.contains("look again"), "{refused}");
+        assert_ne!(rig.close_button().unwrap().0, key, "the page says so too");
+    };
+    // Restored since the page was drawn, beside one that is there.
     git(&repo, &["branch", "-q", "back", &tip]);
-    let refused = rig.tap(0, true);
-    assert!(
-        refused["error"].as_str().unwrap().contains("look again"),
-        "{refused}"
-    );
+    refused(&mut rig);
     assert_eq!(rig.state(&back), "open");
-    assert_ne!(rig.close_button().unwrap().0, key);
+
+    // Every one listed was gone, so all are to close; one came back on a remote.
+    git(&repo, &["branch", "-q", "-D", "back", "there"]);
+    rig.plugin.refresh_repo(&repo.join(".git")).unwrap();
+    rig.plugin.publish().unwrap();
+    let (_, button) = rig.close_button().unwrap();
+    assert_eq!(button["ask"]["text"], "Branch gone: 2 changes.");
+    git(&repo, &["update-ref", "refs/remotes/fork/back", &tip]);
+    refused(&mut rig);
+    assert_eq!([&back, &there].map(|id| rig.state(id)), ["open", "open"]);
+}
+
+#[test]
+fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
+    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["gone"]);
+    let mut rig = rig(temp);
+    let id = rig.change(&repo, KEY, "gone");
+    git(&repo, &["branch", "-q", "-D", "gone"]);
+    let mut rig = rig.restarted(Some(&[receipt(KEY, "deleted")]));
+    // Git waits for ever on a pipe nobody writes to.
+    let packed = repo.join(".git/packed-refs");
+    let path = std::ffi::CString::new(packed.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a live NUL-terminated path, which mkfifo does not keep.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    rig.plugin.look = Duration::from_millis(300);
+    let started = Instant::now();
+    let refused = rig.tap(0, true);
+    let took = started.elapsed();
+    // Lets the git left waiting on it end.
+    let mut writer = std::fs::OpenOptions::new();
+    let _ = writer
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&packed);
+    std::fs::remove_file(&packed).unwrap();
+    let error = refused["error"].as_str().unwrap_or_default();
+    assert!(error.contains("nothing was closed"), "{refused}");
+    assert!(took < crate::git::LIMIT / 2, "{took:?}");
+    assert_eq!(rig.state(&id), "open");
+    // The main loop reads it, and then it closes.
+    let common = repo.join(".git");
+    assert!(rig.plugin.unfinished.contains_key(&common));
+    rig.plugin.resume_repo(&common).unwrap();
+    rig.plugin.look = crate::LOOK;
+    assert!(rig.tap(0, true).get("error").is_none());
+    assert_eq!(rig.state(&id), "closed");
+}
+
+#[test]
+fn a_call_the_worker_gave_up_on_does_not_end_the_plugin() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["there"]);
+    let mut rig = rig(temp);
+    rig.change(&repo, KEY, "there");
+    let mut said = Vec::new();
+    for late in ["ui_take", "ui_reply"] {
+        rig.worker.lock().unwrap().gave_up = late;
+        assert!(!rig.plugin.answer(1), "nothing was done");
+        said.push(rig.plugin.said.len());
+    }
+    assert_eq!(said, [1, 1], "each is said, and cleared once it works");
+    rig.worker.lock().unwrap().gave_up = "";
+    rig.plugin.publish().unwrap();
+}
+
+#[test]
+fn work_on_origin_s_base_is_merged_however_it_landed() {
+    let temp = tempfile::tempdir().unwrap();
+    let names = ["squashed", "picked", "partly"];
+    let repo = repo(temp.path(), &names);
+    // Two commits each: one squashed alone is the same patch, which is a rebase.
+    for branch in ["squashed", "partly"] {
+        git(&repo, &["checkout", "-q", branch]);
+        commit(&repo, &format!("{branch}2.txt"), "x\n", "More");
+    }
+    let mut rig = Rig::followed(temp);
+    let ids = names.map(|branch| rig.change(&repo, KEY, branch));
+    // Landed on the forge and fetched; the repo's own main is behind.
+    git(&repo, &["checkout", "-q", "-b", "forge", "main"]);
+    git(&repo, &["merge", "-q", "--squash", "squashed"]);
+    git(&repo, &["commit", "-q", "-m", "Squashed (#1)"]);
+    git(&repo, &["cherry-pick", "picked"]);
+    git(&repo, &["cherry-pick", "partly~1"]);
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "forge"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    git(&repo, &["branch", "-q", "-D", "forge"]);
+    git(&repo, &["branch", "-q", "-D", names[0], names[1], names[2]]);
+
+    let states = |rig: &Rig| ids.each_ref().map(|id| rig.state(id));
+    // A chat that is there shows its base as the repo has it.
+    rig.plugin.refresh_repo(&repo.join(".git")).unwrap();
+    assert_eq!(states(&rig), ["open", "open", "open"]);
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    assert_eq!(states(&rig), ["merged", "merged", "closed"]);
+    let how = |id: &String| rig.plugin.store.changes[id].merged.clone().unwrap().how;
+    assert_eq!(
+        ids.each_ref().map(how),
+        ["squashed", "rebased", "partial"].map(String::from)
+    );
+}
+
+#[test]
+fn a_branch_reset_to_its_base_is_judged_by_the_work_it_had() {
+    let temp = tempfile::tempdir().unwrap();
+    let names = ["dropped", "landed", "kept"];
+    let repo = repo(temp.path(), &names);
+    let mut rig = Rig::followed(temp);
+    let ids = names.map(|branch| rig.change(&repo, KEY, branch));
+    let common = repo.join(".git");
+    git(&repo, &["branch", "-q", "saved", "kept"]);
+    git(&repo, &["merge", "-q", "--no-ff", "-m", "Merge", "landed"]);
+    for branch in names {
+        git(&repo, &["branch", "-q", "-f", branch, "main"]);
+    }
+    rig.plugin.refresh_repo(&common).unwrap();
+    git(&repo, &["branch", "-q", "-D", names[0], names[1], names[2]]);
+    rig.plugin.refresh_repo(&common).unwrap();
+    // While its chat is there, a change shows its latest revision, which has nothing.
+    for id in &ids {
+        let change = &rig.plugin.store.changes[id];
+        assert_eq!(change.latest().unwrap().commit_count(), 0);
+        assert_eq!((change.state, change.branch_gone), (State::Open, true));
+        assert_eq!(change.merged, None);
+    }
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    assert_eq!(
+        ids.each_ref().map(|id| rig.state(id)),
+        ["closed", "merged", "open"]
+    );
+    let landed = rig.plugin.store.changes[&ids[1]].merged.clone().unwrap();
+    assert_eq!((landed.how.as_str(), landed.landed), ("ancestor", 1));
 }
 
 #[test]

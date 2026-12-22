@@ -30,6 +30,8 @@ struct Worker {
     /// What `ui_take` answers, and the last `ui_reply`.
     taken: Value,
     replied: Value,
+    /// It gave up on the call before this method came, which it refuses.
+    gave_up: &'static str,
 }
 
 /// A worker stand-in on one end of a socket pair: answers each call as the
@@ -59,6 +61,9 @@ fn serve(stream: UnixStream, worker: Arc<Mutex<Worker>>) {
                     }
                     None => Err("The journal cannot be read".into()),
                 },
+                late if late == state.gave_up => {
+                    Err("ui_call_unknown: no such call for this plugin".into())
+                }
                 "ui_take" => Ok(state.taken.clone()),
                 "ui_reply" => {
                     state.replied = params.clone();

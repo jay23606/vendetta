@@ -6,10 +6,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -19,6 +20,47 @@ pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 /// Parallel git calls reading a range's per-commit counts, and the fewest commits one reads.
 const NUMSTAT_JOBS: usize = 4;
 const NUMSTAT_MIN: usize = 25;
+/// How long a git call out of time has to clear its locks away before it is killed.
+const LAST_WORDS: Duration = Duration::from_millis(500);
+
+thread_local! {
+    /// When every git call this thread makes ends, whatever its own limit ([`within`]).
+    static UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Does `work`, none of whose git calls runs past `until`.
+pub(crate) fn within<T>(until: Instant, work: impl FnOnce() -> T) -> T {
+    let before = UNTIL.replace(Some(until));
+    let done = work();
+    UNTIL.set(before);
+    done
+}
+
+/// `limit`, or what [`within`] leaves of it.
+fn left(limit: Duration) -> Duration {
+    UNTIL.get().map_or(limit, |until| {
+        limit.min(until.saturating_duration_since(Instant::now()))
+    })
+}
+
+/// Ends a git call out of time: asked first, as one killed at once leaves its lock
+/// files, on which every later fetch would fail.
+fn end(child: &mut Child) {
+    if let Ok(pid) = i32::try_from(child.id()) {
+        // SAFETY: the child is not waited for yet, so its pid is still its own.
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+    let asked = Instant::now();
+    while asked.elapsed() < LAST_WORDS {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
 const MAINTAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Loose objects (`count` from `git count-objects -v`) past which maintenance runs.
@@ -124,14 +166,13 @@ fn run_with(
         let _ = (&mut stderr).take(16 * 1024).read_to_string(&mut out);
         out
     });
-    let start = Instant::now();
+    let (start, limit) = (Instant::now(), left(limit));
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if start.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
+            end(&mut child);
             bail!("git {} took too long", args.first().unwrap_or(&""));
         }
         thread::sleep(Duration::from_millis(5));
@@ -219,7 +260,7 @@ pub(crate) fn piped(
         let _ = (&mut stdout).take(MAX_OUTPUT as u64).read_to_end(&mut out);
         out
     });
-    let start = Instant::now();
+    let (start, limit) = (Instant::now(), left(LIMIT));
     let (mut first_status, mut second_status) = (None, None);
     while first_status.is_none() || second_status.is_none() {
         if first_status.is_none() {
@@ -228,7 +269,7 @@ pub(crate) fn piped(
         if second_status.is_none() {
             second_status = consumer.try_wait()?;
         }
-        if start.elapsed() > LIMIT {
+        if start.elapsed() > limit {
             for child in [&mut producer, &mut consumer] {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -451,8 +492,11 @@ pub struct Mirror {
     pub(crate) maintaining: Option<thread::JoinHandle<()>>,
     /// Scratch object stores made so far, each named by its number.
     scratches: u64,
-    /// The branches the repo and its remotes had when last fetched; none before.
-    branches: Option<HashSet<String>>,
+    /// The branches the repo and its remotes had when last fetched, as whole refs
+    /// with their tips; none before.
+    branches: Option<HashMap<String, String>>,
+    /// The repo's refs as they were just before that ([`refs_stamp`]).
+    stamp: Option<u64>,
     /// Commits asked about since the branches last moved: whether none holds them.
     loose: HashMap<String, bool>,
     /// Asking failed since last fetched: the rest are not asked for one by one.
@@ -487,6 +531,7 @@ impl Mirror {
             maintaining: None,
             scratches: 0,
             branches: None,
+            stamp: None,
             loose: HashMap::new(),
             loose_error: None,
         })
@@ -550,6 +595,7 @@ impl Mirror {
     /// there go here too, but never a pinned revision. Returns whether any ref
     /// was added, updated, or pruned.
     pub fn fetch(&mut self, common: &Path) -> Result<bool> {
+        let stamp = refs_stamp(common);
         let before = self.refs_snapshot()?;
         let url = format!("file://{}", common.display());
         let (ok, _) = run(
@@ -571,31 +617,49 @@ impl Mirror {
         )?;
         ensure!(ok, "Fetching {} failed", common.display());
         let after = self.refs_snapshot()?;
-        let branches = after
+        let branches: HashMap<String, String> = after
             .lines()
-            .filter_map(|line| line.split('\0').next())
-            .filter_map(|name| {
-                name.strip_prefix("refs/heads/").or_else(|| {
-                    let (_, branch) = name.strip_prefix("refs/remotes/")?.split_once('/')?;
-                    Some(branch)
-                })
+            .filter_map(|line| line.split_once('\0'))
+            .filter(|(name, _)| {
+                name.starts_with("refs/heads/") || name.starts_with("refs/remotes/")
             })
-            .map(str::to_owned)
+            .map(|(name, tip)| (name.to_owned(), tip.to_owned()))
             .collect();
-        self.branches = Some(branches);
         self.loose_error = None;
-        if before != after {
+        // Against the last fetch that ended, not `before`: one cut short moved refs too.
+        if self.branches.as_ref() != Some(&branches) {
             self.loose.clear();
         }
+        self.branches = Some(branches);
+        self.stamp = Some(stamp);
         Ok(before != after)
+    }
+
+    /// [`Self::fetch`], unless no ref of the repo moved since the last: told from its
+    /// files, with no git call. A repo that keeps its refs in tables is always fetched.
+    pub fn fetch_moved(&mut self, common: &Path) -> Result<()> {
+        if self.stamp != Some(refs_stamp(common)) || common.join("reftable").exists() {
+            self.fetch(common)?;
+        }
+        Ok(())
+    }
+
+    /// Where a branch, as a whole ref, was when last fetched.
+    pub fn tip(&self, reference: &str) -> Option<&String> {
+        self.branches.as_ref()?.get(reference)
     }
 
     /// Whether neither the repo nor a remote of its had a branch of this name
     /// when last fetched. Never fetched, not known gone.
     pub fn unnamed(&self, branch: &str) -> bool {
-        self.branches
-            .as_ref()
-            .is_some_and(|branches| !branches.contains(branch))
+        self.branches.as_ref().is_some_and(|branches| {
+            !branches.contains_key(&format!("refs/heads/{branch}"))
+                && !branches.keys().any(|name| {
+                    name.strip_prefix("refs/remotes/")
+                        .and_then(|name| name.split_once('/'))
+                        .is_some_and(|(_, name)| name == branch)
+                })
+        })
     }
 
     /// Learns in one call which of `commits` no branch holds, local or on a remote.
@@ -634,20 +698,6 @@ impl Mirror {
             self.read_loose(std::iter::once(commit))?;
         }
         Ok(self.loose[commit])
-    }
-
-    /// Whether the base holds `commit`, the repo's own or `origin`'s.
-    pub fn in_base(&self, commit: &str, base: &str) -> Result<bool> {
-        let found = self.git(&[
-            "for-each-ref",
-            "--count=1",
-            "--contains",
-            commit,
-            "--format=%(refname)",
-            &format!("refs/heads/{base}"),
-            &format!("refs/remotes/origin/{base}"),
-        ])?;
-        Ok(!found.is_empty())
     }
 
     /// The commit `reference` names, if it exists.

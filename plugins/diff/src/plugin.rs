@@ -1,7 +1,7 @@
 //! Core `Plugin` state, repository mirror refresh, polling, and turn/change helpers.
 
 use crate::{
-    PASS, PLUGIN, cache, comments, git, pages,
+    LOOK, PASS, PLUGIN, cache, comments, git, pages,
     store::{State, Store},
     turn, watch, work,
 };
@@ -74,6 +74,9 @@ pub(crate) struct Plugin {
     /// The longest one pass over a repo's changes runs before it yields to the
     /// main loop, which beats its heartbeat and goes on with the rest next turn.
     pub(crate) pass: Duration,
+    /// The longest the changes of deleted chats are read again before the owner
+    /// closes them, the git call under way included.
+    pub(crate) look: Duration,
     /// Repos whose last pass yielded before reading every change: the change
     /// it goes on from.
     pub(crate) unfinished: BTreeMap<PathBuf, String>,
@@ -139,6 +142,7 @@ impl Plugin {
             client,
             stopping: vendetta_protocol_rt::terminating,
             pass: PASS,
+            look: LOOK,
             unfinished: BTreeMap::new(),
             root,
             store,
@@ -224,16 +228,17 @@ impl Plugin {
         self.refresh_repo_from(common, None, from.as_deref())
     }
 
-    /// Learns in one call which open changes of a fetched repo are on no branch
-    /// any more. Where it cannot tell, each says why as it is read.
+    /// Learns in one call which of a fetched repo's open changes of deleted chats are
+    /// on no branch any more. Where it cannot tell, each says why as it is read.
     pub(crate) fn read_loose(&mut self, common: &Path) {
         let mirror = self.mirrors.get_mut(common).expect("fetched");
         let tips: Vec<&str> = self
             .store
             .changes
             .values()
-            .filter(|c| c.state == State::Open && c.repo.common == common && c.unnamed(mirror))
-            .filter_map(|c| c.latest().map(|latest| latest.tip.as_str()))
+            .filter(|c| c.repo.common == common && pages::of_deleted(c, &self.context))
+            .filter(|c| c.unnamed(mirror))
+            .filter_map(|c| c.worked().map(|work| work.tip.as_str()))
             .collect();
         let _ = mirror.read_loose(tips.into_iter());
     }
@@ -274,30 +279,37 @@ impl Plugin {
                 self.unfinished.insert(common.to_path_buf(), id);
                 break;
             }
-            let mirror = self.mirrors.get_mut(common).expect("opened above");
-            let change = self.store.changes.get_mut(&id).expect("listed above");
-            let before = change.revisions.len();
-            let gone = change.branch_gone;
-            let was = change.checked.clone();
-            let refreshed = change.refresh(mirror, now);
-            checked |= change.checked != was;
-            // What it read before failing counts too.
-            changed |= *refreshed
-                .as_ref()
-                .unwrap_or(&(change.revisions.len() > before || change.branch_gone != gone));
-            self.say(&format!("change {id}"), refreshed.as_ref().err());
-            // A new revision: uncommitted comments whose line it holds move onto it.
-            if self.store.changes[&id].revisions.len() > before {
-                match self.carry(&id) {
-                    Ok(moved) => changed |= moved,
-                    Err(error) => eprintln!("vendetta-diff: carrying comments of {id}: {error:#}"),
-                }
-            }
+            let was = self.store.changes[&id].checked.clone();
+            changed |= self.read_change(&id, now).0;
+            checked |= self.store.changes[&id].checked != was;
         }
         if changed || checked {
             self.save()?;
         }
         Ok(changed)
+    }
+
+    /// Reads a change of a fetched repo again: whether anything changed, what it
+    /// read before failing included, and whether it failed.
+    pub(crate) fn read_change(&mut self, id: &str, now: i64) -> (bool, Result<()>) {
+        let change = self.store.changes.get_mut(id).expect("a change");
+        let mirror = self.mirrors.get_mut(&change.repo.common).expect("fetched");
+        let deleted = self.context.deleted.contains(&change.owner);
+        let (before, gone) = (change.revisions.len(), change.branch_gone);
+        let read = change.refresh(mirror, deleted, now);
+        let more = change.revisions.len() > before;
+        let mut changed = *read
+            .as_ref()
+            .unwrap_or(&(more || change.branch_gone != gone));
+        self.say(&format!("change {id}"), read.as_ref().err());
+        // A new revision: uncommitted comments whose line it holds move onto it.
+        if more {
+            match self.carry(id) {
+                Ok(moved) => changed |= moved,
+                Err(error) => eprintln!("vendetta-diff: carrying comments of {id}: {error:#}"),
+            }
+        }
+        (changed, read.map(|_| ()))
     }
 
     /// The repos with changes still open, which are watched.

@@ -3,12 +3,12 @@
 
 use crate::plugin::Plugin;
 use crate::store::State;
-use crate::{CALL_TIME, now_ms, pages};
+use crate::{CALL_TIME, git, now_ms, pages};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Instant,
 };
 use vendetta_protocol::{DeletionState, rpc::deletions::Deletions};
@@ -37,12 +37,9 @@ impl Plugin {
         Ok(())
     }
 
-    /// Closes the open changes whose chat was deleted since last looked and
-    /// whose branch is gone; those that still have it stay open. Each is looked
-    /// at once. The first time ever closes none: what was left open before is
-    /// the owner's to close. Whether any changed.
-    pub(crate) fn chats_deleted(&mut self) -> bool {
-        self.deleting = false;
+    /// Which changes' chats are deleted, reading the journal again when it moved:
+    /// one that still runs is not.
+    pub(crate) fn find_deleted(&mut self) {
         if self.deletions_stale {
             let read = self.read_deletions();
             self.say("deletions", read.as_ref().err());
@@ -51,17 +48,31 @@ impl Plugin {
                 self.unread.clear();
             }
         }
-        let Some(deleted) = &self.deleted else {
-            return false;
-        };
+        let Some(deleted) = &self.deleted else { return };
         let owners = self.store.changes.values().map(|change| &change.owner);
         self.context.deleted = owners
             .filter(|owner| deleted.contains(*owner) && !self.live.contains_key(*owner))
             .cloned()
             .collect();
+    }
+
+    /// Closes the open changes whose chat was deleted since last looked and
+    /// whose branch is gone; those that still have it stay open. Each is looked
+    /// at once. The first time ever closes none: what was left open before is
+    /// the owner's to close. Whether any changed.
+    pub(crate) fn chats_deleted(&mut self) -> bool {
+        self.deleting = false;
+        let Some(deleted) = &self.deleted else {
+            return false;
+        };
         if !self.store.deletions_read {
             for change in self.store.changes.values_mut() {
                 change.chat_deleted = deleted.contains(&change.owner);
+                // Read before its chat was known to be deleted: again, from the main loop.
+                if change.judged.is_none() && pages::of_deleted(change, &self.context) {
+                    let common = change.repo.common.clone();
+                    self.unfinished.insert(common, String::new());
+                }
             }
             self.store.deletions_read = true;
             self.save_said();
@@ -117,19 +128,14 @@ impl Plugin {
                     self.deleting = true;
                     break 'repos;
                 }
-                let mirror = self.mirrors.get_mut(&common).expect("fetched");
-                let change = self.store.changes.get_mut(&id).expect("listed above");
                 looked = true;
                 changed = true;
-                if !change.unnamed(mirror) {
-                    change.chat_deleted = true;
-                    continue;
-                }
                 // Merged just before its branch went, it is merged, not closed:
                 // while that cannot be told it stays open, and is tried again.
                 let now = now_ms();
-                let read = change.refresh(mirror, now);
-                if read.is_ok() {
+                let known = self.stands(&id) || self.read_change(&id, now).1.is_ok();
+                let change = self.store.changes.get_mut(&id).expect("listed above");
+                if known {
                     change.chat_deleted = true;
                     if change.state == State::Open && change.branch_gone {
                         change.close(now);
@@ -137,7 +143,6 @@ impl Plugin {
                 } else if change.put_off(now).is_none() {
                     change.wait_after(now, None);
                 }
-                self.say(&format!("change {id}"), read.as_ref().err());
             }
         }
         if changed {
@@ -151,36 +156,68 @@ impl Plugin {
         self.say("saving changes", saved.as_ref().err());
     }
 
-    /// Reads again whether the branches of deleted chats' open changes are gone,
-    /// one fetch and one listing a repo: a repo that cannot be read says none is.
-    /// For at most a pass, as the owner waits.
+    /// Whether nothing a fetched repo's change was judged by has moved since.
+    fn stands(&mut self, id: &str) -> bool {
+        let change = &self.store.changes[id];
+        let mirror = self.mirrors.get_mut(&change.repo.common);
+        mirror.is_some_and(|mirror| change.stands(mirror))
+    }
+
+    /// Judges deleted chats' open changes again, as closing them is for good: a
+    /// fetch for each repo whose refs moved, and only the changes that concerns. One
+    /// whose repo cannot be read is not known gone. All within [`Self::look`], the
+    /// git call under way included, or none closes; the main loop reads the rest.
     fn look_again(&mut self) -> Result<()> {
-        let started = Instant::now();
-        let of = pages::OfDeleted::read(&self.store.changes, &self.context);
+        let until = Instant::now() + self.look;
         let mut repos: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
-        for change in of.gone {
-            let repo = repos.entry(change.repo.common.clone()).or_default();
-            repo.push(change.id.clone());
-        }
-        for (n, (common, ids)) in repos.into_iter().enumerate() {
-            ensure!(
-                n == 0 || started.elapsed() < self.pass,
-                "Looking for their branches takes too long: nothing was closed"
-            );
-            let fetched = self
-                .mirror(&common)
-                .and_then(|mirror| mirror.fetch(&common));
-            if fetched.is_ok() {
-                self.read_loose(&common);
-            }
-            for id in ids {
-                let change = self.store.changes.get_mut(&id).expect("just read");
-                let mirror = self.mirrors.get_mut(&common);
-                change.branch_gone = fetched.is_ok()
-                    && mirror.is_some_and(|mirror| change.gone(mirror).unwrap_or(false));
+        for change in self.store.changes.values() {
+            if pages::of_deleted(change, &self.context) && change.range.is_none() {
+                let repo = repos.entry(change.repo.common.clone()).or_default();
+                repo.push(change.id.clone());
             }
         }
-        Ok(())
+        git::within(until, || {
+            for (common, ids) in repos {
+                let fetched = self
+                    .mirror(&common)
+                    .and_then(|mirror| mirror.fetch_moved(&common));
+                self.in_time(until, &common)?;
+                self.cache.fetched();
+                if fetched.is_ok() {
+                    self.read_loose(&common);
+                }
+                for id in ids {
+                    if fetched.is_ok() && self.stands(&id) {
+                        continue;
+                    }
+                    let change = self.store.changes.get_mut(&id).expect("listed above");
+                    if fetched.is_err() {
+                        change.unknown();
+                        continue;
+                    }
+                    let wait = change.wait.clone();
+                    // Failed, it is not known gone, and has said why.
+                    let _ = self.read_change(&id, now_ms());
+                    let read = self.in_time(until, &common);
+                    if read.is_err() {
+                        // Cut short, it did not fail: it is not put off.
+                        self.store.changes.get_mut(&id).expect("just read").wait = wait;
+                    }
+                    read?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn in_time(&mut self, until: Instant, common: &Path) -> Result<()> {
+        if Instant::now() < until {
+            return Ok(());
+        }
+        self.unfinished.insert(common.to_owned(), String::new());
+        bail!(
+            "Their branches could not all be read in time, so nothing was closed. Try again in a minute"
+        )
     }
 
     /// The owner's one action over the open changes of deleted chats: closes
@@ -197,12 +234,12 @@ impl Plugin {
             Some("all") => true,
             _ => bail!("Say which to close"),
         };
-        if !close_all {
-            self.look_again()?;
-        }
+        let looked = self.look_again();
+        // What it learned is kept, whatever closes.
+        self.save()?;
+        looked?;
         let of = pages::OfDeleted::read(&self.store.changes, &self.context);
         if shown != of.set() {
-            self.publish()?;
             bail!("These changes are not the ones listed any more: look again");
         }
         let mut ids: HashSet<String> = of.gone.iter().map(|c| c.id.clone()).collect();

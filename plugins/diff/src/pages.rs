@@ -193,7 +193,8 @@ impl<'a> OfDeleted<'a> {
     }
 }
 
-fn of_deleted(change: &Change, context: &Context) -> bool {
+/// An open change whose chat was deleted.
+pub fn of_deleted(change: &Change, context: &Context) -> bool {
     change.state == State::Open && context.deleted.contains(&change.owner)
 }
 
