@@ -243,13 +243,13 @@ function Strip({ topic, info, away }: { topic: string; info: Topic; away: boolea
   );
 }
 
-/** An approval no card in the chat can answer: the call that waits, and the terminal that takes the answer. */
-function TerminalAnswer({ topic, info }: { topic: string; info: Topic }) {
-  const call = (info.tools ?? []).filter((t) => !t.done).at(-1);
+/** An approval no card in the chat can answer: the call that waits, unless a card tells of it (`told`), and the terminal that takes the answer. */
+export function TerminalAnswer({ topic, info, told }: { topic: string; info: Topic; told: boolean }) {
+  const call = told ? undefined : (info.tools ?? []).filter((t) => !t.done).at(-1);
   return (
-    <div className="box__approval" role="alert">
+    <div className="box__approval" role={told ? undefined : "alert"}>
       {call && <code>{toolText(call)}</code>}
-      <p>Answer it in the agent's terminal.</p>
+      {!told && <p>Answer it in the agent's terminal. Messages you send wait until its call is done.</p>}
       <Button size="sm" icon={<SquareTerminal size={14} />} onClick={() => store.inspect(topic)}>
         Open terminal
       </Button>
@@ -257,12 +257,12 @@ function TerminalAnswer({ topic, info }: { topic: string; info: Topic }) {
   );
 }
 
-export function MessageBox({ topic, info, away, terminal, children }: { topic?: string; info?: Topic; away: boolean; /** It waits for an approval no card in the chat takes, its terminal here. */ terminal: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
+export function MessageBox({ topic, info, away, terminal, children }: { topic?: string; info?: Topic; away: boolean; /** It waits for an approval no card in the chat takes, its terminal here (`terminalApproval`). */ terminal?: "told" | "untold"; /** The message box, or why there is none. */ children: ReactNode }) {
   return (
     <div className="box">
       {topic && info?.start && <StartCard topic={topic} start={info.start} />}
       {topic && info && <Strip key={topic} topic={topic} info={info} away={away} />}
-      {topic && info && terminal && <TerminalAnswer topic={topic} info={info} />}
+      {topic && info && terminal && <TerminalAnswer topic={topic} info={info} told={terminal === "told"} />}
       {children}
     </div>
   );

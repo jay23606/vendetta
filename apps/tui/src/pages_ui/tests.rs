@@ -1164,6 +1164,20 @@ fn approving(approval: Option<Value>) -> (Screen, Log) {
 }
 
 #[test]
+fn an_approval_only_the_terminal_answers_offers_no_key_here() {
+    let approval = json!({"id": "a9", "tool": "Bash", "input": {"command": "mkdir -p exp"},
+        "full": {"command": "mkdir -p exp"}, "whole": true, "reason": null,
+        "agent": "Review", "terminal": true});
+    let (screen, _log) = approving(Some(approval));
+    let shown = draw(&screen, 140, 30);
+    assert!(!shown.contains("Approve Bash"), "{shown}");
+    assert!(matches!(
+        screen.answers.as_ref().map(|(_, answers)| answers),
+        Some(Ok(Answers::Elsewhere))
+    ));
+}
+
+#[test]
 fn an_approval_its_card_cuts_is_read_in_full_before_it_is_allowed() {
     let allowed = json!({"id": "a1", "approval_id": "a9", "allow": true});
     let approval = |tool: &str, full: Value| json!({"id": "a9", "tool": tool, "input": {}, "full": full, "whole": true, "reason": null});

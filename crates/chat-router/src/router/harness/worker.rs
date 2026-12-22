@@ -446,7 +446,7 @@ pub fn open_with(
                 anyhow::bail!("Agent control operation failed; inspect the provider terminal")
             }
             "read_agent_messages" | "prepare_agent_messages" => {
-                if name == "prepare_agent_messages"
+                if (name == "prepare_agent_messages" || args["cursor"].is_null())
                     && let Some(agents) = harness.after_baseline.take()
                 {
                     harness.agents = agents;
@@ -600,6 +600,9 @@ pub fn open_with(
                     return Ok(
                         json!({"id":args["id"],"submitted":false,"rejected":true,"reason":"terminal_prompt"}),
                     );
+                }
+                if let Some(agents) = harness.agents_on_input.take() {
+                    harness.agents = agents;
                 }
                 if let Some(receipt) = &harness.input_receipt {
                     return Ok(receipt.clone());

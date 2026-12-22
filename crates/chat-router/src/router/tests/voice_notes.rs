@@ -323,8 +323,8 @@ fn a_voice_note_whose_agent_changed_meanwhile_gets_no_retry() {
 }
 
 /// Review (voice, third pass): the same agent, now awaiting an approval,
-/// has not changed. Its notice must not say it did, and once the owner
-/// answers the approval a Retry would go to that exact agent.
+/// has not changed. Its notice must not say it did: the note waits for the
+/// owner's answer, with nothing to retry.
 #[test]
 fn review_same_agent_awaiting_approval_is_not_told_as_changed() {
     let (_directory, harness, mut router) = voice_fixture("idle", "heard");
@@ -340,7 +340,8 @@ fn review_same_agent_awaiting_approval_is_not_told_as_changed() {
         !texts.iter().any(|text| text.contains("The agent changed")),
         "{texts:#?}"
     );
-    assert!(retry_button(&harness).is_some(), "{texts:#?}");
+    assert!(retry_button(&harness).is_none(), "{texts:#?}");
+    assert!(router.held_prompts.contains_key("conversation-a"));
 }
 
 #[test]
@@ -602,6 +603,24 @@ fn voice_revalidates_process_conversation_and_native_question_after_transcriptio
         assert_eq!(harness.lock().transcriptions, 1, "{race}");
         assert!(mutations(&harness).is_empty(), "{race}");
     }
+}
+
+#[test]
+fn a_voice_note_an_approval_overtakes_waits_and_goes_once() {
+    let (_directory, harness, mut router) = voice_fixture("idle", "spoken sentinel");
+    queue_voice(&router, &harness, 1);
+    harness.lock().after_transcription = Some(vec![agent("approval")]);
+    router.tick().unwrap();
+    settle_voice(&mut router).unwrap();
+    assert!(mutations(&harness).is_empty());
+    harness.lock().agents = vec![agent("idle")];
+    for _ in 0..3 {
+        router.tick().unwrap();
+        settle_voice(&mut router).unwrap();
+    }
+    let sent = mutations(&harness);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].1.to_string().contains("spoken sentinel"));
 }
 
 #[test]

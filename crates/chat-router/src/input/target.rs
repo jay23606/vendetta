@@ -175,9 +175,8 @@ impl Router {
         }
         let provider = self.state.topics[index].provider.clone();
         let queued = input.queue && self.has(&provider, Capability::QueuesPrompts);
-        let prompt = initial.is_none()
+        let message = initial.is_none()
             && (update.media_group_id.is_none() || update.album_target.is_some())
-            && !root
             && (command.is_none() || queued)
             && update.callback.is_none()
             && update.authorized
@@ -191,6 +190,7 @@ impl Router {
                 .chars()
                 .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
             && update.reply_to.is_none();
+        let prompt = message && !root;
         let ordinary_prompt = prompt && command.is_none();
         if update.album_target.as_ref().is_some_and(|(key, process)| {
             *key != self.state.topics[index].conversation_key
@@ -208,8 +208,27 @@ impl Router {
                 .marks
                 .as_ref()
                 .is_some_and(|pending| pending.heard.is_some());
+        if matches!(text.split_whitespace().next(), Some("/new" | "/clear"))
+            && let Some(refusal) = self
+                .harnesses()
+                .get(&provider)
+                .and_then(|harness| harness.reset_refusal.clone())
+        {
+            return done(self.rejected_input(update, Refusal::LocalReset, &refusal));
+        }
         // Nothing overtakes what this chat sent before it.
-        if self.held_prompts.contains_key(&key) && prompt && !second_pass {
+        if self.held_prompts.contains_key(&key)
+            && message
+            && (!root || self.state.topics[index].destination.as_ref() == Some(&update.destination))
+            && !second_pass
+        {
+            // A reset is no prompt: held, it would go as one.
+            if self.transport.capabilities().owner_chat
+                && commands::new_command(text)
+                && (root || self.has(&provider, Capability::ResetsFromChat))
+            {
+                return done(self.rejected_input(update, Refusal::LocalReset, "Messages still wait for this agent, so /new was not run. Send it again once they went."));
+            }
             // A dialog left open has its card again.
             self.left_dialogs.remove(&key);
             return done(self.hold_followup_prompt(update, &key));
@@ -244,15 +263,6 @@ impl Router {
             || (self.state.topics[index].superseded && command != Some("/delete"))
         {
             return done(self.rejected_input(update, Refusal::Blocked, "This agent topic is blocked by an uncertain operation or superseded identity. Nothing was sent. Inspect its terminal and messaging state before recovery."));
-        }
-        if matches!(text.split_whitespace().next(), Some("/new" | "/clear"))
-            && let provider = self.state.topics[index].provider.clone()
-            && let Some(refusal) = self
-                .harnesses()
-                .get(&provider)
-                .and_then(|harness| harness.reset_refusal.clone())
-        {
-            return done(self.rejected_input(update, Refusal::LocalReset, &refusal));
         }
         if initial.is_none()
             && self.transport.capabilities().owner_chat
@@ -295,14 +305,29 @@ impl Router {
             return done(self.confirm_delete(index, update.sequence));
         }
         if command == Some("/stop") && self.transport.capabilities().owner_chat {
-            let (said, continues) = match self.terminate_topic(index, update.sequence, true)? {
+            // An approval lets no stop end the agent, but one drops what waits.
+            if self.transport.capabilities().stop_guards_state
+                && self.held_prompts.contains_key(&key)
+                && self
+                    .target(&key, false)
+                    .is_ok_and(|agent| agent.state == AgentState::Approval)
+                && let Some(dropped) = self.drop_held(&key)?
+            {
+                return done(self.notice(
+                    &update.destination,
+                    &format!("The agent waits on an approval, so it was not ended. {dropped}"),
+                ));
+            }
+            let ended = self.terminate_topic(index, update.sequence, true)?;
+            if ended != reset::Terminated::Refused
+                && let Some(dropped) = self.drop_held(&key)?
+            {
+                self.notice(&update.destination, &dropped)?;
+            }
+            let (said, continues) = match ended {
                 reset::Terminated::Refused => return Ok(None),
                 reset::Terminated::Exited { continues } => {
-                    let dropped = self.drop_held(&key)?;
                     self.archive(index)?;
-                    if let Some(dropped) = dropped {
-                        self.notice(&update.destination, &dropped)?;
-                    }
                     (
                         "Agent exit confirmed. The conversation and topic are preserved; send a new prompt here to restore it.",
                         continues,

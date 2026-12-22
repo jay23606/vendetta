@@ -220,6 +220,7 @@ fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
             last: old,
             first_message_id: 10,
             addressed_message_id: None,
+            message_ids: vec![10],
             members: vec![AlbumMember {
                 media_group_id: "unaddressed".into(),
                 addressed: false,
@@ -247,6 +248,7 @@ fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
             last: old,
             first_message_id: 20,
             addressed_message_id: Some(20),
+            message_ids: vec![20, 21],
             members: vec![
                 AlbumMember {
                     media_group_id: "addressed".into(),

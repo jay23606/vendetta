@@ -11,6 +11,10 @@ use crate::secret_card::visible;
 use serde::{Deserialize, Serialize};
 use vendetta_app_wire::{AnswerBy, Answerable, Approval, ApprovalDecision, UnanswerableReason};
 
+/// An open dialog's line where only the agent's terminal can answer it.
+pub const TERMINAL_NOTE: &str =
+    "Answer it in the agent's terminal. Messages you send wait until its call is done.";
+
 /// Lines a command or an edit shows before it is opened: what is allowed is
 /// read whole wherever it can be.
 pub const FOLDED_LINES: usize = 12;
@@ -51,7 +55,10 @@ pub struct ApprovalCard {
     /// Some of the call is not on the card: what it says of that, and what its Allow asks first.
     pub partial: Option<PartialWords>,
     pub reason: Option<String>,
-    /// While the dialog is open, the owner can answer it.
+    /// The subagent whose call asks, by its task.
+    pub agent: Option<String>,
+    /// While the dialog is open; its buttons answer it, unless `note` says
+    /// only the terminal does.
     pub open: bool,
     /// How it ended, as the folded line says: `Allowed · runs once`, `Denied`, `Closed`.
     pub outcome: Option<String>,
@@ -220,11 +227,16 @@ pub fn card(approval: &Approval) -> ApprovalCard {
             confirm: "Allow a request you can't see all of?".into(),
         }),
         reason: text(&approval.reason),
+        agent: text(&approval.agent),
         open: approval.decision.is_none(),
         outcome: approval
             .decision
             .map(|decision| outcome(decision).to_owned()),
-        note: answerable_note(approval.answerable.as_ref()),
+        note: if approval.terminal && approval.decision.is_none() {
+            Some(TERMINAL_NOTE.to_owned())
+        } else {
+            answerable_note(approval.answerable.as_ref())
+        },
     }
 }
 

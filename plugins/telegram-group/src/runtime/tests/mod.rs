@@ -8,7 +8,7 @@ use super::{
     actions::prepare_prompt_with_media, outbound::*, prompts::*, turns::refresh_typing_at, *,
 };
 use crate::state::StateStore;
-use crate::telegram_io::BotMessageTracker;
+use crate::telegram_io::RecentMessages;
 use parking_lot::Mutex;
 use std::{
     io::{BufReader, Read as _, Write as _},
@@ -640,6 +640,20 @@ fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
     while Instant::now() < deadline && ctrl_state.lock().list_agents_calls == lists_before {
         thread::sleep(Duration::from_millis(20));
     }
+    // The reply and the 👍 go out one after the other: a stop between them is not this test's.
+    let answered = || {
+        let bot = bot_state.lock();
+        bot.sent_messages
+            .iter()
+            .any(|m| m["text"] == "All tests passed")
+            && bot
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 11 && r["reaction"][0]["emoji"] == "👍")
+    };
+    while Instant::now() < deadline && !answered() {
+        thread::sleep(Duration::from_millis(20));
+    }
 
     stop.store(true, Ordering::Release);
     handle.join().unwrap().unwrap();
@@ -1166,7 +1180,7 @@ fn outbound_queue_retries_429_without_losing_tail_chunks_and_drops_uncertain() {
     let token = format!("999:{}", "x".repeat(35));
     let stop = Arc::new(AtomicBool::new(false));
     let bot = BotClient::for_test(&token, &api_base, stop.clone()).unwrap();
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     let heartbeat = Heartbeat::new("tg-group-test", Duration::from_secs(60));
     let mut queue: VecDeque<PendingSend> = VecDeque::new();
 

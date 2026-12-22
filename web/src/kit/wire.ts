@@ -216,6 +216,10 @@ export interface Approval {
 	partial?: boolean;
 	/** Why the provider asks. */
 	reason?: string;
+	/** The subagent whose call asks, by its task; absent for the agent's own. */
+	agent?: string;
+	/** Only the agent's terminal can answer it: the message has no buttons. */
+	terminal?: boolean;
 	/** Absent while the dialog is open. */
 	decision?: ApprovalDecision;
 	/** How it can be answered from here. */

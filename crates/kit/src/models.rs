@@ -926,6 +926,12 @@ impl Message {
                 .is_some_and(|approval| approval.decision.is_none())
     }
 
+    /// A permission dialog still open that only its agent's terminal answers.
+    pub fn is_terminal_approval(&self) -> bool {
+        let open = |approval: &wire::Approval| approval.terminal && approval.decision.is_none();
+        self.from == Sender::Agent && self.approval.as_ref().is_some_and(open)
+    }
+
     /// A question still open, with the buttons that answer it.
     pub fn is_open_question(&self) -> bool {
         self.from == Sender::Agent

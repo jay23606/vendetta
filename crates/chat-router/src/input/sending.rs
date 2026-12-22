@@ -337,6 +337,23 @@ impl Router {
             {
                 return Ok(());
             }
+            // An approval opened as it went, seen by the worker, or only by the
+            // agent's bridge, whose refusal names no approval: it waits behind it.
+            if !deleted
+                && let Some(index) = index
+                && self.holds_behind_approval(index, update)
+                && (reason == vendetta_protocol::InputBlockReason::Approval
+                    || matches!(
+                        reason,
+                        vendetta_protocol::InputBlockReason::Unavailable
+                            | vendetta_protocol::InputBlockReason::NativeInspection
+                    ) && self.target(key, false).is_ok_and(|fresh| {
+                        fresh.process_key == current.process_key
+                            && fresh.state == AgentState::Approval
+                    }))
+            {
+                return self.hold_behind_approval(update, current);
+            }
             self.refuse_input(update, Refusal::Worker(reason))?;
             if deleted {
                 return Ok(());

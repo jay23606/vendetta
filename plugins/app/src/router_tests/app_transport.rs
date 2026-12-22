@@ -390,6 +390,61 @@ fn an_answerable_permission_dialog_shows_allow_and_deny_in_the_app() {
     }));
 }
 
+/// A subagent's dialog is its terminal's to answer: the card says who asks
+/// and what for, offers no buttons, and the owner's message waits behind it.
+#[test]
+fn a_subagents_permission_dialog_shows_its_call_and_holds_messages() {
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    router.tick().unwrap();
+    let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
+    {
+        let mut harness = harness.lock();
+        harness.agents[0]["state"] = json!("approval");
+        harness.approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
+            "input": {"command": "mkdir -p exp"}, "full": {"command": "mkdir -p exp\nls"},
+            "whole": true, "reason": null, "agent": "Adversarial review", "terminal": true}));
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    let cards = |hub: &crate::app::Hub| -> Vec<Value> {
+        app_messages(hub)
+            .into_iter()
+            .filter(|message| message.get("approval").is_some())
+            .collect()
+    };
+    let shown = cards(&hub);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(shown[0].get("buttons").is_none());
+    assert_eq!(
+        shown[0]["approval"],
+        json!({"tool": "Bash", "code": "mkdir -p exp\nls",
+               "agent": "Adversarial review", "terminal": true})
+    );
+    // Alone now, and the agent's own: the same card can be answered.
+    harness.lock().approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
+        "input": {"command": "mkdir -p exp"}, "reason": null}));
+    router.tick().unwrap();
+    let shown = cards(&hub);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(shown[0]["approval"]["answerable"]["by"], "now");
+    assert!(shown[0]["approval"].get("terminal").is_none());
+    // A subagent's opens beside it: the buttons go, its notice stays.
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    hub.lock().push = vec![sender];
+    harness.lock().approval.as_mut().unwrap()["terminal"] = json!(true);
+    router.tick().unwrap();
+    assert!(cards(&hub)[0].get("buttons").is_none());
+    assert!(
+        receiver.try_iter().all(|notice| notice.clear.is_empty()),
+        "still waiting"
+    );
+    harness.lock().approval.as_mut().unwrap()["terminal"] = json!(false);
+    router.tick().unwrap();
+    assert!(app_press(&hub, &topic, "Deny"));
+    router.tick().unwrap();
+    assert_eq!(cards(&hub)[0]["approval"]["decision"], "denied");
+}
+
 #[test]
 fn an_edit_approval_is_a_card_that_says_how_it_ended_in_place() {
     for (label, decision) in [("Allow once", "allowed"), ("Deny", "denied")] {

@@ -4989,7 +4989,12 @@ public struct ApprovalCard {
     public var partial: PartialWords?
     public var reason: String?
     /**
-     * While the dialog is open, the owner can answer it.
+     * The subagent whose call asks, by its task.
+     */
+    public var agent: String?
+    /**
+     * While the dialog is open; its buttons answer it, unless `note` says
+     * only the terminal does.
      */
     public var `open`: Bool
     /**
@@ -5037,7 +5042,11 @@ public struct ApprovalCard {
          * Some of the call is not on the card: what it says of that, and what its Allow asks first.
          */partial: PartialWords?, reason: String?, 
         /**
-         * While the dialog is open, the owner can answer it.
+         * The subagent whose call asks, by its task.
+         */agent: String?, 
+        /**
+         * While the dialog is open; its buttons answer it, unless `note` says
+         * only the terminal does.
          */`open`: Bool, 
         /**
          * How it ended, as the folded line says: `Allowed · runs once`, `Denied`, `Closed`.
@@ -5058,6 +5067,7 @@ public struct ApprovalCard {
         self.argsFolded = argsFolded
         self.partial = partial
         self.reason = reason
+        self.agent = agent
         self.`open` = `open`
         self.outcome = outcome
         self.note = note
@@ -5107,6 +5117,9 @@ extension ApprovalCard: Equatable, Hashable {
         if lhs.reason != rhs.reason {
             return false
         }
+        if lhs.agent != rhs.agent {
+            return false
+        }
         if lhs.`open` != rhs.`open` {
             return false
         }
@@ -5132,6 +5145,7 @@ extension ApprovalCard: Equatable, Hashable {
         hasher.combine(argsFolded)
         hasher.combine(partial)
         hasher.combine(reason)
+        hasher.combine(agent)
         hasher.combine(`open`)
         hasher.combine(outcome)
         hasher.combine(note)
@@ -5159,6 +5173,7 @@ public struct FfiConverterTypeApprovalCard: FfiConverterRustBuffer {
                 argsFolded: FfiConverterOptionString.read(from: &buf), 
                 partial: FfiConverterOptionTypePartialWords.read(from: &buf), 
                 reason: FfiConverterOptionString.read(from: &buf), 
+                agent: FfiConverterOptionString.read(from: &buf), 
                 open: FfiConverterBool.read(from: &buf), 
                 outcome: FfiConverterOptionString.read(from: &buf), 
                 note: FfiConverterOptionString.read(from: &buf)
@@ -5178,6 +5193,7 @@ public struct FfiConverterTypeApprovalCard: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.argsFolded, into: &buf)
         FfiConverterOptionTypePartialWords.write(value.partial, into: &buf)
         FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionString.write(value.agent, into: &buf)
         FfiConverterBool.write(value.`open`, into: &buf)
         FfiConverterOptionString.write(value.outcome, into: &buf)
         FfiConverterOptionString.write(value.note, into: &buf)

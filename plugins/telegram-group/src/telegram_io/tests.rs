@@ -46,11 +46,22 @@ fn group_msg(chat_id: i64, user_id: i64, text: &str, entities: Value) -> Value {
     })
 }
 
+static NONE: RecentMessages = RecentMessages {
+    per_chat: BTreeMap::new(),
+};
+
+fn known(bot: &RecentMessages) -> KnownMessages<'_> {
+    KnownMessages {
+        bot,
+        addressed: &NONE,
+    }
+}
+
 #[test]
 fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
     let bot = bot_identity();
     let b = binding(-1001, vec![42]);
-    let tracker = BotMessageTracker::default();
+    let tracker = RecentMessages::default();
     let find = |cid| (cid == b.chat_id).then_some(&b);
 
     // Wrong chat_id
@@ -61,7 +72,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
         json!([{"type": "mention", "offset": 0, "length": 13}]),
     );
     assert!(
-        decode_update(&u, &bot, find, &[], &tracker)
+        decode_update(&u, &bot, find, &[], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -76,7 +87,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
     );
     u["message"]["from"]["is_bot"] = json!(true);
     assert!(
-        decode_update(&u, &bot, find, &[], &tracker)
+        decode_update(&u, &bot, find, &[], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -90,7 +101,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
         json!([{"type": "mention", "offset": 0, "length": 13}]),
     );
     assert!(
-        decode_update(&u, &bot, find, &[42], &tracker)
+        decode_update(&u, &bot, find, &[42], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -105,7 +116,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
         json!([{"type": "mention", "offset": 0, "length": 13}]),
     );
     assert!(
-        decode_update(&u, &bot, |_| Some(&b_empty), &[], &tracker)
+        decode_update(&u, &bot, |_| Some(&b_empty), &[], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -114,7 +125,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
     // Unmentioned non-reply message
     let u = group_msg(-1001, 42, "just chatting", json!([]));
     assert!(
-        decode_update(&u, &bot, find, &[], &tracker)
+        decode_update(&u, &bot, find, &[], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -129,7 +140,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
         "text": "someone else"
     });
     assert!(
-        decode_update(&u, &bot, find, &[], &tracker)
+        decode_update(&u, &bot, find, &[], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -140,7 +151,7 @@ fn gating_rejects_unbound_chat_bots_unauthorized_and_unaddressed_messages() {
 fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
     let bot = bot_identity();
     let b = binding(-1001, vec![888]);
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     tracker.record(-1001, 444);
     let find = |cid| (cid == b.chat_id).then_some(&b);
 
@@ -163,7 +174,7 @@ fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
             "entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    let inbound = decode_update(&mention_in_topic, &bot, find, &[], &tracker)
+    let inbound = decode_update(&mention_in_topic, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -195,7 +206,7 @@ fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
         }
     });
     assert!(
-        decode_update(&plain_in_topic, &bot, find, &[], &tracker)
+        decode_update(&plain_in_topic, &bot, find, &[], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -219,7 +230,7 @@ fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
             "text": "follow up"
         }
     });
-    let inbound = decode_update(&reply_in_topic, &bot, find, &[], &tracker)
+    let inbound = decode_update(&reply_in_topic, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -237,7 +248,7 @@ fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
 fn mention_stripping_utf16_and_commands_work() {
     let bot = bot_identity();
     let b = binding(-1001, vec![]);
-    let tracker = BotMessageTracker::default();
+    let tracker = RecentMessages::default();
     let find = |cid| (cid == b.chat_id).then_some(&b);
 
     // Emoji before mention shifts UTF-16 offset by 2.
@@ -250,7 +261,7 @@ fn mention_stripping_utf16_and_commands_work() {
         text,
         json!([{"type": "mention", "offset": offset, "length": length}]),
     );
-    let decoded = decode_update(&u, &bot, find, &[42], &tracker).unwrap();
+    let decoded = decode_update(&u, &bot, find, &[42], known(&tracker)).unwrap();
     let inbound = decoded.inbound.unwrap();
     assert_eq!(
         inbound.action,
@@ -267,7 +278,7 @@ fn mention_stripping_utf16_and_commands_work() {
         "/status@my_group_bot",
         json!([{"type": "bot_command", "offset": 0, "length": 20}]),
     );
-    let inbound = decode_update(&u, &bot, find, &[42], &tracker)
+    let inbound = decode_update(&u, &bot, find, &[42], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -281,7 +292,7 @@ fn mention_stripping_utf16_and_commands_work() {
         json!([{"type": "bot_command", "offset": 0, "length": 15}]),
     );
     assert!(
-        decode_update(&u, &bot, find, &[42], &tracker)
+        decode_update(&u, &bot, find, &[42], known(&tracker))
             .unwrap()
             .inbound
             .is_none()
@@ -292,7 +303,7 @@ fn mention_stripping_utf16_and_commands_work() {
 fn reply_to_bot_or_tracked_message_includes_bounded_quote_and_sender_fallback() {
     let bot = bot_identity();
     let b = binding(-1001, vec![99]);
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     tracker.record(-1001, 444);
     let find = |cid| (cid == b.chat_id).then_some(&b);
 
@@ -312,7 +323,7 @@ fn reply_to_bot_or_tracked_message_includes_bounded_quote_and_sender_fallback() 
             }
         }
     });
-    let inbound = decode_update(&u, &bot, find, &[], &tracker)
+    let inbound = decode_update(&u, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -397,7 +408,7 @@ fn outbound_chunks_markdown_sets_reply_to_and_falls_back_on_refused_entities() {
         ),
     ]);
     let bot = BotClient::for_test(&token, &base, Arc::new(AtomicBool::new(false))).unwrap();
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     let sent = send_markdown_reply(
         &bot,
         &mut tracker,
@@ -435,7 +446,7 @@ fn rate_limit_429_does_not_strip_entities_and_preserves_retry_after() {
         }),
     )]);
     let bot = BotClient::for_test(&token, &base, Arc::new(AtomicBool::new(false))).unwrap();
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     let chunks = render_markdown_default("**bold**");
     let err = send_chunk(&bot, &mut tracker, -1001, Some(12), Some(55), &chunks[0]).unwrap_err();
     let refused = err
@@ -453,7 +464,7 @@ fn rate_limit_429_does_not_strip_entities_and_preserves_retry_after() {
 fn decode_media_photos_documents_voice_replies_and_albums() {
     let bot = bot_identity();
     let b = binding(-1001, vec![42]);
-    let tracker = BotMessageTracker::default();
+    let tracker = RecentMessages::default();
     let find = |cid| (cid == b.chat_id).then_some(&b);
 
     // 1. Photo with @bot caption picks largest PhotoSize.
@@ -473,7 +484,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    let inbound = decode_update(&photo_caption, &bot, find, &[], &tracker)
+    let inbound = decode_update(&photo_caption, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -500,7 +511,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    let inbound = decode_update(&img_doc, &bot, find, &[], &tracker)
+    let inbound = decode_update(&img_doc, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -525,7 +536,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    let inbound = decode_update(&pdf_doc, &bot, find, &[], &tracker)
+    let inbound = decode_update(&pdf_doc, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -559,7 +570,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "voice": {"file_id": "voice-1", "file_unique_id": "u-voice-1", "duration": 7, "mime_type": "audio/ogg", "file_size": 4096}
         }
     });
-    let inbound = decode_update(&voice_reply, &bot, find, &[], &tracker)
+    let inbound = decode_update(&voice_reply, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -592,7 +603,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    let inbound = decode_update(&reply_to_photo, &bot, find, &[], &tracker)
+    let inbound = decode_update(&reply_to_photo, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap();
@@ -633,7 +644,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "photo": [{"file_id": "p2", "file_unique_id": "up2", "width": 100, "height": 100}]
         }
     });
-    match decode_update(&album_1, &bot, find, &[], &tracker)
+    match decode_update(&album_1, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap()
@@ -647,7 +658,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
         }
         other => panic!("expected AlbumMember, got {other:?}"),
     }
-    match decode_update(&album_2, &bot, find, &[], &tracker)
+    match decode_update(&album_2, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap()
@@ -674,7 +685,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    match decode_update(&video_msg, &bot, find, &[], &tracker)
+    match decode_update(&video_msg, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap()
@@ -704,7 +715,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    match decode_update(&audio_msg, &bot, find, &[], &tracker)
+    match decode_update(&audio_msg, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap()
@@ -736,7 +747,7 @@ fn decode_media_photos_documents_voice_replies_and_albums() {
             "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
         }
     });
-    match decode_update(&reply_to_video_and_anim, &bot, find, &[], &tracker)
+    match decode_update(&reply_to_video_and_anim, &bot, find, &[], known(&tracker))
         .unwrap()
         .inbound
         .unwrap()
@@ -789,7 +800,7 @@ fn outbound_send_photo_media_group_and_document_track_ids() {
         ),
     ]);
     let bot = BotClient::for_test(&token, &base, Arc::new(AtomicBool::new(false))).unwrap();
-    let mut tracker = BotMessageTracker::default();
+    let mut tracker = RecentMessages::default();
     let img = Image::from_bytes(TEST_PNG.to_vec()).unwrap();
     let img2 = Image::from_bytes(TEST_PNG.to_vec()).unwrap();
 
@@ -861,4 +872,82 @@ fn outbound_send_photo_media_group_and_document_track_ids() {
     assert!(p4.ends_with("/sendVideo"));
     let (p5, _) = rx.recv().unwrap();
     assert!(p5.ends_with("/sendAudio"));
+}
+
+#[test]
+fn a_follow_up_to_ones_own_request_works_in_a_topic_with_a_caption_a_voice_note_or_an_album() {
+    let bot = bot_identity();
+    let b = binding(-1001, vec![42]);
+    let find = |id: i64| (id == -1001).then_some(&b);
+    let bot_ids = RecentMessages::default();
+    let request = json!({
+        "message_id": 200,
+        "from": {"id": 42, "is_bot": false, "username": "alice"},
+        "chat": {"id": -1001, "type": "supergroup"},
+        "message_thread_id": 77,
+        "photo": [{"file_id": "p0", "file_unique_id": "up0", "width": 10, "height": 10}],
+        "caption": "@my_group_bot look",
+        "caption_entities": [{"type": "mention", "offset": 0, "length": 13}]
+    });
+    let decode = |extra: Value| {
+        let mut message = json!({
+            "message_id": 201,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "is_topic_message": true,
+            "date": 1700000005,
+            "reply_to_message": request
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        let update = json!({"update_id": 1, "message": message});
+        decode_update(&update, &bot, find, &[], known(&bot_ids))
+            .unwrap()
+            .inbound
+    };
+    let prompt = |extra: Value| {
+        let inbound = decode(extra).unwrap();
+        assert_eq!(inbound.thread_id, Some(77));
+        match inbound.action {
+            InboundAction::Prompt { text, media } => (text, media),
+            other => panic!("expected Prompt, got {other:?}"),
+        }
+    };
+    let photo = json!([{"file_id": "p1", "file_unique_id": "up1", "width": 10, "height": 10}]);
+
+    let (text, media) = prompt(json!({"photo": photo, "caption": "and this"}));
+    assert_eq!(
+        text,
+        "[Telegram @alice]: and this\n\n[Replying to]: @my_group_bot look"
+    );
+    let ids: Vec<_> = media.photos.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p0", "p1"], "the quoted photo, then its own");
+
+    let (_, media) = prompt(json!({
+        "voice": {"file_id": "v1", "file_unique_id": "uv1", "duration": 3}
+    }));
+    assert_eq!(media.voices.len(), 1);
+
+    match decode(json!({"photo": photo, "media_group_id": "grp-1"}))
+        .unwrap()
+        .action
+    {
+        InboundAction::AlbumMember(member) => assert!(member.addressed),
+        other => panic!("expected AlbumMember, got {other:?}"),
+    }
+    assert_eq!(
+        decode(json!({"text": "/status"})).unwrap().action,
+        InboundAction::Status
+    );
+
+    // A topic's first message is what every message in it replies to: no follow-up.
+    let opener = json!({
+        "message_id": 77,
+        "from": {"id": 42, "is_bot": false},
+        "chat": {"id": -1001, "type": "supergroup"},
+        "forum_topic_created": {"name": "ops", "icon_color": 1}
+    });
+    assert!(decode(json!({"text": "chatting", "reply_to_message": opener})).is_none());
 }
