@@ -1361,6 +1361,8 @@ final class ChatScrollTests: XCTestCase {
             let start = Date()
             for (n, delay) in delays.enumerated() {
                 RunLoop.main.run(until: start.addingTimeInterval(delay))
+                // The scroll to the reply is over, however long it took.
+                if scrolls { chat.scroll.centering = nil }
                 chat.resize("n41", to: 100 + CGFloat(n) * 40)
             }
             RunLoop.main.run(until: start.addingTimeInterval(1.3))
