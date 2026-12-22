@@ -26,9 +26,9 @@ fn strings(value: &Value) -> impl Iterator<Item = &str> {
 }
 
 /// Whether a node passes: for each facet of its `only`, one of those values
-/// is picked; for each facet of its `unless`, none of those values is; for each other facet with picks, one of its values is picked;
-/// with a query, one of its search texts holds it. A node that declares none
-/// always passes.
+/// is picked; for each facet of its `unless`, none of those values is; for
+/// each other facet with picks, one of its values is picked; with a query, one
+/// of its search texts holds it. A node that declares none always passes.
 pub fn passes(node: &Value, filter: &Filter, search: &Matcher) -> bool {
     let only = node.get("only").and_then(Value::as_object);
     for (facet, values) in only.into_iter().flatten() {
