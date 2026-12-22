@@ -63,6 +63,14 @@ struct ApprovalCardView: View {
 
     /// What the provider asked to run: its title, then the call.
     @ViewBuilder private var call: some View {
+        if let agent = card.agent {
+            Text("Subagent: \(agent)")
+                .font(.footnote)
+                .foregroundStyle(Quiet.ink2)
+                .unhyphenated()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("approval-agent")
+        }
         Text(card.title)
             .font(.callout.weight(.semibold))
             .foregroundStyle(Quiet.ink)
@@ -293,7 +301,7 @@ struct ApprovalCode: View {
             if let folded {
                 FoldToggle(open: open, hidden: Self.lines(code) - Self.lines(folded)) {
                     // Opened, what was read stays; folded, what follows does.
-                    scroll?.holdPlace(in: open ? nil : rowID)
+                    scroll?.holdPlace(in: rowID, opens: !open)
                     withAnimation(.quietMotion) { open.toggle() }
                 }
             }
@@ -463,7 +471,7 @@ struct ApprovalDiff: View {
             if lines.count > folded {
                 FoldToggle(open: open, hidden: lines.count - folded) {
                     // Opened, what was read stays; folded, what follows does.
-                    scroll?.holdPlace(in: open ? nil : rowID)
+                    scroll?.holdPlace(in: rowID, opens: !open)
                     withAnimation(.quietMotion) { open.toggle() }
                 }
                 .padding(.horizontal, 10)

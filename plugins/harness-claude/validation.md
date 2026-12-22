@@ -62,7 +62,7 @@ Claude Mod approval changes also run `python3 tests/claude_approval.py`, which h
 supervised stand-in for the app decline and approve a real Claude permission dialog.
 Claude Mod permission or state changes also run `python3 tests/claude_permission.py`,
 which checks an open permission dialog, the session's or a background subagent's,
-reads as an approval that refuses Vendetta input, and idle once declined in the terminal, and
+reads as an approval that names its call and refuses Vendetta input, and idle once declined in the terminal, and
 that a command auto mode lets run reads running while it runs,
 and `python3 tests/claude_background.py`, which checks a turn that ends while its background
 subagent works reads running with its calls shown, runs a prompt sent meanwhile, still reads running

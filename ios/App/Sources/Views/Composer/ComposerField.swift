@@ -16,6 +16,8 @@ struct ComposerField: UIViewRepresentable {
     /// The display names of a shared chat's people: each `@Name` shows as a chip, as `@Photo N` does.
     var chips: [String] = []
     var maxLines = 8
+    /// The most room there is for the text.
+    var most: CGFloat = .infinity
     /// Fills the height it is given, as the full-screen editors do, instead of growing.
     var fills = false
     var textStyle: UIFont.TextStyle = .callout
@@ -70,20 +72,25 @@ struct ComposerField: UIViewRepresentable {
             view.setMarkdown(text)
             view.markPhotoReferences()
         }
-        context.coordinator.markdown = text
+        context.coordinator.says(text)
         view.editor = editor
         editor?.view = view
         return view
     }
 
     func updateUIView(_ view: PastingTextView, context: Context) {
-        context.coordinator.parent = self
-        if context.coordinator.markdown != text {
-            context.coordinator.markdown = text
-            view.chipNames = chips
-            view.setMarkdown(text)
-            view.markPhotoReferences()
-        } else if view.chipNames != chips {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        if let before = coordinator.said.firstIndex(of: text) {
+            // Updates bring the texts in their order: those before this one are over.
+            coordinator.said.removeFirst(before)
+            // One begun before the last letters lacks them: shown, it would take them back.
+            if text != coordinator.markdown { DispatchQueue.main.async { coordinator.catchUp(view) } }
+        } else {
+            coordinator.said = []
+            coordinator.show(text, in: view)
+        }
+        if view.chipNames != chips {
             view.chipNames = chips
             view.markPhotoReferences()
         }
@@ -113,13 +120,13 @@ struct ComposerField: UIViewRepresentable {
             DispatchQueue.main.async { report?(lines) }
         }
         if fills, let height = proposal.height, height.isFinite { return CGSize(width: width, height: max(ceil(line), height)) }
-        return CGSize(width: width, height: Self.height(fitted: fitted, line: line, maxLines: maxLines, screen: UIScreen.main.bounds.height))
+        return CGSize(width: width, height: Self.height(fitted: fitted, line: line, maxLines: maxLines, screen: UIScreen.main.bounds.height, most: most))
     }
 
-    /// The field grows with its text to `maxLines` lines, at most 40% of the
+    /// The field grows with its text to `maxLines` lines, or those that fit in `most`, at most 40% of the
     /// screen, and scrolls inside itself past that.
-    static func height(fitted: CGFloat, line: CGFloat, maxLines: Int, screen: CGFloat) -> CGFloat {
-        let limit = max(ceil(line), min(ceil(line * CGFloat(maxLines)), floor(screen * 0.4)))
+    static func height(fitted: CGFloat, line: CGFloat, maxLines: Int, screen: CGFloat, most: CGFloat = .infinity) -> CGFloat {
+        let limit = max(ceil(line), min(ceil(line * min(CGFloat(maxLines), floor(most / line))), floor(screen * 0.4)))
         return max(ceil(line), min(ceil(fitted), limit))
     }
 
@@ -127,16 +134,36 @@ struct ComposerField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ComposerField
         /// The Markdown last read from or shown in the field.
-        var markdown = ""
+        private(set) var markdown = ""
+        /// What the field said that an update may still bring, in that order: the last is what it says now.
+        var said: [String] = []
         var multiline: Bool?
         init(_ parent: ComposerField) { self.parent = parent }
+
+        func says(_ text: String) {
+            markdown = text
+            said.append(text)
+        }
+
+        func show(_ text: String, in view: PastingTextView) {
+            says(text)
+            view.chipNames = parent.chips
+            view.setMarkdown(text)
+            view.markPhotoReferences()
+        }
+
+        /// Between updates the app's text is the newest there is: shown where it isn't what the field says.
+        func catchUp(_ view: PastingTextView) {
+            let text = parent.text
+            if text != markdown { show(text, in: view) }
+        }
 
         func textViewDidChange(_ view: UITextView) {
             guard let view = view as? PastingTextView else { return }
             view.updatePlaceholder()
             view.markPhotoReferences()
             let markdown = view.markdown
-            self.markdown = markdown
+            says(markdown)
             if parent.text != markdown { parent.text = markdown }
             view.invalidateIntrinsicContentSize()
             view.followCaretSoon()

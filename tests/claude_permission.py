@@ -5,7 +5,8 @@ Uses an owned tmux server, an isolated CLAUDE_CONFIG_DIR with the Mod installed,
 and a synthetic loopback model. The main loop runs a shell command that asks for
 permission; then it starts a background subagent whose shell command asks after
 the main turn has ended. While each dialog is open Vendetta lists the agent as
-needing approval and refuses input; the test declines each dialog with Escape,
+needing approval, says which call asks (a subagent's with its task, for the
+terminal alone) and refuses input; the test declines each dialog with Escape,
 as the owner would in the terminal, and the session reads idle again. Nothing is
 ever approved. In auto mode, where Claude's check asks and its review lets the
 command run, the session reads running while it runs, never unknown (#225).
@@ -156,10 +157,13 @@ def main():
             assert frame.get('error') or frame['result'].get('submitted') is not True, frame
             assert 'approval' in json.dumps(frame).lower(), frame
 
-        def asks(reason):
+        def asks(reason, command, **told):
             wait(lambda: DIALOG in screen(), lambda: f'No permission dialog {reason}:\n{screen()}', timeout=60)
             agent = wait(lambda: state('approval'),
                          lambda: f'An open dialog {reason} did not read as an approval: {claude()}\n{screen()}')
+            shown = call('read_agent_approval', {'id': agent['id']})['approval']
+            assert shown and shown['tool'] == 'Bash' and shown['full']['command'] == command, shown
+            assert {key: shown[key] for key in ('agent', 'terminal') if key in shown} == told, shown
             refused(agent)
             # Declined, as in the terminal; the dialog is never approved.
             tmux('send-keys', '-t', 'permission', 'Escape')
@@ -168,7 +172,7 @@ def main():
         agent = wait(lambda: state('idle'), lambda: f'Claude never became ready for Vendetta:\n{screen()}', timeout=60)
         receipt = call('send_message', {'id': agent['id'], 'text': ROOT_PROMPT})
         assert receipt.get('submitted') is True, receipt
-        asks('in the main loop')
+        asks('in the main loop', 'touch owned-root.txt')
         # Declining interrupts the main turn, as Escape does.
         agent = wait(lambda: state('idle'), lambda: f'Declined, the session did not read idle: {claude()}\n{screen()}')
 
@@ -176,7 +180,7 @@ def main():
         assert receipt.get('submitted') is True, receipt
         wait(lambda: SUB_LAUNCHED in screen(), lambda: f'The subagent was not launched:\n{screen()}', timeout=60)
         # The main turn has ended; only the subagent's dialog holds the session.
-        asks('in a background subagent')
+        asks('in a background subagent', 'touch owned-subagent.txt', agent='Owned fixture sheets', terminal=True)
         wait(lambda: state('idle'), lambda: f'Declined, the session did not read idle: {claude()}\n{screen()}', timeout=60)
         assert not (project / 'owned-root.txt').exists() and not (project / 'owned-subagent.txt').exists()
         print('PASS an open permission dialog, the session\'s or a background subagent\'s, reads as an approval')

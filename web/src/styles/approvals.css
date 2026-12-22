@@ -130,6 +130,7 @@
 .approval-card__fold:hover {
   color: var(--ink);
 }
+.approval-card__agent,
 .approval-card__reason {
   margin: 0;
   font-size: var(--text-sm);
