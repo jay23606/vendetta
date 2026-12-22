@@ -89,9 +89,10 @@ import os, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 from fixtures import procs, reaper
 assert not procs.PROCFS
-child = subprocess.Popen(["sleep", "60"], env={**os.environ, reaper.RUN: sys.argv[2]})
+# Not `sleep`: macOS shows no mark of its own programs.
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, reaper.RUN: sys.argv[2]})
 left = reaper.kill_marked(reaper.RUN, sys.argv[2])
-assert left == {child.pid: "sleep"}, left
+assert set(left) == {child.pid}, left
 assert child.wait(timeout=10) < 0
 if sys.argv[3]:
     found = reaper.sweep()

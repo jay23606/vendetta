@@ -257,7 +257,7 @@ import run
 folder, check, limit = sys.argv[1:]
 run.slot = lambda: {str(ROOT / 'tests/slot')!r}
 run.ROOT, run.MAP = Path(folder), Path(folder, "map.toml")
-run.record = lambda timing: None
+run.record, run.sweep = lambda timing: None, lambda: None
 run.MAP.write_text(f"[before]\\n[helpers]\\nfiles = []\\n[[test]]\\nrun = {{json.dumps(check)}}\\npaths = ['x']\\ntier = 'nightly'\\n")
 sys.argv[1:] = ["--tier", "nightly", "--run", "--jobs", "1", "x"]
 run.run(check, True, [], timeout=float(limit)) if float(limit) else run.main()
