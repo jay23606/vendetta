@@ -117,7 +117,7 @@ The worker checks these, that every key in `children`, `footer`, and `trailing` 
 | --- | --- | --- |
 | `stack` | `axis` (`column`, `row`), `style` (`strip` for a footer bar; `media` for a `page_preview` beside the rest) | Children in order |
 | `lanes` | `open` (a lane's key), `animate: "move"` | `lane` children side by side when wide; when narrow, one lane at a time under tabs with counts |
-| `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: no count on its narrow tab), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` | A titled column |
+| `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: no count on its narrow tab while it is empty), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` | A titled column |
 | `list` | `title?`, `empty?`, `style?` (`notices`) | Rows. Nothing when empty and no `empty` text is set |
 | `grid` | `min_width`, in characters | Cells, in fewer columns when narrow |
 | `sections`, `section` | `title`, `style?` (`card`), `provider?` (harness icon in the title), `collapsed?`, `subtitle?`, `tone?`, `trailing?` (keys, such as compact `meter`s) | Titled groups; `collapsed` shows only the title line until opened on that device |

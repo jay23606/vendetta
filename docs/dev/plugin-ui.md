@@ -47,7 +47,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 |---|---|---|
 | `stack` | `axis` (`column`, `row`), `style` (`strip` footer bar; `media`: first child a `page_preview` beside the rest, above it when narrow) | children in order |
 | `lanes` | `open`, `animate: "move"` | lanes side by side; narrow, one at a time under tabs |
-| `lane` | `id`, `title`, `tab_title?`, `tab_count?`, `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` (keys, not counted) | titled column |
+| `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: none while empty), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` (keys, not counted) | titled column |
 | `list` | `title?`, `empty?`, `style?` (`notices`) | rows; nothing when empty without `empty` |
 | `grid` | `min_width` (chars) | cells; `row` cells are tiles (one column: a ruled list); nothing when no cell passes |
 | `sections` / `section` | `title`, `style?` (`card`), `provider?` (harness icon), `collapsed?`, `subtitle?`, `tone?`, `trailing?` (compact `meter` keys) | nothing when no child draws, unless it has a `subtitle`; `collapsed` opens per device |

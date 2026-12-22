@@ -42,8 +42,9 @@ impl View {
                 "" => text(&node["title"]),
                 title => title,
             };
-            let count = if node["count"] != "none" && node["tab_count"] != false {
-                format!(" {}", self.count(lane, node, look))
+            let count = self.count(lane, node, look);
+            let count = if node["count"] != "none" && (node["tab_count"] != false || count > 0) {
+                format!(" {count}")
             } else {
                 String::new()
             };
