@@ -218,23 +218,37 @@ function useTight(bar: React.RefObject<HTMLDivElement | null>, choices: string):
   }, [bar]);
   useEffect(() => setTight(-1), [choices]);
   useLayoutEffect(() => {
-    const chips = bar.current?.querySelector<HTMLElement>(".dash-facet");
+    const chips = bar.current?.querySelector<HTMLElement>(".dash-facet:not(.is-menus)");
     const first = chips?.firstElementChild as HTMLElement | null | undefined;
     if (chips && first && chips.offsetHeight > first.offsetHeight * 1.5) setTight(bar.current!.clientWidth);
   });
   return width <= tight;
 }
 
-/** The bar on a wide page: the chips' facets and the menus in one line, then what narrows it. */
+/** The bar on a wide page: the chips' facets and the menus in one line, menus side by side as one group, then what narrows it. */
 export function FilterBar({ facets, filter, onChange }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void }) {
   const bar = useRef<HTMLDivElement>(null);
   const tight = useTight(bar, facets.map((f) => f.options.map((o) => o.label).join("\n")).join("\n\n"));
+  const asMenu = (f: Facet) => f.style === "menu" || (f.style === "chips" && (tight || f.options.length > MOST_CHIPS));
+  const groups = facets.reduce<Facet[][]>((all, f) => {
+    const last = all.at(-1);
+    if (last && asMenu(f) && asMenu(last[0])) last.push(f);
+    else all.push([f]);
+    return all;
+  }, []);
   return (
     <>
       <div ref={bar} className="dash-filters" role="toolbar" aria-label="Filters">
-        {facets.map((f) => (
-          <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} menu={tight} />
-        ))}
+        {groups.map((group) => {
+          const controls = group.map((f) => <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} menu={tight} />);
+          return asMenu(group[0]) ? (
+            <span key={group[0].id} className="dash-facet is-menus">
+              {controls}
+            </span>
+          ) : (
+            controls
+          );
+        })}
       </div>
       <ActiveFilters facets={facets} filter={filter} onChange={onChange} />
     </>

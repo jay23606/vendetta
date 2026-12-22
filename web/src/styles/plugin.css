@@ -690,32 +690,64 @@ button.ui-row--card:hover .page-preview__frame {
   align-items: center;
   gap: 2px;
   min-width: 0;
+  margin-inline: -25px -10px;
+  /* The hairline of a group that starts a line. */
+  clip-path: inset(-4px -4px -4px 10px);
+}
+.dash-filters > * {
+  position: relative;
+  margin-left: 15px;
+}
+.dash-filters > * + *::before {
+  content: "";
+  position: absolute;
+  top: calc((var(--control-sm) - 16px) / 2);
+  left: -9px;
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+}
+.dash-filters:is(.is-sheet, .dash-actives) > * {
+  margin-left: 0;
+}
+.dash-filters:is(.is-sheet, .dash-actives) > ::before {
+  content: none;
+}
+.dash-filters.dash-actives {
   margin-inline: -10px;
+  clip-path: none;
 }
 .dash-filters.is-sheet {
   margin-inline: 0;
   padding-bottom: var(--space-sm);
+  clip-path: none;
 }
 /* Above a board: the choices wrap among themselves, the menus stay at the line's end. */
 .dash > .dash-filters {
   margin-inline: 0;
   padding: 8px 8px 2px;
+  clip-path: none;
 }
 .dash > .dash-filters:not(.dash-actives) {
   flex-wrap: nowrap;
   align-items: flex-start;
 }
+.dash > .dash-filters > *::before {
+  content: none;
+}
+.dash > .dash-filters > * {
+  margin-left: 0;
+}
+.dash > .dash-filters > .dash-toggle {
+  margin-left: 10px;
+}
 .dash > .dash-filters > .dash-facet {
   margin-left: 12px;
 }
-.dash > .dash-filters > .dash-facet::before,
-.dash > .dash-filters > .dash-facet::after {
-  content: none;
-}
-.dash > .dash-filters > .dash-facet + .dash-chip {
+.dash > .dash-filters > .dash-facet + .dash-facet.is-menus {
   margin-left: auto;
 }
-.dash > .dash-filters > .dash-toggle + .dash-chip {
+.dash > .dash-filters > .dash-toggle + .dash-facet.is-menus {
   margin-left: 6px;
 }
 .dash-facet {
@@ -725,17 +757,8 @@ button.ui-row--card:hover .page-preview__frame {
   gap: 2px;
   min-width: 0;
 }
-.dash-facet:not(:last-child)::after,
-:is(.dash-chip, .dash-toggle) + .dash-facet::before {
-  content: "";
-  width: 1px;
-  height: 16px;
-  margin: 0 7px;
-  background: var(--line);
-}
 .dash-toggle {
   flex: none;
-  margin-left: 10px;
 }
 .dash-chip {
   flex: none;
