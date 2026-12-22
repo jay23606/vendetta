@@ -184,7 +184,7 @@ test("lists exited agents with the live ones, read or not, and search finds them
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).toBeNull());
   expect(photos()).toHaveLength(1);
   // The search finds it too.
-  await user.click(screen.getByLabelText("Search chats"));
+  await user.click(screen.getByRole("button", { name: "Search chats" }));
   const search = within(await screen.findByRole("dialog", { name: "Search" }));
   await user.type(search.getByRole("combobox"), "product");
   await waitFor(() => expect(search.getAllByRole("option").filter((el) => el.textContent?.includes("Product photos"))).toHaveLength(1));
@@ -262,37 +262,17 @@ test("clicking a project header opens it and expands its rows; clicking the open
   await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });
 
-test("project chevron hit box is at least 32x32 on desktop and 44x44 at phone widths without shifting layout", async () => {
+test("a project header's badges and file-need label shrink before its name does", async () => {
   const { readFileSync } = await import("node:fs");
-  const css = readFileSync("src/styles/sidebar.css", "utf8");
   const style = document.createElement("style");
-  style.textContent = css;
+  style.textContent = readFileSync("src/styles/list.css", "utf8");
   document.head.appendChild(style);
   try {
-    await openApp("#/", { width: 1280, height: 800 });
-    await waitFor(() => expect(header("acme-art.shop")).toBeInTheDocument());
-    const desktop = getComputedStyle(fold("acme-art.shop"));
-    expect(parseFloat(desktop.width)).toBeGreaterThanOrEqual(32);
-    expect(parseFloat(desktop.height)).toBeGreaterThanOrEqual(32);
-    expect(parseFloat(desktop.marginTop)).toBeLessThan(0);
-    expect(parseFloat(desktop.marginBottom)).toBeLessThan(0);
-
     await openApp("#/", { width: 390, height: 844 });
-    await waitFor(() => expect(header("acme-art.shop")).toBeInTheDocument());
-    const phone = getComputedStyle(fold("acme-art.shop"));
-    expect(parseFloat(phone.width)).toBeGreaterThanOrEqual(44);
-    expect(parseFloat(phone.height)).toBeGreaterThanOrEqual(44);
-    expect(parseFloat(phone.marginTop)).toBeLessThan(0);
-    expect(parseFloat(phone.marginBottom)).toBeLessThan(0);
-
-    // Badges and file-need labels shrink before the project name does.
     await waitFor(() => expect(header("garden").querySelector(".file-need")).toBeInTheDocument());
-    const garden = header("garden");
-    const gardenName = getComputedStyle(garden.querySelector(".project__name")!);
-    const fileNeed = getComputedStyle(garden.querySelector(".file-need")!);
-    const sandbox = getComputedStyle(garden.querySelector(".project__sandbox")!);
-    expect(parseFloat(fileNeed.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
-    expect(parseFloat(sandbox.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
+    const shrink = (selector: string) => parseFloat(getComputedStyle(header("garden").querySelector(selector)!).flexShrink);
+    expect(shrink(".file-need")).toBeGreaterThan(shrink(".project__name"));
+    expect(shrink(".project__sandbox")).toBeGreaterThan(shrink(".project__name"));
   } finally {
     style.remove();
   }

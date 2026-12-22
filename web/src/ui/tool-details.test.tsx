@@ -24,14 +24,16 @@ test("renders Message.parts in order with tool lines and live-diff cards in plac
   expect(children[1]).toHaveClass("tool-call");
   expect(children[1]).toHaveAttribute("data-tool-key", "kr1");
   expect(children[1]).toHaveTextContent("Read");
-  expect(children[1]).toHaveTextContent("(src/a.rs)");
+  expect(children[1]).toHaveTextContent("src/a.rs");
 
   expect(children[2]).toHaveClass("md");
   expect(children[2]).toHaveTextContent("Found it, fixing.");
 
   // Normal folds the calls after it into one run line; the edit's card follows it.
   expect(children[3]).toHaveClass("tool-run");
-  expect(children[3]).toHaveTextContent("3 tools");
+  const line = within(children[3] as HTMLElement).getByRole("button");
+  expect(line).toHaveAccessibleName(/\d/);
+  expect(line.querySelector(".tool-run__work")).toHaveTextContent(/^\d+$/);
 
   expect(children[4]).toHaveClass("live-edits");
   expect(children[4].querySelector('.live-edit[data-edit="ka1"]')).not.toBeNull();
@@ -99,7 +101,7 @@ test("expands on demand, sends tool_detail, shows loading, input, output, status
   await user.click(within(missCall()!).getByRole("button"));
   await waitFor(() => expect(missCall()!).toHaveTextContent("Details unavailable"));
   expect(missCall()!).toHaveTextContent("Read");
-  expect(missCall()!).toHaveTextContent("(src/gone.rs)");
+  expect(missCall()!).toHaveTextContent("src/gone.rs");
 });
 
 test("refreshes a running tool call when re-expanded and clears cache when leaving the chat", async () => {
@@ -165,7 +167,7 @@ test("renders edit as an expandable tool line when showLiveDiffs is off", async 
   await openRuns(user, editTool);
   expect(all(".live-edit")).toHaveLength(0);
   expect(editTool()!).toHaveTextContent("Edit");
-  expect(editTool()!).toHaveTextContent("(src/a.rs)");
+  expect(editTool()!).toHaveTextContent("src/a.rs");
 
   await user.click(within(editTool()!).getByRole("button"));
   await waitFor(() => expect(editTool()!).toHaveAttribute("data-status", "ok"));

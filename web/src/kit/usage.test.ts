@@ -187,19 +187,21 @@ describe("usage parsing", () => {
 const live = import.meta.glob("../../../fixtures/kit/live.json", { eager: true, import: "default" });
 
 describe("the status Live Activity's usage", () => {
-  // The lock screen reads what the Overview's strip shows: its window labels
-  // and its rounded percent, the rest left.
+  // The lock screen reads what the usage list shows: its window labels
+  // and its rounded percent used.
   it("labels and rounds each listed window as the strip does", () => {
     const cases = (
       live["../../../fixtures/kit/live.json"] as {
-        usage: { name: string; provider: string; limits: unknown; usage: { window: string; left: number; name: string }[] }[];
+        usage: { name: string; provider: string; limits: unknown; usage: { window: string; used: number; name: string }[] }[];
       }
     ).usage;
     expect(cases.length).toBeGreaterThan(0);
+    // The lock screen has room for the whole word.
+    const shortWindow = (window: string) => (window === "wk" ? "week" : window);
     for (const c of cases) {
       const info = parseAgentInfo({ provider: c.provider.toLowerCase(), limits: c.limits });
       for (const usage of c.usage) {
-        const shown = info!.limits.filter((l) => shortLimit(l) === usage.window && 100 - Math.round(l.usedPercent) === usage.left);
+        const shown = info!.limits.filter((l) => shortWindow(shortLimit(l)) === usage.window && Math.round(l.usedPercent) === usage.used);
         expect(shown.length, c.name).toBeGreaterThan(0);
         expect(providerName(info!.provider), c.name).toBe(usage.name);
       }
