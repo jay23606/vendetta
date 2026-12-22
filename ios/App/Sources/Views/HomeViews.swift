@@ -158,6 +158,8 @@ struct HistoryList: View {
 struct HistoryRow: View {
     @Environment(AppModel.self) private var model
     let entry: HistoryEntry
+    /// On its project's own screen, which names it.
+    var inProject = false
 
     var body: some View {
         let state = model.shownState(entry)
@@ -165,7 +167,8 @@ struct HistoryRow: View {
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
         AgentRow(
-            topic: topic, title: entry.title, state: state, picture: entry.picture, place: entry.place, provider: entry.provider
+            topic: topic, title: entry.title, state: state, picture: entry.picture,
+            place: entry.place.filter { !inProject || $0.kind != .project }, provider: entry.provider
         ) {
             if entry.muted { MutedMark() }
             KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)

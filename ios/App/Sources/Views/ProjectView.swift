@@ -88,7 +88,7 @@ struct ProjectView: View {
                 if !resumable.isEmpty {
                     Section {
                         ForEach(resumable) { entry in
-                            Button { resuming = entry } label: { HistoryRow(entry: entry) }
+                            Button { resuming = entry } label: { HistoryRow(entry: entry, inProject: true) }
                                 .buttonStyle(.plain)
                                 .listRowInsets(TopicRow.insets)
                         }
