@@ -116,7 +116,7 @@ test("collapsed projects sit tightly together without a host, and See all opens 
   await page.reload();
   await expect(page.locator('[data-link="online"]')).toBeAttached({ timeout: 20_000 });
   // A project's heading names no host.
-  await expect(page.locator(".sidebar .project .is-host")).toHaveCount(0);
+  await expect(page.locator(".sidebar .project").filter({ hasText: /\b(vm|desk)\b/ })).toHaveCount(0);
   // See all N agents opens the project's page instead of expanding in place.
   const seeAll = page.locator('.sidebar section.group[aria-label="vendetta"] .see-all');
   await expect(seeAll).toHaveText(/^\s*See all \d+ agents$/);

@@ -170,7 +170,7 @@ test("replying to an item quotes it in the composer and carries progress_item, o
   // The owner's message quotes the item, as a replied-to message.
   const mine = () => all(".message--owner", chatOf("Checkout copy")).find((el) => el.textContent?.includes("Did you also cover the expired-token case?"));
   await waitFor(() => expect(mine()?.querySelector(".reply-quote")).toHaveTextContent("Fix login token refresh"));
-  await waitFor(() => expect(mine()!.querySelector(".delivery, .receipt")).not.toBeNull());
+  await waitFor(() => expect(mine()!.querySelector(".receipt")).not.toBeNull());
 });
 
 test("a reply to an item no longer in the plan fails, as the server says", async () => {

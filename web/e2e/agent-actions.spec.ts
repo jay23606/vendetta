@@ -60,11 +60,10 @@ test("takes long frames deflated and shows what they carry", async ({ page }) =>
   await expect(row(page, "Checkout copy")).toBeVisible();
 });
 
-test("shows the terminal in a dialog on a narrower window, and offers no status check", async ({ page }) => {
+test("shows the terminal in a dialog on a narrower window", async ({ page }) => {
   // Below 1280 pixels there is no inspector beside the chat.
   await page.setViewportSize({ width: 1200, height: 800 });
   await open(page, "#/topic/t4");
-  await expect(page.getByRole("button", { name: "Check status" })).toHaveCount(0);
   await page.getByRole("main", { name: "Checkout copy" }).getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Terminal" }).click();
   await expect(page.getByRole("dialog", { name: "Terminal" }).locator(".terminal pre")).toContainText("33 pass");

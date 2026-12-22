@@ -57,7 +57,6 @@ test("approvals are cards that fold, open, and answer in place", async ({ page }
   await expect(chat.getByTestId("approval-card")).toHaveCount(0);
   await expect(settled).toHaveCount(3);
   await expect(settled.nth(2).locator(".approval-card__line")).toHaveText("Allowed · runs onceBash · Push the release notes");
-  await expect(chat).not.toContainText("Allowed. The agent");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
 });
 

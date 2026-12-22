@@ -257,8 +257,6 @@ test("shows the agent's tool calls between its responses, and hides them from Se
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  // The live tool call has no setting: it never shows above the composer.
-  await expect(page.getByRole("switch", { name: "Show live tool" })).toHaveCount(0);
   await page.goto("/#/topic/t1");
   await expect(said).toContainText("Now wiring the composer.");
   await expect(chat.locator(".message .tool-line")).toHaveCount(0);

@@ -116,7 +116,7 @@ async function askAtEnd(scroller: ReturnType<Page["locator"]>, count: number) {
   return allow;
 }
 
-test("a request in sight stays where it is as text grows below it; a new one is shown, and once answered the chat follows again", async ({ page }) => {
+test("a request in sight stays where it is as text grows below it and the window's size changes; a new one is shown, and once answered the chat follows again", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   const { chat, scroller } = await longChat(page);
   const atEnd = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
@@ -150,6 +150,21 @@ test("a request in sight stays where it is as text grows below it; a new one is 
   await expect(chat.getByText("Line 0.")).toBeAttached();
   await settled(page);
   await grow(reply, first);
+  await expect(jump).toBeVisible();
+
+  // A lower window, then a higher one: as far from the foot of the chat.
+  const height = () => scroller.evaluate((el) => el.clientHeight);
+  const overFoot = async () => (await scroller.boundingBox().then((box) => box!.y + box!.height)) - (await first.boundingBox().then((box) => box!.y + box!.height));
+  const stood = await overFoot();
+  for (const to of [800, 1000]) {
+    const was = await height();
+    await page.setViewportSize({ width: 1280, height: to });
+    await expect.poll(height).not.toBe(was);
+    await settled(page);
+    expect(Math.abs((await overFoot()) - stood)).toBeLessThanOrEqual(1);
+    await expect(first).toBeInViewport({ ratio: 1 });
+  }
+  await expect(first).not.toHaveAttribute("aria-disabled");
   await expect(jump).toBeVisible();
 
   // The reader goes to the end: once, and what grows after leaves the card again.

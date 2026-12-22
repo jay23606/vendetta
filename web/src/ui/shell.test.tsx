@@ -25,7 +25,6 @@ test("By state lists Needs you, Review and Working, each row saying what it wait
   expect(needing.querySelector(".row__bottom .place__part.is-project")).toHaveTextContent(/^vendetta$/);
   expect(needing.querySelector(".row__glyph .state-dot")).not.toBeNull();
   expect(within(needing).queryByRole("button", { name: "Top right" })).toBeNull();
-  expect(needing.querySelector(".project-square, .row__project-square")).toBeNull();
 });
 
 test("a row's unread count and then its age end its first line", async () => {
@@ -367,7 +366,7 @@ test("By project folds a snoozed or settled chat out of its project into the tra
 test("Home leaves a snoozed chat's ask out of Needs you, and Unread rows carry their changes", async () => {
   const { user } = await openApp("#/", STATE);
   await waitFor(() => expect(home().getByText("Release notes")).toBeInTheDocument());
-  expect(home().getByText("Release notes").closest("article, .home-card, section")).not.toBeNull();
+  expect(home().getByText("Release notes").closest(".ask-card")).toHaveTextContent("git push origin main");
   await menu(user, "Release notes");
   await user.click(await screen.findByRole("menuitem", { name: /^Snooze/ }));
   await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));

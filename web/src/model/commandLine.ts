@@ -102,7 +102,7 @@ export class CommandLine {
   pending?: PendingAnswer;
   /** The newest card not set aside, by message; none while every card waits aside, back on the call. */
   shownCard?: string;
-  /** The card last called to the screen, by message: new each time. */
+  /** The card called to the screen and not yet brought there, by message: new each time. */
   called?: { message: string };
   /** The requests a word or a key may answer, by message: what the screen shows of them. */
   inSight: () => string[] = () => [];
@@ -132,6 +132,11 @@ export class CommandLine {
   setAside() {
     this.line.setAside();
     this.refresh();
+  }
+
+  /** The card called to the screen stands there: the call is spent. */
+  brought(called: { message: string }) {
+    if (this.called === called) this.called = undefined;
   }
 
   /** After every frame: new cards are announced; an answer whose card went (answered elsewhere) is dropped. */

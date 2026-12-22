@@ -154,6 +154,40 @@ test("Command mode: A brings a card that can't be seen to the screen, and answer
   await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual(["a:t3dialog:allow"]));
 });
 
+test("Command mode: a card called to the screen is brought once, not again as the cards come back", async () => {
+  const { store } = await open("#/");
+  act(() => store.enterCommand());
+  await waitFor(() => expect(card("Release notes")).toBeDefined());
+  settle();
+  const came = brought();
+  hidden();
+  allow();
+  await waitFor(() => expect(came).toContain(card("Release notes")));
+  act(() => store.commandLine!.setAside());
+  expect(card("Release notes")).toBeUndefined();
+  came.length = 0;
+  await mock("/command-approval?topic=t4");
+  await waitFor(() => expect(card("Checkout copy")).toBeDefined());
+  expect(came).not.toContain(card("Release notes"));
+});
+
+test("Command mode on a phone: a card set aside and called from under an agent's sheet is brought as it comes back", async () => {
+  const { store } = await open("#/", { width: 390, height: 844 });
+  act(() => store.enterCommand());
+  await waitFor(() => expect(card("Release notes")).toBeDefined());
+  act(() => store.commandLine!.setAside());
+  act(() => store.lookAt("t3"));
+  await waitFor(() => screen.getByTestId("approval-card"));
+  settle();
+  expect(card("Release notes")).toBeUndefined();
+  const came = brought();
+  hidden();
+  act(() => void store.commandLine!.answerLookedAt(true));
+  await waitFor(() => expect(store.command?.lookingAt).toBeUndefined());
+  expect(card("Release notes")).toBeDefined();
+  expect(came).toContain(card("Release notes"));
+});
+
 test("Command mode: a spoken allow counts down on its own card, brought to the screen", async () => {
   const { store, user } = await open("#/");
   act(() => store.enterCommand());

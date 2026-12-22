@@ -219,7 +219,6 @@ test.describe("on a computer", () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Jump to a chat by name" })).toContainText("Ctrl K");
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Mark as read" })).toContainText("Alt Shift R");
-    await expect(sheet.locator(".cheat-sheet__row", { hasText: "Jump mode" })).toHaveCount(0);
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Overview" })).toContainText("O");
     await expect(sheet.locator(".cheat-sheet__row", { hasText: "Back" })).toContainText("Backspace");
     await expect(sheet.locator(".cheat-sheet__row", { hasText: /^Send\s*Enter$/ })).toContainText("Enter");

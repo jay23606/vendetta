@@ -19,11 +19,11 @@ test("a manager's name keeps its row's first line at 1280 wide, its state mark b
   await fetch(`${MOCK}/retitle?topic=t2&title=${encodeURIComponent("Review team agents")}`);
   const manager = page.locator(".sidebar .row").filter({ has: page.locator(".row__title", { hasText: /^Review team agents$/ }) });
   await expect(manager.locator(".row__glyph .state-dot")).toBeVisible();
-  await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
-  await expect(manager.locator(".row__fold")).toHaveCount(0);
   await expect(manager.locator(".row__team")).toHaveText(/^\d+ of \d+ working$/);
-  // No right-side collapse button; a chevron button directly below the title area.
+  // One button folds its team, and it doesn't stand at the row's end.
+  await expect(manager.locator("[aria-expanded]")).toHaveCount(1);
   await expect(manager.locator(".team-fold")).toBeVisible();
+  await expect(manager.locator(".row__end button")).toHaveCount(0);
   const title = await manager.locator(".row__title").evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow }));
   expect(title.height).toBeLessThan(title.line * 1.5);
   expect(title.overflow).toBe("ellipsis");
