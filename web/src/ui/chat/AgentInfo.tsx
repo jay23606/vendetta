@@ -259,9 +259,11 @@ function Team({ topic, info, away }: { topic: string; info: Topic; away: boolean
   const [managers, members] = useMemo(() => {
     const rank: Partial<Record<AgentState, number>> = { approval: 0, question: 0, limited: 1, running: 2, team_working: 2, starting: 2, idle: 3 };
     const team = Object.values(topics).filter((t) => t.id !== topic && managersOf({ topics }, t.id).includes(topic));
-    return [managersOf({ topics }, topic).map((id) => topics[id]), team.sort((a, b) => (rank[a.state] ?? 4) - (rank[b.state] ?? 4) || a.title.localeCompare(b.title))];
+    const above = managersOf({ topics }, topic).map((id) => topics[id]);
+    // The Master manages everyone: it goes unsaid beside another manager.
+    const own = above.filter((t) => !t.master);
+    return [own.length ? own : above, team.sort((a, b) => (rank[a.state] ?? 4) - (rank[b.state] ?? 4) || a.title.localeCompare(b.title))];
   }, [topics, topic]);
-  // The Master manages everyone: it goes unsaid, unless it alone does.
   if (info.master || (!managers.length && !members.length)) return null;
   return (
     <>

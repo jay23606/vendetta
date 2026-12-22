@@ -14,11 +14,9 @@
 }
 :is(.ui-meter, .ui-spark, .ui-table-wrap).is-ask {
   --fig-ink: var(--tone-ask);
-  --fig-bar: var(--tone-ask);
 }
 :is(.ui-meter, .ui-spark, .ui-table-wrap).is-alarm {
   --fig-ink: var(--tone-alarm);
-  --fig-bar: var(--tone-alarm);
 }
 :is(.ui-meter, .ui-spark, .ui-table-wrap).is-ok {
   --fig-ink: var(--tone-live);

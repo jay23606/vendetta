@@ -175,7 +175,9 @@
   .btn {
     min-height: 40px;
   }
+  /* A control whose words are hidden at this width centres its icon alone. */
   .btn--icon {
+    gap: 0;
     min-width: 40px;
   }
   .segmented__option {
@@ -250,11 +252,6 @@
     display: block;
     flex: none;
   }
-  /* A control whose words are hidden at this width centres its icon alone. */
-  .btn--icon {
-    gap: 0;
-  }
-
   /* Toasts sit below the header and the notch, never over them. */
   :root {
     --toast-top: calc(env(safe-area-inset-top) + 60px);
