@@ -749,14 +749,28 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertTrue(TaskTimeline.between(.accessibility1, [:]))
     }
 
-    /// The week fits the narrowest phone at every text size.
+    /// The week, its month and the way back to today fit the narrowest phone at every text size, whatever the month.
     func testTheCalendarsWeekFitsASmallPhone() {
         let tasks = TaskList(available: true, timezone: "Europe/Athens")
+        // 15 January 2026, noon UTC; the year's other months follow it.
+        let january = Date(timeIntervalSince1970: 1_768_478_400)
         for size in [DynamicTypeSize.large, .xLarge, .accessibility1, .accessibility5] {
-            let strip = WeekStrip(tasks: tasks, day: .constant(Date().addingTimeInterval(-40 * 86_400))).environment(\.dynamicTypeSize, size)
-            let fits = UIHostingController(rootView: strip).sizeThatFits(in: CGSize(width: 320, height: 800))
-            XCTAssertLessThanOrEqual(fits.width, 320.5, "\(size)")
-            XCTAssertLessThan(fits.height, 260, "\(size)")
+            for month in 0..<12 {
+                let day = january.addingTimeInterval(Double(month) * 30.4 * 86_400)
+                let strip = WeekStrip(tasks: tasks, now: day.addingTimeInterval(40 * 86_400), day: .constant(day)).environment(\.dynamicTypeSize, size)
+                let fits = UIHostingController(rootView: strip).sizeThatFits(in: CGSize(width: 320, height: 800))
+                XCTAssertLessThanOrEqual(fits.width, 320.5, "\(size) \(month)")
+                XCTAssertLessThan(fits.height, 260, "\(size) \(month)")
+            }
         }
+    }
+
+    /// The week's days are the hub's, wherever the phone is.
+    func testTheCalendarsWeekIsNamedInTheHubsZone() {
+        // 31 December 2026, 23:30 UTC.
+        let late = Date(timeIntervalSince1970: 1_798_759_800)
+        func year(_ zone: String) -> String { WeekStrip.words(late, .dateTime.year(), in: TimeZone(identifier: zone)!) }
+        XCTAssertEqual(year("Pacific/Kiritimati"), "2027")
+        XCTAssertEqual(year("Pacific/Honolulu"), "2026")
     }
 }

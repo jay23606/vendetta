@@ -643,6 +643,7 @@ struct TaskEditor: View {
             }
             .quietForm()
             .environment(\.timeZone, TimeZone(identifier: zone) ?? .current)
+            .environment(\.calendar, Calendar.gregorian(TimeZone(identifier: zone) ?? .current))
             .navigationTitle(target.task == nil ? "New task" : "Edit task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -766,7 +767,7 @@ struct TaskCalendar: View {
         let timed = agenda.filter { $0.time != nil }
         let overdue = calendar.isDate(day, inSameDayAs: now) ? overdueTasks(now) : []
         VStack(spacing: 0) {
-            WeekStrip(tasks: tasks, day: $day)
+            WeekStrip(tasks: tasks, now: now, day: $day)
             Hairline()
             // Overdue and whole-day items stay in view above the hours.
             if !overdue.isEmpty || !allDay.isEmpty {
@@ -975,6 +976,7 @@ struct EntryBlock: View {
 /// Seven days, each with dots for how much it holds; arrows and swipes move by week.
 struct WeekStrip: View {
     let tasks: TaskList
+    let now: Date
     @Binding var day: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -985,28 +987,24 @@ struct WeekStrip: View {
     @ViewBuilder private var strip: some View {
         let calendar = tasks.calendar
         let week = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? calendar.startOfDay(for: day)
-        let load = tasks.load(from: week, days: 7)
+        let load = tasks.load(from: week, days: 7, now: now)
         let circle = 36 * min(max(1, scale), 1.25)
         VStack(spacing: 8) {
-            HStack {
-                Button { move(-7) } label: { arrow("chevron.left") }.accessibilityLabel("Previous week")
-                Spacer()
-                Text(words(day, .dateTime.month(.wide).year())).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Spacer()
-                if !calendar.isDateInToday(day) {
-                    Button { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } } label: {
-                        Text("Today").secondFont().fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                    }
+            // On a small phone in large letters: the month in short, then the way back to today beneath it.
+            ViewThatFits(in: .horizontal) {
+                heading(.wide)
+                heading(.abbreviated)
+                VStack(spacing: 0) {
+                    heading(.abbreviated, today: false)
+                    today
                 }
-                Button { move(7) } label: { arrow("chevron.right") }.accessibilityLabel("Next week")
             }
             .buttonStyle(.borderless)
             HStack(spacing: 4) {
                 ForEach(0..<7, id: \.self) { offset in
                     let date = calendar.date(byAdding: .day, value: offset, to: week) ?? week
                     let selected = calendar.isDate(date, inSameDayAs: day)
-                    let today = calendar.isDateInToday(date)
+                    let today = calendar.isDate(date, inSameDayAs: now)
                     Button {
                         Haptics.select()
                         withAnimation(Quiet.motion(reduceMotion)) { day = date }
@@ -1039,10 +1037,31 @@ struct WeekStrip: View {
         .padding(.vertical, 8)
     }
 
+    private func heading(_ month: Date.FormatStyle.Symbol.Month, today shows: Bool = true) -> some View {
+        HStack {
+            Button { move(-7) } label: { arrow("chevron.left") }.accessibilityLabel("Previous week")
+            Spacer(minLength: 0)
+            Text(words(day, .dateTime.month(month).year())).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).fixedSize()
+            Spacer(minLength: 0)
+            if shows { today }
+            Button { move(7) } label: { arrow("chevron.right") }.accessibilityLabel("Next week")
+        }
+    }
+
+    @ViewBuilder private var today: some View {
+        if !tasks.calendar.isDate(day, inSameDayAs: now) {
+            Button { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } } label: {
+                Text("Today").secondFont().fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+        }
+    }
+
+    private func words(_ date: Date, _ style: Date.FormatStyle) -> String { Self.words(date, style, in: tasks.calendar.timeZone) }
+
     /// A day in the hub's time zone, as its dots and its tasks are.
-    private func words(_ date: Date, _ style: Date.FormatStyle) -> String {
+    static func words(_ date: Date, _ style: Date.FormatStyle, in zone: TimeZone) -> String {
         var style = style
-        style.timeZone = tasks.calendar.timeZone
+        style.timeZone = zone
         return date.formatted(style)
     }
 
