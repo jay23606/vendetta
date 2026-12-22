@@ -282,10 +282,7 @@ fn a_verdict_of_a_live_chat_says_nothing_of_a_deleted_one() {
 
 #[test]
 fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
-    use std::os::{
-        fd::AsRawFd,
-        unix::{ffi::OsStrExt, fs::OpenOptionsExt},
-    };
+    use std::os::unix::ffi::OsStrExt;
     let temp = tempfile::tempdir().unwrap();
     let repo = repo(temp.path(), &["gone"]);
     let mut rig = rig(temp);
@@ -301,24 +298,24 @@ fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
     let started = Instant::now();
     let refused = rig.tap(0, true);
     let took = started.elapsed();
-    // No git is left waiting on it: it opens for writing only while one does, and then
-    // has no reader as soon as that one, killed, is gone.
-    let mut writer = std::fs::OpenOptions::new();
-    if let Ok(writer) = writer
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(&packed)
-    {
-        let mut unread = libc::pollfd {
-            fd: writer.as_raw_fd(),
-            events: 0,
-            revents: 0,
-        };
-        // SAFETY: one valid pollfd, its file open.
-        let gone = unsafe { libc::poll(&raw mut unread, 1, 10_000) };
-        assert_eq!(gone, 1, "the git it was cut off from still runs");
+    // What reads the repo for the fetch, found by the path it was given.
+    let reads = format!("upload-pack {}", repo.join(".git").display());
+    let running = || {
+        let mut ps = std::process::Command::new("ps");
+        let listed = ps.args(["-axww", "-o", "args="]).output().unwrap();
+        String::from_utf8_lossy(&listed.stdout).contains(&reads)
+    };
+    let asked = Instant::now();
+    let mut left = running();
+    while left && asked.elapsed() < Duration::from_secs(5) {
+        left = running();
     }
+    // One left there finds the pipe open, then gone, and ends: no failure leaves it.
+    let mut both = std::fs::OpenOptions::new();
+    let opened = both.read(true).write(true).open(&packed).unwrap();
     std::fs::remove_file(&packed).unwrap();
+    drop(opened);
+    assert!(!left, "the git that read the repo outlived its fetch");
     let error = refused["error"].as_str().unwrap_or_default();
     assert!(error.contains("nothing was closed"), "{refused}");
     assert!(took < crate::git::LIMIT / 2, "{took:?}");
