@@ -2,8 +2,8 @@
 """A chat is never stuck behind what Codex's terminal shows.
 
 A stand-in `codex` on an owned tmux server and worker draws Codex's composer,
-its numbered model picker, and a list Vendetta does not know, as Codex does,
-and logs each prompt it is given, once in each form Codex draws its composer in
+menus, lists and questions, as 0.153.4 and 0.179 do, and logs each prompt it is
+given and every key a view gets, once in each form Codex draws its composer in
 (fixtures/codex_screen.py). Each screen is opened by typing into its terminal, as a person would, then the owner's message arrives:
 
 - The picker: the message is refused `terminal_prompt`, never typed into it;
@@ -11,6 +11,13 @@ and logs each prompt it is given, once in each form Codex draws its composer in
   it types nothing; the owner's pick types its digit, and the message goes.
 - The unknown list: its text with Dismiss (Esc) and Leave it; Dismiss closes
   it, and the message goes.
+- 0.179's menu, whose keys are listed in other words: the same.
+- A question no event tells of, Codex's own and a tool server's: the agent asks,
+  and the pick answers it. An approval none tells of reads as one, and what is
+  sent meanwhile never answers it.
+- Trust, asked before Codex reports anything: refused, and picked.
+- A stop under a menu types nothing; with the composer there it stops the turn.
+- A draft: neither sent nor added to.
 
 After cargo build --profile itest --locked:
     python3 tests/codex_unblock.py
@@ -42,8 +49,9 @@ sys.path.append(sys.argv[3])
 from codex_screen import Screen
 tty.setraw(0)
 screen = Screen()
-subprocess.run([HOOK, "hook"], input=json.dumps({"session_id": "unblock-session",
-               "hook_event_name": "SessionStart"}), text=True, timeout=30)
+def hook(event):
+    subprocess.run([HOOK, "hook"], input=json.dumps({"session_id": "unblock-session", "turn_id": "turn",
+                   "hook_event_name": event}), text=True, timeout=30)
 HEAD = ["╭──────────────────────────────╮", "│ >_ OpenAI Codex (v0.153.4)   │",
         "╰──────────────────────────────╯", ""]
 VIEWS = {
@@ -51,8 +59,21 @@ VIEWS = {
                "  2. beta-model  The second model.", "", "  Press enter to confirm or esc to go back"],
     "resume": [" Resume a previous session", " Type to search    Filter: [Cwd] All",
                "  Loading sessions…", "", " enter resume   esc exit"],
+    "permissions": ["  Update Model Permissions", "", "", "› 1. Ask for approval (current)  Ask first.",
+                    "  2. Full Access                 Ask nothing.", "", "  enter select · esc back"],
+    "question": ["  Question 1/1 (1 unanswered)", "  Which colour should it be?", "",
+                 "  › 1. Red (Recommended)  Warm.", "    2. Blue               Cold.", "",
+                 "  tab to add notes | enter to submit answer | esc to interrupt"],
+    "server": ["  Field 1/1 (1 required unanswered)", "  Server: asker", "", "  Allow the asker to go on?", "", "  Way",
+               "  › 1. north", "    2. south", "  enter to submit | f6 to decline | esc to cancel"],
+    "approval": ["  Would you like to run the following command?", "", "  $ touch it", "",
+                 "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", "",
+                 "  Press enter to confirm or esc to cancel"],
+    "trust": ["  Folder access", "  ~/project", "  Trust this folder?", "", "› 1. Trust and continue",
+              "  2. Exit", "", "  enter confirm · esc exit"],
 }
-view, typed = "composer", ""
+LISTS, ASKS = ("resume",), ("question", "server", "approval")
+view, typed = "trust", ""
 
 def log(**entry):
     with open(LOG, "a") as out:
@@ -60,7 +81,8 @@ def log(**entry):
 
 def draw():
     below = VIEWS.get(view) or [*screen.composer(typed), "  gpt-6 xhigh · ~/project"]
-    screen.draw(HEAD + below)
+    title = "[ ! ] Action Required | project" if view in ASKS else "project"
+    screen.draw(HEAD + below, f"\x1b]0;{title}\x07")
 
 draw()
 while True:
@@ -68,27 +90,36 @@ while True:
     data = data.replace("\x1b[200~", "").replace("\x1b[201~", "")
     for key in data:
         if view != "composer":
-            if key == "\x1b":
+            if key == "\x1b" and view != "trust":
                 view = "composer"
-            elif view == "picker" and key.isdigit():
-                log(picked=int(key))
+            elif view not in LISTS and key.isdigit():
+                log(picked=int(key), view=view)
+                if view == "trust":
+                    hook("SessionStart")
                 view = "composer"
             else:
                 log(stray=key, view=view)
         elif key in "\r\n":
             if typed == "/model":
-                view = "picker"
+                view, typed = "picker", ""
+            elif typed[1:] in VIEWS:
+                view, typed = typed[1:], ""
+            elif typed == "WORK":
                 typed = ""
-            elif typed == "/resume":
-                view = "resume"
-                typed = ""
+                hook("UserPromptSubmit")
             elif typed.endswith("\\"):
                 typed += "\n"
             elif typed:
-                log(prompt=typed)
+                log(prompt=typed.strip())  # Codex trims it
                 typed = ""
         elif key == "\x7f":
             typed = typed[:-1]
+        elif key == "\x03":
+            log(stopped=True, typed=typed)
+            typed = ""
+            hook("Stop")
+        elif key == "\x15":
+            typed = ""
         elif key != "\x1b":
             typed += key
     draw()
@@ -164,8 +195,43 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             def reached(text):
                 wait_for(lambda: {'prompt': text} in logged(), lambda: f'{text!r} was not given:\n{logged()}')
 
+            def refuses(text, reason='terminal_prompt'):
+                before = screen()
+                refused = send(text)
+                assert refused.get('rejected') is True and refused.get('reason') == reason, refused
+                assert not any('stray' in entry for entry in logged()) and screen() == before, (logged(), screen())
+
+            def goes(text):
+                receipt = send(text)
+                assert receipt.get('submitted') is True, (receipt, screen())
+                reached(text)
+
+            def picks(asks, *labels, label):
+                """The view is a card that `asks` and offers `labels`; `label` is picked."""
+                shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
+                assert asks in shown['question'], shown
+                offered = [option['label'] for option in shown['options']]
+                assert offered == [*labels, 'Cancel (Esc)', 'Leave it'], shown
+                picked = answer(shown, label)
+                assert picked.get('answered') is True, (picked, screen())
+                assert logged()[-1].get('picked') == labels.index(label) + 1, logged()
+
+            def reads(state, asks=False):
+                def ready():
+                    one = agent() or {}
+                    return one.get('state') == state and one.get('question_pending', False) == asks
+                wait_for(ready, lambda: f'does not read {state}: {agent()}\n{screen()}')
+
+            wait_for(agent, 'the stand-in Codex is not listed')
+            wait_for(lambda: 'Trust this folder?' in screen(), 'it asks for no trust')
+            reads('input', asks=True)
+            refuses('SENT TOO EARLY', 'question_pending')
+            picks('Trust this folder?', 'Trust and continue', 'Exit', label='Trust and continue')
+            print('PASS what is sent before the folder is trusted never trusts it')
+
             wait_for(lambda: (agent() or {}).get('state') == 'idle', 'the stand-in Codex is not listed idle')
             assert dialog() is None, 'a dialog read over the composer'
+            goes('SENT AFTER THE TRUST')
 
             open_screen('/model', 'Select Model and Effort')
             refused = send('SENT AFTER THE PICK')
@@ -181,7 +247,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             assert 'Select Model and Effort' in screen(), 'Leave it typed into the terminal'
             picked = answer(dialog(), 'beta-model')
             assert picked.get('answered') is True, (picked, screen())
-            assert {'picked': 2} in logged(), logged()
+            assert {'picked': 2, 'view': 'picker'} in logged(), logged()
             assert dialog() is None, screen()
             receipt = send('SENT AFTER THE PICK')
             assert receipt.get('submitted') is True, receipt
@@ -201,6 +267,59 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             reached('SENT AFTER THE DISMISS')
             assert not any('stray' in entry for entry in logged()), logged()
             print('PASS an unknown screen is its text with Dismiss (Esc), and the message goes after it')
+
+            open_screen('/permissions', 'Update Model Permissions')
+            for text in ('SENT AFTER THE MENU', '/status'):
+                refuses(text)
+            picks('Update Model Permissions', 'Ask for approval (current)', 'Full Access', label='Full Access')
+            goes('SENT AFTER THE MENU')
+            print("PASS 0.179's menu refuses messages and commands, and is picked from")
+
+            for command, asks, options in (
+                ('/question', 'Which colour should it be?', ('Red (Recommended)', 'Blue')),
+                ('/server', 'Allow the asker to go on?', ('north', 'south')),
+            ):
+                open_screen(command, asks)
+                reads('input', asks=True)
+                refuses(f'SENT AFTER {command}', 'question_pending')
+                picks(asks, *options, label=options[1])
+                wait_for(lambda: not agent()['question_pending'], lambda: f'it still asks: {agent()}')
+                goes(f'SENT AFTER {command}')
+            print('PASS a question no event tells of reads as one, and its pick answers it')
+
+            open_screen('/approval', 'Yes, proceed')
+            reads('approval')
+            for text in ('SENT AFTER THE APPROVAL', '/status'):
+                refuses(text, 'approval')
+            tmux('send-keys', '-t', 'codex', 'Escape')
+            wait_for(lambda: agent()['state'] != 'approval', lambda: f'it still asks: {agent()}')
+            goes('SENT AFTER THE APPROVAL')
+            print('PASS an approval no event tells of reads as one, and nothing sent answers it')
+
+            def stop():
+                return control.call('interrupt_agent', {'id': agent()['id']})
+
+            tmux('send-keys', '-t', 'codex', '-l', 'WORK')
+            tmux('send-keys', '-t', 'codex', 'Enter')
+            reads('running')
+            open_screen('/permissions', 'Update Model Permissions')
+            stopped = stop()
+            assert not stopped['interrupt_sent'] and stopped['reason'] == 'terminal_prompt', stopped
+            assert 'Update Model Permissions' in screen() and not any('stopped' in one for one in logged()), logged()
+            tmux('send-keys', '-t', 'codex', 'Escape')
+            wait_for(lambda: 'Ask Codex' in screen(), 'the menu stays')
+            assert stop()['interrupt_sent'], agent()
+            wait_for(lambda: {'stopped': True, 'typed': ''} in logged(), lambda: f'not stopped: {logged()}')
+            print('PASS a stop under a menu is refused, and one over the composer stops the turn')
+
+            reads('input')
+            tmux('send-keys', '-t', 'codex', '-l', 'HALF A THOUGHT')
+            wait_for(lambda: 'HALF A THOUGHT' in screen(), 'nothing was typed')
+            refuses('SENT AFTER THE DRAFT')
+            tmux('send-keys', '-t', 'codex', 'C-u')
+            wait_for(lambda: 'HALF A THOUGHT' not in screen(), 'the draft stays')
+            goes('SENT AFTER THE DRAFT')
+            print('PASS a draft is neither sent nor added to')
 
             # Trailing backslash and internal backslash-newline both submit intact.
             for prompt in ('TRAILING BACKSLASH\\', 'INSIDE\\\nNEWLINE'):

@@ -21,6 +21,8 @@ composer in (fixtures/codex_screen.py).
   runs, stands unsent when the terminal switches meanwhile, and one sent as a
   permission is asked for never answers it.
 - A message sent while a conversation compacts arrives after that.
+- One sent while a menu is open in the terminal goes to the server past it; a
+  command is refused, and the menu gets no key.
 - A permission answered in the terminal reads so before the command ends.
 - One of two terminals on a conversation closed leaves its turn running, and
   the reply says so, as does one closed while another switches to its
@@ -74,6 +76,8 @@ port = mcp.getsockname()[1]
 shows = drawn = None
 # What each one's composer holds, and the commands its terminal ran.
 composers, ran = {}, []
+# A menu open here, and the keys it got.
+menu, strays = False, []
 # When something was last pasted: a question waits a while after that.
 pasted, HOLDS = 0, float(os.environ["TEST_HOLDS"])
 
@@ -101,6 +105,9 @@ def draw():
         if asks:
             below = ["  Would you like to run the following command?", "", "› 1. Yes, proceed (y)",
                      "  2. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel"]
+        elif menu:
+            below = ["  Update Model Permissions", "", "› 1. Ask for approval (current)", "  2. Full Access", "",
+                     "  enter select · esc back", *(f"stray {key!r}" for key in strays)]
         else:
             below = [*terminal.composer(composers.get(drawn)),
                      " · ".join(filter(None, ["  gpt-6", "~/project", view["name"]])), "  ← for agents"]
@@ -128,10 +135,12 @@ def queue(to, text):
     ask(view=to, prompt=text)
 
 def enter(text):
-    global shows, drawn, ran
+    global shows, drawn, menu
     text = text.strip()
     if text == "/new":
         shows = drawn = ask(open=True)["id"]
+    elif text == "/permissions":
+        menu = True
     elif text.startswith("/resume "):
         threading.Thread(target=switch, args=(ask(named=text.split(" ", 1)[1])["id"],)).start()
     elif text:
@@ -163,6 +172,11 @@ while True:
         if asked(ask(view=shows)):
             if key in ("\r", "y"):
                 ask(view=shows, allow=True)
+        elif menu:
+            if key == "\x1b":
+                menu = False
+            else:
+                strays.append(key)
         elif paste:
             composers[shows] = composers.get(shows, "") + paste[1]
             pasted = time.monotonic()
@@ -583,6 +597,21 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             ask('BETA', finish=True)
             wait_for(lambda: got('BETA', 'MEANWHILE'), 'a message sent as the conversation compacts was lost')
             print('PASS a message sent while the conversation compacts arrives after that')
+
+            say('first', '/permissions')
+            wait_for(lambda: 'Update Model Permissions' in tmux('capture-pane', '-p', '-t', 'first'), 'no menu opened')
+            sent = send(agent('first'), 'PAST THE MENU')
+            assert sent['submitted'], sent
+            wait_for(lambda: got('BETA', 'PAST THE MENU'), 'a message sent under a menu was lost')
+            sent = send(agent('first'), '/status')
+            assert not sent['submitted'] and sent.get('reason') == 'terminal_prompt', sent
+            screen = tmux('capture-pane', '-p', '-t', 'first')
+            assert 'enter select' in screen and 'stray' not in screen, screen
+            tmux('send-keys', '-t', 'first', 'Escape')
+            wait_for(lambda: 'enter select' not in tmux('capture-pane', '-p', '-t', 'first'), 'the menu stays')
+            sent = send(agent('first'), '/status')
+            assert sent['submitted'], sent
+            print('PASS a message goes to the server past a menu, and a command is refused under it')
 
             mark = project / 'shared'
             ask('BETA', finish=True)

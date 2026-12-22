@@ -105,13 +105,14 @@ class Screen:
         """Its rows with `text` in it, over the line under it; the cursor goes where `\\0` is."""
         held = f'{text}\0' if text else '\0\x1b[2mAsk Codex to do anything\x1b[22m'
         columns = shutil.get_terminal_size().columns
-        row = f'\x1b[1m\u203a\x1b[22m {held}'
+        rows = f'\x1b[1m\u203a\x1b[22m {held}'.replace('\n', '\n  ').split('\n')
         if self.shade:
-            shown = len(re.sub('\x1b\\[\\d*m|\0', '', row))
-            return [f'{self.shade}{" " * columns}\x1b[49m', f'{self.shade}{row}{" " * (columns - shown)}\x1b[49m',
-                    f'{self.shade}{" " * columns}\x1b[49m']
+            def shaded(row):
+                shown = len(re.sub('\x1b\\[\\d*m|\0', '', row))
+                return f'{self.shade}{row}{" " * (columns - shown)}\x1b[49m'
+            return [shaded(row) for row in ['', *rows, '']]
         edge = '' if self.bare else '\u2500' * columns
-        return [edge, row, edge]
+        return [edge, *rows, edge]
 
     def draw(self, rows, title=''):
         """`rows`, with the cursor at the `\\0` in them, hidden when there is none."""
