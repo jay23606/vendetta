@@ -68,13 +68,16 @@ final class AccentStore {
 
     /// What reads drawn on the accent, such as Send's arrow: white or black, by contrast.
     var foreground: Color {
-        let accent = UIColor(color)
-        return Color(UIColor { trait in
-            var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
-            accent.resolvedColor(with: trait).getRed(&red, green: &green, blue: &blue, alpha: nil)
-            let byte = { (part: CGFloat) in UInt8(min(255, max(0, part * 255))) }
-            return ContextAccent.foreground(on: .init(r: byte(red), g: byte(green), b: byte(blue))).r == 0 ? .black : .white
-        })
+        let shown = { (scheme: ColorScheme) -> UIColor in
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            let accent = self.color.resolve(in: environment)
+            let byte = { (part: Float) in UInt8(min(255, max(0, part * 255))) }
+            let ink = ContextAccent.foreground(on: .init(r: byte(accent.red), g: byte(accent.green), b: byte(accent.blue)))
+            return ink.r == 0 ? .black : .white
+        }
+        let (light, dark) = (shown(.light), shown(.dark))
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
 
     static func uiColor(_ index: UInt32) -> UIColor {

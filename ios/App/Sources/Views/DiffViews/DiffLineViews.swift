@@ -95,6 +95,7 @@ struct MarkNumber: View {
     }
 }
 
+/// A line's ground. Fill a `Rectangle` with it: a bare background takes the round corners of the card around it.
 func lineTint(_ op: HunkLine.Op?) -> Color {
     switch op {
     case .added: return Quiet.diffAdd
@@ -239,7 +240,7 @@ private struct UnderLine: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Quiet.paper)
+            .background(Quiet.paper, in: Rectangle())
         }
     }
 }
@@ -261,7 +262,7 @@ struct UnifiedLine: View {
                     Gutter(doc: doc, hunk: hunk, line: line, number: line.op == .removed ? line.old : line.new, marks: marks)
                     Code(line: line)
                 }
-                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
+                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op), in: Rectangle())
                 UnderLine(doc: doc, hunk: hunk, indices: [line.index], marks: marks)
             }
         }
@@ -306,7 +307,7 @@ struct SplitLine: View {
             Code(line: line)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
+        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op), in: Rectangle())
     }
 }
 
@@ -459,7 +460,7 @@ struct MarksTray: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Quiet.paper)
+        .background(Quiet.paper, in: Rectangle())
         .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("page-marks-tray")

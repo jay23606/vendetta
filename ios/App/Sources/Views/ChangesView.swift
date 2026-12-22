@@ -545,7 +545,7 @@ private struct ChangesPager: View {
                 note: FileChange.word(node["status"].string), digits: digits)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .background(current ? Quiet.paper3 : .clear)
+                .background(current ? Quiet.paper3 : .clear, in: Rectangle())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

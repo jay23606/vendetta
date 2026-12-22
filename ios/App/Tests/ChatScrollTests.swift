@@ -979,10 +979,12 @@ final class ChatScrollTests: XCTestCase {
         // Its strip counts the turn, which began a minute ago.
         var running = ChatState()
         running.apply(["type": "topic", "seq": 1, "topic": [
-            "id": "t-strip", "title": "Strip", "state": "running", "turn_started_ms": .number(Double(started)),
+            "id": "t-strip", "title": "Strip", "state": "running", "group": "g", "master": false, "manager": false, "read": "0",
+            "created_ms": 0, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false,
+            "turn_started_ms": .number(Double(started)),
         ]])
         model.replace(running)
-        XCTAssertNotNil(model.feed("t-strip").strip)
+        XCTAssertEqual(model.feed("t-strip").strip?.sinceMs, started)
         let bar = UIHostingController(rootView: VStack(spacing: 0) {
             ChatStrip(topic: "t-strip")
         }.environment(model))
