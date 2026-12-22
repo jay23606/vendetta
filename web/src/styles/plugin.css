@@ -494,6 +494,14 @@ button.ui-section__toggle:hover {
   grid-column: 1 / -1;
   padding-left: 14px;
 }
+/* Two to a line on a phone: its picture says what it is, and its words take the card's width. */
+.dash.is-phone .ui-row--card > .ui-row__icon {
+  display: none;
+}
+.dash.is-phone .ui-row--card > .ui-row__body {
+  grid-column: 1 / -1;
+  padding: 0 12px;
+}
 button.ui-row--card:hover .page-preview__frame {
   filter: brightness(0.97);
 }
