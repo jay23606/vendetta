@@ -2,6 +2,7 @@
 import * as chat from "../../kit/chatState";
 import { type CarryTopic } from "../../kit/connect";
 import { type Ref, type Reference, parseReference, withoutReferenceLink } from "../../kit/references";
+import { outOfReach } from "../../kit/rowLook";
 import { chatVisit, projectVisit, withVisit } from "../../kit/switcher";
 import { above, managersOf } from "../../kit/teams";
 import type { LinkedChat } from "../../kit/wire";
@@ -155,13 +156,13 @@ export class NavigationSlice {
     return true;
   }
 
-  /** Starts what a voice link asked for, unless that took too long, or its chat is not one here or was left meanwhile. */
+  /** Starts what a voice link asked for, unless that took too long, or its chat is not here, was left meanwhile, or takes no messages now. */
   startAskedVoice(this: AppStore) {
     const asked = this.voiceAsked;
     this.voiceAsked = undefined;
     if (!asked || Date.now() > asked.until) return;
     const { topic } = asked;
-    if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic])) return;
+    if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic] && !outOfReach(this.state.topics[topic], this.endpoints))) return;
     this.startVoiceMode(topic ?? this.masterTopic);
   }
 

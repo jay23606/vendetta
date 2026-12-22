@@ -1,6 +1,6 @@
 // An agent whose host, sandbox or share is out of reach hears nothing: no screen offers an answer it would not get.
 import { expect, test } from "vitest";
-import { all, mock, openAbout, openApp, row, screen, sentFrames, strip, waitFor, within } from "../test/app";
+import { all, go, mock, openAbout, openApp, row, screen, sentFrames, strip, waitFor, within } from "../test/app";
 
 const home = () => screen.getByRole("main", { name: "Home" });
 const card = (title: string) => home().querySelector<HTMLElement>(`.ask-card[aria-label^="${title}"]`)!;
@@ -14,6 +14,15 @@ test("Home: a chat whose sandbox is down shows Unknown and why, with Open alone"
   await waitFor(() => expect(within(card("Pantry sync")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
   expect(card("Pantry sync").querySelector(".ask-card__says")).toHaveTextContent(/^groceries is stopped$/);
   expect(buttons(card("Pantry sync"))).toEqual(["Open"]);
+});
+
+test("a voice link to a chat whose sandbox is down talks to nobody", async () => {
+  const { store } = await openApp("#/");
+  await mock("/sandbox?name=groceries&state=stopped");
+  await waitFor(() => expect(within(row("Pantry sync")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
+  go("#/voice/t9");
+  await waitFor(() => expect(location.hash).toBe("#/topic/t9"));
+  expect(store.voiceMode).toBeUndefined();
 });
 
 test("Home: a question answered in words or over several pages has Open", async () => {
