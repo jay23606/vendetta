@@ -86,7 +86,7 @@ test("a reply nobody asked for comes after a tone; its agent lines are live rows
   const row = page.locator(".agent-row", { hasText: "Release notes" });
   await expect(row).toBeVisible();
   await expect(row.getByRole("img")).toHaveAccessibleName(/approval/i);
-  await expect(row.locator(".agent-row__project")).toHaveText("vendetta");
+  await expect(row.locator(".agent-row__place")).toContainText("vendetta");
   // A conversation this client has no chat for is a quiet line: its link text, else a stand-in; never the address, never large.
   const unknown = page.locator(".agent-row--unknown");
   await expect(unknown).toHaveCount(2);

@@ -79,7 +79,7 @@
 }
 .photo-grid .tile {
   aspect-ratio: 1;
-  border-radius: var(--radius-tag);
+  border-radius: var(--radius-control);
 }
 
 @keyframes fade {
@@ -88,6 +88,7 @@
   }
 }
 
+/* A recording, and the control that plays any sound. */
 .audio {
   display: flex;
   align-items: center;
@@ -101,10 +102,16 @@
   height: 32px;
   flex: none;
   border: 0;
-  border-radius: var(--radius-control);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--panel);
   cursor: pointer;
+}
+.audio__play svg {
+  fill: currentColor;
+}
+.audio__play svg.spin {
+  fill: none;
 }
 .audio__play:disabled {
   opacity: 0.55;
@@ -116,10 +123,8 @@
   flex: 1;
 }
 .audio__time {
-  font-size: var(--text-xs);
   color: var(--ink-2);
   font-size: var(--text-xs);
-  font-weight: 400;
   line-height: 1.4;
 }
 .waveform {
@@ -137,73 +142,112 @@
 .waveform span.is-played {
   background: var(--ink);
 }
+/* A file in a chat: a card with its name in ink and its size or length in grey. */
+.document,
+.audio-file {
+  width: min(420px, 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
 .document {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  min-width: 240px;
-  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--rise);
-  box-shadow: inset 0 0 0 1px var(--line);
+  gap: 10px;
+  min-height: 52px;
+  padding: 7px 8px 7px 14px;
+}
+.document > svg {
+  flex: none;
+  color: var(--ink-2);
 }
 .document__body {
   display: grid;
   flex: 1;
   min-width: 0;
 }
-.document__name {
-  font-weight: 500;
-  font-size: var(--text-sm);
+.document__name,
+.audio-file__name {
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
+  color: var(--ink);
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.document__meta {
-  font-size: var(--text-xs);
+.document__meta,
+.audio-file__meta,
+.audio-file__note {
   color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 1.4;
 }
 .audio-file {
   display: grid;
-  gap: var(--space-xs);
-  width: min(360px, 100%);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--rise);
-  box-shadow: inset 0 0 0 1px var(--line);
+  gap: 6px;
+  padding: 7px 8px 10px 14px;
 }
-.audio-file__head {
+.audio-file__head,
+.audio-file__player {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
   min-width: 0;
-  color: var(--ink-2);
+}
+.audio-file__head {
+  gap: 2px;
+  min-height: var(--control-sm);
 }
 .audio-file__name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.4;
-}
-.audio-file__meta,
-.audio-file__note {
-  font-size: var(--text-xs);
-  color: var(--ink-2);
 }
 .audio-file__player {
-  width: 100%;
-  height: 36px;
+  gap: 10px;
 }
-.audio-file__play {
-  justify-self: start;
+.audio-file__player > .audio-file__meta:last-child {
+  margin-right: 6px;
+}
+.audio-file__speed {
+  min-width: 34px;
+  padding: 0 4px;
+}
+.audio-file__buttons {
+  display: flex;
+  align-items: center;
+  margin-left: -4px;
+}
+/* A sound's place: a thin bar on a track, with a knob. */
+input[type="range"].seek {
+  --at: 0%;
+  flex: 1;
+  min-width: 40px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: linear-gradient(to right, var(--ink) var(--at), color-mix(in oklab, var(--ink) 18%, transparent) var(--at)) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+input[type="range"].seek::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--ink);
+}
+input[type="range"].seek::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+input[type="range"].seek:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .page-card {
   position: relative;
@@ -213,23 +257,23 @@
   border-radius: var(--radius-card);
   border: 1px solid var(--line);
   overflow: hidden;
-  background: var(--ground);
+  background: var(--panel);
 }
 .page-card__bar {
-  color: var(--ink);
   display: flex;
   align-items: center;
-  gap: var(--space-3xs);
-  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 6px 0 14px;
   border-bottom: 1px solid var(--line);
-  background: var(--rise);
+  background: var(--panel);
+  color: var(--ink);
 }
 .page-card__title {
-  flex: 1;
   min-width: 0;
-  font-weight: 500;
-  font-size: var(--text-sm);
   overflow: hidden;
+  font-size: var(--text-row);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -300,7 +344,7 @@
   flex-direction: column;
   max-height: min(42vh, 360px);
   border-top: 1px solid var(--line);
-  background: var(--rise);
+  background: var(--panel);
   animation: rise var(--dur-short) var(--ease-out);
 }
 .sent-panel__head {
@@ -334,8 +378,6 @@
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
 }
 .sent-panel__link:hover {
   background: var(--hover);
@@ -355,7 +397,8 @@
   gap: 6px;
   max-width: min(88%, 640px);
   padding: 7px 12px;
-  border-radius: var(--radius-control);
+  border: 1px solid var(--owner-edge);
+  border-radius: var(--radius-card);
   background: var(--owner);
 }
 .sent-panel__text {
@@ -376,11 +419,7 @@
 }
 .sent-panel__reply {
   align-self: flex-start;
-  max-width: min(92%, 720px);
-  padding: 8px 14px;
-  border-radius: var(--radius-control);
-  background: var(--ground);
-  border: 1px solid var(--line);
+  max-width: min(100%, 720px);
   overflow-wrap: anywhere;
 }
 .sent-panel__working,
@@ -399,145 +438,106 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An alert's colour is its sound's: on its bell in the chat, and on the banner. */
+.alert-tint--ping {
+  --alert-tint: var(--tone-ready);
+}
+.alert-tint--chime {
+  --alert-tint: color-mix(in oklab, var(--tone-ready) 50%, var(--tone-live));
+}
+.alert-tint--bell {
+  --alert-tint: var(--tone-ask);
+}
+.alert-tint--alarm {
+  --alert-tint: var(--tone-alarm);
+}
 /* An agent's alert: a bell that plays it again, beside its text. */
-.bubble--alert {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: 10px var(--space-sm);
-  background: var(--rise);
-  border: 1px solid color-mix(in oklab, var(--tone-alarm) 45%, var(--line));
-  border-radius: var(--radius-card);
-  color: var(--ink);
+.card.alert-card {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 14px 12px 8px;
 }
-.alert-bubble__bell {
-  flex: none;
+.alert-card__bell,
+.alert-card__bell:hover {
+  color: var(--alert-tint);
+}
+.alert-card__body {
   display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--tone-alarm) 18%, transparent);
-  color: var(--tone-alarm-ink);
-  cursor: pointer;
-  transition: background-color var(--dur-micro) var(--ease-out);
-}
-.alert-bubble__bell:hover {
-  background: color-mix(in oklab, var(--tone-alarm) 28%, transparent);
-}
-.alert-bubble__body {
-  display: grid;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
+  padding-top: 5px;
 }
-.alert-bubble__label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--tone-alarm-ink);
+.alert-card__label {
+  color: var(--ink-2);
   font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 18px;
 }
-/* What sounded a root-chat alert or timer: a quiet sans line, never a link. */
+.alert-card__label time {
+  margin-left: 4px;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+/* What sounded a root-chat alert or timer: a quiet line, never a link. */
 .alert-source {
   display: block;
   overflow-wrap: anywhere;
   color: var(--ink-2);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 1.35;
-}
-/* An agent's timer: the same size as it ticks, so the chat never moves. Big light
-   numerals in ink while it runs, muted once it ended; one round control in the running tone. */
-.timer-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-md);
-  width: 340px;
-  max-width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--rise);
-  color: var(--ink);
-}
-.timer-card__body {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.timer-card__readout {
-  display: block;
-  white-space: nowrap;
-}
-.timer-card.is-done .q-numerals__value,
-.timer-card.is-cancelled .q-numerals__value {
-  font-size: calc(var(--text-3xl) * 0.75);
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
+/* An agent's timer: the same size as it ticks, so the chat never moves. */
+.card.timer-card {
+  gap: 8px;
+}
 .timer-card__text {
-  display: block;
+  min-width: 0;
+  font-size: var(--text-row);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
-.timer-card__meta {
-  font-size: var(--text-xs);
-  color: var(--ink-3);
+.timer-card__count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
 }
-.timer-card__control {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-}
-.timer-card__ring {
-  position: absolute;
-  inset: 0;
-  display: block;
-  pointer-events: none;
-}
-.timer-card__track,
-.timer-card__left {
-  fill: none;
-  stroke-width: 2;
-}
-.timer-card__track {
-  stroke: var(--line);
-}
-.timer-card__left {
-  stroke: var(--tone-live);
-  stroke-linecap: round;
-  transition: stroke-dashoffset 250ms linear;
-}
-.timer-card__action {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--tone-live) 16%, transparent);
-  color: var(--tone-live-ink);
-  cursor: pointer;
-  transition: background-color var(--dur-short) var(--ease-out);
-}
-.timer-card__action:hover {
-  background: color-mix(in oklab, var(--tone-live) 26%, transparent);
-}
-.timer-card__action:disabled {
-  cursor: default;
-}
-.timer-card.is-done .timer-card__action {
-  width: 46px;
-  height: 46px;
+.timer-card__bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
   background: var(--fill);
+}
+.timer-card__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--tone-live);
+  transform-origin: left;
+  transition: transform 250ms linear;
+}
+/* Ended: one line. */
+.timer-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-left: -6px;
+  color: var(--ink);
+}
+.timer-line__icon {
+  display: grid;
+  place-items: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
   color: var(--ink-2);
 }
-.timer-card.is-done .timer-card__action:hover {
-  color: var(--ink);
+.timer-line__words {
+  min-width: 0;
+  padding-top: 4px;
+}
+.timer-line__facts {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .alert-tries {
   display: flex;
@@ -551,7 +551,7 @@
   gap: 4px;
   max-width: 100%;
   padding: 0 var(--space-2xs);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -657,7 +657,7 @@
   padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
   border: 0;
   border-top: 1px solid var(--line);
-  background: var(--rise);
+  background: var(--panel);
   color: var(--ink);
   font: inherit;
   text-align: left;

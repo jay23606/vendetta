@@ -121,7 +121,7 @@ test("what waits shows pinned atop the Master; a new approval comes after a tone
   await fetch(`${MOCK}/command-approval?topic=t4`);
   const deploy = card(page, "Checkout copy");
   await expect(deploy).toContainText("./deploy.sh --env staging");
-  await expect(page.locator(".priority__head")).toHaveText("3 need you");
+  await expect(page.getByRole("region", { name: "Needs you" }).getByRole("heading")).toHaveText("Needs you 3");
   await expect(status(page)).toHaveText("Speaking", { timeout: 10_000 });
   await expect.poll(() => narrated.map((f) => f.text)).toEqual(["Checkout copy wants to run Bash: ./deploy.sh --env staging. Say allow or deny."]);
   expect((await alerts.seen()).tones).toEqual(expect.arrayContaining([660, 990]));
@@ -150,7 +150,7 @@ test("Back to call sets the waiting cards aside until a new one comes, as on iOS
   await fetch(`${MOCK}/command-approval?topic=t4`);
   await expect(card(page, "Checkout copy")).toContainText("./deploy.sh --env staging");
   await expect(card(page, "Release notes")).toBeVisible();
-  await expect(page.locator(".priority__head")).toHaveText("3 need you");
+  await expect(page.getByRole("region", { name: "Needs you" }).getByRole("heading")).toHaveText("Needs you 3");
 });
 
 test("allow by voice is read back, counts down, and goes from this device as the button does", async ({ page }) => {

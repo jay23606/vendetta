@@ -319,7 +319,7 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
           <h2 className="mark-editor__title">Marks</h2>
           <button
             type="button"
-            className="btn btn--primary btn--md"
+            className={cx("btn btn--md", composing ? "btn--secondary" : "btn--primary")}
             disabled={!draft.marks.length}
             data-testid="marks-send"
             onClick={() => {
@@ -448,7 +448,25 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
                     }}
                   />
                 </div>
-                <div className="mark-editor__row">
+                {/* A cue mark keeps its cue's own times. */}
+                {selectedMark?.time && "start" in selectedMark.time && !selectedMark.cue && (
+                  <div className="mark-editor__tools mark-editor__segment">
+                    <span>
+                      Segment {selectedMark.number}: {markTime(selectedMark.time.start)}–{markTime(selectedMark.time.end)}
+                    </span>
+                    <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(() => "start" in selectedMark.time! && setSegment(selectedMark.id, timeMs, selectedMark.time.end))}>
+                      In Here
+                    </button>
+                    <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(() => "start" in selectedMark.time! && setSegment(selectedMark.id, selectedMark.time.start, timeMs))}>
+                      Out Here
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="mark-editor__tools">
+              {timed && (
+                <span className="mark-editor__steps">
                   <RepeatButton label={audio ? "Back a tenth" : "Previous frame"} testid="marks-back" onStep={() => onFrame(() => step(-1))}>
                     <ChevronLeft size={16} />
                   </RepeatButton>
@@ -458,7 +476,22 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
                   <RepeatButton label={audio ? "Forward a tenth" : "Next frame"} testid="marks-forward" onStep={() => onFrame(() => step(1))}>
                     <ChevronRight size={16} />
                   </RepeatButton>
-                  <span className="mark-editor__spacer" />
+                </span>
+              )}
+              {/* A sound has no picture to draw on. */}
+              {!audio && (
+                <div className="segmented" role="radiogroup" aria-label="Tool" data-testid="marks-tool">
+                  {TOOLS.map((t) => (
+                    <button key={t.tool} type="button" role="radio" aria-checked={tool === t.tool} className={cx("segmented__option", tool === t.tool && "is-on")} onClick={() => setTool(t.tool)} title={`${t.label} (${t.key.toUpperCase()})`}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {Tools && <Tools />}
+              <span className="mark-editor__spacer" />
+              {timed && (
+                <>
                   <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(addFrameMark)} data-testid="marks-frame">
                     {audio ? "Time" : "Frame"}
                   </button>
@@ -476,37 +509,8 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
                       In
                     </button>
                   )}
-                </div>
-                {/* A cue mark keeps its cue's own times. */}
-                {selectedMark?.time && "start" in selectedMark.time && !selectedMark.cue && (
-                  <div className="mark-editor__row mark-editor__segment">
-                    <span>
-                      Segment {selectedMark.number}: {markTime(selectedMark.time.start)}–{markTime(selectedMark.time.end)}
-                    </span>
-                    <span className="mark-editor__spacer" />
-                    <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(() => "start" in selectedMark.time! && setSegment(selectedMark.id, timeMs, selectedMark.time.end))}>
-                      In Here
-                    </button>
-                    <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(() => "start" in selectedMark.time! && setSegment(selectedMark.id, selectedMark.time.start, timeMs))}>
-                      Out Here
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="mark-editor__tools">
-              {/* A sound has no picture to draw on. */}
-              {!audio && (
-                <div className="segmented" role="radiogroup" aria-label="Tool" data-testid="marks-tool">
-                  {TOOLS.map((t) => (
-                    <button key={t.tool} type="button" role="radio" aria-checked={tool === t.tool} className={cx("segmented__option", tool === t.tool && "is-on")} onClick={() => setTool(t.tool)} title={`${t.label} (${t.key.toUpperCase()})`}>
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
+                </>
               )}
-              {Tools && <Tools />}
-              <span className="mark-editor__spacer" />
               {selectedMark && (
                 <button type="button" className="icon-button icon-button--danger" onClick={() => remove(selectedMark.id)} aria-label="Delete mark" title="Delete mark" data-testid="marks-delete">
                   <Trash2 size={16} />
@@ -525,13 +529,18 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
                 onVoice={(clip) => setVoice(selectedMark.id, clip)}
               />
             ) : (
-              <p className="mark-editor__hint">{draft.marks.length ? "Select a mark to write its note." : " "}</p>
+              <p className="mark-editor__hint">
+                {draft.marks.length
+                  ? "Select a mark to write its note."
+                  : audio
+                    ? "Add a time, or an In and Out segment, then its note."
+                    : video
+                      ? "Draw on the frame, or add a frame or an In and Out segment."
+                      : "Draw a box or a highlight on the photo."}
+              </p>
             )}
             {Panel && <Panel />}
             <ol className="mark-list" aria-label="Marks">
-              {!draft.marks.length && (
-                <li className="mark-list__empty">{audio ? "Add a time, or an In and Out segment, then its note." : video ? "Draw on the frame, or add a frame or an In and Out segment." : "Draw a box or a highlight on the photo."}</li>
-              )}
               {draft.marks.map((mark) => (
                 <MarkRow key={mark.id} mark={mark} selected={mark.id === selected} media={items.length > 1 ? items.findIndex((i) => i.blob.id === mark.blob) + 1 : undefined} onClick={() => onFrame(() => jump(mark))} onDelete={() => remove(mark.id)} />
               ))}
@@ -576,6 +585,7 @@ export function MarkButton({ blob, topic, time, onOpen, className, compact }: { 
       data-testid="viewer-mark"
       onClick={go}
     >
+      <Highlighter size={16} aria-hidden />
       {count > 0 ? `Marks (${count})` : "Mark"}
     </button>
   );

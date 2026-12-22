@@ -1,13 +1,13 @@
-// An agent's timer: its text, a live countdown in big numerals, and a round Cancel
-// whose ring empties while it runs; then when it rang, or that it was cancelled.
-import { BellRing, X } from "lucide-react";
+// An agent's timer: its text, a live countdown in big light numerals over a bar that
+// empties, and Cancel; then one line saying that it finished, or that it was cancelled.
+import { BellRing, TimerOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { alertLabel } from "../kit/alerts";
 import { type Message, sourceLabel } from "../kit/models";
 import { type Timer, countdown, elapsed, secondsLeft } from "../kit/timers";
 import { formatTime } from "../kit/time";
 import { store } from "../model/store";
-import { BigNumerals, Spinner, cx } from "./common";
+import { BigNumerals, Button, cx } from "./common";
 
 /** The time now, a few times a second while `active`. */
 function useNow(active: boolean): number {
@@ -21,73 +21,74 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const RADIUS = 21;
-const CIRCLE = 2 * Math.PI * RADIUS;
+export function TimerCard({ message, timer, highlighted }: { message: Message; timer: Timer; highlighted?: boolean }) {
+  return timer.state === "running" ? <Running message={message} timer={timer} highlighted={highlighted} /> : <Ended message={message} timer={timer} highlighted={highlighted} />;
+}
 
-/** What is left of the countdown, as a ring around the card's one round control. */
-function Ring({ left }: { left: number }) {
+function Running({ message, timer, highlighted }: { message: Message; timer: Timer; highlighted?: boolean }) {
+  const now = useNow(true);
+  const [cancelling, setCancelling] = useState(false);
+  const left = countdown(secondsLeft(timer, now));
+  const source = sourceLabel(message);
   return (
-    <svg className="timer-card__ring" width="46" height="46" viewBox="0 0 46 46" aria-hidden>
-      <circle cx="23" cy="23" r={RADIUS} className="timer-card__track" />
-      <circle cx="23" cy="23" r={RADIUS} className="timer-card__left" strokeDasharray={CIRCLE} strokeDashoffset={CIRCLE * (1 - left)} transform="rotate(-90 23 23)" />
-    </svg>
+    <div className={cx("bubble card timer-card", highlighted && "is-found")} role="group" aria-label="Timer">
+      <div className="card__head">
+        <span className="timer-card__text">{message.text || "Timer"}</span>
+        <span className="card__end">Rings at {formatTime(new Date(timer.endsMs))}</span>
+      </div>
+      <div className="timer-card__count">
+        <BigNumerals
+          value={
+            <span role="timer" aria-live="off" aria-label={`${left} left`}>
+              {left}
+            </span>
+          }
+        />
+        <Button
+          size="sm"
+          busy={cancelling}
+          onClick={async () => {
+            setCancelling(true);
+            await store.cancelTimer(timer.id);
+            setCancelling(false);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+      <span className="timer-card__bar" aria-hidden>
+        <span style={{ transform: `scaleX(${1 - elapsed(timer, message.ts, now)})` }} />
+      </span>
+      {source && <span className="alert-source">{source}</span>}
+    </div>
   );
 }
 
-/** An agent's timer as the Clock app draws one: big light numerals, its text beneath, and one round control. Ink weight shows the state. */
-export function TimerCard({ message, timer, highlighted }: { message: Message; timer: Timer; highlighted?: boolean }) {
-  const running = timer.state === "running";
-  const now = useNow(running);
-  const [cancelling, setCancelling] = useState(false);
-  const left = running ? 1 - elapsed(timer, message.ts, now) : timer.state === "done" ? 0 : 1;
-  const seconds = secondsLeft(timer, now);
-  const readout = running ? countdown(seconds) : timer.state === "done" ? "Done" : "Cancelled";
+/** One line: its text, how it ended and when. The bell plays its sound again. */
+function Ended({ message, timer, highlighted }: { message: Message; timer: Timer; highlighted?: boolean }) {
   const source = sourceLabel(message);
+  const sound = timer.state === "done" ? message.alert : undefined;
   return (
-    <div className={cx("bubble bubble--agent timer-card", `is-${timer.state}`, highlighted && "is-found")} role="group" aria-label="Timer">
-      <div className="timer-card__body">
-        <BigNumerals
-          finished={!running}
-          value={
-            <span className="timer-card__readout" role="timer" aria-live="off" aria-label={running ? `${countdown(seconds)} left` : readout}>
-              {readout}
-            </span>
-          }
-          label={message.text ? <span className="timer-card__text">{message.text}</span> : undefined}
-        />
-        <span className="timer-card__meta num">
-          {running ? `Rings at ${formatTime(new Date(timer.endsMs))}` : timer.state === "done" ? `Rang at ${formatTime(new Date(timer.endsMs))}` : `Was due at ${formatTime(new Date(timer.endsMs))}`}
+    <div className={cx("bubble timer-line", highlighted && "is-found")} role="group" aria-label="Timer">
+      {sound ? (
+        <button type="button" className="icon-button" onClick={() => store.alerts.play(sound)} aria-label={`Play the ${alertLabel(sound).toLowerCase()} again`} title={`${alertLabel(sound)}: play again`}>
+          <BellRing size={16} aria-hidden />
+        </button>
+      ) : (
+        <span className="timer-line__icon" aria-hidden>
+          {timer.state === "done" ? <BellRing size={16} /> : <TimerOff size={16} />}
+        </span>
+      )}
+      <span className="timer-line__words">
+        <span className="timer-card__text">
+          {message.text || "Timer"} {timer.state === "done" ? "finished" : "cancelled"}
+        </span>
+        <span className="timer-line__facts num">
+          {" · "}
+          {timer.state === "done" ? formatTime(new Date(timer.endsMs)) : `was due at ${formatTime(new Date(timer.endsMs))}`}
         </span>
         {source && <span className="alert-source">{source}</span>}
-      </div>
-      {running ? (
-        <span className="timer-card__control">
-          <Ring left={left} />
-          <button
-            type="button"
-            className="timer-card__action"
-            aria-label="Cancel"
-            title="Cancel"
-            disabled={cancelling}
-            onClick={async () => {
-              setCancelling(true);
-              await store.cancelTimer(timer.id);
-              setCancelling(false);
-            }}
-          >
-            {cancelling ? <Spinner size={14} /> : <X size={18} aria-hidden />}
-          </button>
-        </span>
-      ) : (
-        timer.state === "done" &&
-        message.alert && (
-          <span className="timer-card__control">
-            <button type="button" className="timer-card__action" onClick={() => message.alert && store.alerts.play(message.alert)} aria-label={`Play the ${alertLabel(message.alert).toLowerCase()} again`} title={`${alertLabel(message.alert)}: play again`}>
-              <BellRing size={17} aria-hidden />
-            </button>
-          </span>
-        )
-      )}
+      </span>
     </div>
   );
 }

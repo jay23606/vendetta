@@ -139,14 +139,9 @@ export function UnreadDot({ muted = false }: { muted?: boolean }) {
   return <span className={cx("q-unread-dot", muted && "is-muted")} aria-hidden />;
 }
 
-/** A figure set large and light in tabular numerals, with a small label; muted once finished. */
-export function BigNumerals({ value, label, finished = false }: { value: ReactNode; label?: ReactNode; finished?: boolean }) {
-  return (
-    <span className={cx("q-numerals", finished && "is-finished")}>
-      <span className="q-numerals__value">{value}</span>
-      {label && <span className="q-numerals__label">{label}</span>}
-    </span>
-  );
+/** A figure set large and light in tabular numerals. */
+export function BigNumerals({ value }: { value: ReactNode }) {
+  return <span className="q-numerals">{value}</span>;
 }
 
 export type StepStatus = "done" | "current" | "pending" | "blocked" | "abandoned";

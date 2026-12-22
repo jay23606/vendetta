@@ -35,12 +35,9 @@ export function StripThumb({ item, index, count, current, picture, onClick }: { 
   }, [thumb]);
   const label = isAudioFile(item.blob) ? `Audio ${item.blob.fileName ?? ""}`.trim() : isVideo(item.blob) ? "Video" : "Photo";
   return (
-    <button type="button" role="tab" aria-selected={current} className={cx("strip-thumb", current && "is-current")} onClick={onClick} aria-label={`${label} ${index + 1}`} data-testid={`marks-item-${item.blob.id}`}>
+    <button type="button" role="tab" aria-selected={current} className={cx("strip-thumb", current && "is-current")} onClick={onClick} aria-label={`${label} ${index + 1}`} title={item.blob.fileName} data-testid={`marks-item-${item.blob.id}`}>
       {isAudioFile(item.blob) ? (
-        <span className="strip-thumb__audio">
-          <Waves size={16} aria-hidden />
-          <span>{item.blob.fileName ?? "Audio"}</span>
-        </span>
+        <Waves size={18} aria-hidden />
       ) : thumb ? (
         <canvas ref={canvas} aria-hidden />
       ) : isVideo(item.blob) ? (

@@ -4,60 +4,33 @@
  * An agent's alert, or a message for another chat, over a screen that hides its chat: a quiet card at the top, a hairline
  * and no shadow; only the bell's mark carries its sound's tint, calm to urgent (the alarm is red).
  */
-.alert-banner {
-  --alert-tint: var(--tone-ready);
+.card.alert-banner {
   position: fixed;
   inset: 12px 0 auto;
   z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: var(--mark-gap);
-  width: min(560px, calc(100vw - 24px));
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  width: min(480px, calc(100vw - 24px));
   margin: 0 auto;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--rise);
+  background: var(--float);
+  box-shadow: var(--shadow-card);
   color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
   touch-action: none;
   user-select: none;
-  transition: background-color var(--dur-short) var(--ease-out);
   animation: alert-banner-in var(--dur-short) var(--ease-out);
 }
-.alert-banner:hover {
-  background: var(--fill);
-}
-.alert-banner--ping {
-  --alert-tint: var(--tone-ready);
-}
-.alert-banner--chime {
-  --alert-tint: color-mix(in oklab, var(--tone-ready) 50%, var(--tone-live));
-}
-.alert-banner--bell {
-  --alert-tint: var(--tone-ask);
-}
-.alert-banner--alarm {
-  --alert-tint: var(--tone-alarm);
-}
-.alert-banner--message {
-  --alert-tint: var(--ink-2);
-}
 .alert-banner__icon {
-  flex: none;
   display: grid;
   place-items: center;
-  width: var(--mark);
-  height: var(--mark);
-  border-radius: 50%;
-  background: var(--ground);
-  color: var(--alert-tint);
+  height: var(--row-line-2);
+  color: var(--alert-tint, var(--ink-2));
 }
 .alert-banner__text {
   display: grid;
-  gap: var(--line-gap);
+  gap: 2px;
   min-width: 0;
 }
 .alert-banner__chat {
@@ -66,6 +39,7 @@
   white-space: nowrap;
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: var(--row-line-2);
   color: var(--ink-2);
 }
 .alert-banner__body {
@@ -74,7 +48,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   font-size: var(--text-row);
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 @keyframes alert-banner-in {
