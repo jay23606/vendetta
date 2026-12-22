@@ -232,8 +232,10 @@ struct UiLaneColumn: View {
                     ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }.environment(\.uiLane, true)
                 }
                 .padding(.bottom, 16)
+                .coordinateSpace(.named(CardSpace.name))
             }
             .scrollIndicators(.hidden)
+            .modifier(CardsScroll())
         }
         .accessibilityIdentifier("lane-\(node["id"].string ?? key)")
     }
@@ -333,8 +335,10 @@ struct UiLanePage: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .coordinateSpace(.named(CardSpace.name))
             .animation(.dashboardMove, value: cards)
         }
+        .modifier(CardsScroll())
         .refreshable { model.askUiPage(scope.plugin, scope.pageID) }
         .accessibilityIdentifier("lane-\(node["id"].string ?? key)")
     }
