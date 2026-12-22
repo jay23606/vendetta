@@ -1,7 +1,7 @@
 // What heads a project's chats in the list by project: its name and what it needs, its counts, and what can be done there.
 import { CalendarClock, ChevronDown, Folder, ListChecks, MailOpen, MoreHorizontal, Pin, PinOff, Plus } from "lucide-react";
 import * as chat from "../kit/chatState";
-import { type AgentState, needsAttention } from "../kit/models";
+import { type AgentState, waitsOnOwner } from "../kit/models";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag } from "../kit/projects";
 import { countIn } from "../kit/tasks";
 import { routePath, store, useApp } from "../model/store";
@@ -16,7 +16,7 @@ function StateCounts({ summary, className, collapsed = false }: { summary?: Proj
   if (!summary) return null;
   const { counts, spoken } = summary;
   const total = COUNTED_STATES.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
-  const marks: [AgentState, number][] = COUNTED_STATES.filter(needsAttention).map((state) => [state, counts[state] ?? 0]);
+  const marks: [AgentState, number][] = COUNTED_STATES.filter(waitsOnOwner).map((state) => [state, counts[state] ?? 0]);
   if (collapsed) marks.push(["running", (counts.running ?? 0) + (counts.team_working ?? 0)]);
   return (
     <span className={cx("state-counts", className)} role="img" aria-label={spoken} title={spoken}>

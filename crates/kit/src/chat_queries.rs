@@ -315,6 +315,76 @@ mod tests {
     }
 
     #[test]
+    fn what_a_chat_asks_and_the_buttons_that_answer_it_are_one_messages() {
+        let topic = json!({"id": "t", "title": "t", "state": "approval", "master": false, "manager": false,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let approval = |id: &str, code: &str, decision: Option<&str>| {
+            let buttons = match decision {
+                Some(_) => json!([]),
+                None => {
+                    json!([[{"text": "Allow once", "data": format!("a:{id}:allow")}, {"text": "Deny", "data": format!("a:{id}:deny")}]])
+                }
+            };
+            let mut approval = json!({"tool": "Bash", "code": code});
+            if let Some(decision) = decision {
+                approval["decision"] = json!(decision);
+            }
+            json!({"id": id, "topic": "t", "from": "agent", "ts": 1, "kind": "text", "text": "Approval needed", "format": "plain", "approval": approval, "buttons": buttons})
+        };
+        let question = |id: &str, prompt: &str, resolved: bool| {
+            json!({"id": id, "topic": "t", "from": "agent", "ts": 1, "kind": "text", "text": prompt, "format": "question",
+                "question": {"prompt": prompt, "review": false, "multi": false, "freeform": false, "options": [], "actions": [], "extras": [], "submits_on_pick": true, "resolved": resolved},
+                "buttons": [[{"text": "1", "data": format!("q:{id}:1")}]]})
+        };
+        let said = |id: &str| json!({"id": id, "topic": "t", "from": "agent", "ts": 1, "kind": "text", "text": "By the way", "format": "markdown"});
+        let asking = |messages: Vec<Value>, state: AgentState| {
+            let mut chat = Chat::new();
+            chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+                "root_read": "0", "queues": [], "topics": [topic.clone()], "messages": messages}));
+            chat.asking(Some("t"), state)
+                .map(|asking| (asking.message, asking.text))
+        };
+        let found = |message: &str, text: &str| Some((Some(message.into()), Some(text.into())));
+        use AgentState::{Approval, Question, Running};
+        // The newest that is open, not the newest message or the newest approval.
+        let two = |newer| {
+            vec![
+                approval("1", "git push", None),
+                approval("2", "rm -r dist", newer),
+            ]
+        };
+        assert_eq!(
+            asking(two(None), Approval),
+            found("2", "Wants to run rm -r dist")
+        );
+        assert_eq!(
+            asking(two(Some("allowed")), Approval),
+            found("1", "Wants to run git push")
+        );
+        assert_eq!(
+            asking(vec![approval("1", "git push", None), said("2")], Approval),
+            found("1", "Wants to run git push")
+        );
+        assert_eq!(
+            asking(
+                vec![question("1", "Which port?", false), said("2")],
+                Question
+            ),
+            found("1", "Which port?")
+        );
+        // Only its terminal answers: an approval's words are not the chat's last ones.
+        assert_eq!(asking(vec![said("1")], Approval), Some((None, None)));
+        assert_eq!(
+            asking(
+                vec![question("1", "Which port?", true), said("2")],
+                Question
+            ),
+            Some((None, Some("By the way".into())))
+        );
+        assert_eq!(asking(two(None), Running), None);
+    }
+
+    #[test]
     fn snippets_match_the_fixture() {
         let cases: Value =
             serde_json::from_str(include_str!("../../../fixtures/kit/search.json")).unwrap();

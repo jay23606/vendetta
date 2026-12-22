@@ -898,6 +898,27 @@ impl Message {
             .unwrap_or_default()
     }
 
+    /// A permission dialog still open, with the buttons that answer it.
+    pub fn is_open_approval(&self) -> bool {
+        self.from == Sender::Agent
+            && !self.buttons.is_empty()
+            && self
+                .approval
+                .as_ref()
+                .is_some_and(|approval| approval.decision.is_none())
+    }
+
+    /// A question still open, with the buttons that answer it.
+    pub fn is_open_question(&self) -> bool {
+        self.from == Sender::Agent
+            && !self.buttons.is_empty()
+            && self.format == Format::Question
+            && self
+                .question
+                .as_ref()
+                .is_some_and(|question| !question.resolved)
+    }
+
     /// A text message that carries nothing besides its text.
     fn is_text_only(&self) -> bool {
         self.kind == Kind::Text

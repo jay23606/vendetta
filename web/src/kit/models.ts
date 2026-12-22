@@ -1,7 +1,7 @@
 // Local views of the app protocol's generated wire types (wire.ts).
 import type * as Wire from "./wire";
 import { type Timer } from "./timers";
-import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
+import { agentNeedsAttention, agentStateLabel, agentWaitsOnOwner, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
 import { type Ref } from "./references";
 import { type PeerState, type ShareTo, type SharedFrom } from "./sharing";
 
@@ -47,10 +47,17 @@ export function takesInput(state: AgentState): boolean {
   return idleLike(state) || state === "running" || state === "limited" || state === "exited";
 }
 
-/** Approval and questions need the owner; they sort and badge first. */
-export function needsAttention(state: AgentState): boolean {
-  return agentNeedsAttention(state);
+/** `kit`'s answer for a state, asked of it once each: rows read it as they draw. */
+function perState(kit: (state: AgentState) => boolean): (state: AgentState) => boolean {
+  const yes = new Set(STATES.filter((state) => kit(state)));
+  return (state) => yes.has(state);
 }
+
+/** Approval and questions need the owner; they sort and badge first. */
+export const needsAttention = perState(agentNeedsAttention);
+
+/** It waits on the owner, out of usage too: the list's Needs you, and what "2 need you" counts. */
+export const waitsOnOwner = perState(agentWaitsOnOwner);
 
 /** What each agent state reads as, in the kit's words: "Ready", "Question waiting". */
 export const stateLabel = Object.fromEntries(STATES.map((state) => [state, agentStateLabel(state)])) as Record<AgentState, string>;

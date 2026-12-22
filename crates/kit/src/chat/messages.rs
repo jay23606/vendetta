@@ -20,6 +20,16 @@ fn counts(message: &Message, muted: bool) -> bool {
     }
 }
 
+/// What a chat waits on the owner for.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct Asking {
+    /// The message whose buttons answer it; none while only its terminal can.
+    pub message: Option<String>,
+    /// What it asks, in one line.
+    pub text: Option<String>,
+}
+
 impl Chat {
     // MARK: Messages
 
@@ -73,6 +83,39 @@ impl Chat {
     /// message's time outside a folded routine run, else when it was made.
     pub fn activity(&self, topic: &Topic) -> i64 {
         self.latest(&topic.id).map_or(topic.created_ms, |m| m.ts)
+    }
+
+    /// What a chat waits on the owner for while its agent is in `state`: its newest open
+    /// question or permission dialog. The words beside a chat and the buttons on its card
+    /// both come from here, so a button answers only what stands above it. None in a state
+    /// that asks nothing.
+    pub fn asking(&self, topic: Option<&str>, state: AgentState) -> Option<Asking> {
+        let newest = |open: fn(&Message) -> bool| {
+            let list = self.list(&key(topic));
+            list.iter().rev().find(|message| open(message))
+        };
+        let of = |message: &Message, text| Asking {
+            message: Some(message.id.clone()),
+            text,
+        };
+        match state {
+            AgentState::Approval => Some(match newest(Message::is_open_approval) {
+                Some(held) => of(held, held.approval.as_ref().and_then(crate::chat_row::asks)),
+                // The chat's last words don't say what the dialog in its terminal holds.
+                None => Asking {
+                    message: None,
+                    text: None,
+                },
+            }),
+            AgentState::Question => Some(match newest(Message::is_open_question) {
+                Some(asked) => of(asked, Some(asked.row_preview(state))),
+                None => Asking {
+                    message: None,
+                    text: self.row_preview(topic, state),
+                },
+            }),
+            _ => None,
+        }
     }
 
     /// What a chat's row says under its title while its agent is in

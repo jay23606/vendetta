@@ -5,7 +5,7 @@
 //! `command_line.rs`. Cases: `fixtures/kit/command.json`.
 use crate::approval;
 use crate::chat_row::{self, Call};
-use crate::models::{AgentState, Format, Message, Sender, Topic};
+use crate::models::{AgentState, Message, Sender, Topic};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -430,11 +430,11 @@ fn button(choice: &crate::models::Choice) -> CardButton {
 }
 
 fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
-    let approval = message.approval.as_ref()?;
+    let approval = message
+        .approval
+        .as_ref()
+        .filter(|_| message.is_open_approval())?;
     let card = approval::card(approval);
-    if !card.open || message.buttons.is_empty() {
-        return None;
-    }
     let buttons: Vec<_> = message.buttons.iter().flatten().collect();
     let deny = buttons.iter().position(|b| {
         matches!(
@@ -494,10 +494,10 @@ fn uncapitalized(text: &str) -> String {
 }
 
 fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
-    let question = message.question.as_ref()?;
-    if message.format != Format::Question || question.resolved || message.buttons.is_empty() {
-        return None;
-    }
+    let question = message
+        .question
+        .as_ref()
+        .filter(|_| message.is_open_question())?;
     let text = one_line(&question.prompt);
     let options = if question.submits_on_pick {
         question

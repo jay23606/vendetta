@@ -4,7 +4,8 @@ import * as chat from "../kit/chatState";
 import { stateLabel } from "../kit/models";
 import { parseReference } from "../kit/references";
 import { store, useApp } from "../model/store";
-import { PlaceLine, TopicGlyph, cx, usePlace } from "./common";
+import { PlaceLine, TopicGlyph, cx, usePlace, useShown } from "./common";
+import { useRowWords } from "./rowWords";
 
 /** Inside the command screen's Master chat: the chat each conversation hash its replies name opens, as their `refs` say. */
 export const AgentRows = createContext<ReadonlyMap<string, string> | null>(null);
@@ -53,20 +54,16 @@ export function AgentRow({ topic, hash }: { topic: string; hash: string }) {
   const info = useApp((s) => s.view.topics[topic]);
   const title = useApp((s) => chat.displayName(s.state, topic));
   const place = usePlace(info);
-  const now = useApp((s) => {
-    const agent = s.state.topics[topic];
-    if (!agent) return undefined;
-    const plan = s.state.progress[topic]?.summary.now?.text;
-    if (agent.state === "running" && plan) return plan;
-    return chat.rowPreview(s.state, topic, agent.state) || stateLabel[agent.state];
-  });
+  const { state } = useShown(info);
+  const { ask } = useRowWords(info, state);
+  const now = useApp((s) => (state === "running" && s.state.progress[topic]?.summary.now?.text) || chat.rowPreview(s.state, topic, state) || stateLabel[state]);
   const open = useApp((s) => s.command?.lookingAt?.topic === topic);
   if (!info) return null;
   return (
     <button type="button" className={cx("agent-row", open && "is-open")} aria-pressed={open} onClick={() => store.lookAt(open ? undefined : { topic, hash })}>
-      <TopicGlyph topic={info} />
+      <TopicGlyph topic={info} state={state} />
       <span className="agent-row__title">{title}</span>
-      <span className="agent-row__now">{now}</span>
+      <span className="agent-row__now">{ask ?? now}</span>
       <PlaceLine parts={place} provider={info.provider} className="agent-row__place" />
     </button>
   );

@@ -7,7 +7,7 @@ import { type HistoryEntry, historyMatches, historySections, shownEntry } from "
 import { memberTags } from "../kit/teams";
 import { busyWords } from "../kit/rowLook";
 import { store, useApp } from "../model/store";
-import { ChatPicture, type Confirmation, DeletesIn, Empty, EphemeralMark, KeptMark, Menu, type MenuItem, MutedMark, PlaceLine, SkeletonRows, Spinner, StateGlyph, cx, entryPlace, separator, useMenu, usePlace } from "./common";
+import { ChatPicture, type Confirmation, DeletesIn, Empty, EphemeralMark, KeptMark, Menu, type MenuItem, MutedMark, PlaceLine, SkeletonRows, Spinner, StateGlyph, cx, entryPlace, separator, useMenu, usePlace, useShown } from "./common";
 import { ago } from "../kit/words";
 import { listsChats } from "./shortcuts";
 import { useSwipeActions } from "./touch";
@@ -28,6 +28,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
   const active = useApp((s) => lastActive(s.state, entry));
   const at = usePlace(topicObj, MANAGER_APART);
   const place = topicObj ? at : entryPlace(entry);
+  const shown = useShown(topicObj, entry.state);
   const manager = useApp((s) => (topicObj && !topicObj.master ? s.managerNameOf(topicObj.id) : undefined));
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
   const avatar = topicObj ? topicObj.avatar : entry.avatar;
@@ -88,7 +89,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
       {swipe.layer}
       <button type="button" className="row__link" onClick={open} disabled={!!deleting || (!entry.exited && !live)} title={entry.exited ? "Resume this conversation" : live ? "Open its chat" : "No chat in the app"}>
         <span className="row__glyph">
-          <StateGlyph state={entry.state} size={16} />
+          <StateGlyph state={topicObj ? shown.state : entry.state} size={16} />
         </span>
         <span className="row__body">
           <span className="row__top">

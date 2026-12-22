@@ -9,7 +9,7 @@ import { type BindingId, MAC, label as keyLabel } from "../kit/keymap";
 import { snoozeChoices } from "../kit/lists";
 import { lifecycleIcons, runLifecycle } from "./lifecycle";
 import { sectionOf, useSections } from "./sections";
-import { needsAttention, topicPlace, type Topic } from "../kit/models";
+import { topicPlace, type Topic, waitsOnOwner } from "../kit/models";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
@@ -219,7 +219,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
       // What waits longest first, then where the owner was; the rest of the actions are a `>` away.
       const asking = new Map((sectionOf(sections, "needs_you")?.rows ?? []).map((r, i) => [r.topic, i]));
       const needs = all
-        .filter((c): c is Choice & { kind: "chat" } => c.kind === "chat" && !c.topic.master && asking.has(c.topic.id) && needsAttention(c.topic.state))
+        .filter((c): c is Choice & { kind: "chat" } => c.kind === "chat" && !c.topic.master && asking.has(c.topic.id) && waitsOnOwner(c.topic.state))
         .sort((a, b) => (asking.get(a.topic.id) ?? 0) - (asking.get(b.topic.id) ?? 0));
       const taken = new Set(needs.map((c) => c.key));
       const recent = ranked.filter((c) => c.kind === "chat" && !taken.has(c.key)).slice(0, RECENT);

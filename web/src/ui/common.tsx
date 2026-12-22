@@ -12,6 +12,7 @@ export {
   StateGlyph,
   TopicGlyph,
   stateTone,
+  useShown,
 } from "./common/quiet";
 export {
   ChatPicture,

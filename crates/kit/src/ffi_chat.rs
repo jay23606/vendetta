@@ -1161,6 +1161,13 @@ impl ChatEngine {
         self.with(|chat| chat.row_preview(topic.as_deref(), state))
     }
 
+    /// What a chat waits on the owner for while its agent is in `state`; none in a state
+    /// that asks nothing.
+    pub fn asking(&self, topic: Option<String>, state: String) -> Option<crate::chat::Asking> {
+        let state = crate::models::AgentState::parse(&state);
+        self.with(|chat| chat.asking(topic.as_deref(), state))
+    }
+
     /// The cards above a chat's composer for messages sent while its agent works,
     /// as JSON (`queued::Queued`).
     pub fn queued(&self, topic: Option<String>, running: bool, delivers_now: bool) -> String {

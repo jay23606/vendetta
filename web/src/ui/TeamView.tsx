@@ -2,7 +2,6 @@
 // top, and for a manager its members beneath, team by team, each opening its chat.
 import { ChevronUp } from "lucide-react";
 import { type ChatState, activity, displayName } from "../kit/chatState";
-import { unreachableWorker } from "../kit/models";
 import { managersOf } from "../kit/teams";
 import { ago } from "../kit/words";
 import { store, useApp } from "../model/store";
@@ -47,7 +46,6 @@ function downward(state: Pick<ChatState, "topics">, id: string, seen: string[] =
 function Member({ id, current = false }: { id: string; current?: boolean }) {
   const topic = useApp((s) => s.state.topics[id]);
   const name = useApp((s) => displayName(s.state, id));
-  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
   const waited = useApp((s) => (topic ? activity(s.state, topic) : 0));
   const place = usePlace(topic, NO_MANAGER);
   const words = useRowWords(topic);
@@ -55,7 +53,7 @@ function Member({ id, current = false }: { id: string; current?: boolean }) {
   if (!topic) return null;
   const body = (
     <>
-      <span className="row__glyph"><TopicGlyph topic={topic} state={away ? "unknown" : topic.state} /></span>
+      <span className="row__glyph"><TopicGlyph topic={topic} /></span>
       <span className="row__body">
         <span className="row__top">
           <ChatPicture avatar={topic.avatar} />

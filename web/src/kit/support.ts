@@ -202,15 +202,15 @@ export function historyMoved(before: ChatState["topics"], after: ChatState["topi
 }
 
 /**
- * A history entry as shown: an exited one whose chat has come back takes the
- * chat's state, and one being resumed reads as starting.
+ * A history entry as shown: in its chat's state while that is live, newer than the
+ * history read, and one being resumed as starting.
  */
 export function shownEntry(entry: HistoryEntry, resuming: ReadonlyMap<string, Resuming>, topics: ChatState["topics"]): HistoryEntry {
   const chat = entry.topic ? topics[entry.topic] : undefined;
   // The chat's topic events are newer than the history read: keeping and the sandbox follow them.
   const kept = chat ? withMute(withSandbox(withKeep(entry, chat), chat), chat) : entry;
+  if (chat && chat.state !== "exited") return !entry.exited && kept.state === chat.state ? kept : live(kept, chat.state);
   if (!entry.exited) return kept;
-  if (chat && chat.state !== "exited") return live(kept, chat.state);
   return resuming.has(resumeKey(entry)) ? live(kept, "starting") : kept;
 }
 

@@ -40,19 +40,6 @@ pub(crate) struct Lanes {
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
 
-/// What an approval asks, in the words the apps' cards and rows use: the call itself, never only
-/// the agent's own title for it.
-fn approval_text(approval: &wire::Approval) -> String {
-    use vendetta_kit::chat_row;
-    match chat_row::held(approval) {
-        Some(call) => chat_row::wants(&call),
-        None => approval
-            .title
-            .clone()
-            .unwrap_or_else(|| approval.tool.clone()),
-    }
-}
-
 /// Whether one press answers it now; unknown counts as yes.
 fn answerable(how: Option<&wire::Answerable>) -> bool {
     how.is_none_or(|how| how.by == wire::AnswerBy::Now)
@@ -133,7 +120,8 @@ impl State {
                 .filter(|_| answerable(approval.answerable.as_ref()));
             (
                 AskKind::Approval,
-                approval_text(approval),
+                // As the apps' cards and rows say it.
+                vendetta_kit::chat_row::asks(approval).unwrap_or_default(),
                 allow
                     .map(|button| AskOption {
                         label: "Allow".into(),
@@ -220,14 +208,16 @@ impl State {
     pub(crate) fn live_status(&self, preview: bool) -> Option<StatusLive> {
         let lanes = self.lanes.as_ref()?;
         let now_ms = crate::app_devices::now_ms();
-        let needs: Vec<&LaneAgent> = lanes
-            .needs
-            .iter()
-            .filter(|agent| !self.put_away(agent.topic.as_deref(), now_ms))
-            .collect();
+        let kept = |lane: &'_ [LaneAgent]| -> Vec<LaneAgent> {
+            lane.iter()
+                .filter(|agent| !self.put_away(agent.topic.as_deref(), now_ms))
+                .cloned()
+                .collect()
+        };
+        let (needs, working) = (kept(&lanes.needs), kept(&lanes.working));
         let summary = Summary {
             needs: needs.len() as u32,
-            working: lanes.working.len() as u32,
+            working: working.len() as u32,
             approvals: needs.iter().filter(|agent| agent.approval).count() as u32,
             limited: needs.iter().filter(|agent| agent.limited).count() as u32,
         };
@@ -264,8 +254,7 @@ impl State {
             topic: first.or_else(|| {
                 needs
                     .first()
-                    .copied()
-                    .or(lanes.working.first())
+                    .or(working.first())
                     .and_then(|agent| agent.topic.clone())
             }),
             ..Content::default()
@@ -646,7 +635,7 @@ mod tests {
         );
         assert_eq!(content.topic, chat.thread, "a tap opens its chat");
         // Put away until later, or settled, it is not said to need the owner; its time over, it is.
-        let topic = chat.thread.unwrap();
+        let topic = chat.thread.clone().unwrap();
         let away = |until: Option<i64>, settled: bool| {
             let mut state = hub.lock();
             let meta = state.persisted.topics.get_mut(&topic).unwrap();
@@ -660,6 +649,14 @@ mod tests {
         assert_eq!(away(Some(i64::MAX), false), "Nothing running");
         assert_eq!(away(None, true), "Nothing running");
         assert_eq!(away(Some(1), false), "1 needs you");
+        // At work it counts the same way, and a tap doesn't open it while it is put away.
+        app.live_status(&StatusSource {
+            working: vec![agent("import", Some(chat), false)],
+            ..StatusSource::default()
+        });
+        assert_eq!(away(None, false), "1 working");
+        assert_eq!(away(Some(i64::MAX), false), "Nothing running");
+        assert_eq!(hub.lock().live_status(true).unwrap().content.topic, None);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 // Design primitives and state glyphs, as iOS's Quiet.swift has them.
 import { Crown } from "lucide-react";
 import { type ReactNode } from "react";
-import { type AgentState, type Topic, stateLabel } from "../../kit/models";
+import { type AgentState, type Topic, sandboxDown, stateLabel, unreachableWorker } from "../../kit/models";
+import { rowLook } from "../../kit/rowLook";
+import { useApp } from "../../model/store";
 import { cx } from "./controls";
 
 export const stateTone: Record<AgentState, string> = {
@@ -64,9 +66,20 @@ export function StateGlyph({ state, size = 14 }: { state: AgentState; size?: num
   );
 }
 
+/**
+ * What a chat shows wherever it is named, as the kit decides it for its row: its state, unknown and dimmed while its
+ * host, its sandbox or its share is out of reach. `state`, where the caller knows better than the chat.
+ */
+export function useShown(topic: Topic | undefined, state: AgentState = topic?.start ? "starting" : (topic?.state ?? "unknown")): { state: AgentState; dimmed: boolean } {
+  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
+  return rowLook({ state, away, sandbox_down: sandboxDown(topic?.sandbox), unlinked: !!topic?.shared && topic.shared.state !== "linked", header: true });
+}
+
 /** An agent's state in a list or beside its name; the Master's crown while it is ready. */
-export function TopicGlyph({ topic, state = topic.state, size = 16 }: { topic: Pick<Topic, "master" | "state">; state?: AgentState; size?: number }) {
-  return topic.master && state === "idle" ? <Crown size={size} className="row__crown" aria-label="Ready" /> : <StateGlyph state={state} size={size} />;
+export function TopicGlyph({ topic, state, size = 16 }: { topic: Topic; state?: AgentState; size?: number }) {
+  const own = useShown(topic).state;
+  const shown = state ?? own;
+  return topic.master && shown === "idle" ? <Crown size={size} className="row__crown" aria-label="Ready" /> : <StateGlyph state={shown} size={size} />;
 }
 
 /** A quiet section heading: room above, a small semibold label, and a menu at the end. */

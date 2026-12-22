@@ -139,6 +139,38 @@ describe("desktop", () => {
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Release notes" })).toBeNull());
   });
 
+  test("a card's words and its answers are one request's, whatever came after it", async () => {
+    const presses = sentFrames(["press"]);
+    const { user } = await openDash();
+    const line = () => cardEl("Release notes").querySelector(".dash-card__line");
+    await waitFor(() => expect(line()).toHaveTextContent(/^Wants to run git push origin main$/));
+    // A reply after it takes no words from over its buttons.
+    await mock(`/say?topic=t3&text=${encodeURIComponent("The changelog is tidy too.")}`);
+    await waitFor(() => expect(cardEl("Release notes").querySelector(".dash-card__end")).toHaveTextContent("now"));
+    expect(line()).toHaveTextContent(/^Wants to run git push origin main$/);
+    // A second request takes the card, buttons and all.
+    await mock("/command-approval?topic=t3");
+    await waitFor(() => expect(line()).toHaveTextContent(/^Wants to run \.\/deploy\.sh --env staging$/));
+    await user.click(all(".dash-answer", cardEl("Release notes"))[0]);
+    await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual([expect.stringMatching(/^a:t3dialog\d+:allow$/)]));
+  });
+
+  test("an agent out of reach says so on its card, and takes no answer there", async () => {
+    await openApp("#/p/dashboard/overview", {
+      ...DESKTOP,
+      before: async () => {
+        await mock("/fleet?on");
+        await mock("/on-workers?vm=t3");
+      },
+    });
+    await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Allow once", "Deny"]));
+    await mock("/fleet?vm=unreachable");
+    await waitFor(() => expect(within(cardEl("Release notes")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
+    expect(texts(".dash-card__answers .btn", cardEl("Release notes"))).toEqual(["Open"]);
+    expect(cardEl("Release notes")).not.toHaveTextContent("Wants to run");
+    expect(cardEl("Release notes").querySelector(".place .is-down")).toHaveTextContent("vm");
+  });
+
   test("filters by project and harness, and searches", async () => {
     const { user } = await openDash();
     const filters = () => within(dash().getByRole("toolbar", { name: "Filters" }));

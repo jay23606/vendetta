@@ -7,7 +7,7 @@ import { restartOffered } from "../../kit/chatMenu";
 import * as chat from "../../kit/chatState";
 import { shortPath } from "../../kit/launch";
 import { chatNotes, permissionModeLabel } from "../../kit/rust";
-import { type Topic, sandboxDown, stateLabel, unreachableWorker } from "../../kit/models";
+import { type Topic, sandboxDown, stateLabel } from "../../kit/models";
 import { isSandbox, startsThere, statusThere } from "../../kit/places";
 import { groupTitle } from "../../kit/sharing";
 import { managersOf, teamOrder } from "../../kit/teams";
@@ -79,7 +79,7 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
     return [
       ...(here && !away ? [{ label: `New ${project} agent on ${name}`, icon: <Plus size={15} />, disabled: !!refused, detail: refused, onSelect: () => setStarting(true) }] : []),
       ...(here && !away && agents.length ? [separator] : []),
-      ...agents.map((t): MenuItem => ({ label: t.master ? "Master" : t.title, icon: <TopicGlyph topic={t} state={away ? "unknown" : t.state} size={14} />, detail: t.group ? store.state.groups[t.group]?.name : undefined, onSelect: () => store.show({ kind: "topic", topic: t.id }) })),
+      ...agents.map((t): MenuItem => ({ label: t.master ? "Master" : t.title, icon: <TopicGlyph topic={t} size={14} />, detail: t.group ? store.state.groups[t.group]?.name : undefined, onSelect: () => store.show({ kind: "topic", topic: t.id }) })),
       ...(!agents.length && (!here || away) ? [{ label: `Nothing else runs on ${name}`, disabled: true }] : []),
     ];
   };
@@ -235,12 +235,11 @@ function UpdateNote({ topic }: { topic: Topic }) {
 /** An agent it works for or with, wherever that one runs: a tap opens its chat. */
 function Mate({ topic }: { topic: Topic }) {
   const waited = useApp((s) => chat.activity(s.state, topic));
-  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
   useMinute();
   return (
     <li>
       <button type="button" className="about__mate" onClick={() => store.show({ kind: "topic", topic: topic.id })} title={`Open ${topic.title}`}>
-        <TopicGlyph topic={topic} state={away ? "unknown" : topic.state} size={14} />
+        <TopicGlyph topic={topic} size={14} />
         <ChatPicture avatar={topic.avatar} />
         <span className="about__mate-name">{topic.master ? "Master" : topic.title}</span>
         {waited > 0 && <span className="about__mate-time num">{ago(waited)}</span>}

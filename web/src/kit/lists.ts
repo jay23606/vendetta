@@ -104,7 +104,7 @@ function kept<Facts, Said>(ask: (json: string) => string | undefined, none: Said
   };
 }
 
-/** A tool call as a row or the message box names it: its tool, and the command or file. */
+/** A tool call as the message box names it: its tool, and the command or file. */
 export interface CallFacts {
   name: string;
   detail?: string;
@@ -112,9 +112,8 @@ export interface CallFacts {
 
 export interface WordFacts {
   state?: AgentState;
-  /** The question it asks, or its last words. */
+  /** What it asks while it waits on the owner (`chatState.asking`). */
   preview?: string;
-  call?: CallFacts;
   resetsMs?: number;
   nowMs: number;
   /** The states of everyone in its team, at any depth. */

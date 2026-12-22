@@ -71,8 +71,8 @@ export function Project({ project }: { project: string }) {
   const hasRecord = !sharedBy && (!!group?.projectId || !!record);
   // A search keeps the rows the shared kit keeps, in the list's order (docs/app-protocol.md, Chat list).
   const rows = useMemo(() => (query.trim() ? (chat.tree(state, query, true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project)?.rows ?? []) : all), [all, query, state, project, resuming]);
-  // One the project's vendetta.toml declares is found by its id there too, after them.
-  const byId = query.trim() ? all.filter((r) => r.topic.declared && nameMatches(r.topic.declared.id, query) && !rows.some((found) => found.topic.id === r.topic.id)).map((r) => ({ ...r, depth: 0, above: undefined })) : [];
+  // One the project's vendetta.toml declares is found by its id there too, after them, once whatever teams it is in.
+  const byId = query.trim() ? all.filter((r, i) => r.topic.declared && nameMatches(r.topic.declared.id, query) && !rows.some((found) => found.topic.id === r.topic.id) && all.findIndex((first) => first.topic.id === r.topic.id) === i).map((r) => ({ ...r, depth: 0, above: undefined })) : [];
   const searching = query.trim() !== "";
   // Exited conversations without a chat here, ready to resume.
   const resumable = (history ?? [])

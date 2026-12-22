@@ -5,7 +5,7 @@ import { type Opened, all, openApp, openRow, reloadApp, row, screen, waitFor, wi
 
 const titles = () => all(".switcher__title", screen.getByRole("dialog", { name: "Search" })).filter((el) => el.closest('[role="option"]')).map((el) => el.textContent);
 // What waits on the owner leads the empty palette; the recent chats follow it.
-const WAITING = ["Fix the HUD resize", "Release notes"];
+const WAITING = ["Fix the HUD resize", "Release notes", "Invoice export"];
 const recent = () => titles().filter((t) => !WAITING.includes(t ?? ""));
 const firstRecent = () => all('[role="option"]', screen.getByRole("dialog", { name: "Search" })).find((o) => !WAITING.some((w) => o.textContent?.includes(w)))!;
 const open = async (user: Opened["user"]) => {

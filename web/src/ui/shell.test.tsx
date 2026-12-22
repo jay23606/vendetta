@@ -121,12 +121,11 @@ test("a project header shows its live agents and who needs the owner, and folded
   await waitFor(() => expect(glance()).not.toBeNull());
   expect(glance().querySelector(".project__total")).toHaveTextContent(/^\d+$/);
   const marks = () => [...glance().querySelectorAll<HTMLElement>(".project__mark")].map((mark) => [mark.dataset.state, mark.textContent]);
+  // One out of usage waits for the owner too.
+  await mock("/state?topic=t6&state=limited");
+  await waitFor(() => expect(marks().map(([state]) => state)).toEqual(["approval", "question", "limited"]));
   const waiting = marks();
-  expect(waiting.length).toBeGreaterThan(0);
-  for (const [state, count] of waiting) {
-    expect(state).toMatch(/^(approval|question)$/);
-    expect(count).toMatch(/^([2-9]|\d\d)?$/);
-  }
+  for (const [, count] of waiting) expect(count).toMatch(/^([2-9]|\d\d)?$/);
   await user.click(within(header()).getByRole("button", { name: /^Hide vendetta/ }));
   await waitFor(() => expect(header().querySelector(".project__fold")).toHaveAttribute("aria-expanded", "false"));
   // With its rows hidden, those at work too.
@@ -184,12 +183,12 @@ test("the empty palette lists Needs you oldest first, Recent and Actions, and Ct
   expect(text.indexOf("Recent")).toBeGreaterThan(text.indexOf("Needs you"));
   expect(text.indexOf("Actions")).toBeGreaterThan(text.indexOf("Recent"));
   const options = palette.getAllByRole("option");
-  // What has waited longest first, numbered for Ctrl+1…9.
-  expect(options[0]).toHaveTextContent("Fix the HUD resize");
-  expect(options[0]).toHaveTextContent(/Ctrl\s?1/);
-  expect(options[1]).toHaveTextContent("Release notes");
-  expect(options[1]).toHaveTextContent(/Ctrl\s?2/);
-  await user.keyboard("{Control>}2{/Control}");
+  // What has waited longest first, one out of usage too, numbered for Ctrl+1…9.
+  for (const [at, title] of ["Invoice export", "Fix the HUD resize", "Release notes"].entries()) {
+    expect(options[at]).toHaveTextContent(title);
+    expect(options[at]).toHaveTextContent(new RegExp(`Ctrl\\s?${at + 1}`));
+  }
+  await user.keyboard("{Control>}3{/Control}");
   expect(await screen.findByRole("main", { name: "Release notes" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
 });

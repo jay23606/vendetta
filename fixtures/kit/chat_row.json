@@ -146,7 +146,7 @@
       "held": [],
       "counts": ["1 running", "2 limited", "1 idle"],
       "exited": 1,
-      "attention": null,
+      "attention": "limited",
       "spoken": "1 working, 2 usage limit, 1 ready, 1 ended"
     },
     {
@@ -165,17 +165,23 @@
     {"name": "a finished chat asks nothing", "facts": {"state": "idle", "preview": "All 48 photos are in products.csv"}, "words": {"ask": null, "team": null, "subagents": null}},
     {"name": "a question is its own text", "facts": {"state": "question", "preview": "Where should the HUD anchor?"}, "words": {"ask": "Where should the HUD anchor?", "team": null, "subagents": null}},
     {"name": "a question whose text is not here yet", "facts": {"state": "question"}, "words": {"ask": "Question waiting", "team": null, "subagents": null}},
-    {"name": "an approval names the command it holds", "facts": {"state": "approval", "preview": "Approval needed", "call": {"name": "Bash", "detail": "git push origin main"}}, "words": {"ask": "Wants to run git push origin main", "team": null, "subagents": null}},
-    {"name": "a command over several lines reads as one", "facts": {"state": "approval", "call": {"name": "Bash", "detail": "cd site &&\n  npm run build"}}, "words": {"ask": "Wants to run cd site && npm run build", "team": null, "subagents": null}},
-    {"name": "an approval of an edit", "facts": {"state": "approval", "call": {"name": "Edit", "detail": "src/app.ts"}}, "words": {"ask": "Wants to edit src/app.ts", "team": null, "subagents": null}},
-    {"name": "an approval of another tool", "facts": {"state": "approval", "call": {"name": "mcp__brave__click", "detail": "Save"}}, "words": {"ask": "Wants to use mcp__brave__click: Save", "team": null, "subagents": null}},
-    {"name": "an approval held only in its terminal never says the chat's last words", "facts": {"state": "approval", "preview": "The redesign is ready."}, "words": {"ask": "Waiting for your approval", "team": null, "subagents": null}},
+    {"name": "an approval is what it asks for", "facts": {"state": "approval", "preview": "Wants to run git push origin main"}, "words": {"ask": "Wants to run git push origin main", "team": null, "subagents": null}},
+    {"name": "an approval held only in its terminal", "facts": {"state": "approval"}, "words": {"ask": "Waiting for your approval", "team": null, "subagents": null}},
     {"name": "a usage limit says when it resets", "facts": {"state": "limited", "preview": "Wiring the export", "resetsMs": 7800000, "nowMs": 0}, "words": {"ask": "Usage limit · resets in 2h 10m", "team": null, "subagents": null}},
     {"name": "a usage limit with no reset known", "facts": {"state": "limited"}, "words": {"ask": "Usage limit", "team": null, "subagents": null}},
     {"name": "a team counts who works", "facts": {"state": "team_working", "team": ["running", "idle", "team_working", "exited"]}, "words": {"ask": null, "team": {"text": "2 of 4 working", "tone": "live"}, "subagents": null}},
     {"name": "a member that waits on the owner comes first", "facts": {"state": "running", "team": ["running", "question", "approval"], "subagents": 3}, "words": {"ask": null, "team": {"text": "2 need you", "tone": "ask"}, "subagents": "3 subagents"}},
     {"name": "so does one out of usage", "facts": {"state": "team_working", "team": ["running", "limited"]}, "words": {"ask": null, "team": {"text": "1 needs you", "tone": "ask"}, "subagents": null}},
     {"name": "a team at rest is its size", "facts": {"state": "idle", "team": ["idle"], "subagents": 1}, "words": {"ask": null, "team": {"text": "1 agent", "tone": "quiet"}, "subagents": "1 subagent"}}
+  ],
+  "asks": [
+    {"name": "the command it holds, not the agent's title for it", "approval": {"tool": "Bash", "title": "Publish", "code": "git push origin main"}, "asks": "Wants to run git push origin main"},
+    {"name": "a command over several lines reads as one", "approval": {"tool": "Bash", "code": "cd site &&\n  npm run build"}, "asks": "Wants to run cd site && npm run build"},
+    {"name": "an edit by its file", "approval": {"tool": "Edit", "code": " ", "path": "src/app.ts"}, "asks": "Wants to edit src/app.ts"},
+    {"name": "another tool by what it acts on", "approval": {"tool": "mcp__brave__click", "code": "Save"}, "asks": "Wants to use mcp__brave__click: Save"},
+    {"name": "a call that names nothing by its title", "approval": {"tool": "mcp__brave__click", "title": "Press\nSave"}, "asks": "Press Save"},
+    {"name": "with no title either, its tool", "approval": {"tool": "Bash", "title": " "}, "asks": "Wants to use Bash"},
+    {"name": "nothing known", "approval": {"tool": ""}, "asks": null}
   ],
   "strips": [
     {"name": "a ready agent says nothing", "facts": {"state": "idle"}, "strip": null},

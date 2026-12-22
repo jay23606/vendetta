@@ -8,14 +8,12 @@ import { useMinute } from "./minute";
 
 /** `state` as the row shows it: unknown while its host is out of reach. */
 export function useRowWords(topic: Topic | undefined, state: AgentState | undefined = topic?.state): RowWords {
-  const preview = useApp((s) => (topic && (state === "question" || state === "approval") ? chat.rowPreview(s.state, topic.id, topic.state) : undefined));
-  const approval = useApp((s) => (topic && state === "approval" ? chat.latest(s.state, topic.id)?.approval : undefined));
+  const asks = useApp((s) => (topic && state ? chat.asking(s.state, topic.id, state)?.text : undefined));
   const team = useApp((s) => (topic && !topic.master ? teamStates(s.state, topic.id).join(",") : ""));
   const minute = useMinute();
   return rowWords({
     state,
-    preview,
-    call: approval && { name: approval.tool, detail: approval.code ?? approval.path },
+    preview: asks ?? undefined,
     resetsMs: state === "limited" ? topic?.limitResetsMs : undefined,
     nowMs: state === "limited" ? minute * 60_000 : 0,
     team: team ? (team.split(",") as AgentState[]) : [],

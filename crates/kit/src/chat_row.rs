@@ -233,10 +233,9 @@ pub struct TeamWords {
 #[serde(default, rename_all = "camelCase")]
 pub struct WordFacts {
     pub state: Option<AgentState>,
-    /// Its newest message in one line (`Message::row_preview`).
+    /// What it asks while it waits on the owner (`Chat::asking`), else its newest message in
+    /// one line (`Chat::row_preview`).
     pub preview: Option<String>,
-    /// The tool call it holds until the owner approves it.
-    pub call: Option<Call>,
     /// When its usage limit resets.
     pub resets_ms: Option<i64>,
     pub now_ms: i64,
@@ -278,15 +277,25 @@ fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
 /// The call an approval holds: its tool with the command or the file it is about; none for
 /// one known by its title alone.
 pub fn held(approval: &vendetta_app_wire::Approval) -> Option<Call> {
-    let about = approval
-        .code
-        .as_deref()
-        .filter(|code| !code.trim().is_empty())
-        .or(approval.path.as_deref())?;
-    (!approval.tool.is_empty()).then(|| Call {
+    let text = |value: &Option<String>| value.clone().filter(|text| !text.trim().is_empty());
+    let detail = text(&approval.code).or_else(|| text(&approval.path));
+    let titled = detail.is_none() && text(&approval.title).is_some();
+    (!titled && !approval.tool.is_empty()).then(|| Call {
         name: approval.tool.clone(),
-        detail: Some(about.to_owned()),
+        detail,
     })
+}
+
+/// What an approval asks for, in one line: the call it holds, else its title.
+pub fn asks(approval: &vendetta_app_wire::Approval) -> Option<String> {
+    match held(approval) {
+        Some(call) => Some(wants(&call)),
+        None => approval
+            .title
+            .as_deref()
+            .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|title| !title.is_empty()),
+    }
 }
 
 /// "Wants to run git push origin main", "Wants to use mail_send: to Ana": a held call as a
@@ -322,11 +331,7 @@ pub fn words(facts: &WordFacts) -> Words {
     let said = || facts.preview.clone().filter(|line| !line.trim().is_empty());
     let ask = match state {
         AgentState::Question => Some(said().unwrap_or_else(|| state.label().into())),
-        AgentState::Approval => Some(match &facts.call {
-            Some(call) => wants(call),
-            // Its dialog is only in its terminal: the chat's last words don't say what it holds.
-            None => "Waiting for your approval".into(),
-        }),
+        AgentState::Approval => Some(said().unwrap_or_else(|| "Waiting for your approval".into())),
         AgentState::Limited => Some(out_of_usage(facts.resets_ms, facts.now_ms)),
         _ => None,
     };
@@ -386,7 +391,7 @@ pub struct StripFacts {
     pub sandbox_down: Option<String>,
     /// The plan's step in hand.
     pub step: Option<String>,
-    /// The newest tool call of a running turn.
+    /// The tool call a running turn has in flight.
     pub call: Option<Call>,
     /// A manager's team, at any depth.
     pub team: Vec<AgentState>,
@@ -457,7 +462,7 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
         ),
         AgentState::Running => say(
             state,
-            step().unwrap_or_else(|| "Working".into()),
+            step().unwrap_or_else(|| state.label().into()),
             facts.since_ms,
         ),
         AgentState::Starting => say(state, "Starting".into(), facts.since_ms),
@@ -601,7 +606,7 @@ pub struct Summary {
     pub counts: Vec<(AgentState, u32)>,
     /// Exited chats here, and history's exited conversations here whose chat no list holds.
     pub exited: u32,
-    /// The most urgent state an agent here waits on the owner in.
+    /// The state that waits on the owner here, the most urgent of them.
     pub attention: Option<AgentState>,
     /// What VoiceOver reads after the name.
     pub spoken: String,
@@ -626,7 +631,7 @@ pub fn summary(
         all.push((AgentState::Exited, exited as u32));
     }
     Summary {
-        attention: counts.iter().map(|(s, _)| *s).find(|s| s.needs_attention()),
+        attention: counts.iter().map(|(s, _)| *s).find(|s| s.waits_on_owner()),
         spoken: spoken(&all),
         counts,
         exited: exited as u32,
@@ -673,6 +678,19 @@ mod tests {
             assert_eq!(
                 serde_json::to_value(strip(&facts)).unwrap(),
                 case["strip"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn an_approval_asks_for_the_call_it_holds() {
+        for case in fixture()["asks"].as_array().unwrap() {
+            let approval = serde_json::from_value(case["approval"].clone()).unwrap();
+            assert_eq!(
+                serde_json::to_value(asks(&approval)).unwrap(),
+                case["asks"],
                 "{}",
                 case["name"]
             );

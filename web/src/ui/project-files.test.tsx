@@ -289,13 +289,19 @@ test("opens a project file's details from its line: state, agents, schedules in 
 });
 
 test("a declared agent says its id where its name differs, and the project's search finds it by either", async () => {
-  const { user } = await open("#/project/billing");
+  const { user, store } = await open("#/project/billing");
   const info = await openFile(user, "~/billing");
   expect(norm(must('[data-declared="lead"] .item__line', info))).toBe("Billing leadleadRunning");
   await user.keyboard("{Escape}");
   const main = within(screen.getByRole("main", { name: "billing" }));
   const found = () => all(".row", main.getByRole("region", { name: "Agents" })).map((r) => r.dataset.declared ?? norm($(".row__title", r)));
   const search = main.getByRole("searchbox", { name: "Search billing" });
+  await user.type(search, "backend");
+  await waitFor(() => expect(found()).toEqual(["Invoice API"]));
+  // Once, though the list has it under each of its managers.
+  await store.setManagers("t17", ["t16", "t18"]);
+  await user.clear(search);
+  await waitFor(() => expect(found().filter((name) => name === "Invoice API")).toHaveLength(2));
   await user.type(search, "backend");
   await waitFor(() => expect(found()).toEqual(["Invoice API"]));
   await user.clear(search);

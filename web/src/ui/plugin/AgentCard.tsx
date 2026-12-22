@@ -7,13 +7,13 @@ import { allows } from "../../kit/sharing";
 import { ChevronDown, ChevronUp, Clock, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
-import { type AgentState, type Choice, type Message, type Topic, stateLabel, unreachableWorker } from "../../kit/models";
+import { type AgentState, type Choice, type Message, type Topic, stateLabel, waitsOnOwner } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
-import { isResolvedMenu, questionCard } from "../../kit/question";
+import { questionCard, showsButtons } from "../../kit/question";
 import { type UiAsk, type UiOn, lastReply, todoShare } from "../../kit/ui";
 import { store, useApp } from "../../model/store";
 import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
-import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, StateGlyph, UnreadBadge, colorStyle, colored, cx, entryPlace, separator, useMenu, usePlace, useProjectColor } from "../common";
+import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, StateGlyph, UnreadBadge, colorStyle, colored, cx, entryPlace, separator, useMenu, usePlace, useProjectColor, useShown } from "../common";
 import { useStrip } from "../chat/strip";
 import { Markdown } from "../Markdown";
 import { useRowWords } from "../rowWords";
@@ -56,29 +56,8 @@ function latestFullReply(messages: Message[] | undefined, agent: Pick<OverviewAg
 
 // MARK: What a card reads from its chat
 
-/** The chat's open question, among its newest messages. */
-function openQuestion(messages: Message[] | undefined): Message | undefined {
-  if (!messages) return undefined;
-  for (let i = messages.length - 1; i >= Math.max(0, messages.length - 8); i--) {
-    const m = messages[i];
-    if (m.question && !isResolvedMenu(m)) return m;
-  }
-  return undefined;
-}
-
-const APPROVAL_BUTTON = /^a:[^:]+:(allow|deny)$/;
-
-/** The chat's open permission dialog: the message with its Allow and Deny. */
-function openApproval(messages: Message[] | undefined): Message | undefined {
-  if (!messages) return undefined;
-  for (let i = messages.length - 1; i >= Math.max(0, messages.length - 12); i--) {
-    const m = messages[i];
-    if (m.buttons.some((row) => row.some((b) => APPROVAL_BUTTON.test(b.data)))) return m;
-  }
-  return undefined;
-}
-
-const buttonOf = (message: Message, answer: "allow" | "deny"): Choice | undefined => message.buttons.flat().find((b) => b.data.endsWith(`:${answer}`) && APPROVAL_BUTTON.test(b.data));
+/** A permission dialog's Allow once or Deny, by what each sends. */
+const buttonOf = (message: Message, answer: "allow" | "deny"): Choice | undefined => message.buttons.flat().find((b) => b.data.startsWith("a:") && b.data.endsWith(`:${answer}`));
 
 // MARK: Pieces
 
@@ -149,27 +128,32 @@ function AnswerButton({ answer, filled, title, onClick, children }: { answer: st
   );
 }
 
-/** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more opens the chat. */
-function Answers({ agent, onPressed }: { agent: OverviewAgent; onPressed: () => void }) {
-  const question = useApp((s) => (agent.state === "question" && agent.topic ? openQuestion(s.state.messages[agent.topic]) : undefined));
-  const approval = useApp((s) => (agent.state === "approval" && agent.topic ? openApproval(s.state.messages[agent.topic]) : undefined));
-  const press = (button: Choice | undefined, message: Message) => {
-    if (button && store.press(button, message)) onPressed();
+/** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more
+ * opens the chat. `state` as the card draws it, whose words are of the same message (`chat.asking`). */
+function Answers({ topic, state, onPressed }: { topic?: string; state: AgentState; onPressed: () => void }) {
+  const asked = useApp((s) => {
+    const id = topic && chat.asking(s.state, topic, state)?.message;
+    const message = id ? chat.find(s.state, topic, id) : undefined;
+    return message && showsButtons(message, s.state.topics[topic!]?.shared) ? message : undefined;
+  });
+  const press = (button: Choice, message: Message) => {
+    if (store.press(button, message)) onPressed();
   };
-  if (approval) {
-    const [allow, deny] = [buttonOf(approval, "allow"), buttonOf(approval, "deny")];
+  const [allow, deny] = asked?.approval ? [buttonOf(asked, "allow"), buttonOf(asked, "deny")] : [];
+  if (asked && allow && deny) {
     return (
       <div className="card__actions dash-card__answers">
-        <AnswerButton answer="approve" filled onClick={() => press(allow, approval)}>
-          {allow?.text ?? "Allow"}
+        <AnswerButton answer="approve" filled onClick={() => press(allow, asked)}>
+          {allow.text}
         </AnswerButton>
-        <AnswerButton answer="deny" onClick={() => press(deny, approval)}>
-          {deny?.text ?? "Deny"}
+        <AnswerButton answer="deny" onClick={() => press(deny, asked)}>
+          {deny.text}
         </AnswerButton>
       </div>
     );
   }
-  const card = question ? questionCard(question) : undefined;
+  const question = asked?.question ? asked : undefined;
+  const card = question && questionCard(question);
   // One question, one pick: the router submits it at once. Anything more is answered in the chat.
   if (question && card && card.submitsOnPick && !card.multi && card.options.length && (card.steps ?? 1) <= 1) {
     const options = [...card.options].sort((a, b) => Number(b.recommended) - Number(a.recommended));
@@ -185,7 +169,7 @@ function Answers({ agent, onPressed }: { agent: OverviewAgent; onPressed: () => 
   }
   return (
     <div className="card__actions dash-card__answers">
-      <Button size="sm" variant="secondary" onClick={() => openChat(agent.topic)} disabled={!agent.topic}>
+      <Button size="sm" variant="secondary" onClick={() => openChat(topic)} disabled={!topic}>
         Open
       </Button>
     </div>
@@ -251,7 +235,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const [replyDraft, setReplyDraft] = useState("");
   // Its age is its chat's, as the list counts it.
   const active = useApp((s) => (topic ? chat.activity(s.state, topic) : 0));
-  const state: AgentState = resuming ? "starting" : agent.state;
+  const shown = useShown(topic, agent.state);
+  const state: AgentState = resuming ? "starting" : topic ? shown.state : agent.state;
   const words = useRowWords(topic, state);
   const runsAt = usePlace(topic, UNDER);
   const place = topic ? runsAt : entryPlace(agent);
@@ -260,7 +245,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const live: Topic | undefined = topic && topic.state !== "exited" ? topic : undefined;
   const forcing = useApp((s) => !!live && s.forceStopping.has(live.id));
   const interrupting = useApp((s) => !!live && s.interrupting.has(live.id));
-  const away = useApp((s) => !!live && !!unreachableWorker(live, s.endpoints));
+  const away = state === "unknown";
   const stopControl = useStopControl(live?.stoppingMs);
   const doing = useStrip(state === "running" ? live?.id : undefined, true);
   useEffect(() => {
@@ -330,7 +315,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const items = (): MenuItem[] => sections(chatMenuItems?.());
   const hasItems = !!chatMenuItems || items().length > 0;
 
-  const waits = state === "question" || state === "approval" || state === "limited";
+  const waits = waitsOnOwner(state);
   const more = (closed: string, open: string) => (
     <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
       {replyExpanded ? open : closed}
@@ -476,7 +461,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
             </button>
           </form>
         )}
-        {answers && <Answers agent={agent} onPressed={collapse} />}
+        {answers && <Answers topic={agent.topic} state={state} onPressed={collapse} />}
       </div>
       {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}

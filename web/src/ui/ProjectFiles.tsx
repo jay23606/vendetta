@@ -4,7 +4,7 @@
 import { Check, ChevronRight, Play, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { shortPath } from "../kit/launch";
-import { type AgentState, type Topic, sandboxDown, unreachableWorker } from "../kit/models";
+import type { AgentState } from "../kit/models";
 import {
   type DeclaredAgent,
   type ProjectFile,
@@ -25,7 +25,7 @@ import {
 } from "../kit/projectFiles";
 import type { PendingItem } from "../kit/wire";
 import { store, useApp } from "../model/store";
-import { Button, ChatPicture, type Confirmation, Dialog, MutedMark, PlaceLine, RuledRow, RuledTable, SectionLabel, StateGlyph, cx, usePlace } from "./common";
+import { Button, ChatPicture, type Confirmation, Dialog, MutedMark, PlaceLine, RuledRow, RuledTable, SectionLabel, StateGlyph, cx, usePlace, useShown } from "./common";
 
 /** Trusting starts every agent and adds every schedule the file declares, as the hash it carries names them. */
 export function trustConfirmation(file: ProjectFile): Confirmation {
@@ -231,11 +231,8 @@ function ApproveButton({ file, item, onConfirm }: { file: ProjectFile; item: Pen
   );
 }
 
-/** A declared agent's state on a row: its chat's while it has one, unknown out of reach (`away`), else what the file's state reads as. */
-function rowState(agent: DeclaredAgent, topic: Topic | undefined, away: boolean): AgentState {
-  if (topic) return away ? "unknown" : topic.state;
-  return agent.state === "starting" || agent.state === "waiting" ? "starting" : agent.state === "running" ? "unknown" : "exited";
-}
+/** A declared agent's state on a row while it has no chat: what the file's state reads as. */
+const declaredState = (agent: DeclaredAgent): AgentState => (agent.state === "starting" || agent.state === "waiting" ? "starting" : agent.state === "running" ? "unknown" : "exited");
 
 /** What the file calls an agent, beside its name. */
 const DeclaredId = ({ id }: { id: string }) => (
@@ -255,8 +252,8 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
   const why = reasonText(agent.reason);
   const approve = file.state === "trusted" && awaitsApproval(file, agent);
   const pending = file.pending.find((p) => p.kind === "agent" && p.id === agent.id) ?? { kind: "agent", id: agent.id, agent };
-  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints)) || sandboxDown(topic?.sandbox);
-  const state = rowState(agent, topic, away);
+  const shown = useShown(topic);
+  const state = topic ? shown.state : declaredState(agent);
   const body = (
     <>
       <span className="row__glyph">{agent.state === "failed" ? <TriangleAlert size={16} className="tone-alarm-text" aria-label="Failed" /> : <StateGlyph state={state} size={16} />}</span>

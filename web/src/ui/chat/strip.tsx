@@ -2,11 +2,10 @@
 import { useEffect, useMemo, useState } from "react";
 import * as chat from "../../kit/chatState";
 import { type StripLine, stripLine } from "../../kit/lists";
-import { type AgentState, type Topic, currentTool, elapsedText, sandboxDown, unreachableWorker } from "../../kit/models";
-import { rowLook } from "../../kit/rowLook";
+import { type AgentState, type Topic, currentTool, elapsedText, unreachableWorker } from "../../kit/models";
 import { teamStates } from "../../kit/teams";
 import { store, useApp } from "../../model/store";
-import { SANDBOX_DOWN } from "../common";
+import { SANDBOX_DOWN, useShown } from "../common";
 import { useMinute } from "../minute";
 
 /**
@@ -57,14 +56,12 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
 
 const unlinked = (info: Topic | undefined): boolean => !!info?.shared && info.shared.state !== "linked";
 
-/** The state a chat's title and its info window draw: the strip's, unknown while its host, its sandbox or its sharer is out of reach, when its picture dims too. */
+/** The state a chat's title and its info window draw, and the line that says it. */
 export function useStanding(topic: string | undefined, info: Topic | undefined): { strip: StripLine | null; state: AgentState; dimmed: boolean } {
-  const at = useStrip(topic);
-  const away = useApp((s) => !!unreachableWorker(info, s.endpoints)) || unlinked(info);
+  const strip = useStrip(topic);
+  const { state, dimmed } = useShown(info);
   // Ended, it runs nowhere: its sandbox down says nothing of it.
-  const strip = info?.state === "exited" && !away ? null : at;
-  const state = strip?.state ?? (info?.start ? "starting" : info?.state) ?? "unknown";
-  return { strip, state, dimmed: rowLook({ state, away, sandbox_down: sandboxDown(info?.sandbox), header: true }).dimmed };
+  return { strip: state === "exited" ? null : strip, state, dimmed };
 }
 
 /** How long something has gone on, counting while it shows: "40s", then "12m", "1h 5m". */

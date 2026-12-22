@@ -1,23 +1,41 @@
 // Chat row presentation, previews, queued cards, plan bars, quotes, and calendar days.
 import * as kit from "../rust";
-import type { AgentState, ChatRow, Message, Resolution, Topic } from "../models";
+import { type AgentState, type ChatRow, type Message, type Resolution, type Topic, needsAttention } from "../models";
 import type * as Wire from "../wire";
 import { type ChatState, engineReading, key } from "./engine";
 import { latest } from "./messages";
 
-/** What a chat's row says under its title while its agent is in `agent`, from its newest message; none while it holds none. */
-export function rowPreview(state: ChatState, topic: string | undefined, agent: AgentState): string | undefined {
-  // Once per state and chat: every row asks on each change of the store, and the state rarely changes.
-  let known = previews.get(state);
-  if (!known) previews.set(state, (known = new Map()));
-  const k = `${topic ?? ""}\u0000${agent}`;
-  if (known.has(k)) return known.get(k);
-  const line = engineReading(state)?.rowPreview(topic, agent) ?? undefined;
-  known.set(k, line);
-  return line;
+/** `read`, once per state and chat: every row asks on each change of the store, and the state rarely changes. */
+function once<T>(read: (state: ChatState, topic: string | undefined, agent: AgentState) => T) {
+  const answers = new WeakMap<ChatState, Map<string, T>>();
+  return (state: ChatState, topic: string | undefined, agent: AgentState): T => {
+    let known = answers.get(state);
+    if (!known) answers.set(state, (known = new Map()));
+    const k = `${topic ?? ""}\u0000${agent}`;
+    if (!known.has(k)) known.set(k, read(state, topic, agent));
+    return known.get(k) as T;
+  };
 }
 
-const previews = new WeakMap<ChatState, Map<string, string | undefined>>();
+/** What a chat's row says under its title while its agent is in `agent`, from its newest message; none while it holds none. */
+export const rowPreview = once((state, topic, agent) => engineReading(state)?.rowPreview(topic, agent) ?? undefined);
+
+/** What a chat waits on the owner for (`chat::Asking`). */
+export interface Asking {
+  /** The message whose buttons answer it; none while only its terminal can. */
+  message: string | null;
+  /** What it asks, in one line. */
+  text: string | null;
+}
+
+/**
+ * What a chat waits for while its agent is in `agent`, in a state that asks something. The words beside a chat and the
+ * buttons on its card both come from here, so a button answers only what stands above it.
+ */
+export const asking = once((state, topic, agent): Asking | undefined => {
+  const json = needsAttention(agent) ? engineReading(state)?.asking(topic, agent) : undefined;
+  return json ? (JSON.parse(json) as Asking) : undefined;
+});
 
 /** A message sent while a chat's agent works, as its card in the message box shows it (`queued::Card`). */
 export interface QueuedCard {

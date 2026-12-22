@@ -22,7 +22,7 @@ test("lists a cross-project member once in the sidebar, under its manager, and e
 
   // Counts: acme-art.shop has Checkout copy (idle), Product photos (idle), and 1 exited history entry; Changelog sweep (idle) is counted in docs-site, not acme-art.shop.
   await waitFor(() => expect(counts("acme-art.shop")).toHaveAccessibleName("2 ready, 1 ended"));
-  expect(counts("docs-site")).toHaveAccessibleName("1 running, 2 team working, 1 ready, 1 unknown");
+  expect(counts("docs-site")).toHaveAccessibleName("1 working, 2 team working, 1 ready, 1 unknown");
 
   // Clicking the nested row opens the member's chat.
   await user.click(nested[0].querySelector(".row__title")!);
