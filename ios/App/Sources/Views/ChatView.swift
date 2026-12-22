@@ -173,11 +173,10 @@ struct ChatView: View {
                         done: { finding = nil })
                 }
                 ConnectionBanner()
-                if let info, info.state == .approval {
-                    ChatApprovalBanner(
-                        info: info,
-                        answerable: model.unreachableWorker(info) == nil
-                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true })
+                // Its card in the chat says it, and answers it, where there is one.
+                if let info, info.state == .approval, model.unreachableWorker(info) != nil
+                    || !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
+                    ChatApprovalBanner(info: info)
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {
                     PinnedPagesBar(

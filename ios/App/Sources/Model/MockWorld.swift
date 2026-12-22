@@ -289,7 +289,7 @@ extension MockSocket {
         topics.append(Self.topic("t-banner", "Holiday banner", "idle", group: "g-shop"))
         topics.append(Self.topic("t-payments", "Payment retries", "running", group: "g-shop"))
         topics.append(Self.topic("t-tax", "Tax rules", "idle", group: "g-shop"))
-        topics.append(Self.topic("t-grocery", "Grocery list", "idle", group: "g-groceries"))
+        topics.append(Self.topic("t-grocery", ProcessInfo.processInfo.environment["MUX_LONG_TITLE"] == nil ? "Grocery list" : "Plan the groceries for the whole of next week", "idle", group: "g-groceries"))
         topics.append(Self.topic("t-pantry", "Pantry check", "exited", group: "g-groceries"))
         // A project whose only conversation ended.
         topics.append(Self.topic("t-legacy", "Old migration", "exited", group: "g-legacy"))

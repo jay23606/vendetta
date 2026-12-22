@@ -67,7 +67,7 @@ struct QuestionCardView: View {
         }
         .padding(14)
         .chatCard(edge: buttons ? Quiet.ask.opacity(0.45) : Quiet.rule)
-        .frame(maxWidth: 420, alignment: .leading)
+        .frame(maxWidth: 520, alignment: .leading)
         .onChange(of: message.text) { _, _ in
             pending = nil
             toggled = []
@@ -270,7 +270,7 @@ struct ResolvedQuestionView: View {
             }
         }
         .chatCard()
-        .frame(maxWidth: 420, alignment: .leading)
+        .frame(maxWidth: 520, alignment: .leading)
     }
 
     private func header(_ titles: [String], count: Int) -> some View {
@@ -453,7 +453,7 @@ struct AnsweredCard: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .chatCard()
-        .frame(maxWidth: 420, alignment: .leading)
+        .frame(maxWidth: 520, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(cancelled ? "question-cancelled" : "answered-card")
     }

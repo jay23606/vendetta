@@ -35,7 +35,7 @@ struct AgentInfoSheet: View {
         self.topic = topic
         _reader = State(initialValue: AgentInfoReader(topic: topic))
         _path = State(initialValue: page == .usage ? [.usage] : [])
-        _detent = State(initialValue: page == .usage ? .large : .medium)
+        _detent = State(initialValue: page == .usage || ProcessInfo.processInfo.environment["MUX_OPEN_LARGE"] != nil ? .large : .medium)
     }
 
     private var feed: ChatFeed { model.feed(topic) }

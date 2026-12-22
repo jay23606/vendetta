@@ -55,7 +55,7 @@ struct TimerCard: View {
         }
         .padding(.horizontal, Quiet.Metrics.insetPad)
         .padding(.vertical, 8)
-        .frame(maxWidth: 340, alignment: .leading)
+        .frame(maxWidth: 520, alignment: .leading)
         .chatCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibility)

@@ -257,6 +257,7 @@ struct ApprovalCode: View {
         }
         .padding(10)
         .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule))
     }
 }
 
@@ -296,6 +297,7 @@ struct ApprovalDiff: View {
         .padding(.vertical, 8)
         .textSelection(.enabled)
         .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule))
         .accessibilityIdentifier("approval-diff")
     }
 }

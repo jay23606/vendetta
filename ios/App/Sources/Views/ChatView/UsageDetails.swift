@@ -92,7 +92,7 @@ struct UsageDetails: View {
     }
 
     @ViewBuilder private func content(_ info: AgentInfo) -> some View {
-        InfoSection(title: "Model") {
+        InfoSection(title: "Runs with") {
             FactRow(label: "Model", value: info.model?.name ?? info.model?.id ?? "Not recorded")
             FactRow(label: "Provider") {
                 HStack(spacing: 6) {
@@ -181,13 +181,13 @@ struct InfoContext: View {
         if let used = context?.used {
             if let fraction = context?.fraction, let window = context?.window {
                 InfoMeter(
-                    label: "Context", used: fraction,
+                    label: "In use", used: fraction,
                     note: "\(AgentInfo.tokens(used)) of \(AgentInfo.tokens(window)) tokens")
             } else {
-                FactRow(label: "Context", value: "\(AgentInfo.tokens(used)) tokens used")
+                FactRow(label: "In use", value: "\(AgentInfo.tokens(used)) tokens used")
             }
         } else {
-            FactRow(label: "Context", value: "Not recorded")
+            FactRow(label: "In use", value: "Not recorded")
         }
     }
 }
@@ -244,7 +244,7 @@ struct InfoMeter: View {
 
     private var fill: Color {
         let used = used ?? 0
-        return used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.ready
+        return used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.ink
     }
 }
 

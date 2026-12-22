@@ -822,7 +822,7 @@ struct AudioFileRow: View {
         .padding(.vertical, 6)
         .padding(.leading, 6)
         .padding(.trailing, markable == nil ? 12 : 0)
-        .frame(maxWidth: 360, alignment: .leading)
+        .frame(maxWidth: 520, alignment: .leading)
         .chatCard(Quiet.paper)
         .accessibilityIdentifier("audio-\(blob.id)")
         .fullScreenCover(isPresented: $marking) {

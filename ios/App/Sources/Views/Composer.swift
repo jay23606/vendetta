@@ -233,6 +233,22 @@ struct Composer: View {
             if text.isEmpty { text = model.draft(topic) }
             takeForward()
             if attachments.isEmpty { attachments = model.draftAttachments(topic) }
+            #if DEBUG
+            // `MUX_OPEN_COMPOSER=attached|photo|full`: a photo attached, opened to edit, or the full composer.
+            if let shown = ProcessInfo.processInfo.environment["MUX_OPEN_COMPOSER"] {
+                let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1200)).image { drawing in
+                    UIColor.systemIndigo.setFill()
+                    drawing.fill(CGRect(x: 0, y: 0, width: 900, height: 1200))
+                    UIColor.systemOrange.setFill()
+                    drawing.cgContext.fillEllipse(in: CGRect(x: 250, y: 300, width: 400, height: 400))
+                }
+                if let data = photo.jpegData(compressionQuality: 0.8) {
+                    attachments = [OutgoingAttachment(kind: .photo, mime: "image/jpeg", data: data, preview: photo)]
+                }
+                if shown == "photo" { editing = EditingPhoto(index: 0) }
+                if shown == "full" { expanded = true }
+            }
+            #endif
             // A kept draft may already name someone.
             if text.contains("@") { askPeople() }
         }

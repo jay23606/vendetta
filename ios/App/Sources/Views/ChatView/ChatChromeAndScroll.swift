@@ -146,10 +146,9 @@ extension AppModel {
 struct ChatApprovalBanner: View {
     @Environment(AppModel.self) private var model
     let info: Topic
-    var answerable = false
 
     var body: some View {
-        ApprovalBanner(kicker: model.runsIn(info), answerable: answerable)
+        ApprovalBanner(kicker: model.runsIn(info))
     }
 }
 
@@ -419,8 +418,6 @@ struct JumpButton: View {
 struct ApprovalBanner: View {
     /// Where the agent runs, as `project · provider`, when known.
     var kicker: [String?] = []
-    /// The chat's approval card answers the dialog.
-    var answerable = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -428,15 +425,13 @@ struct ApprovalBanner: View {
                 StateGlyph(state: .approval, size: 14)
                 Text(MetaLine(["Approval"] + kicker).text)
                     .font(Quiet.Fonts.kicker)
-                    .foregroundStyle(Quiet.alarm)
+                    .foregroundStyle(Quiet.alarmInk)
                     .lineLimit(1)
             }
             Text("Approval required").font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
-            Text(answerable
-                ? "Answer it below, or in the agent's terminal."
-                : "Review it in the agent's terminal. The app never approves provider dialogs.")
+            Text("Review it in the agent's terminal. The app never approves provider dialogs.")
                 .font(.footnote)
-                .foregroundStyle(Quiet.muted)
+                .foregroundStyle(Quiet.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, Quiet.Metrics.gutter)

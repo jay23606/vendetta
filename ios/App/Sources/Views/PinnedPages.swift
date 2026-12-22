@@ -21,7 +21,7 @@ struct PinnedPagesBar: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pins.count == 1 ? "Pinned page" : "\(pins.count) pinned pages")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Quiet.faint)
+                        .foregroundStyle(Quiet.muted)
                         .lineLimit(1)
                     Text(newest.title)
                         .font(.subheadline)
@@ -34,13 +34,14 @@ struct PinnedPagesBar: View {
                     .foregroundStyle(Quiet.faint)
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Quiet.Metrics.chatEdge)
             .padding(.vertical, 6)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background { ZStack { Quiet.paper; Quiet.paper2.opacity(0.6) } }
+        .background(Quiet.paper)
+        .overlay(alignment: .bottom) { Hairline() }
         .contextMenu {
             ForEach(pins.reversed()) { pin in
                 Button(role: .destructive) { unpin(pin) } label: {
