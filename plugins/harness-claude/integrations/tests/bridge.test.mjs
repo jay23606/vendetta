@@ -1296,19 +1296,36 @@ for (const behind of [false, true]) {
     }
   });
 
-  test(`a model switch ${how} asks nothing while its hooks run, nor in the seconds their progress outlasts them`, { timeout: 4000 }, async () => {
+  test(`a model switch ${how} asks nothing here while its hooks run nor after, however long; the worker is named what it may ask`, { timeout: 4000 }, async () => {
     for (const status of ['busy', 'waiting']) {
       const c = await commanded('/model haiku', { behind });
       c.says(status, status === 'waiting' ? 'dialog open' : undefined);
       c.screen.open = true;
       // Covered before the Mod's own hook too: an organization's run first.
       await c.beat(20);
+      const { id: named, ...unseen } = c.bridge.snapshot().unseen;
+      assert.match(named, /^[a-f0-9]{32}$/);
+      assert.deepEqual(unseen, { asks: true, header: '/model', question: 'Switch model?', options: [] });
       const checked = deferred();
       const hooks = c.hooks(checked.promise);
       await c.beat(20);
       checked.resolve({});
       assert.deepEqual(await hooks, { permissionDecision: 'allow' });
-      await c.beat(19);
+      await c.beat(60);
+      assert.equal(c.bridge.snapshot().unseen.id, named);
+      await waitsAndGoes(c, behind);
+      assert.equal(c.bridge.snapshot().unseen, undefined);
+    }
+  });
+
+  test(`a model switch ${how} whose hooks are the organization's alone tells no dialog itself, asking or not`, { timeout: 4000 }, async () => {
+    // Claude never calls the Mod's hook then, and an empty append is refused under their progress as under the question.
+    for (const status of ['busy', 'waiting']) {
+      const c = await commanded('/model haiku', { behind });
+      c.says(status, status === 'waiting' ? 'dialog open' : undefined);
+      c.screen.open = true;
+      await c.beat(80);
+      assert.equal(c.bridge.snapshot().unseen.question, 'Switch model?');
       await waitsAndGoes(c, behind);
     }
   });
@@ -1343,11 +1360,15 @@ for (const behind of [false, true]) {
       c.screen.open = true;
       await c.beat(1);
       assert.equal(c.bridge.dialog, null);
+      const { unseen } = c.bridge.snapshot();
       await c.beat(1);
       const told = c.bridge.snapshot();
       assert.equal(told.state, 'input');
       assert.equal(told.can_submit, false);
       const { id: first, ...shown } = told.dialog;
+      // The same dialog as the worker may have read off the screen before.
+      if (text !== '/slow') assert.equal(first, unseen.id);
+      assert.equal(told.unseen, undefined);
       assert.deepEqual(shown, { asks: true, header: text.split(' ')[0], options: [] });
       if (!behind) await c.sent;
       assert.deepEqual(c.settled(), [behind ? 'accepted' : 'terminal']);
@@ -1388,17 +1409,6 @@ test('a command queued behind a turn is told nothing of, whatever Claude waits o
   await c.bridge.flushHeld(c.$);
   assert.deepEqual(await c.held(), ['after it']);
   assert.equal(c.runs.length, 1);
-});
-
-test('a switch still covered 10 s after its hooks asks, though the Mod allowed it: an organization\'s hook may', async () => {
-  const c = await commanded('/model haiku');
-  await c.hooks({});
-  c.says('waiting', 'dialog open');
-  c.screen.open = true;
-  await c.beat(19);
-  assert.equal(c.bridge.dialog, null);
-  await c.beat(1);
-  assert.equal(c.bridge.snapshot().dialog.header, '/model');
 });
 
 test('a command settles with its run or as accepted, its state told first; a new conversation waits for none', { timeout: 4000 }, async () => {

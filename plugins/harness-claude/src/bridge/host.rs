@@ -326,6 +326,7 @@ impl Host {
             policy_wait: waiting,
             permission_mode,
             turn: turn.clone(),
+            unseen: fresh.and_then(|s| s.unseen.clone()),
         };
         // As shown: a stale record's last state never lets an idle stop through
         // while background work runs.
@@ -661,13 +662,13 @@ impl Host {
                 } else {
                     Value::Null
                 };
-                if let Some(dialog) = self
-                    .snapshot
-                    .as_ref()
-                    .filter(|_| self.fresh())
-                    .and_then(|s| s.dialog.as_ref())
-                {
-                    response["dialog"] = json!(dialog);
+                if let Some(snapshot) = self.snapshot.as_ref().filter(|_| self.fresh()) {
+                    if let Some(dialog) = &snapshot.dialog {
+                        response["dialog"] = json!(dialog);
+                    }
+                    if let Some(unseen) = &snapshot.unseen {
+                        response["unseen"] = json!(unseen);
+                    }
                 }
                 Ok(None)
             }

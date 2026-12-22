@@ -101,8 +101,9 @@ permission dialog or other dialog, or close a panel.
   the owner's tap, or unasked on a show-only view (`/mcp`, settings) when the owner's message
   comes. Never Claude's settings.
 - Claude is said to ask only when it says so (`session.state` `waiting`), never for a refused
-  empty `prompt.fill`: any panel someone opened gives that. The one exception is Vendetta's
-  own `/model`, its hooks over, beside a background subagent, which keeps Claude `busy`.
+  empty `prompt.fill`, which any panel gives, nor by a timer. Vendetta's `/model` also asks once
+  its hook asked, or its question is on screen (`unseen`, the worker's): an organization's
+  hooks skip the Mod's.
 
 ## Hooks
 

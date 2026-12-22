@@ -98,6 +98,7 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
         policy_wait: false,
         permission_mode: word(&value["permission_mode"]),
         turn: word(&value["turn_id"]),
+        unseen: None,
     }))
 }
 

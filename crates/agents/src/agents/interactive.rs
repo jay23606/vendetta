@@ -57,6 +57,11 @@ pub struct Inspection {
     /// A dialog open in the terminal that the bridge cannot answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<vendetta_harness::native::Dialog>,
+    /// A dialog the command it runs may open, which the bridge cannot tell from
+    /// that command's progress: open once its screen asks this `question`
+    /// ([`crate::agents::dialogs::open_dialog`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen: Option<vendetta_harness::native::Dialog>,
 }
 
 // Native plans remain memory-only, including their serializable transport form.
@@ -117,6 +122,8 @@ struct Response {
     approval: Option<vendetta_harness::native::Approval>,
     #[serde(default)]
     dialog: Option<vendetta_harness::native::Dialog>,
+    #[serde(default)]
+    unseen: Option<vendetta_harness::native::Dialog>,
     /// A Mod bridge's submission's command id, which names its fate.
     #[serde(default)]
     prompt: Option<String>,
@@ -515,18 +522,6 @@ pub fn send_image(agent: &Agent, start: &str, images: &[Image], text: &str) -> R
         .send_image(images, text)
 }
 
-/// The dialog a Mod-bridged agent has open in its terminal that the bridge
-/// did not raise, as its Mod reads it.
-pub(crate) fn read_dialog(
-    agent: &Agent,
-    start: &str,
-) -> Result<Option<vendetta_harness::native::Dialog>> {
-    if !crate::agents::harness::capabilities(agent.provider.as_str()).has_mod {
-        return Ok(None);
-    }
-    Ok(inspect(agent, start)?.and_then(|inspection| inspection.dialog))
-}
-
 /// The main loop's permission dialog a natively bridged agent has open now,
 /// which the owner can answer from Vendetta; `None` when there is none to
 /// answer, or its bridge offers none (the dialog stays its terminal's).
@@ -709,6 +704,7 @@ impl Client {
             choice_supported: response.choice_supported,
             replaced: response.replaced,
             dialog: response.dialog.filter(|dialog| dialog.validate().is_ok()),
+            unseen: response.unseen.filter(|dialog| dialog.validate().is_ok()),
         }))
     }
 

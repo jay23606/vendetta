@@ -6,7 +6,10 @@
 //! an interrupt it has no event for, makes it idle, as its harness says why,
 //! and what still runs (its background tasks) names its detail
 //! (`screen_status`). An idle one quiet for a second is read every 10 s: a
-//! background task its screen shows makes it running. Reading types nothing.
+//! background task its screen shows makes it running. An agent whose Mod says
+//! its command may open a dialog the Mod cannot see (`unseen`: Claude's model
+//! switch) is read once a second while that command runs, and is input while
+//! the dialog shows. Reading types nothing.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Pane, Terminal};
@@ -15,7 +18,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use vendetta_harness::native::Blocker;
+use vendetta_harness::native::{self, Blocker, Dialog};
 use vendetta_protocol::State;
 
 /// How long a running agent's status stays unchanged before its pane is read.
@@ -39,8 +42,8 @@ enum Shown {
     Neither,
 }
 
-/// The last reading of each agent's pane, by its PID, pane, and the time of
-/// its status, so a new status reads it again: when, and
+/// The last reading of each agent's pane, by its PID, pane (and the dialog
+/// looked for), and the time of its status, so a new status reads it again: when, and
 /// what it showed.
 type Readings = HashMap<(u32, String, i64), (Instant, Shown)>;
 vendetta_instance::instance_local! {
@@ -48,32 +51,56 @@ vendetta_instance::instance_local! {
 }
 
 /// Reads each agent in `pane` as input while the pane shows a prompt its
-/// harness tells of nowhere else.
-pub fn apply(pane: &mut Pane, host: &dyn Terminal) {
+/// harness tells of nowhere else; `unseen` by pid, as its record names it.
+pub fn apply(pane: &mut Pane, host: &dyn Terminal, unseen: &HashMap<u32, Dialog>) {
     let now = chrono::Utc::now().timestamp_millis();
     for index in 0..pane.agents.len() {
         let agent = &pane.agents[index];
+        if let Some(unseen) = unseen.get(&agent.pid) {
+            // One with its own question or approval open is told that alone.
+            if matches!(agent.state, State::Idle | State::Running | State::Limited)
+                && shown(&pane.id, agent, &unseen.id, EVERY, || {
+                    if crate::agents::dialogs::on_pane(unseen, agent, Some(pane), host) {
+                        Shown::Prompt
+                    } else {
+                        Shown::Neither
+                    }
+                }) == Shown::Prompt
+            {
+                let detail = native::detail(agent.provider.as_str(), "input");
+                prompted(&mut pane.agents[index], detail);
+            }
+            continue;
+        }
         if !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts {
             continue;
         }
         if candidate(agent, now) {
-            match shown(pane, agent, host, EVERY) {
-                Shown::Prompt => prompted(&mut pane.agents[index]),
+            match shown(&pane.id, agent, "", EVERY, || read(pane, agent, host)) {
+                Shown::Prompt => prompted(&mut pane.agents[index], DETAIL.into()),
                 Shown::Idle(detail) => idled(&mut pane.agents[index], detail),
                 Shown::Running(detail) => pane.agents[index].detail = detail,
                 Shown::Neither => {}
             }
         } else if waiting(agent, now)
-            && let Shown::Running(detail) = shown(pane, agent, host, EVERY_IDLE)
+            && let Shown::Running(detail) =
+                shown(&pane.id, agent, "", EVERY_IDLE, || read(pane, agent, host))
         {
             working(&mut pane.agents[index], detail);
         }
     }
 }
 
-/// What `agent`'s pane shows, read at most once a second.
-fn shown(pane: &Pane, agent: &Agent, host: &dyn Terminal, every: Duration) -> Shown {
-    let key = (agent.pid, pane.id.clone(), agent.updated_ms);
+/// What `agent`'s pane shows, read at most once `every`, for the dialog
+/// `unseen` names apart: one command's is never taken for the next one's.
+fn shown(
+    pane: &str,
+    agent: &Agent,
+    unseen: &str,
+    every: Duration,
+    read: impl FnOnce() -> Shown,
+) -> Shown {
+    let key = (agent.pid, format!("{pane} {unseen}"), agent.updated_ms);
     let cached = {
         let mut read = READ.lock().unwrap_or_else(|poison| poison.into_inner());
         let read = read.get_or_insert_with(HashMap::new);
@@ -83,7 +110,7 @@ fn shown(pane: &Pane, agent: &Agent, host: &dyn Terminal, every: Duration) -> Sh
             .map(|(_, shown)| shown.clone())
     };
     cached.unwrap_or_else(|| {
-        let shown = read(pane, agent, host);
+        let shown = read();
         READ.lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .get_or_insert_with(HashMap::new)
@@ -140,10 +167,10 @@ fn idled(agent: &mut Agent, detail: String) {
     agent.detail = detail;
 }
 
-fn prompted(agent: &mut Agent) {
+fn prompted(agent: &mut Agent, detail: String) {
     agent.state = State::Input;
     agent.question_pending = false;
-    agent.detail = DETAIL.into();
+    agent.detail = detail;
 }
 
 #[cfg(test)]
@@ -160,7 +187,7 @@ mod tests {
         .unwrap();
         assert!(!candidate(&agent, 10_500));
         assert!(candidate(&agent, 11_000));
-        prompted(&mut agent);
+        prompted(&mut agent, DETAIL.into());
         assert_eq!((agent.state, agent.detail.as_str()), (State::Input, DETAIL));
         assert!(!agent.question_pending);
         assert!(!candidate(&agent, 20_000));
@@ -168,6 +195,16 @@ mod tests {
         working(&mut agent, "Background task: sleep 9".into());
         assert_eq!(agent.state, State::Running);
         assert!(!waiting(&agent, 20_000));
+        assert_eq!(
+            [
+                ("first", Shown::Prompt),
+                ("next", Shown::Neither),
+                ("first", Shown::Neither)
+            ]
+            .map(|(unseen, now)| shown("%1", &agent, unseen, EVERY_IDLE, || now)),
+            [Shown::Prompt, Shown::Neither, Shown::Prompt],
+            "one command's dialog was taken for the next one's"
+        );
         idled(&mut agent, "Interrupted".into());
         assert_eq!(
             (agent.state, agent.detail.as_str()),

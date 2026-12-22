@@ -84,10 +84,10 @@ under an open `/status` read running; Claude's own refusal dialog is told.
 Claude Mod dialog, `blocker.rs`, or `send_message` panel changes also run `python3 tests/claude_unblock.py`:
 with `/mcp`, `/model`'s picker, then `/resume` opened in Claude's terminal, the owner's message closes the
 panel and goes, and the picker, its Switch model?, and the unknown list are answered from their mirrored options.
-Claude Mod command or model-switch changes also run `python3 tests/claude_model_choice.py`,
-which checks an agent moves to another model and effort idle and mid-turn, passes Claude's
-switch check, and that a dialog the Mod cannot settle is told as `terminal_prompt` and holds
-input until answered, beside a background subagent too.
+Claude Mod command or model-switch changes also run `python3 tests/claude_model_choice.py`: an
+agent changes model and effort idle and mid-turn, past Claude's check; a dialog the Mod cannot
+settle holds input. `python3 tests/claude_managed_switch.py`: under an organization's
+hooks a switch asks only once the screen shows its question, and is never told as done before it is.
 Claude interrupt changes also run `python3 tests/claude_interrupt.py`, which checks a
 turn is interrupted while its model answers, while its tool runs (the command
 stops, as with Escape), while the first of two calls runs (the second never starts),

@@ -63,6 +63,10 @@ pub struct HookRecord {
     /// one: a new id while running is a new turn, even with no idle between.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
+    /// A dialog the command it runs may open, which its Mod cannot tell from
+    /// that command's progress: open once its screen asks this `question`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen: Option<vendetta_protocol::Dialog>,
 }
 
 /// The most background items a record carries.
@@ -273,6 +277,7 @@ mod tests {
             policy_wait: false,
             permission_mode: None,
             turn: None,
+            unseen: None,
         };
         let shown = record("Turn complete · ready for you").background_shown();
         assert_eq!(
@@ -313,6 +318,7 @@ mod tests {
             background_since_ms: None,
             permission_mode: mode.map(str::to_owned),
             turn: None,
+            unseen: None,
         };
         let read = || -> HookRecord {
             serde_json::from_slice(&fs::read(dir.path().join("7-s.json")).unwrap()).unwrap()

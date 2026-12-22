@@ -64,6 +64,7 @@ fn host() -> Host {
             stopped: false,
             approval: None,
             dialog: None,
+            unseen: None,
             background: Vec::new(),
             limit: None,
             auth_failed: false,
@@ -943,6 +944,25 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
         assert!(host.operation(request, &mut response).unwrap().is_none());
         response
     };
+    // One it may open unseen is named to the worker, on the record too, and is none itself.
+    let unseen = |seq: u64, question: &str| {
+        format!(
+            r#"{{"v":1,"seq":{seq},"session_id":"session","cwd":"/tmp","state":"idle","can_submit":true,"unseen":{{"id":"{}","asks":true,"header":"/model","question":{question},"options":[]}}}}"#,
+            "c".repeat(32)
+        )
+    };
+    host.control("/state", unseen(8, r#""Switch model?""#).as_bytes())
+        .unwrap();
+    let response = inspect(&host);
+    assert_eq!(response["unseen"]["question"], "Switch model?");
+    assert_eq!(response["can_submit"], true);
+    assert!(response.get("dialog").is_none());
+    let record: HookRecord = serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap();
+    assert_eq!(record.state, State::Idle);
+    assert_eq!(record.unseen.unwrap().id, "c".repeat(32));
+    host.control("/state", unseen(9, "null").as_bytes())
+        .unwrap();
+    assert!(inspect(&host).get("unseen").is_none());
     // A dialog the Mod cannot answer is served as it read it; a malformed one is not.
     let dialog = |seq: u64, id: &str| {
         format!(

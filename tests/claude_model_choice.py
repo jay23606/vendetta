@@ -89,8 +89,9 @@ def beside(root, call, tmux, slow):
          lambda: f'No background subagent works:\n{screen()}', timeout=30)
 
     slow.touch()
-    changed = call('set_agent_choice', {**key, 'model': 'opus'}, timeout=30)
-    assert changed.get('changed') is True, f'{changed}\n{screen()}'
+    # Past the 4.5 s a command may take: under way, never said to be done.
+    under_way = call('set_agent_choice', {**key, 'model': 'opus'}, timeout=30, error=True)
+    assert 'still switching' in under_way, f'{under_way}\n{screen()}'
     later = call('send_message', {**key, 'text': 'SYNTHETIC AFTER THE SWITCH'})
     assert later.get('submitted') is True and later.get('delivery') == 'waiting', later
     until = time.monotonic() + 5
@@ -265,6 +266,8 @@ def main():
             rpc.close()
         tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
+        # The worker's tool store is read-only.
+        subprocess.run(['chmod', '-R', 'u+w', str(root)], check=False)
         shutil.rmtree(root, ignore_errors=True)
 
 

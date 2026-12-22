@@ -353,6 +353,7 @@ pub(super) fn set_agent_choice(
         return reject(InputBlockReason::Working);
     }
     let mut typing_lock = None;
+    let mut unfinished = false;
     for command in &commands {
         let target = match control.typing_preflight(
             &id,
@@ -390,7 +391,28 @@ pub(super) fn set_agent_choice(
                 match vendetta_agents::agents::interactive::send_text(
                     &current, &start, command, false, None,
                 ) {
-                    Ok(_) => {}
+                    // Accepted while Claude still runs it: it may ask, which
+                    // only the screen tells, or go on for as long as its hooks
+                    // and network take, and be refused then.
+                    Ok(_) => {
+                        let inspection =
+                            vendetta_agents::agents::interactive::inspect(&current, &start)
+                                .ok()
+                                .flatten();
+                        if let Some(inspection) = inspection {
+                            if vendetta_agents::agents::dialogs::inspected(
+                                &inspection,
+                                &current,
+                                pane.as_ref(),
+                                &*control.terminals,
+                            )
+                            .is_some()
+                            {
+                                return reject(InputBlockReason::TerminalPrompt);
+                            }
+                            unfinished |= inspection.unseen.is_some();
+                        }
+                    }
                     Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {
                         let stopped =
                             vendetta_agents::agents::interactive::inspect(&current, &start)
@@ -415,6 +437,10 @@ pub(super) fn set_agent_choice(
             }
         }
     }
+    ensure!(
+        !unfinished,
+        "The agent is still switching; its details show the new model once it has."
+    );
     chosen(control, id, choice, queued)
 }
 

@@ -236,6 +236,27 @@ mod tests {
         assert_eq!(options[3].label, "Chat about this");
     }
 
+    /// A model switch the Mod sees no hook of: only the worker reads which.
+    #[test]
+    fn a_switch_asks_by_its_question_and_its_progress_is_no_choice() {
+        let ask = "  Switch model?\n  A PreModelSwitch hook asked you to confirm\n\n  FIXTURE\n\n  ❯ 1. Yes, switch to Haiku 5.5\n    2. No, go back\n\n  enter to confirm · esc to cancel";
+        let Some(Blocker::Choice { question, .. }) = blocker(&under(ask)) else {
+            panic!("not a choice");
+        };
+        assert!(question.unwrap().starts_with("Switch model?\n"));
+        // Even over a transcript that lists choices.
+        for progress in [
+            "  Running PreModelSwitch hooks… (esc to cancel)",
+            "  Checking claude-haiku-5-5…",
+        ] {
+            let screen = format!("● 1. One\n  2. Two\n{RULE}\n{progress}\n");
+            assert!(
+                matches!(blocker(&screen), Some(Blocker::Unknown { .. })),
+                "{progress}"
+            );
+        }
+    }
+
     #[test]
     fn claudes_refusal_dialog_is_its_own_text_and_choices() {
         let screen = "❯ PROMPT\n● earlier words\n────────────────────────────\n  Session paused\n\n  Fable 5.2's safeguards flagged this message.\n\n  ❯ 1. Switch to Opus 4.8\n    2. Edit prompt and retry with Fable 5.2\n\n  enter to confirm · esc to cancel\n";

@@ -53,11 +53,10 @@ const COMMAND_TICKS = 30;
 // Heartbeats between reads of what the session has cost.
 const USAGE_TICKS = 10;
 const MAX_LIMITS = 8;
-// Heartbeats in a row a command's dialog covers the prompt before it is told,
-// and that of a switch no hook the Mod sees asks about: the progress of its
-// hooks covers the prompt for a while after them, over a second under load.
+// Heartbeats in a row a command's dialog covers the prompt before it is told.
 const COMMAND_ASKS_LOOKS = 2;
-const SWITCH_ALLOWED_LOOKS = 20;
+// How the dialog Claude asks before a model switch with starts.
+const SWITCH_QUESTION = 'Switch model?';
 // Looks at a known dialog without it that close it.
 const DIALOG_CLOSED_LOOKS = 2;
 // Heartbeats Claude waits on the person in a running turn, with nothing told
@@ -126,6 +125,9 @@ export function describeElicitation(e) {
       new Set([...labels, 'Decline']).size !== values.length + 1) return { ...base, options: [] };
   return { ...asked, options: [...labels.map(label => ({ label })), decline], answer: { kind: 'choice', values: values.length } };
 }
+
+const dialogId = () => crypto.randomUUID().replaceAll('-', '');
+const commandDialog = command => ({ asks: true, header: `/${command.name}`, options: [] });
 
 const clip = (text, limit) => {
   const line = (typeof text === 'string' ? text : '').split(/\s+/).filter(Boolean).join(' ');
@@ -864,6 +866,9 @@ export class NativeBridge {
       subagents: this.suspended ? [] : this.subagents(), usage: this.usage, stopped: this.stopped,
       ...(approval ? { approval } : {}),
       ...(this.dialog ? { dialog: { id: this.dialog.id, ...this.dialog.shown } } : {}),
+      // What a model switch may ask with no hook of the Mod's called: the worker reads whether it does off the screen.
+      ...(this.command && this.command.model !== null && !this.dialog && !this.suspended
+        ? { unseen: { ...commandDialog(this.command), id: this.command.dialog, question: SWITCH_QUESTION } } : {}),
       background: this.suspended ? [] : this.background(),
       ...(this.limit && !this.suspended ? { limit: this.limit } : {}),
       ...(this.authFailed && !this.suspended ? { auth_failed: true } : {}),
@@ -1336,11 +1341,12 @@ export class NativeBridge {
   //   queued behind a turn                       held                nothing
   //   runs, whatever covers the prompt           held                nothing
   //   runs, a question or approval open          refused             that one
-  //   asks (commandAsks)                         refused             its dialog
+  //   asks (commandAsks, or a switch's question
+  //   the worker reads off the screen)           refused             its dialog
   //   its dialog closed, still runs              held                nothing
   //   over, or its conversation is               goes after the held nothing
   startCommand(api, id, name, args) {
-    const command = { id, name, model: name === 'model' ? args.trim().toLowerCase() : null, hooks: null, looks: 0, asked: 0 };
+    const command = { id, name, model: name === 'model' ? args.trim().toLowerCase() : null, asks: false, looks: 0, dialog: dialogId() };
     this.command = command;
     command.told = new Promise(resolve => { command.tell = () => resolve('terminal'); });
     let run;
@@ -1359,12 +1365,13 @@ export class NativeBridge {
   // it waits, and something covers the prompt at two looks in a row. The one
   // exception is a model switch, over whose dialog a background subagent keeps
   // Claude busy. A switch's hooks cover the prompt too, asking nothing, so it
-  // asks only once they are over (checkSwitch).
+  // asks here only once one of them did (checkSwitch). Claude leaves the Mod's
+  // out where an organization has its own: `unseen` is for that.
   async commandAsks(api, command) {
     const may = () => this.currentTurn === null && !this.suspended && !this.question() && !this.asking() &&
-      (command.model === null ? this.waitingOn !== null : command.hooks !== null && (this.waitingOn !== null || this.busy));
+      (command.model === null ? this.waitingOn !== null : command.asks && (this.waitingOn !== null || this.busy));
     command.looks = may() && await this.covered(api) && may() ? command.looks + 1 : 0;
-    return command.looks >= (command.hooks === 'allowed' ? SWITCH_ALLOWED_LOOKS : COMMAND_ASKS_LOOKS) && this.command === command && !this.dialog;
+    return command.looks >= COMMAND_ASKS_LOOKS && this.command === command && !this.dialog;
   }
   // Whether a dialog holds Claude's keys: an empty append at the caret
   // changes nothing, and Claude refuses it under one. Unknown is none.
@@ -1377,10 +1384,10 @@ export class NativeBridge {
   }
   // A dialog Claude opened that the Mod did not raise, keyed by what raised
   // it, told once: one closed is never opened again.
-  openDialog(api, key, shown) {
+  openDialog(api, key, shown, id = dialogId()) {
     if (this.dialog?.key === key || this.closedDialogs.includes(key)) return;
     if (this.dialog) this.forget(this.dialog.key);
-    this.dialog = { key, id: crypto.randomUUID().replaceAll('-', ''), shown, quiet: 0 };
+    this.dialog = { key, id, shown, quiet: 0 };
     void this.publish(api);
   }
   closeDialog(api, key = this.dialog?.key) {
@@ -1423,7 +1430,8 @@ export class NativeBridge {
       const command = this.command;
       if (command && await this.commandAsks(api, command)) {
         command.looks = 0;
-        this.openDialog(api, `command:${command.id}:${++command.asked}`, { asks: true, header: `/${command.name}`, options: [] });
+        this.openDialog(api, `command:${command.id}:${command.dialog}`, commandDialog(command), command.dialog);
+        command.dialog = dialogId();
         command.tell();
       }
       return;
@@ -1455,10 +1463,10 @@ export class NativeBridge {
     const asked = typeof e.requested_model === 'string' ? e.requested_model.toLowerCase() : 'default';
     const command = e.source === 'command' && this.command?.model === asked ? this.command : null;
     if (!command) return run();
-    command.hooks = null;
+    command.asks = false;
     const result = await run();
     const stands = result.block !== undefined || result.permissionDecision !== undefined;
-    command.hooks = result.permissionDecision === 'ask' ? 'ask' : 'allowed';
+    command.asks = result.permissionDecision === 'ask';
     return stands ? result : { ...result, permissionDecision: 'allow' };
   }
   // Claude runs a mod's prompt only once idle, but folds typed prompts into the
