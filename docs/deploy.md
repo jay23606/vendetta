@@ -18,7 +18,7 @@ install = true
 web = true
 
 # Optional: remote SSH host (e.g. a coordinator host).
-# Active-request gating and binary swaps stream scripts/deploy/remote_active.sh and remote_swap.sh over SSH.
+# Active-request gating, binary swaps, their verification and rollbacks stream scripts/deploy/remote_*.sh over SSH.
 # [deploy.hosts.coordinator]
 # role = "ssh"
 # ssh = "me@coordinator.example"
@@ -35,10 +35,12 @@ web = true
 # [deploy.hosts.remote_builder]
 # role = "agent"
 # ssh = "build-mac"                        # optional SSH destination; the script runs in `bash -s`
-# place = "build-mac"                      # Vendetta place name for the remote host
+# place = "build-mac"                      # Vendetta place name for the remote host; required with
+#                                          # `ssh` too, where it only names the logs and the step
 # worker_id = "<worker-id>"                # worker ID in `vendetta coordinator workers --json`
 # provider = "<provider>"                  # harness provider to launch the update agent with
 # login = "<login>"                        # provider login name
+#                                          # (provider and login are unused with `ssh`)
 # cwd = "/Users/me/src/vendetta"           # absolute repository path on the remote host
 # coordinator_ssh = "me@coordinator.example"  # optional SSH host to query coordinator workers; omit for local
 # launchd_labels = ["dev.vendetta.notify", "dev.vendetta.schedule"]
@@ -62,8 +64,8 @@ enabled = false
 enabled = false
 # build_ssh = "build-mac"                  # SSH destination that builds the unsigned IPA, or:
 # build_place = "build-mac"                # Vendetta place that builds it through an agent
-# build_cwd = "/Users/me/src/vendetta"     # absolute repository path on build_place
-# upload_ssh = "me@deploy-host"            # how build_place reaches this host (default user@hostname)
+# build_cwd = "/Users/me/src/vendetta"     # absolute repository path on the build host
+# upload_ssh = "me@deploy-host"            # how the build host reaches this one with scp (default user@hostname)
 # app_id = "<app-store-connect-app-id>"
 # signing_dir = "/path/to/appstore-signing"  # folder on this host, read by ios/scripts/sign-ipa.sh
 # App Store Connect API key: secret references (preferred when set)...
@@ -82,8 +84,22 @@ enabled = false
 scripts/deploy/round.sh COMMIT_OR_REF TAG [--config PATH] [--dry-run] [--skip-tier] [--tier-only] [--rollback TAG]
 ```
 
-Secrets are referenced through `vendetta secret` (`pass://...`) or as paths to files on the deploy host, never paths into the repo. The signing folder and key files stay on the deploy host: the build place only builds the unsigned IPA.
+Secrets are referenced through `vendetta secret` (`pass://...`) or as paths to files on the deploy host, never paths into the repo. The signing folder and key files stay on the deploy host: the build host only builds the unsigned IPA.
 
 - `signing_dir`: the distribution signing set `ios/scripts/sign-ipa.sh` reads: `adhoc.p12` and `adhoc.password` (certificate and its password), `adhoc.mobileprovision` (the app's App Store profile), optionally `share.mobileprovision` and `widget.mobileprovision` (the share and Live Activities extensions') and `display_name`.
 - `asc_key_*_secret`: the App Store Connect API key's ID, issuer ID and `.p8` text. Used when `asc_key_secret` is set.
 - `asc_key_json` and `asc_key_file`: otherwise, a JSON file `{"key_id": "...", "issuer_id": "..."}` and the key's `.p8` file.
+
+## Remote hosts and TestFlight
+
+These steps go on after the round ends. Each log under `deploy/logs` ends with its result: `agent-<place>-<tag>.log` with `agent-done 0` or `agent-done 1`, `tf-<tag>.log` with `tf-done 0` or `tf-done 1`. The people update (`people-<tag>.log`) and the iOS checks (`ios-<tag>.log`) do the same. A failed step sounds an alert in the chat of the agent that ran the round, or in the root chat when none did, and the round prints one that could not start.
+
+- An update succeeds when `install.sh` ended with status 0 and built the web client if the host installs it (which needs Bun and `wasm-bindgen` there), the `launchd_labels` are loaded, and the worker is linked at the commit.
+- An update waits up to an hour for the host's agents to end their turns, and goes ahead without their answer only after about a minute in which the service manager there (systemd or launchd) shows no process for a worker service that is enabled or active. A worker that keeps crashing takes a few minutes. Otherwise nothing is installed, and the log says why.
+- After a failed update, running a round again at the same commit installs again: over SSH also when it left the worker down, through an agent only while the worker is linked.
+- A TestFlight build covers every `ios/` change since the last one App Store Connect accepted, so the round after a failed build makes up for it.
+- One round's TestFlight step runs at a time, from choosing the build number to the upload; the next waits for up to 2 hours, then fails. With `build_place` the round itself waits, and says so, as only its session can start the agent.
+- One update runs on a host at a time. Another round's fails with `another deploy is using ...: nothing done`.
+- `the script may still be running` means the connection dropped, or no exit status came within 90 minutes. Until the script ends there, a new run is refused.
+- The remote host needs `git` and `python3`, and key access to `origin`; a build host also needs `scp` access to `upload_ssh`. With `ssh` or `build_ssh`, this host needs key access to the remote one, from a key file or this session's SSH agent.
+- On a Mac, the workers keep the PATH in `dev.vendetta.notify.plist`; folders only the installing session has are added after it.
