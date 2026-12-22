@@ -186,8 +186,6 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     @Binding var text: String
     @Binding var attachments: [OutgoingAttachment]
     var placeholder: String
-    /// Takes attachments: the + and pasted images.
-    var attaches = true
     /// A finished voice note; nil offers none.
     var voice: ((OutgoingAttachment) -> Void)?
     /// Why a voice note can't be sent now, whatever is written; nil when it can.
@@ -232,10 +230,6 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
             ComposerField(
                 text: $text, focused: $focused, placeholder: placeholder, fills: true, textStyle: .body, editor: editor
             ) { pasted in
-                guard attaches else {
-                    model.toast = .init(text: "This message can't take attachments.", isError: true)
-                    return
-                }
                 AttachButton.attach(pasted, to: $attachments, model: model)
             }
             .padding(.horizontal, 16)
@@ -272,7 +266,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     }
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
-                    if attaches { AttachButton(attachments: $attachments) }
+                    AttachButton(attachments: $attachments)
                     Spacer(minLength: 0)
                     beside?(canSend)
                 }

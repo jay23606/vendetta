@@ -27,6 +27,8 @@ final class FormDrafts {
         fileprivate var ids: Set<UUID>
     }
 
+    static let newAgent = "new agent"
+
     private var open: [UUID: Open] = [:]
     /// The newest last.
     private var kept: [Kept] = []
@@ -49,6 +51,11 @@ final class FormDrafts {
     }
 
     func keep(_ draft: Any, for form: String) { kept.append(Kept(form: form, draft: draft)) }
+
+    /// Whether `form` stands to be filled in: not being sent, sent or closed.
+    func takes(_ form: String) -> Bool {
+        open.contains { id, open in open.form == form && !open.sent && !sending.contains(id) && !open.closing() }
+    }
 
     /// What `form` kept last, given once.
     func take<Draft>(_ form: String, as: Draft.Type = Draft.self) -> Draft? {

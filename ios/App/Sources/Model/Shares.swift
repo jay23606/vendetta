@@ -42,6 +42,7 @@ extension AppModel {
                     // The owner went elsewhere while its files were prepared.
                     if stayed(from) { show(.topic(id)) }
                 case .newChat(let project):
+                    guard !attachments.isEmpty || !record.caption.isEmpty else { return }
                     sharedProject = project
                     if !record.caption.isEmpty {
                         sharedCaption = [sharedCaption, record.caption].compactMap { $0 }.joined(separator: "\n")
@@ -51,6 +52,15 @@ extension AppModel {
             }
         }
         if !waits { sharedFrom = nil }
+    }
+
+    /// Opens the new agent form for what another app shared, over whatever stands; one being filled in takes it itself.
+    func openShared() {
+        guard hasCredentials, shared != nil, !forms.takes(FormDrafts.newAgent) else { return }
+        closeCovers {
+            guard self.shared != nil, self.newAgentAsk == nil else { return }
+            self.newAgentAsk = NewAgentAsk(project: self.sharedProject, draft: nil)
+        }
     }
 
     /// Moves a shared file into a staged folder of its own under the name it

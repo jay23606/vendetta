@@ -2391,6 +2391,48 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.listing.projectName(topic), Kit.constants.chats)
     }
 
+    /// A manager's request goes with its files, and the chat shows them.
+    func testAManagersRequestCarriesItsFiles() async throws {
+        defer {
+            MockSocket.created = []
+            MockSocket.newGroups = [:]
+            MockSocket.lastCreate = nil
+            MockSocket.firstMessages = [:]
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let plan = OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: "plan.txt")
+        let project = ProjectSession(name: "vendetta", cwd: "/home/me/projects/vendetta")
+        let started = await model.startAgent(in: project, provider: nil, manager: true, task: "Ship it", attachments: [plan])
+        XCTAssertTrue(started)
+        let sent = try XCTUnwrap(MockSocket.lastCreate)
+        XCTAssertEqual(sent["task"].string, "Ship it")
+        XCTAssertNil(sent["prompt"].string)
+        XCTAssertEqual(sent["attachments"].array?.first?["file_name"].string, "plan.txt")
+        guard case .topic(let id?) = model.path.last else { return XCTFail("the chat did not open") }
+        let shown = await wait { model.state.latest(id)?.text == "Ship it" }
+        XCTAssertTrue(shown)
+    }
+
+    /// What another app shares opens the new agent form, unless one is being filled in: that takes it.
+    func testWhatIsSharedOpensAFormUnlessOneStands() async throws {
+        let model = model()
+        let form = UUID()
+        model.forms.opened(form, FormDrafts.newAgent) { nil }
+        model.shared = []
+        model.sharedProject = "shop"
+        model.openShared()
+        XCTAssertNil(model.newAgentAsk)
+        // One being sent takes nothing more, and nothing is lost.
+        let going = model.forms.send(FormDrafts.newAgent)
+        XCTAssertFalse(model.forms.takes(FormDrafts.newAgent))
+        model.forms.settle(going, taken: true)
+        model.openShared()
+        XCTAssertEqual(model.newAgentAsk?.project, "shop")
+        XCTAssertNotNil(model.shared)
+    }
+
     /// New agent in team: `in_team` names the manager's chat, and the new chat
     /// is beneath it, muted, from its first frame.
     func testANewAgentInATeamNamesItsManagerAndStartsBeneathIt() async throws {

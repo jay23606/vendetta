@@ -290,7 +290,7 @@ extension AppModel {
     /// refusal starts nothing. A manager starts with `members` as its team and
     /// is briefed with `task`. An agent's `prompt` is its
     /// first message, shown in the chat at once and sent once it takes input,
-    /// with `attachments`, photos and voice notes. An `ephemeral` one goes
+    /// with `attachments`: photos, files or a voice note, as a manager's `task` has them too. An `ephemeral` one goes
     /// once idle for the server's `ephemeral_after_ms`. `from` is where Start was tapped, when it was before this.
     @discardableResult
     func startAgent(
@@ -304,7 +304,6 @@ extension AppModel {
         if ephemeral { args["ephemeral"] = true }
         // A manager's chat: the new agent, or sub-manager, starts in its team.
         if let inTeam { args["in_team"] = .string(inTeam) }
-        // A manager takes only a voice note, its transcript the request.
         if !attachments.isEmpty { args[Self.createAttachmentsKey] = .array(attachments.map(\.wire)) }
         if manager {
             args["manager"] = true
