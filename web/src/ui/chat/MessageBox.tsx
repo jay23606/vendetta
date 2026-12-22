@@ -29,9 +29,11 @@ function useWaiting(topic: string, running: boolean) {
     const provider = s.state.topics[topic]?.provider ?? s.history?.find((e) => e.topic === topic)?.provider;
     return !!provider && !!s.harnesses.find((h) => h.id === provider)?.capabilities.includes("delivers_now");
   });
+  // What an agent starts with stands in the chat already, and waits here once it is up.
+  const starts = useApp((s) => !!s.state.topics[topic]?.start);
   const [ordering, setOrdering] = useState(false);
   const [busy, setBusy] = useState<string>();
-  const { cards, paused } = useMemo(() => chat.queued(store.state, topic, running, deliversNow), [topic, queue, waitingKey, running, deliversNow]);
+  const { cards, paused } = useMemo(() => chat.queued(store.state, topic, running, deliversNow), [topic, queue, waitingKey, running, starts, deliversNow]);
   // A press the worker refuses leaves the card as it was: it frees again with the card's state, or after a while.
   useEffect(() => {
     setBusy(undefined);
@@ -156,9 +158,7 @@ function Strip({ topic, info, away }: { topic: string; info: Topic; away: boolea
   const progress = useApp((s) => s.state.progress[topic]);
   const queue = useApp((s) => s.state.queues[topic]);
   const lost = useApp((s) => s.state.droppedQueues[topic]?.length ?? 0);
-  const all = useWaiting(topic, running);
-  // The message an agent starts with stands in the chat already; only what waits behind it is queued.
-  const waiting = info.start ? { ...all, cards: all.cards.filter((c) => c.waits === "queue") } : all;
+  const waiting = useWaiting(topic, running);
   const [open, setOpen] = useState<boolean>(() => readLocal("progressExpanded", false));
   // The plan as one line, as the kit counts it.
   const plan = useMemo(() => (progress ? chat.planBar(store.state, topic) : undefined), [topic, progress]);
@@ -215,7 +215,7 @@ function Strip({ topic, info, away }: { topic: string; info: Topic; away: boolea
     </>
   );
   // All it shows, read aloud: the time to the minute, so the name keeps still.
-  const since = said?.sinceMs !== undefined && Date.now() - said.sinceMs >= 60_000 && elapsedText(Date.now() - said.sinceMs).replace(/ \d+s$/, "");
+  const since = said?.sinceMs !== undefined && Date.now() - said.sinceMs >= 60_000 && elapsedText(Date.now() - said.sinceMs);
   const label = says && [`${shown ? "Hide" : "Show"} ${progress ? "Progress" : "details"}: ${says.text}`, since, ...beside.map(({ text }) => text), done].filter(Boolean).join(", ");
   return (
     <>
@@ -257,12 +257,12 @@ function TerminalAnswer({ topic, info }: { topic: string; info: Topic }) {
   );
 }
 
-export function MessageBox({ topic, info, away, answerable, children }: { topic?: string; info?: Topic; away: boolean; /** A card in the chat takes the approval it waits for. */ answerable: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
+export function MessageBox({ topic, info, away, terminal, children }: { topic?: string; info?: Topic; away: boolean; /** It waits for an approval no card in the chat takes, its terminal here. */ terminal: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
   return (
     <div className="box">
       {topic && info?.start && <StartCard topic={topic} start={info.start} />}
       {topic && info && <Strip key={topic} topic={topic} info={info} away={away} />}
-      {topic && info?.state === "approval" && !away && !answerable && <TerminalAnswer topic={topic} info={info} />}
+      {topic && info && terminal && <TerminalAnswer topic={topic} info={info} />}
       {children}
     </div>
   );

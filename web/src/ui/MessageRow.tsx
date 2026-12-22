@@ -2,7 +2,7 @@
 import { AlertCircle, ChevronRight, AppWindow, FilePen, FileText, Globe, Highlighter, BellRing, Bot, Brain, CalendarClock, Clock, Mic, UsersRound, Link, Loader2, Check, CheckCheck, CircleCheck, CircleX, Copy, CornerUpLeft, History, MoreHorizontal, RotateCw, ScrollText, Share, Trash2, User, Volume2, Puzzle, SquareTerminal, Terminal, Wrench } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type AlertSound, alertLabel } from "../kit/alerts";
-import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, sourceLabel, takesInput, unreachableWorker } from "../kit/models";
+import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, sourceLabel, takesInput } from "../kit/models";
 import { isVideo, isVisual } from "../kit/media";
 import { noteForMe, noteHeading, photoLink } from "../kit/mentions";
 import type { LiveEdit, Note, Part, SharedFrom, ToolRun, WorkKind } from "../kit/wire";
@@ -10,6 +10,7 @@ import { type ViewerItem, openMedia } from "../model/viewer";
 import { pageLinkTarget, pageName } from "../kit/pages";
 import { isReference, linkedReference } from "../kit/references";
 import { questionCard, showsButtons } from "../kit/question";
+import { outOfReach } from "../kit/rowLook";
 import { formatTime } from "../kit/time";
 import { UNCONFIRMED, store, useApp } from "../model/store";
 import * as chat from "../kit/chatState";
@@ -664,9 +665,9 @@ export const MessageRow = memo(function MessageRow({
   const collapsed = useApp((s) => s.collapsed.includes(message.id));
   // A note is between people: nothing in it answers the agent.
   const note = message.note;
-  // Another worker's chat out of reach is read-only: its questions and approvals take no answer here,
+  // A chat whose agent is out of reach is read-only: its questions and approvals take no answer here,
   // and nothing in it is replied to.
-  const readOnly = useApp((s) => !!message.topic && !!unreachableWorker(s.state.topics[message.topic], s.endpoints));
+  const readOnly = useApp((s) => !!message.topic && outOfReach(s.state.topics[message.topic], s.endpoints));
   const onReply = note || readOnly ? undefined : replyTo;
   const speaking = useApp((s) => s.speaker.current?.id === message.id);
   const loading = useApp((s) => s.speaker.current?.id === message.id && s.speaker.loading);

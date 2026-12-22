@@ -2534,7 +2534,7 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Photos and Videos: zoom, filmstrip, frame steps, 0.25–2×, mute, PiP, Share, Save; pinch and swipe"
+       "how": "Photos and videos: zoom, filmstrip, frame steps, 0.25–2×, mute, PiP, Share, Save; pinch and swipe"
       },
       "web": {
        "level": "full",

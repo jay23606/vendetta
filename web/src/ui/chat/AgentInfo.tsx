@@ -15,7 +15,7 @@ import { contextLine, percentOf, providerName, recordedAgo, tokens } from "../..
 import { ago } from "../../kit/words";
 import { osName } from "../../kit/workers";
 import { store, useApp } from "../../model/store";
-import { Button, ChatPicture, type Confirmation, Dialog, Menu, type MenuItem, ProviderIcon, SANDBOX_DOWN, Spinner, StateGlyph, TopicGlyph, WorkerGlyph, cx, separator, useMenu } from "../common";
+import { Button, ChatPicture, type Confirmation, Dialog, Menu, type MenuItem, ProviderIcon, SANDBOX_DOWN, Spinner, StateGlyph, TopicGlyph, WorkerGlyph, cx, separator, useMenu, useShown } from "../common";
 import { ModelPicks } from "../ModelPicks";
 import { NewChat } from "../NewChat";
 import { StartStatus } from "../Start";
@@ -26,7 +26,7 @@ import { useMinute } from "../minute";
 import { copyToClipboard } from "../plugin/Forward";
 import { useRowWords } from "../rowWords";
 import { isTextField, usePhone } from "../viewport";
-import { Since, useStanding, useStrip } from "./strip";
+import { Since, useStrip } from "./strip";
 
 /** Team members listed before "Show all". */
 const MEMBERS = 6;
@@ -329,7 +329,8 @@ function Notes({ info }: { info: Topic }) {
 
 /** What it is at, in words and since when, with what it asks or the step in hand; of one ready or ended, when it last did something. */
 function State({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
-  const { strip, state, dimmed } = useStanding(topic, info);
+  const strip = useStrip(topic);
+  const { state, dimmed } = useShown(info);
   const doing = useStrip(topic, true);
   const { ask } = useRowWords(info);
   const active = useApp((s) => chat.activity(s.state, info));
@@ -341,7 +342,7 @@ function State({ topic, info, away }: { topic: string; info: Topic; away: boolea
       <ChatPicture avatar={info.avatar} size={32} />
       <StateGlyph state={state} size={16} />
       {info.start ? <StartStatus start={info.start} /> : <strong>{words}</strong>}
-      {strip?.sinceMs ? <Since ms={strip.sinceMs} className="about__since" /> : !strip && active > 0 && <span className="about__since">last active {ago(active) === "now" ? "just now" : `${ago(active)} ago`}</span>}
+      {strip?.sinceMs ? <Since ms={strip.sinceMs} className="about__since" /> : (!strip || state === "exited") && active > 0 && <span className="about__since">last active {ago(active) === "now" ? "just now" : `${ago(active)} ago`}</span>}
       {says && says !== words && <p className="about__says">{says}</p>}
     </div>
   );

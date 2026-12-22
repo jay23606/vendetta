@@ -3,7 +3,7 @@
 // (its state, what it waits for, the running tool, where it runs, its subagents and
 // manager, the open question's or approval's answers) and the app's own Open chat,
 // Terminal, Stop, and Resume. The plugin's `actions` are extra buttons, such as Show team.
-import { allows } from "../../kit/sharing";
+import { allows, groupTitle } from "../../kit/sharing";
 import { ChevronDown, ChevronUp, Clock, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
@@ -12,9 +12,11 @@ import { type OverviewAgent } from "../../kit/overview";
 import { questionCard } from "../../kit/question";
 import { type UiAsk, type UiOn, lastReply, todoShare } from "../../kit/ui";
 import { store, useApp } from "../../model/store";
+import { useAnswerGuard } from "../answerGuard";
 import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
 import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, StateGlyph, UnreadBadge, colorStyle, colored, cx, entryPlace, separator, useMenu, usePlace, useProjectColor, useShown } from "../common";
 import { useStrip } from "../chat/strip";
+import { useSharedStart } from "../Sharing";
 import { Markdown } from "../Markdown";
 import { useRowWords } from "../rowWords";
 import { Age } from "./motion";
@@ -119,6 +121,12 @@ const UNDER = ["manager"] as const;
 
 const openChat = (topic?: string) => topic && store.show({ kind: "topic", topic });
 
+/** What a card's answers go to, `state` as the card draws it: its words are of the same message (`chat.asking`). */
+function askedOf(state: chat.ChatState, topic: string | undefined, at: AgentState): Message | undefined {
+  const id = topic && chat.asking(state, topic, at)?.message;
+  return id ? chat.find(state, topic, id) : undefined;
+}
+
 /** One answer on a card; `answer` is what the keyboard presses it by. */
 function AnswerButton({ answer, filled, title, onClick, children }: { answer: string; filled?: boolean; title?: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -129,19 +137,15 @@ function AnswerButton({ answer, filled, title, onClick, children }: { answer: st
 }
 
 /** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more
- * opens the chat. `state` as the card draws it, whose words are of the same message (`chat.asking`). */
-function Answers({ topic, state, onPressed }: { topic?: string; state: AgentState; onPressed: () => void }) {
-  const asked = useApp((s) => {
-    const id = topic && chat.asking(s.state, topic, state)?.message;
-    return id ? chat.find(s.state, topic, id) : undefined;
-  });
+ * opens the chat. `held`: its answers take no press yet. */
+function Answers({ topic, asked, held, onPressed }: { topic?: string; asked?: Message; held: (message: string) => boolean; onPressed: () => void }) {
   const press = (button: Choice, message: Message) => {
-    if (store.press(button, message)) onPressed();
+    if (!held(message.id) && store.press(button, message)) onPressed();
   };
   const [allow, deny] = asked?.approval ? [buttonOf(asked, "allow"), buttonOf(asked, "deny")] : [];
   if (asked && allow && deny) {
     return (
-      <div className="card__actions dash-card__answers">
+      <div key={asked.id} className="card__actions dash-card__answers">
         <AnswerButton answer="approve" filled onClick={() => press(allow, asked)}>
           {allow.text}
         </AnswerButton>
@@ -157,7 +161,7 @@ function Answers({ topic, state, onPressed }: { topic?: string; state: AgentStat
   if (question && card && card.submitsOnPick && !card.multi && card.options.length && (card.steps ?? 1) <= 1) {
     const options = [...card.options].sort((a, b) => Number(b.recommended) - Number(a.recommended));
     return (
-      <div className="card__actions dash-card__answers">
+      <div key={question.id} className="card__actions dash-card__answers">
         {options.map((option, index) => (
           <AnswerButton key={option.button.data} answer={String(index + 1)} filled={option.recommended} title={option.detail} onClick={() => press(option.button, question)}>
             {option.label}
@@ -228,6 +232,10 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const messages = useApp((s) => (agent.topic ? s.state.messages[agent.topic] : undefined));
   const manager = useApp((s) => (topic && !topic.master ? s.managerNameOf(topic.id) : undefined));
   const unread = useApp((s) => (topic ? chat.unread(s.state, topic.id) : 0));
+  // The chat's own project: another person's may bear the name of one's own, and its agents start at its sharer's.
+  const group = useApp((s) => (topic?.group ? s.state.groups[topic.group] : undefined));
+  const project = group ? groupTitle(group) : groupTitle({ name: agent.project, sharedBy: agent.shared?.by });
+  const shared = useSharedStart(group ?? (agent.shared && { id: "", name: agent.project, sharedBy: agent.shared.by }));
   const menu = useMenu();
   const [replyExpanded, setReplyExpanded] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -237,6 +245,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const shown = useShown(topic, agent.state);
   const state: AgentState = resuming ? "starting" : topic ? shown.state : agent.state;
   const words = useRowWords(topic, state);
+  const asked = useApp((s) => (answers ? askedOf(s.state, agent.topic, state) : undefined));
+  const held = useAnswerGuard([{ topic: agent.topic, message: asked?.id }]);
   const runsAt = usePlace(topic, UNDER);
   const place = topic ? runsAt : entryPlace(agent);
   const ended = agent.state === "exited";
@@ -263,8 +273,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
     out.onfinish = () => onAnswered(cardKey);
   };
 
-  // Nothing reaches one out of reach.
-  const canReplyInline = Boolean(live && allows(live.shared, "send") && state !== "unknown");
+  const reached = state !== "unknown";
+  const canReplyInline = Boolean(live && reached && allows(live.shared, "send"));
   const resume = () =>
     onConfirm(resumeConfirmation({ id: agent.id, provider: agent.provider, project: agent.project, title: agent.title, state: "exited", updatedMs: agent.updated_ms, exited: true, conversationKey: agent.conversation_key, topic: agent.topic, muted, kept: false, ephemeral: false }));
   const replyShowing = !["question", "approval", "limited", "running", "starting"].includes(state);
@@ -290,10 +300,11 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
     ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),
   ];
+  const start = shared.own ? onNewAgent && (() => onNewAgent(agent.project)) : shared.start;
   const projectItems: MenuItem[] = agent.project
     ? [
-        { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
-        ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
+        { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project }) },
+        ...(start ? [{ label: `New agent in ${project}`, icon: <FolderPlus size={15} />, onSelect: start }] : []),
       ]
     : [];
   const deleteItems: MenuItem[] = ended && (agent.conversation_key || agent.id)
@@ -322,7 +333,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   );
   let line: React.ReactNode = null;
   if (waits) {
-    line = <AskLine text={words.ask ?? agent.detail} />;
+    // Without a chat here, only the Overview knows what it asks.
+    line = <AskLine text={(!topic && agent.detail) || words.ask || agent.detail} />;
   } else if (state === "running" || state === "starting") {
     // Its plan's step or its call, as its message box says it.
     const text = doing && doing.text !== stateLabel.running ? doing.text : agent.detail;
@@ -414,7 +426,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
                   <MessageSquareText size={14} />
                 </button>
               )}
-              {live && (
+              {live && reached && (
                 <button type="button" className="icon-button" onClick={() => store.inspect(live.id)} aria-label={`Terminal of ${agent.title}`} title="Terminal">
                   <SquareTerminal size={14} />
                 </button>
@@ -424,7 +436,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
                   <UiIcon icon={a.icon} size={14} />
                 </button>
               ))}
-              {live && !live.shared && !live.master && (
+              {live && reached && !live.shared && !live.master && (
                 stopControl.phase === "force_stop" ? (
                   <button type="button" className="icon-button" onClick={() => onConfirm(forceStopConfirmation(live.id))} disabled={forcing} aria-label={`Force stop ${agent.title}`} title={stopControl.label}>
                     <OctagonX size={14} />
@@ -460,7 +472,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
             </button>
           </form>
         )}
-        {answers && <Answers topic={agent.topic} state={state} onPressed={collapse} />}
+        {answers && <Answers topic={agent.topic} asked={asked} held={held} onPressed={collapse} />}
       </div>
       {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}

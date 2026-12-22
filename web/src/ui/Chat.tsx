@@ -5,7 +5,7 @@ import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
 import { type Message, type Pin, rowMessages, stateLabel, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
-import { type RowFacts, rowLook } from "../kit/rowLook";
+import { type RowFacts, outOfReach, rowLook } from "../kit/rowLook";
 import { type ChatAction as ShareAction, allows, inputBlocked } from "../kit/sharing";
 import type * as Wire from "../kit/wire";
 import { type Outgoing, store, useApp, voiceModeOn } from "../model/store";
@@ -24,7 +24,7 @@ import { UsageDialog } from "./Usage";
 import { VoicePanel, VoicePill } from "./Voice";
 import { SharedInputLine } from "./Sharing";
 import { chatTarget, deleteConfirmation } from "./chatActions";
-import { Button, type Confirmation, ConfirmDialog, Empty, Spinner, UnreadBadge, cx } from "./common";
+import { Button, type Confirmation, ConfirmDialog, Empty, Spinner, UnreadBadge, cx, useShown } from "./common";
 import { SnoozeDialog } from "./lifecycle";
 import { OPENING_TEXT, filling } from "./opening";
 import { usePullUpToRefresh } from "./touch";
@@ -87,7 +87,11 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const away = useApp((s) => unreachableWorker(info, s.endpoints));
   const direct = useApp((s) => !!s.direct);
   const pairedWorker = useApp((s) => s.pairedWorker);
-  const awayNote = useApp((s) => (away ? (s.endpoints?.unreachableNote(away.name) ?? "") : ""));
+  // Its sandbox down or its share out of reach keeps an answer or a message from it as its host does.
+  const unheard = useApp((s) => outOfReach(info, s.endpoints));
+  const standing = useShown(info).state;
+  const down = info?.sandbox && info.sandbox.state !== "running" ? `This chat is read-only until ${info.sandbox.name} runs again.` : "";
+  const awayNote = useApp((s) => (away ? (s.endpoints?.unreachableNote(away.name) ?? "") : down));
   const historyProvider = useApp((s) => (topic && !info?.provider ? s.history?.find((e) => e.topic === topic)?.provider : undefined));
   const provider = info?.provider ?? historyProvider;
   const stoppedEntry = useApp((s) => (topic && shared && info?.sandbox?.state === "stopped" ? s.history?.find((e) => e.topic === topic && e.exited) : undefined));
@@ -186,7 +190,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
 
   const lastId = messages[messages.length - 1]?.id;
   // The newest question still waiting takes 1–9 and Ctrl+Enter, whatever came after it.
-  const waitingId = [...messages].reverse().find((m) => !!m.question && !m.answered && !isResolvedMenu(m) && showsButtons(m, shared))?.id;
+  const waitingId = [...messages].reverse().find((m) => !!m.question && !m.answered && !isResolvedMenu(m) && !unheard && showsButtons(m, shared))?.id;
   // This device ended the turn: marked under it until a newer message.
   const interruptedHere = useApp((s) => !!topic && !!lastId && s.interrupted.get(topic) === lastId) && !running;
   // Vendetta marks the message too, for every device and a reload: the mark then sits under it.
@@ -433,7 +437,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {refreshPull.indicator}
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
-        <MessageBox topic={topic} info={info} away={!!away} answerable={messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
+        <MessageBox topic={topic} info={info} away={!!away} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
           {topic && info?.ended && info.state === "exited" ? (
             <div className="shared-line ended-line" role="status">
               <span>{info.ended}</span>
@@ -441,7 +445,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 Delete
               </Button>
             </div>
-          ) : away ? (
+          ) : away || (unheard && !blocked) ? (
             <div className="shared-line" role="status">
               <Server size={14} aria-hidden />
               <span>{awayNote}</span>

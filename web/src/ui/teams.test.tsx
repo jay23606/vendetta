@@ -682,9 +682,9 @@ test("a sandbox agent names its sandbox in its row, chat and history, and says w
 
 test("a sandbox refusal shows the worker's sentence where it was asked, never as something to retry", async () => {
   const { user } = await openApp("#/topic/t9");
-  await mock("/sandbox?name=groceries&state=stopped");
+  // It goes down as the message leaves: a chat that knows takes none.
+  await mock(`/fail?request=send&reason=sandbox_stopped&message=${encodeURIComponent("The sandbox groceries is stopped. Resume the conversation to start it.")}`);
   const chat = () => screen.getByRole("main", { name: "Pantry sync" });
-  await waitFor(() => expect(chat().querySelector(".chat__head .is-sandbox.is-down")).toHaveTextContent(/^groceries stopped$/));
   await user.type(screen.getByLabelText("Message", { exact: true }), "Restock the list");
   await user.keyboard("{Enter}");
   const mine = () => all(".message--owner", chat()).find((m) => m.textContent?.includes("Restock the list"));

@@ -409,7 +409,7 @@ export function KeyboardHost() {
           return;
         }
         // An empty message box gives its digits to the question waiting beneath the chat.
-        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && answerByDigit(pressed)) {
+        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && answerByDigit(pressed, event.repeat)) {
           event.preventDefault();
           return;
         }
@@ -436,7 +436,7 @@ export function KeyboardHost() {
           }
         }
         if (/^[1-9]$/.test(pressed)) {
-          if (answerByDigit(pressed) || keyed(() => openRow(pressed))) event.preventDefault();
+          if (answerByDigit(pressed, event.repeat) || keyed(() => openRow(pressed))) event.preventDefault();
           return;
         }
         if (keys.get("listPages")?.includes(pressed)) {

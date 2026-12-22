@@ -100,9 +100,9 @@ this device: agents, team members, and project headers. Chats keep their size.
   step or command in hand and for how long, the answer it waits for, when its limit resets, or that
   its host is unreachable. At that line's end are its subagents, the messages queued and its plan
   (`3/5`). Tap it for the plan, the queue and the subagents. A message still to be sent shows there
-  with **Send now**, **Edit** and ✕ where its harness allows them. Under the text are the model and
-  effort, the permission mode, and how much of the context is used (on a phone in the mode's place,
-  from 80%).
+  with **Send now**, **Edit** and **Remove** (**Cancel** on one the harness holds) where its harness
+  allows them. Under the text are the model and effort, the permission mode, and how much of the
+  context is used (on a phone in the mode's place, from 80%).
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
   arrows or a swipe, long-press a line to comment, and **Send N comments** sends every comment on the

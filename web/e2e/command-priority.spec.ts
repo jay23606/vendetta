@@ -123,7 +123,7 @@ test("what waits shows pinned atop the Master; a new approval comes after a tone
   await expect(deploy).toContainText("./deploy.sh --env staging");
   await expect(page.getByRole("region", { name: "Needs you" }).getByRole("heading")).toHaveText("Needs you 3");
   await expect(status(page)).toHaveText("Speaking", { timeout: 10_000 });
-  await expect.poll(() => narrated.map((f) => f.text)).toEqual(["Checkout copy wants to run Bash: ./deploy.sh --env staging. Say allow or deny."]);
+  await expect.poll(() => narrated.map((f) => f.text)).toEqual(["Checkout copy wants to run ./deploy.sh --env staging. Say allow or deny."]);
   expect((await alerts.seen()).tones).toEqual(expect.arrayContaining([660, 990]));
   // Its chat link opens the agent beside the Master.
   await deploy.getByRole("button", { name: /Open/ }).click();

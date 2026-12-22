@@ -73,6 +73,8 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || store.recordingShortcut) return;
       if (covered()) return;
+      // Held down, it would answer the next chat's question too.
+      if (event.repeat) return event.preventDefault();
       // From the message box or no field at all: a note, a search or another field keeps its own Ctrl+Enter.
       const at = document.activeElement;
       if (isTextField(at) && !at?.closest(".composer__field")) return;

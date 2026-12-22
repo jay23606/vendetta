@@ -166,8 +166,8 @@ pub fn usage_bands() -> Vec<u32> {
 }
 
 /// How full an agent's context window is, in words (`live::context_words`).
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = contextWords))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
+#[cfg(feature = "ffi")]
+#[uniffi::export]
 pub fn context_words(percent: u32) -> Option<String> {
     crate::live::context_words(percent)
 }

@@ -46,6 +46,13 @@
 .ui-segmented.is-narrow .segmented__short {
   display: inline;
 }
+/* The four views and their counts fit the panel beside a chat: a count close to its own name, the names apart. */
+.ui-segmented.is-narrow > .segmented {
+  gap: 10px;
+}
+.ui-segmented.is-narrow .segmented__option {
+  gap: 3px;
+}
 
 /* A picker: the chosen option's label and a chevron; open, a list of whole rows under it. */
 .ui-picker {

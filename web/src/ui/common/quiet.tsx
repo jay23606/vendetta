@@ -1,8 +1,8 @@
 // Design primitives and state glyphs, as iOS's Quiet.swift has them.
 import { Crown } from "lucide-react";
 import { type ReactNode } from "react";
-import { type AgentState, type Topic, sandboxDown, stateLabel, unreachableWorker } from "../../kit/models";
-import { rowLook } from "../../kit/rowLook";
+import { type AgentState, type Topic, stateLabel, unreachableWorker } from "../../kit/models";
+import { reach, rowLook } from "../../kit/rowLook";
 import { useApp } from "../../model/store";
 import { cx } from "./controls";
 
@@ -72,7 +72,7 @@ export function StateGlyph({ state, size = 14 }: { state: AgentState; size?: num
  */
 export function useShown(topic: Topic | undefined, state: AgentState = topic?.start ? "starting" : (topic?.state ?? "unknown")): { state: AgentState; dimmed: boolean } {
   const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
-  return rowLook({ state, away, sandbox_down: sandboxDown(topic?.sandbox), unlinked: !!topic?.shared && topic.shared.state !== "linked", header: true });
+  return rowLook({ state, ...reach(topic, away), header: true });
 }
 
 /** An agent's state in a list or beside its name; the Master's crown while it is ready. */

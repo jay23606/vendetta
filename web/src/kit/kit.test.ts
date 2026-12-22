@@ -530,7 +530,7 @@ describe("reusing and on-demand schedules", () => {
     });
     expect(runs.map((r) => [r.trigger, r.manual, r.replaced])).toEqual([
       ["mail inbox", false, undefined],
-      [undefined, false, { sessionId: "s-0", reason: "deleted" }],
+      [undefined, false, { sessionId: "s-0", words: "was deleted" }],
       ["webhook deploy", false, undefined],
     ]);
   });

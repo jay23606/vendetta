@@ -325,6 +325,7 @@ export class ConnectionSlice {
 
   /** Keeps when each chat's turn was first seen running here. */
   noteRunning(this: AppStore) {
+    for (const id of this.runningSince.keys()) if (!this.state.topics[id]) this.runningSince.delete(id);
     for (const { id, state } of Object.values(this.state.topics)) {
       if (state !== "running") this.runningSince.delete(id);
       else if (!this.runningSince.has(id)) this.runningSince.set(id, Date.now());
