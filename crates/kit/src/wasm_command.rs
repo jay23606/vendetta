@@ -64,6 +64,7 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
         ts: value.get("ts")?.as_f64()? as i64,
         title: text("title")?,
         text: text("text")?,
+        headline: text("headline").unwrap_or_default(),
         tool: text("tool"),
         code: text("code"),
         allow: value.get("allow").and_then(read_button),
@@ -80,8 +81,8 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
 #[wasm_bindgen(js_class = ChatEngine)]
 impl WebChatEngine {
     /// Every open question and approval the command feed covers, newest
-    /// first, as JSON `[{kind, topic, message, ts, title, text, tool?, code?,
-    /// allow?, deny?, options, announcement}]`.
+    /// first, as JSON `[{kind, topic, message, ts, title, text, headline, tool?,
+    /// code?, allow?, deny?, options, announcement}]`.
     #[wasm_bindgen(js_name = priorityCards)]
     pub fn priority_cards(&self) -> String {
         json(&command::priority_cards(

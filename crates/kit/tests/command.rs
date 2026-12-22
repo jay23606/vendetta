@@ -129,7 +129,8 @@ fn card(topic: &str, title: &str) -> PriorityCard {
         message: format!("m-{topic}"),
         ts: 1,
         title: title.into(),
-        text: "Bash".into(),
+        text: "Wants to run a command".into(),
+        headline: format!("{title} wants to run a command"),
         tool: Some("Bash".into()),
         code: Some("git push".into()),
         allow: Some(command::CardButton {
@@ -139,7 +140,7 @@ fn card(topic: &str, title: &str) -> PriorityCard {
         }),
         deny: None,
         options: vec![],
-        announcement: format!("{title} wants to run Bash: git push. Say allow or deny."),
+        announcement: format!("{title} wants to run git push. Say allow or deny."),
     }
 }
 
@@ -167,6 +168,7 @@ fn the_feed_covers_top_level_questions_and_every_approval() {
         );
         assert_eq!(card.title, s(&want["title"]));
         assert_eq!(card.text, s(&want["text"]), "{want}");
+        assert_eq!(card.headline, s(&want["headline"]), "{want}");
         assert_eq!(card.tool.as_deref(), want["tool"].as_str(), "{want}");
         assert_eq!(card.code.as_deref(), want["code"].as_str(), "{want}");
         assert_eq!(

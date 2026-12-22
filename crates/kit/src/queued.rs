@@ -1,5 +1,5 @@
-//! The messages an owner sent while the agent works, as the cards above the
-//! composer: what waits for the turn's end (the chat's queue) and what the agent
+//! The messages an owner sent while the agent works, as the cards in its
+//! message box: what waits for the turn's end (the chat's queue) and what the agent
 //! has not read yet, each with the actions the worker and harness take.
 use crate::models::{Message, Sender};
 use serde::Serialize;
@@ -51,6 +51,16 @@ pub struct Queued {
     pub cards: Vec<Card>,
     /// A refused message stopped the queue: Resume (`queue {action: "resume"}`) goes on.
     pub paused: bool,
+}
+
+/// What waits, in words: `items` in the queue, `dropped` that a restart lost.
+pub fn summary(items: u32, paused: bool, dropped: u32) -> String {
+    match items {
+        0 if dropped > 0 => format!("{dropped} queued lost in a restart"),
+        0 if !paused => "Sending the last queued message".to_owned(),
+        _ if paused => format!("Queue paused, {items}"),
+        _ => format!("{items} queued"),
+    }
 }
 
 /// The cards of a chat: its waiting messages, oldest first, then its queue in order.
@@ -136,6 +146,19 @@ mod tests {
             sending: Some("q1".into()),
             paused: true,
         }
+    }
+
+    #[test]
+    fn what_waits_is_said_in_words() {
+        assert_eq!(summary(2, false, 0), "2 queued");
+        assert_eq!(summary(2, true, 0), "Queue paused, 2");
+        assert_eq!(summary(0, true, 3), "3 queued lost in a restart");
+        assert_eq!(
+            summary(1, false, 3),
+            "1 queued",
+            "what still waits comes first"
+        );
+        assert_eq!(summary(0, false, 0), "Sending the last queued message");
     }
 
     #[test]

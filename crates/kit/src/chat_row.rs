@@ -257,21 +257,35 @@ impl Call {
     }
 }
 
-/// "Wants to run git push origin main": a held call as a request.
-fn wants(call: &Call) -> String {
+/// What a held call would do, before its argument and without it: `("run", "run a command")`;
+/// none for a tool known by its name alone.
+fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
     use crate::markdown::ToolKind;
+    let search = call.name.to_lowercase().contains("search");
+    match crate::markdown::tool_kind(&call.name) {
+        ToolKind::Terminal => Some(("run", "run a command")),
+        ToolKind::Read => Some(("read", "read a file")),
+        ToolKind::Edit => Some(("edit", "edit a file")),
+        ToolKind::Web if search => Some(("search the web for", "search the web")),
+        ToolKind::Web => Some(("open", "open a page")),
+        _ => None,
+    }
+}
+
+/// "Wants to run git push origin main": a held call as a request.
+pub fn wants(call: &Call) -> String {
     let detail = call.detail();
-    let verb = match crate::markdown::tool_kind(&call.name) {
-        ToolKind::Terminal => "run",
-        ToolKind::Read => "read",
-        ToolKind::Edit => "edit",
-        ToolKind::Web => "open",
-        _ => return format!("Wants to use {}", call.name),
-    };
-    if detail.is_empty() {
-        format!("Wants to use {}", call.name)
-    } else {
-        format!("Wants to {verb} {detail}")
+    match asks_to(call) {
+        Some((verb, _)) if !detail.is_empty() => format!("Wants to {verb} {detail}"),
+        _ => format!("Wants to use {}", call.name),
+    }
+}
+
+/// "Wants to run a command": the same over the call itself.
+pub fn wants_over(call: &Call) -> String {
+    match asks_to(call) {
+        Some((_, act)) if !call.detail().is_empty() => format!("Wants to {act}"),
+        _ => format!("Wants to use {}", call.name),
     }
 }
 

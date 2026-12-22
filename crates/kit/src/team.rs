@@ -5,6 +5,7 @@
 //! its reply's link, then the quote; no preamble, provider, project, or
 //! conversation key. The manager gets the prompt unchanged. Wording it does
 //! not know shows as the relay wrote it, beside the lines it can read.
+use crate::models::AgentState;
 
 /// How many characters of a manager's name a member's tag keeps.
 pub const NAME_LIMIT: usize = 24;
@@ -34,6 +35,22 @@ pub fn manager_name(title: &str) -> Option<String> {
         .collect();
     let name = name.trim();
     (!name.is_empty()).then(|| shortened(name, NAME_LIMIT))
+}
+
+/// A team as its manager's window lists it: who waits on the owner, who is out of usage, who
+/// works, who is ready, then the rest, each by name. `members` as `(state, title)`; the answer
+/// their places in it.
+pub fn order(members: &[(AgentState, String)]) -> Vec<u32> {
+    let rank = |state: AgentState| match state {
+        AgentState::Limited => 1,
+        state if state.needs_attention() => 0,
+        state if state.working() => 2,
+        AgentState::Idle => 3,
+        _ => 4,
+    };
+    let mut order: Vec<usize> = (0..members.len()).collect();
+    order.sort_by_cached_key(|at| (rank(members[*at].0), members[*at].1.to_lowercase()));
+    order.into_iter().map(|at| at as u32).collect()
 }
 
 /// What a member's tag reads after its glyph: `also ` where it is drawn
@@ -240,6 +257,22 @@ mod tags {
             member_spoken(&names(&["Lead", "Docs", "Ops"]), true),
             "Also managed by Lead, Docs and Ops"
         );
+    }
+
+    #[test]
+    fn a_team_lists_who_waits_first_and_who_ended_last() {
+        let team = [
+            ("exited", "a"),
+            ("idle", "b"),
+            ("running", "d"),
+            ("team_working", "C"),
+            ("limited", "e"),
+            ("approval", "g"),
+            ("question", "f"),
+        ]
+        .map(|(state, name)| (AgentState::parse(state), name.to_owned()));
+        assert_eq!(order(&team), [6, 5, 4, 3, 2, 1, 0]);
+        assert_eq!(order(&[]), [0; 0]);
     }
 
     #[test]

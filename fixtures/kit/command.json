@@ -805,19 +805,21 @@
     "code": "/src/lib.rs",
     "allow": "a-same:allow",
     "deny": "a-same:deny",
-    "announcement": "Member wants to run it: /src/lib.rs. Say allow or deny.",
+    "headline": "Member asks: lib.rs",
+    "announcement": "Member asks: lib.rs. Say allow or deny.",
     "allowing": "Allowing it: /src/lib.rs for Member. Say cancel to stop."
    },
    {
     "message": "a-2",
     "kind": "approval",
     "title": "Member",
-    "text": "Bash",
+    "text": "Wants to run a command",
+    "headline": "Member wants to run a command",
     "tool": "Bash",
     "code": "git push origin main",
     "allow": "a-2:allow",
     "deny": "a-2:deny",
-    "announcement": "Member wants to run Bash: git push origin main. Say allow or deny.",
+    "announcement": "Member wants to run git push origin main. Say allow or deny.",
     "denying": "Denying Bash: git push origin main for Member. Say cancel to stop."
    },
    {
@@ -826,6 +828,7 @@
     "title": "Lead",
     "text": "Lead question?",
     "options": [],
+    "headline": "Lead asks: Lead question?",
     "announcement": "Lead asks: Lead question?"
    },
    {
@@ -837,6 +840,7 @@
      "q-1:1",
      "q-1:2"
     ],
+    "headline": "Lone asks: Ship the release?",
     "announcement": "Lone asks: Ship the release?"
    },
    {
@@ -847,7 +851,8 @@
     "tool": "Bash",
     "allow": "a-1:allow",
     "deny": "a-1:deny",
-    "announcement": "Lone wants to run Bash, Edit the file. Say allow or deny.",
+    "headline": "Lone asks: Edit the file",
+    "announcement": "Lone asks: Edit the file. Say allow or deny.",
     "allowing": "Allowing Bash for Lone. Say cancel to stop."
    }
   ]

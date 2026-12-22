@@ -4,6 +4,7 @@
 //! feed covers, with what is said of each. The line's own state is
 //! `command_line.rs`. Cases: `fixtures/kit/command.json`.
 use crate::approval;
+use crate::chat_row::{self, Call};
 use crate::models::{AgentState, Format, Message, Sender, Topic};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -366,8 +367,10 @@ pub struct PriorityCard {
     pub ts: i64,
     /// The agent's title.
     pub title: String,
-    /// What it asks; for an approval, the call's title.
+    /// What it asks: "Wants to run a command" over an approval's `code`, the call's title without.
     pub text: String,
+    /// The same with the agent's name before it.
+    pub headline: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// The command or other argument, one line.
@@ -446,13 +449,23 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         .or_else(|| others().next());
     let tool = Some(card.tool.clone()).filter(|tool| !tool.is_empty());
     let code = card.code.as_deref().map(one_line).or(card.path.clone());
-    let what = match &code {
-        Some(code) => format!("{}: {}", tool.as_deref().unwrap_or("it"), clip(code, 80)),
-        None => format!(
-            "{}, {}",
-            tool.as_deref().unwrap_or("it"),
-            clip(&card.title, 80)
-        ),
+    let call = tool.clone().zip(code.clone()).map(|(name, code)| Call {
+        name,
+        detail: Some(clip(&code, 80)),
+    });
+    // The call is what it asks for; one without a command or a file is known by its title.
+    let (text, headline, said) = match &call {
+        Some(call) => {
+            let over = chat_row::wants_over(call);
+            let headline = format!("{} {}", topic.title, uncapitalized(&over));
+            let said = uncapitalized(&chat_row::wants(call));
+            (over, headline, format!("{} {said}", topic.title))
+        }
+        None => {
+            let headline = format!("{} asks: {}", topic.title, card.title);
+            let said = format!("{} asks: {}", topic.title, clip(&card.title, 80));
+            (card.title, headline, said)
+        }
     };
     Some(PriorityCard {
         kind: CardKind::Approval,
@@ -460,14 +473,23 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         message: message.id.clone(),
         ts: message.ts,
         title: topic.title.clone(),
-        announcement: format!("{} wants to run {what}. Say allow or deny.", topic.title),
-        text: card.title,
+        text,
+        headline,
+        announcement: format!("{said}. Say allow or deny."),
         tool,
         code,
         allow: allow.map(|at| button(buttons[at])),
         deny: deny.map(|at| button(buttons[at])),
         options: Vec::new(),
     })
+}
+
+/// "wants to run" of "Wants to run", for the middle of a sentence.
+fn uncapitalized(text: &str) -> String {
+    let mut rest = text.chars();
+    rest.next()
+        .map(|first| first.to_lowercase().chain(rest).collect())
+        .unwrap_or_default()
 }
 
 fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
@@ -495,6 +517,7 @@ fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         message: message.id.clone(),
         ts: message.ts,
         title: topic.title.clone(),
+        headline: format!("{} asks: {text}", topic.title),
         announcement: format!("{} asks: {}", topic.title, clip(&text, 220)),
         text,
         tool: None,

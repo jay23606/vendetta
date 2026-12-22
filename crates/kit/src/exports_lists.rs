@@ -158,3 +158,31 @@ pub fn strip_line(json: String) -> Option<String> {
     let facts: crate::chat_row::StripFacts = serde_json::from_str(&json).unwrap_or_default();
     serde_json::to_string(&crate::chat_row::strip(&facts)?).ok()
 }
+
+/// Percent used from which a limit or a context window is drawn amber, then red.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = usageBands))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn usage_bands() -> Vec<u32> {
+    crate::live::USAGE_BANDS.to_vec()
+}
+
+/// What waits to be sent, in words (`queued::summary`): `items` in the queue, `dropped` that a
+/// restart lost.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = queueSummary))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn queue_summary(items: u32, paused: bool, dropped: u32) -> String {
+    crate::queued::summary(items, paused, dropped)
+}
+
+/// A team as its manager's window lists it (`team::order`): the places of its members, given
+/// their states and names.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = teamOrder))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn team_order(states: Vec<String>, names: Vec<String>) -> Vec<u32> {
+    let members: Vec<_> = states
+        .iter()
+        .map(|state| crate::models::AgentState::parse(state))
+        .zip(names)
+        .collect();
+    crate::team::order(&members)
+}
