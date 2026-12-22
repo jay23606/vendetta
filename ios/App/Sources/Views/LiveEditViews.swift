@@ -11,6 +11,7 @@ struct LiveEditCards: View {
     @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
     @Environment(\.openURL) private var openURL
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     private struct Row: Identifiable {
         var id: String
@@ -38,7 +39,7 @@ struct LiveEditCards: View {
                             scroll?.openFile?(row.file.path)
                         } toggle: {
                             Haptics.select()
-                            scroll?.holdPlace()
+                            scroll?.holdPlace(in: rowID)
                             withAnimation(.quietMotion) { turned.formSymmetricDifference([row.id]) }
                         }
                     }

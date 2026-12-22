@@ -647,7 +647,8 @@ struct ChatView: View {
             read: { reading = $0 },
             toggle: { toggleCollapsed($0) },
             think: { [model, puller] id in
-                puller.holdPlace()
+                // The list holds the thoughts opened.
+                puller.holdPlace(in: model.isCollapsed(id) ? nil : rowId(for: id))
                 model.toggleCollapsed(id)
             },
             listen: { [model, showToolCalls] message in
@@ -684,6 +685,11 @@ struct ChatView: View {
             withTransaction(transaction) { openRuns.insert(run) }
         }
         puller.scroll(to: rowId(for: id), center: true, animated: true)
+    }
+
+    /// A message drawn here.
+    private func message(_ id: String) -> Message? {
+        feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows.lazy.flatMap(\.messages).first { $0.id == id }
     }
 
     /// The entry a message shows in: its own row, or its folded run's.
@@ -773,12 +779,13 @@ extension ChatView {
         }
     }
 
-    /// Collapsing shrinks the content under the reader; keep the message in view.
+    /// Opens a message's text where it stands, or folds it, which shrinks the content under the reader: the message stays in view.
     func toggleCollapsed(_ id: String) {
-        let collapsing = !model.isCollapsed(id)
-        puller.holdPlace()
+        // One sent in the owner's place starts folded: for it the list holds those opened.
+        let folds = model.isCollapsed(id) == (message(id)?.origin != nil)
+        puller.holdPlace(in: folds ? nil : rowId(for: id))
         model.toggleCollapsed(id)
-        guard collapsing else { return }
+        guard folds else { return }
         Task { @MainActor in
             await Task.yield()
             puller.scroll(to: rowId(for: id), center: true, animated: true, keeps: true)

@@ -278,6 +278,7 @@ struct ApprovalCode: View {
     var id = "approval-code"
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -291,7 +292,8 @@ struct ApprovalCode: View {
                 .accessibilityIdentifier(id)
             if let folded {
                 FoldToggle(open: open, hidden: Self.lines(code) - Self.lines(folded)) {
-                    scroll?.holdPlace()
+                    // Opened, what was read stays; folded, what follows does.
+                    scroll?.holdPlace(in: open ? nil : rowID)
                     withAnimation(.quietMotion) { open.toggle() }
                 }
             }
@@ -438,6 +440,7 @@ struct ApprovalDiff: View {
     let folded: Int
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         let shown = open ? lines : Array(lines.prefix(folded))
@@ -459,7 +462,8 @@ struct ApprovalDiff: View {
             }
             if lines.count > folded {
                 FoldToggle(open: open, hidden: lines.count - folded) {
-                    scroll?.holdPlace()
+                    // Opened, what was read stays; folded, what follows does.
+                    scroll?.holdPlace(in: open ? nil : rowID)
                     withAnimation(.quietMotion) { open.toggle() }
                 }
                 .padding(.horizontal, 10)

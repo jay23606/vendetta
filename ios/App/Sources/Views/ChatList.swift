@@ -291,8 +291,9 @@ final class ChatScroll: NSObject {
         premeasurePending = true
     }
 
-    /// A row the reader opens or closes grows in place, below what shows, until then.
+    /// A row the reader opens or closes grows in place, below what shows, until then; below this line of it, where known.
     @ObservationIgnored var heldUntil = Date.distantPast
+    @ObservationIgnored var heldLine: RowLine?
     /// An animated scroll to the end under way.
     @ObservationIgnored var animatingToEnd = false
     /// An entry to scroll to once it is in the list.
@@ -704,7 +705,7 @@ final class ChatScroll: NSObject {
     @ObservationIgnored var held = false
     /// Whether the chat stood at its rest once the row of the last hold settled.
     @ObservationIgnored var stood = false
-    @ObservationIgnored var revealing: (id: String, until: Date)?
+    @ObservationIgnored var revealing: (line: RowLine, until: Date)?
     static let revealWait: TimeInterval = 10
 
     #if DEBUG

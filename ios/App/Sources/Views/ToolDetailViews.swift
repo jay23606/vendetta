@@ -114,20 +114,23 @@ struct ToolPartLine: View {
     /// No other line takes taps above or below it.
     var first = false
     var last = false
+    /// Where the line stands in its row, and what followed it there as it was tapped.
+    @State private var stands = Stands()
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    /// Read as something opens, never as the line draws.
+    @MainActor private final class Stands {
+        var place = CGRect.zero
+        var rest: CGFloat = 0
+
+        func line(in row: String?) -> RowLine? { row.map { RowLine(row: $0, place: place, rest: rest) } }
+    }
 
     var body: some View {
         let id = ToolDetails.id(topic, key)
         let open = model.toolDetails.isOpen(id)
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                Haptics.select()
-                scroll?.holdPlace()
-                withAnimation(.quietMotion) {
-                    // The answer may come long after the tap held the chat's place.
-                    model.toggleToolDetail(topic: topic, key: key) { [weak scroll] in scroll?.holdPlace() }
-                }
-            } label: {
+            Button { toggle(open: open) } label: {
                 HStack(spacing: 6) {
                     ToolCallLine(name: name, detail: detail)
                     Image(systemName: "chevron.down")
@@ -135,6 +138,7 @@ struct ToolPartLine: View {
                         .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardSpace.name)) } action: { stands.place = $0 }
                 // Up to halfway to the lines beside it.
                 .tapArea(above: first ? 12 : ToolCallLine.gap / 2, below: open ? 6 : last ? 12 : ToolCallLine.gap / 2)
             }
@@ -156,14 +160,26 @@ struct ToolPartLine: View {
             }
             // The card grows as its answer comes: the row stays in view.
             .onChange(of: model.toolDetails.entry(id)) { _, _ in
-                guard open else { return }
-                if let rowID { scroll?.reveal(row: rowID) }
+                guard open, let rowID else { return }
+                // One All opened moves no further than its row's top.
+                scroll?.reveal(under: (autoOpened ? nil : stands.line(in: rowID)) ?? RowLine(row: rowID))
             }
             if open {
                 ToolDetailCard(entry: model.toolDetails.entry(id) ?? .loading)
                     .padding(.leading, ToolIcon.side * min(scale, 2) + 8)
             }
         }
+    }
+
+    private func toggle(open: Bool) {
+        Haptics.select()
+        if !open { stands.rest = scroll?.rest(below: stands.place, in: rowID) ?? 0 }
+        scroll?.holdPlace(under: stands.line(in: rowID))
+        // The answer may come long after the tap held the chat's place.
+        let arriving: @MainActor () -> Void = { [weak scroll, stands, rowID] in
+            if let line = stands.line(in: rowID) { scroll?.arriving(under: line) }
+        }
+        withAnimation(.quietMotion) { model.toggleToolDetail(topic: topic, key: key, arriving: arriving) }
     }
 }
 
@@ -258,6 +274,7 @@ struct ToolDetailCard: View {
 struct ToolRunLine: View {
     @Environment(AppModel.self) private var model
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
     let topic: String?
     let run: WireToolRun
     /// Where the run sits: its message and part, which hold while it grows.
@@ -270,7 +287,7 @@ struct ToolRunLine: View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 Haptics.select()
-                scroll?.holdPlace()
+                scroll?.holdPlace(in: rowID)
                 withAnimation(.quietMotion) { _ = model.toolDetails.toggle(id) }
             } label: {
                 HStack(spacing: 6) {

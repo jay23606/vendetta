@@ -916,6 +916,7 @@ struct ThinkingNote: View {
     let text: String
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -931,12 +932,12 @@ struct ThinkingNote: View {
         // A tap anywhere on it opens or closes it.
         .contentShape(Rectangle())
         .onTapGesture {
-            scroll?.holdPlace()
+            scroll?.holdPlace(in: open ? nil : rowID)
             withAnimation(.quietMotion) { open.toggle() }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: open ? "Collapse" : "Expand") {
-            scroll?.holdPlace()
+            scroll?.holdPlace(in: open ? nil : rowID)
             open.toggle()
         }
     }

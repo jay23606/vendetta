@@ -328,6 +328,7 @@ struct AnsweredCard: View {
     /// The questions as they were asked, shown under the answers.
     @State private var showsAsked = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         let items = AnsweredQuestion.list(answered)
@@ -388,7 +389,7 @@ struct AnsweredCard: View {
     private var showAsked: some View {
         Button {
             Haptics.select()
-            scroll?.holdPlace()
+            scroll?.holdPlace(in: rowID)
             withAnimation(.quietMotion) { showsAsked.toggle() }
         } label: {
             HStack(spacing: 6) {

@@ -29,6 +29,7 @@ struct QuietLine: View {
     var open = false
     var toggle: (() -> Void)?
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
     @Environment(\.dynamicTypeSize) private var type
     /// On the canvas, nothing takes a touch.
     @Environment(\.staticMessages) private var staticMessages
@@ -37,7 +38,7 @@ struct QuietLine: View {
         if let toggle, !staticMessages {
             Button {
                 Haptics.select()
-                scroll?.holdPlace()
+                scroll?.holdPlace(in: rowID)
                 withAnimation(.quietMotion) { toggle() }
             } label: {
                 line

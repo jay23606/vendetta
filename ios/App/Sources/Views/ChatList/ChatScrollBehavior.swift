@@ -148,10 +148,15 @@ extension ChatScroll {
         return premeasurePending
     }
 
-    /// Whether an entry starts above the top of what shows: a change of its height moves what shows.
+    /// Whether an entry starts above the top of what shows: a change of its height moves what shows. The one the reader
+    /// opens something in grows below the line they tapped, and moves it only once they scrolled past that line.
     func aboveTop(_ id: String) -> Bool {
         guard let view, let frame = layout.frame(of: id) else { return false }
-        return frame.minY < view.contentOffset.y + view.adjustedContentInset.top
+        let top = view.contentOffset.y + view.adjustedContentInset.top
+        if let heldLine, heldLine.row == id, Date.now < heldUntil {
+            return heldLine.place.map { frame.minY + $0.maxY <= top } ?? false
+        }
+        return frame.minY < top
     }
 
     /// The entry at the top of what shows, and how far below the offset it starts.
@@ -279,27 +284,27 @@ extension ChatScroll {
         metrics()
     }
 
-    /// A card the reader opened makes row `id` reach below the screen's bottom: the list scrolls up by what
-    /// shows short, keeping the row's top in view. The row's new height is known once it measures, so this
+    /// What the reader opened under `line` reaches below the screen's bottom: the list scrolls up by what
+    /// shows short, keeping the line in view. The row's new height is known once it measures, so this
     /// waits for that, up to 10 seconds: the reveal ends once it has scrolled, when the reader takes hold of
     /// the list, and when the time is up, so a row growing later never moves a list read elsewhere.
-    func reveal(row id: String) {
-        revealing = (id, .now.addingTimeInterval(Self.revealWait))
+    func reveal(under line: RowLine) {
+        revealing = (line, .now.addingTimeInterval(Self.revealWait))
         revealed()
         for delay in [0.2, 1, 3, 6] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.revealed() }
         }
     }
 
-    /// Scrolls to what `reveal` waits for, when the row's height now reaches below the screen.
+    /// Scrolls to what `reveal` waits for, when it now reaches below the screen.
     func revealed() {
-        guard let (id, until) = revealing, Date.now < until, let view, let frame = layout.frame(of: id),
+        guard let (line, until) = revealing, Date.now < until, let view, let frame = layout.frame(of: line.row),
             !view.isTracking, !view.isDragging, !view.isDecelerating
         else { return }
         let inset = view.adjustedContentInset
-        let short = frame.maxY + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
+        let short = frame.maxY - line.rest + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
         guard short > 1 else { return }
-        let most = max(frame.minY - view.contentOffset.y - inset.top - 8, 0)
+        let most = max(frame.minY + (line.place?.minY ?? 0) - view.contentOffset.y - inset.top - 8, 0)
         revealing = nil
         animate(to: view.contentOffset.y + min(short, most))
         metrics()
@@ -349,11 +354,12 @@ extension ChatScroll {
         return min(max(offset, top), end)
     }
 
-    /// The row the reader opens or closes grows or shrinks below what shows;
+    /// The row the reader opens or closes grows or shrinks below what shows, and below the `line` they tapped in it;
     /// a chat that followed goes on only where it still stands at its rest, as the row settled
     /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more.
-    func holdPlace() {
+    func holdPlace(under line: RowLine? = nil) {
         let height = layout.collectionViewContentSize.height
+        heldLine = line
         stood = false
         heldUntil = .now.addingTimeInterval(1)
         holds += 1
@@ -385,6 +391,23 @@ extension ChatScroll {
             }
         }
         held = true
+    }
+
+    /// The same where the line's own place isn't known: it is in sight, as the reader taps it, and what it opens is below it.
+    func holdPlace(in row: String?) { holdPlace(under: row.map { RowLine(row: $0) }) }
+
+    /// How much of a row follows this place in it.
+    func rest(below place: CGRect, in row: String?) -> CGFloat {
+        row.flatMap { layout.frame(of: $0) }.map { max($0.height - place.maxY, 0) } ?? 0
+    }
+
+    /// What the reader opened under `line` is about to show, however long after their tap: it grows there while the line
+    /// is in sight. Once they scrolled away from it, the chat stays with what they read, or goes on following.
+    func arriving(under line: RowLine) {
+        guard let view, let frame = layout.frame(of: line.row), let place = line.place else { return }
+        let shown = view.bounds.inset(by: view.adjustedContentInset)
+        guard frame.minY + place.maxY > shown.minY, frame.minY + place.minY < shown.maxY else { return }
+        holdPlace(under: line)
     }
 
     // MARK: What the chat reads

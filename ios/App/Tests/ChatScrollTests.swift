@@ -357,7 +357,7 @@ final class ChatScrollTests: XCTestCase {
 
         // The reader takes hold while it waits: the row growing afterwards is not revealed.
         let (held, heldRow, heldHeight, heldPlace) = scrolledUp()
-        held.scroll.reveal(row: heldRow)
+        held.scroll.reveal(under: RowLine(row: heldRow))
         XCTAssertNotNil(held.scroll.revealing, "the row still fits: the reveal waits for its height")
         held.scroll.scrollViewWillBeginDragging(held.view)
         XCTAssertNil(held.scroll.revealing)
@@ -367,7 +367,7 @@ final class ChatScrollTests: XCTestCase {
 
         // Waiting, the row grows below the screen: it scrolls into view once and the reveal ends.
         let (waiting, waitingRow, waitingHeight, waitingPlace) = scrolledUp()
-        waiting.scroll.reveal(row: waitingRow)
+        waiting.scroll.reveal(under: RowLine(row: waitingRow))
         waiting.resize(waitingRow, to: waitingHeight + 1200)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         XCTAssertLessThan(waiting.screenY(waitingRow)!, waitingPlace - 100)
@@ -1383,7 +1383,7 @@ final class ChatScrollTests: XCTestCase {
             func grow(to height: CGFloat) {
                 chat.scroll.holdPlace()
                 chat.resize("n40", to: height)
-                chat.scroll.reveal(row: "n40")
+                chat.scroll.reveal(under: RowLine(row: "n40"))
             }
             grow(to: 345)
             RunLoop.main.run(until: Date().addingTimeInterval(delay))
@@ -1394,6 +1394,81 @@ final class ChatScrollTests: XCTestCase {
             XCTAssertEqual(chat.scroll.following, !tall, "\(delay) \(tall)")
             if !tall { XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(delay)") }
         }
+    }
+
+    /// A long message whose top is behind the header, 800 points of it, and where the line at `y` in it stands on the screen.
+    private func longMessage(_ chat: Chat, line y: CGFloat) -> (RowLine, () -> CGFloat) {
+        chat.resize("m30", to: 1500)
+        // Shown first, so it and the rows around it have the heights they draw at.
+        for below in [CGFloat(0), 800] {
+            chat.drag(to: chat.scroll.layout.frame(of: "m30")!.minY - chat.view.adjustedContentInset.top + below)
+            chat.measureAhead()
+        }
+        let place = CGRect(x: 0, y: y, width: 300, height: 20)
+        return (RowLine(row: "m30", place: place, rest: chat.scroll.rest(below: place, in: "m30")), { chat.screenY("m30")! + y })
+    }
+
+    /// A tool call opened in a message whose top is behind the header grows down from its line, as it loads and as its
+    /// answer comes, within the second its tap held the place or long after.
+    func testALineOpenedInALongMessageStaysWhereItStands() {
+        for delay in [0.1, 1.5] {
+            let chat = Chat(rows: 60)
+            let (line, stands) = longMessage(chat, line: 1000)
+            let place = stands()
+            XCTAssertGreaterThan(place, chat.insets.top)
+            chat.scroll.holdPlace(under: line)
+            chat.resize("m30", to: 1545)
+            XCTAssertEqual(stands(), place, accuracy: 0.5, "loading, \(delay)")
+            RunLoop.main.run(until: Date().addingTimeInterval(delay))
+            chat.scroll.arriving(under: line)
+            chat.resize("m30", to: 1950)
+            XCTAssertEqual(stands(), place, accuracy: 0.5, "answered, \(delay)")
+            RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+            chat.settle()
+            XCTAssertEqual(stands(), place, accuracy: 0.5, "settled, \(delay)")
+        }
+    }
+
+    /// What it opens reaches below the message box: the chat scrolls to its end, however much of the message follows, the
+    /// line at most to the header.
+    func testWhatALineOpensInALongMessageIsScrolledTo() {
+        for (grows, moves) in [(CGFloat(60), CGFloat(0)), (300, 174), (1200, 492)] {
+            let chat = Chat(rows: 60)
+            let (line, stands) = longMessage(chat, line: 1300)
+            XCTAssertEqual(stands(), 600, accuracy: 0.5)
+            chat.scroll.holdPlace(under: line)
+            chat.resize("m30", to: 1500 + grows)
+            chat.scroll.reveal(under: line)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            chat.settle()
+            XCTAssertEqual(600 - stands(), moves, accuracy: 1, "\(grows)")
+        }
+    }
+
+    /// Details that come once the reader scrolled past their line move nothing they read; back at the end, the chat goes
+    /// on following.
+    func testDetailsThatComeOnceTheReaderWentOnMoveNothing() {
+        let reading = Chat(rows: 60)
+        let (line, _) = longMessage(reading, line: 700)
+        let next = reading.screenY("m31")!
+        reading.scroll.arriving(under: line)
+        XCTAssertFalse(reading.scroll.held)
+        reading.resize("m30", to: 1950)
+        XCTAssertEqual(reading.screenY("m31")!, next, accuracy: 0.5, "read further down the same message")
+
+        let following = Chat(rows: 60)
+        let (above, _) = longMessage(following, line: 1000)
+        following.scroll.holdPlace(under: above)
+        following.resize("m30", to: 1545)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        following.scroll.follow()
+        following.settle()
+        following.scroll.arriving(under: above)
+        following.resize("m30", to: 1950)
+        XCTAssertTrue(following.scroll.following)
+        XCTAssertEqual(following.offset, following.end, accuracy: 0.5)
+        following.append(1, height: 300)
+        XCTAssertEqual(following.offset, following.end, accuracy: 0.5)
     }
 
     /// A long reply below a request that waits, folded: the chat stays where the fold took it, however soon the scroll

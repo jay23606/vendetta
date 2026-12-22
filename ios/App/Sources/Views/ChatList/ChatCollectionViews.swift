@@ -396,6 +396,15 @@ struct ChatListView: UIViewRepresentable {
     }
 }
 
+/// A line of a chat's row that opens and closes what stands under it.
+struct RowLine {
+    let row: String
+    /// Where the line stands in its row; nil where only the row is known, the line then in sight as it is tapped.
+    var place: CGRect?
+    /// How much of the row follows what it opens.
+    var rest: CGFloat = 0
+}
+
 /// The ID of the chat's entry a row is drawn for.
 private struct ChatRowIDKey: EnvironmentKey {
     static let defaultValue: String? = nil
