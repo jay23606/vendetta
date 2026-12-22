@@ -388,7 +388,7 @@ fn item(
             None => "Remove from every team".to_owned(),
             Some(from) => match title_of(from) {
                 Some(name) => format!(
-                    "Remove from {}’s Team",
+                    "Remove from {}’s team",
                     team::shortened(&name, team::NAME_LIMIT)
                 ),
                 None => title(action).to_owned(),

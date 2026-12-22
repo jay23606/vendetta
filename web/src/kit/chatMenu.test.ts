@@ -14,7 +14,7 @@ describe("a chat's menu from its topic", () => {
     ]);
     const running = chatMenu(topic({ state: "running", managers: ["lead"] }), { interrupt: true, under: "lead" }, { lead: "Lead" });
     expect(running[0]).toEqual([{ action: "interrupt", title: "Interrupt", destructive: false, enabled: true, badge: null }]);
-    expect(running[1].find((i) => i.action === "removeFromManager")?.title).toBe("Remove from Lead’s Team");
+    expect(running[1].find((i) => i.action === "removeFromManager")?.title).toBe("Remove from Lead’s team");
   });
 
   it("reads a declared agent, a start, a share, a stop, and an update", () => {

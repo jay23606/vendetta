@@ -2586,7 +2586,7 @@ fn agent_actions_toast_in_the_kits_words() {
     assert!(!shows(&mut view, "worker_unreachable"));
     // A member leaves its one manager's team, named.
     open_row(&mut view, "t2");
-    pick(&mut view, "Remove from Lead’s Team");
+    pick(&mut view, "Remove from Lead’s team");
     let sent = answer(&mut view, json!({"ok": true, "value": {}}));
     assert_eq!(sent["args"], json!({"topics": ["t2"], "manager": "t1"}));
     assert!(shows(&mut view, "Removed from Lead's team"));

@@ -338,7 +338,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from A very long manager nam…’s Team"
+          "title": "Remove from A very long manager nam…’s team"
         }
       }
     },
@@ -378,7 +378,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from Other’s Team"
+          "title": "Remove from Other’s team"
         }
       }
     },
