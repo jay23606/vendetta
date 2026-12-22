@@ -77,7 +77,7 @@ test("stops an agent after confirming, without a message in its chat", async () 
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop agent" }));
   await waitFor(() => expect(within(document.querySelector<HTMLElement>(".chat__head")!).getByRole("status", { name: "Stopping" })).toBeInTheDocument());
   expect(within(row("Checkout copy")).getByRole("status", { name: "Stopping" })).toBeInTheDocument();
-  await waitFor(() => expect(state()).toHaveAccessibleName("Exited"));
+  await waitFor(() => expect(state()).toHaveAccessibleName("Ended"));
   await waitFor(() => expect(screen.queryByRole("status", { name: "Stopping" })).toBeNull());
   expect(messageCount()).toBe(before);
   expect(sent.filter((f) => f.type === "send")).toEqual([]);

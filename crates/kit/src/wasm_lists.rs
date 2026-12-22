@@ -298,13 +298,6 @@ pub fn row_look(json: &str) -> String {
     serde_json::to_string(&chat_row::look(&facts)).unwrap_or_default()
 }
 
-/// A manager's team strip (`chat_row::team_fold`), its members' states each once.
-#[wasm_bindgen(js_name = teamFold)]
-pub fn team_fold(members: Vec<String>, folded: bool) -> String {
-    let members: Vec<AgentState> = members.iter().map(|s| AgentState::parse(s)).collect();
-    serde_json::to_string(&chat_row::team_fold(&members, folded)).unwrap_or_default()
-}
-
 #[derive(serde::Deserialize)]
 struct Summaries {
     sections: Vec<(String, Vec<AgentState>)>,

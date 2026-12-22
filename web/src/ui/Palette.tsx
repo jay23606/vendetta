@@ -44,7 +44,7 @@ interface PaletteAction {
   run: () => void;
 }
 
-type Section = "Needs you" | "Recent" | "Actions" | "Messages" | "Exited";
+type Section = "Needs you" | "Recent" | "Actions" | "Messages" | "Ended";
 
 /** What the palette offers: a chat or project by name, a message found, an ended conversation to resume, or an action. */
 type Option = { section?: Section } & (
@@ -228,7 +228,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
     return [
       ...ranked.map((c) => choice(c)),
       ...hits.map((hit, i): Option => ({ kind: "hit", key: `hit:${hit.topic ?? ""}:${hit.message.id}`, hit, section: i === 0 ? "Messages" : undefined })),
-      ...exited.map((entry, i): Option => ({ kind: "resume", key: `resume:${entry.id}`, entry, section: i === 0 ? "Exited" : undefined })),
+      ...exited.map((entry, i): Option => ({ kind: "resume", key: `resume:${entry.id}`, entry, section: i === 0 ? "Ended" : undefined })),
     ];
   }, [doing, empty, sections, typed, actions, all, ranked, hits, exited]);
   // The first nine chats listed, numbered for Ctrl+1…9.

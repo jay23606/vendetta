@@ -142,11 +142,6 @@ export function toggleFold(folded: readonly string[], manager: string, known: (i
 /** How much of a manager's name a member's tag shows before it ends in `…`. */
 export const MEMBER_TAG_LENGTH = 24;
 
-/** An agent wears the Manager tag wherever its name shows: it manages a team, and is not the Master. */
-export function isManager(topic: Pick<Topic, "manager" | "master"> | undefined): boolean {
-  return !!topic && topic.manager && !topic.master;
-}
-
 /** A name cut to `length` characters, ending in `…` when cut, as the kit cuts team tags. */
 export function clip(name: string, length = MEMBER_TAG_LENGTH): string {
   const key = `${length}|${name}`;

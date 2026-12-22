@@ -182,9 +182,9 @@ test("History lists muted agents below the rest, and search ranks them after the
   expect(shown.slice(at + 1)).toEqual(expect.arrayContaining(["Resumed audit", "Changelog sweep", "API reference lead", "Endpoint examples", "Invoice API", "Ledger tests"]));
   expect(shown.slice(0, at)).toEqual(expect.arrayContaining(["Web client parity", "Docs lead", "Personal coach"]));
   expect(shown.slice(0, at)).not.toContain("Changelog sweep");
-  // The Live and Exited labels stay above it, in today's order.
-  expect(shown.indexOf("# Live")).toBeLessThan(shown.indexOf("# Exited"));
-  expect(shown.indexOf("# Exited")).toBeLessThan(at);
+  // The Live and Ended labels stay above it, in today's order.
+  expect(shown.indexOf("# Live")).toBeLessThan(shown.indexOf("# Ended"));
+  expect(shown.indexOf("# Ended")).toBeLessThan(at);
   // A filter keeps the split.
   await user.type(screen.getByRole("searchbox", { name: "Search history" }), "lead");
   await waitFor(() => expect(sections().filter((t) => !t.startsWith("# ")).every((t) => / lead$/i.test(t))).toBe(true));

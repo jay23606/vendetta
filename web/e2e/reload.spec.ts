@@ -27,11 +27,11 @@ test("a line in the info window, the status untouched, gone once it reloads; not
   await open(page);
   const notes = row(page, "Release notes");
   await expect(notes).toBeVisible();
-  await expect(notes).not.toContainText("Updating tools");
+  await expect(notes).not.toContainText("new tools");
   await notes.click();
   const head = page.getByRole("main", { name: "Release notes" }).locator(".chat__head");
   await head.locator(".chat__about").click();
-  const note = page.getByRole("dialog", { name: "About Release notes" }).getByText(/^Updating tools when idle: .*reloads for the new tools/);
+  const note = page.getByRole("dialog", { name: "About Release notes" }).getByText("Loads its new tools when it is idle");
   await expect(note).toBeVisible();
   // Never a state: the header still says it needs approval.
   await expect(head.locator(".state-dot")).toHaveAccessibleName("Approval required");

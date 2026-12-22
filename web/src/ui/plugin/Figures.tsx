@@ -1,6 +1,6 @@
 // Plugin UI's figures (docs/dev/plugin-ui.md, "Figures"): meters, sparklines, and tables.
-// Labels are sans; figures mono with tabular digits, so a value that updates never moves
-// what is beside it. No tone is the neutral ink; a tone only means something.
+// Figures have digits of one width, so a value that updates never moves what is beside it.
+// No tone is the usage colour; a tone only means something.
 import { memo } from "react";
 import { type UiNode, readOf } from "../../kit/ui";
 import { type Spark, sparkPaths } from "../../kit/figures";

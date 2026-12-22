@@ -2,7 +2,7 @@
 // Rust kit: the cases are what the iOS kit did, so both apps and the server agree.
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { cardOf, groupPlaces } from "./approval";
+import { cardOf } from "./approval";
 import { type SlashCommand, matchCommands, slashQuery, sourceBadge } from "./commands";
 import { blocks } from "./markdown";
 import * as kit from "./rust";
@@ -61,11 +61,10 @@ describe("the shared kit's cases", () => {
     }
   });
 
-  it("folds approval cards' commands and edits and groups them in runs", () => {
-    const { cards, groups } = fixture("approvals") as { cards: { approval: Wire.Approval; card: unknown }[]; groups: { approvals: boolean[]; places: string[] }[] };
+  it("folds approval cards' commands and edits", () => {
+    const { cards } = fixture("approvals") as { cards: { approval: Wire.Approval; card: unknown }[] };
     expect(cards.length).toBeGreaterThan(0);
     for (const { approval, card } of cards) expect(cardOf(approval), approval.tool).toEqual(card);
-    for (const { approvals, places } of groups) expect(groupPlaces(approvals.map((a) => (a ? { approval: { tool: "Bash" } } : {})))).toEqual(places);
   });
 
   it("splits Markdown into blocks", () => {

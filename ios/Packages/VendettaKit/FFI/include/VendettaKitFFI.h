@@ -1444,6 +1444,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_chat_leaving(RustBuffer managers, RustBuf
 RustBuffer uniffi_vendetta_kit_fn_func_chat_menu(RustBuffer kind, RustBuffer chat, RustBuffer context, RustBuffer names, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CHAT_NOTES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CHAT_NOTES
+RustBuffer uniffi_vendetta_kit_fn_func_chat_notes(RustBuffer chat, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CODE_TOKENS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CODE_TOKENS
 RustBuffer uniffi_vendetta_kit_fn_func_code_tokens(RustBuffer code, RustBuffer language, RustCallStatus *_Nonnull out_status
@@ -1986,6 +1991,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_origin_label(RustBuffer kind, RustBuffer 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ORIGIN_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ORIGIN_TITLE
 RustBuffer uniffi_vendetta_kit_fn_func_origin_title(RustBuffer kind, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OS_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OS_NAME
+RustBuffer uniffi_vendetta_kit_fn_func_os_name(RustBuffer os, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OVERVIEW_TASK_DUE
@@ -2776,6 +2786,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_words_plan_name(RustBuffer plan, RustCall
 RustBuffer uniffi_vendetta_kit_fn_func_words_provider_name(RustBuffer harnesses, RustBuffer provider, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_RECORDED_AGO
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_RECORDED_AGO
+RustBuffer uniffi_vendetta_kit_fn_func_words_recorded_ago(int64_t at_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SPAN_SHAPES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SPAN_SHAPES
 RustBuffer uniffi_vendetta_kit_fn_func_words_span_shapes(RustCallStatus *_Nonnull out_status
@@ -3181,6 +3196,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_chat_leaving(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_MENU
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_MENU
 uint16_t uniffi_vendetta_kit_checksum_func_chat_menu(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_NOTES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_NOTES
+uint16_t uniffi_vendetta_kit_checksum_func_chat_notes(void
     
 );
 #endif
@@ -3823,6 +3844,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_origin_label(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ORIGIN_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ORIGIN_TITLE
 uint16_t uniffi_vendetta_kit_checksum_func_origin_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_OS_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_OS_NAME
+uint16_t uniffi_vendetta_kit_checksum_func_os_name(void
     
 );
 #endif
@@ -4759,6 +4786,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_words_plan_name(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_PROVIDER_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_PROVIDER_NAME
 uint16_t uniffi_vendetta_kit_checksum_func_words_provider_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_RECORDED_AGO
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_RECORDED_AGO
+uint16_t uniffi_vendetta_kit_checksum_func_words_recorded_ago(void
     
 );
 #endif

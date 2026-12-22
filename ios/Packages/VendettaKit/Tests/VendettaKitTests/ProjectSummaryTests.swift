@@ -52,7 +52,7 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(mux.exited, 2)
         XCTAssertEqual(mux.live, 3)
         XCTAssertEqual(mux.attention, .question)
-        XCTAssertEqual(mux.spoken, "1 question waiting, 2 running, 2 exited")
+        XCTAssertEqual(mux.spoken, "1 question waiting, 2 running, 2 ended")
         XCTAssertFalse(mux.chats.contains("m"), "the Master heads no project")
         let shop = try! XCTUnwrap(list.first { $0.name == "shop" })
         XCTAssertEqual(shop.counts, [.init(state: .approval, count: 1), .init(state: .idle, count: 1)])
@@ -146,7 +146,7 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(legacy.counts, [])
         XCTAssertEqual(legacy.exited, 1)
         XCTAssertNil(legacy.attention)
-        XCTAssertEqual(legacy.spoken, "1 exited")
+        XCTAssertEqual(legacy.spoken, "1 ended")
     }
 
     /// The projects are the tree's, the server's, in its order: one only

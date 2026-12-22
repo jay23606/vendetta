@@ -686,7 +686,7 @@ fn working_subagents_are_served_with_their_calls_shown_whatever_the_state() {
     assert_eq!(
         subagents(&host),
         json!([
-            {"id":"child","description":"Review the diff","status":"running","kind":"Explore","model":"claude-sonnet-5-5","started_ms":1700000000000_i64,"activity":"Reading","tools":[{"name":"Bash","detail":"cargo test"}]},
+            {"id":"child","description":"Review the diff","status":"running","kind":"Explore","model":"Sonnet 5.5","started_ms":1700000000000_i64,"activity":"Reading","tools":[{"name":"Bash","detail":"cargo test"}]},
             {"id":"parked","description":"Wait","status":"waiting"},
         ])
     );

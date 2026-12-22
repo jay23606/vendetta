@@ -56,7 +56,7 @@ test("places a declared agent no chat shows among the project's agents, in its d
       "0Invoice export",
     ]),
   );
-  expect(within(main()).queryByRole("region", { name: "Exited" })).toBeNull();
+  expect(within(main()).queryByRole("region", { name: "Ended" })).toBeNull();
   expect($(".declared-row", card())).toBeNull();
   expect(card()).toHaveTextContent("2 to approve");
   await user.click(within(declaredRow(agents(), "docs")).getByRole("button", { name: "Approve" }));
@@ -135,7 +135,7 @@ test("says which projects' files need the owner, in the tree and the overview, a
   ({ user } = await open("#/p/dashboard/overview"));
   const files = () => all('a[href^="#/project/"]', within(screen.getByRole("main", { name: "Overview" })).getByRole("list", { name: "Notices" }));
   // Two lines, then the rest at a press.
-  await user.click(await within(screen.getByRole("main", { name: "Overview" })).findByRole("button", { name: /more$/ }));
+  await user.click(await within(screen.getByRole("main", { name: "Overview" })).findByRole("button", { name: /^\d+ more$/ }));
   await waitFor(() => expect(files()).toHaveLength(6));
   const file = (name: string) => files().find((a) => a.textContent?.includes(name))!;
   expect(file("api")).toHaveTextContent("2 added to vendetta.toml wait for your approval");
@@ -175,7 +175,7 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
   await user.click(must(".row__link", lead()));
   const head = () => must(".chat__head");
   await within(await waitFor(head)).findByRole("button", { name: "Start" });
-  expect(must(".declared-mark", await openAbout(user, "Billing lead"))).toHaveTextContent("paused");
+  expect(await openAbout(user, "Billing lead")).toHaveTextContent("Paused: Start runs it again");
   await user.keyboard("{Escape}");
   await user.click(within(head()).getByRole("button", { name: "Start" }));
   await waitFor(() => expect(toast()).toHaveTextContent("Starting Billing lead"));

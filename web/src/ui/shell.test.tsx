@@ -212,7 +212,7 @@ test("Home shows what needs you as cards that answer in place, Unread rows, and 
   const { user } = await openApp("#/");
   const main = await waitFor(() => home());
   await waitFor(() => expect(main.getByRole("heading", { name: /^Needs you/ })).toBeInTheDocument());
-  for (const name of ["Unread", "Next", "Today"]) expect(main.getByRole("heading", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+  for (const name of ["Unread", "Next", "Today"]) expect(await main.findByRole("heading", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
   expect(await main.findByRole("region", { name: "Usage" })).toBeInTheDocument();
   // The question's options and the approval's buttons are on the card.
   expect(main.getByText("Where should the HUD anchor?")).toBeInTheDocument();

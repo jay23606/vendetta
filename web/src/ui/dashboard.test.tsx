@@ -438,7 +438,7 @@ describe("phone", () => {
       expect(shown[0]).toMatch(/^Needs you\s*3$/);
       expect(shown[1]).toMatch(/^Working\s*\d+$/);
       expect(shown[2]).toMatch(/^Ready\s*\d+$/);
-      expect(shown[3]).toBe("Ended");
+      expect(shown[3]).toMatch(/^Ended\s*\d+$/);
     });
     expect(tabs().getByRole("tab", { name: /Needs you/ })).toHaveAttribute("aria-selected", "true");
     expect(card("Fix the HUD resize")).not.toBeNull();

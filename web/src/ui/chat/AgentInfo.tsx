@@ -6,16 +6,16 @@ import { createPortal } from "react-dom";
 import { restartOffered } from "../../kit/chatMenu";
 import * as chat from "../../kit/chatState";
 import { shortPath } from "../../kit/launch";
-import { permissionModeLabel } from "../../kit/rust";
+import { chatNotes, permissionModeLabel } from "../../kit/rust";
 import { type AgentState, type Topic, sandboxDown, stateLabel } from "../../kit/models";
 import { isSandbox, startsThere, statusThere } from "../../kit/places";
-import { groupTitle, sharedWith } from "../../kit/sharing";
+import { groupTitle } from "../../kit/sharing";
 import { managersOf } from "../../kit/teams";
 import { contextLine, percentOf, providerName, tokens } from "../../kit/usage";
 import { ago } from "../../kit/words";
 import { osName } from "../../kit/workers";
 import { store, useApp } from "../../model/store";
-import { Button, ChatPicture, type Confirmation, DeclaredMark, DeletesIn, Dialog, Menu, type MenuItem, ProviderIcon, RELOAD_WORDS, SANDBOX_DOWN, Spinner, StaleFor, StateGlyph, WorkerGlyph, cx, separator, useMenu } from "../common";
+import { Button, ChatPicture, type Confirmation, Dialog, Menu, type MenuItem, ProviderIcon, SANDBOX_DOWN, Spinner, StateGlyph, WorkerGlyph, cx, separator, useMenu } from "../common";
 import { ModelPicks } from "../ModelPicks";
 import { NewChat } from "../NewChat";
 import { StartStatus } from "../Start";
@@ -283,23 +283,26 @@ function Team({ topic, info, away }: { topic: string; info: Topic; away: boolean
 
 /** What else holds for the chat, a line each. */
 function Notes({ info }: { info: Topic }) {
-  const with_ = sharedWith(info.shares);
-  const notes: ReactNode[] = [
-    info.muted && "Muted: nothing about it notifies you but its alerts",
-    info.kept && "Kept: never deleted automatically",
-    info.ephemeral && "Ephemeral: deleted after a while idle",
-    info.deletesMs !== undefined && !info.start && <DeletesIn deletesMs={info.deletesMs} />,
-    info.shared ? `Shared by ${info.shared.by}` : with_,
-    info.declared && (info.declared.failed || info.declared.paused || info.declared.idle_stopped ? <DeclaredMark declared={info.declared} /> : "Always runs: its project’s vendetta.toml declares it"),
-    info.reloadPending && RELOAD_WORDS.title,
-    info.staleMs !== undefined && <StaleFor staleMs={info.staleMs} />,
-  ].filter(Boolean);
+  useMinute();
+  const { declared } = info;
+  const holds = {
+    muted: info.muted,
+    kept: info.kept,
+    ephemeral: info.ephemeral,
+    deletesMs: info.start ? undefined : info.deletesMs,
+    sharedBy: info.shared?.by,
+    shares: info.shares?.map((to) => to.name),
+    declared: declared && { paused: declared.paused, idleStopped: declared.idle_stopped, failed: declared.failed },
+    reloadPending: info.reloadPending,
+    staleMs: info.staleMs,
+  };
+  const notes = chatNotes(JSON.stringify(holds), Date.now());
   if (!notes.length) return null;
   return (
     <Group className="about__notes">
       <ul>
-        {notes.map((note, i) => (
-          <li key={i}>{note}</li>
+        {notes.map((note) => (
+          <li key={note}>{note}</li>
         ))}
       </ul>
     </Group>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { launchProjects, launchWhere } from "./launch";
-import { createArgs, offersPlaces, placeChip, placeDetail, placeGroups, placeName, placeNote, placeOf, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
+import { createArgs, offersPlaces, placeDetail, placeGroups, placeName, placeNote, placeOf, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
 import { parseProjects } from "./support";
 import type * as Wire from "./wire";
 
@@ -62,13 +62,12 @@ describe("project records", () => {
     expect(placeDetail({ place: "mac", os: "macos", tags: [], clonable: true })).toBe("macOS");
     const fresh: Wire.ProjectPlace = { place: "shop", kind: "sandbox", os: "linux", tags: [], clonable: true };
     const made: Wire.ProjectPlace = { place: "mac/shop", kind: "sandbox", on: "mac", os: "linux", tags: [], checkout: "/src/shop", clonable: false };
-    expect([placeName(fresh, "shop"), placeChip(fresh, "shop"), placeDetail(fresh), statusThere(fresh, false)]).toEqual([
+    expect([placeName(fresh, "shop"), placeDetail(fresh), statusThere(fresh, false)]).toEqual([
       "New sandbox for shop",
-      "In a new sandbox",
       "On this host · Linux",
       "Made first, with its own clone",
     ]);
-    expect([placeName(made, "shop"), placeChip(made, "shop"), placeDetail(made)]).toEqual(["shop", "In sandbox shop", "Sandbox on mac · Linux"]);
+    expect([placeName(made, "shop"), placeDetail(made)]).toEqual(["shop", "Sandbox on mac · Linux"]);
     expect(placeNote(fresh, "shop", false)).toBe("Makes a sandbox for shop on this host first");
     expect(placeGroups([fresh, unlinked, made]).hosts).toEqual([unlinked]);
     expect(shop.places!.map((p) => startsThere(p, false))).toEqual([true, true, false]);

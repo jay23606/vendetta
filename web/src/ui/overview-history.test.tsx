@@ -26,7 +26,7 @@ test("shows the overview at home and opens what it lists", async () => {
   await waitFor(() => expect(verdict()?.textContent).toMatch(/^3 need you/));
   const needs = () => within(overview().getByRole("region", { name: "Needs you" }));
   await waitFor(() => expect(needs().getByRole("group", { name: "Release notes" })).toBeInTheDocument());
-  expect(needs().getByText(/Which breakpoint should the HUD use\?/)).toBeInTheDocument();
+  expect(needs().getByText("Where should the HUD anchor?")).toBeInTheDocument();
   expect(within(overview().getByRole("region", { name: "Working" })).getByRole("group", { name: "Web client parity" })).toBeInTheDocument();
   // A ready agent shows its last reply.
   await waitFor(() => expect(within(overview().getByRole("region", { name: "Ready" })).getByRole("group", { name: "Checkout copy" }).querySelector(".dash-card__line")?.textContent).toMatch(/^Copy audit/));

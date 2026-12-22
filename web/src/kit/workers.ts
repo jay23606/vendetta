@@ -22,6 +22,5 @@ export function workerIconTitle(icon: string): string {
 
 /** An OS as people name it: `macos` is macOS. */
 export function osName(os: string | undefined): string | undefined {
-  if (!os) return undefined;
-  return ({ macos: "macOS", linux: "Linux", freebsd: "FreeBSD", windows: "Windows" } as Record<string, string>)[os] ?? os.charAt(0).toUpperCase() + os.slice(1);
+  return os ? kit.osName(os) : undefined;
 }

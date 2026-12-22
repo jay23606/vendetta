@@ -225,7 +225,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
       {titles && !grouped && awayListed.map(band)}
       {exited.length > 0 && (
         <>
-          <div className="list__label">Exited</div>
+          <div className="list__label">Ended</div>
           {exited.map((e) => (
             <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
           ))}

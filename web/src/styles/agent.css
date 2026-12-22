@@ -63,8 +63,7 @@
   color: var(--ink-3);
 }
 
-/* How long a status has gone unreported, and when auto-delete removes a stopped conversation. */
-.stale-for,
+/* When auto-delete removes a stopped conversation. */
 .deletes-in {
   flex: none;
   color: var(--ink-2);

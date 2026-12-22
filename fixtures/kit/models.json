@@ -2974,7 +2974,7 @@
    "resendText": null,
    "rowPreview": {
     "approval": "Approval required",
-    "exited": "Exited",
+    "exited": "Ended",
     "idle": "Ready",
     "limited": "Usage limit",
     "question": "Question waiting",
@@ -7369,7 +7369,7 @@
    "attention": false,
    "currentTool": null,
    "deletesMs": 99,
-   "label": "Exited",
+   "label": "Ended",
    "picture": null,
    "read": 0,
    "state": "exited",
@@ -7404,7 +7404,7 @@
    "attention": false,
    "currentTool": null,
    "deletesMs": null,
-   "label": "Exited",
+   "label": "Ended",
    "picture": {
     "image": "img1"
    },

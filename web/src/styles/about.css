@@ -225,9 +225,6 @@ span.about__change {
   padding: 2px 0;
   color: var(--ink-2);
 }
-.about__notes :is(.deletes-in, .stale-for) {
-  font-size: inherit;
-}
 
 /* As a sheet its groups take the sheet's own edges and a finger's height. */
 .about-sheet .dialog__body {

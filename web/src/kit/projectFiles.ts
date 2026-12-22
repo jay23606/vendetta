@@ -134,8 +134,6 @@ export function fileStateLine(file: ProjectFile): string {
 /** A file's state alone: an untrusted one that does not check reads as both. */
 export const fileState = (file: ProjectFile): string => fileStateLine({ ...file, pending: [] });
 
-/** Whether a file waits on the owner: trust, a fix, or approving what it added. A missing one does not. */
-export const fileNeedsOwner = (file: ProjectFile): boolean => file.state === "untrusted" || !!file.error || file.pending.length > 0;
 
 /**
  * When a file schedule runs, in words with its raw timing: "Daily at 10:30,

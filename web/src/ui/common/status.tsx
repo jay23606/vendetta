@@ -1,9 +1,8 @@
 // A chat's own marks, team tags, the sandbox's, and a project's.
-import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, FileCog, Flame, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
+import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, Flame, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
 import { useState } from "react";
 import type { AgentSandbox, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
-import { reasonText } from "../../kit/projectFiles";
-import { deletesIn, staleFor } from "../../kit/support";
+import { deletesIn } from "../../kit/support";
 import { memberNames, memberSpoken, memberTags } from "../../kit/teams";
 import { store, useApp } from "../../model/store";
 import { cx } from "./controls";
@@ -57,8 +56,6 @@ export function EphemeralMark({ className }: { className?: string }) {
   );
 }
 
-/** What a chat waiting to reload for new tools says. */
-export const RELOAD_WORDS = { label: "Updating tools when idle", title: "Updating tools when idle: its session reloads for the new tools it was given" };
 
 /** How long a member's reference names its manager; shorter when it names two. */
 const MEMBER_REFERENCE = 18;
@@ -196,41 +193,12 @@ export function SandboxMark({ sandbox, className }: { sandbox: AgentSandbox; cla
   );
 }
 
-/**
- * An agent its project's vendetta.toml declares: an icon, and "paused" or
- * "failed" while it waits for the owner's Start, or "idle stopped" until a
- * prompt starts it. Failure alone takes colour.
- */
-export function DeclaredMark({ declared, state, reason, className }: { declared?: { paused: boolean; idle_stopped?: boolean; failed?: string }; state?: string; reason?: string; className?: string }) {
-  if (!declared && !state) return null;
-  const shown = state ?? (declared?.failed ? "failed" : declared?.paused ? "paused" : declared?.idle_stopped ? "idle_stopped" : undefined);
-  const why = reasonText(reason ?? declared?.failed);
-  const title = `Declared in its project’s vendetta.toml: it always runs, a stop pauses it${shown === "paused" ? ". Paused: Start runs it again" : shown === "idle_stopped" ? ". Stopped while idle: a prompt, schedule, or team update starts it again" : shown === "failed" ? `. Failed${why ? `: ${why}` : ""}. Start runs it again` : ""}`;
-  return (
-    <span className={cx("team-tag", "declared-mark", shown === "failed" && "is-failed", className)} title={title} role="img" aria-label={`Declared in vendetta.toml${shown && shown !== "running" ? `, ${shown.replace("_", " ")}` : ""}`}>
-      <FileCog size={12} aria-hidden />
-      {shown && shown !== "running" && <span className="declared-mark__state">{shown.replace("_", " ")}</span>}
-    </span>
-  );
-}
-
 /** When auto-delete removes a stopped conversation, where its state shows; nothing for one it keeps. */
 export function DeletesIn({ deletesMs, className }: { deletesMs?: number; className?: string }) {
   const text = deletesIn(deletesMs);
   if (!text) return null;
   return (
     <span className={cx("deletes-in", className)} title={`Vendetta deletes this conversation ${new Date(deletesMs!).toLocaleString()}; its files stay. Keep it to stop that.`}>
-      {text}
-    </span>
-  );
-}
-
-/** How long an agent's status has gone unreported, where its state shows; nothing while it is reported. */
-export function StaleFor({ staleMs, className }: { staleMs?: number; className?: string }) {
-  const text = staleFor(staleMs);
-  if (!text) return null;
-  return (
-    <span className={cx("stale-for", className)} title={`Its status was last reported ${new Date(staleMs!).toLocaleString()}.`}>
       {text}
     </span>
   );

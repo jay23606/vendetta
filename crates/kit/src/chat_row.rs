@@ -481,7 +481,7 @@ pub fn counts(states: impl IntoIterator<Item = AgentState>) -> Vec<(AgentState, 
         .collect()
 }
 
-/// "2 running, 1 question waiting, 3 exited", or "No agents".
+/// "2 running, 1 question waiting, 3 ended", or "No agents".
 pub fn spoken(counts: &[(AgentState, u32)]) -> String {
     let parts: Vec<String> = counts
         .iter()

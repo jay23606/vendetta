@@ -115,7 +115,8 @@
   /* A sign cut into a filled tone. */
   --on-tone: light-dark(#ffffff, #0b0c0e);
 
-  --bar-low: var(--tone-live);
+  /* How much is used: a colour of its own, as green says at work; amber and red as it runs out. */
+  --bar-low: light-dark(#64778f, #8fa5c0);
   --bar-mid: var(--tone-ask);
   --bar-high: var(--tone-alarm);
 

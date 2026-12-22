@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
 import { store, useApp } from "../model/store";
-import { cx } from "./common";
 import { navCurrent, navIcon, runContribution, useHome, useSlot } from "./plugin/slots";
 import { useSections } from "./sections";
 import { navId, useShortcut } from "./shortcuts";
@@ -25,17 +24,6 @@ export interface Screen {
   /** The usage plugin's: the rail keeps it at its foot, as a gauge. */
   usage?: boolean;
   run: () => void;
-}
-
-/** A `nav` entry's status: a figure in its tone, after a dot of that tone when it asks or alarms. */
-export function NavStatus({ status, className }: { status: UiStatus; className: string }) {
-  const tone = status.tone === "ask" || status.tone === "alarm" || status.tone === "ok" || status.tone === "muted" ? status.tone : undefined;
-  return (
-    <span className={cx(className, "num", tone && `is-${tone}`)} aria-hidden>
-      {(tone === "ask" || tone === "alarm") && <span className="nav-status__dot" />}
-      {status.text}
-    </span>
-  );
 }
 
 /** How many chats need the owner: the list's Needs you, the same number wherever it shows. */

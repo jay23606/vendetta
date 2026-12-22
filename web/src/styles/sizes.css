@@ -49,16 +49,10 @@
   gap: 6px;
 }
 
-/* An agent its project's vendetta.toml declares: a quiet label, no outline, as it is no button, with its paused or failed state; failure alone takes colour. */
+/* A schedule its project's vendetta.toml declares: a quiet label, no outline, as it is no button. */
 .declared-mark {
   gap: 4px;
   color: var(--ink-2);
-}
-.declared-mark.is-failed .declared-mark__state {
-  color: var(--tone-alarm-ink);
-}
-.row__top .declared-mark {
-  margin-left: 2px;
 }
 
 /* A project row's vendetta.toml waiting on the owner: asked, like a question; broken, in the alarm tone. */

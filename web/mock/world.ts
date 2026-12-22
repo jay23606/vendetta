@@ -43,7 +43,7 @@ export function demoSubagents(at: number): J[] {
         { name: "Read", detail: "web/src/ui/Composer.tsx" },
       ],
     },
-    { id: "sa-tests", description: "Run the e2e suite for the working line", status: "waiting", kind: "general-purpose", model: "claude-sonnet-5-5", started_ms: at - 95_000, tools: [{ name: "Bash", detail: "bun run e2e --grep 'working line'" }] },
+    { id: "sa-tests", description: "Run the e2e suite for the working line", status: "waiting", kind: "general-purpose", model: "Sonnet 5.5", started_ms: at - 95_000, tools: [{ name: "Bash", detail: "bun run e2e --grep 'working line'" }] },
     { id: "sa-review", description: "Review the voice note diff", status: "pending", kind: "code-reviewer", started_ms: at - 4_000 },
   ];
 }

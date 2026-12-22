@@ -14,15 +14,12 @@ export {
 } from "./common/quiet";
 export {
   ChatPicture,
-  DeclaredMark,
   DeletesIn,
   EphemeralMark,
   KeptMark,
   MemberTag,
   MutedMark,
-  RELOAD_WORDS,
   SandboxMark,
-  StaleFor,
   TeamTags,
   UnreadBadge,
   WorkerGlyph,

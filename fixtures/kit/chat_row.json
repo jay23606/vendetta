@@ -34,7 +34,7 @@
     {
       "name": "a failed start warns",
       "facts": { "state": "exited", "failed": "crash_loop", "busy": { "deleting": true } },
-      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "failed", "label": "Failed to start: crash_loop" }, "spoken": "Exited" }
+      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "failed", "label": "Failed to start: crash_loop" }, "spoken": "Ended" }
     },
     {
       "name": "deleting before stopping before restarting",
@@ -99,7 +99,7 @@
   ],
   "teams": [
     { "name": "open, one member", "members": ["running"], "folded": false, "summary": "1 member", "action": "Collapse team", "counts": [], "spoken": "1 running" },
-    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 running, 1 ready, 1 exited" },
+    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 running, 1 ready, 1 ended" },
     { "name": "folded, one needs you", "members": ["idle", "question", "running"], "folded": true, "summary": "3 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 question", "1 running", "1 idle"], "spoken": "1 question waiting, 1 running, 1 ready" },
     { "name": "folded, every one needs you", "members": ["approval", "question", "approval"], "folded": true, "summary": "3 members hidden, 3 need you", "action": "Expand team", "counts": ["2 approval", "1 question"], "spoken": "2 approval required, 1 question waiting" },
     { "name": "a starting member reads without its ellipsis", "members": ["starting", "running"], "folded": true, "summary": "2 members hidden", "action": "Expand team", "counts": ["1 running", "1 starting"], "spoken": "1 running, 1 starting" }
@@ -114,7 +114,7 @@
       "counts": ["1 question", "1 running", "1 starting", "2 idle"],
       "exited": 3,
       "attention": "question",
-      "spoken": "1 question waiting, 1 running, 1 starting, 2 ready, 3 exited"
+      "spoken": "1 question waiting, 1 running, 1 starting, 2 ready, 3 ended"
     },
     {
       "name": "a conversation whose chat is held anywhere counts there, not here",
@@ -136,7 +136,7 @@
       "counts": ["1 running", "2 limited", "1 idle"],
       "exited": 1,
       "attention": null,
-      "spoken": "1 running, 2 usage limit, 1 ready, 1 exited"
+      "spoken": "1 running, 2 usage limit, 1 ready, 1 ended"
     },
     {
       "name": "nothing",

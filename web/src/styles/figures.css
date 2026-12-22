@@ -1,13 +1,13 @@
 /*
  * MARK: Plugin pages' figures (docs/dev/plugin-ui.md, "Figures"): meters, sparklines, tables,
- * and sections with a title line of their own. Labels are sans, figures mono with tabular
- * digits. No tone is the neutral ink; `ask` the warning's colour, `alarm` past it, `muted` dim.
+ * and sections with a title line of their own. Figures have digits of one width. No tone is
+ * the colour of usage; `ask` the warning's colour, `alarm` past it, `muted` dim.
  */
 
 .ui-meter,
 .ui-spark,
 .ui-table-wrap {
-  --fig-ink: var(--ink-2);
+  --fig-ink: var(--bar-low);
   --fig-track: var(--fill);
   min-width: 0;
   margin: 0;
@@ -182,7 +182,7 @@
   row-gap: var(--space-md);
 }
 
-/* A table: ruled rows, figures end-aligned in mono. */
+/* A table: ruled rows, figures end-aligned a size smaller. */
 .ui-table-wrap {
   display: flex;
   flex-direction: column;

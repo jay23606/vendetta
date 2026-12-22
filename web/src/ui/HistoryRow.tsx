@@ -144,7 +144,7 @@ export function HistoryList({ query, onResume, onConfirm }: { query: string; onR
       {live.map((e) => (
         <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
       ))}
-      {exited.length > 0 && <div className="list__label">Exited</div>}
+      {exited.length > 0 && <div className="list__label">Ended</div>}
       {exited.map((e) => (
         <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
       ))}

@@ -110,7 +110,7 @@ test("a Stop the agent outlives reads Stopping with its time, then Force stop en
   await expect(dialog.getByRole("heading")).toHaveText("Force stop this agent?");
   await expect(dialog).toContainText("It didn't exit when stopped. Force stop ends its process now; what it was doing is lost. Its conversation is kept and resumes with your next prompt.");
   await dialog.getByRole("button", { name: "Force stop" }).click();
-  await expect(page.locator(".chat__head .state-dot")).toHaveAccessibleName("Exited");
+  await expect(page.locator(".chat__head .state-dot")).toHaveAccessibleName("Ended");
   await expect(page.getByRole("status", { name: "Stopping" })).toHaveCount(0);
   expect(sent.filter((f) => f.action === "stop" || f.action === "force_stop").map((f) => [f.action, f.args])).toEqual([
     ["stop", { topic: "t5" }],

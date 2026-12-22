@@ -46,10 +46,10 @@ The dashboard's `strip:resources` and resource notices: [dashboard](plugin-ui-da
 
 How `meter`, `sparkline`, and `table` draw on every client:
 
-- Labels sans; figures (`text`, end-aligned and mono cells) mono with tabular digits, so
-  an updating value never shifts its neighbours.
-- Colour only carries meaning: no tone is neutral ink, `ask` a warning, `alarm` past it,
-  `muted` off or stopped.
+- Figures (`text`, end-aligned and mono cells) have digits of one width: an updating value
+  never shifts its neighbours.
+- Colour only carries meaning: no tone is the usage colour, `ask` a warning, `alarm` past
+  it, `muted` off or stopped.
 - `meter`: title, figure at the line's end, thin bar to `value`, `caption` beneath.
   `compact` (a section's `trailing`) is a fixed width so a row of them lines up.
 - `sparkline`: no axes, oldest first, scaled to `max` (else the largest point), faint fill,

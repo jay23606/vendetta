@@ -468,7 +468,7 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   const manager = all(".row", group("dot")).find((r) => r.textContent?.includes("New manager"))!;
-  expect(manager.querySelector(`.state-dot[aria-label="Exited"]`)).not.toBeNull();
+  expect(manager.querySelector(`.state-dot[aria-label="Ended"]`)).not.toBeNull();
 });
 
 type Scope = () => ReturnType<typeof within>;

@@ -253,22 +253,22 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   go("#/topic/t8");
   await screen.findByRole("main", { name: "Health check" });
   let about = await openAbout(user, "Health check");
-  expect(about.querySelector(".deletes-in")).toBeNull();
+  expect(about).not.toHaveTextContent("Deletes in");
   expect(about).toHaveTextContent("Kept: never deleted automatically");
   await user.keyboard("{Escape}");
   await user.click(within(screen.getByRole("main", { name: "Health check" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t Keep");
-  await waitFor(() => expect(hasImg(chatHead("Health check"), "Exited")).toBe(true));
+  await waitFor(() => expect(hasImg(chatHead("Health check"), "Ended")).toBe(true));
   about = await openAbout(user, "Health check");
-  await waitFor(() => expect(about.querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await waitFor(() => expect(about).toHaveTextContent("Deletes in 2d"));
   await user.keyboard("{Escape}");
   // An agent stopped now goes once the whole wait has passed, from the moment it stopped.
   go("#/topic/t7");
   await screen.findByRole("main", { name: "Training coach" });
   await send(user, "/stop");
-  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Exited")).toBe(true));
+  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Ended")).toBe(true));
   about = await openAbout(user, "Training coach");
-  await waitFor(() => expect(about.querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await waitFor(() => expect(about).toHaveTextContent("Deletes in 2d"));
 });
 
 test("a chat at its usage limit says so and when it resets over its message box, in its info window and its row, its row's mark in its own colour; back to work it says nothing of it", async () => {

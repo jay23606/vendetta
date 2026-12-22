@@ -14,7 +14,7 @@ const explore = {
     { name: "Read", detail: "web/src/ui/Composer.tsx" },
   ],
 };
-const waiting = { id: "sa-tests", description: "Run the e2e suite", status: "waiting", kind: "general-purpose", model: "claude-sonnet-5-5" };
+const waiting = { id: "sa-tests", description: "Run the e2e suite", status: "waiting", kind: "general-purpose", model: "Sonnet 5.5" };
 const pending = { id: "sa-review", description: "Review the diff", status: "pending" };
 const late = { id: "sa-late", description: "Check the docs", status: "running" };
 

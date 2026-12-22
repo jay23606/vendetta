@@ -177,7 +177,7 @@ function Today() {
           <Line
             key={row.id}
             href={`#/${routePath({ kind: "tasks", task: row.task.id })}`}
-            at={row.late ? "Overdue" : row.time ? row.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "Today"}
+            at={row.late ? "overdue" : row.time ? row.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "today"}
             late={row.late}
             what={row.task.title}
             where={row.task.projectIds[0]}

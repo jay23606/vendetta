@@ -89,7 +89,7 @@
   stroke-opacity: 0.22;
 }
 .rail__ring-used {
-  stroke: currentColor;
+  stroke: var(--bar-low);
 }
 .rail__ring[data-fill="mid"] .rail__ring-used {
   stroke: var(--bar-mid);

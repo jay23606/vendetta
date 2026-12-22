@@ -69,7 +69,7 @@ impl AgentState {
             AgentState::TeamWorking => "Team working",
             AgentState::Limited => "Usage limit",
             AgentState::Unknown => "Unknown",
-            AgentState::Exited => "Exited",
+            AgentState::Exited => "Ended",
         }
     }
 

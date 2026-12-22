@@ -29,7 +29,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
   `calculator`, `pin`, `undo`, `refresh`; anything else draws as `box`.
 - `home: true` (`nav`): the desktop's main area when no chat is open; first wins; none
   means the chat list.
-- `status` (`nav`): `{text, tone?}`, ≤ 12 chars, mono, in the badge's place; `ask`/`alarm`
+- `status` (`nav`): `{text, tone?}`, ≤ 12 chars, in the badge's place; `ask`/`alarm`
   add a dot. With `status`, `badge` is left out of the total.
 - `key` (`nav`): the wanted letter. The worker assigns `letter` (`src/plugins/page_letters.rs`),
   never one the web binds (`ui_page_keys`).

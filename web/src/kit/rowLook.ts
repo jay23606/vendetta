@@ -86,32 +86,5 @@ export function busyWords(): BusyWords {
   return words;
 }
 
-export interface TeamWords {
-  /** "3 members", folded "3 members hidden, 1 needs you". */
-  summary: string;
-  /** "Expand team" while folded, else "Collapse team". */
-  action: string;
-  /** Folded, its members by state in the counts' order. */
-  counts: [AgentState, number][];
-  waiting: number;
-  /** Its members by state, read aloud: "2 running, 1 starting". */
-  spoken: string;
-}
-
-/** Kept by their input, as rows' looks are: strips redraw often with few combinations. */
-const teams = new Map<string, TeamWords>();
-
-/** A manager's team strip: `members` each once, at any depth. */
-export function teamWords(members: readonly AgentState[], folded: boolean): TeamWords {
-  const key = `${members.join(",")}|${folded}`;
-  let words = teams.get(key);
-  if (!words) {
-    if (teams.size >= 1024) teams.clear();
-    words = JSON.parse(kit.teamFold([...members], folded)) as TeamWords;
-    teams.set(key, words);
-  }
-  return words;
-}
-
 /** The order states are counted in: what needs the owner first, exited last. */
 export const COUNTED_ORDER = kit.countedStates() as AgentState[];

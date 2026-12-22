@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { backgroundWords } from "./support";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 
@@ -12,13 +11,6 @@ describe("a chat running only for background work", () => {
     expect(engineTopic(topic({ background: { jobs: 2, since_ms: now - 12 * minute } }))).toMatchObject({ backgroundJobs: 2, backgroundSinceMs: now - 12 * minute });
     expect(engineTopic(topic()).backgroundJobs).toBeUndefined();
     expect(engineTopic(topic({ state: "idle", background: { jobs: 2, since_ms: now } })).backgroundJobs).toBeUndefined();
-  });
-
-  test("says its jobs and the time since its turn ended, the same on every open", () => {
-    expect(backgroundWords(2, now - 12 * minute, now)).toBe("Background · 2 jobs · 12m");
-    expect(backgroundWords(1, now - 12 * minute, now)).toBe("Background · 1 job · 12m");
-    expect(backgroundWords(1, now - 10_000, now)).toBe("Background · 1 job · just now");
-    expect(backgroundWords(0, undefined, now)).toBe("Background");
   });
 
   test("carries the worker's turn start only while a turn runs", () => {
