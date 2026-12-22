@@ -160,7 +160,9 @@ given() { [ $# -gt 0 ] || { echo "tests/slot: no command" >&2; exit 64; }; }
 run() {
   python3 "$here/slot_hold.py" $$ "$token" "$@" || exit
   [ -z "$token" ] || export VENDETTA_TEST_RUN=$token
-  exec "$@" 5>&- 6>&- 7>&- 8>&- 9>&-
+  # Apart from the command's exec: bash 3.2 (macOS) would leave the command copies of them.
+  exec 5>&- 6>&- 7>&- 8>&- 9>&-
+  exec "$@"
 }
 # A gate check that builds nothing and starts no worker, browser, or container (tests/run.py's
 # light checks: a type check, unit tests, a docs check) runs at once, in the slice, without a slot,
