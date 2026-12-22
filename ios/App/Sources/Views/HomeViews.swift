@@ -169,7 +169,7 @@ struct HistoryRow: View {
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
         AgentRow(
-            topic: topic, title: entry.title, state: state, picture: entry.picture, place: PlacePart.of(sandbox: entry.sandbox, project: entry.project), provider: entry.provider
+            topic: topic, title: entry.title, state: state, picture: entry.picture, place: entry.place, provider: entry.provider
         ) {
             KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
             if model.keeping.contains(model.keepKey(entry)) {

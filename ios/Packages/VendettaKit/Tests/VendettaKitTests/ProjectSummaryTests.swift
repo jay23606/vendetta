@@ -60,6 +60,22 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(shop.exited, 0)
     }
 
+    func testWaitingCountsWhatWaitsOnTheOwnerAndOneOutOfUsage() {
+        let summary = ProjectSummary(
+            name: "shop", counts: [.init(state: .question, count: 1), .init(state: .running, count: 2), .init(state: .limited, count: 1), .init(state: .idle, count: 3)],
+            exited: 0, chats: [])
+        XCTAssertEqual(summary.waiting.counts, [.init(state: .question, count: 1), .init(state: .limited, count: 1)])
+        XCTAssertEqual(summary.working, 2)
+    }
+
+    /// A conversation with no chat here says where it ran, and whose shared project that was.
+    @MainActor func testAnEntrysPlaceNamesWhoSharesItsProject() {
+        var own = entry("h1", project: "groceries", state: .exited)
+        XCTAssertEqual(own.place.map(\.text), ["groceries"])
+        own.shared = WireSharedFrom(by: "Ana", state: .linked)
+        XCTAssertEqual(own.place.map(\.text), ["groceries · Ana"])
+    }
+
     /// Replays fixtures/kit/chat_row.json's rows through `RowLook`, as the web does.
     func testRowLooksAreTheKits() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

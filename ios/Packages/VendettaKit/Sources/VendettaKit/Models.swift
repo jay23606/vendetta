@@ -66,6 +66,11 @@ public struct ProjectGroup: Codable, Equatable, Sendable, Identifiable {
             projectId: wire.project_id)
     }
 
+    /// Its name as it reads apart from its chats: one another person shares names them too, "groceries · Ana".
+    public var title: String { Self.title(name, sharedBy: sharedBy) }
+
+    public static func title(_ name: String, sharedBy: String?) -> String { sharedBy.map { "\(name) · \($0)" } ?? name }
+
     /// Who shares it and whether they answer; nil for one of this person's.
     public var shared: WireSharedFrom? {
         // A state this app cannot read takes no input.

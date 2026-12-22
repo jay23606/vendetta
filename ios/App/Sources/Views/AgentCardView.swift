@@ -76,7 +76,7 @@ struct DashboardCardView: View {
         CardBody(
             agent: agent, ended: ended, now: now,
             active: chat.map { model.listing.lastActive($0) } ?? agent.updated_ms,
-            place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project),
+            place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project, shared: agent.shared),
             words: feed?.words ?? RowWords(),
             doing: feed?.strip.flatMap { $0.state == .running && $0.text != AgentState.running.label ? $0.text : nil },
             picture: chat?.picture,

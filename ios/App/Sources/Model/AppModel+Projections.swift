@@ -34,7 +34,10 @@ extension AppModel {
             if let provider = topic.provider { _ = KnownHarnesses.name(provider) }
             _ = managerColor(topic)
         }
-        for entry in history { _ = KnownHarnesses.name(entry.provider) }
+        for entry in history {
+            _ = KnownHarnesses.name(entry.provider)
+            _ = entry.place
+        }
     }
     /// The home list's snapshot: held still while covered on a phone so background
     /// chat traffic never invalidates the hidden home rows, while `listing` stays live
@@ -228,7 +231,7 @@ extension AppModel {
             place.away = away != nil
             place.sandbox = topic.sandbox?.name
             place.sandboxDown = topic.sandbox?.stateLabel
-            place.project = topic.group.flatMap { listing.groups[$0]?.name }
+            place.project = topic.group.flatMap { listing.groups[$0]?.title }
             place.branch = topic.checkout?.branch
             place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0]?.title }.first
             var words = RowWords.Facts(state: state)
