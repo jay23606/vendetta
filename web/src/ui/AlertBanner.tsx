@@ -4,6 +4,7 @@
 import { BellRing, MessageSquare } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { store, useApp } from "../model/store";
+import { cx } from "./common";
 
 /** How far up a swipe goes before it dismisses, after it starts moving. */
 const SWIPE_START = 12;
@@ -32,7 +33,7 @@ export function AlertBanner() {
       key={notice.id}
       type="button"
       popover="manual"
-      className={`alert-banner alert-banner--${notice.sound ?? "message"}`}
+      className={cx("card alert-banner", notice.sound && `alert-tint--${notice.sound}`)}
       aria-label={`${notice.source ? `${kind}, ${notice.chat}` : `${kind} from ${notice.chat}`}: ${text}`}
       title="Opens the chat"
       onPointerDown={(event) => {
@@ -70,7 +71,7 @@ export function AlertBanner() {
       }}
     >
       <span className="alert-banner__icon" aria-hidden>
-        {notice.sound ? <BellRing size={19} /> : <MessageSquare size={19} />}
+        {notice.sound ? <BellRing size={16} /> : <MessageSquare size={16} />}
       </span>
       <span className="alert-banner__text">
         <span className="alert-banner__chat">{notice.chat}</span>

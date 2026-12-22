@@ -536,12 +536,17 @@ export function MessageContent({ message, look, collapsed, onToggle, gallery, on
 function AlertBubble({ message, sound, onLink, highlighted }: { message: Message; sound: AlertSound; onLink?: LinkHandler; highlighted?: boolean }) {
   const source = sourceLabel(message);
   return (
-    <div className={cx("bubble bubble--agent bubble--alert", highlighted && "is-found")} role="group" aria-label="Alert">
-      <button type="button" className="alert-bubble__bell" onClick={() => store.alerts.play(sound)} aria-label={`Play the ${alertLabel(sound).toLowerCase()} again`} title={`${alertLabel(sound)}: play again`}>
-        <BellRing size={17} aria-hidden />
+    <div className={cx("bubble card alert-card", `alert-tint--${sound}`, highlighted && "is-found")} role="group" aria-label="Alert">
+      <button type="button" className="icon-button alert-card__bell" onClick={() => store.alerts.play(sound)} aria-label={`Play the ${alertLabel(sound).toLowerCase()} again`} title={`${alertLabel(sound)}: play again`}>
+        <BellRing size={16} aria-hidden />
       </button>
-      <div className="alert-bubble__body">
-        <span className="alert-bubble__label">Alert</span>
+      <div className="alert-card__body">
+        <span className="alert-card__label">
+          Alert{" "}
+          <time className="num" dateTime={new Date(message.ts).toISOString()}>
+            {formatTime(new Date(message.ts))}
+          </time>
+        </span>
         <p className="plain">{linkified(message.text, onLink)}</p>
         {source && <span className="alert-source">{source}</span>}
       </div>
@@ -826,8 +831,8 @@ export const MessageRow = memo(function MessageRow({
             <CornerUpLeft size={14} aria-hidden /> Reply
           </button>
         )}
-        {/* A prompt that did not get through says so even within a run. */}
-        {look.footer && (
+        {/* A prompt that did not get through says so even within a run. An alert and a timer say their time themselves. */}
+        {look.footer && look.kind !== "alert" && look.kind !== "timer" && (
           <div className="message__meta">
             {message.history && <History size={12} aria-label="From the transcript" />}
             {look.edited && <span>edited</span>}
