@@ -726,8 +726,12 @@ export function Schedules({ selected, project }: { selected?: string; project?: 
   const off = schedules.filter((s) => !s.recoveryNeeded && (!s.enabled || s.consumed));
   const narrow = useNarrow();
   const days = agenda(active);
-  // Beside the list something is always open: what needs a check, else what runs next. Short of room, one or the other.
-  const shown = selected ?? (narrow ? undefined : (paused[0] ?? days[0]?.schedules[0] ?? off[0])?.id);
+  // Beside the list something is always open: what needs a check, else what runs next. It stays, whatever a switch
+  // or a run does to the order, until the owner opens another or it is gone. Short of room, one or the other.
+  const [kept, setKept] = useState(selected);
+  const open = selected ?? (schedules.some((s) => s.id === kept) ? kept : (paused[0] ?? days[0]?.schedules[0] ?? off[0])?.id);
+  if (status && open !== kept) setKept(open);
+  const shown = narrow ? selected : open;
   const row = (s: Schedule) => <ScheduleRow key={s.id} schedule={s} selected={s.id === shown} project={project} />;
   return (
     <main className="screen screen--schedules" aria-label="Schedules">
