@@ -7,7 +7,8 @@ GitHub #809 (split from #41). A cluster is one more host a project's sandbox can
 and people's sandboxes stay out, as the issue says.
 
 Status: decided 2026-12-22, after two adversarial critiques (the core; Kubernetes itself), with
-the owner's answers in decision 13.
+the owner's answers in decision 13. What a real cluster does was measured first:
+[kubernetes-facts.md](kubernetes-facts.md).
 
 ```toml
 [hosts.lab]
@@ -61,19 +62,21 @@ ConfigMap, ServiceAccount or Role.
 
 It passes the `restricted` Pod Security Standard, which the docs' namespace enforces.
 
-- The image's user and group (`Spec.user`: not always 1000) with that `fsGroup`, policy
-  `OnRootMismatch`; no capabilities, no privilege escalation, `RuntimeDefault` seccomp, no
-  service account token, no service links.
+- The image's user and group, in numbers (`Spec.user`: not always 1000; `runAsNonRoot` refuses a
+  name), with that `fsGroup`, policy `OnRootMismatch`; no capabilities, no privilege escalation,
+  `RuntimeDefault` seccomp, no service account token, no service links.
 - **Init container `volumes`:** makes a folder per volume in the claim and per copied folder in
   one `emptyDir`, as the image's user, without setgid, and checks that the user owns them. A
   0600 file kept in the claim shows a mount that widened modes, which it then narrows again. A
   class that cannot do this (squashed NFS, SMB) fails here, in words.
-- **`sandbox`:** the image under `catatonit`, those folders mounted by `subPath`, the copied ones
-  read-only.
+- **`sandbox`:** the image under `catatonit`, by its path in the image, those folders mounted by
+  `subPath`, the copied ones read-only. `FallbackToLogsOnError` puts a crash's last lines in the
+  pod's status, so the Role needs no logs.
 - **`files`:** the same image, asleep under `catatonit`, the copied folders read-write. `exec` as
   `root` runs here.
 - Memory in bytes, request and limit alike; `cpus` as the limit with a small request; small ones
-  for the other two. `$(` in values is escaped. A 10 s grace period.
+  for the other two. `$(` in values is escaped. A 10 s grace period; what `exec` started is killed
+  when the main process ends, as in a local container.
 - Nodes by `kubernetes.io/os=linux` and the image's architecture (`Spec.arch`): no permission on
   nodes. The core answers `describe`'s architecture from the image too.
 - Annotated so autoscalers do not move it to save a node.
@@ -125,8 +128,14 @@ one, and an install built here has none; a second path for some installs buys li
 `kubectl` can exit 1 for its own failure and 0 for a stream that was cut. So `exec` and
 `exec_command` go through the provisioner's own wrapper, except the link and terminals: the
 command's shell ends stdout with a one-time mark and the exit code, which the wrapper takes off,
-keeping stdin open until it has it. No mark is an error, "cut", never a result. A command that
-reads its input to the end cannot wait so: each of those says little and is safe to repeat.
+keeping stdin open until it has it. No mark is an error, "cut", never a result. The wrapper takes
+output as fast as it comes and keeps what its own reader has not taken: `kubectl` gives up on a
+stream nobody reads for a minute.
+
+A command that reads its input to the end cannot wait so, and cannot tell a cut from the end: `cat`
+wrote a quarter of a file and exited 0. Each of those is given the length first, uses nothing
+shorter, says little and is safe to repeat. This is the core's rule for every runtime. A command
+can also run on inside after a cut, so what must not run twice at once takes a lock.
 
 Arguments reach the API server's audit log: no prompt or credential is ever one. The attach
 pane's shell takes the contract's name as `$0`, the argument the core finds panes by.
@@ -163,10 +172,11 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
   for "paused" in the text.
 - **Unavailable**, as today, when the cluster itself does not answer or its login expired.
 - **A lost node** shows about 50 s after it goes: the pod is not ready while its containers still
-  say they are. The sandbox is unreachable until the node is back, and never `lost`, the contract's
-  word for one that is gone. Vendetta never forces a second pod. The reason says to turn the
-  machine off first, then remove the node: removing the node of a machine still running lets two
-  pods write one shared disk.
+  say they are. Five minutes later the pod also says it is being deleted; the reason stays the
+  node. The sandbox is unreachable until the node is back, and never `lost`, the contract's word
+  for one that is gone. Vendetta never forces a second pod. The reason says to turn the machine
+  off first, then remove the node: removing the node of a machine still running lets two pods
+  write one shared disk.
 - Each runtime is polled on its own thread with its own heartbeat, and a start polls its sandbox
   alone, so a cluster that hangs delays nobody. A pass stays 2 s; only the status call of a host
   whose link is healthy slows to 15 s, and a link that ends asks at once.
@@ -226,14 +236,16 @@ A Role in one namespace; nothing cluster-wide:
 | `events` | list | why a pod waits |
 | `pods` in `metrics.k8s.io` | list | figures, when there are any |
 
-Deletes do not wait on a watch; the provisioner polls. The docs give one manifest: the namespace
-(Vendetta's own) with its label, the Role, its binding, and a NetworkPolicy for Vendetta's pods:
-nothing in, and out neither to private (100.64.0.0/10 too) nor link-local ranges but for DNS; void
-on a network plugin that ignores policies. The Role binds to a client certificate's user of its
-own, or on a managed cluster to the owner's user there: no credential is stored in the cluster.
-The docs give the certificate's lifetime and renewal, and that deleting the binding withdraws it.
-OpenShift's default policy refuses a fixed user; docs name the one that allows it. A host builds
-images for its own architecture, so the cluster needs nodes of it.
+Deletes do not wait on a watch; the provisioner polls. `setup` asks for each permission with its
+subresource by flag: asked as `pods/log`, `can-i` says yes to what the Role refuses. The docs give
+one manifest: the namespace (Vendetta's own) with its label, the Role, its binding, and a
+NetworkPolicy for Vendetta's pods: nothing in, and out neither to private (100.64.0.0/10 too) nor
+link-local ranges but for DNS, IPv6 alike; void on a network plugin that ignores policies. The Role
+binds to a client certificate's user of its own, or on a managed cluster to the owner's user there:
+no credential is stored in the cluster. The docs give the certificate's lifetime and renewal, and
+that deleting the binding withdraws it. OpenShift's default policy refuses a fixed user; docs name
+the one that allows it. A host builds images for its own architecture, so the cluster needs nodes
+of it.
 
 ### 13. Clients, as the owner answered
 
@@ -255,12 +267,13 @@ Each goes to a design reviewer as real screens before it is built, and again aft
 | 3 | The link after a cut (7) | every runtime |
 | 4 | States and their words in every client, polling, starts (8, 9) | every runtime |
 | 5 | Contract: images by push (4, 5) | any registry-fed provisioner |
-| 6 | Contract: no root, one disk, sizes (4) | any provisioner |
+| 6 | Contract: no root, one disk, sizes (4), uploads with their length (6) | any provisioner |
 | 7 | The provisioner and its call tests, not installed, refusing a call without its settings | nothing yet |
-| 8 | `[hosts.NAME.kubernetes]`, logins (11), docs, manifest, end-to-end tests; this plan | the feature |
+| 8 | `[hosts.NAME.kubernetes]`, logins (11), docs, manifest, end-to-end tests | the feature |
 | 9 | Apps (13), and conversations resumed after a move (10) | SSH hosts too |
 
-1, 2 and 3 start together; 4 after 3; 5 and 6 after 2; 7 beside them once the types are in.
+This plan lands with the throwaway cluster its tests use. 1, 2 and 3 start together; 4 after 3; 5
+and 6 after 2; 7 beside them once the types are in.
 
 ## Tests
 
