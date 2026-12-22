@@ -338,19 +338,17 @@ struct ScheduleDetailView: View {
         .sheet(isPresented: $editing) {
             if let schedule { ScheduleEditor(original: schedule) }
         }
+        // The runs are read with the list: when it opens or reconnects, on a pull, and after a change made here.
         .onAppear {
-            if model.schedules == nil { model.refreshSchedules() }
-            loadHistory()
+            if model.schedules == nil { model.refreshSchedules() } else { loadHistory() }
         }
-        // A run that a webhook or the clock started shows with the list that says so.
-        .onChange(of: schedule?.lastOutcome) { loadHistory() }
+        .onChange(of: model.schedulesRead) { loadHistory() }
         .task(id: schedule?.conversation?.conversationKey) {
             // History names the reused agent's chat.
             if schedule?.conversation != nil { await model.refreshHistory() }
         }
         .refreshable {
             model.refreshSchedules()
-            loadHistory()
             try? await Task.sleep(nanoseconds: 600_000_000)
         }
         .confirmationDialog(title(confirm), isPresented: confirming, titleVisibility: .visible) {
@@ -591,7 +589,6 @@ struct ScheduleDetailView: View {
             let outcome = await model.changeSchedule(action, args, success: success)
             busy = nil
             if case .done = outcome { then?() }
-            loadHistory()
         }
     }
 

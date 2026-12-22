@@ -485,6 +485,11 @@ final class ScreenRowTests: XCTestCase {
         defer { fresh.isHidden = true }
         let anew = try await settled(fresh, taller: before)
         XCTAssertEqual(after, anew, accuracy: 1)
+        // One that ends with its outcome still unknown changes in its runs alone: they are read with every list.
+        let reads = MockPlanner.runReads
+        model.refreshSchedules()
+        for _ in 0..<200 where MockPlanner.runReads < reads + 2 { try await Task.sleep(nanoseconds: 25_000_000) }
+        XCTAssertEqual(MockPlanner.runReads, reads + 2, "by both that are open")
         _ = await model.changeSchedule("delete", ["id": .string(id)])
     }
 

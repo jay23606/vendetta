@@ -24,6 +24,7 @@ extension AppModel {
             switch outcome {
             case .done(let value):
                 schedules = SchedulerStatus(json: value)
+                schedulesRead += 1
                 schedulesError = nil
             case .failed(let message), .uncertain(let message):
                 schedulesError = message
