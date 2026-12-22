@@ -299,6 +299,9 @@ pub(crate) fn approval_card(
         card.extend(lines);
     }
     if shown.open || opened {
+        if let Some(agent) = &shown.agent {
+            card.text(&format!("Subagent: {agent}"), dim());
+        }
         card.extend(approvals::rows(&shown, opened, card.inner()));
         card.note(shown.partial.as_ref().map(|partial| partial.note.as_str()));
     }

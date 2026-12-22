@@ -235,6 +235,9 @@ button.strip:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.box__approval button {
+  margin-left: auto;
+}
 .box__approval p {
   flex: 1;
   color: var(--ink-2);

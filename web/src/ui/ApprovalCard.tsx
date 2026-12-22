@@ -56,6 +56,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
       )}
       {full && (
         <div className={cx("approval-card__body", !card.open && "chat-card")}>
+          {card.agent && <p className="approval-card__agent" data-testid="approval-agent">Subagent: {card.agent}</p>}
           <h3 className="approval-card__title">{card.title}</h3>
           <ApprovalCall call={card} under={card.title} />
           {card.open && <PartialNote call={card} />}

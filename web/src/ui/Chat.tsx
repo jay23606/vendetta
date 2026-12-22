@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
 import { type Message, type Pin, rowMessages, sandboxDown, stateLabel, unreachableWorker } from "../kit/models";
+import { terminalApproval } from "../kit/approval";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import { type RowFacts, outOfReach, rowLook } from "../kit/rowLook";
 import { sandboxDownNote } from "../kit/connect";
@@ -441,7 +442,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {refreshPull.indicator}
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
-        <MessageBox topic={topic} info={info} away={unheard} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
+        <MessageBox topic={topic} info={info} away={unheard} terminal={standing === "approval" && !shared ? terminalApproval(messages, (m) => showsButtons(m, shared)) : undefined}>
           {voiceHere ? (
             <VoicePanel />
           ) : topic && info?.ended && info.state === "exited" ? (

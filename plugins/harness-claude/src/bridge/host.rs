@@ -832,6 +832,7 @@ impl Host {
                     .and_then(|s| s.approval.as_ref())
                     .context("No permission dialog to answer")?;
                 ensure!(approval.id == approval_id, "Stale approval");
+                ensure!(!approval.terminal, "The terminal's approval");
                 Ok(Some(
                     json!({"op":"approve","approval_id":approval_id,"allow":allow}),
                 ))

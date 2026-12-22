@@ -87,7 +87,8 @@ permission dialog or other dialog, or close a panel.
 - The main loop's permission dialog (`answer_agent_approval`, supervised plugins only): the
   call ends refused, or unrun, its identical repeat approved once where Claude would ask, within
   2 minutes of its next whole response (an hour in all), in that turn or Vendetta's continuation.
-  Subagents', person-only and capped dialogs are the terminal's.
+  Subagents', person-only and capped dialogs, and any of several open, are the terminal's:
+  told (`terminal`, a subagent's with its task), never answered.
 - Never answer trust dialogs. Managed launches pre-accept trust for the git root (or
   directory) via `hasTrustDialogAccepted` under Claude's config lock and set
   `hasCompletedOnboarding` only where absent; on failure Claude asks. Installing never

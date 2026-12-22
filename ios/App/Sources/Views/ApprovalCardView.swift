@@ -63,6 +63,14 @@ struct ApprovalCardView: View {
 
     /// What the provider asked to run: its title, then the call.
     @ViewBuilder private var call: some View {
+        if let agent = card.agent {
+            Text("Subagent: \(agent)")
+                .font(.footnote)
+                .foregroundStyle(Quiet.ink2)
+                .unhyphenated()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("approval-agent")
+        }
         Text(card.title)
             .font(.callout.weight(.semibold))
             .foregroundStyle(Quiet.ink)

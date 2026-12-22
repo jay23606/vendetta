@@ -467,7 +467,12 @@ export const register = on => {
   // loop's call, from Vendetta (bridge.approve).
   on('classic.PermissionRequest', async ($, e, next) => {
     const result = await next(e);
-    if (bridge.permissionShown(e, result)) void bridge.publish(nativeApi($));
+    if (bridge.permissionShown(e, result)) {
+      const api = nativeApi($);
+      // A subagent not listed yet has no task to name.
+      const named = typeof e.agent_id !== 'string' || bridge.agents.has(e.agent_id);
+      void (named ? Promise.resolve() : bridge.refreshAgents(api)).then(() => bridge.publish(api));
+    }
     return result;
   });
 };
