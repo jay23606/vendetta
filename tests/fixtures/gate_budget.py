@@ -6,7 +6,7 @@ waits for a CPU or the disk, which other work on the machine adds. One at MARGIN
 times fails the gate; one that took so long only with those waits is named as not judged, and passes.
 The margin is for a test near the budget, whose CPU time a shared cache and core stretch a little.
 
-    python3 tests/fixtures/gate_budget.py [--budget 2] [--since EPOCH] [--code NEXTEST_EXIT] [--profile gate]
+    python3 tests/fixtures/gate_budget.py [--since EPOCH] [--code NEXTEST_EXIT] [--profile gate]
         [--report JUNIT] [-p PACKAGE]... [the gate's other arguments, ignored]
 
 Exits OVER when a test is over the budget: run.py does not run the tests again for it.
@@ -152,7 +152,6 @@ def message(over, budget=BUDGET, margin=MARGIN):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--budget', type=float, default=BUDGET)
     parser.add_argument('--profile', default='gate', help='the nextest profile the gate ran')
     parser.add_argument('--report', help='the gate run\'s JUnit report (default: the profile\'s)')
     parser.add_argument('--since', type=float, default=0, help='when the gate run started: an older report is not its')
@@ -185,14 +184,14 @@ def main():
               '.config/nextest.toml needs its [profile.gate.junit] section.', file=sys.stderr)
         return 1
     try:
-        over = confirm(first, args.budget, lambda tests: rerun(tests, args.package))
+        over = confirm(first, rerun=lambda tests: rerun(tests, args.package))
     except RerunFailed as error:
         print(f'Gate budget: the budget rerun did not run: {error}', file=sys.stderr)
         # So that run.py's rerun runs the whole gate, not its failed tests: these slow ones wait for it.
         report.unlink(missing_ok=True)
         return 1
     if over:
-        print(message(over, args.budget), file=sys.stderr)
+        print(message(over), file=sys.stderr)
         return OVER
     return 0
 
