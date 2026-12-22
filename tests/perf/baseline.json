@@ -295,20 +295,26 @@
     "kit.engine_topic_event_tools_50_events": {
       "value": 1.13
     },
-    "kit.kit_call_foldmatches_text_x10000": {
-      "value": 71.148
+    "kit.kit_call_foldmatches_16_b_text_x100000": {
+      "value": 40.459
     },
-    "kit.kit_call_foldmatches_text_x100000": {
+    "kit.kit_call_foldmatches_512_b_text_x100000": {
       "value": 103.068
+    },
+    "kit.kit_call_foldmatches_5500_b_text_x10000": {
+      "value": 71.148
     },
     "kit.kit_call_kitversion_string_out_x100000": {
       "value": 17.154
     },
-    "kit.kit_call_marknotelength_string_in_u32_out_x10000": {
-      "value": 5.372
+    "kit.kit_call_marknotelength_16_b_string_in_u32_out_x100000": {
+      "value": 20.227
     },
-    "kit.kit_call_marknotelength_string_in_u32_out_x100000": {
+    "kit.kit_call_marknotelength_512_b_string_in_u32_out_x100000": {
       "value": 23.119
+    },
+    "kit.kit_call_marknotelength_5500_b_string_in_u32_out_x10000": {
+      "value": 5.372
     },
     "kit.kit_call_mentionmatches_2_strings_in_x100000": {
       "value": 102.662
