@@ -1913,8 +1913,17 @@ const gemini = { provider: "google", id: "gemini-b" };
 test("omp: a resumed session's model on another provider is a move only when nobody picked it", () => {
   const move = { from: "anthropic/claude-a", to: "google/gemini-b" };
   expect(modelMoved(claudeChat, gemini)).toEqual(move);
-  // omp's retry fallback and other roles are no pick of the session's model.
-  expect(modelMoved([...claudeChat, picked("google/gemini-b", "fallback"), picked("google/gemini-b", "smol")], gemini)).toEqual(move);
+  // omp's own retry fallback is nobody's pick; `/switch` and a cycled role are the owner's.
+  expect(modelMoved([...claudeChat, picked("google/gemini-b", "fallback")], gemini)).toEqual(move);
+  for (const role of ["temporary", "smol", "slow"])
+    expect(modelMoved([...claudeChat, picked("google/gemini-b", role)], gemini)).toBeUndefined();
+  // Switched to a model whose login is then lost: back on the default is a move.
+  const claude = { provider: "anthropic", id: "claude-a" };
+  const switched = [...claudeChat, picked("google/gemini-b", "temporary"), replied("google", "gemini-b")];
+  expect(modelMoved(switched, claude)).toEqual({ from: "google/gemini-b", to: "anthropic/claude-a" });
+  expect(modelMoved(switched, gemini)).toBeUndefined();
+  // After a retry fallback omp resumes on the default, as the owner left it.
+  expect(modelMoved([...switched, picked("xai/grok-c", "fallback"), replied("xai", "grok-c")], claude)).toBeUndefined();
   expect(modelMoved(claudeChat, { provider: "anthropic", id: "claude-z" })).toBeUndefined();
   expect(modelMoved([...claudeChat, picked("google/gemini-b")], gemini)).toBeUndefined();
   expect(modelMoved([...claudeChat, picked("google/gemini-c", "default")], gemini)).toBeUndefined();

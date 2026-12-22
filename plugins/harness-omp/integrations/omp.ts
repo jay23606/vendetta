@@ -37,22 +37,27 @@ export function outOfCredit(message: { stopReason?: string; errorMessage?: strin
 // when it cannot restore the session's own. Models are `provider/id`.
 export type ModelMoved = { from: string; to: string };
 /** The move `branch` shows against the model now `current`: no last reply, the
- * same provider, or the owner's own pick (the session's recorded model) is none. */
+ * same provider, or the model the session was left on is none. That one is omp's
+ * first choice on resume: the last changed role's (`/switch` records `temporary`),
+ * or the default's when the last change was omp's own retry `fallback`. */
 export function modelMoved(branch: readonly unknown[], current: { provider?: string; id?: string } | undefined): ModelMoved | undefined {
   if (!current?.provider || !current.id) return;
   let last: { provider: string; model: string } | undefined;
-  let chosen: string | undefined;
-  for (let index = branch.length - 1; index >= 0 && !(last && chosen); index--) {
+  let role: string | undefined;
+  let wanted: string | undefined;
+  for (let index = branch.length - 1; index >= 0 && !(last && wanted); index--) {
     const entry = branch[index] as { type?: string; model?: unknown; role?: unknown;
       message?: { role?: string; provider?: unknown; model?: unknown } } | undefined;
     if (!last && entry?.type === "message" && entry.message?.role === "assistant"
       && typeof entry.message.provider === "string" && typeof entry.message.model === "string")
       last = { provider: entry.message.provider, model: entry.message.model };
-    // Other roles (smol, omp's own retry fallback) are not the session's model.
-    if (!chosen && entry?.type === "model_change" && typeof entry.model === "string"
-      && (entry.role === undefined || entry.role === "default")) chosen = entry.model;
+    if (!wanted && entry?.type === "model_change" && typeof entry.model === "string") {
+      const changed = typeof entry.role === "string" ? entry.role : "default";
+      role ??= changed === "fallback" ? "default" : changed;
+      if (changed === role) wanted = entry.model;
+    }
   }
-  if (!last || last.provider === current.provider || chosen?.startsWith(`${current.provider}/`)) return;
+  if (!last || last.provider === current.provider || wanted?.startsWith(`${current.provider}/`)) return;
   return { from: `${last.provider}/${last.model}`, to: `${current.provider}/${current.id}` };
 }
 /** Whether a login's stored sign-out cause is omp's own, for a refused or expired
