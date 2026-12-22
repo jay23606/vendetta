@@ -87,7 +87,7 @@ fn ends_by(
 ) -> std::io::Result<Option<ExitStatus>> {
     use vendetta_protocol_rt::{child::OwnedChild, process};
     if !terminal {
-        return OwnedChild::spawn(command)?.wait_until(deadline);
+        return OwnedChild::spawn_lasting(command)?.wait_until(deadline);
     }
     let mut child = command.spawn()?;
     while Instant::now() < deadline {

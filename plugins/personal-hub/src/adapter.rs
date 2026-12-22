@@ -77,7 +77,9 @@ impl Adapter {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = OwnedChild::spawn(&mut command).context("Start personal hub adapter")?;
+        // It may be writing to the vault.
+        let mut child =
+            OwnedChild::spawn_lasting(&mut command).context("Start personal hub adapter")?;
         let stdin = child.stdin.take().context("Missing hub stdin")?;
         let mut stdout = child.stdout.take().context("Missing hub stdout")?;
         let mut stderr = child.stderr.take().context("Missing hub stderr")?;

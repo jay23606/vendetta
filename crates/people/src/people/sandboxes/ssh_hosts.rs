@@ -38,7 +38,8 @@ fn run(
     what: &str,
 ) -> Result<()> {
     command.stdin(stdin).stdout(stdout).stderr(Stdio::piped());
-    let mut child = OwnedChild::spawn(&mut command).with_context(|| format!("{what}: starting"))?;
+    let mut child =
+        OwnedChild::spawn_lasting(&mut command).with_context(|| format!("{what}: starting"))?;
     let mut stderr = child.stderr.take().context("No stderr")?;
     let said = vendetta_instance::spawn(move || {
         let mut text = Vec::new();
@@ -414,7 +415,8 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
         tar.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut tar = OwnedChild::spawn(&mut tar).context("Packing the sandbox's files")?;
+        // Lasting as what it feeds: cut alone, that would unpack half of it.
+        let mut tar = OwnedChild::spawn_lasting(&mut tar).context("Packing the sandbox's files")?;
         let stream = tar.stdout.take().context("No tar stream")?;
         let script = "for d in \"$@\"; do rm -rf \"$d\"; done && tar -x --no-same-owner \
             --no-same-permissions -C / && for d in \"$@\"; do chown -R root:root \"$d\" \

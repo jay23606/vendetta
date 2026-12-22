@@ -298,7 +298,24 @@ fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
     let started = Instant::now();
     let refused = rig.tap(0, true);
     let took = started.elapsed();
+    // What reads the repo for the fetch, found by the path it was given.
+    let reads = format!("upload-pack {}", repo.join(".git").display());
+    let running = || {
+        let mut ps = std::process::Command::new("ps");
+        let listed = ps.args(["-axww", "-o", "args="]).output().unwrap();
+        String::from_utf8_lossy(&listed.stdout).contains(&reads)
+    };
+    let asked = Instant::now();
+    let mut left = running();
+    while left && asked.elapsed() < Duration::from_secs(5) {
+        left = running();
+    }
+    // One left there finds the pipe open, then gone, and ends: no failure leaves it.
+    let mut both = std::fs::OpenOptions::new();
+    let opened = both.read(true).write(true).open(&packed).unwrap();
     std::fs::remove_file(&packed).unwrap();
+    drop(opened);
+    assert!(!left, "the git that read the repo outlived its fetch");
     let error = refused["error"].as_str().unwrap_or_default();
     assert!(error.contains("nothing was closed"), "{refused}");
     assert!(took < crate::git::LIMIT / 2, "{took:?}");

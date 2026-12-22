@@ -421,6 +421,8 @@ pub(crate) fn has_uncommitted(folder: &Path) -> Option<bool> {
     git.arg("-C")
         .arg(folder)
         .args(["status", "--porcelain"])
+        // Killed while it refreshes the index, it would leave the owner's repo locked.
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

@@ -55,7 +55,10 @@ pub(super) fn spawn_command(mut command: std::process::Command) -> Result<(Arc<C
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = OwnedChild::spawn(&mut command).context("Starting the sandbox's reporter")?;
+    // It ends as its input closes, which this process's end does: killed, the runtime's
+    // client could not pass that on to the reporter inside.
+    let mut child =
+        OwnedChild::spawn_lasting(&mut command).context("Starting the sandbox's reporter")?;
     let stdin = child.stdin.take().context("No reporter stdin")?;
     let stdout = child.stdout.take().context("No reporter stdout")?;
     Ok(open(Carrier::Process(child), stdin, Box::new(stdout)))

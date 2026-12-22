@@ -294,7 +294,8 @@ fn run_refresh(codex: &Path, home: Option<&Path>) -> bool {
     if let Some(home) = home {
         command.env("CODEX_HOME", home);
     }
-    let Ok(mut child) = OwnedChild::spawn(&mut command) else {
+    // Cut between the new token and its saving, the login would be lost.
+    let Ok(mut child) = OwnedChild::spawn_lasting(&mut command) else {
         return false;
     };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {

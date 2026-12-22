@@ -350,7 +350,8 @@ fn run_refresh(agy: &Path, file: bool) -> bool {
     if file {
         command.env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
     }
-    let Ok(mut child) = OwnedChild::spawn(&mut command) else {
+    // Cut between the new token and its saving, the login would be lost.
+    let Ok(mut child) = OwnedChild::spawn_lasting(&mut command) else {
         return false;
     };
     matches!(child.wait_until(Instant::now() + DEADLINE), Ok(Some(status)) if status.success())

@@ -1,7 +1,7 @@
 //! A program run within bounds: ended with everything it started when it is
-//! dropped, fails, runs past its time, or this process ends, and its output
-//! read without blocking. Killing a program alone leaves its children: a `git
-//! fetch` its `git-upload-pack` or `ssh`, a wrapper the program it wraps.
+//! dropped or runs past its time, and its output read without blocking.
+//! Killing a program alone leaves its children: a `git fetch` its
+//! `git-upload-pack` or `ssh`, a wrapper the program it wraps.
 use anyhow::{Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use std::{
@@ -15,12 +15,16 @@ use std::{
 };
 
 /// A child in a process group of its own, which is killed, and the child
-/// reaped, when this is dropped before the child ended, when the child fails,
-/// and when this process ends, however it does. What a child that succeeded
-/// left running stays: a daemon it started on purpose.
+/// reaped, when this is dropped before the child ended. What a child that
+/// succeeded left running stays: a daemon it started on purpose. So does what
+/// left the group for a session of its own, as daemons do.
 pub struct OwnedChild {
     child: Child,
     ended: Option<ExitStatus>,
+    /// Its group ends with this process, and with its failure.
+    bound: bool,
+    /// Told to end: its group goes however it exits.
+    ending: bool,
 }
 
 /// Its pipes and pid. It is waited for only through [`OwnedChild`], which ends
@@ -40,10 +44,28 @@ impl DerefMut for OwnedChild {
 }
 
 impl OwnedChild {
+    /// One of use only to this process, as a read is: its group is killed too
+    /// when it fails, and when this process ends, however it does.
     pub fn spawn(command: &mut Command) -> std::io::Result<Self> {
-        let child = command.process_group(0).spawn()?;
+        let child = Self::start(command, true)?;
         watch('+', child.id());
-        Ok(Self { child, ended: None })
+        Ok(child)
+    }
+
+    /// One whose work counts without this process, which restarts at any time:
+    /// a sandbox made, files copied, a login refreshed. Cut off by that it would
+    /// leave them half done, so it goes on, and what it started stays when it fails.
+    pub fn spawn_lasting(command: &mut Command) -> std::io::Result<Self> {
+        Self::start(command, false)
+    }
+
+    fn start(command: &mut Command, bound: bool) -> std::io::Result<Self> {
+        Ok(Self {
+            child: command.process_group(0).spawn()?,
+            ended: None,
+            bound,
+            ending: false,
+        })
     }
 
     fn group(&self) -> Option<Pid> {
@@ -84,10 +106,12 @@ impl OwnedChild {
             let Some(status) = waitid(WaitId::Pid(pid), how)? else {
                 return Ok(None);
             };
-            if status.exit_status() != Some(0) {
+            if self.ending || self.bound && status.exit_status() != Some(0) {
                 self.signal(Signal::KILL);
             }
-            watch('-', self.child.id());
+            if self.bound {
+                watch('-', self.child.id());
+            }
             self.ended = Some(self.child.wait()?);
         }
         Ok(self.ended)
@@ -113,6 +137,7 @@ impl OwnedChild {
 
     /// Ends it and all it started: told to first, killed after `grace`.
     pub fn end(mut self, grace: Duration) {
+        self.ending = true;
         self.signal(Signal::TERM);
         let _ = self.wait_until(Instant::now() + grace);
     }
@@ -121,6 +146,7 @@ impl OwnedChild {
 impl Drop for OwnedChild {
     fn drop(&mut self) {
         if matches!(self.try_wait(), Ok(None)) {
+            self.ending = true;
             self.signal(Signal::KILL);
             let _ = self.wait();
         }
@@ -133,7 +159,9 @@ const WATCH: &str = r#"groups=' '
 while read -r sign group; do
   case $sign in
     +) groups="$groups$group " ;;
-    -) groups="${groups%%" $group "*} ${groups#*" $group "}" ;;
+    -) case $groups in
+      *" $group "*) groups="${groups%%" $group "*} ${groups#*" $group "}" ;;
+    esac ;;
   esac
 done
 for group in $groups; do kill -9 "-$group"; done"#;
@@ -287,6 +315,14 @@ mod tests {
         assert_eq!(&line, b"up\n");
     }
 
+    /// [`sh`], lasting.
+    fn lasting(script: &str) -> OwnedChild {
+        let mut command = vendetta_instance::command("/bin/sh");
+        command.args(["-c", script]);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        OwnedChild::spawn_lasting(&mut command).unwrap()
+    }
+
     /// Whether every process of the script is gone within `most`.
     fn gone(stdout: &mut ChildStdout, most: Duration) -> bool {
         readable(stdout, most);
@@ -329,6 +365,35 @@ mod tests {
     }
 
     #[test]
+    fn one_that_exits_well_when_told_leaves_nothing() {
+        let mut child =
+            sh("trap 'exit 0' TERM; exec 3<&0; (trap '' TERM; cat <&3) & echo up; wait");
+        let (_stdin, mut stdout) = (child.stdin.take(), child.stdout.take().unwrap());
+        up(&mut stdout);
+        child.end(SOON);
+        assert!(gone(&mut stdout, SOON));
+    }
+
+    #[test]
+    fn a_lasting_one_ends_past_its_time_and_leaves_what_it_started_when_it_fails() {
+        let mut child = lasting(&format!("{STARTS} wait"));
+        let (_stdin, mut stdout) = (child.stdin.take(), child.stdout.take().unwrap());
+        up(&mut stdout);
+        assert!(child.wait_until(Instant::now()).unwrap().is_none());
+        drop(child);
+        assert!(gone(&mut stdout, SOON), "left past its time");
+
+        let mut child = lasting(&format!("{STARTS} exit 3"));
+        let (stdin, mut stdout) = (child.stdin.take(), child.stdout.take().unwrap());
+        up(&mut stdout);
+        assert_eq!(child.wait().unwrap().code(), Some(3));
+        drop(child);
+        assert!(!gone(&mut stdout, Duration::from_millis(50)));
+        drop(stdin);
+        assert!(gone(&mut stdout, SOON));
+    }
+
+    #[test]
     fn what_a_success_left_stays() {
         let mut child = sh(STARTS);
         let (stdin, mut stdout) = (child.stdin.take(), child.stdout.take().unwrap());
@@ -354,6 +419,10 @@ mod tests {
         };
         // One that ended first, which the watcher forgets.
         assert!(own("exit 0").wait().unwrap().success());
+        // One that goes on, until its input closes, and says so on its output.
+        let mut command = vendetta_instance::command("/bin/sh");
+        command.args(["-c", "exec 2>&-; cat >/dev/null; echo went on"]);
+        let _lasting = OwnedChild::spawn_lasting(&mut command).unwrap();
         // By a thread that ends while it runs.
         let mut child = thread::spawn(move || own("exec 3<&0; cat <&3 & echo up >&2; wait"))
             .join()
@@ -363,12 +432,14 @@ mod tests {
 
     #[test]
     fn what_it_started_ends_with_this_process() {
+        // Held here: closed, it would end what the owner started without its watcher.
+        let (input, held) = std::io::pipe().unwrap();
         let mut owner = vendetta_instance::command(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "--nocapture"])
             .arg("tests::an_owner_to_kill")
             .env("VENDETTA_TEST_CHILD_OWNER", "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdin(input)
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -386,6 +457,14 @@ mod tests {
         owner.wait().unwrap();
         readable(&stderr, SOON);
         assert_eq!(stderr.read(&mut line).unwrap(), 0, "left by its owner");
+        drop(held);
+        let mut said = String::new();
+        let mut stdout = owner.stdout.take().unwrap();
+        stdout.read_to_string(&mut said).unwrap();
+        assert!(
+            said.ends_with("went on\n"),
+            "the lasting one was cut: {said}"
+        );
     }
 
     #[test]

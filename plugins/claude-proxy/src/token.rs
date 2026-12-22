@@ -370,7 +370,8 @@ fn run_refresh(claude: &Path, config_dir: Option<&Path>) -> bool {
     if let Some(config_dir) = config_dir {
         command.env("CLAUDE_CONFIG_DIR", config_dir);
     }
-    let Ok(mut child) = OwnedChild::spawn(&mut command) else {
+    // Cut between the new token and its saving, the login would be lost.
+    let Ok(mut child) = OwnedChild::spawn_lasting(&mut command) else {
         return false;
     };
     matches!(child.wait_until(Instant::now() + DEADLINE), Ok(Some(status)) if status.success())

@@ -869,7 +869,8 @@ fn bounded_input(
         } else {
             Stdio::inherit()
         });
-    let mut child = OwnedChild::spawn(&mut command)
+    // Lasting: a restart must not leave a sandbox half made or an image half copied.
+    let mut child = OwnedChild::spawn_lasting(&mut command)
         .with_context(|| format!("Run {}", command.get_program().to_string_lossy()))?;
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(mut stdin)) => Some(vendetta_instance::spawn(move || {
@@ -1047,6 +1048,37 @@ mod tests {
             .unwrap();
         assert_eq!(answer, 7);
         assert_eq!(std::fs::read_to_string(&argv).unwrap(), "host -\n");
+    }
+
+    /// What a runtime's failed call started may serve other sandboxes.
+    #[test]
+    fn a_failed_call_leaves_what_it_started() {
+        use std::{io::Write, os::unix::ffi::OsStrExt};
+        let temp = tempfile::tempdir().unwrap();
+        // Named pipes, open here both ways, so no one waits to open them.
+        let pipe = |name: &str| {
+            let path = temp.path().join(name);
+            let named = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            // SAFETY: a live NUL-terminated path, which mkfifo does not keep.
+            assert_eq!(unsafe { libc::mkfifo(named.as_ptr(), 0o600) }, 0);
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).write(true).open(path).unwrap()
+        };
+        let (mut asked, mut answered) = (pipe("asked"), pipe("answered"));
+        let mut command = vendetta_instance::command("/bin/sh");
+        command.current_dir(temp.path()).args([
+            "-c",
+            "(read -r line <asked; echo \"$line\" >answered) >/dev/null 2>&1 & exit 3",
+        ]);
+        assert_eq!(bounded(command, Duration::from_secs(10)).unwrap().code, 3);
+        asked.write_all(b"on\n").unwrap();
+        let (sender, said) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = [0; 3];
+            let _ = sender.send(answered.read_exact(&mut line).map(|()| line));
+        });
+        let said = said.recv_timeout(Duration::from_secs(10));
+        assert_eq!(&said.expect("it ended with the call").unwrap(), b"on\n");
     }
 
     #[test]
