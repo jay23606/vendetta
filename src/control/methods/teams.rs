@@ -49,6 +49,7 @@ fn team_update(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         told.update,
         &told.name,
         told.request.as_deref(),
+        &[],
     );
     Ok(serde_json::to_value(Told { refused })?)
 }

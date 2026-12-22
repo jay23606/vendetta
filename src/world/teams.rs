@@ -1057,3 +1057,64 @@ fn a_manager_with_no_request_is_named_from_its_first_prompt_and_an_exited_member
         .unwrap();
     assert_eq!(found()["title"], "Plan the launch.");
 }
+
+/// A deferred manager waits for its caller to deliver the brief: with the
+/// request, its photos, and once.
+#[test]
+fn a_deferred_managers_brief_goes_with_its_request_and_photos() {
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let (world, work) = world();
+    let photos = json!([{"mime_type": "image/png", "data": PNG}]);
+    let request = vendetta_media::with_documents(
+        &[vendetta_media::document_entry(
+            "Current document",
+            Some("plan.txt"),
+            None,
+            Some("Ship the release"),
+            "/tmp/plan.txt".as_ref(),
+        )
+        .unwrap()],
+        "Ship the release",
+    );
+    let mut asked = json!({"provider": "fixture", "cwd": work, "project": "work",
+        "manager": true, "task": request, "images": photos});
+    refused(
+        world.call("create_agent", asked.clone()),
+        "A manager's photos go with a deferred brief",
+    );
+    asked["defer_prompt"] = json!(true);
+    let receipt = world.call("create_agent", asked).unwrap();
+    assert_eq!(receipt["manager"], true, "{receipt}");
+    assert!(receipt["briefed"].is_null(), "{receipt}");
+    let manager = world.created(&receipt);
+    assert!(!manager.typed().contains("You are the manager"));
+    let deliver = |text: &str| {
+        let mut sent = Value::Null;
+        wait("the manager takes it", || {
+            sent = world
+                .call(
+                    "deliver_first",
+                    json!({"agent": receipt["process_key"], "prompt": text, "images": photos,
+                        "server_key": receipt["server_key"], "pane": receipt["pane"],
+                        "brief": true, "wait_ms": 5_000}),
+                )
+                .unwrap();
+            sent["outcome"] != "waiting"
+        });
+        assert_eq!(sent["outcome"], "sent", "{sent}");
+    };
+    deliver(&request);
+    let brief = told(&manager, 0, |text| text.contains("Current message:"));
+    for text in [
+        "You are the manager for the work project",
+        "The owner's request:",
+    ] {
+        assert!(brief.contains(text), "{text}: {brief}");
+    }
+    // Named by its words, not the files with them.
+    assert_eq!(world.agents()[&manager.key()]["title"], "Ship the release");
+    // Briefed already, it takes the next as a plain message.
+    deliver("Then report");
+    let typed = told(&manager, brief.len(), |text| text.contains("Then report"));
+    assert!(!typed.contains("You are the manager"), "{typed}");
+}

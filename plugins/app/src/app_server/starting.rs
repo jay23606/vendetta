@@ -82,13 +82,7 @@ pub(super) fn create(shared: &Arc<Shared>, device: &str, args: &Value) -> Result
             .iter()
             .find(|attachment| attachment.kind == AttachmentKind::Voice)
             .map(|attachment| attachment.bytes.to_vec());
-        save_documents(
-            shared,
-            &attachments,
-            text.as_deref(),
-            manager,
-            &mut prepared,
-        )?;
+        save_documents(shared, &attachments, text.as_deref(), &mut prepared)?;
         shown = Some(FirstMessage {
             text,
             transcript: None,
@@ -104,6 +98,9 @@ pub(super) fn create(shared: &Arc<Shared>, device: &str, args: &Value) -> Result
     }
     if prepared.files {
         check["files"] = json!(true);
+    }
+    if manager {
+        check["defer_prompt"] = json!(true);
     }
     if let Err(error) = worker_call(shared, "create_agent", check, CALL_TIMEOUT) {
         forget_files(&prepared.written);
@@ -216,13 +213,11 @@ fn chat_project(arguments: &mut Value) -> Result<(String, Option<String>)> {
 }
 
 /// Documents and videos as a chat's send gives them: private files in the
-/// app router's cache, the prompt naming each after its quoted metadata. A
-/// manager's `photos` too: the worker takes none for its request.
+/// app router's cache, the prompt naming each after its quoted metadata.
 fn save_documents(
     shared: &Shared,
     attachments: &[Attachment],
     text: Option<&str>,
-    photos: bool,
     prepared: &mut Prepared,
 ) -> Result<()> {
     let documents: Vec<&Attachment> = attachments
@@ -231,7 +226,7 @@ fn save_documents(
             matches!(
                 attachment.kind,
                 AttachmentKind::Document | AttachmentKind::Video
-            ) || photos && attachment.kind == AttachmentKind::Photo
+            )
         })
         .collect();
     if documents.is_empty() {
@@ -252,14 +247,6 @@ fn save_documents(
                     &document.mime,
                     document.file_name.as_deref(),
                 )?,
-                // Named by its kind, so its reader opens it as a picture.
-                None if document.kind == AttachmentKind::Photo => cache.put_document(
-                    &document.bytes,
-                    Some(&format!(
-                        "photo.{}",
-                        document.mime.trim_start_matches("image/")
-                    )),
-                )?,
                 None => cache.put_document(&document.bytes, document.file_name.as_deref())?,
             };
             prepared.written.push(path.clone());
@@ -268,10 +255,10 @@ fn save_documents(
                 .then_some(text)
                 .flatten();
             entries.push(vendetta_media::document_entry(
-                match document.kind {
-                    AttachmentKind::Video => "Current video",
-                    AttachmentKind::Photo => "Current photo",
-                    _ => "Current document",
+                if document.kind == AttachmentKind::Video {
+                    "Current video"
+                } else {
+                    "Current document"
                 },
                 document.file_name.as_deref(),
                 Some(&document.mime),
@@ -401,11 +388,8 @@ fn run_start(shared: &Shared, topic: &str) -> std::result::Result<(), Failure> {
     if !alive {
         phase(shared, topic, StartPhase::Launching, None);
         launch = self::launch(shared, topic, &record, launch)?;
-        if record.manager {
-            return Ok(());
-        }
     }
-    deliver(shared, topic, &launch)?;
+    deliver(shared, topic, &launch, record.manager)?;
     watch_unbound(shared, topic, &launch);
     Ok(())
 }
@@ -487,8 +471,8 @@ fn transcribe(shared: &Shared, topic: &str) -> std::result::Result<(), Failure> 
     Ok(())
 }
 
-/// The worker's `create_agent`: deferring an agent's first message, or a
-/// manager's whole start with its brief. The router holds new agents of its
+/// The worker's `create_agent`, deferring the first message, a manager's
+/// brief included. The router holds new agents of its
 /// provider in its project until the receipt names this one.
 fn launch(
     shared: &Shared,
@@ -503,26 +487,16 @@ fn launch(
         .run(topic)
         .and_then(|run| run.first.clone())
         .unwrap_or_default();
-    if record.manager {
-        // Its request: the words, those of a voice note, or both words and files.
-        if let Some(task) = &first.prompt {
-            arguments["task"] = json!(task);
-        }
-        if first.files {
-            arguments["files"] = json!(true);
-        }
-    } else {
-        if let Some(prompt) = &first.prompt {
-            arguments["prompt"] = json!(prompt);
-        }
-        if !first.images.is_empty() {
-            arguments["images"] = json!(first.images);
-        }
-        if first.files {
-            arguments["files"] = json!(true);
-        }
-        arguments["defer_prompt"] = json!(true);
+    if let Some(prompt) = &first.prompt {
+        arguments[if record.manager { "task" } else { "prompt" }] = json!(prompt);
     }
+    if !first.images.is_empty() {
+        arguments["images"] = json!(first.images);
+    }
+    if first.files {
+        arguments["files"] = json!(true);
+    }
+    arguments["defer_prompt"] = json!(true);
     launch.in_flight = true;
     let _ = shared.hub.lock().set_launch(topic, Some(launch.clone()));
     let created = worker_call(shared, "create_agent", arguments, RUN_TIMEOUT);
@@ -561,40 +535,21 @@ fn launch(
     {
         let mut state = shared.hub.lock();
         let _ = state.set_launch(topic, Some(launch.clone()));
-        if record.manager {
-            // A voice note was the brief: read once briefed.
-            state.first_outcome(
-                topic,
-                receipt["briefed"] != false,
-                Some("The manager was not briefed".into()),
-            );
-            if receipt["briefed"] == false {
-                let why = receipt["brief_error"]
-                    .as_str()
-                    .unwrap_or("it did not take input");
-                state.notice(
-                    topic,
-                    &format!(
-                        "The manager started but was not briefed: {why}. Tell it its task here."
-                    ),
-                );
-            }
-            let _ = state.end_start(topic);
-        }
     }
     shared.hub.changed.notify_all();
     Ok(launch)
 }
 
 /// Waits for the agent to take input, a bounded call at a time, and sends
-/// its first message once.
+/// its first message once: a `manager`'s as its brief's request.
 fn deliver(
     shared: &Shared,
     topic: &str,
     launch: &LaunchRecord,
+    manager: bool,
 ) -> std::result::Result<(), Failure> {
     use vendetta_protocol::rpc::launch::{Delivered, FirstOutcome};
-    let first = shared
+    let mut first = shared
         .hub
         .lock()
         .run(topic)
@@ -619,11 +574,18 @@ fn deliver(
             arguments["server_key"] = json!(server);
             arguments["pane"] = json!(pane);
         }
-        if let Some(prompt) = &first.prompt {
-            arguments["prompt"] = json!(prompt);
-        }
-        if !first.images.is_empty() {
-            arguments["images"] = json!(first.images);
+        // Its worker keeps them once it is up: asked first whether it is.
+        let elsewhere = first.files && vendetta_protocol::worker_identity(&agent).is_some();
+        if !elsewhere {
+            if let Some(prompt) = &first.prompt {
+                arguments["prompt"] = json!(prompt);
+            }
+            if !first.images.is_empty() {
+                arguments["images"] = json!(first.images);
+            }
+            if manager {
+                arguments["brief"] = json!(true);
+            }
         }
         let reply = worker_call(
             shared,
@@ -642,6 +604,12 @@ fn deliver(
                     false,
                     Some("Vendetta could not tell whether the agent got this message.".into()),
                 );
+                if manager {
+                    state.notice(
+                        topic,
+                        "Vendetta could not tell whether the manager got its brief.",
+                    );
+                }
                 let _ = state.end_start(topic);
                 return Ok(());
             }
@@ -677,11 +645,24 @@ fn deliver(
                 ready(Some((true, None)));
                 return Ok(());
             }
+            FirstOutcome::Ready if elsewhere => {
+                stage_files(shared, &agent, &mut first)
+                    .map_err(|error| failed(format!("Its files were not sent: {error:#}")))?;
+            }
             FirstOutcome::Ready => {
                 ready(None);
                 return Ok(());
             }
             FirstOutcome::Refused => {
+                if manager {
+                    let why = delivered.reason.as_deref().unwrap_or("it did not take it");
+                    shared.hub.lock().notice(
+                        topic,
+                        &format!(
+                            "The manager started but was not briefed: {why}. Tell it its task here."
+                        ),
+                    );
+                }
                 ready(Some((false, delivered.reason)));
                 return Ok(());
             }
@@ -724,6 +705,68 @@ fn deliver(
             }
         }
     }
+}
+
+/// Writes `first`'s files on the worker `agent` runs on, another than this
+/// one, and names them there in its prompt.
+fn stage_files(shared: &Shared, agent: &str, first: &mut Prepared) -> Result<()> {
+    let client = vendetta_protocol_rt::Client::connect(&shared.control, "messaging")?;
+    let id = listed(&client, |listed| {
+        listed["process_key"] == agent || listed["conversation_key"] == agent
+    })?;
+    let mut prompt = first.prompt.take().unwrap_or_default();
+    for path in &first.written {
+        let there = stage_file(&client, &id, path)?;
+        prompt = prompt.replace(
+            &serde_json::to_string(path)?,
+            &serde_json::to_string(&there)?,
+        );
+    }
+    first.prompt = Some(prompt);
+    first.files = false;
+    Ok(())
+}
+
+/// The file at `path`, in pieces: its path on the worker of agent `id`.
+fn stage_file(client: &vendetta_protocol_rt::Client, id: &str, path: &Path) -> Result<PathBuf> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).context("The file is no longer kept")?;
+    let size = file.metadata()?.len();
+    let mut upload = Value::Null;
+    let (mut offset, mut piece) = (
+        0,
+        vec![0u8; vendetta_protocol::rpc::people::MAX_STAGED_PIECE],
+    );
+    loop {
+        let length = (size - offset).min(piece.len() as u64) as usize;
+        file.read_exact(&mut piece[..length])
+            .context("The file changed while being sent")?;
+        let staged = client.call_timeout(
+            "stage_agent_file",
+            json!({"id": id, "upload": upload, "offset": offset, "size": size,
+                "data": STANDARD.encode(&piece[..length]),
+                "extension": path.extension().and_then(|it| it.to_str()).unwrap_or("bin")}),
+            CALL_TIMEOUT,
+        )?;
+        offset += length as u64;
+        if offset == size {
+            let there = staged["path"].as_str().context("The worker kept no file")?;
+            return Ok(there.into());
+        }
+        upload = staged["upload"].clone();
+    }
+}
+
+/// The handle `client` lists an agent under.
+fn listed(client: &vendetta_protocol_rt::Client, is: impl Fn(&Value) -> bool) -> Result<String> {
+    client.call_timeout("list_agents", json!({}), CALL_TIMEOUT)?["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|agent| is(agent))
+        .and_then(|agent| agent["id"].as_str())
+        .map(str::to_owned)
+        .context("Its process is not listed yet")
 }
 
 /// `agents retry {topic}`: a failed start with Retry runs again.
@@ -872,25 +915,16 @@ fn snapshot(shared: &Shared, launch: &LaunchRecord) -> Result<Option<String>> {
         return Ok(None);
     }
     let client = vendetta_protocol_rt::Client::connect(&shared.control, "messaging")?;
-    let listing = client.call_timeout("list_agents", json!({}), CALL_TIMEOUT)?;
-    let agent = listing["agents"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|agent| {
-            keys.iter()
-                .any(|key| agent["process_key"] == *key || agent["conversation_key"] == *key)
-                || match (&launch.server_key, &launch.pane) {
-                    (Some(server), Some(pane)) => {
-                        agent["server_key"] == server.as_str() && agent["pane"] == pane.as_str()
-                    }
-                    _ => false,
+    let id = listed(&client, |agent| {
+        keys.iter()
+            .any(|key| agent["process_key"] == *key || agent["conversation_key"] == *key)
+            || match (&launch.server_key, &launch.pane) {
+                (Some(server), Some(pane)) => {
+                    agent["server_key"] == server.as_str() && agent["pane"] == pane.as_str()
                 }
-        })
-        .context("Its process is not listed yet")?;
-    let id = agent["id"]
-        .as_str()
-        .context("Its process is not listed yet")?;
+                _ => false,
+            }
+    })?;
     let read = client.call_timeout("read_agent", json!({"id": id}), CALL_TIMEOUT)?;
     ensure!(
         read["id"] == id && read["untrusted"] == true,

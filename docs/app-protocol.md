@@ -1699,8 +1699,7 @@ the chat's `topic` carries `start` until it is ready:
 - `failed`: it did not start; `reason` says why, and `retry: true` offers Retry. `state`
   is `exited`.
 
-`since_ms` is when the phase began. `manager: true` marks a manager's start, which goes
-from `launching` to ready, never `waiting` or `needs_you`. Once the agent takes input and
+`since_ms` is when the phase began. `manager: true` marks a manager's start. Once the agent takes input and
 its first message went, `start` is gone and the chat shows the agent's own state
 (`running` with a first message, `idle` without, until the agent's own reports arrive). Clients
 render `start` only as the kit's `start_view` words it, and show nothing else of the start.
@@ -1747,10 +1746,10 @@ chat's send would: photos natively where the provider takes images (OMP, OpenCod
 as private local files the prompt names (Codex, Claude); each document and video as a
 private local file the prompt names with its quoted metadata; a voice note as its
 transcript, its first `features.voice_max_seconds` heard.
-With `manager: true` the caption is the `task`, a voice note's transcript is the `task`, and photos go
-as private local files it names, as documents do. Refused with a terminal placement, and with
-documents or videos (a manager's photos too) for a [sandbox](sandboxes.md) agent, as `send` refuses
-them; nothing starts then.
+For an agent on another worker the files are written there first. With `manager: true` the caption
+is the `task`, and it all goes in the manager's brief as its request. Refused with a terminal
+placement, and with documents or videos for a [sandbox](sandboxes.md) agent, as `send` refuses them;
+nothing starts then.
 
 `mute {topic, muted}` (`mute_agents`) mutes or unmutes the agent behind a chat
 and replies `{conversation_key, muted}`; every device gets the chat's `topic`
