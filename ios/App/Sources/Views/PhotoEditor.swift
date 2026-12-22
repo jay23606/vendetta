@@ -78,6 +78,8 @@ struct PhotoEditor: View {
             }
             toolBar
         }
+        // Its bars hold their buttons in one row each, as system bars do.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("photo-editor")
@@ -215,7 +217,7 @@ struct PhotoEditor: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.symbol).font(.system(size: 17)).frame(height: 22)
-                        Text(item.label).font(.caption)
+                        Text(item.label).font(.caption).lineLimit(1).minimumScaleFactor(0.6)
                     }
                     .foregroundStyle(item == tool ? Color.white : .white.opacity(0.7))
                     .frame(maxWidth: .infinity, minHeight: 52)

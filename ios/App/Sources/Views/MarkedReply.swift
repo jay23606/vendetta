@@ -66,7 +66,7 @@ struct MarkedReply: View {
                 ForEach(marks) { mark in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(mark.number)")
-                            .font(.caption2.bold().monospacedDigit())
+                            .font(.system(size: 11, weight: .bold)).monospacedDigit()
                             .foregroundStyle(.black)
                             .frame(width: 18, height: 18)
                             .background(Color(uiColor: MarkDrawing.ink), in: Circle())
@@ -344,7 +344,7 @@ struct PageMarksReply: View {
             ForEach(marks, id: \.number) { mark in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(mark.number)")
-                        .font(.caption2.bold().monospacedDigit())
+                        .font(.system(size: 11, weight: .bold)).monospacedDigit()
                         .foregroundStyle(.black)
                         .frame(width: 18, height: 18)
                         .background(Color(uiColor: MarkDrawing.ink), in: Circle())

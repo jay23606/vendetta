@@ -120,11 +120,11 @@ struct LiveEditCard: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(lineTint(nil))
+                                .background(lineTint(nil), in: Rectangle())
                         case .line(let line):
                             Code(line: line)
                                 .padding(.leading, 12)
-                                .background(lineTint(line.op))
+                                .background(lineTint(line.op), in: Rectangle())
                         }
                     }
                     if file.truncated == true {

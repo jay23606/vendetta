@@ -45,7 +45,7 @@ branch() {
   until_has ui-row-commit:8e1d4c0b7a6f
   look commits; to "shot $out/commits.png; tapid ui-row-commit:3b9c2f71a0d4"
   until_has plugin-page-diff-commit-c7f3a-3b9c2f71a0d4
-  until_says crates/link/src/link.rs
+  until_says crates/link/src
   look commit; to "shot $out/commit.png"
 }
 work() {
@@ -65,7 +65,8 @@ lazy() {
 }
 marks() {
   open $change diff-line-h:0:0-4
-  to "tapid diff-line-h:0:0-4; wait 1; tapid diff-line-h:0:0-2"
+  # The lines above where the keyboard comes.
+  to "drag 200 700 200 250 1; wait 2; tapid diff-line-h:0:0-4; wait 1; tapid diff-line-h:0:0-2"
   until_has page-note
   to "type Read this from the config"
   until_says "Read this from the config"
@@ -109,7 +110,8 @@ check has commits plugin-page-diff-commits-c7f3a
 check has commits ui-row-commit:8e1d4c0b7a6f
 check has commit plugin-page-diff-commit-c7f3a-3b9c2f71a0d4
 # Its one file; isim names the page's first control for the page, here the file's header.
-check says commit "crates/link/src/link.rs"
+check says commit "link.rs"
+check says commit "crates/link/src"
 check not has commit diff-file-f:1
 # A commit is its own screen over Commits: the navigation's back, no button back.
 check not says commit "Back to commits"

@@ -255,6 +255,36 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "approval")
     }
 
+    func testAnEditedFilesLinesOpenInPlaceAndClose() {
+        let app = launch("paired", ["-UITestLiveDiffs"])
+        openChat(app, "topic-t-running")
+        let lines = app.buttons["live-edit-lines-attempt.rs"]
+        XCTAssertTrue(lines.waitForExistence(timeout: 10))
+        lines.tap()
+        let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'let result = attempt'")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        screenshot(app, "edited-file-open")
+        lines.tap()
+        XCTAssertTrue(code.waitForNonExistence(timeout: 5))
+    }
+
+    func testARangeOfADiffIsMarkedWithItsNoteInSight() {
+        let app = launch()
+        app.open(URL(string: "vendetta://page/diff/change-c7f3a")!)
+        let last = app.buttons["diff-line-h:0:0-4"]
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !last.isHittable { app.swipeUp(velocity: .slow) }
+        last.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "page-note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertTrue(note.isHittable, "the note shows above the keyboard")
+        app.buttons["diff-line-h:0:0-2"].tap()
+        let range = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'old 42 to new 42'")).firstMatch
+        XCTAssertTrue(range.waitForExistence(timeout: 5))
+        XCTAssertTrue(note.isHittable)
+        screenshot(app, "diff-range")
+    }
+
     func testVoiceRecordingLocksAndCanBeDeleted() {
         // Asked afresh, whatever an earlier run answered, and allowed here.
         XCUIApplication().resetAuthorizationStatus(for: .microphone)
@@ -482,7 +512,14 @@ final class VendettaUITests: XCTestCase {
         let app = launch()
         openChat(app, "topic-t-lead")
         app.buttons["chat-actions"].tap()
-        app.buttons["chat-team-choices"].tap()
+        // The menu is longer than the screen.
+        let choices = app.buttons["chat-team-choices"]
+        XCTAssertTrue(app.buttons["chat-interrupt"].waitForExistence(timeout: 5))
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.55))
+        for _ in 0..<5 where !choices.exists || !choices.isHittable {
+            low.press(forDuration: 0.05, thenDragTo: low.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        choices.tap()
         // Release lead runs Claude agents on opus; Codex has only its effort from the config.
         let model = app.buttons["team-model-claude"], effort = app.buttons["team-effort-claude"]
         XCTAssertTrue(model.waitForExistence(timeout: 5))

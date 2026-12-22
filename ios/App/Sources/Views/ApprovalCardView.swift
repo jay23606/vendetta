@@ -201,6 +201,8 @@ struct ChatButtonStyle: ButtonStyle {
             .secondFont(.semibold)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+            // Buttons side by side keep one size in large letters.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
             .padding(.horizontal, 14)
             .frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
