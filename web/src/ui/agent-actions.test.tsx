@@ -6,7 +6,7 @@ import { type Opened, all, mock, openApp, openRow, reloadApp, row, screen, sentF
 
 const rightClick = (user: Opened["user"], target: Element) => user.pointer({ keys: "[MouseRight]", target });
 const more = (user: Opened["user"], name: string) => user.click(within(screen.getByRole("main", { name })).getByRole("button", { name: "More" }));
-async function pick(user: Opened["user"], name: string) {
+async function pick(user: Opened["user"], name: string | RegExp) {
   const item = await screen.findByRole("menuitem", { name });
   await waitFor(() => expect(item).toBeEnabled());
   await user.click(item);
@@ -118,7 +118,7 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   const first = (await screen.findAllByRole("menuitem"))[0];
   expect(first).toHaveAccessibleName(/^Restart · Update Available ?, 1$/);
   expect(first.querySelector(".menu__badge")).toHaveTextContent("1");
-  await pick(user, "Restart · Update Available");
+  await pick(user, /^Restart · Update Available/);
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
   await waitFor(() => expect(moreButton()).toBeNull());
   expect(head().querySelector(".more-badge")).toBeNull();
