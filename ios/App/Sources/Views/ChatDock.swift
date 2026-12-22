@@ -14,26 +14,55 @@ struct MessageBox<Content: View>: View {
     static var above: CGFloat { 6 }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if let topic, let info = model.feed(topic).topic {
-                    if info.starting {
-                        StartBar(topic: info)
-                        Hairline()
-                    } else {
-                        ChatStrip(topic: topic)
-                    }
-                }
-            }
-            .modifier(GivesWay(part: .strip, space: pickerSpace))
+            WorkEdge(topic: topic).modifier(GivesWay(part: .strip, space: pickerSpace))
             content
         }
         .frame(maxWidth: .infinity)
-        .background(Quiet.paper2, in: shape)
-        .overlay { shape.strokeBorder(Quiet.rule2, lineWidth: 1).allowsHitTesting(false) }
-        .padding(.horizontal, 12)
+        .modifier(BoxCard())
         .padding(.bottom, 8)
+    }
+}
+
+/// The message box's card: its ground, its edge, and the room beside it.
+private struct BoxCard: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MessageBox<EmptyView>.radius, style: .continuous)
+        content
+            .background(Quiet.paper2, in: shape)
+            .overlay { shape.strokeBorder(Quiet.rule2, lineWidth: 1).allowsHitTesting(false) }
+            .padding(.horizontal, 12)
+    }
+}
+
+/// What a chat's agent is at: its start with what can be done about it, else its strip, over what waits.
+struct WorkEdge: View {
+    @Environment(AppModel.self) private var model
+    let topic: String?
+    /// A card of its own, over a call or voice mode, which take the message box's place.
+    var alone = false
+
+    var body: some View {
+        if let topic, let info = model.feed(topic).topic {
+            if info.starting {
+                VStack(spacing: 0) {
+                    StartBar(topic: info)
+                    if !alone { Hairline() }
+                    ChatStrip(topic: topic, under: alone)
+                }
+                .modifier(Alone(alone: alone))
+            } else {
+                ChatStrip(topic: topic, alone: alone)
+            }
+        }
+    }
+}
+
+private struct Alone: ViewModifier {
+    let alone: Bool
+
+    func body(content: Content) -> some View {
+        if alone { content.modifier(BoxCard()).padding(.bottom, 8) } else { content }
     }
 }
 
@@ -43,6 +72,10 @@ struct MessageBox<Content: View>: View {
 struct ChatStrip: View {
     @Environment(AppModel.self) private var model
     let topic: String
+    /// A card of its own.
+    var alone = false
+    /// Under its agent's start in such a card.
+    var under = false
     @State private var open = false
     /// When the running turn was first seen here, for a harness that doesn't say when it began.
     @State private var seen = Date()
@@ -51,9 +84,27 @@ struct ChatStrip: View {
 
     var body: some View {
         let feed = model.feed(topic)
+        let running = feed.topic.map { model.shownState($0) } == .running
+        strip(feed)
+            // Here, not on the strip: a turn that begins while there is none counts from its beginning.
+            .background {
+                if running, feed.strip?.sinceMs == nil {
+                    TurnWatch(turn: { TurnMark(feed.messages) }, seen: seen) {
+                        start = model.state.turnStart(topic, seen: seen, started: nil)
+                    }
+                }
+            }
+            .onChange(of: running) { _, running in
+                start = nil
+                if running { seen = Date() }
+            }
+    }
+
+    @ViewBuilder private func strip(_ feed: ChatFeed) -> some View {
         if let head = head(feed) {
             let more = feed.plan != nil || feed.queued || feed.cards != nil || !feed.subagents.isEmpty
             VStack(spacing: 0) {
+                if under { Hairline() }
                 Group {
                     if more {
                         Button {
@@ -71,28 +122,26 @@ struct ChatStrip: View {
                 .accessibilityAddTraits(more ? .isButton : [])
                 .accessibilityHint(more ? "Opens its plan, what is queued and its subagents" : "")
                 .accessibilityIdentifier("chat-strip")
-                Hairline()
+                if !alone, !under { Hairline() }
             }
-            .background {
-                if head.state == .running, head.sinceMs == nil {
-                    TurnWatch(turn: { TurnMark(feed.messages) }) {
-                        start = model.state.turnStart(topic, seen: seen, started: nil)
-                    }
-                }
-            }
-            .onChange(of: head.state) { _, state in if state == .running { seen = Date() } }
+            .modifier(Alone(alone: alone))
             .sheet(isPresented: $open) { WorkSheet(topic: topic) }
             #if DEBUG
             // `MUX_OPEN_WORK=1` opens the sheet with the chat.
             .onAppear { if ProcessInfo.processInfo.environment["MUX_OPEN_WORK"] != nil { open = true } }
             #endif
+        } else {
+            // Something to watch the turn from.
+            Color.clear.frame(height: 0)
         }
     }
 
     /// What the strip leads with: the kit's words, else what waits in a chat whose agent is ready.
     private func head(_ feed: ChatFeed) -> StripLine? {
+        guard let info = feed.topic else { return feed.strip }
+        // Its start stands above, so only what waits is left to say.
+        if info.starting { return Self.queued(feed).map { StripLine(state: .starting, text: $0) } }
         if let strip = feed.strip { return strip }
-        guard let info = feed.topic else { return nil }
         let state = model.shownState(info)
         if let plan = feed.plan { return StripLine(state: state, text: plan.step ?? "Plan done") }
         if feed.queued || feed.cards != nil { return StripLine(state: state, text: Self.queued(feed) ?? "Queued") }
@@ -109,7 +158,7 @@ struct ChatStrip: View {
         let two = subagents != nil && (queued != nil || feed.plan != nil) || large && (subagents != nil || queued != nil || feed.plan != nil)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                StateGlyph(state: head.state, size: 14)
+                if head.state != .starting { StateGlyph(state: head.state, size: 14) }
                 HStack(spacing: 6) {
                     Text(head.text).secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
                     if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) ?? (head.state == .running ? start : nil) {
@@ -179,10 +228,14 @@ struct TurnMark: Equatable {
 /// never redraws for them.
 private struct TurnWatch: View {
     let turn: () -> TurnMark
+    /// When the turn was first seen, which it is worked out from too.
+    let seen: Date
     let changed: () -> Void
 
     var body: some View {
-        Color.clear.frame(width: 0, height: 0).onChange(of: turn(), initial: true) { changed() }
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: turn(), initial: true) { changed() }
+            .onChange(of: seen) { changed() }
     }
 }
 
