@@ -362,7 +362,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
           </RuledRow>
           {schedule.cron && (
             <RuledRow label="Cron" mono>
-              <span className="mono">{schedule.cron}</span>
+              {schedule.cron}
             </RuledRow>
           )}
           {(next || schedule.consumed || schedule.onDemand) && <RuledRow label="Next run">{next ? formatMoment(next) : schedule.consumed ? "Already ran" : "When run by hand or a webhook"}</RuledRow>}
@@ -394,12 +394,12 @@ function Detail({ id, project }: { id: string; project?: string }) {
           </RuledRow>
           {schedule.sessionId && (
             <RuledRow label="Session" mono>
-              <span className="mono">{schedule.sessionId}</span>
+              {schedule.sessionId}
             </RuledRow>
           )}
           <RuledRow label="Project">{schedule.tmuxSession}</RuledRow>
           <RuledRow label="Folder" mono>
-            <span className="mono">{schedule.cwd}</span>
+            {schedule.cwd}
           </RuledRow>
         </RuledTable>
       </section>

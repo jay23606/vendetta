@@ -350,9 +350,8 @@
 .ui-hunk {
   --numbers: calc(var(--digits, 3) * 1ch + var(--side) + 10px);
   color: var(--ink);
-  font: 400 0.75rem / 21px var(--font-mono);
-  font-feature-settings: "calt" 0, "liga" 0;
-  font-variant-ligatures: none;
+  font-size: 0.75rem;
+  line-height: 21px;
 }
 .ui-hunk + .ui-hunk:not(.is-continued) {
   margin-top: 4px;

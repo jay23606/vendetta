@@ -41,7 +41,7 @@ function LiveEditCard({ editKey, status, file }: { editKey: string; status: Wire
       {open && (
         <div className="ui-file__body live-edit__body">
           {file.lines.length > 0 ? (
-            <div className="ui-hunk is-unified live-edit__hunk">
+            <div className="ui-hunk mono is-unified live-edit__hunk">
               {file.lines.map((raw, i) => {
                 const kind = raw[0];
                 const rest = raw.slice(1);

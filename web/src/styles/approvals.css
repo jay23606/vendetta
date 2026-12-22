@@ -24,7 +24,8 @@
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
-  font: 400 var(--text-xs) / 1.4 var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
   color: var(--ink-2);
 }
 .approval-card__path svg {
@@ -46,7 +47,8 @@
 }
 .approval-card__code pre {
   margin: 0;
-  font: 400 var(--text-code) / 1.55 var(--font-mono);
+  font-size: var(--text-code);
+  line-height: 1.55;
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

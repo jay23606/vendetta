@@ -155,7 +155,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--code);
-  font: 400 var(--text-xs) / 1.6 var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
   white-space: pre-wrap;
 }
 .ui-badge {

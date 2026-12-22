@@ -10,7 +10,7 @@ export function ApprovalCall({ call, under }: { call: Card; under?: string }) {
   return (
     <>
       {call.path && call.path !== under && (
-        <div className="approval-card__path" data-testid="approval-path">
+        <div className="approval-card__path mono" data-testid="approval-path">
           <File size={12} aria-hidden />
           <span>{call.path}</span>
         </div>

@@ -748,7 +748,8 @@ button.thinking__label {
   padding: 2px var(--space-sm) 10px;
   overflow: auto;
   color: var(--ink);
-  font: 400 var(--text-xs) / 1.55 var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
   tab-size: 4;

@@ -944,7 +944,7 @@ const Hunk = memo(function Hunk({ k, node, read, first, split, eager, markable, 
       );
     });
   return (
-    <div className={cx("ui-hunk", split ? "is-split" : "is-unified", continued && "is-continued")} role="group" aria-label={header || (continued ? "Lines, continued" : `Lines from ${read.lines[0]?.new ?? read.lines[0]?.old ?? 1}`)} data-node={k} id={domId(k)}>
+    <div className={cx("ui-hunk mono", split ? "is-split" : "is-unified", continued && "is-continued")} role="group" aria-label={header || (continued ? "Lines, continued" : `Lines from ${read.lines[0]?.new ?? read.lines[0]?.old ?? 1}`)} data-node={k} id={domId(k)}>
       {/* What the lines are in, such as their function; between two places in a file, at least a mark that lines are left out. */}
       {(header || (!first && !continued)) && <div className="ui-hunk__head">{header || "⋯"}</div>}
       {/* Drawn, it is still skipped while off the screen; the room it holds is what it last took. */}

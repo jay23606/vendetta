@@ -88,6 +88,7 @@ textarea {
   color: inherit;
   font: inherit;
 }
+/* Code: every character as typed, never two joined ("--", "=>"). The `font` shorthand would join them again. */
 code,
 pre,
 kbd,
