@@ -162,10 +162,8 @@ extension AppModel {
         markRead(covering: state.readCovers(chats: chats, projects: projects))
     }
 
-    /// How many chats have anything unread: what Mark all as read would mark.
-    /// Chats with anything to mark read, as the home list shows them: from the chats'
+    /// Whether any chat has anything to mark read, as the home list shows them: from the chats'
     /// feeds, not the state, so the home screen redraws only as one of them changes.
-    var homeUnreadChats: Int { homeListing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
     var hasHomeUnreadChats: Bool { homeListing.topics.keys.contains { feed($0).homeMarkable } }
 
     /// Mark all as read: every chat with anything unread, teams and shared

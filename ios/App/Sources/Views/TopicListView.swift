@@ -167,19 +167,19 @@ struct TopicListView: View {
                 Button("Resume") { Task { await model.resume(entry) } }
             }
         }
-        .task(id: [model.isOnline, model.listing.personalHub]) {
+        .task(id: [model.isOnline, model.homeListing.personalHub]) {
             // Project headings show how many tasks and schedules a project has.
             // Each connection reloads them: changes made while away arrive
             // only this way; while connected, the server pushes task changes.
             guard model.isOnline else { return }
             model.refreshSchedules()
-            if model.listing.personalHub { model.refreshTasks() }
+            if model.homeListing.personalHub { model.refreshTasks() }
         }
     }
 
     /// The chosen chats still listed, in the order chosen.
     private var chosen: [Topic] {
-        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
+        selected.compactMap { model.homeListing.topics[$0] }.filter { !$0.master }
     }
 
     /// The managers releasing dismisses: those in no team. One in a team
@@ -278,7 +278,7 @@ private struct ChatsTabView: View, Equatable {
     }
 
     private var chosen: [Topic] {
-        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
+        selected.compactMap { model.homeListing.topics[$0] }.filter { !$0.master }
     }
 
     private var colorProjects: [String] {

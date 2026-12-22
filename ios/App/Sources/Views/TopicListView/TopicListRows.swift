@@ -92,7 +92,7 @@ struct ChatListRow: View {
 
     /// Its title, and the team it is listed in beneath its manager, which only its indent shows.
     private var spoken: String {
-        guard let manager = ancestors.last.flatMap({ model.listing.topics[$0] }) else { return title }
+        guard let manager = ancestors.last.flatMap({ model.feed($0).topic }) else { return title }
         return "\(title), in \(manager.title)'s team"
     }
 }

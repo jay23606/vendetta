@@ -28,19 +28,19 @@ struct ProjectMenu: View {
         Button { newAgentHere() } label: {
             Label("New agent here", systemImage: "plus.bubble")
         }
-        if model.listing.personalHub {
+        if model.homeListing.personalHub {
             Button { model.show(.projectTasks(project)) } label: {
                 Label("Project tasks", systemImage: "checklist")
             }
         }
         // Schedules stay with their owner.
-        if model.listing.groups[group]?.sharedBy == nil {
+        if model.homeListing.groups[group]?.sharedBy == nil {
             Button { model.show(.projectSchedules(project)) } label: {
                 Label("Project schedules", systemImage: "clock")
             }
         }
         // A shared project's, named with its sharer's person once the share says who.
-        if let target = model.colorTarget(project, group: group) {
+        if let target = model.colorTarget(project, group: group, in: model.homeListing) {
             ProjectColorMenu(project: target.project, person: target.person)
         }
     }
@@ -192,7 +192,7 @@ struct ProjectHeading: View {
                 }
             }
             // A shared project's agents start at its sharer's: none while they are out of reach.
-            if model.listing.groups[section.id]?.startsAgents ?? true { NewAgentHere(project: project, action: newAgent) }
+            if model.homeListing.groups[section.id]?.startsAgents ?? true { NewAgentHere(project: project, action: newAgent) }
             Menu {
                 ProjectMenu(project: project, group: section.id, newAgentHere: newAgent)
             } label: {

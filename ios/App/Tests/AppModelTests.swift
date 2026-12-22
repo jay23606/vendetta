@@ -447,7 +447,9 @@ final class AppModelTests: XCTestCase {
         let rows = Redraws {
             _ = model.feed("t-coach").homeUnread
             _ = model.hasUnread(chats: ["t-docs"])
-            _ = model.homeUnreadChats
+            _ = model.hasHomeUnreadChats
+            _ = model.colorTarget("shop", group: nil, in: model.homeListing)
+            _ = model.feed("t-lead").topic?.title
         }
         let before = model.homeListing
         for n in 0..<6 {
@@ -498,9 +500,11 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.listing.lastActive(boss), spoke, "the search, the info window, the Overview and History")
         XCTAssertEqual(model.state.activity(boss), spoke)
         XCTAssertEqual(model.feed("t-boss").lines.sinceMs, spoke, "its row")
-        if let entry = model.history.first(where: { $0.topic == "t-boss" }) {
-            XCTAssertEqual(model.active(entry), Date(timeIntervalSince1970: Double(spoke) / 1000))
-        }
+        let read = await model.refreshHistory()
+        XCTAssertTrue(read)
+        var entry = try XCTUnwrap(model.history.first { $0.topic == "t-lead" })
+        entry.topic = "t-boss"
+        XCTAssertEqual(model.active(entry), Date(timeIntervalSince1970: Double(spoke) / 1000), "History")
     }
 
     /// The rows' times move while any screen listing chats shows: a project's opens before the list under it goes.
@@ -3106,11 +3110,11 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(all.count, Set(all).count)
         let unread = all.filter { model.state.unreadUpto($0) != nil }
         XCTAssertGreaterThan(unread.count, 1, "the mock has several unread chats")
-        XCTAssertEqual(model.homeUnreadChats, unread.count)
+        XCTAssertTrue(model.hasHomeUnreadChats)
         MockSocket.reads = []
         XCTAssertEqual(model.markAllRead(), unread.count)
         XCTAssertEqual(model.toast?.text, "Marked \(unread.count) chats as read")
-        XCTAssertEqual(model.homeUnreadChats, 0)
+        XCTAssertFalse(model.hasHomeUnreadChats)
         XCTAssertTrue(model.state.topics.keys.allSatisfy { model.state.unreadUpto($0) == nil })
         let sent = await wait { !MockSocket.reads.isEmpty }
         XCTAssertTrue(sent)
