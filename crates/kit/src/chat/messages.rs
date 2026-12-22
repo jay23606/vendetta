@@ -110,10 +110,12 @@ impl Chat {
         match state {
             AgentState::Approval => Some(match newest(Message::is_open_approval) {
                 Some(held) => of(held, held.approval.as_ref().and_then(crate::chat_row::asks)),
-                // The chat's last words don't say what the dialog in its terminal holds.
+                // One only its terminal answers says what it holds, where its card does; the
+                // chat's last words don't.
                 None => Asking {
                     message: None,
-                    text: None,
+                    text: newest(Message::is_terminal_approval)
+                        .and_then(|told| told.approval.as_ref().and_then(crate::chat_row::asks)),
                     whole: false,
                 },
             }),

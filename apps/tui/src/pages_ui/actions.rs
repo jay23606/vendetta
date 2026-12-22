@@ -510,7 +510,10 @@ pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, S
         let read = worker.call("read_agent_approval", json!({"id": id}))?;
         let open: Option<Approval> = serde_json::from_value(read["approval"].clone())
             .map_err(|error| format!("Its approval could not be read: {error}"))?;
-        let request = open.as_ref().map(Request::of);
+        let request = open
+            .filter(|approval| !approval.terminal)
+            .as_ref()
+            .map(Request::of);
         return Ok(match request {
             Some(request) if request.call.partial.is_none() => Answers::Approval(Box::new(request)),
             _ => Answers::Elsewhere,

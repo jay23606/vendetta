@@ -32,8 +32,8 @@ pub(super) fn read_agent_question(
     })?)
 }
 
-/// The main loop's permission dialog a natively bridged agent has open,
-/// which the owner can answer from the app.
+/// The permission dialog a natively bridged agent has open, which the owner
+/// can answer from the app unless it is `terminal`, as a subagent's is.
 pub(super) fn read_agent_approval(
     control: &mut Control,
     _name: &str,

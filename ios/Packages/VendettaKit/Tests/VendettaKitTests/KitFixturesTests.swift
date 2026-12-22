@@ -69,6 +69,7 @@ final class KitFixturesTests: XCTestCase {
             XCTAssertEqual(card.partial?.note, expected["partial"]["note"].string, name)
             XCTAssertEqual(card.partial?.confirm, expected["partial"]["confirm"].string, name)
             XCTAssertEqual(card.reason, expected["reason"].string, name)
+            XCTAssertEqual(card.agent, expected["agent"].string, name)
             XCTAssertEqual(card.open, expected["open"].bool, name)
             XCTAssertEqual(card.outcome, expected["outcome"].string, name)
             XCTAssertEqual(card.note, expected["note"].string, name)

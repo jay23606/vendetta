@@ -3,9 +3,9 @@
 # options: on gpu-box, shop's default place, Codex is refused and omp may not use this
 # worker's Claude login). new-chat: shop's new chat says what gpu-box
 # refuses, a refused harness takes no pick, OMP preselects the place's login, the refused login
-# shows in the Login menu, and Codex · Coordinator lists only its models. place: picking This
-# host drops the refusals and lets Codex be picked. manager: the manager's sheet from a chosen
-# shop chat shows the same lines and Login menu.
+# shows in the Login menu, and Codex on the coordinator lists only its models. place: picking This
+# computer drops the refusals and lets Codex be picked, whose one login needs no Login menu.
+# manager: the manager's sheet from a chosen shop chat shows the same lines and Login menu.
 # One isim process per case, two at a time, driven from here and waiting on the screen. With SHOTS
 # set, the cases' screenshots are copied there.
 #
@@ -16,6 +16,11 @@ scenario placement "${1:-}"
 
 has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -qF "$2" "$out/$1.txt"; }
+# The view whose id is $1 says $2, in the dump $3.
+view_says() {
+  awk -v id="id=$1" '{ match($0, /^ */) } on && RLENGTH <= depth { exit } on; $NF == id { on = 1; depth = RLENGTH }' "$3" |
+    grep -qxE " *UILabel .* text=$2"
+}
 # shop's new chat, once the projects are read: a chat opened before them shows none, so it closes and opens again.
 open_shop() {
   local try
@@ -57,7 +62,7 @@ place() {
   wait_for codex_line_gone
   look host; to "shot $out/place-host.png; tapid new-chat-provider"
   until_has "menu-Codex"; to "tapid menu-Codex"
-  until_says "Codex on "
+  wait_for view_says new-chat-provider Codex
   look codex; to "shot $out/place-host-codex.png"
 }
 manager() {
@@ -93,7 +98,9 @@ fi
 if want place; then
   check says gpu "Codex can't start here"
   check not says host "Codex can't start here"
-  check says codex "Codex on "
+  check view_says new-chat-place "This computer" "$out/codex.txt"
+  check view_says new-chat-provider Codex "$out/codex.txt"
+  check not has codex new-chat-login
 fi
 if want manager; then
   check says sheet "Codex can't start here"
