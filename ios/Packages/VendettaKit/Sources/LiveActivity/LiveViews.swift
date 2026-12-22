@@ -197,17 +197,21 @@ struct LiveStatusBody: View {
         } else {
             ViewThatFits(in: .vertical) {
                 if asks.count == 1 {
-                    waiting(lines: 2, usage: true)
-                    if high { waiting(lines: 1, usage: true) }
-                    waiting(lines: 2, usage: false)
-                    waiting(lines: 1, usage: false)
+                    if asks[0].approval, !asks[0].answers.isEmpty {
+                        waiting(.whole, usage: true)
+                        waiting(.whole, usage: false)
+                    }
+                    waiting(.cut(2), usage: true)
+                    if high { waiting(.cut(1), usage: true) }
+                    waiting(.cut(2), usage: false)
+                    waiting(.cut(1), usage: false)
                 } else {
                     // The island answers in place; the lock screen's rows open their chats.
                     if island { answered }
                     rows(usage: true)
                     rows(usage: false)
                 }
-                waiting(lines: 1, usage: false)
+                waiting(.cut(1), usage: false)
             }
         }
     }
@@ -232,11 +236,11 @@ struct LiveStatusBody: View {
     }
 
     /// The longest wait with its answers.
-    private func waiting(lines: Int, usage: Bool) -> some View {
+    private func waiting(_ words: LiveAskWords, usage: Bool) -> some View {
         stack {
             VStack(alignment: .leading, spacing: 6) {
-                LiveAskRow(ask: asks[0], lines: lines, island: island)
-                LiveAnswers(ask: asks[0], island: island)
+                LiveAskRow(ask: asks[0], words: words, island: island)
+                LiveAnswers(ask: asks[0], options: words.answers(asks[0]), island: island)
             }
             strip(usage)
         }
@@ -244,7 +248,7 @@ struct LiveStatusBody: View {
 
     private func rows(usage: Bool) -> some View {
         stack {
-            ForEach(Array(asks.enumerated()), id: \.offset) { _, ask in LiveAskRow(ask: ask, lines: 1, island: island) }
+            ForEach(Array(asks.enumerated()), id: \.offset) { _, ask in LiveAskRow(ask: ask, words: .cut(1), island: island) }
             strip(usage)
         }
     }
@@ -252,20 +256,38 @@ struct LiveStatusBody: View {
     /// The first with its answers, the second on one line with its own.
     private var answered: some View {
         stack {
-            VStack(alignment: .leading, spacing: 4) {
-                LiveAskRow(ask: asks[0], lines: 1, island: island)
-                if asks[0].options?.isEmpty == false { LiveAnswers(ask: asks[0], island: island) }
+            ViewThatFits(in: .horizontal) {
+                if asks[0].approval, !asks[0].answers.isEmpty { first(.whole) }
+                first(.cut(1))
             }
             // Clear of the island's rounded corner.
             LiveAskLine(ask: asks[1], island: island).padding(.trailing, 5)
         }
+    }
+
+    private func first(_ words: LiveAskWords) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LiveAskRow(ask: asks[0], words: words, island: island)
+            if asks[0].options?.isEmpty == false { LiveAnswers(ask: asks[0], options: words.answers(asks[0]), island: island) }
+        }
+    }
+}
+
+/// How much of what an ask says is drawn: all of it, or cut at some lines.
+enum LiveAskWords {
+    case whole, cut(Int)
+
+    /// What it offers under these words: an approval's Allow only where all it allows can be read.
+    func answers(_ ask: LiveContent.Ask) -> [LiveContent.Option] {
+        if case .cut = self, ask.approval { return [] }
+        return ask.answers
     }
 }
 
 /// Who asks, where, and for how long; beneath, what. It opens its own chat.
 struct LiveAskRow: View {
     let ask: LiveContent.Ask
-    let lines: Int
+    let words: LiveAskWords
     let island: Bool
 
     var body: some View {
@@ -285,12 +307,19 @@ struct LiveAskRow: View {
                             }
                             title(LiveLine(ask.agent))
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // What it asks decides whether the row fits, never its name, which shortens.
+                        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
                         if let since = ask.since { LiveWait(since: since, island: island) }
                     }
                     if let text = ask.text {
-                        LiveText(text, lines: lines).font(.footnote).foregroundStyle(LiveTone.faint(island: island))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Group {
+                            switch words {
+                            case .whole: Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                            case .cut(let lines): LiveText(text, lines: lines)
+                            }
+                        }
+                        .font(.footnote).foregroundStyle(LiveTone.faint(island: island))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -303,26 +332,41 @@ struct LiveAskRow: View {
     }
 }
 
-/// A later wait on one line, its answer at the end: an approval's Allow, else Open.
+/// A later wait on one line, its answer at the end: an approval's Allow where all it allows stands before it, else Open.
 struct LiveAskLine: View {
     let ask: LiveContent.Ask
     let island: Bool
     @Environment(\.liveAnswerButton) private var button
 
     var body: some View {
+        if ask.approval, let text = ask.text, let allow = ask.answers.first {
+            ViewThatFits(in: .horizontal) {
+                line(text, allow: allow)
+                line()
+            }
+        } else {
+            line()
+        }
+    }
+
+    private func line(_ text: String? = nil, allow: LiveContent.Option? = nil) -> some View {
         HStack(spacing: 8) {
             LiveLink(url: ask.link) {
                 HStack(spacing: 8) {
                     LiveStateIcon(state: ask.approval ? .approval : .question, size: LiveStyle.rowIcon, island: island)
-                    .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
+                        .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
                         .frame(width: LiveStyle.icon)
                     LiveLine(ask.agent).font(.subheadline.weight(.semibold))
                         .foregroundStyle(LiveTone.text(island: island))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Beside what it asks the name shortens first.
+                        .frame(minWidth: 72, idealWidth: 72, maxWidth: .infinity, alignment: .leading)
+                    if let text {
+                        Text(text).font(.footnote).lineLimit(1).foregroundStyle(LiveTone.faint(island: island)).fixedSize()
+                    }
                 }
             }
-            if ask.approval, let option = ask.options?.first {
-                button.make(ask, option, true, island).fixedSize(horizontal: true, vertical: false)
+            if let allow {
+                button.make(ask, allow, true, island).fixedSize(horizontal: true, vertical: false)
             } else if let url = ask.link {
                 Link(destination: url) { LiveAnswerLabel("Open", primary: false, island: island) }
                     .fixedSize(horizontal: true, vertical: false)
@@ -334,11 +378,12 @@ struct LiveAskLine: View {
 /// An ask's answers, the first one stronger, and Open.
 struct LiveAnswers: View {
     let ask: LiveContent.Ask
+    let options: [LiveContent.Option]
     let island: Bool
     @Environment(\.liveAnswerButton) private var button
 
     var body: some View {
-        let options = Array((ask.options ?? []).prefix(2))
+        let options = Array(options.prefix(2))
         HStack(spacing: 8) {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 button.make(ask, option, index == 0, island)

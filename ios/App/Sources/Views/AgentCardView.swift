@@ -216,6 +216,79 @@ enum AnswerShown: Equatable {
         case nil: self = .open
         }
     }
+
+    /// The message it answers.
+    var message: String? {
+        switch self {
+        case .options(let message, _), .approval(let message, _, _): message.id
+        case .open: nil
+        }
+    }
+}
+
+/// Answers of one request, its `message`: a press begun on them never lands on the next one's, and once a
+/// request gave way to another they take no press for a moment.
+struct AnswerGuard<Answers: View>: View {
+    var request: String?
+    var answers: Answers
+    /// The request whose answers take a press.
+    @State private var ready: String?
+
+    init(request: String?, @ViewBuilder answers: () -> Answers) {
+        self.request = request
+        self.answers = answers()
+        _ready = State(initialValue: request)
+    }
+
+    var body: some View {
+        answers
+            .id(request)
+            .disabled(ready != request)
+            .task(id: request) {
+                guard ready != request else { return }
+                ready = nil
+                try? await Task.sleep(for: .milliseconds(Kit.constants.answerGuardMs))
+                if !Task.isCancelled { ready = request }
+            }
+    }
+}
+
+/// What an agent waits for: a long one is cut at four lines, and opens to all of it.
+struct AskLine: View {
+    var text: String
+    @State private var open = false
+    @State private var whole: CGFloat = 0
+    @State private var shown: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+            Text(text).secondLine(Quiet.ink).lineLimit(open ? nil : 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                .background(alignment: .top) {
+                    // Beside another view, as isim holds a background of one to the height it covers.
+                    Color.clear
+                    Text(text).secondLine(Quiet.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+            if open || whole > shown + 1 {
+                Button {
+                    withAnimation(.quietMotion) { open.toggle() }
+                } label: {
+                    Text(open ? "Show less" : "Show all")
+                        .font(Quiet.Fonts.meta)
+                        .foregroundStyle(Quiet.muted)
+                        .tapArea(above: 14, below: 14, sides: 8)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("ask-toggle")
+            }
+        }
+        .onChange(of: text) { open = false }
+    }
 }
 
 /// The card as values, redrawn only when one of them changes: the chat list's row opened up.
@@ -269,7 +342,7 @@ struct CardBody: View, Equatable {
                 head
                 if ended { if replyExpanded { reply.padding(.vertical, 4) } } else { line }
                 foot
-                if let answer { answerRow(answer).padding(.top, 7) }
+                if let answer { AnswerGuard(request: answer.message) { answerRow(answer) }.padding(.top, 7) }
                 if let error {
                     Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk)
                 }
@@ -302,7 +375,7 @@ struct CardBody: View, Equatable {
     /// What it asks, whole; what it is doing; or its last reply.
     @ViewBuilder private var line: some View {
         if state.waits {
-            Text(words.ask ?? agent.detail).secondLine(Quiet.ink).lineLimit(4)
+            AskLine(text: words.ask ?? agent.detail)
         } else if state == .running || state == .starting {
             let text = doing ?? agent.detail
             if !text.isEmpty { Text(text).secondLine().lineLimit(1) }

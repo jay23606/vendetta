@@ -43,6 +43,16 @@ final class ScreenRowTests: XCTestCase {
         return CGSize(width: whole.width - edges.left - edges.right, height: whole.height - edges.top - edges.bottom)
     }
 
+    /// Draws what is shown until `done`, a second and a half at most.
+    private func draw(until done: () -> Bool) {
+        let end = Date().addingTimeInterval(1.5)
+        while !done() && Date() < end {
+            window?.rootViewController?.view.setNeedsLayout()
+            window?.rootViewController?.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+    }
+
     /// Where the row of `topic` draws its team's fold, and the row's size; nil where it draws none.
     private func fold(
         _ model: AppModel, _ topic: Topic, choosing: Bool = false, size: DynamicTypeSize = .large
@@ -254,6 +264,61 @@ final class ScreenRowTests: XCTestCase {
         // The chevron alone, lower than a line of words.
         XCTAssertEqual(fold(.large), 0, accuracy: 0.05, "beside where it runs")
         XCTAssertGreaterThan(fold(.accessibility3), 0.2, "beneath it")
+    }
+
+    /// A card's ask cut at four lines offers the rest; one that is whole offers nothing.
+    func testALongAskOpensToAllOfIt() {
+        func height(_ text: String, past: CGFloat = 0) -> CGFloat {
+            var height: CGFloat = 0
+            _ = show(AskLine(text: text).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 })
+            draw { height > past }
+            return height
+        }
+        let line = height("Which one?")
+        let cut = height(Array(repeating: "git push origin release", count: 40).joined(separator: " "), past: line * 4.5)
+        XCTAssertGreaterThan(cut, line * 4.5, "four lines and Show all")
+        XCTAssertLessThan(cut, line * 8)
+        XCTAssertEqual(height("a\nb\nc\nd"), line * 4, accuracy: line * 0.4, "whole in four lines")
+    }
+
+    @Observable final class Asked {
+        var request: String? = "first"
+        @ObservationIgnored var drawn = ""
+        @ObservationIgnored var enabled = false
+        @ObservationIgnored var made = 0
+    }
+
+    private struct Answers: View {
+        @Environment(\.isEnabled) private var enabled
+        let asked: Asked
+        let request: String?
+
+        var body: some View {
+            let _ = (asked.drawn = request ?? "", asked.enabled = enabled)
+            Text("Allow").onAppear { asked.made += 1 }
+        }
+    }
+
+    private struct Guarded: View {
+        let asked: Asked
+        var body: some View { AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) } }
+    }
+
+    /// Answers that took another request's place are new ones, and take no press for a moment; a first request's do at once.
+    func testAnswersHoldStillAfterTheirRequestChanged() {
+        let asked = Asked()
+        _ = show(Guarded(asked: asked))
+        XCTAssertTrue(asked.enabled, "a card's first request")
+        XCTAssertEqual(asked.made, 1)
+        let changed = ContinuousClock.now
+        asked.request = "second"
+        draw { asked.drawn == "second" && asked.made == 2 }
+        XCTAssertEqual(asked.drawn, "second")
+        XCTAssertEqual(asked.made, 2, "its own buttons, not the first's")
+        if ContinuousClock.now - changed < .milliseconds(Kit.constants.answerGuardMs) { XCTAssertFalse(asked.enabled) }
+        draw { asked.enabled }
+        XCTAssertTrue(asked.enabled)
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - changed, .milliseconds(Kit.constants.answerGuardMs))
     }
 
     /// Schedules with no time ahead: those run on demand apart from those whose hours never come.

@@ -115,8 +115,18 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertTrue(ask.approval)
         XCTAssertEqual(ask.host, "forge")
         XCTAssertEqual(ask.options?.first?.data, "a:allow")
+        XCTAssertEqual(ask.answers, [], "without its text it offers no answer")
         XCTAssertEqual(ask.link?.absoluteString, "vendetta://topic/t%201")
         XCTAssertEqual(content.failure, "Not sent")
+    }
+
+    /// An answer stands only beside the words it answers, an approval's beside all of them.
+    func testAnswersComeOnlyWithTheirWords() {
+        func answers(_ kind: String, _ text: String?) -> Int {
+            LiveContent.Ask(kind: kind, topic: "t", message: "m", agent: "A", text: text, options: [.init(label: "One", data: "d")]).answers.count
+        }
+        XCTAssertEqual(["git push", "git push origin…", "", nil].map { answers("approval", $0) }, [1, 0, 0, 0])
+        XCTAssertEqual(["Which one?", "Which of the…", nil].map { answers("question", $0) }, [1, 1, 0])
     }
 
     @MainActor func testAnAnswerWaitsForTheAppsHandlerAndReturnsItsFailure() async {

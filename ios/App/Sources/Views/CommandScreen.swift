@@ -258,18 +258,32 @@ struct CommandCardView: View {
                     CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
                 }
             }
-            Spacer(minLength: 0)
+            // All of what it asks: words taller than the room scroll.
+            ViewThatFits(in: .vertical) {
+                words.frame(maxHeight: .infinity)
+                ScrollView { words }.accessibilityIdentifier("command-words")
+            }
+            .id(card.message)
+            if let pending = command.pending {
+                CommandPendingView(command: command, pending: pending)
+            }
+            AnswerGuard(request: card.message) { answers }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Text(card.headline)
                 .largeWords(26)
                 .foregroundStyle(Quiet.ink)
-                .lineLimit(6)
-                .minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("command-card")
             if let code = card.code {
                 Text(code)
                     .font(Quiet.Fonts.code)
                     .foregroundStyle(Quiet.ink2)
-                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -279,13 +293,8 @@ struct CommandCardView: View {
             Text(card.kind == .approval ? "Say allow or deny." : card.options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it.")
                 .secondFont()
                 .foregroundStyle(Quiet.muted)
-            Spacer(minLength: 0)
-            if let pending = command.pending {
-                CommandPendingView(command: command, pending: pending)
-            }
-            answers
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var answers: some View {

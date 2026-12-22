@@ -73,6 +73,10 @@ struct LiveActivityGallery: View {
             needs: 3, working: 12, asks: longTitles, usage: [usage("Claude", 86, "week", hours: 52), usage("OpenAI", 18, "week", hours: 75)]),
         "limited": Self.status(needs: 1, limited: 1, working: 3, usage: claude),
         "approval": Self.status(needs: 1, approvals: 1, working: 2, asks: [approval()], usage: claude),
+        "approval-long": Self.status(
+            needs: 1, approvals: 1, working: 2, asks: [approval("git push origin checkout && git tag -a v2.4.0 -m 'Release 2.4.0' && git push origin…")],
+            usage: claude),
+        "approvals": Self.status(needs: 2, approvals: 2, working: 2, asks: [approval(), approval("rm -r dist")], usage: claude),
         "private": Self.status(
             needs: 2, approvals: 1, working: 3, asks: [question("Add rate limiting", nil, options: []), approval(nil)]),
         "failure": Self.status(needs: 1, working: 3, asks: [question()], failure: "Not sent: Vendetta is offline", usage: claude),

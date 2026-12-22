@@ -130,6 +130,12 @@ public struct LiveContent: Codable, Hashable, Sendable {
             self.options = options
         }
         public var approval: Bool { kind == "approval" }
+        /// The answers that may stand beside its words: none without them (previews off), and an approval's
+        /// only where the server sent all of them.
+        public var answers: [Option] {
+            guard let text, !text.isEmpty, !(approval && text.hasSuffix("…")) else { return [] }
+            return options ?? []
+        }
         /// The chat a tap opens.
         public var link: URL? {
             guard let escaped = topic.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
