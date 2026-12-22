@@ -50,6 +50,30 @@ fn plain(vault: &str) -> SaveAsk {
     }
 }
 
+/// Picks up the value the worker holds for `request`.
+fn own(request: &str, vault: &str) -> SaveAsk {
+    SaveAsk {
+        held: Held::default(),
+        ..made(request, vault)
+    }
+}
+
+/// Brings a value for `request`.
+fn made(request: &str, vault: &str) -> SaveAsk {
+    SaveAsk {
+        request: Some(request.to_owned()),
+        ..plain(vault)
+    }
+}
+
+/// Hands a value over once an answer was lost.
+fn handed(vault: &str) -> SaveAsk {
+    SaveAsk {
+        hold: true,
+        ..plain(vault)
+    }
+}
+
 fn args(vault: &str) -> SecretSaveCheckArgs {
     SecretSaveCheckArgs {
         scheme: None,
@@ -66,12 +90,31 @@ fn args(vault: &str) -> SecretSaveCheckArgs {
     }
 }
 
+fn on(request: &str, vault: &str) -> SecretSaveCheckArgs {
+    SecretSaveCheckArgs {
+        request: Some(request.to_owned()),
+        ..args(vault)
+    }
+}
+
+/// Asks the owner nothing.
+fn quiet(vault: &str) -> SecretSaveCheckArgs {
+    SecretSaveCheckArgs {
+        ask: false,
+        ..args(vault)
+    }
+}
+
 fn me() -> Who {
     Who::Agent(agent("c1"))
 }
 
 fn check(setup: &Setup, who: &Who, args: SecretSaveCheckArgs) -> Result<SecretSaveCheckAnswer> {
     setup.secrets.save_check(who, args, &stop())
+}
+
+fn put(setup: &Setup, who: &Who, ask: SaveAsk) -> Result<(SecretRef, Item, GrantedBy)> {
+    setup.secrets.save(who, ask, &stop())
 }
 
 fn words(result: Result<impl std::fmt::Debug>) -> String {
@@ -96,23 +139,16 @@ fn saved(setup: &Setup) -> Vec<(String, String)> {
 #[test]
 fn a_plain_name_is_the_one_provider_with_that_vault() {
     let setup = providers(ProviderState::Ready, &["Work", "Bank"]);
-    let found = check(&setup, &Who::Owner, args("Agents")).unwrap();
-    assert_eq!(
-        (found.scheme.as_str(), found.vault.id.as_str()),
-        ("test", "v-a")
-    );
-    let found = check(&setup, &Who::Owner, args("Work")).unwrap();
-    assert_eq!(
-        (found.scheme.as_str(), found.vault.id.as_str()),
-        ("bw", "bw-Work")
-    );
     // By id too, and the save itself reads a name the same way.
-    let found = check(&setup, &Who::Owner, args("v-b")).unwrap();
-    assert_eq!(found.vault.name, "Builds");
-    let (reference, ..) = setup
-        .secrets
-        .save(&Who::Owner, plain("Builds"), &stop())
-        .unwrap();
+    for (named, scheme, id) in [
+        ("Agents", "test", "v-a"),
+        ("Work", "bw", "bw-Work"),
+        ("v-b", "test", "v-b"),
+    ] {
+        let found = check(&setup, &Who::Owner, args(named)).unwrap();
+        assert_eq!((&*found.scheme, &*found.vault.id), (scheme, id));
+    }
+    let (reference, ..) = put(&setup, &Who::Owner, plain("Builds")).unwrap();
     assert_eq!(reference.to_string(), "test://Builds/Deploy");
 }
 
@@ -124,8 +160,7 @@ fn a_name_in_several_providers_is_refused_with_only_what_the_caller_sees() {
     assert!(text.contains("bw://Agents, test://Agents"), "{text}");
     // bw's Builds is not this agent's: the name is one vault to it, and two to
     // the owner.
-    let mut quiet = args("Builds");
-    quiet.ask = false;
+    let quiet = quiet("Builds");
     assert_eq!(check(&setup, &me(), quiet).unwrap().scheme, "test");
     let text = words(check(&setup, &Who::Owner, args("Builds")));
     assert!(text.contains("bw://Builds, test://Builds"), "{text}");
@@ -183,7 +218,7 @@ fn a_vault_whose_name_no_reference_can_hold_is_named_by_its_id() {
             ("two\tparts", "tab"),
         ] {
             assert_eq!(check(&setup, &who, args(named)).unwrap().vault.id, id);
-            let (reference, ..) = setup.secrets.save(&who, plain(named), &stop()).unwrap();
+            let (reference, ..) = put(&setup, &who, plain(named)).unwrap();
             assert_eq!(reference.to_string(), format!("bw://{id}/Deploy"));
         }
     }
@@ -210,7 +245,7 @@ fn an_item_no_reference_could_name_is_refused_before_it_is_saved() {
             title: title.into(),
             ..plain(vault)
         };
-        let text = words(setup.secrets.save(&me(), ask, &stop()));
+        let text = words(put(&setup, &me(), ask));
         assert!(text.contains(says), "{text}");
         kept(&text);
     };
@@ -222,14 +257,14 @@ fn an_item_no_reference_could_name_is_refused_before_it_is_saved() {
         title: "/".repeat(200),
         ..plain(&"n".repeat(256))
     };
-    setup.secrets.save(&me(), short, &stop()).unwrap();
+    put(&setup, &me(), short).unwrap();
     // Its id is short enough: the item is saved, and named by it.
     let setup = odd(&[("short", &"n".repeat(256))]);
     let ask = SaveAsk {
         title: slashes.clone(),
         ..plain("short")
     };
-    let (reference, ..) = setup.secrets.save(&me(), ask, &stop()).unwrap();
+    let (reference, ..) = put(&setup, &me(), ask).unwrap();
     assert_eq!((reference.vault(), reference.item()), ("short", &*slashes));
     // Nor may the owner pick such a vault on another's card.
     let setup = odd(&[("fine", "Fine"), ("t\tid", "t\tname")]);
@@ -243,14 +278,11 @@ fn an_item_no_reference_could_name_is_refused_before_it_is_saved() {
 fn a_value_handed_over_while_its_card_is_open_waits_on_that_card() {
     let setup = setup();
     let hold = |who: &Who, vault: &str, value: &str| {
-        let mut ask = SaveAsk {
-            hold: true,
-            ..plain(vault)
-        };
+        let mut ask = handed(vault);
         ask.held.fields = [("password".to_owned(), SecretValue::new(value.into()))].into();
-        setup.secrets.save(who, ask, &stop())
+        put(&setup, who, ask)
     };
-    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let card = asked(put(&setup, &me(), plain("Agents")));
     // By either name of the vault, and as often as it is handed over.
     assert_eq!(asked(hold(&me(), "Agents", VALUE)), card);
     assert_eq!(asked(hold(&me(), "v-a", VALUE)), card);
@@ -271,53 +303,36 @@ fn a_value_handed_over_while_its_card_is_open_waits_on_that_card() {
     // Allowed and not saved yet, it is still the one; saved, it is not.
     decide(&setup, &card, true, None);
     assert_eq!(asked(hold(&me(), "Agents", VALUE)), card);
-    let own = SaveAsk {
-        request: Some(card.clone()),
-        held: Held::default(),
-        ..plain("Agents")
-    };
-    setup.secrets.save(&me(), own, &stop()).unwrap();
+    put(&setup, &me(), own(&card, "Agents")).unwrap();
     assert_eq!(saved(&setup).len(), 1);
     kept(&words(hold(&me(), "Agents", VALUE)));
     // An agent that comes back for it is not told to make another.
-    let again = SecretSaveCheckArgs {
-        request: Some(card),
-        ..args("Agents")
-    };
-    let text = words(check(&setup, &me(), again));
+    let text = words(check(&setup, &me(), on(&card, "Agents")));
     assert!(text.contains("may be saved: search"), "{text}");
 }
 
 #[test]
 fn a_save_that_fails_once_allowed_keeps_its_value_under_its_cards_request() {
     let setup = setup();
-    let own = |card: &str| SaveAsk {
-        request: Some(card.to_owned()),
-        held: Held::default(),
-        ..plain("Agents")
-    };
-    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let own = |card: &str| own(card, "Agents");
+    let card = asked(put(&setup, &me(), plain("Agents")));
     decide(&setup, &card, true, None);
     *setup.fails.lock().unwrap() = Some(error(ErrorCode::Locked, ""));
-    let text = words(setup.secrets.save(&me(), own(&card), &stop()));
+    let text = words(put(&setup, &me(), own(&card)));
     assert_eq!(kept(&text), card);
     // The owner is asked again, on a card the value moves to.
-    let next = asked(setup.secrets.save(&me(), own(&card), &stop()));
+    let next = asked(put(&setup, &me(), own(&card)));
     assert_ne!(next, card);
     decide(&setup, &next, true, None);
-    let text = words(setup.secrets.save(&me(), own(&card), &stop()));
+    let text = words(put(&setup, &me(), own(&card)));
     assert!(text.contains("may be saved: search"), "{text}");
-    setup.secrets.save(&me(), own(&next), &stop()).unwrap();
+    put(&setup, &me(), own(&next)).unwrap();
     assert_eq!(saved(&setup).len(), 1);
     // So is a value made once the owner allowed it.
     let ahead = asked(check(&setup, &me(), args("Agents")));
     decide(&setup, &ahead, true, None);
     *setup.fails.lock().unwrap() = Some(error(ErrorCode::Locked, ""));
-    let made = SaveAsk {
-        request: Some(ahead.clone()),
-        ..plain("Agents")
-    };
-    let text = words(setup.secrets.save(&me(), made, &stop()));
+    let text = words(put(&setup, &me(), made(&ahead, "Agents")));
     assert_eq!(kept(&text), ahead);
 }
 
@@ -335,8 +350,7 @@ fn a_provider_that_does_not_answer_is_said_in_place_of_no_such_vault() {
     assert!(text.starts_with("secrets_locked: "), "{text}");
     assert!(text.contains("test://Agents"), "{text}");
     // Builds is only test's, by the policy: the locked one is not in question.
-    let mut builds = args("Builds");
-    builds.ask = false;
+    let builds = quiet("Builds");
     assert_eq!(check(&setup, &me(), builds).unwrap().scheme, "test");
     // An agent that sees nothing of the locked one does not hear of it.
     policy(&setup, r#"agent_vaults = ["test://Agents"]"#);
@@ -361,53 +375,29 @@ fn a_provider_the_policy_names_and_nothing_serves_is_said() {
         &setup,
         r#"agent_vaults = ["pass://Agents", "test://Agents"]"#,
     );
-    let mut agents = args("Agents");
-    agents.ask = false;
+    let agents = quiet("Agents");
     assert_eq!(check(&setup, &me(), agents).unwrap().scheme, "test");
 }
 
 #[test]
 fn a_check_refuses_what_the_save_would_and_asks_nobody() {
     let setup = providers(ProviderState::Ready, &["Work"]);
-    let refused = |change: &dyn Fn(&mut SecretSaveCheckArgs), code: &str, says: &str| {
+    let refused = |says: &str, change: &dyn Fn(&mut SecretSaveCheckArgs)| {
         for who in [me(), Who::Owner] {
             let mut asked = args("Work");
             change(&mut asked);
             let text = words(check(&setup, &who, asked));
-            assert!(text.starts_with(code) && text.contains(says), "{text}");
+            let failed = text.starts_with("secrets_failed: ") && text.contains(says);
+            assert!(failed || text.starts_with(says), "{text}");
         }
     };
-    refused(
-        &|ask| ask.vault = "Archive".into(),
-        "secrets_read_only: ",
-        "",
-    );
-    refused(
-        &|ask| ask.vault = "Nowhere".into(),
-        "secrets_not_found: ",
-        "",
-    );
-    refused(
-        &|ask| ask.title = "two\nlines".into(),
-        "secrets_failed: ",
-        "title",
-    );
-    refused(
-        &|ask| ask.title = "x".repeat(257),
-        "secrets_failed: ",
-        "title",
-    );
-    refused(
-        &|ask| ask.note = Some("é".repeat(513)),
-        "secrets_failed: ",
-        "note",
-    );
-    refused(&|ask| ask.fields = Vec::new(), "secrets_failed: ", "fields");
-    refused(
-        &|ask| ask.urls = vec!["u".into(); 17],
-        "secrets_failed: ",
-        "URL",
-    );
+    refused("secrets_read_only", &|ask| ask.vault = "Archive".into());
+    refused("secrets_not_found", &|ask| ask.vault = "Nowhere".into());
+    refused("title", &|ask| ask.title = "two\nlines".into());
+    refused("title", &|ask| ask.title = "x".repeat(257));
+    refused("note", &|ask| ask.note = Some("é".repeat(513)));
+    refused("fields", &|ask| ask.fields = Vec::new());
+    refused("URL", &|ask| ask.urls = vec!["u".into(); 17]);
     assert!(setup.secrets.requests(&Who::Owner).is_empty(), "no card");
     assert!(saved(&setup).is_empty());
     // What #388 saved: neither its title nor its note is refused.
@@ -465,37 +455,25 @@ fn the_owner_decides_before_the_value_is_made() {
     let mut first = args("Builds");
     first.note = Some("for CI".into());
     let id = asked(check(&setup, &me(), first));
-    let card = setup.secrets.requests(&Who::Owner)[0].clone();
-    let shown = card.save.unwrap();
-    assert_eq!(
-        (shown.title.as_str(), shown.vault.name.as_str()),
-        ("Deploy", "Builds")
-    );
+    let shown = setup.secrets.requests(&Who::Owner)[0].clone().save.unwrap();
+    assert_eq!((&*shown.title, &*shown.vault.name), ("Deploy", "Builds"));
     assert_eq!(shown.fields, ["password"]);
-    let again = SecretSaveCheckArgs {
-        request: Some(id.clone()),
-        ..args("Builds")
-    };
+    let again = on(&id, "Builds");
     // Undecided, or another's: no value is made.
     assert_eq!(asked(check(&setup, &me(), again.clone())), id);
     assert_eq!(
         code(check(&setup, &Who::Agent(agent("c2")), again.clone())),
         Some(ErrorCode::NotFound)
     );
-    setup
-        .secrets
-        .decide(
-            &Who::Owner,
-            &DecideArgs {
-                request: id.clone(),
-                allow: true,
-                scope: None,
-                minutes: None,
-                vault: Some("v-a".into()),
-                value: None,
-            },
-        )
-        .unwrap();
+    let picked = DecideArgs {
+        request: id.clone(),
+        allow: true,
+        scope: None,
+        minutes: None,
+        vault: Some("v-a".into()),
+        value: None,
+    };
+    setup.secrets.decide(&Who::Owner, &picked).unwrap();
     // The value is for what the owner was asked, nothing else.
     for change in [
         SecretSaveCheckArgs {
@@ -520,11 +498,7 @@ fn the_owner_decides_before_the_value_is_made() {
     let allowed = check(&setup, &me(), again.clone()).unwrap();
     assert_eq!((allowed.vault.id.as_str(), allowed.held), ("v-a", false));
     assert_eq!(allowed.request.as_deref(), Some(id.as_str()));
-    let made = SaveAsk {
-        request: Some(id.clone()),
-        ..plain("Builds")
-    };
-    let (reference, _, granted) = setup.secrets.save(&me(), made, &stop()).unwrap();
+    let (reference, _, granted) = put(&setup, &me(), made(&id, "Builds")).unwrap();
     assert_eq!(reference.to_string(), "test://Agents/Deploy");
     assert!(matches!(granted, GrantedBy::Grant { .. }));
     // Used: another run makes no value.
@@ -535,10 +509,7 @@ fn the_owner_decides_before_the_value_is_made() {
 #[test]
 fn a_denied_or_revoked_request_makes_no_value() {
     let setup = providers(ProviderState::Ready, &["Work"]);
-    let again = |id: &str| SecretSaveCheckArgs {
-        request: Some(id.to_owned()),
-        ..args("Builds")
-    };
+    let again = |id: &str| on(id, "Builds");
     let id = asked(check(&setup, &me(), args("Builds")));
     decide(&setup, &id, false, None);
     assert_eq!(
@@ -553,11 +524,7 @@ fn a_denied_or_revoked_request_makes_no_value() {
         Some(ErrorCode::Expired)
     );
     // Revoked while the command ran: nothing is saved, and the value waits.
-    let made = SaveAsk {
-        request: Some(id),
-        ..plain("Builds")
-    };
-    let text = words(setup.secrets.save(&me(), made, &stop()));
+    let text = words(put(&setup, &me(), made(&id, "Builds")));
     assert!(text.starts_with("secrets_expired: "), "{text}");
     kept(&text);
     assert!(saved(&setup).is_empty());
@@ -572,22 +539,15 @@ fn a_save_that_fails_keeps_its_value_for_its_caller_alone() {
 save_vaults = ["test://Agents"]"#,
     );
     *setup.fails.lock().unwrap() = Some(error(ErrorCode::Failed, "the store is down"));
-    let text = words(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let text = words(put(&setup, &me(), plain("Agents")));
     assert!(
         text.starts_with("secrets_failed: the store is down; "),
         "{text}"
     );
     assert!(!text.contains(VALUE));
     let id = kept(&text);
-    let again = |vault: &str| SaveAsk {
-        request: Some(id.clone()),
-        held: Held::default(),
-        ..plain(vault)
-    };
-    let ahead = |vault: &str| SecretSaveCheckArgs {
-        request: Some(id.clone()),
-        ..args(vault)
-    };
+    let again = |vault: &str| own(&id, vault);
+    let ahead = |vault: &str| on(&id, vault);
     // Another's, the owner's terminal included, is not found.
     for other in [Who::Agent(agent("c2")), Who::Owner] {
         assert_eq!(
@@ -595,7 +555,7 @@ save_vaults = ["test://Agents"]"#,
             Some(ErrorCode::NotFound)
         );
         assert_eq!(
-            code(setup.secrets.save(&other, again("Agents"), &stop())),
+            code(put(&setup, &other, again("Agents"))),
             Some(ErrorCode::NotFound)
         );
     }
@@ -607,23 +567,18 @@ save_vaults = ["test://Agents"]"#,
         Some(ErrorCode::NotFound)
     );
     // A second failure keeps it under the same request.
-    let text = words(setup.secrets.save(&me(), again("Private"), &stop()));
+    let text = words(put(&setup, &me(), again("Private")));
     assert_eq!(kept(&text), id);
     // Another vault asks the owner as any save, the value on that card.
-    let card = asked(setup.secrets.save(&me(), again("Builds"), &stop()));
+    let card = asked(put(&setup, &me(), again("Builds")));
     assert_ne!(card, id);
     decide(&setup, &card, true, None);
-    let decided = SaveAsk {
-        request: Some(card),
-        held: Held::default(),
-        ..plain("Builds")
-    };
-    let (reference, ..) = setup.secrets.save(&me(), decided, &stop()).unwrap();
+    let (reference, ..) = put(&setup, &me(), own(&card, "Builds")).unwrap();
     assert_eq!(reference.to_string(), "test://Builds/Deploy");
     assert_eq!(saved(&setup), [("v-b".to_owned(), "Deploy".to_owned())]);
     // Saved, so it is kept no more, and nothing was written down.
     assert_eq!(
-        code(setup.secrets.save(&me(), again("Agents"), &stop())),
+        code(put(&setup, &me(), again("Agents"))),
         Some(ErrorCode::Expired)
     );
     assert!(!stored(&setup).contains(VALUE));
@@ -632,32 +587,21 @@ save_vaults = ["test://Agents"]"#,
 #[test]
 fn a_kept_value_ends_with_its_time_and_few_are_kept() {
     let setup = setup();
-    let hold = SaveAsk {
-        hold: true,
-        ..plain("Agents")
-    };
-    let id = kept(&words(setup.secrets.save(&me(), hold.clone(), &stop())));
+    let hold = handed("Agents");
+    let id = kept(&words(put(&setup, &me(), hold.clone())));
     assert!(saved(&setup).is_empty(), "held, not saved");
-    let ahead = SecretSaveCheckArgs {
-        request: Some(id),
-        ..args("Agents")
-    };
+    let ahead = on(&id, "Agents");
     assert!(check(&setup, &me(), ahead.clone()).unwrap().held);
     setup.secrets.upkeep(now_ms() + REQUEST_LIFETIME_MS + 1);
     assert_eq!(code(check(&setup, &me(), ahead)), Some(ErrorCode::Expired));
-    let holds = |who: &Who| words(setup.secrets.save(who, hold.clone(), &stop()));
+    let holds = |who: &Who| words(put(&setup, who, hold.clone()));
     let first = kept(&holds(&me()));
     for _ in 1..KEPT_MOST {
         kept(&holds(&me()));
     }
     assert!(holds(&me()).contains("the worker does not keep the value"));
     // One tried again keeps its place.
-    let again = SaveAsk {
-        request: Some(first.clone()),
-        held: Held::default(),
-        ..plain("Nowhere")
-    };
-    let text = words(setup.secrets.save(&me(), again, &stop()));
+    let text = words(put(&setup, &me(), own(&first, "Nowhere")));
     assert_eq!(kept(&text), first);
     // Another agent's are its own; a sandbox's agents, whom it names itself, share
     // one limit; and all have one.
@@ -681,12 +625,9 @@ fn a_kept_value_ends_with_its_time_and_few_are_kept() {
 fn what_is_kept_is_within_a_saves_bounds() {
     let setup = setup();
     let hold = |change: &dyn Fn(&mut Held)| {
-        let mut ask = SaveAsk {
-            hold: true,
-            ..plain("Agents")
-        };
+        let mut ask = handed("Agents");
         change(&mut ask.held);
-        words(setup.secrets.save(&me(), ask, &stop()))
+        words(put(&setup, &me(), ask))
     };
     // The value stays, with every part that fits; the others are named.
     let taken = |text: &str| {
@@ -758,17 +699,13 @@ fn only_the_owners_denial_drops_a_value() {
     // A provider's codes are not the owner's, nor a request's.
     for theirs in [ErrorCode::Denied, ErrorCode::Pending, ErrorCode::Expired] {
         *setup.fails.lock().unwrap() = Some(error(theirs, "the password manager refused it"));
-        let text = words(setup.secrets.save(&Who::Owner, plain("Agents"), &stop()));
+        let text = words(put(&setup, &Who::Owner, plain("Agents")));
         assert!(text.starts_with(theirs.as_str()), "{text}");
         kept(&text);
     }
-    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let card = asked(put(&setup, &me(), plain("Agents")));
     decide(&setup, &card, false, None);
-    let again = SaveAsk {
-        request: Some(card),
-        ..plain("Agents")
-    };
-    let text = words(setup.secrets.save(&me(), again, &stop()));
+    let text = words(put(&setup, &me(), made(&card, "Agents")));
     assert_eq!(
         text,
         "secrets_denied: the owner said no; the value is dropped"
@@ -780,25 +717,18 @@ fn kept_values_and_requests_follow_a_renamed_conversation() {
     let setup = setup();
     let process = Who::Agent(agent("process"));
     let conversation = Who::Agent(agent("conv"));
-    let hold = SaveAsk {
-        hold: true,
-        ..plain("Agents")
-    };
-    let held = kept(&words(setup.secrets.save(&process, hold, &stop())));
-    let card = asked(setup.secrets.save(&process, plain("Agents"), &stop()));
+    let hold = handed("Agents");
+    let held = kept(&words(put(&setup, &process, hold)));
+    let card = asked(put(&setup, &process, plain("Agents")));
     setup.secrets.renamed(&[("process".into(), "conv".into())]);
     decide(&setup, &card, true, None);
     for request in [held, card] {
-        let again = SaveAsk {
-            request: Some(request.clone()),
-            held: Held::default(),
-            ..plain("Agents")
-        };
+        let again = own(&request, "Agents");
         assert_eq!(
-            code(setup.secrets.save(&process, again.clone(), &stop())),
+            code(put(&setup, &process, again.clone())),
             Some(ErrorCode::NotFound)
         );
-        let result = setup.secrets.save(&conversation, again, &stop());
+        let result = put(&setup, &conversation, again);
         if let Err(error) = &result {
             // The kept one asks the owner as any save, for the conversation.
             assert!(
@@ -814,15 +744,12 @@ fn kept_values_and_requests_follow_a_renamed_conversation() {
 fn a_retry_names_the_field_only_as_far_as_the_owner_allowed() {
     let setup = providers(ProviderState::Ready, &["Work"]);
     let hold = |names: &[&str]| {
-        let mut ask = SaveAsk {
-            hold: true,
-            ..plain("Agents")
-        };
+        let mut ask = handed("Agents");
         ask.held.fields = names
             .iter()
             .map(|name| ((*name).to_owned(), SecretValue::new(VALUE.into())))
             .collect();
-        kept(&words(setup.secrets.save(&me(), ask, &stop())))
+        kept(&words(put(&setup, &me(), ask)))
     };
     let named = |request: &str, names: &[&str]| SaveAsk {
         request: Some(request.to_owned()),
@@ -843,31 +770,28 @@ fn a_retry_names_the_field_only_as_far_as_the_owner_allowed() {
     // A kept value's one field takes another name, which the owner is asked for.
     let id = hold(&["a.b"]);
     assert!(check(&setup, &me(), ahead(&id, &["token"])).unwrap().held);
-    let card = asked(setup.secrets.save(&me(), named(&id, &["token"]), &stop()));
+    let card = asked(put(&setup, &me(), named(&id, &["token"])));
     let shown = setup.secrets.requests(&Who::Owner)[0].clone().save.unwrap();
     assert_eq!(shown.fields, ["token"]);
     // Asked, no other: neither the check nor the save goes on, and the card stays.
     for text in [
         words(check(&setup, &me(), ahead(&card, &["other"]))),
-        words(setup.secrets.save(&me(), named(&card, &["other"]), &stop())),
+        words(put(&setup, &me(), named(&card, &["other"]))),
     ] {
         assert!(text.contains("field token: give the same"), "{text}");
     }
     decide(&setup, &card, true, None);
-    let text = words(setup.secrets.save(&me(), named(&card, &["other"]), &stop()));
+    let text = words(put(&setup, &me(), named(&card, &["other"])));
     assert!(text.contains("field token: give the same"), "{text}");
     assert!(saved(&setup).is_empty());
     assert!(check(&setup, &me(), ahead(&card, &["token"])).unwrap().held);
-    let (_, item, _) = setup
-        .secrets
-        .save(&me(), named(&card, &[]), &stop())
-        .unwrap();
+    let (_, item, _) = put(&setup, &me(), named(&card, &[])).unwrap();
     assert_eq!(item.fields, ["token"]);
     // Several fields keep their names, and the value waits on.
     let id = hold(&["one", "two"]);
     for text in [
         words(check(&setup, &me(), ahead(&id, &["token"]))),
-        words(setup.secrets.save(&me(), named(&id, &["token"]), &stop())),
+        words(put(&setup, &me(), named(&id, &["token"]))),
     ] {
         assert!(text.contains("keeps the fields one, two"), "{text}");
     }
@@ -878,18 +802,12 @@ fn a_retry_names_the_field_only_as_far_as_the_owner_allowed() {
 fn a_value_sent_with_a_request_that_has_one_waits_as_its_own() {
     let setup = setup();
     let sent = |request: &str| {
-        let ask = SaveAsk {
-            request: Some(request.to_owned()),
-            ..plain("Agents")
-        };
-        words(setup.secrets.save(&me(), ask, &stop()))
+        let ask = made(request, "Agents");
+        words(put(&setup, &me(), ask))
     };
-    let hold = SaveAsk {
-        hold: true,
-        ..plain("Agents")
-    };
-    let held = kept(&words(setup.secrets.save(&me(), hold, &stop())));
-    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let hold = handed("Agents");
+    let held = kept(&words(put(&setup, &me(), hold)));
+    let card = asked(put(&setup, &me(), plain("Agents")));
     let refused = |request: &str| {
         let text = sent(request);
         assert!(
@@ -904,12 +822,7 @@ fn a_value_sent_with_a_request_that_has_one_waits_as_its_own() {
     refused(&card);
     assert!(saved(&setup).is_empty());
     // The card's own value is still the one saved.
-    let own = SaveAsk {
-        request: Some(card),
-        held: Held::default(),
-        ..plain("Agents")
-    };
-    setup.secrets.save(&me(), own, &stop()).unwrap();
+    put(&setup, &me(), own(&card, "Agents")).unwrap();
     assert_eq!(saved(&setup).len(), 1);
     // Asked ahead and undecided, a card takes no value yet: that one waits too.
     let ahead = asked(check(&setup, &me(), args("Agents")));
@@ -920,22 +833,15 @@ fn a_value_sent_with_a_request_that_has_one_waits_as_its_own() {
     );
     assert_ne!(kept(&text), ahead);
     decide(&setup, &ahead, true, None);
-    let made = SaveAsk {
-        request: Some(ahead),
-        ..plain("Agents")
-    };
-    setup.secrets.save(&me(), made, &stop()).unwrap();
+    put(&setup, &me(), made(&ahead, "Agents")).unwrap();
 }
 
 #[test]
 fn a_retry_that_cannot_be_saved_leaves_the_kept_value_as_it_was() {
     let setup = setup();
-    let mut hold = SaveAsk {
-        hold: true,
-        ..plain("Agents")
-    };
+    let mut hold = handed("Agents");
     hold.held.note = Some("for CI".into());
-    let id = kept(&words(setup.secrets.save(&Who::Owner, hold, &stop())));
+    let id = kept(&words(put(&setup, &Who::Owner, hold)));
     let again = |name: &str, note: Option<String>| {
         let ask = SaveAsk {
             request: Some(id.clone()),
@@ -946,7 +852,7 @@ fn a_retry_that_cannot_be_saved_leaves_the_kept_value_as_it_was() {
             },
             ..plain("Agents")
         };
-        setup.secrets.save(&Who::Owner, ask, &stop())
+        put(&setup, &Who::Owner, ask)
     };
     for text in [
         words(again("", None)),
@@ -964,16 +870,11 @@ fn a_retry_that_cannot_be_saved_leaves_the_kept_value_as_it_was() {
 #[test]
 fn a_save_that_cannot_be_recorded_is_still_a_save() {
     let setup = setup();
-    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let card = asked(put(&setup, &me(), plain("Agents")));
     decide(&setup, &card, true, None);
     // Its grant is used up in the store once more after the save.
     *setup.unwritable.lock().unwrap() = Some(setup.dir.path().join("secrets"));
-    let own = SaveAsk {
-        request: Some(card),
-        held: Held::default(),
-        ..plain("Agents")
-    };
-    setup.secrets.save(&me(), own, &stop()).unwrap();
+    put(&setup, &me(), own(&card, "Agents")).unwrap();
     assert_eq!(saved(&setup).len(), 1);
 }
 
@@ -990,10 +891,6 @@ fn a_sandboxs_agent_saves_by_name_only_into_a_vault_its_project_gets_whole() {
         project: Some("pinebox".into()),
         ..agent("sandbox:pinebox:c1")
     });
-    let quiet = |vault: &str| SecretSaveCheckArgs {
-        ask: false,
-        ..args(vault)
-    };
     let found = check(&setup, &sandboxed, quiet("Builds")).unwrap();
     assert_eq!(found.vault.id, "v-b");
     // One item of Private is its project's, the vault is not; bw is not at all.
@@ -1026,10 +923,7 @@ yolo = true"#,
     assert_eq!(check(&setup, &me(), args("Agents")).unwrap().request, None);
     asked(check(&setup, &me(), args("Team")));
     let card = setup.secrets.requests(&Who::Owner)[0].clone().save.unwrap();
-    assert_eq!(
-        (card.scheme.as_str(), card.vault.name.as_str()),
-        ("bw", "Team")
-    );
+    assert_eq!((&*card.scheme, &*card.vault.name), ("bw", "Team"));
     let text = words(check(&setup, &me(), args("Private")));
     assert!(text.starts_with("secrets_not_found: "), "{text}");
 }
@@ -1039,27 +933,19 @@ fn a_stopping_worker_promises_to_keep_nothing() {
     let setup = setup();
     *setup.secrets.stopping.lock().unwrap() = Some(|| true);
     *setup.fails.lock().unwrap() = Some(error(ErrorCode::Unavailable, "it stopped"));
-    let text = words(setup.secrets.save(&Who::Owner, plain("Agents"), &stop()));
+    let text = words(put(&setup, &Who::Owner, plain("Agents")));
     assert!(text.starts_with("worker_stopping: "), "{text}");
     // A card with the value on it ends with this worker too.
-    let text = words(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let text = words(put(&setup, &me(), plain("Agents")));
     assert!(text.starts_with("worker_stopping: "), "{text}");
     assert!(!text.contains("lost"), "its caller has the value: {text}");
     // One that waited here goes with it, and is said to.
     *setup.secrets.stopping.lock().unwrap() = Some(|| false);
-    let hold = SaveAsk {
-        hold: true,
-        ..plain("Agents")
-    };
-    let id = kept(&words(setup.secrets.save(&Who::Owner, hold, &stop())));
+    let hold = handed("Agents");
+    let id = kept(&words(put(&setup, &Who::Owner, hold)));
     *setup.secrets.stopping.lock().unwrap() = Some(|| true);
     *setup.fails.lock().unwrap() = Some(error(ErrorCode::Unavailable, "it stopped"));
-    let again = SaveAsk {
-        request: Some(id),
-        held: Held::default(),
-        ..plain("Agents")
-    };
-    let text = words(setup.secrets.save(&Who::Owner, again, &stop()));
+    let text = words(put(&setup, &Who::Owner, own(&id, "Agents")));
     assert!(text.starts_with("worker_stopping: "), "{text}");
     assert!(text.contains("the value it kept is lost"), "{text}");
 }

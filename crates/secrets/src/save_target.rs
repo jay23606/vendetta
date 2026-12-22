@@ -77,6 +77,19 @@ pub(crate) fn until(wait_ms: Option<u64>) -> Instant {
     Instant::now() + Duration::from_millis(wait_ms.unwrap_or(DEFAULT_WAIT_MS).min(MAX_WAIT_MS))
 }
 
+/// The vaults of `scheme` a save may name: every one, or for an `agent` those it has whole.
+fn seen_whole<'a>(
+    sight: &Sight,
+    agent: bool,
+    scheme: &str,
+    status: &'a ProviderStatus,
+) -> Vec<&'a Vault> {
+    let vaults = status.vaults.iter();
+    vaults
+        .filter(|vault| !agent || sight.whole(scheme, &name_of(vault)))
+        .collect()
+}
+
 /// The vaults `named` means, by id first, else by name.
 fn matching<'a>(vaults: &[&'a Vault], named: &str) -> Vec<&'a Vault> {
     let by = |key: fn(&Vault) -> &str| -> Vec<&'a Vault> {
@@ -197,11 +210,7 @@ impl Secrets {
         let agent = matches!(who, Who::Agent(_));
         let status = self.ready(scheme, &asker, stop)?;
         let sight = Sight::of(effective, who, &*self.providers);
-        let seen: Vec<&Vault> = status
-            .vaults
-            .iter()
-            .filter(|vault| !agent || sight.whole(scheme, &name_of(vault)))
-            .collect();
+        let seen = seen_whole(&sight, agent, scheme, &status);
         let vault = match matching(&seen, named)[..] {
             [vault] => vault.clone(),
             [] => {
@@ -258,10 +267,8 @@ impl Secrets {
         let asker = Asker::of(who);
         let agent = matches!(who, Who::Agent(_));
         let sight = Sight::of(effective, who, &*self.providers);
-        let mut schemes: Vec<String> = self
-            .trusted_for(&asker)
-            .into_iter()
-            .map(|(scheme, _)| scheme)
+        let only = |pairs: Vec<(String, String)>| pairs.into_iter().map(|(scheme, _)| scheme);
+        let mut schemes: Vec<String> = only(self.trusted_for(&asker))
             .filter(|scheme| !agent || sight.any(scheme))
             .collect();
         // Those that answer nothing now: `agent_vaults` names the vault in one,
@@ -276,23 +283,12 @@ impl Secrets {
                     && policy::selects(std::slice::from_ref(selector), scheme, &vault)
             })
         };
-        let served: Vec<String> = self
-            .providers
-            .served()
-            .into_iter()
-            .map(|(scheme, _)| scheme)
-            .collect();
+        let served: Vec<String> = only(self.providers.served()).collect();
         let opened = effective.agent_vaults.iter().map(|found| &found.scheme);
-        for scheme in opened.filter(|scheme| named_in(scheme)) {
+        let opened = opened.filter(|scheme| named_in(scheme));
+        for scheme in opened.chain(served.iter().filter(|_| !agent)) {
             if !schemes.contains(scheme) {
                 schemes.push(scheme.clone());
-            }
-        }
-        if !agent {
-            for scheme in &served {
-                if !schemes.contains(scheme) {
-                    schemes.push(scheme.clone());
-                }
             }
         }
         let mut found: Vec<(String, Result<Target>)> = Vec::new();
@@ -305,11 +301,7 @@ impl Secrets {
                     continue;
                 }
             };
-            let seen: Vec<&Vault> = status
-                .vaults
-                .iter()
-                .filter(|vault| !agent || sight.whole(&scheme, &name_of(vault)))
-                .collect();
+            let seen = seen_whole(&sight, agent, &scheme, &status);
             for vault in matching(&seen, named) {
                 found.push((
                     choice(&scheme, vault, &seen),
