@@ -633,6 +633,19 @@ pub(crate) fn obtain_for_people(context: &Sandboxes) -> Result<()> {
     })
 }
 
+/// Why `latest`, built from commit `found` (empty when unlabelled), is not used
+/// by an install of commit `installed`.
+pub(super) fn other_sources(latest: &str, found: &str, installed: &str, local: &str) -> String {
+    let found = if found.is_empty() { "(none)" } else { found };
+    format!(
+        "{latest} is commit {found}, built from other sources than this install's commit \
+         {installed}: CI builds after each push to main that changes them, so this commit is \
+         unpushed or {not_published}. Run vendetta sandbox image refresh once CI is done, or \
+         build it here with {local}",
+        not_published = super::super::updates::NOT_PUBLISHED,
+    )
+}
+
 /// Pulls CI's `:latest` and uses it only when it was built from this
 /// install's image sources: the same commit, or one that changed none of them.
 fn pull(context: &Sandboxes) -> Result<()> {
@@ -661,17 +674,8 @@ fn pull(context: &Sandboxes) -> Result<()> {
         .image_label(&latest, "dev.vendetta.sources")?;
     ensure!(
         found_sources == sources,
-        "{latest} is commit {}, built from other sources than this install's commit {}: \
-         CI builds after each push to main that changes them, so this commit is unpushed or \
-         {}. Run vendetta sandbox image refresh once CI is done, or \
-         build it here with {local}",
-        super::super::updates::NOT_PUBLISHED,
-        if found.is_empty() {
-            "(none)".into()
-        } else {
-            short(&found)
-        },
-        short(revision)
+        "{}",
+        other_sources(&latest, &short(&found), &short(revision), local)
     );
     let tag = format!("{}:{}", context.image_name(), short(sources));
     context.runtime.image_tag(&latest, &tag)?;

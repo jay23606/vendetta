@@ -455,6 +455,19 @@ fn a_pulled_image_is_current_only_for_its_own_sources() {
 }
 
 #[test]
+fn a_refused_image_names_its_commit_then_this_installs() {
+    let refusal = |found| image::other_sources("ghcr.io/x:latest", found, "bbb222", "BUILD");
+    assert_eq!(
+        refusal("aaa111"),
+        "ghcr.io/x:latest is commit aaa111, built from other sources than this install's commit \
+         bbb222: CI builds after each push to main that changes them, so this commit is unpushed \
+         or CI is still building it. Run vendetta sandbox image refresh once CI is done, or \
+         build it here with BUILD"
+    );
+    assert!(refusal("").starts_with("ghcr.io/x:latest is commit (none), built"));
+}
+
+#[test]
 fn a_local_compile_builds_what_the_dockerfiles_build_stage_does() {
     let (image, packages) = build_stage(DOCKERFILE).unwrap();
     assert!(image.starts_with("docker.io/library/rust:"), "{image}");
