@@ -263,6 +263,17 @@ fn listeners_waiting_for_their_target_outlast_restart_after_restart() {
     let mut worker = with_ana(&coordinator);
     let ana = worker.state().join("people/ana/targets");
     let sockets = ["sandboxes/shop/claude.sock", "git/shop/git.sock"].map(|at| ana.join(at));
+    // Before the coordinator's first word one waits too, until a word without it.
+    let (listener, _) = bound(&sockets[1]);
+    worker.0.run(|| {
+        let early = (SHOP.into(), "git.sock".into(), sockets[1].clone(), listener);
+        crate::worker::proxies::adopt(vec![early]);
+        crate::worker::proxies::refresh();
+        assert!(sockets[1].exists());
+        crate::worker::proxies::folders(vec![told(SHOP, &["claude.sock"], None)]);
+        assert!(!sockets[1].exists());
+    });
+
     let bo = worker
         .state()
         .join("people/bo/targets/sandboxes/lab/claude.sock");

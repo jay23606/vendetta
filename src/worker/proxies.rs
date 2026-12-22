@@ -204,8 +204,7 @@ pub fn folders(told: Vec<Folder>) {
             eprintln!("Coordinator proxies: keeping its sockets: {error:#}");
         }
     }
-    refresh_git_folders();
-    sync();
+    refresh();
     wake_awaiting();
 }
 
