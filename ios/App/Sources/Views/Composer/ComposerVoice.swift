@@ -389,7 +389,6 @@ struct QuickVoiceNote: View {
     }
 }
 
-/// The recent input levels as bars, newest on the right.
 /// "‹ Slide to cancel", with a chevron that keeps pointing the way.
 struct SlideToCancel: View {
     var cancelling: Bool
@@ -411,6 +410,7 @@ struct SlideToCancel: View {
     }
 }
 
+/// The recent input levels as bars, newest on the right.
 struct Waveform: View {
     var levels: [Float]
     var tint: Color

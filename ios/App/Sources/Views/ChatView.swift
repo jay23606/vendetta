@@ -70,7 +70,6 @@ struct ChatView: View {
     /// Searching inside this chat: the query and which match is shown.
     @State private var finding: String?
     @State private var match = 0
-    /// What agents write between a prompt and the final reply folds into one row, in every chat.
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
