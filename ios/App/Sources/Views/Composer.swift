@@ -247,6 +247,8 @@ struct Composer: View {
                 } : nil
             )
             .environment(model)
+            // A screen of its own, whatever room the chat behind it has.
+            .environment(\.pickerSpace, nil)
         }
         .onChange(of: replyTo?.id) { _, id in if id != nil { focused = true } }
         .onChange(of: [replyTo?.topic, replyTo?.id], initial: true) { old, new in
