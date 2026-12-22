@@ -321,7 +321,7 @@ struct ApprovalCode: View {
                 ForEach(Array(Self.split(text).enumerated()), id: \.offset) { ApprovalCodeRow(number: $0 + 1, digits: digits, line: $1) }
             }
         } else {
-            Text(text)
+            ApprovalLine(line: text)
         }
     }
 
@@ -367,21 +367,14 @@ private struct ApprovalCodeRow: View {
     }
 }
 
-/// A line of a command or an edit. A long word right after its indentation stands beside it: in one text with it, the
-/// word would go to a line of its own and leave an empty one.
+/// A line of a command or an edit, its words as they are.
 private struct ApprovalLine: View {
     let line: String
 
     var body: some View {
-        let start = line.prefix { $0 == " " || $0 == "\t" }, rest = line.dropFirst(start.count)
-        if (1...16).contains(start.count), rest.prefix(while: { $0 != " " }).count > 24 {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(String(start)).fixedSize()
-                Text(String(rest)).fixedSize(horizontal: false, vertical: true)
-            }
-        } else {
-            Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
-        }
+        let blank = line.prefix { $0 == " " || $0 == "\t" }, rest = line.dropFirst(blank.count)
+        // An empty line is as tall as another.
+        IndentedCode(indent: Code.split(String(blank)).indent, rest: rest.isEmpty ? " " : String(rest))
     }
 }
 

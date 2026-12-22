@@ -43,6 +43,13 @@ final class ScreenRowTests: XCTestCase {
         return CGSize(width: whole.width - edges.left - edges.right, height: whole.height - edges.top - edges.bottom)
     }
 
+    /// How tall a view draws itself 370 wide.
+    private func height(_ view: some View) -> CGFloat {
+        var height: CGFloat = 0
+        _ = show(view.fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 })
+        return height
+    }
+
     /// Draws what is shown until `done`, a second and a half at most.
     private func draw(until done: () -> Bool) {
         let end = Date().addingTimeInterval(1.5)
@@ -341,7 +348,7 @@ final class ScreenRowTests: XCTestCase {
     }
 
     /// `code` as drawn, 300 wide.
-    private func picture(_ code: ApprovalCode, _ size: DynamicTypeSize = .large) throws -> UIImage {
+    private func picture(_ code: some View, _ size: DynamicTypeSize = .large) throws -> UIImage {
         let width: CGFloat = 300
         let view = code.frame(width: width).background(Color.white).environment(\.colorScheme, .light).dynamicTypeSize(size)
             .frame(height: 400, alignment: .top).clipped()
@@ -409,7 +416,7 @@ final class ScreenRowTests: XCTestCase {
     func testOnlyTheWordsOfAnotherPersonsMessageFold() async throws {
         let model = await synced()
         func height(_ message: Message) -> CGFloat {
-            show(OriginCard(message: message, origin: message.origin!, toggle: {}).environment(model).environment(AudioPlayback())).height
+            self.height(OriginCard(message: message, origin: message.origin!, toggle: {}).environment(model).environment(AudioPlayback()))
         }
         let long = String(repeating: "Six lemons, and olive oil for Saturday. ", count: 20)
         var photo = Message(
@@ -437,14 +444,99 @@ final class ScreenRowTests: XCTestCase {
         }
     }
 
-    /// An indented line that starts with a word longer than its row starts beside its number or sign all the same.
-    func testALongFirstWordLeavesNoEmptyLineAboveIt() {
+    /// A schedule left open shows the runs a newly opened one does, once the list says there was another.
+    func testAnOpenSchedulesHistoryFollowsItsRuns() async throws {
+        let model = await synced()
+        let id = "walk-\(UUID().uuidString.prefix(8).lowercased())"
+        let draft = Schedule(id: id, onDemand: true, provider: "claude", target: .new, cwd: "/w", tmuxSession: "w", prompt: "Go")
+        guard case .done = await model.changeSchedule("create", draft.config) else { return XCTFail("refused") }
+        for _ in 0..<200 where model.schedules?.schedules.contains(where: { $0.id == id }) != true { try await Task.sleep(nanoseconds: 25_000_000) }
+        /// A schedule's screen, as tall as all it shows.
+        func open() -> UIWindow {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            window.rootViewController = UIHostingController(
+                rootView: NavigationStack { ScheduleDetailView(id: id) }.environment(model).environment(AudioPlayback()))
+            window.makeKeyAndVisible()
+            return window
+        }
+        func tall(_ window: UIWindow) -> CGFloat {
+            func scrolls(_ view: UIView) -> [UIScrollView] { [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls) }
+            window.rootViewController?.view.layoutIfNeeded()
+            return scrolls(window).map(\.contentSize.height).max() ?? 0
+        }
+        func settled(_ window: UIWindow, taller than: CGFloat) async throws -> CGFloat {
+            var (last, same) = (CGFloat(0), 0)
+            for _ in 0..<200 where same < 8 {
+                try await Task.sleep(nanoseconds: 25_000_000)
+                let now = tall(window)
+                same = now == last && now > than ? same + 1 : 0
+                last = now
+            }
+            return last
+        }
+        let left = open()
+        defer { left.isHidden = true }
+        let before = try await settled(left, taller: 0)
+        // As a webhook runs it: nothing asked for it here.
+        guard case .done = await model.request("schedule", "run", ["id": .string(id)]) else { return XCTFail("did not run") }
+        model.refreshSchedules()
+        let after = try await settled(left, taller: before)
+        let fresh = open()
+        defer { fresh.isHidden = true }
+        let anew = try await settled(fresh, taller: before)
+        XCTAssertEqual(after, anew, accuracy: 1)
+        _ = await model.changeSchedule("delete", ["id": .string(id)])
+    }
+
+    /// Files sent with photos, or several together, each show, as the one sent alone does.
+    func testAFileInAnAlbumShowsBesideItsPhotos() async throws {
+        let model = await synced()
+        let photo = Blob(id: "none", mime: "image/jpeg", size: 1, width: 3000, height: 2000)
+        let file = Blob(id: "m-lease", mime: "application/pdf", size: 1_200_000, fileName: "lease.pdf")
+        func height(_ blobs: [Blob], from origin: WireOrigin? = nil) -> CGFloat {
+            var message = Message(id: "files", topic: "t-running", from: .owner, ts: 0, kind: blobs.count == 1 ? .document : .album, text: "", blobs: blobs)
+            message.origin = origin
+            let content = origin.map { AnyView(OriginCard(message: message, origin: $0, toggle: {})) } ?? AnyView(MessageContent(message: message, active: false))
+            return self.height(content.environment(model).environment(AudioPlayback()))
+        }
+        let one = height([file])
+        XCTAssertGreaterThan(one, 30)
+        XCTAssertEqual(height([file, file]), 2 * one + ChatBubble.gap, accuracy: 1, "a row each, and no room for pictures")
+        XCTAssertEqual(height([photo, file]), 187 + ChatBubble.gap + one, accuracy: 1, "the photo as it is, the file under it")
+        let ana = WireOrigin(kind: .person, name: "Ana", topic: nil, via: nil)
+        XCTAssertGreaterThan(height([photo, file], from: ana), 187 + one, "from another person too")
+    }
+
+    /// A line of code starts beside its number or sign, however deep it is and however long its first word: the
+    /// indentation leaves the words half of the row, at the largest letters too.
+    func testALineOfCodeStartsBesideItsNumberWithRoomForItsWords() throws {
         let word = "serveTheWholeConnectionUntilItIsClosedAgain(now)"
-        for start in ["    ", "\t"] {
-            let numbered = [word, start + word].map { show(ApprovalCode(code: "ls\n" + $0, folded: nil)).height }
-            XCTAssertEqual(numbered[0], numbered[1], accuracy: 1)
-            let changed = [word, start + word].map { show(ApprovalDiff(lines: [DiffLine(sign: "+", text: $0)], folded: 1)).height }
-            XCTAssertEqual(changed[0], changed[1], accuracy: 1)
+        /// Where the first ink between two columns stands.
+        func top(_ image: UIImage, _ from: CGFloat, _ to: CGFloat) throws -> CGFloat {
+            let cg = try XCTUnwrap(image.cgImage)
+            let data = try XCTUnwrap(cg.dataProvider?.data), bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+            let columns = Int(from * image.scale)..<Int(to * image.scale)
+            let first = (0..<cg.height).first { y in
+                columns.contains { x in
+                    let at = y * cg.bytesPerRow + x * cg.bitsPerPixel / 8
+                    return Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 480
+                }
+            }
+            return try CGFloat(XCTUnwrap(first, "no ink from \(from) to \(to)")) / image.scale
+        }
+        let drawn: [(name: String, line: (String) -> AnyView)] = [
+            ("a command", { AnyView(ApprovalCode(code: $0 + "\nls", folded: nil)) }),
+            ("an edit", { AnyView(ApprovalDiff(lines: [DiffLine(sign: "+", text: $0)], folded: 1)) }),
+            ("a change", { AnyView(Code(line: HunkLine(index: 0, op: .added, text: $0))) }),
+        ]
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            for (name, line) in drawn {
+                // The middle of the row, where a line not set in has its words too.
+                let plain = try top(picture(line(word), size), 176, 290)
+                for start in ["    ", "\t", String(repeating: " ", count: 20), String(repeating: "\t", count: 30)] {
+                    XCTAssertEqual(try top(picture(line(start + word), size), 176, 290), plain, accuracy: 5, "\(name) at \(size), \(start.count) blanks")
+                }
+            }
         }
     }
 
