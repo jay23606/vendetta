@@ -78,13 +78,6 @@ export const usePage = () => useContext(Page)!;
 /** Where a node is drawn, which some kinds draw differently in. */
 export const Place = createContext<{ lane?: string; rows?: "strip" | "list" | "notices"; tile?: boolean }>({});
 
-/** The place of an agent's card among its lane's as drawn, by its path; none outside a lane. */
-export function usePlaceInLane(path: string): number | undefined {
-  const lanes = useContext(Page)?.lanes;
-  const { lane } = useContext(Place);
-  return lanes?.find(({ id }) => id === lane)?.cards.indexOf(path);
-}
-
 /** Whether a node draws: a known kind and route, at this width, through the filter, as the kit laid the page out. */
 export function shown(c: PageContext, key: string): import("../../../kit/ui").UiNode | undefined {
   const node = c.page.nodes[key];

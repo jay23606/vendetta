@@ -63,7 +63,7 @@ export function LineBar() {
 
   // A and D answer by which approvals wait and whose chat is open: when either changes, a press may be meant for another.
   const approvals = usePriorityCards().filter((card) => card.kind === "approval");
-  const keysHeld = useAnswerGuard(approvals.length ? [lookingAt, ...approvals.map((card) => card.message)].join("/") : undefined);
+  const [keysHeld] = useAnswerGuard(approvals.length ? [lookingAt, ...approvals.map((card) => card.message)].join("/") : undefined);
   const held = useRef(keysHeld);
   held.current = keysHeld;
 

@@ -1,8 +1,8 @@
 // Permission dialogs as approval cards against the mock: Release notes' run of three, the tool,
 // title, command and edit, the provider's reason, and Allow once answering in place.
 // APPROVAL_SHOTS names a folder for pictures.
-import { expect } from "@playwright/test";
-import { open, row, sentFrames, test } from "./helpers";
+import { type Page, expect } from "@playwright/test";
+import { MOCK, chatAtRest, open, row, sentFrames, settled, test } from "./helpers";
 
 const SHOTS = process.env.APPROVAL_SHOTS;
 
@@ -59,6 +59,87 @@ test("approvals are cards that fold, open, and answer in place", async ({ page }
   await expect(settled.nth(2).locator(".approval-card__line")).toHaveText("Allowed · runs onceBash · Push the release notes");
   await expect(chat).not.toContainText("Allowed. The agent");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
+});
+
+/** Presses the first Allow once in `within` on the frame that shows it moved: the earliest a hand could. Says what the press landed on. */
+const pressAsItMoves = (page: Page, within: string) =>
+  page.evaluate(
+    (within) =>
+      new Promise<string | undefined>((done) => {
+        const allow = [...document.querySelectorAll<HTMLElement>(`${within} button`)].find((b) => b.textContent === "Allow once")!;
+        const stood = allow.getBoundingClientRect().y;
+        const look = () => {
+          const { x, y, width, height } = allow.getBoundingClientRect();
+          if (Math.abs(y - stood) < 8) return requestAnimationFrame(look);
+          const under = document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
+          under?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+          done(under?.textContent ?? undefined);
+        };
+        look();
+      }),
+    within,
+  );
+
+test("a request that slides down as the one below it is answered takes no press at once; the reader's own scrolling holds nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const presses = sentFrames(page, ["press"]);
+  await open(page, "#/topic/t4");
+  const post = (message: object) => fetch(`${MOCK}/live`, { method: "POST", body: JSON.stringify({ message: { topic: "t4", ...message } }) });
+  for (let i = 0; i < 30; i++) await post({ text: `Reply ${i}.`, ts: Date.now() - (40 - i) * 60_000 });
+  const cards = page.locator(".chat__scroll").getByTestId("approval-card");
+  for (const count of [1, 2]) {
+    await fetch(`${MOCK}/command-approval?topic=t4`);
+    await expect(cards).toHaveCount(count);
+  }
+  const [upper, lower] = [0, 1].map((n) => cards.nth(n).getByRole("button", { name: "Allow once" }));
+  await expect(upper).not.toHaveAttribute("aria-disabled");
+  await expect(lower).not.toHaveAttribute("aria-disabled");
+  const early = pressAsItMoves(page, ".chat__scroll");
+  await lower.click();
+  expect(await early).toBe("Allow once");
+  await expect(cards).toHaveCount(1);
+  await settled(page);
+  expect(presses).toHaveLength(1);
+
+  // It stands still again, and the reader's wheel leaves it so.
+  await expect(upper).not.toHaveAttribute("aria-disabled");
+  await chatAtRest(page);
+  const holds = await upper.evaluateHandle((el) => {
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(String(el.getAttribute("aria-disabled")))).observe(el, { attributes: true, attributeFilter: ["aria-disabled"] });
+    return seen;
+  });
+  const rest = (await upper.boundingBox())!.y;
+  await upper.hover();
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await upper.boundingBox())!.y - rest).toBeGreaterThan(100);
+  await chatAtRest(page);
+  expect(await holds.jsonValue()).toEqual([]);
+  const at = (await upper.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect.poll(() => presses.length).toBe(2);
+});
+
+test("Home: a notice coming in above the cards moves their answers, which take no press at once", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const presses = sentFrames(page, ["press"]);
+  await open(page, "#/");
+  const home = page.getByRole("main", { name: "Home" });
+  const allow = home.getByRole("button", { name: "Allow once" });
+  const notices = home.getByRole("status", { name: "Notices" }).getByRole("listitem");
+  await fetch(`${MOCK}/project-files?none=1`);
+  await expect(notices).toHaveCount(1);
+  await settled(page);
+  await expect(allow).not.toHaveAttribute("aria-disabled");
+  const early = pressAsItMoves(page, ".home");
+  await fetch(`${MOCK}/project-files`);
+  expect(await early).toBe("Allow once");
+  await expect(notices).toHaveCount(2);
+  await settled(page);
+  await expect(allow).not.toHaveAttribute("aria-disabled");
+  expect(presses).toHaveLength(0);
+  await allow.click();
+  await expect.poll(() => presses.length).toBe(1);
 });
 
 test("an answered approval leaves the chat's row within a second, without a reload", async ({ page }) => {

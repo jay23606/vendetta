@@ -374,6 +374,11 @@ const served = Bun.serve({
       if (file) file.hash = url.searchParams.get("hash") ?? `${file.hash}+`;
       return new Response(file ? "ok" : "unknown folder", { status: file ? 200 : 404 });
     }
+    // The projects' files as the server's next event lists them: none, or all again.
+    if (url.pathname === "/project-files") {
+      emit({ type: "project_files", files: url.searchParams.has("none") ? [] : projectFiles });
+      return new Response("ok");
+    }
     if (url.pathname === "/old-master") {
       // An older Master chat whose agent exited, its ID first in order.
       const current = topics.master;

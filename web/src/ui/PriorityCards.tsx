@@ -38,16 +38,15 @@ export function PriorityCards() {
           </Button>
         )}
       </SectionLabel>
-      {cards.map((card, place) => (
-        <Card key={card.message} card={card} place={place} keys={approvals === 1 && card.kind === "approval"} />
+      {cards.map((card) => (
+        <Card key={card.message} card={card} keys={approvals === 1 && card.kind === "approval"} />
       ))}
     </section>
   );
 }
 
-/** `place`: its place among the cards. */
-function Card({ card, place, keys }: { card: PriorityCard; place: number; keys: boolean }) {
-  const held = useAnswerGuard(`${place}/${card.message}`);
+function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
+  const [held, answers] = useAnswerGuard(card.message);
   const pending = useApp((s) => (s.commandLine?.pending?.card.message === card.message ? s.commandLine.pending : undefined));
   const open = useApp((s) => s.command?.lookingAt === card.topic);
   const approval = card.kind === "approval";
@@ -80,7 +79,7 @@ function Card({ card, place, keys }: { card: PriorityCard; place: number; keys: 
           </Button>
         </div>
       ) : (
-        <div className="card__actions">
+        <div ref={answers} className="card__actions">
           {approval ? (
             <>
               {card.allow && (

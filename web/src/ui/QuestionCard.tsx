@@ -27,7 +27,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
   const [pending, setPending] = useState<string | null>(null);
   const note = buttons ? undefined : answerableNote(message.question?.answerable);
   // Each page of it is a request of its own.
-  const held = useAnswerGuard(buttons ? `${message.id}/${card.step}/${card.prompt}` : undefined);
+  const [held, answers] = useAnswerGuard(buttons ? `${message.id}/${card.step}/${card.prompt}` : undefined);
   // Multi-select ticks the router acknowledges only with a toast; keep the card live.
   const [toggled, setToggled] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -105,7 +105,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     return () => window.removeEventListener("keydown", onKey);
   }, [keys]);
   return (
-    <section className="chat-card question" aria-label={card.review ? "Review answers" : "Question"}>
+    <section ref={answers} className="chat-card question" aria-label={card.review ? "Review answers" : "Question"}>
       <header className="ask-head tone-ask">
         <StateGlyph state="question" />
         <span className="ask-head__words">{card.review ? "Review answers" : "Question"}</span>
@@ -182,9 +182,9 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
 export function ChoiceButtons({ message }: { message: Message }) {
   const [pressed, setPressed] = useState<string | null>(null);
   useEffect(() => setPressed(null), [message.buttons]);
-  const held = useAnswerGuard(message.id);
+  const [held, answers] = useAnswerGuard(message.id);
   return (
-    <div className="choices">
+    <div ref={answers} className="choices">
       {message.buttons.map((row, r) => (
         <div className="choices__row" key={r}>
           {row.map((button) => {

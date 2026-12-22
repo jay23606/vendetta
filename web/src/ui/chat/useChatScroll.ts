@@ -4,6 +4,7 @@ import * as chat from "../../kit/chatState";
 import type { ChatRows } from "../../kit/chatState";
 import type { Message } from "../../kit/models";
 import { type ChatMode, store, useApp } from "../../model/store";
+import { answersIn, scrollOurselves, scrolledItself } from "../answerGuard";
 import { GROWING_TEXT, filling } from "../opening";
 
 export const PAGE = 60;
@@ -80,12 +81,59 @@ export function useChatScroll({
   // arrive after the content grew again, as when pages load, and must not
   // read as the reader leaving the end.
   const followed = useRef(-1);
+  /** Where the chat was scrolled to when last drawn or scrolled. */
+  const stood = useRef(0);
+  /** The newest request in sight to answer: how far down the chat its answers end, and how much of the chat shows. */
+  const asked = useRef<{ box: Element; foot: number; height: number } | undefined>(undefined);
+  /** The requests that stood when the end was last followed: another one is new, and shown. A row is laid out in full only
+   * once on screen, so the newest counts as shown when all its answers are. */
+  const met = useRef<ReadonlySet<string>>(new Set());
+  /** `reader`: they scrolled here themselves, so what stands is known however much of it shows. */
+  const keep = useCallback((reader = false) => {
+    const el = scroller.current;
+    if (!el) return;
+    const view = el.getBoundingClientRect();
+    const open = answersIn(el);
+    const seen = new Set<string>();
+    asked.current = undefined;
+    for (const { box, request } of open) {
+      const { top, bottom: foot } = box.getBoundingClientRect();
+      if (reader || foot < view.bottom + 1) seen.add(request);
+      if (foot > view.top && top < view.bottom) asked.current = { box, foot: foot - view.top + el.scrollTop, height: el.clientHeight };
+    }
+    met.current = seen;
+  }, []);
   const scrollToBottom = useCallback((smooth = false) => {
     const el = scroller.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    scrollOurselves(el, () => el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" }), smooth);
     followed.current = smooth ? -1 : el.scrollTop;
-  }, []);
+    stood.current = el.scrollTop;
+    if (smooth) return void (asked.current = undefined);
+    setAtBottom(true);
+    keep();
+  }, [keep]);
+  /** Follows the end; while a request in sight waits for an answer, it stays where it is and what grows below it does not
+   * scroll the chat. A new one at the end is shown. */
+  const follow = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const open = answersIn(el);
+    const newest = open.at(-1);
+    if (newest && !met.current.has(newest.request)) return scrollToBottom();
+    if (!open.some(({ box }) => box === asked.current?.box)) keep();
+    const kept = asked.current;
+    if (!kept) return scrollToBottom();
+    // What changed above it, or how much shows, moves it from the foot of the screen; the chat scrolls by as much.
+    const foot = kept.box.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop;
+    const moved = foot - kept.foot - (el.clientHeight - kept.height);
+    if (Math.abs(moved) >= 1) {
+      Object.assign(kept, { foot, height: el.clientHeight });
+      scrollOurselves(el, () => (el.scrollTop += moved));
+      followed.current = stood.current = el.scrollTop;
+    }
+    setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+  }, [keep, scrollToBottom]);
 
   // Scrolled up, the message at the top of what shows and where it is on
   // screen: as content changes it is put back there. The browser's own
@@ -116,8 +164,8 @@ export function useChatScroll({
     if (!row) return mark();
     const moved = row.getBoundingClientRect().top - heldAnchor.top;
     if (Math.abs(moved) >= 0.5) {
-      el.scrollTop += moved;
-      heldTo.current = el.scrollTop;
+      scrollOurselves(el, () => (el.scrollTop += moved));
+      heldTo.current = stood.current = el.scrollTop;
     }
   }, [mark]);
 
@@ -147,8 +195,11 @@ export function useChatScroll({
   // from elsewhere (another device, a relay, an agent's send to the Master) leave them there.
   const lastSentHere = !!lastId?.startsWith("local-");
   useLayoutEffect(() => {
-    if (bottom.current || lastSentHere) scrollToBottom();
-  }, [lastId, lastText, lastSentHere, scrollToBottom, topic]);
+    if (lastSentHere) {
+      bottom.current = true;
+      scrollToBottom();
+    } else if (bottom.current) follow();
+  }, [lastId, lastText, lastSentHere, scrollToBottom, follow, topic]);
   useEffect(() => {
     if (store.isViewing(topic)) store.markRead(topic);
   }, [lastId, topic]);
@@ -165,23 +216,33 @@ export function useChatScroll({
         const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         bottom.current = near;
         setAtBottom(near);
-      } else if (bottom.current) scrollToBottom();
+        if (near) keep(true);
+      } else if (bottom.current) follow();
       else hold();
     });
     observer.observe(el);
     if (column.current) observer.observe(column.current);
     return () => observer.disconnect();
-  }, [scrollToBottom, hold, known]);
+  }, [follow, keep, hold, known]);
   // Scrolled up, what arrives, grows, or leaves the window above, and the
   // pinned strip coming and going, leave what shows where it was on screen.
+  // A row that folds at the end has the browser scroll: seen here at once, it
+  // is not the reader's.
   useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (stood.current !== el.scrollTop && el.scrollHeight - el.scrollTop - el.clientHeight < 1) {
+      scrolledItself(el, el.scrollTop - stood.current);
+      if (bottom.current) followed.current = el.scrollTop;
+    }
     if (!bottom.current) hold();
+    stood.current = el.scrollTop;
   });
   // Opening settles over a moment; follow it while still at the bottom.
   useEffect(() => {
-    const timers = [100, 350, 800].map((ms) => setTimeout(() => bottom.current && scrollToBottom(), ms));
+    const timers = [100, 350, 800].map((ms) => setTimeout(() => bottom.current && follow(), ms));
     return () => timers.forEach(clearTimeout);
-  }, [topic, scrollToBottom]);
+  }, [topic, follow]);
 
   // A reference opens its reply where it is, rendering older messages as needed, or else the chat's end.
   useEffect(() => {
@@ -216,7 +277,7 @@ export function useChatScroll({
     bottom.current = false;
     // A reply taller than the chat shows from its start.
     const tall = el.getBoundingClientRect().height > (scroller.current?.clientHeight ?? 0) * 0.8;
-    el.scrollIntoView({ block: tall ? "start" : "center" });
+    if (scroller.current) scrollOurselves(scroller.current, () => el.scrollIntoView({ block: tall ? "start" : "center" }));
     // Held from here: the scroll's own event comes a frame later, and a render
     // before it would put back the row that showed at the end.
     mark();
@@ -231,7 +292,7 @@ export function useChatScroll({
 
   const scrollTo = useCallback((id: string) => {
     const el = scroller.current?.querySelector(`[data-message="${CSS.escape(id)}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (el && scroller.current) scrollOurselves(scroller.current, () => el.scrollIntoView({ block: "center", behavior: "smooth" }), true);
   }, []);
   // A hit inside a folded run opens the run first, then scrolls once it draws.
   const afterOpen = useRef<string | undefined>(undefined);
@@ -258,13 +319,15 @@ export function useChatScroll({
 
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
+    stood.current = el.scrollTop;
     if (bottom.current && Math.abs(el.scrollTop - followed.current) < 1) {
-      if (el.scrollHeight - el.scrollTop - el.clientHeight >= 1) scrollToBottom();
+      if (el.scrollHeight - el.scrollTop - el.clientHeight >= 1) follow();
       return;
     }
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     bottom.current = near;
     if (near !== atBottom) setAtBottom(near);
+    if (near) keep(true);
     if (Math.abs(el.scrollTop - heldTo.current) < 1) {
       // Holding moved it: the anchor is where it was held, not where this finds it.
       heldTo.current = -1;

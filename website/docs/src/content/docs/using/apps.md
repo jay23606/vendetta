@@ -201,7 +201,8 @@ why: the agent exited, the dialog closed or changed in the terminal, or Vendetta
 longer reach the session.
 
 Answers take no press for the first 0.6 seconds after they appear or move, so a press meant for one
-request never answers the next.
+request never answers the next. While a request in sight waits for an answer, what arrives below it leaves
+it where it is, and the button to the latest message shows there is more.
 
 ## New agent
 
