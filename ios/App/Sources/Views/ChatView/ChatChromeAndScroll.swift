@@ -472,6 +472,8 @@ struct FindBar: View {
     let count: Int
     let index: Int
     var move: (Int) -> Void
+    /// Changes as it is asked for again while open.
+    var asked: Int
     /// It is typed in, or no longer.
     var typing: (Bool) -> Void
     var done: () -> Void
@@ -511,6 +513,7 @@ struct FindBar: View {
         .background(Quiet.paper)
         .overlay(alignment: .bottom) { Hairline() }
         .onAppear { focused = true }
+        .onChange(of: asked) { focused = true }
         .onChange(of: focused) { typing(focused) }
         .onDisappear { typing(false) }
     }

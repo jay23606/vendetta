@@ -151,7 +151,7 @@ struct Composer: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: 0) {
-                if let note, !recorder.active {
+                if let note, !recorder.active, !short {
                     NoteWarning(blocked: note.blocked)
                         .transition(.opacity)
                 }
@@ -206,7 +206,12 @@ struct Composer: View {
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                         } else {
                             if !queues { AttachButton(attachments: $attachments) }
-                            ComposerSettings(facts: facts, mode: model.feed(topic).topic?.permissionMode, open: inspect).padding(.leading, queues ? 10 : 0)
+                            // The agent never sees a note: what it runs with makes room for who does.
+                            if short, let note {
+                                NoteWarning(blocked: note.blocked, beside: true)
+                            } else {
+                                ComposerSettings(facts: facts, mode: model.feed(topic).topic?.permissionMode, open: inspect).padding(.leading, queues ? 10 : 0)
+                            }
                             // Beside the text they are as wide as they need to be.
                             if !short { Spacer(minLength: 4) }
                             if offersVoice { VoiceModeButton(topic: topic) }
@@ -226,7 +231,11 @@ struct Composer: View {
         .animation(.quietMotion, value: replyItem)
         .animation(.quietMotion, value: attachments.count)
         .animation(.quietMotion, value: note != nil)
-        .onDisappear { _ = recorder.finish(cancel: true) }
+        .onChange(of: recorder.active) { pickerSpace?.recording = recorder.active }
+        .onDisappear {
+            _ = recorder.finish(cancel: true)
+            pickerSpace?.recording = false
+        }
         .fullScreenCover(isPresented: $expanded) {
             ExpandedComposer(
                 text: $text, attachments: $attachments, placeholder: placeholder,

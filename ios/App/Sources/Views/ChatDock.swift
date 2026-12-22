@@ -9,7 +9,7 @@ struct MessageBox<Content: View>: View {
     @ViewBuilder var content: Content
 
     static var radius: CGFloat { 22 }
-    /// The room over it, which gives way to a list with what stands there.
+    /// The room over it, which gives way with what stands there.
     static var above: CGFloat { 6 }
 
     var body: some View {

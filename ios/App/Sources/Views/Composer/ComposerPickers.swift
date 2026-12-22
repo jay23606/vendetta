@@ -3,8 +3,9 @@ import UIKit
 import VendettaKit
 
 /// The room between a chat's title and its message box, which its messages have, and a list that opens above the
-/// box. What else stands there keeps its place while a row of them still fits, then gives way, one part after
-/// another. The list takes what is left, so nothing goes beneath the title.
+/// box. What else stands there keeps its place while a row of the list still fits, then gives way, one part after
+/// another; the list takes what is left, so nothing goes beneath the title. On a phone's side it gives way to the
+/// messages too. What is typed in stands: the message box makes room for a search, and a search for the message.
 @MainActor @Observable
 final class PickerSpace {
     /// What stands between the title and the box, in the order it gives way.
@@ -17,7 +18,7 @@ final class PickerSpace {
         case titled
         /// The search in the chat.
         case search
-        /// The reply quote and the attachments.
+        /// The reply quote and the attachments, in the message box.
         case attached
     }
 
@@ -32,6 +33,8 @@ final class PickerSpace {
     var written = true
     /// The search in the chat is being typed in.
     var searching = false
+    /// A voice note is being recorded in the box.
+    var recording = false
     /// How tall each part stands, or would while it is out of the way.
     private var heights: [Part: CGFloat] = [:]
     /// The open list.
@@ -44,12 +47,12 @@ final class PickerSpace {
     /// an open list keeps its row, and else the message's quote and attachments their place.
     var text: CGFloat { short ? place.height - (list == nil ? heights[.attached] ?? 0 : Self.row) - 12 : .infinity }
 
-    /// A search typed in so little room has the box's place too: the messages move there to what it finds.
-    var boxGivesWay: Bool { short && searching }
+    /// A search typed in so little room has the place of the box, and of a call or a note there: the messages move
+    /// there to what it finds. A voice note being recorded stays in view: at its limit it is sent.
+    var boxGivesWay: Bool { short && searching && !recording }
 
     func givesWay(_ part: Part) -> Bool {
-        // With every part before it out of the way.
-        guard let least = least(by: part), let room = room(from: part) else { return false }
+        guard list != nil || short, let least = least(by: part), let room = room(from: part) else { return false }
         return room < least
     }
 
@@ -57,8 +60,7 @@ final class PickerSpace {
     private func least(by part: Part) -> CGFloat? {
         switch part {
         case .bars, .strip, .titled: Self.row
-        // Without a list it is what is typed in.
-        case .search: list == nil ? nil : Self.row
+        case .search: searching ? nil : Self.row
         // The message's own: without a list it stands wherever it fits.
         case .attached: list == nil ? 0 : Self.row
         }
@@ -71,11 +73,18 @@ final class PickerSpace {
         return min(most, max(0, room))
     }
 
-    /// What is left by `part` and those that give way after it; by nothing without one.
+    /// What is left with every part before `part` out of the way, all of them without one. A search typed in stands
+    /// all the same, and the box takes nothing while it is out of the way, nor do the parts in it.
     private func room(from part: Part?) -> CGFloat? {
-        guard written, let box else { return nil }
-        let standing = Part.allCases.filter { part != nil && $0.rawValue >= part!.rawValue }
-        return box - place.minY - standing.reduce(0) { $0 + (heights[$1] ?? 0) }
+        guard let foot = boxGivesWay ? place.maxY : written ? box : nil else { return nil }
+        let standing = Part.allCases.filter {
+            switch $0 {
+            case .search where searching: true
+            case .strip where boxGivesWay, .attached where boxGivesWay: false
+            default: $0.rawValue >= part?.rawValue ?? .max
+            }
+        }
+        return foot - place.minY - standing.reduce(0) { $0 + (heights[$1] ?? 0) }
     }
 
     func measured(_ part: Part, _ height: CGFloat) {
@@ -142,20 +151,34 @@ struct PickerRoom: ViewModifier {
 struct GivesWay: ViewModifier {
     var part: PickerSpace.Part
     var space: PickerSpace?
+    /// As it goes out of the way.
+    var gone: () -> Void = {}
 
     func body(content: Content) -> some View {
+        let away = space?.givesWay(part) ?? false
         // It keeps its own height out of the way, so what it reports is always that.
-        content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
-            .modifier(Aside(away: space?.givesWay(part) ?? false))
+        OwnHeight(most: .infinity) {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
+        }
+        .modifier(Aside(away: away))
+        .onChange(of: away) { if away { gone() } }
     }
 }
 
-/// Takes no room while it is out of the way, and keeps what it holds.
-struct Aside: ViewModifier {
+/// The message box and what stands in its place, which give way as `PickerSpace` says.
+struct BoxGivesWay: ViewModifier {
+    var space: PickerSpace
+
+    func body(content: Content) -> some View { content.modifier(Aside(away: space.boxGivesWay)) }
+}
+
+/// Takes no room while it is out of the way, and keeps what it holds; else it changes nothing.
+private struct Aside: ViewModifier {
     var away: Bool
 
     func body(content: Content) -> some View {
-        OwnHeight(most: away ? 0 : .infinity) { content }
+        content
+            .frame(height: away ? 0 : nil, alignment: .top)
             .opacity(away ? 0 : 1)
             .allowsHitTesting(!away)
             .accessibilityHidden(away)
@@ -270,15 +293,19 @@ extension Mention {
     }
 }
 
-/// Under the composer while the draft names a person: only people see it,
+/// Over the text while the draft names a person: only people see it,
 /// and why it cannot go yet when it carries what a note does not.
 struct NoteWarning: View {
     var blocked: String?
+    /// Beside the text, where one row is all the box may be: two lines, of what keeps it from going if anything does.
+    var beside = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(Mention.noteWarning, systemImage: "person.2")
-                .accessibilityIdentifier("note-warning")
+            if !beside || blocked == nil {
+                Label(Mention.noteWarning, systemImage: "person.2")
+                    .accessibilityIdentifier("note-warning")
+            }
             if let blocked {
                 Text(blocked)
                     .foregroundStyle(Quiet.ink2)
@@ -287,9 +314,11 @@ struct NoteWarning: View {
         }
         .font(Quiet.Fonts.meta)
         .foregroundStyle(Quiet.muted)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .lineLimit(beside ? 2 : nil)
+        .dynamicTypeSize(...(beside ? DynamicTypeSize.xxxLarge : .accessibility5))
+        .frame(maxWidth: beside ? 220 : .infinity, minHeight: beside ? PickerSpace.row : nil, alignment: .leading)
+        .padding(.horizontal, beside ? 0 : 14)
+        .padding(.top, beside ? 0 : 10)
         .accessibilityElement(children: .combine)
     }
 }

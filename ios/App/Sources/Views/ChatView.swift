@@ -18,7 +18,7 @@ struct ChatView: View {
     /// Where the bars below the list start and where the list ends, on screen: the list clears
     /// whatever of the bars it reaches into, however the safe area reports them.
     @State private var barsTop: CGFloat = .infinity
-    /// What the lists above the message box have between it and the title.
+    /// What the messages and the lists above the message box have between it and the title.
     @State private var pickerSpace = PickerSpace()
     @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
@@ -70,6 +70,8 @@ struct ChatView: View {
     @State private var photos = false
     /// Searching inside this chat: the query and which match is shown.
     @State private var finding: String?
+    /// How many times the menu's Search was chosen: each types in it again.
+    @State private var findsAsked = 0
     @State private var match = 0
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
@@ -171,6 +173,7 @@ struct ChatView: View {
                                 match = (match + step + found.count) % found.count
                                 showMatch(found[match])
                             },
+                            asked: findsAsked,
                             typing: { pickerSpace.searching = $0 },
                             done: { finding = nil })
                     }
@@ -197,7 +200,8 @@ struct ChatView: View {
                             unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
                     }
                 }
-                .modifier(GivesWay(part: .titled, space: pickerSpace))
+                // The list of pinned pages closes from its bar.
+                .modifier(GivesWay(part: .titled, space: pickerSpace) { pinsOpen = false })
             }
             .background { Quiet.paper.ignoresSafeArea(edges: .top) }
         }
@@ -221,30 +225,32 @@ struct ChatView: View {
                 }
                 .padding(.bottom, MessageBox<EmptyView>.above)
                 .modifier(GivesWay(part: .bars, space: pickerSpace))
-                if let call = model.voiceCall, model.callTalks(to: topic) {
-                    WorkEdge(topic: topic, alone: true)
-                    VoiceCallBar(call: call)
-                        .transition(.opacity)
-                } else if let voice = model.voiceMode, voice.topic == topic {
-                    WorkEdge(topic: topic, alone: true)
-                    VoiceModeBar(voice: voice)
-                        .transition(.opacity)
-                } else {
-                    MessageBox(topic: topic) {
-                        if let ended = info?.ended {
-                            // Its conversation can't continue: said before anything is written.
-                            EndedComposerNote(note: ended) { confirmDelete = true }
-                        } else if let gone {
-                            UnreachableComposerNote(note: model.note(gone))
-                        } else {
-                            Composer(
-                                topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts,
-                                inspect: { inspecting = .agent }, running: running,
-                                queues: feed.start?.view().queues == true)
+                VStack(spacing: 0) {
+                    if let call = model.voiceCall, model.callTalks(to: topic) {
+                        WorkEdge(topic: topic, alone: true)
+                        VoiceCallBar(call: call)
+                            .transition(.opacity)
+                    } else if let voice = model.voiceMode, voice.topic == topic {
+                        WorkEdge(topic: topic, alone: true)
+                        VoiceModeBar(voice: voice)
+                            .transition(.opacity)
+                    } else {
+                        MessageBox(topic: topic) {
+                            if let ended = info?.ended {
+                                // Its conversation can't continue: said before anything is written.
+                                EndedComposerNote(note: ended) { confirmDelete = true }
+                            } else if let gone {
+                                UnreachableComposerNote(note: model.note(gone))
+                            } else {
+                                Composer(
+                                    topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts,
+                                    inspect: { inspecting = .agent }, running: running,
+                                    queues: feed.start?.view().queues == true)
+                            }
                         }
                     }
-                    .modifier(Aside(away: pickerSpace.boxGivesWay))
                 }
+                .modifier(BoxGivesWay(space: pickerSpace))
             }
             .environment(\.pickerSpace, pickerSpace)
             .background { Quiet.paper.ignoresSafeArea(edges: .bottom) }
@@ -333,7 +339,8 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 ChatMenu(
                     topic: topic, running: running, stopNow: stopNow, photos: $photos, refreshes: $refreshes,
-                    finding: $finding, inspecting: $inspecting, mode: $modeSetting, changes: $viewingChanges, renaming: $renaming, choosingManagers: $choosingManagers,
+                    finding: Binding(get: { finding }, set: { finding = $0; findsAsked += 1 }),
+                    inspecting: $inspecting, mode: $modeSetting, changes: $viewingChanges, renaming: $renaming, choosingManagers: $choosingManagers,
                     choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing, confirmStop: $confirmStop,
                     confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete, restartAsking: $restartAsking)
             }

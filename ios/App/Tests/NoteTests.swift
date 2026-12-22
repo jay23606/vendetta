@@ -245,18 +245,53 @@ extension AppModelTests {
         _ = room(303)
         space.closed(UUID())
         XCTAssertEqual(space.height(most: 220), 103)
-        // Without one the messages have the row. What is typed in stands, and the message's own while it fits.
+        // Without one all of it stands, however long the message.
         space.closed(list)
-        func standing(_ height: CGFloat) -> [CGFloat] { Array(room(height).dropFirst()) }
-        XCTAssertEqual(standing(304), [60, 40, 50, 30, 80])
-        XCTAssertEqual(standing(303), [40, 50, 30, 80])
-        XCTAssertEqual(standing(153), [30, 80])
-        XCTAssertEqual(standing(80), [30, 80])
-        XCTAssertEqual(standing(79), [30])
-        XCTAssertEqual(standing(-14), [30])
-        // Nothing to write in, as in a call: all of it stands.
+        XCTAssertEqual(room(123).dropFirst(), [60, 40, 50, 30, 80])
+    }
+
+    /// With the keyboard up on a phone's side what is typed in stands, and the rest gives way to a row of the messages.
+    func testOnAPhonesSideWhatIsTypedInStands() {
+        let space = PickerSpace()
+        func standing() -> [PickerSpace.Part] { PickerSpace.Part.allCases.filter { !space.givesWay($0) } }
+        for (part, height) in [(.bars, 6), (.strip, 40), (.titled, 48), (.search, 52)] as [(PickerSpace.Part, CGFloat)] { space.measured(part, height) }
+        // Upright.
+        space.place = CGRect(x: 0, y: 116, width: 402, height: 424)
+        space.box = 130
+        XCTAssertEqual(standing(), PickerSpace.Part.allCases)
+        space.searching = true
+        XCTAssertFalse(space.boxGivesWay)
+        XCTAssertEqual(standing(), PickerSpace.Part.allCases)
+        space.searching = false
+        // On its side the message box is 48 points of a hundred.
+        space.place = CGRect(x: 62, y: 78, width: 750, height: 100)
+        space.box = 130
+        XCTAssertEqual(standing(), [.attached], "a message is typed in, the search open")
+        space.measured(.attached, 38)
+        XCTAssertEqual(standing(), [.attached], "its photo stands where it fits")
+        space.measured(.attached, 76)
+        XCTAssertEqual(standing(), [])
+        space.measured(.attached, 38)
+        // The search: all of the box makes room, with what stands in it.
+        space.searching = true
+        XCTAssertTrue(space.boxGivesWay)
+        XCTAssertTrue(space.givesWay(.bars) && space.givesWay(.titled) && !space.givesWay(.search))
+        space.measured(.titled, 0)
+        XCTAssertFalse(space.givesWay(.titled), "a row is left")
+        XCTAssertTrue(space.givesWay(.bars), "with 6 points less than one")
+        space.measured(.titled, 48)
+        // A voice note being recorded keeps the box, and the search what is typed in.
+        space.recording = true
+        XCTAssertFalse(space.boxGivesWay)
+        XCTAssertEqual(standing(), [.search])
+        space.recording = false
+        // In a call, or a chat that can't go on, nothing is written: its place is the search's too.
         space.written = false
-        XCTAssertEqual(standing(-14), [60, 40, 50, 30, 80])
+        XCTAssertTrue(space.boxGivesWay)
+        XCTAssertTrue(space.givesWay(.bars) && space.givesWay(.titled) && !space.givesWay(.search))
+        space.searching = false
+        XCTAssertFalse(space.boxGivesWay)
+        XCTAssertEqual(standing(), PickerSpace.Part.allCases)
     }
 
     /// With the keyboard up on a phone's side the message box is one row, its text as tall as leaves an open list one.
@@ -284,6 +319,8 @@ extension AppModelTests {
         var bars: CGFloat? = 100
         var attached: CGFloat? = 80
         var open = false
+        /// How often the attachments went out of the way.
+        var went = 0
     }
 
     private struct StandingView: View {
@@ -301,7 +338,7 @@ extension AppModelTests {
                     // Scrolls sideways, as the attachments do.
                     if let height = standing.attached { ScrollView(.horizontal) { Color.gray.frame(width: 64, height: height) } }
                 }
-                .modifier(GivesWay(part: .attached, space: space))
+                .modifier(GivesWay(part: .attached, space: space) { standing.went += 1 })
                 if standing.open {
                     ScrollView { Color.gray.frame(height: 600) }.modifier(PickerRoom(most: 220))
                 }
@@ -338,6 +375,7 @@ extension AppModelTests {
                 settle()
                 XCTAssertTrue(away(), "it came back with no room for it")
             }
+            XCTAssertEqual(standing.went, 1, "said once, as it went")
             close(standing)
             standing.open = false
             space.place.origin.y = 340
@@ -407,11 +445,11 @@ extension AppModelTests {
         var place: CGRect { stands.rect }
 
         /// In the app's scene: a window in none gets no keyboard, and a list opens only while the box is typed in.
-        init(_ model: AppModel, width: CGFloat, room: CGFloat) throws {
+        init(_ model: AppModel, _ topic: String = "t-running", width: CGFloat, room: CGFloat) throws {
             window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first))
             window.frame = CGRect(x: 0, y: 0, width: width, height: 800)
             host = UIHostingController(rootView: NavigationStack { [stands] in
-                ChatView(topic: "t-running").onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stands.rect = $0 }
+                ChatView(topic: topic).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stands.rect = $0 }
             }
             .environment(model).environment(AudioPlayback()))
             window.rootViewController = host
@@ -451,6 +489,12 @@ extension AppModelTests {
         }
         /// Where the list shows, in the window.
         var frame: CGRect { list.map { $0.convert($0.bounds, to: window) } ?? .null }
+        /// Where the attachments show, in the window.
+        var tray: CGRect {
+            views(window).lazy.compactMap { $0 as? UIScrollView }
+                .first { !($0 is UITextView) && !($0 is UICollectionView) && (30...80).contains($0.contentSize.height) }
+                .map { $0.convert($0.bounds, to: window) } ?? .null
+        }
         /// The chat's messages start below the header: its bar and the pinned page's.
         var header: CGFloat {
             views(window).lazy.compactMap { $0 as? ChatCollectionView }.first
@@ -460,23 +504,34 @@ extension AppModelTests {
         var fits: Bool { list != nil && frame.minY >= place.minY - 0.5 && frame.height >= PickerSpace.row && frame.maxY <= box.minY }
         /// Where the text is written, in the window.
         var box: CGRect { field.map { $0.convert($0.bounds, to: window) } ?? .null }
-        var looks: String { "the chat has \(place.minY)...\(place.maxY), its list \(frame.minY)...\(frame.maxY), its text \(box.minY)...\(box.maxY), its messages start at \(header)" }
+        /// The search is typed in, over a row of the messages.
+        var searches: Bool { search?.isFirstResponder == true && header >= place.minY + PickerSpace.row && messages >= PickerSpace.row }
+        /// The message is typed in, under a row of the messages and nothing else.
+        var writes: Bool { field?.isFirstResponder == true && header < place.minY + 2 && messages >= PickerSpace.row && box.maxY <= place.maxY }
+        var looks: String {
+            "the chat has \(place.minY)...\(place.maxY), its list \(frame.minY)...\(frame.maxY), its attachments \(tray.minY)...\(tray.maxY), "
+                + "its text \(box.minY)...\(box.maxY), its messages \(messages) from \(header)"
+        }
     }
 
     /// The chat opened in a room, with `draft` in its box, laid out as `fits` says.
-    private func roomyChat(width: CGFloat, room: CGFloat, draft: String = "@", photo: Bool = false, fits: @escaping (RoomyChat) -> Bool = \.fits) async throws -> RoomyChat {
-        let model = await mentioningModel()
-        model.setDraft(draft, for: "t-running")
+    private func roomyChat(
+        _ shared: AppModel? = nil, _ topic: String = "t-running", width: CGFloat, room: CGFloat, draft: String = "@", photo: Bool = false,
+        fits: @escaping (RoomyChat) -> Bool = \.fits
+    ) async throws -> RoomyChat {
+        let own = await mentioningModel()
+        let model = shared ?? own
+        model.setDraft(draft, for: topic)
         if photo {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
-            model.setDraftAttachments([try PhotoPreparation.jpeg(from: image)], for: "t-running")
+            model.setDraftAttachments([try PhotoPreparation.jpeg(from: image)], for: topic)
         }
-        let chat = try RoomyChat(model, width: width, room: room)
+        let chat = try RoomyChat(model, topic, width: width, room: room)
         addTeardownBlock { @MainActor in
             chat.close()
             // The app keeps drafts: the next test to open this chat would find it.
-            model.setDraft("", for: "t-running")
-            model.setDraftAttachments([], for: "t-running")
+            model.setDraft("", for: topic)
+            model.setDraftAttachments([], for: topic)
         }
         _ = await wait { chat.settle(); return chat.field != nil }
         try XCTUnwrap(chat.field).becomeFirstResponder()
@@ -510,18 +565,52 @@ extension AppModelTests {
         }
     }
 
-    /// While the search is typed in there, the message box leaves its row to the messages; it is back after.
-    func testASearchOnItsSideHasTheMessageBoxsRoomForWhatItFinds() async throws {
+    /// A message that only people see says so beside its text there: its photo keeps its place under the title.
+    func testANoteOnItsSideTakesNoRoomFromWhatIsAttached() async throws {
+        let model = try await sharedModel()
+        await model.refreshChatPeople("t-grocery")
+        XCTAssertNotNil(model.noteDraft(topic: "t-grocery", text: "@Ana look", attachments: 1, replying: false)?.blocked)
+        _ = try await roomyChat(model, "t-grocery", width: 852, room: 100, draft: "@Ana look", photo: true) { chat in
+            chat.tray.minY >= chat.place.minY && chat.tray.maxY <= chat.box.minY && chat.box.maxY <= chat.place.maxY
+        }
+    }
+
+    /// A chat on its side with its search open and typed in.
+    private func searched(_ model: AppModel, _ topic: String = "t-running") async throws -> RoomyChat {
         setenv("MUX_CHAT_FIND", "retry", 1)
         addTeardownBlock { unsetenv("MUX_CHAT_FIND") }
-        let model = await mentioningModel()
-        let chat = try RoomyChat(model, width: 852, room: 100)
+        let chat = try RoomyChat(model, topic, width: 852, room: 100)
         addTeardownBlock { @MainActor in chat.close() }
-        let found = await wait { chat.settle(); return chat.search?.isFirstResponder == true && chat.messages >= PickerSpace.row }
-        XCTAssertTrue(found, "the messages have \(chat.messages); \(chat.looks)")
-        chat.search?.resignFirstResponder()
-        let back = await wait { chat.settle(); return chat.messages < PickerSpace.row }
-        XCTAssertTrue(back, "the messages have \(chat.messages); \(chat.looks)")
+        let found = await wait { chat.settle(); return chat.searches }
+        XCTAssertTrue(found, "\(topic): \(chat.looks)")
+        XCTAssertEqual(chat.place.height, 100, accuracy: 0.5)
+        return chat
+    }
+
+    /// The search and the message box make room for each other there: the one typed in stands, with a row of the messages.
+    func testOnItsSideWhatIsTypedInHasTheRoom() async throws {
+        let chat = try await searched(mentioningModel())
+        try XCTUnwrap(chat.field).becomeFirstResponder()
+        let written = await wait { chat.settle(); return chat.writes }
+        XCTAssertTrue(written, chat.looks)
+        try XCTUnwrap(chat.search).becomeFirstResponder()
+        let again = await wait { chat.settle(); return chat.searches }
+        XCTAssertTrue(again, chat.looks)
+    }
+
+    /// So does what stands in the message box's place: voice mode, or why a chat can't go on.
+    func testOnItsSideASearchHasTheRoomOfWhatStandsInTheMessageBoxsPlace() async throws {
+        MockSocket.ended = ["t-docs"]
+        addTeardownBlock { MockSocket.ended = [] }
+        let model = await mentioningModel()
+        XCTAssertNotNil(model.state.topics["t-docs"]?.ended)
+        let ended = try await searched(model, "t-docs")
+        XCTAssertNil(ended.field)
+        ended.close()
+        model.startVoiceMode(topic: "t-running", input: FakeVoiceInput())
+        addTeardownBlock { @MainActor in model.endVoiceMode() }
+        let talking = try await searched(model)
+        XCTAssertNil(talking.field)
     }
 
     /// With no room at all it isn't there, rather than beneath the title, and is back with it.
