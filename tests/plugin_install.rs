@@ -164,10 +164,15 @@ fn a_plugin_installs_from_a_repository_with_yes_and_turns_on() {
     );
     let listed: serde_json::Value =
         serde_json::from_slice(&ok(owned.vendetta(&["plugin", "list", "--json"])).stdout).unwrap();
-    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
-    assert_eq!(listed[0]["name"], "alert-log");
-    assert_eq!(listed[0]["enabled"], false);
-    let commit = listed[0]["commit"].as_str().unwrap();
+    let listed = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "alert-log")
+        .unwrap();
+    assert_eq!(listed["enabled"], false);
+    assert_eq!(listed["shipped"], false);
+    let commit = listed["commit"].as_str().unwrap();
     let checkout = data.join("alert-log").join(&commit[..12]);
     let table = owned.table().unwrap();
     assert_eq!(table["enabled"].as_bool(), Some(false));

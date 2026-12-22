@@ -641,6 +641,19 @@ impl Monitor {
                 if let Some(unseen) = &hook.unseen {
                     self.unseen.insert(pid, unseen.clone());
                 }
+                if let Some(moved) = &hook.model_moved {
+                    crate::agents::model_moves::tell(
+                        &vendetta_protocol::conversation_key(
+                            vendetta_ui_common::process::boot_id(),
+                            provider,
+                            pid,
+                            &start,
+                            &session_id,
+                        ),
+                        moved,
+                        chrono::Utc::now().timestamp_millis(),
+                    );
+                }
             } else if harness.capabilities.idle_until_recorded {
                 signal.state = State::Idle;
                 signal.detail = "Ready for a prompt".into();
@@ -649,6 +662,7 @@ impl Monitor {
             let signal = limit_shown(signal, now);
             let turn_started_ms =
                 turns::started((pid, start.clone(), session_id.clone()), &signal, now);
+            turns::note_failed(pid, &start, &signal);
             // Its Mod's records went stale: shown, and its last known state
             // may let an idle stop through (`idle_target`).
             let bridge_stale_ms = hook
@@ -768,6 +782,7 @@ mod live;
 mod turns;
 
 pub use live::rewatch;
+pub use turns::failed as failed_turn;
 
 /// Whether open file `path` is a live transcript named by `prefix`: the
 /// start of its name, or with a `/`, of its folder's name and its own

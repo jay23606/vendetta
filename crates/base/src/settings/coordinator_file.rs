@@ -100,7 +100,7 @@ impl Config {
     }
 
     pub fn parse(raw: &str) -> Result<Self> {
-        let mut table: toml::Table = toml::from_str(raw)?;
+        let mut table = crate::config::table(raw)?;
         let coordinator: Settings = match table.remove("coordinator") {
             Some(value) => value.try_into().context("[coordinator]")?,
             None => Settings::default(),

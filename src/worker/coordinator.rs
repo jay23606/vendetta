@@ -140,6 +140,23 @@ pub(crate) fn want_workers() {
     WANT_WORKERS.store(true, std::sync::atomic::Ordering::Release);
 }
 
+/// How soon another worker that did not answer is asked for its notes again.
+const NOTES_AGAIN: Duration = Duration::from_secs(15);
+
+vendetta_instance::instance_local! {
+    /// When this worker's subscribers are told to read the notes again.
+    static WANT_NOTES: std::sync::Mutex<Option<Instant>> = const { std::sync::Mutex::new(None) };
+}
+
+/// Another worker's notes could not be read: they are read again soon.
+pub(crate) fn want_notes() {
+    let again = vendetta_protocol::timer("NOTES_AGAIN", NOTES_AGAIN);
+    WANT_NOTES
+        .lock()
+        .unwrap()
+        .get_or_insert_with(|| Instant::now() + again);
+}
+
 /// What the coordinator last said of its workers, kept in `directory`.
 fn told_workers(directory: &Path) -> Option<ListWorkersReply> {
     std::fs::read(directory.join(WORKERS_FILE))
@@ -746,6 +763,14 @@ fn linked(ctx: LinkContext<'_>, downgrade_to_6: &mut bool, up: impl FnOnce()) ->
             if WANT_WORKERS.swap(false, std::sync::atomic::Ordering::AcqRel) {
                 ask_workers(&link, hooks);
             }
+            let notes_due = WANT_NOTES
+                .lock()
+                .unwrap()
+                .take_if(|at| *at <= Instant::now())
+                .is_some();
+            if notes_due {
+                (hooks.deliver)(&Event::Notes);
+            }
             if LEASE_ANSWERED.swap(false, std::sync::atomic::Ordering::AcqRel) {
                 publish(&Event::Coordinator);
             }
@@ -1077,8 +1102,8 @@ pub fn join(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => DEFAULT_CONFIG.to_owned(),
         Err(error) => return Err(error).with_context(|| format!("Read {}", path.display())),
     };
-    let current: toml::Table =
-        toml::from_str(&raw).with_context(|| format!("Parse {}", path.display()))?;
+    let current =
+        vendetta_base::config::table(&raw).with_context(|| format!("Parse {}", path.display()))?;
     ensure!(
         !current.contains_key("coordinator") && enrollment().is_none(),
         "This worker has joined a coordinator already: `vendetta coordinator leave` first"

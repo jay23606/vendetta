@@ -23,6 +23,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 
 | Command | What it does |
 | --- | --- |
+| [`vendetta status`](#vendetta-status) | This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is |
 | [`vendetta snapshot`](#vendetta-snapshot) | Print a live snapshot as JSON |
 | [`vendetta agent`](#vendetta-agent) | Control other agents through the Vendetta worker |
 | [`vendetta service`](#vendetta-service) | Services plugins serve: list them, or call one's method through the worker |
@@ -45,7 +46,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta providers`](#vendetta-providers) | What you can connect or are given (GitHub and the like): list, connect, disconnect |
 | [`vendetta tools`](#vendetta-tools) | Your skills and MCP tools for projects and people (the tools plugin) |
 | [`vendetta secret`](#vendetta-secret) | Secrets from your password manager: providers, search, requests, grants, the audit, and confirming the config's secrets |
-| [`vendetta config`](#vendetta-config) | Check config.toml, or have the worker apply it now |
+| [`vendetta config`](#vendetta-config) | Your settings: show, set, and check any key of config.toml |
 | [`vendetta notify`](#vendetta-notify) | Run the worker: alerts, the control socket, and supervised plugins |
 | [`vendetta alert`](#vendetta-alert) | Sound an alert on the owner's devices, in this agent's chat, now or up to a day ahead. Pending alerts live in the worker's memory only |
 | [`vendetta timer`](#vendetta-timer) | Start a timer the owner's app counts down, sounding when it ends: an alert set DURATION ahead |
@@ -56,7 +57,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta release`](#vendetta-release) | Publish this install as a signed release, or show this worker's release key |
 | [`vendetta update`](#vendetta-update) | Install a release, or return to what the last one replaced |
 | [`vendetta api`](#vendetta-api) | The control socket's and app protocol's machine-readable schemas |
-| [`vendetta plugin`](#vendetta-plugin) | Plugins from a Git repository: install, list, update, remove, turn on or off, and search the public index |
+| [`vendetta plugin`](#vendetta-plugin) | Plugins: which are on, turning one on or off, and installing, updating, and removing them |
 | [`vendetta workflow`](#vendetta-workflow) | Workflows: instructions for the Master, managers, members, and agents, and team settings, from a repository; install, scope, and edit them |
 | [`vendetta skill`](#vendetta-skill) | Skills for every agent of yours: review, install, update, list and remove them from a repository or a folder of yours |
 | [`vendetta mcp`](#vendetta-mcp) | MCP servers for every agent of yours: add (a URL), remove, list |
@@ -69,6 +70,19 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta git-proxy`](#vendetta-git-proxy) | The git proxy: the admin's git login for sandboxes and instances (status) |
 | [`vendetta telegram`](#vendetta-telegram) | Inspect or retire Telegram's uncertain operations (recovery) |
 | [`vendetta tui`](#vendetta-tui) | The chooser in this terminal: projects, agents, history, and preview |
+
+## `vendetta status`
+
+This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is
+
+```text
+vendetta status [OPTIONS]
+```
+
+```text
+Options:
+      --json             Print it as JSON
+```
 
 ## `vendetta snapshot`
 
@@ -2839,23 +2853,15 @@ Options:
 
 ## `vendetta config`
 
-Check config.toml, or have the worker apply it now
+Your settings: show, set, and check any key of config.toml
 
 ```text
 vendetta config [OPTIONS] <COMMAND>
 ```
 
-### `vendetta config check`
-
-Parse and validate the config file, with the coordinator's shared layer and, on a coordinator, coordinator.toml's [[shared]], without applying it
-
-```text
-vendetta config check [OPTIONS]
-```
-
 ### `vendetta config show`
 
-Each value this worker runs with and where it comes from: default, coordinator, or this worker
+Each value set, and where it comes from: coordinator, or this worker. With KEY, that key or table alone, its unset keys' defaults too
 
 ```text
 vendetta config show [OPTIONS] [KEY]
@@ -2864,6 +2870,57 @@ vendetta config show [OPTIONS] [KEY]
 ```text
 Arguments:
   [KEY]  One key or table, dotted: `auto_delete.after`, `plugins.ntfy`
+```
+
+### `vendetta config set`
+
+Set one key, and have the worker apply it: `vendetta config set auto_delete.enabled true`. The rest of the file stays as it is
+
+```text
+vendetta config set [OPTIONS] <KEY> [VALUE]...
+```
+
+```text
+Arguments:
+  <KEY>       The key, dotted: `auto_delete.after`, `plugins.ntfy.url`
+  [VALUE]...  Its value; for a list, each entry in turn; `-` to read it from stdin
+```
+
+### `vendetta config unset`
+
+Take one key or table out of the config, back to its default, and have the worker apply it
+
+```text
+vendetta config unset [OPTIONS] <KEY>
+```
+
+```text
+Arguments:
+  <KEY>  The key or table, dotted: `auto_delete.after`, `plugins.ntfy`
+```
+
+### `vendetta config edit`
+
+Open the config in your editor ($VISUAL, $EDITOR); it is saved once it is valid, and the worker applies it
+
+```text
+vendetta config edit [OPTIONS]
+```
+
+### `vendetta config path`
+
+Print the config file's path
+
+```text
+vendetta config path [OPTIONS]
+```
+
+### `vendetta config check`
+
+Check the config file without applying it: its values, its keys, and what the coordinator shares
+
+```text
+vendetta config check [OPTIONS]
 ```
 
 ### `vendetta config reload`
@@ -3332,7 +3389,7 @@ Options:
 
 ## `vendetta plugin`
 
-Plugins from a Git repository: install, list, update, remove, turn on or off, and search the public index
+Plugins: which are on, turning one on or off, and installing, updating, and removing them
 
 ```text
 vendetta plugin [OPTIONS] <COMMAND>
@@ -3359,7 +3416,7 @@ Options:
 
 ### `vendetta plugin list`
 
-Installed plugins: version, source, commit, and whether each is on
+Every plugin, Vendetta's own and those you installed: which are on, what each is doing, and what it is for
 
 ```text
 vendetta plugin list [OPTIONS]
@@ -3367,7 +3424,7 @@ vendetta plugin list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print them as JSON
 ```
 
 ### `vendetta plugin update`
@@ -3380,7 +3437,7 @@ vendetta plugin update [OPTIONS] [NAME]
 
 ```text
 Arguments:
-  [NAME]  
+  [NAME]  One plugin; every installed one when left out
 ```
 
 ```text
@@ -3399,17 +3456,17 @@ vendetta plugin remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The plugin, as `vendetta plugin list` names it, or one of Vendetta's own
 ```
 
 ```text
 Options:
-      --yes              
+      --yes              Remove without asking
 ```
 
 ### `vendetta plugin enable`
 
-Turn an installed plugin on: the worker starts it
+Turn a plugin on: the worker starts it. At a terminal it is installed first when it is not here; a setting it needs is named, with its command
 
 ```text
 vendetta plugin enable [OPTIONS] <NAME>
@@ -3417,12 +3474,12 @@ vendetta plugin enable [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The plugin, as `vendetta plugin list` names it
 ```
 
 ### `vendetta plugin disable`
 
-Turn an installed plugin off: the worker stops it
+Turn a plugin off: the worker stops it, and its settings stay
 
 ```text
 vendetta plugin disable [OPTIONS] <NAME>
@@ -3430,7 +3487,7 @@ vendetta plugin disable [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The plugin, as `vendetta plugin list` names it
 ```
 
 ### `vendetta plugin search`
@@ -3443,13 +3500,13 @@ vendetta plugin search [OPTIONS] [WORDS]...
 
 ```text
 Arguments:
-  [WORDS]...  
+  [WORDS]...  Words to look for; every plugin when left out
 ```
 
 ```text
 Options:
-      --tag <TAG>        
-      --json             
+      --tag <TAG>        Only plugins with this tag
+      --json             Print them as JSON
 ```
 
 ### `vendetta plugin fleet`
@@ -3470,7 +3527,7 @@ vendetta plugin fleet list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print them as JSON
 ```
 
 ### `vendetta plugin fleet confirm`
@@ -3483,7 +3540,7 @@ vendetta plugin fleet confirm [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The install, as `vendetta plugin fleet list` numbers it
 ```
 
 ```text
@@ -3503,7 +3560,7 @@ vendetta plugin fleet retry [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The install, as `vendetta plugin fleet list` numbers it
 ```
 
 ## `vendetta workflow`

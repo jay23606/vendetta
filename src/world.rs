@@ -242,6 +242,7 @@ impl World {
     fn make(tmux: bool) -> Self {
         trace("the world starts", std::time::Instant::now());
         vendetta_instance::set_process_time_scale(TIME_SCALE);
+        only_own_processes();
         vendetta_layers_testing::serve();
         crate::control::methods::install_handles();
         vendetta_projects::above::install();
@@ -881,6 +882,12 @@ pub(crate) fn drain_events(client: &vendetta_protocol_rt::Client) {
         .unwrap()
         .is_some()
     {}
+}
+
+/// A world's scans see its test's processes, not the thousands the host runs.
+fn only_own_processes() {
+    #[cfg(target_os = "linux")]
+    vendetta_protocol_rt::process::hide_older();
 }
 
 /// With `VENDETTA_WORLD_TRACE` set, says how long each call slower than

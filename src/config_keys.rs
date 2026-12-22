@@ -130,50 +130,336 @@ fn mark_inner(
     }
 }
 
-/// The schema of `config.toml`'s key `key` (dotted, any part a name), if it has one.
-fn key_schema(key: &str) -> Option<Value> {
-    let mut at = schema::<vendetta_base::config::Config>();
-    for part in key.split('.') {
-        let next = [&at]
-            .into_iter()
-            .chain(
-                ["anyOf", "oneOf"]
-                    .iter()
-                    .filter_map(|choice| at[*choice].as_array())
-                    .flatten(),
-            )
-            .find_map(|node| {
-                node["properties"]
-                    .get(part)
-                    .or_else(|| {
-                        node.get("additionalProperties")
-                            .filter(|named| named.is_object())
-                    })
-                    .cloned()
-            })?;
-        at = next;
+/// `config.toml`'s schema as `docs/schema/config.schema.json` holds it, the
+/// shipped plugins' own keys included; `config_reference_is_current` keeps it so.
+static CONFIG: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../docs/schema/config.schema.json"))
+        .expect("docs/schema/config.schema.json is JSON")
+});
+
+/// A dotted key's parts, a quoted one whole: `hosts."git.example.com".kind` has
+/// three. Any character but a dot needs no quotes, which a shell takes away.
+pub(crate) fn parts(key: &str) -> anyhow::Result<Vec<String>> {
+    let mut parts = vec![String::new()];
+    let mut quote = None;
+    for character in key.trim().chars() {
+        match (quote, character) {
+            (Some(open), close) if open == close => quote = None,
+            (None, '"' | '\'') => quote = Some(character),
+            (None, '.') => parts.push(String::new()),
+            _ => parts.last_mut().expect("one part").push(character),
+        }
     }
-    Some(at)
+    anyhow::ensure!(
+        quote.is_none() && parts.iter().all(|part| !part.is_empty()),
+        "{key:?} is no key: write it as teams.idle_after"
+    );
+    Ok(parts)
+}
+
+/// `parts` with a name that holds dots put together again where `config` has it:
+/// `hosts.git.example.com.kind`, its quotes gone, is `hosts."git.example.com".kind`.
+pub(crate) fn rejoined(parts: Vec<String>, config: &toml::Table) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut at = Some(config);
+    let mut rest = parts.as_slice();
+    while !rest.is_empty() {
+        let taken = (1..=rest.len())
+            .find(|&count| at.is_some_and(|table| table.contains_key(&rest[..count].join("."))))
+            .unwrap_or(1);
+        let name = rest[..taken].join(".");
+        at = at
+            .and_then(|table| table.get(&name))
+            .and_then(toml::Value::as_table);
+        found.push(name);
+        rest = &rest[taken..];
+    }
+    found
+}
+
+/// `parts` as a dotted key, a part that holds a dot in quotes.
+pub(crate) fn dotted<S: AsRef<str>>(parts: &[S]) -> String {
+    parts
+        .iter()
+        .map(|part| match part.as_ref() {
+            part if part.contains('.') => format!("\"{part}\""),
+            part => part.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// `node` and each form it may take (`anyOf`, `oneOf`), nested ones too.
+fn forms(node: &Value) -> Vec<&Value> {
+    let mut all = vec![node];
+    let mut at = 0;
+    while at < all.len() {
+        for choice in ["anyOf", "oneOf"] {
+            all.extend(all[at][choice].as_array().into_iter().flatten());
+        }
+        at += 1;
+    }
+    all
+}
+
+/// One key of `config.toml`, as its schema has it.
+#[derive(Clone, Copy)]
+pub(crate) struct Node(&'static Value);
+
+/// The key at `parts` (any part a name), if `config.toml` has it.
+pub(crate) fn node<S: AsRef<str>>(parts: &[S]) -> Option<Node> {
+    parts
+        .iter()
+        .try_fold(Node(&CONFIG), |at, part| at.child(part.as_ref()))
+}
+
+impl Node {
+    pub(crate) fn child(self, name: &str) -> Option<Self> {
+        let forms = forms(self.0);
+        // A key by its own name in any form comes before a map's any name.
+        forms
+            .iter()
+            .find_map(|form| form["properties"].get(name))
+            .or_else(|| {
+                forms
+                    .iter()
+                    .find_map(|form| form.get("additionalProperties"))
+                    .filter(|named| named.is_object())
+            })
+            .map(Self)
+    }
+
+    /// The keys it lists by name, in order; a map's names are the owner's.
+    pub(crate) fn children(self) -> Vec<(&'static str, Self)> {
+        let mut found: Vec<(&'static str, Self)> = Vec::new();
+        for form in forms(self.0) {
+            for (name, node) in form["properties"].as_object().into_iter().flatten() {
+                if !found.iter().any(|(known, _)| known == name) {
+                    found.push((name, Self(node)));
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether it takes `kind`: `string`, `boolean`, `integer`, `number`, `array`, or `object`.
+    pub(crate) fn takes(self, kind: &str) -> bool {
+        forms(self.0).iter().any(|form| match &form["type"] {
+            Value::String(one) => one == kind,
+            Value::Array(kinds) => kinds.iter().any(|one| one == kind),
+            _ => kind == "string" && form["const"].is_string(),
+        })
+    }
+
+    /// Whether it is a table alone, which has keys and no value of its own.
+    pub(crate) fn is_table(self) -> bool {
+        self.takes("object")
+            && !["string", "boolean", "integer", "number", "array"]
+                .iter()
+                .any(|kind| self.takes(kind))
+    }
+
+    /// Whether it is a list of tables, `[[NAME]]`.
+    pub(crate) fn is_tables(self) -> bool {
+        self.items().is_some_and(|items| items.takes("object"))
+    }
+
+    /// What each of its list's entries is.
+    pub(crate) fn items(self) -> Option<Self> {
+        forms(self.0)
+            .iter()
+            .find_map(|form| form.get("items"))
+            .map(Self)
+    }
+
+    /// The words it takes and no other, if it is a choice of them.
+    pub(crate) fn choices(self) -> Vec<&'static str> {
+        let forms = forms(self.0);
+        let mut words = Vec::new();
+        for form in &forms {
+            words.extend(
+                form["enum"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            );
+            words.extend(form["const"].as_str());
+        }
+        let free = forms.iter().any(|form| {
+            form["enum"].is_null() && form["const"].is_null() && form["type"] == "string"
+        });
+        if free { Vec::new() } else { words }
+    }
+
+    /// What it sets, in one line.
+    pub(crate) fn description(self) -> String {
+        let text = self.0["description"].as_str().unwrap_or_default();
+        let text = text.split("\n\n").next().unwrap_or_default();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The keys a plugin's table must have for the plugin to start.
+    pub(crate) fn needs(self) -> Vec<&'static str> {
+        self.0["x-needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    }
+
+    /// Its guide on the docs site, for a plugin's table.
+    pub(crate) fn docs(self) -> Option<&'static str> {
+        self.0["x-docs"].as_str()
+    }
+
+    /// Whether it says where a credential is: `{ env }`, `{ command }`, or `{ secret }`.
+    pub(crate) fn is_source(self) -> bool {
+        self.is_table() && self.shape_with("secret").is_some()
+    }
+
+    /// For a table that takes one of several shapes (`{ env }`, `{ command }`, or
+    /// `{ secret }`): the keys of the shape that has `key`.
+    pub(crate) fn shape_with(self, key: &str) -> Option<Vec<&'static str>> {
+        let shapes: Vec<&serde_json::Map<String, Value>> = forms(self.0)
+            .into_iter()
+            .filter(|form| form["additionalProperties"] == false)
+            .filter_map(|form| form["properties"].as_object())
+            .collect();
+        if shapes.len() < 2 {
+            return None;
+        }
+        shapes
+            .iter()
+            .find(|shape| shape.contains_key(key))
+            .map(|shape| shape.keys().map(String::as_str).collect())
+    }
+
+    /// Its default, as TOML writes it.
+    pub(crate) fn default(self) -> Option<String> {
+        match self.0.get("default")? {
+            Value::Null => None,
+            Value::Object(table) if table.is_empty() => None,
+            value => toml::Value::try_from(value)
+                .ok()
+                .map(|value| value.to_string()),
+        }
+    }
+
+    /// What is wrong with `value` for it, in one line; none when it fits.
+    pub(crate) fn problem(self, value: &toml::Value) -> Option<String> {
+        let choices = self.choices();
+        if !choices.is_empty() && !value.as_str().is_some_and(|word| choices.contains(&word)) {
+            return Some(format!("it takes {}", listed(&choices)));
+        }
+        let json = serde_json::to_value(value).ok()?;
+        let error = jsonschema::validate(self.0, &json).err()?;
+        if self.is_table() && forms(self.0).len() > 1 {
+            let keys: Vec<&str> = self.children().into_iter().map(|(name, _)| name).collect();
+            return Some(format!("it takes a table with {}", listed(&keys)));
+        }
+        let at = error.instance_path().to_string();
+        let at = at.trim_start_matches('/').replace('/', ".");
+        let said = match error.kind() {
+            jsonschema::error::ValidationErrorKind::Type { .. } if at.is_empty() => {
+                let kinds: Vec<&str> = [
+                    ("boolean", "on or off"),
+                    ("integer", "a whole number"),
+                    ("number", "a number"),
+                    ("array", "a list"),
+                    ("string", "text"),
+                ]
+                .into_iter()
+                .filter(|(kind, _)| self.takes(kind))
+                .map(|(_, said)| said)
+                .collect();
+                format!("it takes {}", listed(&kinds))
+            }
+            // Never its text, which may be a token.
+            _ => error.masked_with("this value").to_string(),
+        };
+        Some(if at.is_empty() {
+            said
+        } else {
+            format!("{at}: {said}")
+        })
+    }
+}
+
+/// `a, b, or c`.
+pub(crate) fn listed<S: AsRef<str>>(words: &[S]) -> String {
+    let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
+    match words.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [one, two] => format!("{one} or {two}"),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+    }
+}
+
+/// The word of `known` nearest to `word`, when one is near enough to be a typo of it.
+pub(crate) fn nearest<'a>(word: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    known
+        .into_iter()
+        .map(|candidate| (strsim::jaro_winkler(word, candidate), candidate))
+        .filter(|(score, _)| *score > 0.84)
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, candidate)| candidate)
+}
+
+/// Whether `parts` is in a table whose keys another program reads and checks: the
+/// chooser's `[tui]`, the deploy scripts' `[deploy]`.
+pub(crate) fn free(parts: &[String]) -> bool {
+    parts.len() > 1 && matches!(parts[0].as_str(), "tui" | "deploy")
+}
+
+/// Why `parts` names no key: the first part that is none, and the key it may be a typo of.
+pub(crate) fn unknown(parts: &[String]) -> String {
+    let known = (1..=parts.len())
+        .take_while(|&to| node(&parts[..to]).is_some())
+        .count();
+    let wrong = dotted(&parts[..(known + 1).min(parts.len())]);
+    let siblings = node(&parts[..known])
+        .map(Node::children)
+        .unwrap_or_default();
+    let near = parts.get(known).and_then(|part| {
+        nearest(part, siblings.iter().map(|(name, _)| *name)).map(|near| {
+            let mut path = parts[..known].to_vec();
+            path.push(near.to_owned());
+            path.extend(parts[known + 1..].iter().cloned());
+            path
+        })
+    });
+    match near {
+        Some(near) => format!("{wrong} is no config key; did you mean {}?", dotted(&near)),
+        None if known == 0 => {
+            format!(
+                "{wrong} is no config key: `vendetta config show` and docs/configuration-keys.md list them"
+            )
+        }
+        None => format!(
+            "{wrong} is no config key; {} takes {}",
+            dotted(&parts[..known]),
+            listed(&siblings.iter().map(|(name, _)| *name).collect::<Vec<_>>())
+        ),
+    }
 }
 
 /// The default of `config.toml`'s key `key` (dotted, any part a name), as
 /// TOML writes it; none when it has none or is unknown.
+#[cfg(test)]
 pub(crate) fn default_of(key: &str) -> Option<String> {
-    let default = key_schema(key)?.get("default").cloned()?;
-    match default {
-        Value::Null => None,
-        Value::Object(table) if table.is_empty() => None,
-        value => toml::Value::try_from(value)
-            .ok()
-            .map(|value| value.to_string()),
-    }
+    node(&parts(key).ok()?)?.default()
 }
 
 /// Whether `config.toml` takes the key `key` (dotted, any part a name).
+#[cfg(test)]
 pub(crate) fn known(key: &str) -> bool {
-    key_schema(key).is_some()
+    parts(key).is_ok_and(|parts| node(&parts).is_some())
 }
 
+#[cfg(test)]
 fn schema<T: schemars::JsonSchema>() -> Value {
     let settings = schemars::generate::SchemaSettings::draft2020_12().with(|settings| {
         settings.inline_subschemas = true;
@@ -182,6 +468,20 @@ fn schema<T: schemars::JsonSchema>() -> Value {
         .into_generator()
         .into_root_schema_for::<T>()
         .to_value()
+}
+
+/// The docs page `plugins/NAME/PLUGIN.md` names for its plugin.
+#[cfg(test)]
+fn guide(name: &str) -> Value {
+    let file = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("plugins")
+        .join(name)
+        .join("PLUGIN.md");
+    std::fs::read_to_string(&file)
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("docs:"))
+        .map_or(Value::Null, |page| page.trim().into())
 }
 
 /// `[plugins.NAME]` of each plugin Vendetta ships, from its
@@ -224,6 +524,9 @@ fn with_plugins(mut config: Value) -> Value {
                 "description": own["description"],
                 "properties": properties,
                 "additionalProperties": false,
+                // Not `required`: a plugin turned off may lack them.
+                "x-needs": own.get("required").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
+                "x-docs": guide(name),
             }),
         );
     }
@@ -274,6 +577,25 @@ mod tests {
             stale.is_empty(),
             "{stale:?} stale; run python3 tests/config_docs.py --write"
         );
+    }
+
+    #[test]
+    fn a_name_with_dots_is_found_with_its_quotes_gone() {
+        let config: toml::Table =
+            toml::from_str("[plugins.git-proxy.hosts.'git.example.dev']\npush = true\n").unwrap();
+        let key = "plugins.git-proxy.hosts.git.example.dev.push";
+        let found = rejoined(parts(key).unwrap(), &config);
+        assert_eq!(found[3], "git.example.dev");
+        assert_eq!(
+            dotted(&found),
+            "plugins.git-proxy.hosts.\"git.example.dev\".push"
+        );
+        assert_eq!(parts(&dotted(&found)).unwrap(), found);
+        assert_eq!(
+            parts("keys.vendetta:chooser").unwrap()[1],
+            "vendetta:chooser"
+        );
+        assert!(parts("teams..x").is_err());
     }
 
     /// The pages whose TOML examples are config: `docs/*.md`, and the docs

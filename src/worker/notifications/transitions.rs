@@ -13,6 +13,8 @@ use vendetta_agents::agents::history::Activity;
 /// The state transitions give an agent running only for the background work its
 /// ended turn left.
 const BACKGROUND: &str = "background";
+/// How far apart a hook and a listing may date one failure.
+const SAME_FAILURE: Duration = Duration::from_secs(2);
 
 /// The processes whose turn the last listing saw running, kept so a worker that
 /// restarts, as a deploy does, tells of a turn that ended while it was down.
@@ -49,6 +51,11 @@ pub(super) struct Transitions {
     pub(super) listed: HashMap<String, Observed>,
     /// Agents whose process ended since the last call to `exits`.
     pub(super) exited: Vec<Observed>,
+    /// The turn each process last ended on an error, as a listing showed it.
+    pub(super) failed: HashMap<String, String>,
+    /// What a test says discovery knows, its processes being names alone.
+    #[cfg(test)]
+    pub(super) failed_now: HashMap<String, (String, i64)>,
     pub(super) pending: Vec<(Instant, Observed)>,
     /// The latest alert by app link hash: when it was processed, and when
     /// its event happened (0 when unknown).
@@ -242,6 +249,31 @@ impl Transitions {
                     self.quiet_ended.remove(&chat);
                 }
             }
+            let failed_turn = vendetta_agents::agents::discovery::failed_turn(process);
+            #[cfg(test)]
+            let failed_turn = failed_turn.or_else(|| self.failed_now.get(process).cloned());
+            // Only a listing that shows this failure takes it as seen: discovery
+            // may know of one that a listing still to come tells, while this
+            // one shows the failure before it.
+            let shown_failed = agent["detail"]
+                .as_str()
+                .filter(|detail| detail.starts_with("Agent error"))
+                .and(agent["updated_ms"].as_i64());
+            let failed_unseen = match failed_turn
+                .filter(|(_, at)| shown_failed.is_some_and(|shown| shown >= *at))
+            {
+                Some((turn, _)) => {
+                    let unseen = self.failed.get(process) != Some(&turn);
+                    self.failed.insert(process.to_owned(), turn);
+                    // A record written late, as after a restart, of a turn that
+                    // failed long ago is no news.
+                    unseen
+                        && agent["updated_ms"]
+                            .as_i64()
+                            .is_some_and(|at| now_ms.saturating_sub(at) < RUNNING_FRESH_MS)
+                }
+                None => false,
+            };
             // Unknown, as while a helper or the worker restarts, is no change:
             // the last known state holds, so a turn that ends meanwhile is told.
             if state == "unknown"
@@ -265,6 +297,8 @@ impl Transitions {
                             Activity::Completed
                         })
                     }
+                    // A turn may fail before any listing shows it running.
+                    "idle" | "input" if failed_unseen && !question => Some(Activity::Error),
                     _ => None,
                 };
                 let turn_started_ms = if activity == Some(Activity::Completed) {
@@ -352,6 +386,11 @@ impl Transitions {
             self.baseline_ms = now_ms;
         }
         self.states = Some(states);
+        // One a listing missed keeps what was told of it while it still runs.
+        let states = self.states.as_ref();
+        self.failed.retain(|process, _| {
+            states.is_some_and(|states| states.contains_key(process)) || !process_gone(process)
+        });
     }
 
     /// The agents that exited since the last call.
@@ -402,10 +441,17 @@ impl Transitions {
             // One alert per conversation within the window, by when each
             // happened where both say: a notifier behind under load takes
             // two questions seconds apart at once, and both are news.
+            // A failure soon after another event is news too: only its own
+            // hook's copy, of the same moment, holds it back.
+            let window = if observed.activity == Activity::Error {
+                repeat.min(SAME_FAILURE)
+            } else {
+                repeat
+            };
             let repeated = self.recent.get(&chat).is_some_and(|(_, at_ms)| {
                 *at_ms == 0
                     || observed.updated_ms == 0
-                    || observed.updated_ms.abs_diff(*at_ms) < repeat.as_millis() as u64
+                    || observed.updated_ms.abs_diff(*at_ms) < window.as_millis() as u64
             });
             if repeated || current.is_none_or(|(state, _)| state == "running") {
                 continue;

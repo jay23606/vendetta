@@ -52,6 +52,7 @@ struct Plugins {
 /// Your Personal Hub tasks in the chooser, apps, and HUD, and its reminders and
 /// captures as the Master's schedules.
 #[derive(Deserialize, schemars::JsonSchema)]
+#[schemars(extend("required" = ["vault"]))]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
     /// The `personal-hub` program: a name on `PATH` or an absolute path.

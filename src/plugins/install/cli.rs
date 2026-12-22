@@ -5,7 +5,6 @@
 use super::{Record, Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use serde_json::json;
 use std::path::{Path, PathBuf};
 
 #[derive(Subcommand)]
@@ -26,14 +25,17 @@ pub enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Installed plugins: version, source, commit, and whether each is on.
+    /// Every plugin, Vendetta's own and those you installed: which are on, what
+    /// each is doing, and what it is for.
     List {
+        /// Print them as JSON.
         #[arg(long)]
         json: bool,
     },
     /// Fetch each installed plugin (or NAME) again and, once you confirm what
     /// changed, install the new commit; your settings stay.
     Update {
+        /// One plugin; every installed one when left out.
         name: Option<String>,
         /// Only say which have a new commit.
         #[arg(long)]
@@ -46,19 +48,31 @@ pub enum Command {
     /// Vendetta's own loses its binaries; its table stays.
     #[command(visible_alias = "uninstall")]
     Remove {
+        /// The plugin, as `vendetta plugin list` names it, or one of Vendetta's own.
         name: String,
+        /// Remove without asking.
         #[arg(long)]
         yes: bool,
     },
-    /// Turn an installed plugin on: the worker starts it.
-    Enable { name: String },
-    /// Turn an installed plugin off: the worker stops it.
-    Disable { name: String },
+    /// Turn a plugin on: the worker starts it. At a terminal it is installed
+    /// first when it is not here; a setting it needs is named, with its command.
+    Enable {
+        /// The plugin, as `vendetta plugin list` names it.
+        name: String,
+    },
+    /// Turn a plugin off: the worker stops it, and its settings stay.
+    Disable {
+        /// The plugin, as `vendetta plugin list` names it.
+        name: String,
+    },
     /// Plugins in the public index, matching every word and --tag.
     Search {
+        /// Words to look for; every plugin when left out.
         words: Vec<String>,
+        /// Only plugins with this tag.
         #[arg(long)]
         tag: Option<String>,
+        /// Print them as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -71,7 +85,7 @@ pub enum Command {
 }
 
 /// Asks `question` at the terminal; refused without one.
-pub(super) fn confirm(question: &str, yes: bool) -> Result<bool> {
+pub(crate) fn confirm(question: &str, yes: bool) -> Result<bool> {
     use std::io::{BufRead, IsTerminal, Write};
     if yes {
         return Ok(true);
@@ -115,17 +129,6 @@ fn show(reviewed: &Reviewed, before: Option<&Record>) {
     eprintln!();
 }
 
-fn line(record: &Record, on: bool) -> String {
-    format!(
-        "{}\t{}\t{}\t{}\t{}",
-        record.name,
-        record.version,
-        if on { "on" } else { "off" },
-        record.short_commit(),
-        record.source.text
-    )
-}
-
 pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
     let (config_path, _) = vendetta_protocol_rt::config_path(config);
     super::sweep_staging();
@@ -135,30 +138,7 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             git_ref,
             yes,
         } => install(&source, git_ref.as_deref(), yes, &config_path),
-        Command::List { json } => {
-            let records = super::list();
-            if json {
-                let list: Vec<_> = records
-                    .iter()
-                    .map(|record| {
-                        let mut value = serde_json::to_value(record).unwrap_or_default();
-                        value["enabled"] = json!(super::enabled(&record.name, &config_path));
-                        value
-                    })
-                    .collect();
-                println!("{}", serde_json::to_string_pretty(&list)?);
-            } else if records.is_empty() {
-                println!("No plugins installed. Find some with `vendetta plugin search`.");
-            } else {
-                for record in &records {
-                    println!(
-                        "{}",
-                        line(record, super::enabled(&record.name, &config_path))
-                    );
-                }
-            }
-            Ok(())
-        }
+        Command::List { json } => crate::plugins::switch::list(&config_path, json),
         Command::Update { name, check, yes } => update(name.as_deref(), check, yes, &config_path),
         Command::Remove { name, .. }
             if super::record(&name)?.is_none() && first_party::in_core(&name) =>
@@ -168,6 +148,10 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
         Command::Remove { name, yes }
             if super::record(&name)?.is_none() && first_party::group_of(&name).is_some() =>
         {
+            if first_party::group_of(&name).is_some_and(|group| !first_party::installed(&group)) {
+                println!("{name} is not installed");
+                return Ok(());
+            }
             let groups = first_party::to_remove(std::slice::from_ref(&name))?;
             let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
             if !confirm(
@@ -198,16 +182,8 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             println!("Removed {name}");
             Ok(())
         }
-        Command::Enable { name } => {
-            super::enable(&name, true, &config_path)?;
-            println!("{name} is on: the worker starts it");
-            Ok(())
-        }
-        Command::Disable { name } => {
-            super::enable(&name, false, &config_path)?;
-            println!("{name} is off");
-            Ok(())
-        }
+        Command::Enable { name } => crate::plugins::switch::enable(&name, &config_path),
+        Command::Disable { name } => crate::plugins::switch::disable(&name, &config_path),
         Command::Fleet { command } => super::fleet::run(command),
         Command::Search { words, tag, json } => {
             let location = index::location();
@@ -242,6 +218,25 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
 fn install(source: &str, git_ref: Option<&str>, yes: bool, config_path: &Path) -> Result<()> {
     if !source.contains(['/', ':']) && first_party::group_of(source).is_some() {
         return install_own(source, yes);
+    }
+    if !source.contains(['/', ':', '.']) {
+        if first_party::in_core(source) {
+            bail!(
+                "{source} comes with Vendetta: turn it on with `vendetta plugin enable {source}`"
+            );
+        }
+        let groups = first_party::groups();
+        let names: Vec<&str> = groups
+            .iter()
+            .map(|group| group.name.as_str())
+            .filter(|name| *name != "core")
+            .collect();
+        let near = crate::config_keys::nearest(source, names.iter().copied())
+            .map_or_else(|| ".".to_owned(), |near| format!("; did you mean {near}?"));
+        bail!(
+            "Vendetta ships no plugin {source}{near} Its own: {}. For someone else's, give OWNER/REPO, or find it with `vendetta plugin search {source}`",
+            names.join(", ")
+        );
     }
     let source = Source::parse(source, git_ref)?;
     eprintln!("Fetching {}", source.url);
@@ -329,7 +324,7 @@ fn update(name: Option<&str>, check: bool, yes: bool, config_path: &Path) -> Res
 }
 
 /// One of Vendetta's own plugin groups, built from the checkout Vendetta was installed from.
-fn install_own(name: &str, yes: bool) -> Result<()> {
+pub(crate) fn install_own(name: &str, yes: bool) -> Result<()> {
     let (groups, added, source) = first_party::plan(&[name.to_owned()])?;
     for line in &added {
         eprintln!("Adding {line}.");
@@ -359,7 +354,7 @@ fn install_own(name: &str, yes: bool) -> Result<()> {
         eprintln!("{name} needs macOS, or Linux with GTK 4.20 and gtk4-layer-shell 1.3 or newer.");
     }
     println!(
-        "Installed {}. Turn each on in your config: https://docs.vendetta.sh/running/plugins/",
+        "Installed {}. Turn it on: vendetta plugin enable {name}",
         names.join(", ")
     );
     Ok(())
