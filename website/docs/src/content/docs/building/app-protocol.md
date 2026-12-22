@@ -95,7 +95,7 @@ past those 20, by topic, `""` for the root chat. `older {request, topic?, before
 limit?}` reads them: up to `limit` (at most 100, else 50) of the chat's messages
 ordered before message ID `before`, whether the server still holds that one or
 not, or its newest when `before` is empty, as `older_result {request, topic?, before, messages, more}`, oldest first, to
-that connection alone; `more` says it holds older ones still. A client asks when the
+that connection alone, after the events of what it holds; `more` says it holds older ones still. A client asks when the
 owner scrolls up past the oldest message it holds, or opens an `older` chat
 holding none of its messages, and when a snapshot's oldest
 message in an `older` chat is newer than the newest it held before: it asks

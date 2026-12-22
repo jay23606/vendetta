@@ -134,6 +134,48 @@ fn a_device_holding_none_of_a_chat_asks_for_its_newest_messages() {
 }
 
 #[test]
+fn a_message_arriving_during_an_older_request_is_told_before_the_page_that_holds_it() {
+    let fixture = fixture();
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let destination = app.create("✓ vendetta / tests", None).unwrap();
+    let topic = destination.thread.clone().unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    write(&mut socket, json!({"type":"ping"}));
+    next_of(&mut socket, "pong");
+    {
+        // The session takes the request, and can answer only once the message is in too.
+        let mut state = fixture.hub.lock();
+        write(
+            &mut socket,
+            json!({"type":"older","request":"r-1","topic":topic,"before":""}),
+        );
+        let id = state.next_id().to_string();
+        state.push_message(wire::Message::new(
+            id,
+            Some(topic.clone()),
+            wire::Sender::Agent,
+            crate::app_devices::now_ms(),
+            wire::Kind::Text,
+            "just in".into(),
+        ));
+    }
+    // The other way round a device already holds it when told, and plays no sound.
+    let told: Vec<Value> = (0..50)
+        .map(|_| next(&mut socket))
+        .filter(|frame| {
+            ["message", "older_result"]
+                .iter()
+                .any(|kind| frame["type"] == *kind)
+        })
+        .take(2)
+        .collect();
+    assert_eq!(told[0]["type"], "message", "{told:?}");
+    assert_eq!(told[0]["message"]["text"], "just in");
+    assert_eq!(told[1]["type"], "older_result", "{told:?}");
+    assert_eq!(told[1]["messages"][0]["text"], "just in");
+}
+
+#[test]
 fn revoked_devices_are_disconnected() {
     let fixture = fixture();
     let (mut socket, token, _) = pair(&fixture);
