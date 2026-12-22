@@ -44,7 +44,6 @@ fn host() -> Host {
             provider: "claude".to_string(),
             pid: 1,
             process_start: "1".into(),
-            shared: false,
             session_id: "session".into(),
         },
         seq: 0,
