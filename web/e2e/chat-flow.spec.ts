@@ -82,6 +82,32 @@ test("sends a message, follows the turn, and reads the reply", async ({ page }) 
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveCount(0);
 });
 
+test("the chat stays at its end when Vendetta's copy of a long message takes the place of what was sent", async ({ page }) => {
+  await open(page, "#/topic/t4");
+  await page.getByLabel("Message", { exact: true }).fill(Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of a long message`).join("\n"));
+  // How far the chat's end is out of sight on each frame, from the third after the copy came until the tenth.
+  const short = page.evaluate(
+    () =>
+      new Promise<number[]>((done) => {
+        const mine = () => [...document.querySelectorAll<HTMLElement>(".chat__column [data-message]")].filter((row) => row.textContent!.includes("Line 14 of a long message")).at(-1)?.dataset.message;
+        const gaps: number[] = [];
+        let frames = 0;
+        const look = () => {
+          const id = mine();
+          if (id && !id.startsWith("local-") && ++frames > 2) {
+            const el = document.querySelector(".chat__scroll")!;
+            gaps.push(Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+          }
+          if (gaps.length < 8) requestAnimationFrame(look);
+          else done(gaps);
+        };
+        look();
+      }),
+  );
+  await page.keyboard.press("Enter");
+  expect(Math.min(...(await short))).toBeLessThanOrEqual(1);
+});
+
 test("a prompt reads Queued, then Read; one the agent dropped reads Not delivered and resends its text while the chat takes input", async ({ page }) => {
   const frames = sentFrames(page, ["send"]);
   await open(page, "#/topic/t4");
