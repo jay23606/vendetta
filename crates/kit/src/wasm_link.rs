@@ -363,16 +363,6 @@ pub fn link_refusal(code: &str, saved: Option<String>, tried: &str) -> String {
         .unwrap_or_default()
 }
 
-#[wasm_bindgen(js_name = linkServerUrl)]
-pub fn link_server_url(text: &str, loopback_plain: bool) -> Option<String> {
-    crate::link::server_url(text, loopback_plain)
-}
-
-#[wasm_bindgen(js_name = linkNormalizeCode)]
-pub fn link_normalize_code(code: &str) -> String {
-    crate::link::normalize_code(code)
-}
-
 fn pairing_json(found: Option<crate::link::Pairing>) -> Option<String> {
     found.and_then(|p| serde_json::to_string(&p).ok())
 }
