@@ -20,6 +20,7 @@
         "args_folded": null,
         "partial": null,
         "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval.",
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -44,6 +45,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -68,6 +70,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -93,6 +96,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Allowed · runs once",
         "note": null
@@ -137,6 +141,7 @@
         "args_folded": null,
         "partial": null,
         "reason": "Edits need approval",
+        "agent": null,
         "open": false,
         "outcome": "Denied",
         "note": null
@@ -227,6 +232,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": null
@@ -261,6 +267,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -284,6 +291,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -310,6 +318,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -338,6 +347,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "The agent exited. Send a message to continue its conversation."
@@ -366,6 +376,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable: the agent restarted."
@@ -394,6 +405,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable: Vendetta restarted. One still open is asked again."
@@ -422,6 +434,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable: it closed or changed in the agent's terminal."
@@ -450,9 +463,63 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable from here: answer it in the agent's terminal."
+      }
+    },
+    {
+      "approval": {
+        "tool": "Bash",
+        "code": "mkdir -p exp",
+        "agent": "Adversarial review",
+        "terminal": true
+      },
+      "card": {
+        "kind": "terminal",
+        "tool": "Bash",
+        "title": "Bash",
+        "code": "mkdir -p exp",
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "agent": "Adversarial review",
+        "open": true,
+        "outcome": null,
+        "note": "Answer it in the agent's terminal. Messages you send wait until its call is done."
+      }
+    },
+    {
+      "approval": {
+        "tool": "Bash",
+        "code": "mkdir -p exp",
+        "agent": "Adversarial review",
+        "terminal": true,
+        "decision": "closed"
+      },
+      "card": {
+        "kind": "terminal",
+        "tool": "Bash",
+        "title": "Bash",
+        "code": "mkdir -p exp",
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "agent": "Adversarial review",
+        "open": false,
+        "outcome": "Closed",
+        "note": null
       }
     },
     {
@@ -473,6 +540,7 @@
         "args_folded": "body:\n  line 1\n  line 2\n  line 3\n  line 4\n  line 5\n  line 6\n  line 7\n  line 8\n  line 9\n  line 10\n  line 11",
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -508,6 +576,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -535,6 +604,7 @@
           "confirm": "Allow a request you can't see all of?"
         },
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -559,6 +629,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -597,6 +668,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -631,6 +703,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -660,6 +733,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -682,6 +756,7 @@
         "args_folded": null,
         "partial": null,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null

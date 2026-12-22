@@ -88,7 +88,7 @@ enum Dialog {
         topic: Option<String>,
         message: String,
         data: String,
-        reading: Reading,
+        reading: Box<Reading>,
     },
     /// A chat menu action that asks first: its words, then the request.
     Confirm {

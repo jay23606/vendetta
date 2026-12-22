@@ -162,6 +162,9 @@ const clip = (text, limit) => {
   return chars.length <= limit ? line : chars.slice(0, limit - 1).join('').trimEnd() + '\u2026';
 };
 
+/** `text` with no control character but its line breaks and tabs. */
+const plain = text => (typeof text === 'string' ? text : '').replace(/[^\P{Cc}\n\t]/gu, ' ');
+
 /** A subagent as `$.agent.list()` lists it, as the apps show it: its task,
  * type, model, and when it started; null for a row that names none. */
 export function listedAgent(agent) {
@@ -687,23 +690,26 @@ export class NativeBridge {
     // Only the main loop's own call can be answered from Vendetta: a
     // subagent's runs in its own loop, maybe its own folder, and a tool that
     // needs the person, or a ceiling, stays the terminal's.
-    const remote = e.agentId === undefined && !PERSON_TOOLS.has(e.tool) && e.ceiling === undefined &&
-      e.input !== null && typeof e.input === 'object';
+    const named = e.input !== null && typeof e.input === 'object';
+    const remote = e.agentId === undefined && !PERSON_TOOLS.has(e.tool) && e.ceiling === undefined && named;
     this.asks.set(e.tool_use_id, {
       agent: e.agentId ?? null, tool: e.tool, input: JSON.stringify(e.input ?? null), shown: false,
-      remote, id: remote ? crypto.randomUUID().replaceAll('-', '') : null,
-      shownInput: remote ? shownInput(e.input) : null, ...(remote ? approvalText(e.tool, e.input) : {}),
-      reason: clip(result.reason ?? '', 300) || null,
+      remote, id: dialogId(), shownInput: named ? shownInput(e.input) : {},
+      ...(named ? approvalText(e.tool, e.input) : { full: {}, whole: false }),
+      reason: clip(plain(result.reason), 300) || null,
     });
   }
-  // The one permission dialog the owner can answer from Vendetta: the main
-  // loop's, open now, alone.
+  // The permission dialog open longest, as the owner's apps show it. They can
+  // answer only the main loop's, open alone; any other is `terminal`, told
+  // with the subagent that asks.
   approval() {
     const open = [...this.asks].filter(([, ask]) => ask.shown);
-    if (open.length !== 1) return null;
+    if (!open.length) return null;
     const [toolUseId, ask] = open[0];
-    if (!ask.remote || !this.tools.get(toolUseId)?.interrupt) return null;
-    return { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, whole: ask.whole, reason: ask.reason };
+    const here = open.length === 1 && ask.remote && !!this.tools.get(toolUseId)?.interrupt;
+    return { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, whole: ask.whole, reason: ask.reason,
+      ...(ask.agent === null ? {} : { agent: clip(plain(this.agents.get(ask.agent)?.description), 300) || 'Subagent' }),
+      ...(here ? {} : { terminal: true }) };
   }
   // A call the owner approved from Vendetta, made again unchanged and soon,
   // is allowed once, where Claude would have asked; never past a deny. It was
@@ -993,8 +999,10 @@ export class NativeBridge {
   }
   snapshot() {
     const question = this.question();
-    const approval = this.suspended ? null : this.approval();
-    return { v: 1, seq: ++this.seq, session_id: this.session, cwd: this.cwd, state: this.shownState(),
+    const state = this.shownState();
+    // A root question open too shows first: the helper takes an approval only as one.
+    const approval = state === 'approval' ? this.approval() : null;
+    return { v: 1, seq: ++this.seq, session_id: this.session, cwd: this.cwd, state,
       can_submit: this.canSubmit(), question, todos: this.tasks.snapshot(), todos_supported: true,
       tools: this.suspended || !(this.state === 'running' || (this.state === 'idle' && this.working.size)) ? [] : this.subagentTools(), 
       subagents: this.suspended ? [] : this.subagents(), usage: this.usage, stopped: this.stopped,
@@ -1413,13 +1421,14 @@ export class NativeBridge {
     const approval = this.approval();
     const toolUseId = [...this.asks].find(([, ask]) => ask.shown && ask.id === approval?.id)?.[0];
     const entry = toolUseId && this.tools.get(toolUseId);
-    if (!approval || approval.id !== command.approval_id || typeof command.allow !== 'boolean' ||
+    if (!approval || approval.terminal || approval.id !== command.approval_id || typeof command.allow !== 'boolean' ||
         !entry?.interrupt || entry.approval) return this.settle(api, command, 'rejected', socket);
     if (command.allow) {
       let now;
       try { now = Math.floor(await api.clock.now()); } catch { return this.settle(api, command, 'rejected', socket); }
       // The guards above, again after the wait.
-      if (this.approval()?.id !== command.approval_id || this.tools.get(toolUseId) !== entry || entry.approval) {
+      const still = this.approval();
+      if (still?.id !== command.approval_id || still.terminal || this.tools.get(toolUseId) !== entry || entry.approval) {
         return this.settle(api, command, 'rejected', socket);
       }
       const ask = this.asks.get(toolUseId);

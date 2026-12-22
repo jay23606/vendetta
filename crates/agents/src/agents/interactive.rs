@@ -527,9 +527,9 @@ pub fn send_image(agent: &Agent, start: &str, images: &[Image], text: &str) -> R
         .send_image(images, text)
 }
 
-/// The main loop's permission dialog a natively bridged agent has open now,
-/// which the owner can answer from Vendetta; `None` when there is none to
-/// answer, or its bridge offers none (the dialog stays its terminal's).
+/// The permission dialog a natively bridged agent has open now, which the
+/// owner can answer from Vendetta unless it is `terminal`; `None` when there
+/// is none, or its bridge tells of none (the dialog stays its terminal's).
 pub fn read_approval(
     agent: &Agent,
     start: &str,
@@ -560,7 +560,13 @@ pub fn approve(agent: &Agent, start: &str, approval_id: &str, allow: bool) -> Re
         .ok()
         .flatten()
         .filter(|approval| approval.id == approval_id);
-    current.ok_or_else(|| refusal("That permission dialog is no longer open", Refusal::Closed))?;
+    let current = current
+        .ok_or_else(|| refusal("That permission dialog is no longer open", Refusal::Closed))?;
+    if current.terminal {
+        return Err(rejection(
+            "Only the agent's terminal can answer that permission dialog",
+        ));
+    }
     let response = client
         .exchange(Operation::Approve { approval_id, allow })?
         .context("Native approval outcome is unknown")?;

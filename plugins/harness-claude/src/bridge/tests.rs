@@ -636,6 +636,11 @@ fn the_owner_answers_only_the_open_dialog_the_mod_named() {
         approve(&host, &id).unwrap(),
         Some(json!({"op":"approve","approval_id":id,"allow":true}))
     );
+    // A subagent's is told, never answered from here.
+    let told = json!({"id":id,"tool":"Bash","input":{"command":"rm -f x"},"reason":null,
+        "agent":"Review","terminal":true});
+    host.control("/state", &state(3, told)).unwrap();
+    assert!(approve(&host, &id).is_err(), "the terminal's");
     host.healthy = None;
     assert!(approve(&host, &id).is_err(), "stale state");
     // The Mod names only a dialog it holds, and while it reads as one. One that
@@ -650,7 +655,7 @@ fn the_owner_answers_only_the_open_dialog_the_mod_named() {
     .into_iter()
     .enumerate()
     {
-        host.control("/state", &state(seq + 3, invalid)).unwrap();
+        host.control("/state", &state(seq + 4, invalid)).unwrap();
         let snapshot = host.snapshot.as_ref().unwrap();
         assert!(snapshot.state == State::Approval && snapshot.approval.is_none());
         assert!(approve(&host, &id).is_err(), "nothing to answer");
