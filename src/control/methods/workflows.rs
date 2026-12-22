@@ -256,12 +256,11 @@ pub(crate) fn roles(master_project: Option<&str>, entry: &Value) -> Vec<Role> {
 
 fn agent_instructions(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     let args: AgentInstructions = serde_json::from_value(arguments)?;
+    let caller = control.launcher()?.and_then(|_| control.calling_agent());
     let entry = match &args.key {
-        None => control
-            .calling_agent()
-            .context("Name an agent (`key`): the caller is not one")?,
+        None => caller.context("Name an agent (`key`): the caller is not one")?,
         Some(key) => {
-            let own = control.calling_agent().is_some_and(|own| {
+            let own = caller.is_some_and(|own| {
                 own["conversation_key"] == key.as_str() || own["process_key"] == key.as_str()
             });
             if !own && !control.supervised_caller() {
@@ -348,7 +347,7 @@ pub(crate) fn check_create(
         );
     }
     if let Some(max) = &settings.max_members
-        && let Some(creator) = control.team_creator()
+        && let Some(creator) = control.team_creator()?
     {
         let members = vendetta_agents::agents::teams::current()
             .members(&creator)

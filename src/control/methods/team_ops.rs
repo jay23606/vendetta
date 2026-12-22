@@ -572,7 +572,7 @@ impl Control {
     /// `assign_agents` and `release_agents` tell them. All or nothing.
     pub(super) fn set_managers(&mut self, agent: &str, managers: &[String]) -> Result<Value> {
         ensure!(
-            self.launcher().is_none(),
+            self.launcher()?.is_none(),
             "Only the owner sets an agent's managers; a manager adopts or releases"
         );
         self.require_owner_or_worker("set_managers")?;
@@ -685,7 +685,7 @@ impl Control {
                 }
             }
         }
-        if let Some(caller) = self.launcher().filter(|_| !self.supervised_caller()) {
+        if let Some(caller) = self.launcher()? {
             let teams = vendetta_agents::agents::teams::current();
             Self::ensure_manages_all(&teams, &caller, &pairs)?;
         } else {
@@ -800,7 +800,7 @@ impl Control {
     ) -> Result<Value> {
         self.require_owner_or_worker("set_pin")?;
         ensure!(
-            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            self.peer.is_none() || self.launcher()?.is_none(),
             "owner_only: only the owner pins; an agent may not"
         );
         match (&args.agent, &args.project) {
@@ -852,7 +852,7 @@ impl Control {
             self.require_owner_or_worker("set_team_updates")?;
         }
         ensure!(
-            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            self.peer.is_none() || self.launcher()?.is_none(),
             "owner_only: only the owner sets Manager updates; an agent may not"
         );
         let manager = match &args.agent {
@@ -901,7 +901,7 @@ impl Control {
     ) -> Result<Value> {
         self.require_scheduler_or_owner("quiet_schedule")?;
         ensure!(
-            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            self.peer.is_none() || self.launcher()?.is_none(),
             "owner_only: only the owner and the scheduler mark a schedule's quiet turn; an agent may not"
         );
         ensure!(!args.agent.is_empty(), "An agent needs a key");

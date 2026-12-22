@@ -16,7 +16,7 @@ pub(super) fn send_message(control: &mut Control, name: &str, arguments: Value) 
     let mut typing_lock = None;
     let sent = send_once(control, name, arguments.clone(), &mut typing_lock)?;
     let held = sent["reason"] == serde_json::json!(InputBlockReason::TerminalPrompt);
-    if !held || control.require_owner_decision(name).is_err() {
+    if !held || !control.is_owner()? || control.require_owner_decision(name).is_err() {
         return Ok(sent);
     }
     let Some(id) = arguments["id"].as_str() else {
@@ -113,7 +113,7 @@ fn send_once(
     // Only a prompt someone records needs its sender found.
     let tracked = match tracked {
         Some(target) if control.prompts.is_some() || args.origin.is_some() => {
-            Some((target, control.prompt_origin(args.origin.clone())))
+            Some((target, control.prompt_origin(args.origin.clone())?))
         }
         _ => None,
     };
@@ -721,7 +721,7 @@ pub(super) fn record_prompt(control: &mut Control, name: &str, arguments: Value)
         "Invalid prompt record"
     );
     ensure!(
-        control.launcher().is_none(),
+        control.launcher()?.is_none(),
         "An agent's prompts are its own"
     );
     if !control.scheduler_caller() {
@@ -824,14 +824,17 @@ pub(super) fn caller_identity(
     arguments: Value,
 ) -> Result<Value> {
     let _: CallerIdentity = serde_json::from_value(arguments)?;
-    let owner = control.is_owner()?;
-    let agent = if owner { None } else { control.launcher() };
+    let (owner, agent) = match control.called_by()? {
+        CalledBy::Agent(key) => (false, Some(key)),
+        CalledBy::Unlisted(_) => (false, None),
+        CalledBy::Owner | CalledBy::Other(_) => (true, None),
+    };
     let cwd = control
         .peer
         .and_then(vendetta_protocol_rt::process::cwd)
         .map(|path| path.display().to_string());
     Ok(serde_json::to_value(Caller {
-        owner: owner || agent.is_none(),
+        owner,
         conversation_key: agent,
         cwd,
     })?)
@@ -855,16 +858,17 @@ pub(super) fn acknowledge_members(
         let down = vendetta_agents::agents::shared::down(own.as_deref()?, key);
         (down != *key).then_some(down)
     }));
-    if control.is_owner()? {
-        vendetta_agents::agents::relay::acted(None, &keys);
-        return Ok(serde_json::to_value(Acknowledged {
-            agents: request.agents,
-            ..Acknowledged::default()
-        })?);
-    }
-    let caller = control
-        .launcher()
-        .context("Only a manager or the owner acknowledges members")?;
+    let caller = match control.called_by()? {
+        CalledBy::Agent(key) => key,
+        CalledBy::Owner => {
+            vendetta_agents::agents::relay::acted(None, &keys);
+            return Ok(serde_json::to_value(Acknowledged {
+                agents: request.agents,
+                ..Acknowledged::default()
+            })?);
+        }
+        _ => bail!("Only a manager or the owner acknowledges members"),
+    };
     let teams = vendetta_agents::agents::teams::current();
     // A member, or any key a reminder to this manager names, as one left behind
     // by a member since released.
@@ -893,7 +897,7 @@ pub(super) fn acknowledge_members(
 pub(super) fn notify_reply(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: NotifyReply = serde_json::from_value(arguments)?;
     let caller = control
-        .launcher()
+        .launcher()?
         .context("Only an agent flags its own reply; the caller is not one")?;
     let flagged = if vendetta_agents::agents::relay::flag(&caller) {
         Flagged {

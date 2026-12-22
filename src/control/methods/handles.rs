@@ -137,6 +137,10 @@ impl people::Handle for Control {
         Control::require_not_agent(self, name)
     }
 
+    fn is_owner(&self) -> Result<bool> {
+        Control::is_owner(self)
+    }
+
     fn require_owner(&self, name: &str) -> Result<()> {
         Control::require_owner(self, name)
     }
@@ -180,7 +184,7 @@ impl vendetta_people::people::sandboxes::route::Handle for Control {
         Control::one_moment(self, |control| read(control));
     }
 
-    fn agent_caller(&mut self) -> bool {
+    fn agent_caller(&mut self) -> Result<bool> {
         Control::agent_caller(self)
     }
 
@@ -196,11 +200,11 @@ impl vendetta_people::people::sandboxes::route::Handle for Control {
         Control::create_manager(self, args)
     }
 
-    fn creator(&mut self) -> Option<String> {
+    fn creator(&mut self) -> Result<Option<String>> {
         Control::creator(self)
     }
 
-    fn team_creator(&mut self) -> Option<String> {
+    fn team_creator(&mut self) -> Result<Option<String>> {
         Control::team_creator(self)
     }
 

@@ -2155,3 +2155,41 @@ fn previous_agent_moves_a_client_so_it_scans_afresh() {
         "previous_agent chose from a scan from before it, which may name a pane since closed"
     );
 }
+
+#[test]
+fn who_calls_is_answered_the_same_way_by_every_method_that_asks() {
+    use vendetta_agents::agents::harness_plugins::await_declared;
+    use vendetta_agents::agents::owner::{Gate, Owner};
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let pid = std::process::id();
+    let mut control = Control::new(host)
+        .peer(pid)
+        .supervised(|| false)
+        .owner(Owner::Gate(std::sync::Arc::new(Gate::new(pid))));
+    let calls = [
+        ("caller_identity", json!({})),
+        ("delete_agent", json!({"agent": "codex:none"})),
+        ("acknowledge_members", json!({"agents": ["codex:none"]})),
+        ("release_agents", json!({"agents": ["codex:none"]})),
+    ];
+    // A worker just started: not known yet, and asked again.
+    await_declared(Instant::now() + Duration::from_secs(600));
+    for (method, arguments) in &calls {
+        let error = control.call(method, arguments.clone()).unwrap_err();
+        assert!(
+            error.to_string().contains("agents yet"),
+            "{method}: {error}"
+        );
+        assert!(control.take_starting(), "{method}");
+    }
+    let handle: &dyn vendetta_people::people::handle::Handle = &control;
+    assert!(handle.is_owner().is_err());
+    assert!(control.take_starting());
+    await_declared(Instant::now());
+    let caller = control.call("caller_identity", json!({})).unwrap();
+    assert_eq!(caller["owner"], true, "no agent runs this test: {caller}");
+    assert!(!control.take_starting());
+}

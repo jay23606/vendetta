@@ -1,7 +1,7 @@
 //! Conversation deletion, kept/ephemeral marking, and process-exit verification helpers.
 
 use super::{
-    Context, Control, Duration, Instant, MAX_TEAM_CALL, Refusal, Result, bail, conversation_of,
+    CalledBy, Context, Control, Duration, Instant, MAX_TEAM_CALL, Result, bail, conversation_of,
     discovery, ensure, history, process_identity,
 };
 use serde_json::{Value, json};
@@ -74,16 +74,13 @@ impl Control {
             reason: Some(reason.to_owned()),
             topics: None,
         };
-        let caller = match self.owner_check() {
-            Ok(()) => None,
-            Err(why @ Refusal::Starting) => bail!("{why}"),
-            Err(why) => {
-                let Some(caller) = self.launcher() else {
-                    return Ok(rejected(&format!(
-                        "owner_only: only the owner or an agent's manager deletes it: {why}"
-                    )));
-                };
-                Some(caller)
+        let caller = match self.called_by()? {
+            CalledBy::Owner => None,
+            CalledBy::Agent(caller) => Some(caller),
+            CalledBy::Unlisted(why) | CalledBy::Other(why) => {
+                return Ok(rejected(&format!(
+                    "owner_only: only the owner or an agent's manager deletes it: {why}"
+                )));
             }
         };
         let teams = vendetta_agents::agents::teams::current();
@@ -378,7 +375,7 @@ impl Control {
             "At most {MAX_TEAM_CALL} agents at once"
         );
         ensure!(
-            self.launcher().is_none(),
+            self.launcher()?.is_none(),
             "Only the owner {what}; an agent may not"
         );
         if self.peer.is_some() {

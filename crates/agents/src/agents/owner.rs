@@ -52,6 +52,17 @@ pub enum Refusal {
     Worker,
 }
 
+impl Refusal {
+    /// Whether what refused the caller is an agent.
+    pub fn is_agent(&self) -> bool {
+        match self {
+            Self::Agent { .. } | Self::AgentTerminal { .. } => true,
+            Self::UnseenClient(why) => why.is_agent(),
+            _ => false,
+        }
+    }
+}
+
 /// Who the owner is on one control.
 #[derive(Clone)]
 pub enum Owner {

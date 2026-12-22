@@ -832,7 +832,15 @@ def main():
             world.reset()
             world.policy(agent_vaults=['test://Agents'], save_vaults=['test://Agents'])
             socket, said = world.root / 'tmux.sock', world.root / 'said'
+            a1_key = a1.key
+            # A plugin's command only the owner may run.
+            remove = ('plugin_call', {'plugin': 'apps', 'action': 'source_remove', 'args': {'name': 'none'}})
             pane = world.agent('pane', 'alpha', tmux=socket)
+            # In a terminal the config does not name, it is an agent the worker never lists.
+            caller = pane.call('caller_identity')
+            assert caller['owner'] is False and caller['conversation_key'] is None, caller
+            refused = pane.call('assign_agents', {'manager': a1.key, 'members': [a1.key]}, error=True)
+            assert 'does not list the agent' in refused, refused
             world.stop()
             # Its terminal and an outside agent's harness, never declared before, come late.
             held = [world.root / 'held-codex', world.root / 'held-tmux']
@@ -842,7 +850,7 @@ def main():
                 ['sh', '-c', f'while [ -e {hold} ]; do sleep .05; done; exec {BINARY.parent / name}'])
             world.write_config(fake.table(other, 'other-secrets', 'other') + owned_worker.tmux_table(socket)
                                + late('vendetta-terminal-tmux', held[1]) + '\n[plugins.harness-codex]\n'
-                               + late('vendetta-harness-codex', held[0]) + '\n')
+                               + late('vendetta-harness-codex', held[0]) + '\n[plugins.apps]\n')
             kept = list(world.state.rglob('harnesses/*codex*'))
             assert kept, 'no declaration of the harness was kept'
             for declaration in kept:
@@ -873,8 +881,12 @@ def main():
                          'the harness was not known')
                     events.expect('agents', 60)
                     watcher.close()
-                    refused = pane.call('secret_policy', error=True)
-                    assert refused.startswith('worker_starting: '), refused
+                    for method, params in (('secret_policy', {}), ('caller_identity', {}), remove,
+                                           ('delete_agent', {'agent': a1_key}),
+                                           ('acknowledge_members', {'agents': [a1_key]}),
+                                           ('release_agents', {'agents': [a1_key]})):
+                        refused = pane.call(method, params, error=True)
+                        assert refused.startswith('worker_starting: '), (method, refused)
                 finally:
                     for hold in held:
                         hold.unlink(missing_ok=True)
@@ -888,6 +900,11 @@ def main():
             assert [call['args']['title'] for call in fake.calls(world.vault, 'save')].count('Pane') == 1
             a1.listed()
             assert a1.call('secret_policy', error=True).startswith('owner_only: ')
+            caller = pane.call('caller_identity')
+            assert caller['owner'] is False and caller['conversation_key'] == pane.key, caller
+            wait(lambda: 'Only the owner removes a source' in pane.call(*remove, error=True),
+                 'the apps plugin did not refuse the agent')
+            assert 'Only the owner' not in world.owner(*remove, error=True)
         world.check('a save as the worker starts waits for its agent to be known, and is made once; '
                     "the owner's command waits too", save_as_the_worker_starts)
 

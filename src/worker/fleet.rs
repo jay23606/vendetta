@@ -1072,9 +1072,9 @@ fn create(control: &mut Control, link: &Arc<Link>, args: &Value) -> Result<Optio
         };
     // The owner's, or a manager's for its team: the agent joins it, muted,
     // as one the manager starts on its own worker does.
-    let caller = control.creator();
+    let caller = control.creator()?;
     let manager = control.create_manager(args)?;
-    if control.team_creator().is_none() {
+    if control.team_creator()?.is_none() {
         // Else the owner's, or the worker's own (a project file's declared agent).
         control.require_owner_or_worker("create_agent")?;
     }

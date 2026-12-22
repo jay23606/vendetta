@@ -1,6 +1,6 @@
 //! Caller authorization, owner gates, prompt origin attribution, and process ancestry.
 
-use super::{Control, HashMap, Owner, Refusal, Result, conversation_key, discovery, ensure};
+use super::{Control, HashMap, Owner, Refusal, Result, bail, conversation_key, discovery, ensure};
 use serde_json::{Value, json};
 
 pub(crate) fn decode_image(mime_type: &str, data: &str) -> Result<vendetta_media::Image> {
@@ -50,7 +50,40 @@ pub(crate) fn ancestors(pid: u32) -> HashMap<u32, (u32, String)> {
     chain
 }
 
+/// Who makes a call, as every method that treats agents and the owner apart asks.
+pub(crate) enum CalledBy {
+    /// A listed agent, by its conversation.
+    Agent(String),
+    /// An agent this worker does not list.
+    Unlisted(Refusal),
+    Owner,
+    /// No agent, and not the owner as its rules say: a script, a timer, this worker.
+    Other(Refusal),
+}
+
 impl Control {
+    /// Who makes this call; an error while a worker just started cannot tell, and for
+    /// a process that has ended.
+    pub(crate) fn called_by(&mut self) -> Result<CalledBy> {
+        let why = match self.owner_check() {
+            Ok(()) => return Ok(CalledBy::Owner),
+            Err(why @ (Refusal::Starting | Refusal::Gone)) => bail!("{why}"),
+            Err(why) => why,
+        };
+        let agent = self.calling_agent();
+        let key = agent
+            .as_ref()
+            .and_then(|agent| agent["conversation_key"].as_str());
+        if let Some(key) = key.filter(|key| !key.is_empty()) {
+            return Ok(CalledBy::Agent(key.to_owned()));
+        }
+        if !why.is_agent() {
+            return Ok(CalledBy::Other(why));
+        }
+        crate::control::server::ensure_listed()?;
+        Ok(CalledBy::Unlisted(why))
+    }
+
     /// The owner, or the worker itself on an in-process control: what a
     /// change the worker also makes on its own needs from a socket peer.
     pub(crate) fn require_owner_or_worker(&self, name: &str) -> Result<()> {
@@ -102,8 +135,8 @@ impl Control {
 
     /// Whether an agent makes this call: a socket peer no supervised plugin
     /// is, that a listed agent runs. Refused as the owner does not make one.
-    pub(crate) fn agent_caller(&mut self) -> bool {
-        self.peer.is_some() && !self.supervised_caller() && self.launcher().is_some()
+    pub(crate) fn agent_caller(&mut self) -> Result<bool> {
+        Ok(self.peer.is_some() && self.launcher()?.is_some())
     }
 
     /// Let plugin processes supervised by this worker use the plugin-only
@@ -263,38 +296,29 @@ impl Control {
     pub(super) fn prompt_origin(
         &mut self,
         claimed: Option<vendetta_agents::agents::prompts::Origin>,
-    ) -> vendetta_agents::agents::prompts::Origin {
+    ) -> Result<vendetta_agents::agents::prompts::Origin> {
         use vendetta_agents::agents::prompts::{Origin, OriginKind};
-        if let Some(origin) = &self.person {
-            return origin.clone();
-        }
-        if let Some(origin) = &self.sending_as {
-            return origin.clone();
+        if let Some(origin) = self.person.as_ref().or(self.sending_as.as_ref()) {
+            return Ok(origin.clone());
         }
         // An in-process control's caller is the worker itself.
-        if self.peer.is_some()
-            && !self.supervised_caller()
-            && let Some(key) = self.launcher()
-        {
-            let name = self
-                .call("list_agents", json!({}))
-                .ok()
-                .and_then(|listing| {
-                    listing["agents"]
-                        .as_array()?
-                        .iter()
-                        .find(|agent| agent["conversation_key"] == key.as_str())
-                        .and_then(|agent| agent["title"].as_str().map(str::to_owned))
-                })
-                .filter(|title| !title.is_empty());
-            return Origin {
-                kind: OriginKind::Agent,
-                conversation_key: Some(key),
-                name,
-                via: None,
-            };
-        }
-        claimed.unwrap_or_else(Origin::owner)
+        let key = match self.peer.map(|_| self.called_by()).transpose()? {
+            Some(CalledBy::Agent(key)) => Some(key),
+            Some(CalledBy::Unlisted(_)) => None,
+            _ => return Ok(claimed.unwrap_or_else(Origin::owner)),
+        };
+        let name = key.as_deref().and_then(|key| {
+            let listing = self.call("list_agents", json!({})).ok()?;
+            let mut agents = listing["agents"].as_array()?.iter();
+            let title = agents.find(|agent| agent["conversation_key"] == key)?["title"].as_str()?;
+            (!title.is_empty()).then(|| title.to_owned())
+        });
+        Ok(Origin {
+            kind: OriginKind::Agent,
+            conversation_key: key,
+            name,
+            via: None,
+        })
     }
 
     /// The process asking: the socket peer, or this process when in-process.
@@ -405,7 +429,7 @@ impl Control {
             Ok(()) => return Ok(()),
             Err(refused) => refused,
         };
-        if self.delegated(name) {
+        if self.delegated(name)? {
             return Ok(());
         }
         Err(refused)
@@ -413,17 +437,14 @@ impl Control {
 
     /// Whether the caller is an agent the owner lets call `name` in their
     /// place; when it is, the call is logged and noted in its chat.
-    pub(crate) fn delegated(&mut self, name: &str) -> bool {
-        if self.supervised_caller() || !crate::control::delegated::allows(name) {
-            return false;
+    pub(crate) fn delegated(&mut self, name: &str) -> Result<bool> {
+        if !crate::control::delegated::allows(name) {
+            return Ok(false);
         }
-        let Some(agent) = self.calling_agent() else {
-            return false;
+        let CalledBy::Agent(key) = self.called_by()? else {
+            return Ok(false);
         };
-        let key = agent["conversation_key"].as_str().unwrap_or_default();
-        if key.is_empty() {
-            return false;
-        }
+        let agent = self.calling_agent().unwrap_or_default();
         let title = agent["title"]
             .as_str()
             .filter(|t| !t.is_empty())
@@ -432,10 +453,10 @@ impl Control {
             "Owner: {title} ({key}) called {name} in the owner's place, as [owner] agents_may lets it"
         );
         vendetta_agents::agents::annotations::worker_note(
-            key,
+            &key,
             &format!("Called {name} in your place, as [owner] agents_may lets agents"),
         );
-        true
+        Ok(true)
     }
 
     pub(crate) fn require_not_agent(&self, name: &str) -> Result<()> {
@@ -472,14 +493,16 @@ impl Control {
 
     /// The conversation of the agent calling, as the nearest agent among
     /// the caller's ancestors: the agent whose command asks.
-    pub(super) fn launcher(&mut self) -> Option<String> {
-        self.calling_agent()?["conversation_key"]
-            .as_str()
-            .filter(|key| !key.is_empty())
-            .map(str::to_owned)
+    /// `None` only when no agent does; one not listed is refused.
+    pub(super) fn launcher(&mut self) -> Result<Option<String>> {
+        match self.called_by()? {
+            CalledBy::Agent(key) => Ok(Some(key)),
+            CalledBy::Unlisted(why) => bail!("Vendetta does not list the agent that calls: {why}"),
+            CalledBy::Owner | CalledBy::Other(_) => Ok(None),
+        }
     }
 
-    /// The calling agent's `list_agents` entry, as [`Self::launcher`] finds it.
+    /// The calling agent's `list_agents` entry.
     /// A caller newer than the scan the listing reused, such as an agent that
     /// calls as it starts, is looked for once more in a fresh scan.
     pub(crate) fn calling_agent(&mut self) -> Option<Value> {

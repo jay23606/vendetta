@@ -129,7 +129,7 @@ pub(super) fn listed() {
 
 /// Fails with `worker_starting` until then: a caller the worker does not know may be an
 /// agent's, to call again. Asked before the caller is looked for, so none falls between.
-pub(super) fn ensure_listed() -> Result<()> {
+pub(crate) fn ensure_listed() -> Result<()> {
     let until = *LISTING.lock().unwrap();
     ensure!(
         until.is_none_or(|until| Instant::now() >= until),

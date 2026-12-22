@@ -30,12 +30,12 @@ use vendetta_protocol::{SandboxState, process_identity, sandbox_identity, sandbo
 pub trait Handle: crate::people::handle::Handle {
     /// Runs `read` on one scan, taken now unless one is already in scope.
     fn one_moment(&mut self, read: &mut dyn FnMut(&mut dyn Handle));
-    fn agent_caller(&mut self) -> bool;
+    fn agent_caller(&mut self) -> Result<bool>;
     fn worker_caller(&self) -> bool;
     fn carry_out_deletion(&self, plan: &vendetta_agents::agents::deletion::Deletion) -> Result<()>;
     fn create_manager(&mut self, args: &Value) -> Result<Option<String>>;
-    fn creator(&mut self) -> Option<String>;
-    fn team_creator(&mut self) -> Option<String>;
+    fn creator(&mut self) -> Result<Option<String>>;
+    fn team_creator(&mut self) -> Result<Option<String>>;
     fn tell_new_member(&mut self, manager: &str, key: &str, caller: Option<&str>);
     fn host_panes(&mut self) -> Result<Vec<vendetta_agents::terminals::terminal::Pane>>;
     fn scanned_processes(&self) -> Option<Arc<std::collections::HashMap<u32, (u32, String)>>>;

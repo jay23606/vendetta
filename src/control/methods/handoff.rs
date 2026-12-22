@@ -1,8 +1,8 @@
 //! Manager briefs, team updates, first-prompt delivery, and launch naming handoffs.
 
 use super::{
-    Control, Duration, InputBlockReason, Instant, Result, ancestors, bail, discovery, ensure,
-    may_take_input, process_gone, thread, workflows,
+    CalledBy, Control, Duration, InputBlockReason, Instant, Result, ancestors, bail, discovery,
+    ensure, may_take_input, process_gone, thread, workflows,
 };
 use serde_json::{Value, json};
 
@@ -108,8 +108,14 @@ impl Control {
 
     /// Who a `create_agent` starts the agent for: the manager the worker's own
     /// reconciler names, else the calling agent.
-    pub(crate) fn creator(&mut self) -> Option<String> {
-        self.creating_for.clone().or_else(|| self.launcher())
+    pub(crate) fn creator(&mut self) -> Result<Option<String>> {
+        match &self.creating_for {
+            Some(manager) => Ok(Some(manager.clone())),
+            None => match self.called_by()? {
+                CalledBy::Agent(key) => Ok(Some(key)),
+                _ => Ok(None),
+            },
+        }
     }
 
     /// `method`'s listing with the other workers' entries while linked to a
@@ -124,9 +130,9 @@ impl Control {
     /// The manager this call creates an agent for: the worker's own creation
     /// for it, else the calling agent, which becomes a manager if it was not
     /// one; never the Master, which neither manages nor joins a team.
-    pub(crate) fn team_creator(&mut self) -> Option<String> {
-        let creator = self.creator();
-        self.team_creator_of(creator)
+    pub(crate) fn team_creator(&mut self) -> Result<Option<String>> {
+        let creator = self.creator()?;
+        Ok(self.team_creator_of(creator))
     }
 
     /// [`Self::team_creator`] of a creator already found.
@@ -166,7 +172,7 @@ impl Control {
     /// one `managed_by` names, checked, else the calling agent's team.
     pub(crate) fn create_manager(&mut self, args: &Value) -> Result<Option<String>> {
         match args.get("managed_by") {
-            None | Some(Value::Null) => Ok(self.team_creator()),
+            None | Some(Value::Null) => self.team_creator(),
             Some(Value::String(named)) => {
                 let placement =
                     serde_json::from_value(args["placement"].clone()).unwrap_or_default();
@@ -442,7 +448,7 @@ impl Control {
         if !vendetta_agents::agents::mutes::current().contains(member) {
             return;
         }
-        let Some(caller) = self.launcher() else {
+        let Ok(Some(caller)) = self.launcher() else {
             return;
         };
         if vendetta_agents::agents::teams::current().manages(&caller, member) {
@@ -724,7 +730,11 @@ impl Control {
         images: Vec<vendetta_media::Image>,
     ) {
         use vendetta_protocol::rpc::launch::FirstOutcome;
-        let origin = self.prompt_origin(None);
+        // The agent runs already: whoever asked, its prompt is not lost.
+        use vendetta_agents::agents::prompts::{Origin, OriginKind};
+        let origin = self
+            .prompt_origin(None)
+            .unwrap_or_else(|_| Origin::of(OriginKind::Worker, None));
         let terminals = self.terminals.clone();
         let key = started.to_owned();
         let prompt = prompt.to_owned();

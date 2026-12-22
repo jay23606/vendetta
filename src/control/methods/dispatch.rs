@@ -1,7 +1,7 @@
 //! Control method dispatch, routing across fleet/peers/sandboxes, and raw reply caching.
 
 use super::{
-    Arc, Context, Control, HISTORY_REPLY, HistoryInputs, HistoryReply, METHODS, Result,
+    Arc, CalledBy, Context, Control, HISTORY_REPLY, HistoryInputs, HistoryReply, METHODS, Result,
     agents_launched, bump_state_generation, is_read_method, mark_pictures, recent_read,
     scan::CHANGES_AGENTS, state_generation,
 };
@@ -312,10 +312,12 @@ impl Control {
         if members.is_empty() {
             return;
         }
-        if let Some(caller) = self.launcher().filter(|_| !self.supervised_caller()) {
-            vendetta_agents::agents::relay::acted(Some(&caller), &members);
-        } else if self.owner_check().is_ok() {
-            vendetta_agents::agents::relay::acted(None, &members);
+        match self.called_by() {
+            Ok(CalledBy::Agent(caller)) => {
+                vendetta_agents::agents::relay::acted(Some(&caller), &members);
+            }
+            Ok(CalledBy::Owner) => vendetta_agents::agents::relay::acted(None, &members),
+            _ => {}
         }
     }
 }

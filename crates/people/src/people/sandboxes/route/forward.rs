@@ -213,7 +213,7 @@ fn declared_guard(
     const KEPT: &str =
         "declared: its project's vendetta.toml keeps it running; only the owner stops it";
     let id = text(args, "id").to_owned();
-    let owner = control.require_owner(method).is_ok();
+    let owner = control.is_owner()?;
     match method {
         "close_idle_agent" => Ok(Some(serde_json::to_value(
             vendetta_protocol::rpc::agents::ClosedIdle {
