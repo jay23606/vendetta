@@ -190,6 +190,87 @@ fn on_disk(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u64, i64, i
     seen
 }
 
+/// `line`'s code, line by line so no mistake carries past it: in Rust and
+/// JS/TS (`comments`), a line that is a comment (`//`, `/*`, a ` * ` line of a
+/// block) is none, and a trailing ` //` comment goes; elsewhere (a script, a
+/// JSON file) the whole line counts.
+fn code_of(line: &str, comments: bool) -> &str {
+    if !comments {
+        return line;
+    }
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//")
+        || trimmed.starts_with("/*")
+        || trimmed.starts_with("*/")
+        || trimmed.starts_with("* ")
+        || trimmed == "*"
+    {
+        return "";
+    }
+    line.split(" //").next().unwrap_or_default()
+}
+
+/// Whether `code` names a `.agents` path: in a string such as `".agents"`,
+/// `"~/.agents/skills"` or a template literal, never a field (`self.agents`).
+fn names_agents_path(code: &str) -> bool {
+    code.match_indices(".agents").any(|(at, _)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + ".agents".len()..].chars().next();
+        matches!(before, Some('"' | '/' | '\'' | '`'))
+            && matches!(after, None | Some('"' | '/' | '\'' | '`'))
+    })
+}
+
+/// `~/.agents/skills` is read only by the library's `agents` import source,
+/// never by a harness: harness `id`'s code (its `src/` and `integrations/`)
+/// names no `.agents` path. Run from the harness's own tests, whose package
+/// folder is `plugins/harness-ID`; the contract's own stand-ins are not looked at.
+fn names_no_agents_folder(id: &str) {
+    let package = std::path::PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("run under cargo, which names the package"),
+    );
+    let folder = package.file_name().unwrap_or_default().to_string_lossy();
+    if folder == "harness" {
+        return;
+    }
+    assert_eq!(
+        folder,
+        format!("harness-{id}"),
+        "{id}'s tests run in another package"
+    );
+    let mut found = Vec::new();
+    assert!(package.join("src").is_dir(), "{id} has no src/");
+    // `integrations/`, when the harness has one.
+    let mut stack: Vec<_> = [package.join("src"), package.join("integrations")]
+        .into_iter()
+        .filter(|path| path.is_dir())
+        .collect();
+    while let Some(path) = stack.pop() {
+        if path.is_dir() {
+            stack.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .flatten()
+                    .map(|entry| entry.path()),
+            );
+        } else if path.starts_with(package.join("integrations"))
+            || path.extension().is_some_and(|ext| ext == "rs")
+        {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let comments = path
+                .extension()
+                .is_some_and(|ext| ["rs", "js", "mjs", "ts"].iter().any(|known| ext == *known));
+            for (number, line) in text.lines().enumerate() {
+                if names_agents_path(code_of(line, comments)) {
+                    found.push(format!("{}:{}", path.display(), number + 1));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{id} names ~/.agents: {found:?}");
+}
+
 /// Panics, naming the rule, where `plugin` breaks the central tools calls.
 /// `dir` is a folder in the target layout; the plugin's config must be a
 /// temporary one seeded as `expect` says.
@@ -198,6 +279,7 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
     use crate::wire::{ImportRequest, ImportState, Imported, RegisterRequest};
     use std::collections::BTreeSet;
     let id = plugin.declaration().id;
+    names_no_agents_folder(&id);
     let harness = Served::unguarded(plugin);
     let register = |target: &str, dir: &std::path::Path, gone| {
         harness.tools_register(&RegisterRequest {
@@ -504,6 +586,41 @@ mod tests {
                 }
             })
         }
+    }
+
+    #[test]
+    fn an_agents_path_is_named_and_a_field_or_comment_is_not() {
+        let named = |text: &str| {
+            text.lines()
+                .any(|line| names_agents_path(code_of(line, true)))
+        };
+        for yes in [
+            r#"let skills = home.join(".agents").join("skills");"#,
+            r#"const SHARED: &str = "~/.agents/skills";"#,
+            r#"let url = "https://x.example"; home.join(".agents")"#,
+            r#"*dir = home.join(".agents");"#,
+            "join(home, '.agents', 'skills')",
+            "const dir = `${home}/.agents`;",
+            "path.join(home, `.agents`)",
+            "let found = dir.glob('*/*.jsonl');\nlet shared = home.join(\".agents\");",
+            "run('rm -f sheets/*');\nconst shared = `${home}/.agents`;",
+        ] {
+            assert!(named(yes), "{yes}");
+        }
+        for no in [
+            "let n = self.agents.len();",
+            "/// read from `~/.agents/skills` by the library",
+            "foo(); // not ~/.agents here",
+            "const defined = (await breakdown(api))?.agents ?? [];",
+            "/* spans\n * ~/.agents/skills\n */ let x = 1;",
+        ] {
+            assert!(!named(no), "{no}");
+        }
+        // A script's lines all count: `//` is Python's floor division.
+        assert!(names_agents_path(code_of(
+            "n = x // 2; p = Path.home() / '.agents/skills'",
+            false
+        )));
     }
 
     #[test]

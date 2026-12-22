@@ -124,6 +124,21 @@ pub(crate) fn caller_agent(
         .map(|agent| (vendetta_people::claude_proxy::HOST_TOOLS.to_owned(), agent))
 }
 
+/// `tools_caller`: a gateway session on `target`'s socket goes on only for a
+/// caller token naming a running agent of that very target, so a host agent's
+/// token opens no sandbox's socket, and no sandbox's agent the host's.
+pub(crate) fn tools_caller(control: &mut Control, token: &str, target: &str) -> anyhow::Result<()> {
+    let named = vendetta_people::secrets::worker()
+        .caller_process(token)
+        .and_then(|key| caller_agent(control, &key))
+        .is_some_and(|(place, _)| place == target);
+    anyhow::ensure!(
+        named,
+        "secrets_denied: the caller token names no running agent of {target}"
+    );
+    Ok(())
+}
+
 /// Whether process `pid` runs in a filler `[secrets] fillers` names: on
 /// Linux the systemd user unit its cgroup names (`brave-mcp.service`); on
 /// macOS a launchd job of this user's by its label: the job's own process or
