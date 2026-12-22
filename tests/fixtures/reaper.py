@@ -8,9 +8,9 @@ exception, Ctrl-C, or SIGKILL, the pipe closes, and the reaper stops every proce
 carries the token. A process started with a scrubbed environment carries no token, so the
 test still stops what it started in `finally`; the reaper is for what that misses.
 
-`kill_marked(name, token)` stops every process whose environment has `name=token`; the test
-runner marks each check with `VENDETTA_TEST_RUN`, which tests leave alone, and stops what
-remains when it ends.
+`kill_marked(name, token)` stops every process whose environment has `name=token`, but the
+`SHARED` ones; the test runner, or else tests/slot, marks each check with `VENDETTA_TEST_RUN`,
+which tests leave alone, and stops what remains when it ends.
 
 `sweep()` stops the tmux servers whose `-S` socket, and the SSH master connections whose
 control socket, lies under a /tmp/vendetta-* or /tmp/vt-* folder that no longer exists:
@@ -20,6 +20,8 @@ environment as its title (`ssh: PATH [mux]`), so it carries no token: a test tha
 worker reach a host over SSH ends its masters itself (`end_ssh_masters`).
 
     python3 tests/fixtures/reaper.py sweep   lists and stops those servers and masters
+    python3 tests/fixtures/reaper.py end TOKEN COMMAND...   stops and names what COMMAND, marked
+                                                            TOKEN by tests/slot, left running
 
 Processes are read from /proc; without it (macOS) from `ps` (tests/fixtures/procs.py).
 """
@@ -43,6 +45,11 @@ except ImportError:
 
 OWNER = 'VENDETTA_TEST_OWNER'
 RUN = 'VENDETTA_TEST_RUN'
+# One per user, whoever needs it first starts it, and other checkouts' commands use it from then
+# on: the compile cache's server, GnuPG's and libvirt's session daemons, rootless Podman's.
+SHARED = {'sccache', 'gpg-agent', 'keyboxd', 'scdaemon', 'dirmngr',
+          'libvirtd', 'virtqemud', 'virtlogd', 'virtlockd', 'virtnetworkd', 'virtstoraged',
+          'catatonit', 'conmon', 'rootlessport', 'aardvark-dns', 'slirp4netns', 'pasta'}
 
 # The write end of the reaper's pipe, held open for this process's life.
 _pipe = None
@@ -69,13 +76,15 @@ def start():
 
 
 def _marked(name, token):
+    """The command name of each process marked so, by PID, less the shared ones."""
     if not procs.PROCFS:
         word = f'{name}={token}'
-        return [pid for pid, words in procs.listed(environ=True) if word in words[1:]]
+        return {pid: comm for pid, words in procs.listed(environ=True)
+                if word in words[1:] and (comm := procs.comm(words)) not in SHARED}
     marker = f'{name}={token}'.encode()
     me = os.getpid()
     uid = os.getuid()
-    found = []
+    found = {}
     for entry in os.scandir('/proc'):
         if not entry.name.isdigit() or int(entry.name) == me:
             continue
@@ -84,10 +93,14 @@ def _marked(name, token):
                 continue
             with open(f'/proc/{entry.name}/environ', 'rb') as file:
                 environ = file.read()
+            if marker not in environ.split(b'\0'):
+                continue
+            comm = Path(f'/proc/{entry.name}/comm').read_text().strip()
         except OSError:
             continue
-        if marker in environ.split(b'\0'):
-            found.append(int(entry.name))
+        # `pasta.avx2` is pasta.
+        if comm.split('.')[0] not in SHARED:
+            found[int(entry.name)] = comm
     return found
 
 
@@ -97,23 +110,12 @@ def kill_marked(name, token, grace=3.0):
     signalled = {}
     deadline = time.monotonic() + grace
     while True:
-        if procs.PROCFS:
-            pids = _marked(name, token)
-        else:
-            found = {pid: procs.comm(words) for pid, words in procs.listed(environ=True)
-                     if f'{name}={token}' in words[1:]}
-            pids = list(found)
-            for pid, comm in found.items():
-                signalled.setdefault(pid, comm)
-        if not pids:
+        found = _marked(name, token)
+        if not found:
             return signalled
         number = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
-        for pid in pids:
-            if pid not in signalled:
-                try:
-                    signalled[pid] = Path(f'/proc/{pid}/comm').read_text().strip()
-                except OSError:
-                    signalled[pid] = '?'
+        for pid, comm in found.items():
+            signalled.setdefault(pid, comm)
             try:
                 os.kill(pid, number)
             except OSError:
@@ -267,6 +269,10 @@ if __name__ == '__main__':
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         _reap(*sys.argv[2:4])
+    elif sys.argv[1:2] == ['end'] and len(sys.argv) > 3:
+        if left := kill_marked(RUN, sys.argv[2]):
+            names = ', '.join(f'{pid} {comm}' for pid, comm in sorted(left.items()))
+            print(f'tests/slot: stopped what {" ".join(sys.argv[3:])[:120]!r} left running: {names}', file=sys.stderr)
     elif sys.argv[1:] == ['sweep']:
         if not sweep(verbose=True):
             print('no orphaned fixture tmux servers or SSH masters')

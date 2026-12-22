@@ -11,7 +11,9 @@ leaves meanwhile does not. A check whose process uses a state folder too long fo
 bridges' sockets fails. A Deploy round's build (VENDETTA_DEPLOY_ROUND=1) takes no shared build slot.
 A check that adds its own providers' gitconfig to the user's global git
 config fails; one that leaves it alone passes. A command holds its locks while it runs, and a
-process it leaves behind holds none of them. All of it again on the paths for hosts without
+process it leaves behind holds none of them: one a check or a build left is ended, also when a signal
+cut the check off, but not what it started to stay, a daemon other checkouts share, or what a script
+left; nor does a check run inside another end that one's. All of it again on the paths for hosts without
 /proc and util-linux (macOS), forced (tests/portable_tools.py).
 
 Run: python3 tests/slot_folders.py
@@ -32,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests/fixtures'))
+import procs  # noqa: E402
 from own_folders import MAX_STATE, state_hash  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tests'))
 from portable_tools import stub_path  # noqa: E402
@@ -108,47 +111,96 @@ def git_config(real, locks, state, config, mode):
                           env=env, capture_output=True, text=True, timeout=120)
 
 
-# Names the locks held while it runs, then ends and leaves a process behind, its PID the last line.
+# Names the locks held while it runs, then ends and leaves processes behind: one of its own, one it
+# started to stay, and a compile cache's server.
 LEAVES = r'''
-for lock in "$VENDETTA_SLOT_LOCKS"/*; do flock -n "$lock" true || echo "${lock##*/}"; done
-sleep 60 </dev/null >/dev/null 2>&1 &  # sleep-ok: the process left behind; the test ends it
-echo $!
+for lock in "$VENDETTA_SLOT_LOCKS"/*; do flock -n "$lock" true || echo "lock ${lock##*/}"; done
+exec 3>&1 >/dev/null 2>&1 </dev/null
+sleep 60 3>&- &  # sleep-ok: a process left behind; tests/slot or the test ends it
+echo "left $!" >&3
+env -u VENDETTA_TEST_RUN sh -c 'sleep 60 3>&- & echo "kept $!" >&3'  # sleep-ok: as above
+"$SCCACHE" 60 3>&- &
+until ps -o args= -p $! | grep -q "^$SCCACHE"; do :; done
+echo "shared $!" >&3
 '''
 
-# tests/slot's flags, what marks the command as that kind of check, and the locks it takes.
+# The command, tests/slot's flags, what marks the command as that kind of check, the locks it takes,
+# and whether what it left is ended.
+SCRIPT, BUILD = ['sh', '-c', LEAVES], ['cargo', 'test']
 KINDS = [
-    ([], '', {'slot1'}),
-    (['--gate'], '', {'gate1'}),
-    (['--integration'], '', {'integration', 'integration-slot1'}),
-    (['--integration', '--exclusive'], '', {'integration', 'integration-gate'}),
-    (['--integration', '--exclusive=desk'], '', {'integration', 'integration-slot1', 'resource-desk'}),
-    (['--integration'], '# bun run e2e', {'web'}),
-    (['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}),
+    (SCRIPT, [], '', {'slot1'}, False),
+    (BUILD, [], '', {'slot1'}, True),
+    (SCRIPT, ['--gate'], '', {'gate1'}, True),
+    (SCRIPT, ['--light'], '', set(), True),
+    (SCRIPT, ['--integration'], '', {'integration', 'integration-slot1'}, True),
+    (SCRIPT, ['--integration', '--exclusive'], '', {'integration', 'integration-gate'}, True),
+    (SCRIPT, ['--integration', '--exclusive=desk'], '', {'integration', 'integration-slot1', 'resource-desk'}, True),
+    (SCRIPT, ['--integration'], '# bun run e2e', {'web'}, True),
+    (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}, True),
 ]
 
 
-def leaves(directory, number):
-    """A process a finished command left running holds none of the locks the command ran under."""
-    flags, mark, taken = KINDS[number]
-    locks = directory / f'left-{number}'
+def slot_env(locks, **more):
     env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101', **EXTRA,
-           'VENDETTA_SLOT_LOCKS': str(locks)}
-    env.pop('VENDETTA_SLOT_HELD', None)
-    done = subprocess.run([str(ROOT / 'tests/slot'), *flags, 'sh', '-c', LEAVES + mark],
+           'VENDETTA_SLOT_LOCKS': str(locks), **more}
+    # tests/run.py's mark would leave the ending to it.
+    for name in ('VENDETTA_SLOT_HELD', 'VENDETTA_TEST_RUN'):
+        env.pop(name, None)
+    return env
+
+
+def leaves(directory, number):
+    """What a finished command left holds none of its locks, and only a check's own is ended."""
+    argv, flags, mark, taken, ends = KINDS[number]
+    locks, programs = directory / f'left-{number}', directory / f'programs-{number}'
+    programs.mkdir()
+    shutil.copy(shutil.which('sleep'), programs / 'sccache')
+    (programs / 'cargo').write_text(f'#!/bin/sh{LEAVES}')
+    (programs / 'cargo').chmod(0o755)
+    env = slot_env(locks, SCCACHE=str(programs / 'sccache'), RUSTC_WRAPPER='true')
+    env['PATH'] = f'{programs}:{env["PATH"]}'
+    argv = [*argv[:-1], argv[-1] + mark]
+    done = subprocess.run([str(ROOT / 'tests/slot'), *flags, *argv],
                           cwd=directory, env=env, capture_output=True, text=True, timeout=60)
-    assert done.returncode == 0, (flags, mark, done.stdout, done.stderr)
-    *during, pid = done.stdout.split()
+    said = [line.split() for line in done.stdout.splitlines()]
+    pids = {name: int(pid) for name, pid in said if name != 'lock'}
     try:
-        os.kill(int(pid), 0)
-        assert {re.sub('^(ios-checkout)-.*', r'\1', name) for name in during} == taken, (flags, mark, during)
+        assert done.returncode == 0 and set(pids) == {'left', 'kept', 'shared'}, (flags, mark, done)
+        during = {re.sub('^(ios-checkout)-.*', r'\1', name) for kind, name in said if kind == 'lock'}
+        assert during == taken, (flags, mark, during)
         for lock in locks.iterdir():
             with open(lock) as file:
                 try:
                     fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     raise AssertionError(f'a process left behind holds {lock.name} ({flags} {mark})') from None
+        alive = {name for name, pid in pids.items() if procs.alive(pid)}
+        assert alive == {'kept', 'shared'} | (set() if ends else {'left'}), (flags, mark, alive, done.stderr)
+        assert (f'{pids["left"]} sleep' in done.stderr) == ends, (flags, mark, done.stderr)
     finally:
-        os.kill(int(pid), signal.SIGKILL)
+        for pid in pids.values():
+            if procs.alive(pid):
+                os.kill(pid, signal.SIGKILL)
+
+
+def nested(directory):
+    """A check run inside another ends nothing of the outer one's, which its own tests/slot does."""
+    inner = (f'sleep 60 </dev/null >/dev/null 2>&1 & "{ROOT}/tests/slot" --light true; '  # sleep-ok: ended by tests/slot
+             'kill -0 $! && echo $!')
+    done = subprocess.run([str(ROOT / 'tests/slot'), '--integration', 'sh', '-c', inner], cwd=directory,
+                          env=slot_env(directory / 'nested'), capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and not procs.alive(int(done.stdout)), done
+
+
+def cut_off(directory):
+    """A check a signal ends leaves nothing either, though what it left is in a group of its own."""
+    command = 'set -m; sleep 60 </dev/null >/dev/null 2>&1 & set +m; echo $!; sleep 60'  # sleep-ok: cut off
+    with subprocess.Popen([str(ROOT / 'tests/slot'), '--integration', 'bash', '-c', command], cwd=directory,
+                          env=slot_env(directory / 'cut'), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, start_new_session=True) as process:
+        left = int(process.stdout.readline())
+        os.killpg(process.pid, signal.SIGTERM)
+        assert process.wait(timeout=30) == 143 and not procs.alive(left), (process.returncode, left)
 
 
 def main():
@@ -285,9 +337,13 @@ def checks():
         print('PASS a Deploy round\'s build takes no shared slot: it runs while another holds the only one')
 
         # Side by side: each has lock files of its own.
+        temp = Path(directory)
         with ThreadPoolExecutor() as pool:
-            list(pool.map(lambda number: leaves(Path(directory), number), range(len(KINDS))))
-        print('PASS a command holds its locks while it runs; a process it leaves behind holds none')
+            for case in [pool.submit(leaves, temp, number) for number in range(len(KINDS))] + [
+                    pool.submit(nested, temp), pool.submit(cut_off, temp)]:
+                case.result()
+        print('PASS every kind of slot is held while its command runs and free after, whatever that left')
+        print('PASS what a check or a build left is ended; what it started to stay, a shared daemon and a script\'s stay')
         desktop.close()
 
 
