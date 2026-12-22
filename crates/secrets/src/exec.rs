@@ -538,7 +538,7 @@ fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_j
             Err(error) => match Answer::of(&error) {
                 Answer::Lost | Answer::Stopping | Answer::HostAway => error,
                 Answer::Undecided(_) | Answer::Kept(_) => return Err(error),
-                Answer::Final => return Err(error.context("The value was not kept")),
+                Answer::Final => return Err(error.context("The worker did not keep the value")),
             },
         },
         Err(error) => return Err(error.context("The value is lost")),

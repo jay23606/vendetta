@@ -183,6 +183,8 @@ fn a_vault_whose_name_no_reference_can_hold_is_named_by_its_id() {
             ("two\tparts", "tab"),
         ] {
             assert_eq!(check(&setup, &who, args(named)).unwrap().vault.id, id);
+            let (reference, ..) = setup.secrets.save(&who, plain(named), &stop()).unwrap();
+            assert_eq!(reference.to_string(), format!("bw://{id}/Deploy"));
         }
     }
     // Named in a list of choices the same way, whatever can be written of each.
@@ -192,6 +194,49 @@ fn a_vault_whose_name_no_reference_can_hold_is_named_by_its_id() {
         text.ends_with("bw://one, one of bw:// that no reference can name"),
         "{text}"
     );
+}
+
+#[test]
+fn an_item_no_reference_could_name_is_refused_before_it_is_saved() {
+    let setup = odd(&[("t\tid", "t\tname"), (&"i".repeat(256), &"n".repeat(256))]);
+    let refused = |vault: &str, title: &str, says: &str| {
+        let ahead = SecretSaveCheckArgs {
+            title: title.into(),
+            ..args(vault)
+        };
+        let text = words(check(&setup, &me(), ahead));
+        assert!(text.contains(says), "{text}");
+        let ask = SaveAsk {
+            title: title.into(),
+            ..plain(vault)
+        };
+        let text = words(setup.secrets.save(&me(), ask, &stop()));
+        assert!(text.contains(says), "{text}");
+        kept(&text);
+    };
+    refused("t\tid", "Deploy", "neither the vault's name nor its id");
+    let slashes = "/".repeat(256);
+    refused(&"n".repeat(256), &slashes, "the title is too long");
+    assert!(saved(&setup).is_empty());
+    let short = SaveAsk {
+        title: "/".repeat(200),
+        ..plain(&"n".repeat(256))
+    };
+    setup.secrets.save(&me(), short, &stop()).unwrap();
+    // Its id is short enough: the item is saved, and named by it.
+    let setup = odd(&[("short", &"n".repeat(256))]);
+    let ask = SaveAsk {
+        title: slashes.clone(),
+        ..plain("short")
+    };
+    let (reference, ..) = setup.secrets.save(&me(), ask, &stop()).unwrap();
+    assert_eq!((reference.vault(), reference.item()), ("short", &*slashes));
+    // Nor may the owner pick such a vault on another's card.
+    let setup = odd(&[("fine", "Fine"), ("t\tid", "t\tname")]);
+    policy(&setup, r#"agent_vaults = ["bw://*"]"#);
+    asked(check(&setup, &me(), args("Fine")));
+    let card = setup.secrets.requests(&Who::Owner)[0].clone().save.unwrap();
+    assert_eq!(card.vaults.len(), 1);
 }
 
 #[test]
@@ -523,7 +568,7 @@ fn a_kept_value_ends_with_its_time_and_few_are_kept() {
     for _ in 1..KEPT_MOST {
         kept(&holds(&me()));
     }
-    assert!(holds(&me()).contains("the value is lost"));
+    assert!(holds(&me()).contains("the worker does not keep the value"));
     // One tried again keeps its place.
     let again = SaveAsk {
         request: Some(first.clone()),
@@ -543,11 +588,11 @@ fn a_kept_value_ends_with_its_time_and_few_are_kept() {
     for key in 0..KEPT_MOST {
         kept(&holds(&sandboxed("pinebox", key)));
     }
-    assert!(holds(&sandboxed("pinebox", KEPT_MOST)).contains("the value is lost"));
+    assert!(holds(&sandboxed("pinebox", KEPT_MOST)).contains("the worker does not keep the value"));
     for key in 2 * KEPT_MOST..KEPT_TOTAL {
         kept(&holds(&Who::Agent(agent(&format!("other-{key}")))));
     }
-    assert!(holds(&Who::Agent(agent("last"))).contains("the value is lost"));
+    assert!(holds(&Who::Agent(agent("last"))).contains("the worker does not keep the value"));
 }
 
 #[test]

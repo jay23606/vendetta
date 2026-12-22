@@ -154,7 +154,9 @@ impl Secrets {
         if self.requests.keep(&id, actor_of(who), held, now_ms()) {
             anyhow::anyhow!("{text}; {KEPT}{id}")
         } else {
-            anyhow::anyhow!("{text}; the value is lost: too many failed saves are kept already")
+            anyhow::anyhow!(
+                "{text}; the worker does not keep the value: too many failed saves are kept already"
+            )
         }
     }
 
@@ -202,7 +204,14 @@ impl Secrets {
             &ask.held,
         )?;
         let effective = self.effective()?;
-        let target = self.save_target(who, &effective, ask.scheme.as_deref(), &ask.vault, stop)?;
+        let target = self.save_target(
+            who,
+            &effective,
+            ask.scheme.as_deref(),
+            &ask.vault,
+            &ask.title,
+            stop,
+        )?;
         let fields: Vec<String> = ask.held.fields.keys().cloned().collect();
         self.provider_takes(who, &target, &ask.title, &fields, stop)?;
         let chosen = name_of(&target.vault);
@@ -257,6 +266,8 @@ impl Secrets {
             held,
             granted,
         } = self.place(who, ask, unsaved, stop)?;
+        // Before the item exists: from then on the answer names it, and never fails.
+        let sure = sure_reference(&scheme, &vault, &title)?;
         let outcome = self.providers.save(
             &scheme,
             &SaveArgs {
@@ -305,51 +316,48 @@ impl Secrets {
         }
         self.changed(&[Changed::Audit, Changed::Grants]);
         let item = outcome?;
-        // Names when they are unique, else the provider's ids, so the
-        // reference a save answers is never ambiguous.
-        let vault_part = match self.providers.status(&scheme, &asker, stop) {
-            Ok(status)
-                if status
-                    .vaults
-                    .iter()
-                    .filter(|found| found.name == vault.name)
-                    .count()
-                    == 1 =>
-            {
-                vault.name.clone()
-            }
-            _ => vault.id.clone(),
+        Ok((
+            self.reference_to(sure, &vault, &item, &asker, stop),
+            item,
+            granted,
+        ))
+    }
+
+    /// The reference to a saved item, by names where they are unique, else by the
+    /// provider's ids, so it is never ambiguous; `sure` when those cannot be
+    /// written.
+    fn reference_to(
+        &self,
+        sure: SecretRef,
+        vault: &VaultName,
+        item: &Item,
+        asker: &Asker,
+        stop: &AtomicBool,
+    ) -> SecretRef {
+        let (scheme, title) = (sure.scheme(), sure.item());
+        let vault_alone = self
+            .providers
+            .status(scheme, asker, stop)
+            .is_ok_and(|status| {
+                let alike = status.vaults.iter().filter(|one| one.name == vault.name);
+                alike.count() == 1
+            });
+        let alike = SearchArgs {
+            query: title.to_owned(),
+            vaults: Some(vec![vault.id.clone()]),
+            limit: MAX_SEARCH,
         };
-        let alike = self.providers.search(
-            &scheme,
-            &SearchArgs {
-                query: title.clone(),
-                vaults: Some(vec![vault.id.clone()]),
-                limit: MAX_SEARCH,
-            },
-            &asker,
-            stop,
-        );
-        let title_part = match alike {
-            Ok(found)
-                if found
-                    .items
-                    .iter()
-                    .filter(|found| found.title == title)
-                    .count()
-                    <= 1 =>
-            {
-                title.clone()
-            }
-            _ => item.id.clone(),
-        };
-        let reference = SecretRef::new(&scheme, &vault_part, &title_part, None).map_err(|_| {
-            error(
-                ErrorCode::Failed,
-                "the item is saved, but no reference can name it",
-            )
-        })?;
-        Ok((reference, item, granted))
+        let title_alone = self
+            .providers
+            .search(scheme, &alike, asker, stop)
+            .is_ok_and(|found| found.items.iter().filter(|one| one.title == title).count() <= 1);
+        let titles = [title_alone.then_some(title), Some(&item.id)];
+        let vaults = [vault_alone.then_some(&vault.name), Some(&vault.id)];
+        let named = titles.into_iter().flatten().find_map(|title| {
+            let mut vaults = vaults.into_iter().flatten();
+            vaults.find_map(|vault| SecretRef::new(scheme, vault, title, None).ok())
+        });
+        named.unwrap_or(sure)
     }
 
     /// Waits for the owner on a save request: the vault picked, and how it was
@@ -455,6 +463,14 @@ impl Secrets {
         stands?;
         Ok((vault, held, granted))
     }
+}
+
+/// A reference that names `title` in `vault`, by its id when that can be written:
+/// `save_target` let through no vault without one.
+fn sure_reference(scheme: &str, vault: &VaultName, title: &str) -> Result<SecretRef> {
+    SecretRef::new(scheme, &vault.id, title, None)
+        .or_else(|_| SecretRef::new(scheme, &vault.name, title, None))
+        .map_err(|_| error(ErrorCode::Failed, "no reference can name the item"))
 }
 
 /// Whether `requester` is `who`.

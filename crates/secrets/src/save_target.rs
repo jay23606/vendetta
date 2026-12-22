@@ -12,8 +12,9 @@ use std::{
 };
 use vendetta_protocol::secrets::{
     Actor, AgentRef, DEFAULT_FIELD, DEFAULT_WAIT_MS, ErrorCode, GrantedBy, MAX_SEARCH, MAX_WAIT_MS,
-    Policy, ProviderState, ProviderStatus, SaveTarget, Scope, SearchArgs, SecretSaveCheckAnswer,
-    SecretSaveCheckArgs, Vault, VaultName, VaultSelector, login_takes_field, valid_local_vault,
+    Policy, ProviderState, ProviderStatus, SaveTarget, Scope, SearchArgs, SecretRef,
+    SecretSaveCheckAnswer, SecretSaveCheckArgs, Vault, VaultName, VaultSelector, login_takes_field,
+    valid_local_vault,
 };
 
 /// A vault that takes a save.
@@ -27,18 +28,40 @@ pub(crate) struct Target {
 }
 
 impl Target {
-    /// `vault` among those the caller has whole (`seen`) of `scheme`'s provider.
-    fn new(scheme: &str, status: &ProviderStatus, vault: Vault, seen: &[&Vault]) -> Self {
-        Self {
+    /// `vault` among those the caller has whole (`seen`) of `scheme`'s provider;
+    /// refused when no reference could name `title` in it.
+    fn new(
+        scheme: &str,
+        status: &ProviderStatus,
+        vault: Vault,
+        seen: &[&Vault],
+        title: &str,
+    ) -> Result<Self> {
+        let all: Vec<&Vault> = status.vaults.iter().collect();
+        let nameable = |vault: &Vault| {
+            named(vault, &all, |part| {
+                SecretRef::new(scheme, part, title, None).ok()
+            })
+            .is_some()
+        };
+        if !nameable(&vault) {
+            let why = if written(scheme, &vault, &all).is_none() {
+                "neither the vault's name nor its id fits a reference (1 to 256 bytes, no control characters): save to another vault"
+            } else {
+                "the title is too long for a reference into this vault (1,024 bytes in all, each '/' and '%' as 3): give a shorter one"
+            };
+            return Err(error(ErrorCode::Failed, why));
+        }
+        Ok(Self {
             scheme: scheme.to_owned(),
             provider: status.name.clone(),
             others: seen
                 .iter()
-                .filter(|other| other.writable && other.id != vault.id)
+                .filter(|other| other.writable && other.id != vault.id && nameable(other))
                 .map(|other| name_of(other))
                 .collect(),
             vault,
-        }
+        })
     }
 }
 
@@ -140,18 +163,20 @@ impl Secrets {
 
     /// The writable vault `named` means to `who`: of `scheme`, else of the one
     /// provider with a vault of that name. Only what `who` sees whole counts or
-    /// is named; a provider that could hold it and does not answer is said.
+    /// is named; a provider that could hold it and does not answer is said. One
+    /// where no reference could name `title` is refused.
     pub(crate) fn save_target(
         &self,
         who: &Who,
         effective: &Policy,
         scheme: Option<&str>,
         named: &str,
+        title: &str,
         stop: &AtomicBool,
     ) -> Result<Target> {
         let target = match scheme {
-            Some(scheme) => self.vault_in(who, effective, scheme, named, stop)?,
-            None => self.vault_named(who, effective, named, stop)?,
+            Some(scheme) => self.vault_in(who, effective, scheme, named, title, stop)?,
+            None => self.vault_named(who, effective, named, title, stop)?,
         };
         if !target.vault.writable {
             return Err(error(ErrorCode::ReadOnly, ""));
@@ -165,6 +190,7 @@ impl Secrets {
         effective: &Policy,
         scheme: &str,
         named: &str,
+        title: &str,
         stop: &AtomicBool,
     ) -> Result<Target> {
         let asker = Asker::of(who);
@@ -218,7 +244,7 @@ impl Secrets {
                 return Err(several(named, choices));
             }
         };
-        Ok(Target::new(scheme, &status, vault, &seen))
+        Target::new(scheme, &status, vault, &seen, title)
     }
 
     fn vault_named(
@@ -226,6 +252,7 @@ impl Secrets {
         who: &Who,
         effective: &Policy,
         named: &str,
+        title: &str,
         stop: &AtomicBool,
     ) -> Result<Target> {
         let asker = Asker::of(who);
@@ -268,7 +295,7 @@ impl Secrets {
                 }
             }
         }
-        let mut found: Vec<(String, Target)> = Vec::new();
+        let mut found: Vec<(String, Result<Target>)> = Vec::new();
         let mut silent = Vec::new();
         for scheme in schemes {
             let status = match self.ready(&scheme, &asker, stop) {
@@ -286,7 +313,7 @@ impl Secrets {
             for vault in matching(&seen, named) {
                 found.push((
                     choice(&scheme, vault, &seen),
-                    Target::new(&scheme, &status, vault.clone(), &seen),
+                    Target::new(&scheme, &status, vault.clone(), &seen, title),
                 ));
             }
         }
@@ -331,7 +358,7 @@ impl Secrets {
                 ),
             ));
         }
-        Ok(target)
+        target
     }
 
     /// What lets a save into `target` through without a card, if anything does.
@@ -456,8 +483,14 @@ impl Secrets {
             }
         }
         check_save(&args.title, fields.iter().map(String::as_str), &details)?;
-        let target =
-            self.save_target(who, &effective, args.scheme.as_deref(), &args.vault, stop)?;
+        let target = self.save_target(
+            who,
+            &effective,
+            args.scheme.as_deref(),
+            &args.vault,
+            &args.title,
+            stop,
+        )?;
         self.provider_takes(who, &target, &args.title, &fields, stop)?;
         let answer = SecretSaveCheckAnswer {
             scheme: target.scheme.clone(),
@@ -529,7 +562,14 @@ impl Secrets {
         self.save_stands(&granted, false)?;
         let vault = vault.unwrap_or(save.vault);
         // Asked a while ago: it may be locked by now.
-        self.save_target(who, effective, Some(&save.scheme), &vault.id, stop)?;
+        self.save_target(
+            who,
+            effective,
+            Some(&save.scheme),
+            &vault.id,
+            &save.title,
+            stop,
+        )?;
         Ok(SecretSaveCheckAnswer {
             scheme: save.scheme,
             vault,

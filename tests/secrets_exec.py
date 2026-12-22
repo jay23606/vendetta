@@ -14,7 +14,8 @@ used, or a revoked one, runs nothing); a denied one runs nothing; `save` puts
 a value from stdin or `--from` into a vault without it reaching the agent,
 minting once and only when the save will be taken: a vault that is missing,
 unseen, read-only, locked, or named alike in two providers, a bad title, and an
-undecided or denied card each run no command and say why; a save that fails
+undecided or denied card each run no command and say why; a vault whose name no
+reference can hold is named by its id, or refused as early; a save that fails
 after the command keeps the value in the worker for `--request`, also when the
 worker restarts meanwhile, and prints no more than its code of what a provider
 said; `save` asks the owner unless `save_vaults` names the vault, and the owner
@@ -60,6 +61,7 @@ ASKED = 'vt-fixture-asked-Pw4Rz8Qe1Ty6Ko3M'
 NEW = {'saved': SAVED, 'picked': PICKED, 'minted': MINTED, 'minted-once': MINTED_TWICE, 'asked': ASKED,
        'kept': KEPT, 'restarted': RESTARTED, 'held': HELD, 'piped': PIPED}
 PENDING_EXIT = 75
+LONG = 'я' * 144
 APP = 'test://Agents/GitHub App'
 APP_TOKEN = 'vt-fixture-app-token-Rk4Wn8Pz1Hc6'
 
@@ -216,7 +218,11 @@ def main():
         other.mkdir()
         (other / 'items.json').write_text(json.dumps({'items': [], 'vaults': [
             {'id': 'o-agents', 'name': 'Agents', 'writable': True},
-            {'id': 'o-spare', 'name': 'Spare', 'writable': True}]}))
+            {'id': 'o-spare', 'name': 'Spare', 'writable': True},
+            # Names no reference can hold: too long, and with a control character.
+            {'id': 'o-long', 'name': LONG, 'writable': True},
+            {'id': 'o-tab', 'name': 'two\tparts', 'writable': True},
+            {'id': 'o\tid', 'name': 'three\tparts', 'writable': True}]}))
         world.write_config(fake.table(other, 'other-secrets', 'other'))
         github = GitHub(public)
         world.stack.callback(github.close)
@@ -594,6 +600,38 @@ def main():
         world.check('save --from runs its command only once the vault, by its plain name, takes the save',
                     save_checked_first)
 
+        def save_into_an_odd_name():
+            world.reset()
+            world.policy(agent_vaults=['other://*'], save_vaults=['other://*'])
+            source.write_text(MINTED)
+            # The worker's memory holds this one throughout: it is the same worker to the end.
+            request = kept_request(a1.cli('save', '--vault', 'Nowhere', '--title', 'Waits', stdin=PIPED))
+            for vault, named in (('o-long', 'o-long'), (LONG, 'o-long'), ('o-tab', 'o-tab'), ('two\tparts', 'o-tab'),
+                                 ('other://o-tab', 'o-tab')):
+                runs.unlink(missing_ok=True)
+                title = f'Odd {len(fake.calls(other, "save"))}'
+                result = a1.cli(*mint(title, '--vault', vault))
+                clean(result)
+                assert result['code'] == 0 and f'Saved other://{named}/{title}' in result['stdout'], result
+                saved = fake.calls(other, 'save')[-1]['args']
+                assert (saved['vault'], saved['title']) == (named, title), saved
+            done = world.cli('save', '--vault', 'o-long', '--title', 'By the owner', stdin=MINTED)
+            assert done.returncode == 0 and 'Saved other://o-long/By the owner' in done.stdout, world.redact(done.stderr)
+            # One that neither its name nor its id can name takes no save, and runs no command.
+            runs.unlink(missing_ok=True)
+            before = len(fake.calls(other, 'save'))
+            for vault in ('three\tparts', 'o\tid'):
+                result = a1.cli(*mint('Never', '--vault', vault))
+                clean(result)
+                assert result['code'] not in (0, PENDING_EXIT), result
+                assert "neither the vault's name nor its id" in result['stderr'], result
+            assert not runs.exists() and len(fake.calls(other, 'save')) == before
+            result = a1.cli('save', '--vault', 'Spare', '--title', 'Waited', '--request', request)
+            clean(result)
+            assert result['code'] == 0, result
+        world.check('a vault whose name no reference can hold is saved into by its id, or refused before the '
+                    'command, and the worker lives', save_into_an_odd_name)
+
         def save_fails_after():
             world.reset()
             world.policy(agent_vaults=['test://Agents', 'other://Spare'],
@@ -661,7 +699,7 @@ def main():
                                     env=world.env, capture_output=True, text=True, timeout=60, input=PIPED,
                                     start_new_session=True)
             assert script.returncode not in (0, PENDING_EXIT), script.returncode
-            assert 'The value was not kept' in script.stderr and 'owner_only: secret_save is for' in script.stderr, \
+            assert 'The worker did not keep the value' in script.stderr and 'owner_only: secret_save is for' in script.stderr, \
                 world.redact(script.stderr)
             assert 'does not answer' not in script.stderr and '--request' not in script.stderr, \
                 world.redact(script.stderr)
