@@ -258,6 +258,32 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "approval")
     }
 
+    func testAStoppedSandboxsCardsTakeNoAnswer() {
+        let app = launch()
+        app.launchEnvironment["MUX_SANDBOX_DOWN"] = "t-approval,t-question"
+        app.launch()
+        openChat(app, "topic-t-approval")
+        XCTAssertTrue(app.staticTexts["unreachable-composer-note"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Push the release and its tag"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Allow once"].exists)
+        XCTAssertFalse(app.otherElements["approval-banner"].exists)
+        screenshot(app, "approval-sandbox-stopped")
+        app.open(URL(string: "vendetta://topic/t-question")!)
+        XCTAssertTrue(app.buttons["option-1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["option-1"].isEnabled)
+        screenshot(app, "question-sandbox-stopped")
+    }
+
+    func testADialogWithoutButtonsSaysWhereToAnswer() {
+        let app = launch()
+        app.launchEnvironment["MUX_DIALOG_IN_TERMINAL"] = "1"
+        app.launch()
+        openChat(app, "topic-t-approval")
+        XCTAssertTrue(app.otherElements["approval-banner"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Allow once"].exists)
+        screenshot(app, "approval-in-terminal")
+    }
+
     func testAnEditedFilesLinesOpenInPlaceAndClose() {
         let app = launch("paired", ["-UITestLiveDiffs"])
         openChat(app, "topic-t-running")

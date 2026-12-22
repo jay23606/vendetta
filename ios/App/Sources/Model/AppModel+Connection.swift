@@ -242,7 +242,18 @@ extension AppModel {
         return false
     }
 
-    /// The workers a project's chats run on, in name order, while the coordinator has more than one.
+    /// Why a chat's agent hears nothing from here; none in reach. As its shown state (`headState`): an ended
+    /// one runs nowhere, so its sandbox down says nothing of it, and a message starts it again.
+    func outOfReach(_ topic: Topic?) -> OutOfReach? {
+        guard let topic else { return nil }
+        if let host = unreachableWorker(topic) { return .host(host) }
+        if let note = topic.access.composerNote { return .share(note: note) }
+        if let sandbox = topic.sandbox, let down = sandbox.stateLabel, shownState(topic) != .exited {
+            return .sandbox(name: sandbox.name, down: down)
+        }
+        return nil
+    }
+
     /// The worker a chat's agent runs on while it is out of reach: the app is direct
     /// to another worker, which only the coordinator relays to (`workerUnreachable`).
     func unreachableWorker(_ topic: Topic?) -> WireTopicWorker? {
@@ -271,6 +282,15 @@ extension AppModel {
     var unreachableDirect: Bool {
         _ = direct
         return directId != nil
+    }
+
+    /// The note in the composer's place of a chat out of reach.
+    func note(_ gone: OutOfReach) -> String {
+        switch gone {
+        case .host(let worker): unreachableNote(worker.name)
+        case .share(let note): note
+        case .sandbox(let name, let down): "\(name) is \(down), so this chat is read-only."
+        }
     }
 
     /// The note in a read-only chat's composer's place, naming its worker, worded for why
@@ -808,4 +828,15 @@ extension AppModel {
 
     // MARK: Sending
 
+}
+
+/// What keeps a chat's agent from hearing an answer given here: its host, the share, or its sandbox.
+enum OutOfReach: Equatable {
+    case host(WireTopicWorker)
+    case share(note: String)
+    case sandbox(name: String, down: String)
+
+    var host: WireTopicWorker? {
+        if case .host(let worker) = self { worker } else { nil }
+    }
 }

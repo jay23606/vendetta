@@ -250,7 +250,7 @@ extension AppModel {
             words.unread = feed.look.unread
             words.starting = topic.starting || topic.declared?.failed != nil
             words.putAway = topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
-            words.preview = asks ? asking?.text : feed.lines.subtitle
+            words.preview = asks ? asking?.text : feed.lines.said
             words.team = team
             words.subagents = feed.subagents.count
             var strip = StripLine.Facts(state: state)

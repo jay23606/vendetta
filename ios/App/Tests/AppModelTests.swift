@@ -3223,6 +3223,43 @@ extension AppModelTests {
         XCTAssertEqual(model.path, [.topic("t-coach")])
     }
 
+    /// A chat's cards, queue, note and info window all ask this: its host, its sandbox or the share, as its shown state.
+    func testAChatIsOutOfReachWithItsHostItsSandboxOrItsShare() async throws {
+        MockSocket.stoppedSandboxes = ["t-approval", "t-master"]
+        addTeardownBlock { @MainActor in MockSocket.stoppedSandboxes = [] }
+        let model = try await sharedModel()
+        func gone(_ id: String) throws -> OutOfReach? { model.outOfReach(try XCTUnwrap(model.state.topics[id])) }
+        let stopped = try XCTUnwrap(gone("t-approval"))
+        XCTAssertEqual(stopped, .sandbox(name: "home", down: "stopped"))
+        XCTAssertEqual(model.note(stopped), "home is stopped, so this chat is read-only.")
+        // Nobody knows what it waits on now: neither its state nor its words ask.
+        XCTAssertEqual(model.headState(try XCTUnwrap(model.state.topics["t-approval"])), .unknown)
+        XCTAssertNil(model.feed("t-approval").words.ask)
+        XCTAssertEqual(try gone("ts3"), .share(note: "Boris's Vendetta is not reachable. What shows is the last it sent."))
+        XCTAssertNil(try gone("ts1"), "Ana's answers")
+        XCTAssertNil(try gone("t-question"))
+        // An ended one runs nowhere: a message starts it again, whatever its sandbox does.
+        XCTAssertEqual(model.state.topics["t-pantry"]?.sandbox?.state, .stopped)
+        XCTAssertNil(try gone("t-pantry"))
+    }
+
+    /// A row's last words are the kit's, whatever tool the agent has open.
+    func testARowsLastWordsAreTheKits() async throws {
+        MockSocket.stoppedSandboxes = ["t-master"]
+        addTeardownBlock { @MainActor in MockSocket.stoppedSandboxes = [] }
+        let model = model()
+        model.start()
+        let ready = await wait { model.isOnline && model.synced && model.feed("t-master").words.last != nil }
+        XCTAssertTrue(ready)
+        var compared = 0
+        for (id, topic) in model.state.topics {
+            guard let last = model.feed(id).words.last else { continue }
+            compared += 1
+            XCTAssertEqual(last, model.state.rowPreview(id, state: topic.state), id)
+        }
+        XCTAssertGreaterThan(compared, 0)
+    }
+
     /// Direct to desk, whose app names no other worker's chat, vm's chat is still vm's: out of
     /// reach, and a send there is refused where the owner sees it, never shown as sent.
     func testDirectToDeskAVmChatIsOutOfReachAndASendThereIsRefused() async throws {
@@ -4124,9 +4161,9 @@ extension AppModelTests {
     func testTheHomeListGroupsByStateAndSaysWhatEachChatWaitsOn() async throws {
         let model = model()
         model.start()
-        let ready = await wait { model.feed("t-question").lines.subtitle.contains("Which storage backend") }
+        let ready = await wait { model.feed("t-question").words.ask?.contains("Which storage backend") == true }
         XCTAssertTrue(ready)
-        XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
+        XCTAssertTrue(model.feed("t-approval").words.ask?.contains("git push origin main") == true)
         let grouped = await wait { model.stateGroups.first?.id == "needs_you" }
         // A project's screen counts by those sections, of its own chats.
         XCTAssertEqual(model.standing(["t-question", "t-lead"]), "1 needs you · 1 working")

@@ -264,8 +264,7 @@ struct EndedComposerNote: View {
     }
 }
 
-/// In the message box while the chat's worker is out of reach: the app is direct to another worker,
-/// and nothing reaches this one until the coordinator is back.
+/// In the message box while nothing reaches the chat's agent (`AppModel.outOfReach`).
 struct UnreachableComposerNote: View {
     var note: String
 

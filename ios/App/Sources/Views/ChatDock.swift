@@ -257,8 +257,8 @@ struct WorkSheet: View {
         let cards = feed.cards?.cards ?? []
         let items = feed.queue?.items ?? []
         let dropped = feed.dropped ?? []
-        // Its host takes no word on them while it is out of reach.
-        let away = model.unreachableWorker(feed.topic) != nil
+        // Nothing takes a word on them while it is out of reach.
+        let away = model.outOfReach(feed.topic) != nil
         Section {
             if feed.queue?.paused == true {
                 VStack(alignment: .leading, spacing: 4) {
@@ -363,7 +363,7 @@ struct QueuedCardView: View {
             Text(card.text).secondFont().foregroundStyle(Quiet.ink).lineLimit(lines)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(moves)
-            let actions = model.unreachableWorker(model.feed(topic).topic) == nil ? card.actions : []
+            let actions = model.outOfReach(model.feed(topic).topic) == nil ? card.actions : []
             HStack(spacing: 20) {
                 if card.sending || !headed {
                     Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)

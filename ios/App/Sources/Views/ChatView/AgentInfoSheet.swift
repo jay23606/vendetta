@@ -157,7 +157,7 @@ struct AgentInfoSheet: View {
 
     /// Its state in words with what it does or waits for, and since when. A start's words move with the clock.
     @ViewBuilder private func head(_ info: Topic) -> some View {
-        if let start = feed.start, model.unreachableWorker(info) == nil {
+        if let start = feed.start, model.outOfReach(info) == nil {
             TimelineView(.periodic(from: .now, by: startTick)) { context in head(info, start: start.view(at: context.date)) }
         } else {
             head(info, start: nil)
@@ -165,7 +165,7 @@ struct AgentInfoSheet: View {
     }
 
     private func head(_ info: Topic, start: StartView?) -> some View {
-        let away = model.unreachableWorker(info)
+        let away = model.outOfReach(info)
         let state = model.headState(info)
         // As the strip leads, without the step in hand; where it says nothing, and once ended, its state.
         let words = start?.title ?? (state == .exited ? nil : feed.headline?.text) ?? state.label

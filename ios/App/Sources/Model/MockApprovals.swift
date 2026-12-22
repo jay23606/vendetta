@@ -72,6 +72,9 @@ extension MockSocket {
         return .object(value)
     }
 
+    /// `MUX_DIALOG_IN_TERMINAL=1`: Deploy waits on a dialog only its terminal holds.
+    nonisolated(unsafe) static var dialogsInTerminal = ProcessInfo.processInfo.environment["MUX_DIALOG_IN_TERMINAL"] != nil
+
     /// With `MUX_UNANSWERABLE` set to a reason (`exited`, `restarted`,
     /// `vendetta_restarted`, `closed`, `unreachable`), every press on an open
     /// approval or question is refused as the router refuses one that can no
