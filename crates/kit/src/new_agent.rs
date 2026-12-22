@@ -1,0 +1,744 @@
+//! A new agent's form, for both apps: from what the owner picked, what it
+//! shows, what it refuses and why, and what `agents create` names, so that
+//! what the form shows is what it sends. Its cases are
+//! `fixtures/kit/new_agent.json`.
+
+use std::borrow::Cow;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use vendetta_app_wire::{AgentLogin, Harness, LaunchOptions, LaunchProvider, ProjectPlace};
+
+use crate::launch::{self, HOST, KitLaunchPick, LaunchProject, PlaceView, THIS_COMPUTER};
+use crate::logins::{self, KitLoginEntry};
+use crate::placement;
+use crate::words::provider_name;
+
+/// What the owner picked so far.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NewAgentAsk {
+    pub project: Option<LaunchProject>,
+    /// The place picked; none is the project's default.
+    pub place: Option<String>,
+    /// That place as the project last listed it, which words it once it is gone.
+    pub seen: Option<ProjectPlace>,
+    /// The harness picked; empty is the server's default.
+    pub provider: String,
+    /// The harness the login, model, effort and team below were picked for.
+    pub picked_for: String,
+    pub login: Option<AgentLogin>,
+    pub pick: KitLaunchPick,
+    pub team: KitLaunchPick,
+    pub manager: bool,
+    /// The app's own computer by name, when known.
+    pub own: Option<String>,
+}
+
+/// The computer an agent starts on, in words, and its sandbox there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitHostWords {
+    /// "vm", "This computer"; for a shared project "Ana’s sandbox".
+    pub host: String,
+    /// "shop", "new sandbox", or "sandbox" where its name is not known.
+    pub sandbox: Option<String>,
+    /// Both, as a screen reader says them: "vm, sandbox shop".
+    pub said: String,
+}
+
+/// A harness the form offers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitHarnessChoice {
+    /// Empty for the server's default.
+    pub id: String,
+    /// "Codex", "Default (Claude)".
+    pub name: String,
+    /// Why the place shown refuses it: it shows grayed.
+    pub reason: Option<String>,
+}
+
+/// The form for what was picked.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitNewAgent {
+    /// Where it starts; none for a shared project and one that lists no place.
+    pub place: Option<PlaceView>,
+    /// The place picked is no longer among the project's.
+    pub lost: bool,
+    pub host: KitHostWords,
+    /// It starts in a sandbox, which decides its login itself.
+    pub sandbox: bool,
+    pub harnesses: Vec<KitHarnessChoice>,
+    /// The one of `harnesses` it starts with.
+    pub provider: String,
+    /// The harness that is, the default by its id; empty when none runs there.
+    pub runs: String,
+    /// The Login row, the login a start takes selected; empty in a sandbox.
+    pub logins: Vec<KitLoginEntry>,
+    /// The login picked gave way to that one.
+    pub login_dropped: bool,
+    /// The harness's models offered there, by index.
+    pub models: Vec<u32>,
+    pub pick: KitLaunchPick,
+    pub team: KitLaunchPick,
+    /// What starting there brings about first, or why the project or place cannot.
+    pub note: String,
+    /// What the place's rules refuse, a line each.
+    pub notes: Vec<String>,
+    /// Why nothing starts as picked; none when Start does.
+    pub refused: Option<String>,
+    /// What `create` names of all this, as JSON.
+    pub create: String,
+    /// The options and harnesses are known, so picks this form dropped are gone.
+    pub settled: bool,
+}
+
+/// A project's row in the form's list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitProjectRow {
+    /// Where its agents start: "desk · sandbox shop", "Shared by Ana, in their sandbox".
+    pub host: String,
+    /// What starting there does in the folder's place: Chats' new folder, a clone first.
+    pub status: Option<String>,
+    /// Its folder as people read it.
+    pub folder: String,
+    /// All of it on one line.
+    pub line: String,
+    /// Why it cannot be picked: no place of it starts the harness picked.
+    pub no_pick: Option<String>,
+    /// Why a tap cannot start it at once, on its own place.
+    pub no_start: Option<String>,
+}
+
+/// Words the form's two layouts share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitNewAgentWords {
+    pub team_empty: String,
+    /// Under a project's places, where it has a default to change.
+    pub default_place: String,
+    /// The Master's button, and its name for a screen reader.
+    pub to_master: String,
+    pub to_master_said: String,
+}
+
+pub fn words() -> KitNewAgentWords {
+    KitNewAgentWords {
+        team_empty: "No agents yet: it can start its own.".into(),
+        default_place: "Change the default in the project's settings.".into(),
+        to_master: "To Master".into(),
+        to_master_said: "Send to Master".into(),
+    }
+}
+
+const NOT_ALLOWED: &str = "Not allowed here";
+const CHATS_NOTE: &str = "A new folder for each chat";
+
+/// "Codex can't start here: Codex stays off the GPU box".
+fn cannot_start(name: &str, reason: &str) -> String {
+    format!("{name} can't start here: {reason}")
+}
+
+fn shared_by(project: &LaunchProject) -> Option<&str> {
+    project.group.as_ref()?;
+    Some(project.by.as_deref().unwrap_or("someone"))
+}
+
+/// What every form and row reads: the server's options and harnesses.
+struct Known<'a> {
+    options: Option<&'a LaunchOptions>,
+    harnesses: &'a [Harness],
+}
+
+impl Known<'_> {
+    fn default_provider(&self) -> &str {
+        self.options.map_or("", |options| &options.default_provider)
+    }
+
+    /// A pick by its harness's id.
+    fn effective<'a>(&'a self, provider: &'a str) -> &'a str {
+        if provider.is_empty() {
+            self.default_provider()
+        } else {
+            provider
+        }
+    }
+
+    fn name(&self, provider: &str) -> String {
+        provider_name(self.harnesses, provider)
+    }
+
+    fn listed(&self, provider: &str) -> Option<&LaunchProvider> {
+        self.options?
+            .providers
+            .iter()
+            .find(|p| p.provider == provider)
+    }
+
+    /// The harnesses a sandbox runs.
+    fn sandboxed(&self) -> Vec<&Harness> {
+        self.harnesses
+            .iter()
+            .filter(|h| h.launchable && h.capabilities.iter().any(|c| c == "sandboxes"))
+            .collect()
+    }
+
+    /// The harnesses a host runs, the `picked` one too until they are known.
+    fn launchable(&self, picked: &str) -> Vec<String> {
+        if self.options.is_none() && self.harnesses.is_empty() && !picked.is_empty() {
+            return vec![picked.to_owned()];
+        }
+        match self.options {
+            Some(options) => options
+                .providers
+                .iter()
+                .map(|p| p.provider.clone())
+                .collect(),
+            None => self
+                .harnesses
+                .iter()
+                .filter(|h| h.launchable)
+                .map(|h| h.id.clone())
+                .collect(),
+        }
+    }
+
+    /// Why rules keep `provider` off `place`.
+    fn denied(&self, place: Option<&str>, provider: &str) -> Option<String> {
+        let verdict = placement::verdict(self.options?, place?, self.effective(provider));
+        verdict
+            .denied
+            .then(|| verdict.reason.unwrap_or_else(|| NOT_ALLOWED.into()))
+    }
+
+    /// Why the pick `provider` does not run in a sandbox.
+    fn out_of_sandbox(&self, provider: &str) -> Option<String> {
+        if self.harnesses.is_empty() {
+            return None;
+        }
+        let sandboxed = self.sandboxed();
+        if sandboxed.is_empty() {
+            return Some("Its sandbox runs no agents".into());
+        }
+        if provider.is_empty() || sandboxed.iter().any(|h| h.id == provider) {
+            return None;
+        }
+        let names: Vec<&str> = sandboxed.iter().map(|h| h.name.as_str()).collect();
+        Some(format!("Its sandbox runs {} only", names.join(", ")))
+    }
+}
+
+/// The place rules read: this worker's host with no project, none in a shared
+/// project or a sandbox no place names.
+fn ruled<'a>(shown: Option<&'a ProjectPlace>, sandbox: bool) -> Option<&'a str> {
+    match shown {
+        Some(place) => Some(&place.place),
+        None => (!sandbox).then_some(HOST),
+    }
+}
+
+/// Why a project no longer listed starts nothing.
+fn gone(project: &LaunchProject) -> Option<String> {
+    project.gone.then(|| match shared_by(project) {
+        Some(by) => format!("{by}’s Vendetta is unreachable"),
+        None => format!("{} is no longer listed", project.name),
+    })
+}
+
+fn host_words(
+    project: Option<&LaunchProject>,
+    place: Option<&PlaceView>,
+    sandbox: bool,
+    own: Option<&str>,
+) -> KitHostWords {
+    if let Some(by) = project.and_then(shared_by) {
+        let host = format!("{by}’s sandbox");
+        return KitHostWords {
+            said: host.clone(),
+            host,
+            sandbox: None,
+        };
+    }
+    let host = place
+        .and_then(|place| place.host.as_deref())
+        .or(own)
+        .unwrap_or(THIS_COMPUTER);
+    let inside = place
+        .and_then(|place| place.sandbox_name.clone())
+        .or_else(|| sandbox.then(|| "sandbox".to_owned()));
+    let said = match &inside {
+        Some(name) if name.ends_with("sandbox") => format!("{host}, {name}"),
+        Some(name) => format!("{host}, sandbox {name}"),
+        None => host.to_owned(),
+    };
+    KitHostWords {
+        host: host.to_owned(),
+        sandbox: inside,
+        said,
+    }
+}
+
+/// The form for `ask`.
+pub fn new_agent(
+    ask: &NewAgentAsk,
+    options: Option<&LaunchOptions>,
+    harnesses: &[Harness],
+) -> KitNewAgent {
+    let known = Known { options, harnesses };
+    let project = ask.project.as_ref();
+    let shown = project.and_then(|p| p.shown(ask.place.as_deref(), ask.seen.as_ref()));
+    let lost = matches!(shown, Some(Cow::Owned(_)));
+    let shown = shown.as_deref();
+    let sandbox = project.is_some_and(|p| p.in_sandbox(shown));
+    let place = project
+        .zip(shown)
+        .map(|(p, place)| launch::place_view(place, &p.name, p.chats));
+    let ruled = ruled(shown, sandbox);
+    let host = host_words(project, place.as_ref(), sandbox, ask.own.as_deref());
+
+    let offered: Vec<(String, String)> = if sandbox {
+        known
+            .sandboxed()
+            .iter()
+            .map(|h| (h.id.clone(), h.name.clone()))
+            .collect()
+    } else {
+        let default = known.default_provider();
+        let named = (!default.is_empty()).then(|| known.name(default));
+        std::iter::once((String::new(), launch::default_label(named.as_deref())))
+            .chain(known.launchable(&ask.provider).into_iter().map(|id| {
+                let name = known.name(&id);
+                (id, name)
+            }))
+            .collect()
+    };
+    let choices: Vec<KitHarnessChoice> = offered
+        .into_iter()
+        .map(|(id, name)| KitHarnessChoice {
+            reason: known.denied(ruled, &id),
+            id,
+            name,
+        })
+        .collect();
+    // The harness picked while it is offered there, else the default, else
+    // Claude in a sandbox, else the first; each only where the rules let it.
+    let order = if sandbox {
+        [ask.provider.as_str(), known.default_provider(), "claude"]
+    } else {
+        [ask.provider.as_str(), "", ""]
+    };
+    let listed = |id: &str| choices.iter().find(|choice| choice.id == id);
+    let allowed = order
+        .iter()
+        .filter_map(|id| listed(id))
+        .chain(&choices)
+        .find(|choice| choice.reason.is_none());
+    let chosen = allowed.or_else(|| order.iter().find_map(|id| listed(id)).or(choices.first()));
+    let provider = chosen.map(|choice| choice.id.clone()).unwrap_or_default();
+    let runs = if chosen.is_some() {
+        known.effective(&provider).to_owned()
+    } else {
+        String::new()
+    };
+
+    let same = known.effective(&ask.picked_for) == runs;
+    // The computer by its name, or none where nothing names it.
+    let computer = place
+        .as_ref()
+        .and_then(|place| place.host.as_deref())
+        .or(ask.own.as_deref());
+    let mut entries = match (options, ruled) {
+        (Some(options), Some(place)) if !sandbox => logins::row(options, place, &runs, computer),
+        _ => Vec::new(),
+    };
+    let kept = ask.login.as_ref().filter(|_| same).and_then(|login| {
+        entries
+            .iter()
+            .position(|entry| entry.allowed && entry.is(login))
+    });
+    if let Some(kept) = kept {
+        for (index, entry) in entries.iter_mut().enumerate() {
+            entry.selected = index == kept;
+        }
+    }
+    let taken = entries.iter().find(|entry| entry.selected);
+
+    let models = known.listed(&runs).map_or(&[][..], |p| &p.models);
+    let on_login = match (options, taken) {
+        (Some(options), Some(login)) => {
+            logins::models(options, &runs, &login.provider, &login.source)
+        }
+        _ => (0..models.len() as u32).collect(),
+    };
+    let ids: Vec<String> = models.iter().map(|model| model.id.clone()).collect();
+    let efforts = harnesses
+        .iter()
+        .find(|h| h.id == runs)
+        .map_or(&[][..], |h| &h.efforts);
+    let mut pick = launch::kept_pick(&ask.pick, same, &ids, efforts);
+    // A suggested model another login runs gives way; a typed one stays.
+    if let Some(model) = &pick.model
+        && ids.contains(model)
+        && !on_login.iter().any(|index| ids[*index as usize] == *model)
+    {
+        pick.model = None;
+    }
+    let team = launch::kept_pick(&ask.team, same, &ids, efforts);
+
+    let mut notes = Vec::new();
+    for choice in choices.iter().filter(|choice| !choice.id.is_empty()) {
+        if let Some(reason) = &choice.reason {
+            notes.push(cannot_start(&choice.name, reason));
+        }
+    }
+    let harness_denied = chosen.and_then(|choice| choice.reason.as_deref());
+    if harness_denied.is_none() {
+        notes.extend(entries.iter().filter_map(|login| {
+            let reason = login.reason.as_deref()?;
+            Some(format!("{} can't be used here: {reason}", login.label))
+        }));
+    }
+    let blocked = project.and_then(gone).or_else(|| {
+        let place = place.as_ref()?;
+        (!place.starts).then(|| place.note.clone())
+    });
+    let note = blocked
+        .clone()
+        .or_else(|| place.as_ref().map(|place| place.note.clone()))
+        .unwrap_or_default();
+    let problem = |pick: &KitLaunchPick| pick.model.as_deref().and_then(launch::model_problem);
+    let refused = if project.is_none() {
+        Some("Choose a project first".into())
+    } else {
+        blocked
+            .or_else(|| sandbox.then(|| known.out_of_sandbox("")).flatten())
+            .or_else(|| harness_denied.map(|reason| cannot_start(&known.name(&runs), reason)))
+            .or_else(|| problem(&pick))
+            .or_else(|| ask.manager.then(|| problem(&team)).flatten())
+    };
+
+    let mut create = match project.map(|p| p.create_args(ask.place.as_deref())) {
+        Some(Value::Object(args)) => args,
+        _ => Map::new(),
+    };
+    if !provider.is_empty() {
+        create.insert("provider".into(), provider.as_str().into());
+    }
+    create.extend(set(&pick));
+    if let Some(login) = taken {
+        create.insert(
+            "login".into(),
+            json!({"provider": login.provider, "source": login.source}),
+        );
+    }
+    let set_team = set(&team);
+    if ask.manager && !set_team.is_empty() && !runs.is_empty() {
+        create.insert("team".into(), json!({ runs.as_str(): set_team }));
+    }
+    KitNewAgent {
+        place,
+        lost,
+        host,
+        sandbox,
+        provider,
+        runs,
+        login_dropped: ask.login.is_some() && kept.is_none(),
+        models: on_login,
+        pick,
+        team,
+        note,
+        notes,
+        refused,
+        create: Value::Object(create).to_string(),
+        settled: options.is_some() && !harnesses.is_empty(),
+        harnesses: choices,
+        logins: entries,
+    }
+}
+
+/// The parts of a pick `create` names.
+fn set(pick: &KitLaunchPick) -> Map<String, Value> {
+    let model = pick.model.as_deref().and_then(launch::typed_model);
+    let effort = pick.effort.clone().filter(|effort| !effort.is_empty());
+    [("model", model), ("effort", effort)]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.to_owned(), value?.into())))
+        .collect()
+}
+
+/// Each project's row, for the harness picked in `ask`; its project and
+/// place are not read: a row speaks for its own.
+pub fn rows(
+    projects: &[LaunchProject],
+    ask: &NewAgentAsk,
+    options: Option<&LaunchOptions>,
+    harnesses: &[Harness],
+) -> Vec<KitProjectRow> {
+    let known = Known { options, harnesses };
+    projects
+        .iter()
+        .map(|project| row(project, ask, &known))
+        .collect()
+}
+
+fn row(project: &LaunchProject, ask: &NewAgentAsk, known: &Known) -> KitProjectRow {
+    let shown = project.shown(None, None);
+    let shown = shown.as_deref();
+    let view = shown.map(|place| launch::place_view(place, &project.name, project.chats));
+    let sandbox = project.in_sandbox(shown);
+    let words = host_words(Some(project), view.as_ref(), sandbox, ask.own.as_deref());
+    let folder = launch::short_path(&project.cwd);
+    let (host, status, folder) = if let Some(by) = shared_by(project) {
+        (
+            format!("Shared by {by}, in their sandbox"),
+            None,
+            String::new(),
+        )
+    } else {
+        let host = match words.sandbox.as_deref() {
+            Some("sandbox") => format!("{} · sandbox", words.host),
+            Some(name) => format!("{} · sandbox {name}", words.host),
+            None => words.host,
+        };
+        // Its folder is another host's while the one it starts on has none.
+        let status = if project.chats {
+            Some(CHATS_NOTE.to_owned())
+        } else {
+            view.as_ref()
+                .filter(|_| shown.is_some_and(|place| place.checkout.is_none()))
+                .map(|view| view.status.clone())
+        };
+        (host, status, folder)
+    };
+    let end = status.as_deref().unwrap_or(&folder);
+    let line = if end.is_empty() {
+        host.clone()
+    } else {
+        format!("{host} · {end}")
+    };
+    // Another of its places may still take the pick.
+    let no_pick = takes_not(project, shown, &ask.provider, known).filter(|_| {
+        project
+            .places
+            .iter()
+            .all(|place| takes_not(project, Some(place), &ask.provider, known).is_some())
+    });
+    KitProjectRow {
+        host,
+        status,
+        folder,
+        line,
+        no_pick,
+        no_start: stops(project, shown, &ask.provider, known),
+    }
+}
+
+/// Why nothing starts in `project` at `place`, whatever the harness.
+fn cannot(project: &LaunchProject, place: Option<&ProjectPlace>) -> Option<String> {
+    gone(project).or_else(|| {
+        let view = launch::place_view(place?, &project.name, project.chats);
+        (!view.starts).then_some(view.note)
+    })
+}
+
+/// Why the form at `place` cannot keep the pick `provider`: the default gives
+/// way to a harness the place takes, a pick does not.
+fn takes_not(
+    project: &LaunchProject,
+    place: Option<&ProjectPlace>,
+    provider: &str,
+    known: &Known,
+) -> Option<String> {
+    if !provider.is_empty() {
+        return stops(project, place, provider, known);
+    }
+    cannot(project, place).or_else(|| {
+        project
+            .in_sandbox(place)
+            .then(|| known.out_of_sandbox(""))
+            .flatten()
+    })
+}
+
+/// Why `provider`, as picked, starts nothing in `project` at `place`.
+fn stops(
+    project: &LaunchProject,
+    place: Option<&ProjectPlace>,
+    provider: &str,
+    known: &Known,
+) -> Option<String> {
+    let sandbox = project.in_sandbox(place);
+    let ruled = ruled(place, sandbox);
+    cannot(project, place)
+        .or_else(|| sandbox.then(|| known.out_of_sandbox(provider)).flatten())
+        .or_else(|| {
+            // A sandbox left to choose runs one it can.
+            if sandbox && provider.is_empty() {
+                let mut reasons = known.sandboxed().into_iter().map(|h| {
+                    known
+                        .denied(ruled, &h.id)
+                        .map(|reason| cannot_start(&h.name, &reason))
+                });
+                let first = reasons.next()??;
+                return reasons.all(|reason| reason.is_some()).then_some(first);
+            }
+            let reason = known.denied(ruled, provider)?;
+            Some(cannot_start(
+                &known.name(known.effective(provider)),
+                &reason,
+            ))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        ask: NewAgentAsk,
+        /// The parts of the form it holds, each as it must be.
+        form: Map<String, Value>,
+        create: Value,
+    }
+
+    #[derive(Deserialize)]
+    struct RowCase {
+        name: String,
+        project: LaunchProject,
+        #[serde(default)]
+        provider: String,
+        row: Map<String, Value>,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        options: LaunchOptions,
+        harnesses: Vec<Harness>,
+        forms: Vec<Case>,
+        rows: Vec<RowCase>,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!("../../../fixtures/kit/new_agent.json")).unwrap()
+    }
+
+    /// The form's value at a key; `harnesses` as `id: reason`, `logins` as
+    /// the one selected.
+    fn part(form: &Value, key: &str) -> Value {
+        match key {
+            "harnesses" => form[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| (h["id"].as_str().unwrap().to_owned(), h["reason"].clone()))
+                .collect::<Map<_, _>>()
+                .into(),
+            "logins" => form[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|login| login["selected"] == true)
+                .map_or(Value::Null, |login| login["label"].clone()),
+            "place" => form[key]["place"].clone(),
+            "said" => form["host"]["said"].clone(),
+            _ => form[key].clone(),
+        }
+    }
+
+    #[test]
+    fn the_form_shows_and_sends_what_the_fixture_says() {
+        let fixture = fixture();
+        for case in fixture.forms {
+            let form = new_agent(&case.ask, Some(&fixture.options), &fixture.harnesses);
+            let shown = serde_json::to_value(&form).unwrap();
+            for (key, want) in &case.form {
+                assert_eq!(&part(&shown, key), want, "{}: {key}", case.name);
+            }
+            let create: Value = serde_json::from_str(&form.create).unwrap();
+            assert_eq!(create, case.create, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn a_row_speaks_for_its_own_project() {
+        let fixture = fixture();
+        for case in fixture.rows {
+            let ask = NewAgentAsk {
+                provider: case.provider,
+                own: Some("desk".into()),
+                ..NewAgentAsk::default()
+            };
+            let rows = rows(
+                &[case.project],
+                &ask,
+                Some(&fixture.options),
+                &fixture.harnesses,
+            );
+            let row = serde_json::to_value(&rows[0]).unwrap();
+            for (key, want) in &case.row {
+                assert_eq!(&row[key], want, "{}: {key}", case.name);
+            }
+        }
+    }
+
+    /// A row whose tap starts it says so exactly where its own form would
+    /// start as picked.
+    #[test]
+    fn a_row_starts_what_its_form_starts() {
+        let fixture = fixture();
+        for case in fixture.rows {
+            let ask = NewAgentAsk {
+                project: Some(case.project.clone()),
+                provider: case.provider.clone(),
+                ..NewAgentAsk::default()
+            };
+            let form = new_agent(&ask, Some(&fixture.options), &fixture.harnesses);
+            let row = &rows(
+                &[case.project],
+                &ask,
+                Some(&fixture.options),
+                &fixture.harnesses,
+            )[0];
+            if row.no_start.is_none() {
+                assert_eq!(form.refused, None, "{}", case.name);
+                assert!(
+                    case.provider.is_empty() || form.provider == case.provider,
+                    "{}",
+                    case.name
+                );
+            }
+        }
+    }
+
+    /// Before the options and harnesses are read, the pick stands and nothing
+    /// is said to be dropped.
+    #[test]
+    fn until_the_options_are_known_the_pick_stands() {
+        let ask = NewAgentAsk {
+            project: Some(LaunchProject {
+                name: "shop".into(),
+                record: Some("p1".into()),
+                sandbox: true,
+                ..LaunchProject::default()
+            }),
+            provider: "codex".into(),
+            ..NewAgentAsk::default()
+        };
+        let form = new_agent(&ask, None, &[]);
+        assert!(!form.settled);
+        assert_eq!(form.refused, None);
+        let host = NewAgentAsk {
+            project: Some(LaunchProject {
+                sandbox: false,
+                ..ask.project.clone().unwrap()
+            }),
+            ..ask
+        };
+        assert_eq!(new_agent(&host, None, &[]).provider, "codex");
+    }
+}

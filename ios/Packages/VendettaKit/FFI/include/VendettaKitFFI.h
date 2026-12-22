@@ -1972,6 +1972,22 @@ float uniffi_vendetta_kit_fn_func_mic_level(float rms, RustCallStatus *_Nonnull 
 RustBuffer uniffi_vendetta_kit_fn_func_name_shared_with(RustBuffer names_, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NEW_AGENT_FORM
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NEW_AGENT_FORM
+RustBuffer uniffi_vendetta_kit_fn_func_new_agent_form(RustBuffer ask, RustBuffer options, RustBuffer harnesses, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NEW_AGENT_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NEW_AGENT_ROWS
+RustBuffer uniffi_vendetta_kit_fn_func_new_agent_rows(RustBuffer projects, RustBuffer ask, RustBuffer options, RustBuffer harnesses, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NEW_AGENT_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NEW_AGENT_WORDS
+RustBuffer uniffi_vendetta_kit_fn_func_new_agent_words(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NOTE_HEADING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_NOTE_HEADING
 RustBuffer uniffi_vendetta_kit_fn_func_note_heading(RustBuffer note, RustCallStatus *_Nonnull out_status
@@ -3846,6 +3862,24 @@ uint16_t uniffi_vendetta_kit_checksum_func_mic_level(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NAME_SHARED_WITH
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NAME_SHARED_WITH
 uint16_t uniffi_vendetta_kit_checksum_func_name_shared_with(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NEW_AGENT_FORM
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NEW_AGENT_FORM
+uint16_t uniffi_vendetta_kit_checksum_func_new_agent_form(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NEW_AGENT_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NEW_AGENT_ROWS
+uint16_t uniffi_vendetta_kit_checksum_func_new_agent_rows(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NEW_AGENT_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_NEW_AGENT_WORDS
+uint16_t uniffi_vendetta_kit_checksum_func_new_agent_words(void
     
 );
 #endif

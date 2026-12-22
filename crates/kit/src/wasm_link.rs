@@ -72,6 +72,36 @@ pub fn launch_place_choice(project: &str) -> Vec<u8> {
     vec![project.offers_places() as u8, project.picks_place() as u8]
 }
 
+/// A new agent's form as JSON (`new_agent::new_agent`); `ask`, `options` and
+/// `harnesses` are JSON.
+#[wasm_bindgen(js_name = newAgentForm)]
+pub fn new_agent_form(ask: &str, options: &str, harnesses: &str) -> String {
+    serde_json::to_string(&crate::new_agent::new_agent(
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    ))
+    .unwrap_or_default()
+}
+
+/// The rows of `projects` in that form, as JSON.
+#[wasm_bindgen(js_name = newAgentRows)]
+pub fn new_agent_rows(projects: &str, ask: &str, options: &str, harnesses: &str) -> String {
+    serde_json::to_string(&crate::new_agent::rows(
+        &serde_json::from_str::<Vec<_>>(projects).unwrap_or_default(),
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    ))
+    .unwrap_or_default()
+}
+
+/// `new_agent::words` as JSON.
+#[wasm_bindgen(js_name = newAgentWords)]
+pub fn new_agent_words() -> String {
+    serde_json::to_string(&crate::new_agent::words()).unwrap_or_default()
+}
+
 /// The projects a search finds, by index; `projects` is JSON `[[name, cwd], …]`.
 #[wasm_bindgen(js_name = launchSearch)]
 pub fn launch_search(projects: &str, query: &str) -> Vec<u32> {

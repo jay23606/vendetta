@@ -8832,6 +8832,105 @@ public func FfiConverterTypeKitFileView_lower(_ value: KitFileView) -> RustBuffe
 
 
 /**
+ * A harness the form offers.
+ */
+public struct KitHarnessChoice {
+    /**
+     * Empty for the server's default.
+     */
+    public var id: String
+    /**
+     * "Codex", "Default (Claude)".
+     */
+    public var name: String
+    /**
+     * Why the place shown refuses it: it shows grayed.
+     */
+    public var reason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Empty for the server's default.
+         */id: String, 
+        /**
+         * "Codex", "Default (Claude)".
+         */name: String, 
+        /**
+         * Why the place shown refuses it: it shows grayed.
+         */reason: String?) {
+        self.id = id
+        self.name = name
+        self.reason = reason
+    }
+}
+
+#if compiler(>=6)
+extension KitHarnessChoice: Sendable {}
+#endif
+
+
+extension KitHarnessChoice: Equatable, Hashable {
+    public static func ==(lhs: KitHarnessChoice, rhs: KitHarnessChoice) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.reason != rhs.reason {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(name)
+        hasher.combine(reason)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitHarnessChoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitHarnessChoice {
+        return
+            try KitHarnessChoice(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitHarnessChoice, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitHarnessChoice_lift(_ buf: RustBuffer) throws -> KitHarnessChoice {
+    return try FfiConverterTypeKitHarnessChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitHarnessChoice_lower(_ value: KitHarnessChoice) -> RustBuffer {
+    return FfiConverterTypeKitHarnessChoice.lower(value)
+}
+
+
+/**
  * A rough length for new wording, from how fast the cue was read.
  */
 public struct KitHint {
@@ -8941,6 +9040,105 @@ public func FfiConverterTypeKitHint_lift(_ buf: RustBuffer) throws -> KitHint {
 #endif
 public func FfiConverterTypeKitHint_lower(_ value: KitHint) -> RustBuffer {
     return FfiConverterTypeKitHint.lower(value)
+}
+
+
+/**
+ * The computer an agent starts on, in words, and its sandbox there.
+ */
+public struct KitHostWords {
+    /**
+     * "vm", "This computer"; for a shared project "Ana’s sandbox".
+     */
+    public var host: String
+    /**
+     * "shop", "new sandbox", or "sandbox" where its name is not known.
+     */
+    public var sandbox: String?
+    /**
+     * Both, as a screen reader says them: "vm, sandbox shop".
+     */
+    public var said: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "vm", "This computer"; for a shared project "Ana’s sandbox".
+         */host: String, 
+        /**
+         * "shop", "new sandbox", or "sandbox" where its name is not known.
+         */sandbox: String?, 
+        /**
+         * Both, as a screen reader says them: "vm, sandbox shop".
+         */said: String) {
+        self.host = host
+        self.sandbox = sandbox
+        self.said = said
+    }
+}
+
+#if compiler(>=6)
+extension KitHostWords: Sendable {}
+#endif
+
+
+extension KitHostWords: Equatable, Hashable {
+    public static func ==(lhs: KitHostWords, rhs: KitHostWords) -> Bool {
+        if lhs.host != rhs.host {
+            return false
+        }
+        if lhs.sandbox != rhs.sandbox {
+            return false
+        }
+        if lhs.said != rhs.said {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(host)
+        hasher.combine(sandbox)
+        hasher.combine(said)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitHostWords: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitHostWords {
+        return
+            try KitHostWords(
+                host: FfiConverterString.read(from: &buf), 
+                sandbox: FfiConverterOptionString.read(from: &buf), 
+                said: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitHostWords, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.host, into: &buf)
+        FfiConverterOptionString.write(value.sandbox, into: &buf)
+        FfiConverterString.write(value.said, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitHostWords_lift(_ buf: RustBuffer) throws -> KitHostWords {
+    return try FfiConverterTypeKitHostWords.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitHostWords_lower(_ value: KitHostWords) -> RustBuffer {
+    return FfiConverterTypeKitHostWords.lower(value)
 }
 
 
@@ -10898,6 +11096,378 @@ public func FfiConverterTypeKitMessage_lower(_ value: KitMessage) -> RustBuffer 
 
 
 /**
+ * The form for what was picked.
+ */
+public struct KitNewAgent {
+    /**
+     * Where it starts; none for a shared project and one that lists no place.
+     */
+    public var place: PlaceView?
+    /**
+     * The place picked is no longer among the project's.
+     */
+    public var lost: Bool
+    public var host: KitHostWords
+    /**
+     * It starts in a sandbox, which decides its login itself.
+     */
+    public var sandbox: Bool
+    public var harnesses: [KitHarnessChoice]
+    /**
+     * The one of `harnesses` it starts with.
+     */
+    public var provider: String
+    /**
+     * The harness that is, the default by its id; empty when none runs there.
+     */
+    public var runs: String
+    /**
+     * The Login row, the login a start takes selected; empty in a sandbox.
+     */
+    public var logins: [KitLoginEntry]
+    /**
+     * The login picked gave way to that one.
+     */
+    public var loginDropped: Bool
+    /**
+     * The harness's models offered there, by index.
+     */
+    public var models: [UInt32]
+    public var pick: KitLaunchPick
+    public var team: KitLaunchPick
+    /**
+     * What starting there brings about first, or why the project or place cannot.
+     */
+    public var note: String
+    /**
+     * What the place's rules refuse, a line each.
+     */
+    public var notes: [String]
+    /**
+     * Why nothing starts as picked; none when Start does.
+     */
+    public var refused: String?
+    /**
+     * What `create` names of all this, as JSON.
+     */
+    public var create: String
+    /**
+     * The options and harnesses are known, so picks this form dropped are gone.
+     */
+    public var settled: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Where it starts; none for a shared project and one that lists no place.
+         */place: PlaceView?, 
+        /**
+         * The place picked is no longer among the project's.
+         */lost: Bool, host: KitHostWords, 
+        /**
+         * It starts in a sandbox, which decides its login itself.
+         */sandbox: Bool, harnesses: [KitHarnessChoice], 
+        /**
+         * The one of `harnesses` it starts with.
+         */provider: String, 
+        /**
+         * The harness that is, the default by its id; empty when none runs there.
+         */runs: String, 
+        /**
+         * The Login row, the login a start takes selected; empty in a sandbox.
+         */logins: [KitLoginEntry], 
+        /**
+         * The login picked gave way to that one.
+         */loginDropped: Bool, 
+        /**
+         * The harness's models offered there, by index.
+         */models: [UInt32], pick: KitLaunchPick, team: KitLaunchPick, 
+        /**
+         * What starting there brings about first, or why the project or place cannot.
+         */note: String, 
+        /**
+         * What the place's rules refuse, a line each.
+         */notes: [String], 
+        /**
+         * Why nothing starts as picked; none when Start does.
+         */refused: String?, 
+        /**
+         * What `create` names of all this, as JSON.
+         */create: String, 
+        /**
+         * The options and harnesses are known, so picks this form dropped are gone.
+         */settled: Bool) {
+        self.place = place
+        self.lost = lost
+        self.host = host
+        self.sandbox = sandbox
+        self.harnesses = harnesses
+        self.provider = provider
+        self.runs = runs
+        self.logins = logins
+        self.loginDropped = loginDropped
+        self.models = models
+        self.pick = pick
+        self.team = team
+        self.note = note
+        self.notes = notes
+        self.refused = refused
+        self.create = create
+        self.settled = settled
+    }
+}
+
+#if compiler(>=6)
+extension KitNewAgent: Sendable {}
+#endif
+
+
+extension KitNewAgent: Equatable, Hashable {
+    public static func ==(lhs: KitNewAgent, rhs: KitNewAgent) -> Bool {
+        if lhs.place != rhs.place {
+            return false
+        }
+        if lhs.lost != rhs.lost {
+            return false
+        }
+        if lhs.host != rhs.host {
+            return false
+        }
+        if lhs.sandbox != rhs.sandbox {
+            return false
+        }
+        if lhs.harnesses != rhs.harnesses {
+            return false
+        }
+        if lhs.provider != rhs.provider {
+            return false
+        }
+        if lhs.runs != rhs.runs {
+            return false
+        }
+        if lhs.logins != rhs.logins {
+            return false
+        }
+        if lhs.loginDropped != rhs.loginDropped {
+            return false
+        }
+        if lhs.models != rhs.models {
+            return false
+        }
+        if lhs.pick != rhs.pick {
+            return false
+        }
+        if lhs.team != rhs.team {
+            return false
+        }
+        if lhs.note != rhs.note {
+            return false
+        }
+        if lhs.notes != rhs.notes {
+            return false
+        }
+        if lhs.refused != rhs.refused {
+            return false
+        }
+        if lhs.create != rhs.create {
+            return false
+        }
+        if lhs.settled != rhs.settled {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(place)
+        hasher.combine(lost)
+        hasher.combine(host)
+        hasher.combine(sandbox)
+        hasher.combine(harnesses)
+        hasher.combine(provider)
+        hasher.combine(runs)
+        hasher.combine(logins)
+        hasher.combine(loginDropped)
+        hasher.combine(models)
+        hasher.combine(pick)
+        hasher.combine(team)
+        hasher.combine(note)
+        hasher.combine(notes)
+        hasher.combine(refused)
+        hasher.combine(create)
+        hasher.combine(settled)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitNewAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitNewAgent {
+        return
+            try KitNewAgent(
+                place: FfiConverterOptionTypePlaceView.read(from: &buf), 
+                lost: FfiConverterBool.read(from: &buf), 
+                host: FfiConverterTypeKitHostWords.read(from: &buf), 
+                sandbox: FfiConverterBool.read(from: &buf), 
+                harnesses: FfiConverterSequenceTypeKitHarnessChoice.read(from: &buf), 
+                provider: FfiConverterString.read(from: &buf), 
+                runs: FfiConverterString.read(from: &buf), 
+                logins: FfiConverterSequenceTypeKitLoginEntry.read(from: &buf), 
+                loginDropped: FfiConverterBool.read(from: &buf), 
+                models: FfiConverterSequenceUInt32.read(from: &buf), 
+                pick: FfiConverterTypeKitLaunchPick.read(from: &buf), 
+                team: FfiConverterTypeKitLaunchPick.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf), 
+                notes: FfiConverterSequenceString.read(from: &buf), 
+                refused: FfiConverterOptionString.read(from: &buf), 
+                create: FfiConverterString.read(from: &buf), 
+                settled: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitNewAgent, into buf: inout [UInt8]) {
+        FfiConverterOptionTypePlaceView.write(value.place, into: &buf)
+        FfiConverterBool.write(value.lost, into: &buf)
+        FfiConverterTypeKitHostWords.write(value.host, into: &buf)
+        FfiConverterBool.write(value.sandbox, into: &buf)
+        FfiConverterSequenceTypeKitHarnessChoice.write(value.harnesses, into: &buf)
+        FfiConverterString.write(value.provider, into: &buf)
+        FfiConverterString.write(value.runs, into: &buf)
+        FfiConverterSequenceTypeKitLoginEntry.write(value.logins, into: &buf)
+        FfiConverterBool.write(value.loginDropped, into: &buf)
+        FfiConverterSequenceUInt32.write(value.models, into: &buf)
+        FfiConverterTypeKitLaunchPick.write(value.pick, into: &buf)
+        FfiConverterTypeKitLaunchPick.write(value.team, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
+        FfiConverterSequenceString.write(value.notes, into: &buf)
+        FfiConverterOptionString.write(value.refused, into: &buf)
+        FfiConverterString.write(value.create, into: &buf)
+        FfiConverterBool.write(value.settled, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitNewAgent_lift(_ buf: RustBuffer) throws -> KitNewAgent {
+    return try FfiConverterTypeKitNewAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitNewAgent_lower(_ value: KitNewAgent) -> RustBuffer {
+    return FfiConverterTypeKitNewAgent.lower(value)
+}
+
+
+/**
+ * Words the form's two layouts share.
+ */
+public struct KitNewAgentWords {
+    public var teamEmpty: String
+    /**
+     * Under a project's places, where it has a default to change.
+     */
+    public var defaultPlace: String
+    /**
+     * The Master's button, and its name for a screen reader.
+     */
+    public var toMaster: String
+    public var toMasterSaid: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(teamEmpty: String, 
+        /**
+         * Under a project's places, where it has a default to change.
+         */defaultPlace: String, 
+        /**
+         * The Master's button, and its name for a screen reader.
+         */toMaster: String, toMasterSaid: String) {
+        self.teamEmpty = teamEmpty
+        self.defaultPlace = defaultPlace
+        self.toMaster = toMaster
+        self.toMasterSaid = toMasterSaid
+    }
+}
+
+#if compiler(>=6)
+extension KitNewAgentWords: Sendable {}
+#endif
+
+
+extension KitNewAgentWords: Equatable, Hashable {
+    public static func ==(lhs: KitNewAgentWords, rhs: KitNewAgentWords) -> Bool {
+        if lhs.teamEmpty != rhs.teamEmpty {
+            return false
+        }
+        if lhs.defaultPlace != rhs.defaultPlace {
+            return false
+        }
+        if lhs.toMaster != rhs.toMaster {
+            return false
+        }
+        if lhs.toMasterSaid != rhs.toMasterSaid {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(teamEmpty)
+        hasher.combine(defaultPlace)
+        hasher.combine(toMaster)
+        hasher.combine(toMasterSaid)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitNewAgentWords: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitNewAgentWords {
+        return
+            try KitNewAgentWords(
+                teamEmpty: FfiConverterString.read(from: &buf), 
+                defaultPlace: FfiConverterString.read(from: &buf), 
+                toMaster: FfiConverterString.read(from: &buf), 
+                toMasterSaid: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitNewAgentWords, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.teamEmpty, into: &buf)
+        FfiConverterString.write(value.defaultPlace, into: &buf)
+        FfiConverterString.write(value.toMaster, into: &buf)
+        FfiConverterString.write(value.toMasterSaid, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitNewAgentWords_lift(_ buf: RustBuffer) throws -> KitNewAgentWords {
+    return try FfiConverterTypeKitNewAgentWords.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitNewAgentWords_lower(_ value: KitNewAgentWords) -> RustBuffer {
+    return FfiConverterTypeKitNewAgentWords.lower(value)
+}
+
+
+/**
  * An origin card's label: a lead, and the sender's name after it, which
  * opens the sender's chat when it has one.
  */
@@ -11836,6 +12406,147 @@ public func FfiConverterTypeKitProjectGroup_lift(_ buf: RustBuffer) throws -> Ki
 #endif
 public func FfiConverterTypeKitProjectGroup_lower(_ value: KitProjectGroup) -> RustBuffer {
     return FfiConverterTypeKitProjectGroup.lower(value)
+}
+
+
+/**
+ * A project's row in the form's list.
+ */
+public struct KitProjectRow {
+    /**
+     * Where its agents start: "desk · sandbox shop", "Shared by Ana, in their sandbox".
+     */
+    public var host: String
+    /**
+     * What starting there does in the folder's place: Chats' new folder, a clone first.
+     */
+    public var status: String?
+    /**
+     * Its folder as people read it.
+     */
+    public var folder: String
+    /**
+     * All of it on one line.
+     */
+    public var line: String
+    /**
+     * Why it cannot be picked: no place of it starts the harness picked.
+     */
+    public var noPick: String?
+    /**
+     * Why a tap cannot start it at once, on its own place.
+     */
+    public var noStart: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Where its agents start: "desk · sandbox shop", "Shared by Ana, in their sandbox".
+         */host: String, 
+        /**
+         * What starting there does in the folder's place: Chats' new folder, a clone first.
+         */status: String?, 
+        /**
+         * Its folder as people read it.
+         */folder: String, 
+        /**
+         * All of it on one line.
+         */line: String, 
+        /**
+         * Why it cannot be picked: no place of it starts the harness picked.
+         */noPick: String?, 
+        /**
+         * Why a tap cannot start it at once, on its own place.
+         */noStart: String?) {
+        self.host = host
+        self.status = status
+        self.folder = folder
+        self.line = line
+        self.noPick = noPick
+        self.noStart = noStart
+    }
+}
+
+#if compiler(>=6)
+extension KitProjectRow: Sendable {}
+#endif
+
+
+extension KitProjectRow: Equatable, Hashable {
+    public static func ==(lhs: KitProjectRow, rhs: KitProjectRow) -> Bool {
+        if lhs.host != rhs.host {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.folder != rhs.folder {
+            return false
+        }
+        if lhs.line != rhs.line {
+            return false
+        }
+        if lhs.noPick != rhs.noPick {
+            return false
+        }
+        if lhs.noStart != rhs.noStart {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(host)
+        hasher.combine(status)
+        hasher.combine(folder)
+        hasher.combine(line)
+        hasher.combine(noPick)
+        hasher.combine(noStart)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitProjectRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitProjectRow {
+        return
+            try KitProjectRow(
+                host: FfiConverterString.read(from: &buf), 
+                status: FfiConverterOptionString.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf), 
+                line: FfiConverterString.read(from: &buf), 
+                noPick: FfiConverterOptionString.read(from: &buf), 
+                noStart: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitProjectRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.host, into: &buf)
+        FfiConverterOptionString.write(value.status, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.line, into: &buf)
+        FfiConverterOptionString.write(value.noPick, into: &buf)
+        FfiConverterOptionString.write(value.noStart, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitProjectRow_lift(_ buf: RustBuffer) throws -> KitProjectRow {
+    return try FfiConverterTypeKitProjectRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitProjectRow_lower(_ value: KitProjectRow) -> RustBuffer {
+    return FfiConverterTypeKitProjectRow.lower(value)
 }
 
 
@@ -24197,6 +24908,30 @@ fileprivate struct FfiConverterOptionTypePendingAnswer: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePlaceView: FfiConverterRustBuffer {
+    typealias SwiftType = PlaceView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePlaceView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePlaceView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePriorityCard: FfiConverterRustBuffer {
     typealias SwiftType = PriorityCard?
 
@@ -25279,6 +26014,31 @@ fileprivate struct FfiConverterSequenceTypeKitEnded: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitHarnessChoice: FfiConverterRustBuffer {
+    typealias SwiftType = [KitHarnessChoice]
+
+    public static func write(_ value: [KitHarnessChoice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitHarnessChoice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitHarnessChoice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitHarnessChoice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitHarnessChoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitKeptCopy: FfiConverterRustBuffer {
     typealias SwiftType = [KitKeptCopy]
 
@@ -25596,6 +26356,31 @@ fileprivate struct FfiConverterSequenceTypeKitProjectGroup: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitProjectGroup.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitProjectRow: FfiConverterRustBuffer {
+    typealias SwiftType = [KitProjectRow]
+
+    public static func write(_ value: [KitProjectRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitProjectRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitProjectRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitProjectRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitProjectRow.read(from: &buf))
         }
         return seq
     }
@@ -28033,6 +28818,39 @@ public func nameSharedWith(names: [String]) -> String?  {
 })
 }
 /**
+ * A new agent's form (`new_agent::new_agent`) for `ask`, a `NewAgentAsk` as
+ * JSON; `options` is `agents options` and `harnesses` the snapshot's list,
+ * as JSON.
+ */
+public func newAgentForm(ask: String, options: String, harnesses: String) -> KitNewAgent  {
+    return try!  FfiConverterTypeKitNewAgent_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_new_agent_form(
+        FfiConverterString.lower(ask),
+        FfiConverterString.lower(options),
+        FfiConverterString.lower(harnesses),$0
+    )
+})
+}
+/**
+ * The rows of `projects`, a JSON list of `LaunchProject`, in that form.
+ */
+public func newAgentRows(projects: String, ask: String, options: String, harnesses: String) -> [KitProjectRow]  {
+    return try!  FfiConverterSequenceTypeKitProjectRow.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_new_agent_rows(
+        FfiConverterString.lower(projects),
+        FfiConverterString.lower(ask),
+        FfiConverterString.lower(options),
+        FfiConverterString.lower(harnesses),$0
+    )
+})
+}
+public func newAgentWords() -> KitNewAgentWords  {
+    return try!  FfiConverterTypeKitNewAgentWords_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_new_agent_words($0
+    )
+})
+}
+/**
  * A note's heading, from its `note` JSON: "Ana to you".
  */
 public func noteHeading(note: String) -> String  {
@@ -30182,6 +31000,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_name_shared_with() != 63696) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_new_agent_form() != 22029) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_new_agent_rows() != 44237) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_new_agent_words() != 43359) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_note_heading() != 62151) {

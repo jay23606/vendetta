@@ -26,6 +26,13 @@ pub struct KitLoginEntry {
     pub selected: bool,
 }
 
+impl KitLoginEntry {
+    /// Whether this is `login`.
+    pub(crate) fn is(&self, login: &AgentLogin) -> bool {
+        self.provider == login.provider.name() && self.source == wire_name(login.source)
+    }
+}
+
 /// The place an app passes for "no place chosen": this worker's host.
 const HOST: &str = "host";
 
@@ -101,14 +108,11 @@ pub fn row(
     let preferred = verdict
         .and_then(|verdict| verdict.default_login)
         .or(listed.default_login);
-    let is = |entry: &KitLoginEntry, login: &AgentLogin| {
-        entry.provider == login.provider.name() && entry.source == wire_name(login.source)
-    };
     let chosen = preferred
         .and_then(|login| {
             entries
                 .iter()
-                .position(|entry| entry.allowed && is(entry, &login))
+                .position(|entry| entry.allowed && entry.is(&login))
         })
         .or_else(|| {
             // Keep the preferred provider where another source of it is allowed.

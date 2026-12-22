@@ -86,6 +86,41 @@ pub fn launch_create_args(project: &str, chosen: Option<String>) -> String {
     project.create_args(chosen.as_deref()).to_string()
 }
 
+use crate::new_agent::{KitNewAgent, KitNewAgentWords, KitProjectRow};
+
+/// A new agent's form (`new_agent::new_agent`) for `ask`, a `NewAgentAsk` as
+/// JSON; `options` is `agents options` and `harnesses` the snapshot's list,
+/// as JSON.
+#[uniffi::export]
+pub fn new_agent_form(ask: &str, options: &str, harnesses: &str) -> KitNewAgent {
+    crate::new_agent::new_agent(
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    )
+}
+
+/// The rows of `projects`, a JSON list of `LaunchProject`, in that form.
+#[uniffi::export]
+pub fn new_agent_rows(
+    projects: &str,
+    ask: &str,
+    options: &str,
+    harnesses: &str,
+) -> Vec<KitProjectRow> {
+    crate::new_agent::rows(
+        &serde_json::from_str::<Vec<_>>(projects).unwrap_or_default(),
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    )
+}
+
+#[uniffi::export]
+pub fn new_agent_words() -> KitNewAgentWords {
+    crate::new_agent::words()
+}
+
 /// The projects a search finds, by index, from each one's name and folder.
 #[uniffi::export]
 pub fn launch_search(names: Vec<String>, cwds: Vec<String>, query: &str) -> Vec<u32> {
