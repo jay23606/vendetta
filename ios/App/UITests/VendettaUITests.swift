@@ -505,6 +505,50 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Plan the week"].waitForExistence(timeout: 10))
     }
 
+    /// A voice note whose start is refused stays in the form, to be sent again or removed.
+    func testARefusedVoiceNoteStaysToBeSentAgain() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_GROUPING"] = "projects"
+        app.launchEnvironment["MUX_CREATE_FAILS"] = "1"
+        app.launchEnvironment["MUX_VOICE_NOTE"] = "1"
+        app.launch()
+        launched = app
+        startNewAgent(app)
+        _ = newChatText(app)
+        let mic = app.descendants(matching: .any)["Record a voice message"].firstMatch
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.6, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)))
+        let send = app.buttons["Send voice message"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        send.tap()
+        XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["new-chat-error"].exists)
+        screenshot(app, "new-chat-held-voice-note")
+        XCTAssertTrue(app.buttons["start-agent"].isEnabled)
+        app.buttons["start-agent"].tap()
+        XCTAssertTrue(app.staticTexts["New agent"].waitForExistence(timeout: 10))
+    }
+
+    /// At a large text size the form's name keeps clear of Cancel and the flame, an agent's and a manager's.
+    func testANewChatsBarKeepsApartAtLargeText() {
+        let app = launch("paired", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        startNewAgent(app)
+        let (cancel, kind, flame) = (app.buttons["new-chat-cancel"], app.buttons["new-chat-kind"], app.buttons["new-chat-ephemeral"])
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
+        screenshot(app, "new-chat-large")
+        kind.tap()
+        app.buttons["Manager"].tap()
+        XCTAssertTrue(app.buttons["start-manager"].waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(cancel.frame.maxX, kind.frame.minX)
+        XCTAssertLessThanOrEqual(kind.frame.maxX, flame.frame.minX)
+        // Its choices scroll, so Start stays above the keyboard.
+        XCTAssertTrue(app.buttons["start-manager"].isHittable)
+        XCTAssertGreaterThan(cancel.frame.minY, 50)
+        screenshot(app, "new-manager-large")
+    }
+
     /// The release checklist is in two teams: it shows beneath each manager;
     /// Managers… adds a third.
     func testAMemberOfTwoManagersShowsBeneathEachAndGainsAManager() {

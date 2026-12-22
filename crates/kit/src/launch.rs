@@ -4,6 +4,8 @@
 //! across providers, and what a change or a deletion says. Its cases are
 //! `fixtures/kit/launch.json`.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use vendetta_app_wire::{PlaceKind, ProjectPlace, ProjectRefusal};
@@ -176,7 +178,8 @@ pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView
     let note = if place.refused == Some(ProjectRefusal::WorkerUnreachable) {
         format!(
             "{} is unreachable",
-            host.as_deref().unwrap_or(THIS_COMPUTER)
+            host.as_deref()
+                .unwrap_or(if sandbox { &name } else { THIS_COMPUTER })
         )
     } else if !starts {
         format!("Can't start here: {status}")
@@ -229,16 +232,71 @@ pub struct LaunchProject {
     /// One's own Chats.
     #[serde(default)]
     pub chats: bool,
+    /// Who shares it.
+    #[serde(default)]
+    pub by: Option<String>,
+    /// Its chats run in a sandbox: read only where it lists no place.
+    #[serde(default)]
+    pub sandbox: bool,
+    /// Picked, and no longer listed since.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 impl LaunchProject {
-    /// The place a launch on `chosen` runs on: that one when listed, else the
-    /// default; none when the record lists no place.
-    pub fn place(&self, chosen: Option<&str>) -> Option<&ProjectPlace> {
-        chosen
-            .and_then(|name| self.places.iter().find(|p| p.place == name))
-            .or_else(|| self.places.iter().find(|p| p.place == self.default_place))
+    /// Where an agent starts unless a place is picked: the default when
+    /// listed, else the first; none for a shared project, and one that lists
+    /// no place.
+    fn default_shown(&self) -> Option<&ProjectPlace> {
+        if self.group.is_some() {
+            return None;
+        }
+        self.places
+            .iter()
+            .find(|p| p.place == self.default_place)
             .or_else(|| self.places.first())
+    }
+
+    /// The place shown for the pick `chosen`: that one, unreachable once it
+    /// is no longer listed and as it was last `seen`, never another in its
+    /// stead; with none picked, where an agent starts.
+    pub fn shown(
+        &self,
+        chosen: Option<&str>,
+        seen: Option<&ProjectPlace>,
+    ) -> Option<Cow<'_, ProjectPlace>> {
+        let Some(chosen) = chosen.filter(|_| self.group.is_none()) else {
+            return self.default_shown().map(Cow::Borrowed);
+        };
+        if let Some(place) = self.places.iter().find(|p| p.place == chosen) {
+            return Some(Cow::Borrowed(place));
+        }
+        let mut place = seen
+            .filter(|seen| seen.place == chosen)
+            .cloned()
+            .unwrap_or_else(|| {
+                let on = chosen.split_once('/').map(|(worker, _)| worker.to_owned());
+                ProjectPlace {
+                    place: chosen.into(),
+                    kind: on.is_some().then_some(PlaceKind::Sandbox),
+                    on,
+                    os: String::new(),
+                    tags: Vec::new(),
+                    checkout: None,
+                    clonable: false,
+                    refused: None,
+                    reason: None,
+                }
+            });
+        place.refused = Some(ProjectRefusal::WorkerUnreachable);
+        place.reason = None;
+        Some(Cow::Owned(place))
+    }
+
+    /// Whether an agent on `shown` starts in a sandbox: by that place's kind,
+    /// and by the project's own only where it lists none.
+    pub fn in_sandbox(&self, shown: Option<&ProjectPlace>) -> bool {
+        self.group.is_some() || shown.map_or(self.sandbox, is_sandbox)
     }
 
     /// Whether starting here asks where: one's own record with more than one place.
@@ -252,19 +310,20 @@ impl LaunchProject {
     }
 
     /// What `create` names for an agent on `chosen`: a shared project its
-    /// name, folder, and group; Chats nothing but the place shown, when it is
-    /// not the worker's own; a record its id and, away from the default, the place shown; a
-    /// project with no record its name and folder.
+    /// name, folder, and group; a record its id and the place shown, the
+    /// default too, so a change of it elsewhere moves no start; Chats that
+    /// lists no place nothing; a project with no record its name and folder.
     pub fn create_args(&self, chosen: Option<&str>) -> Value {
         if let Some(group) = &self.group {
             return json!({"project": self.name, "cwd": self.cwd, "group": group});
         }
+        let shown = chosen.or_else(|| self.default_shown().map(|p| p.place.as_str()));
         if self.chats {
-            return match self.place(chosen).map(|p| p.place.as_str()) {
-                Some(place) if place != HOST => {
+            return match shown {
+                Some(place) => {
                     json!({"project_id": self.record.as_deref().unwrap_or("chats"), "place": place})
                 }
-                _ => json!({}),
+                None => json!({}),
             };
         }
         let Some(record) = &self.record else {
@@ -272,11 +331,7 @@ impl LaunchProject {
         };
         let mut args = Map::new();
         args.insert("project_id".into(), record.as_str().into());
-        // The place shown, named unless it is the default: a default the
-        // places do not list never runs.
-        if let Some(shown) = self.place(chosen).map(|p| p.place.as_str())
-            && shown != self.default_place
-        {
+        if let Some(shown) = shown {
             args.insert("place".into(), shown.into());
         }
         Value::Object(args)

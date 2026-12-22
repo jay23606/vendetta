@@ -92,18 +92,19 @@ this device: agents, team members, and project headers. Chats keep their size.
   harness, and its model and effort, changed right there; how much of its context and of each plan
   limit is used, and when that resets; its subagents, managers and team, each a tap from its chat;
   and whether it is muted, kept, shared, or declared in a file. **Usage details**, **Restart** and
-  **Stop** are at its foot.
+  **Stop agent** are at its foot.
 - **Reply · Normal · All** sets how much of the work shows, per device: a switch at the top on the
   web, in the ⋯ menu on the iPhone. Reply shows your prompts, final replies, questions and
   approvals. Normal folds the work between two pieces of text into one line, "Worked 9m" with how
   much it read, edited, ran and thought and the lines it changed, which opens to the calls. All
   shows every call opened.
 - **The message box** says on its top edge what the agent is at, whenever it isn't simply ready: the
-  step or command in hand and for how long, the answer it waits for, when its limit resets, or that
-  its host is unreachable. At that line's end are its subagents, the messages queued and its plan
-  (`3/5`). Tap it for the plan, the queue and the subagents. A message still to be sent shows there
+  step or command in hand and for how long, when its limit resets, or that its host is unreachable; a
+  question or approval stands in its card above. At that line's end are its subagents, the messages
+  queued and its plan (`3/5`). Tap it for the plan, the queue and the subagents. A message still to be sent shows there
   with **Send now**, **Edit** and **Remove** (**Cancel** on one the harness holds) where its harness
-  allows them. Under the text are the model and effort, the permission mode, and how much of the
+  allows them. While its host, its sandbox or whoever shares it is out of reach, a chat is read-only
+  and says so there. Under the text are the model and effort, the permission mode, and how much of the
   context is used (on a phone in the mode's place, from 80%).
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
@@ -214,8 +215,10 @@ videos, or a voice note. Under it are the choices, each its own menu, in the ord
 A harness or login the host's [placement rules](/running/configuration/#placement) refuse shows grayed, and
 a line under the choices says why ("Codex can't start here: …"); picking another host moves off a
 refused one. The same line says when a host is unreachable, or that the project is cloned there first.
+A host, sandbox or shared project you picked that goes away stays picked, and **Start** waits until it is back
+or you pick another. A project none of whose places takes the harness you picked shows grayed, with why.
 
-**Start** starts it. **To Master** sends the text to the Master's chat instead. Its title's menu makes
+**Start** starts it. A voice note sent where the start is refused stays, to be sent again or removed. **To Master** sends the text to the Master's chat instead. Its title's menu makes
 it a manager: the text is then its request, and its team gets a model and effort of its own. **Ephemeral**,
 a switch on the web and the flame on iPhone, makes the chat [ephemeral](/using/agents/#ephemeral-chats). Choosing chats and then **New manager** opens
 the manager's sheet with them as its team. **New agent in team** in a manager's chat menu opens it in the

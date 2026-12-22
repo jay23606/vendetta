@@ -219,18 +219,15 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         picksPlace = view.picksPlace
     }
 
-    /// The project as the kit's launch reads it (`launch::LaunchProject`).
+    /// The project as the kit's launch reads it; `sandbox`: its chats run in one, and `gone`: picked, no longer listed.
+    func launch(sandbox: Bool = false, gone: Bool = false) -> LaunchProjectJSON {
+        LaunchProjectJSON(
+            name: name, cwd: cwd, record: record, group: group, by: sharedBy, default_place: defaultPlace, places: places, chats: isChats,
+            sandbox: sandbox, gone: gone)
+    }
+
     private var kitJSON: String {
-        struct Project: Encodable {
-            var name, cwd: String
-            var record, group: String?
-            var default_place: String
-            var places: [WireProjectPlace]
-            var chats: Bool
-        }
-        let project = Project(
-            name: name, cwd: cwd, record: record, group: group, default_place: defaultPlace, places: places, chats: isChats)
-        return (try? JSONEncoder().encode(project)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        (try? JSONEncoder().encode(launch())).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 
     /// `place` as views show it, one of `places`.
@@ -281,16 +278,6 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         return places.first { $0.place == place }
     }
 
-    /// What `create` names for an agent on `place`: its record and, away from
-    /// the default, the place; Chats names nothing but the place shown when it
-    /// is not the worker's own, and a project with no record its folder.
-    public func createArgs(place chosen: String?) -> [String: JSON] {
-        let json = kitJSON
-        let args = launchCreateArgs(project: json, chosen: chosen)
-        if case .object(let fields) = try? JSON.parse(args) { return fields }
-        return [:]
-    }
-
     /// The projects a new agent can start in: Chats first, then the server's,
     /// as a fresh Vendetta has none of the first until an agent starts in one.
     public static func launchable(_ projects: [ProjectSession]) -> [ProjectSession] {
@@ -304,6 +291,15 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     public static func search(_ projects: [ProjectSession], _ query: String) -> [ProjectSession] {
         launchSearch(names: projects.map(\.name), cwds: projects.map(\.cwd), query: query).map { projects[Int($0)] }
     }
+}
+
+/// `launch::LaunchProject`.
+struct LaunchProjectJSON: Encodable {
+    var name, cwd: String
+    var record, group, by: String?
+    var default_place: String
+    var places: [WireProjectPlace]
+    var chats, sandbox, gone: Bool
 }
 
 /// A project search: the kit finds the projects as the query or the
@@ -415,19 +411,6 @@ extension Array where Element == WireHarness {
 
     /// The ones a new agent can run, in the server's order.
     public var launchable: [WireHarness] { filter(\.launchable) }
-
-    /// The launchable ones a sandbox runs.
-    public var inSandboxes: [WireHarness] { filter { $0.launchable && $0.capabilities.contains("sandboxes") } }
-
-    /// The harness a launch in a sandbox names, as the worker picks one: the
-    /// chosen one when sandboxes run it, else the default when they do, else
-    /// Claude, else the first they run; nil when they run none.
-    public func sandboxProvider(_ chosen: String, default fallback: String?) -> String? {
-        let ids = inSandboxes.map(\.id)
-        if ids.contains(chosen) { return chosen }
-        if let fallback, ids.contains(fallback) { return fallback }
-        return ids.contains("claude") ? "claude" : ids.first
-    }
 }
 
 /// What a new agent can run with, as `agents options` lists it.
@@ -442,7 +425,7 @@ public struct LaunchOptions: Equatable, Sendable {
     /// where they differ from each provider's `team`.
     public var projectTeams: [String: [String: WireLaunchChoice]]
 
-    /// The options as received, which the kit's Login row and placement read.
+    /// The options as received, which the kit's form reads.
     public var json: String
 
     public init(
@@ -497,24 +480,13 @@ public struct LaunchOptions: Equatable, Sendable {
 }
 
 /// The model and effort chosen for a new agent; nil leaves the provider's own.
-public struct LaunchPick: Equatable, Sendable {
+public struct LaunchPick: Equatable, Sendable, Encodable {
     public var model: String?
     public var effort: String?
 
     public init(model: String? = nil, effort: String? = nil) {
         self.model = model
         self.effort = effort
-    }
-
-    /// What still applies after the provider changes from `old` to `new`:
-    /// everything for the same provider, else a model the new one suggests
-    /// and an effort it takes.
-    public func kept(from old: LaunchChoices?, to new: LaunchChoices?) -> LaunchPick {
-        let same = old != nil && new != nil && old?.provider == new?.provider
-        let kept = launchKeptPick(
-            pick: KitLaunchPick(model: model, effort: effort), same: same, models: new?.models.map(\.id) ?? [],
-            efforts: new?.efforts ?? [])
-        return LaunchPick(model: kept.model, effort: kept.effort)
     }
 
     /// A typed model as the worker takes it; nil if it is not one.
@@ -527,8 +499,7 @@ public struct LaunchPick: Equatable, Sendable {
         self.init(model: wire?.model, effort: wire?.effort)
     }
 
-    /// Neither chosen: both are the fallback's.
-    public var isEmpty: Bool { model == nil && effort == nil }
+    init(_ kit: KitLaunchPick) { self.init(model: kit.model, effort: kit.effort) }
 
     /// The parts chosen, as the wire takes them; a part left out is the fallback's.
     public var fields: [String: JSON] {
@@ -593,12 +564,6 @@ public struct TeamChoices: Equatable, Sendable {
     /// One provider's choice; empty when it has none.
     public subscript(provider: String) -> LaunchPick {
         choices[provider] ?? LaunchPick()
-    }
-
-    /// A new manager's `team` for `create`: the provider's chosen parts, or nil
-    /// when both are the fallback's, so the create leaves `team` out.
-    public static func create(provider: String, _ pick: LaunchPick) -> JSON? {
-        pick.isEmpty ? nil : .object([provider: .object(pick.fields)])
     }
 
     /// `set_team_choice`'s arguments: the provider's whole pair, a part left

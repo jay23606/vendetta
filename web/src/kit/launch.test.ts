@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, namingFrom, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
+import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, launchKey, launchPlace, launchProjects, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, shortPath, modelName, namingFrom, suggests, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
 
 const harness = (id: string, efforts: string[], capabilities: string[] = []) => ({ id, name: id, capabilities: ["launch", ...capabilities], efforts, launchable: true, running: true });
 const harnesses = [
@@ -91,15 +91,6 @@ describe("launch options", () => {
     expect(providerChoices(undefined, "")).toBeUndefined();
   });
 
-  it("keeps a model and effort only where the new provider has them", () => {
-    const [claude, codex, opencode] = options.providers;
-    expect(keepChoice({ model: "opus", effort: "high" }, claude, codex)).toEqual({ model: "", effort: "high" });
-    expect(keepChoice({ model: "my-model", effort: "max" }, claude, codex)).toEqual({ model: "", effort: "" });
-    expect(keepChoice({ model: "", effort: "low" }, codex, opencode)).toEqual({ model: "", effort: "" });
-    // The default provider and naming it are the same provider.
-    expect(keepChoice({ model: "my-model", effort: "max" }, claude, providerChoices(options, "claude"))).toEqual({ model: "my-model", effort: "max" });
-  });
-
   it("sends only what was chosen, and checks a typed model as the server does", () => {
     expect(choiceArgs({ model: "", effort: "" })).toEqual({});
     expect(choiceArgs({ model: " gpt-5.5 ", effort: "high" })).toEqual({ model: "gpt-5.5", effort: "high" });
@@ -172,14 +163,6 @@ describe("a manager's team model and effort", () => {
     expect(parsed.project_teams).toEqual({ shop: { claude: { effort: "high" } } });
   });
 
-  it("sends a new manager's team choice for its provider with only the parts set, or none", () => {
-    expect(teamArg("claude", { model: " opus ", effort: "" })).toEqual({ claude: { model: "opus" } });
-    expect(teamArg("codex", { model: "", effort: "high" })).toEqual({ codex: { effort: "high" } });
-    expect(teamArg("claude", { model: "gpt-5.5", effort: "low" })).toEqual({ claude: { model: "gpt-5.5", effort: "low" } });
-    expect(teamArg("claude", { model: "  ", effort: "" })).toBeUndefined();
-    // Without options, the provider is unknown: the team is left to the config.
-    expect(teamArg(undefined, { model: "opus", effort: "" })).toBeUndefined();
-  });
 
   it("reads each provider's choice, dropping empty parts and providers with none", () => {
     expect(parseTeamChoices({ choices: { claude: { model: "opus", effort: null }, codex: { effort: "high" }, omp: {}, opencode: { model: "" } } })).toEqual({ claude: { model: "opus" }, codex: { effort: "high" } });
@@ -244,9 +227,6 @@ describe("launchProjects", () => {
     const offered = launchProjects(listed);
     expect(offered.map((p) => p.name)).toEqual(["Chats", "pinebox"]);
     expect(offered[0]).toEqual(CHATS_PROJECT);
-    expect(launchWhere(offered[0])).toEqual({});
-    expect(launchWhere(offered[1])).toEqual({ project: "pinebox", cwd: "/home/nora/projects/pinebox" });
-    expect(launchWhere({ name: "qa-hello", cwd: "", group: "g7", by: "Test" })).toEqual({ project: "qa-hello", cwd: "", group: "g7" });
   });
   it("offers a project another person shares, named by its group, while their Vendetta is linked", () => {
     const groups = {
@@ -318,19 +298,5 @@ describe("a running agent's model and effort", () => {
     expect(choiceSummary(now!)).toBe("Now on sonnet, low effort");
     expect(choiceSummary({ model: "claude-opus-5-5", queued: false, saved: true }, { provider: "claude", models: [{ id: "claude-opus-5-5", name: "Opus 5.5" }], efforts: [], team: {} })).toBe("Now on Opus 5.5");
     expect(choiceSummary({ effort: "max", queued: true, saved: false })).toBe("Switches to max effort when this turn ends");
-  });
-});
-
-describe("a sandbox launch's harness", () => {
-  const harness = (id: string, sandboxes: boolean) => ({ id, name: id, capabilities: sandboxes ? ["launch", "sandboxes"] : ["launch"], efforts: [], launchable: true, running: true });
-  const listed = [harness("codex", false), harness("omp", true), harness("claude", true)];
-
-  it("takes the chosen one, else the default, else Claude whatever the order, else the first sandboxes run", () => {
-    expect(sandboxProvider(listed, "omp", "claude")).toBe("omp");
-    expect(sandboxProvider(listed, "codex", "omp")).toBe("omp");
-    expect(sandboxProvider(listed, "codex", "codex")).toBe("claude");
-    expect(sandboxProvider(listed, "", undefined)).toBe("claude");
-    expect(sandboxProvider([harness("omp", true)], "codex", "codex")).toBe("omp");
-    expect(sandboxProvider([harness("codex", false)], "codex", "codex")).toBeUndefined();
   });
 });

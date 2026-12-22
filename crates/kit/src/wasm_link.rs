@@ -58,18 +58,41 @@ pub fn launch_short_path(path: &str) -> String {
     launch::short_path(path)
 }
 
-/// What `create` names, as JSON, for `project` (`launch::LaunchProject` JSON) on `chosen`.
-#[wasm_bindgen(js_name = launchCreateArgs)]
-pub fn launch_create_args(project: &str, chosen: Option<String>) -> String {
-    let project: launch::LaunchProject = serde_json::from_str(project).unwrap_or_default();
-    project.create_args(chosen.as_deref()).to_string()
-}
-
 /// `[offersPlaces, picksPlace]` for `project` (`launch::LaunchProject` JSON).
 #[wasm_bindgen(js_name = launchPlaceChoice)]
 pub fn launch_place_choice(project: &str) -> Vec<u8> {
     let project: launch::LaunchProject = serde_json::from_str(project).unwrap_or_default();
     vec![project.offers_places() as u8, project.picks_place() as u8]
+}
+
+/// A new agent's form as JSON (`new_agent::new_agent`); `ask`, `options` and
+/// `harnesses` are JSON.
+#[wasm_bindgen(js_name = newAgentForm)]
+pub fn new_agent_form(ask: &str, options: &str, harnesses: &str) -> String {
+    serde_json::to_string(&crate::new_agent::new_agent(
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    ))
+    .unwrap_or_default()
+}
+
+/// The rows of `projects` in that form, as JSON.
+#[wasm_bindgen(js_name = newAgentRows)]
+pub fn new_agent_rows(projects: &str, ask: &str, options: &str, harnesses: &str) -> String {
+    serde_json::to_string(&crate::new_agent::rows(
+        &serde_json::from_str::<Vec<_>>(projects).unwrap_or_default(),
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    ))
+    .unwrap_or_default()
+}
+
+/// `new_agent::words` as JSON.
+#[wasm_bindgen(js_name = newAgentWords)]
+pub fn new_agent_words() -> String {
+    serde_json::to_string(&crate::new_agent::words()).unwrap_or_default()
 }
 
 /// The projects a search finds, by index; `projects` is JSON `[[name, cwd], …]`.
@@ -82,15 +105,6 @@ pub fn launch_search(projects: &str, query: &str) -> Vec<u32> {
 #[wasm_bindgen(js_name = launchModelProblem)]
 pub fn launch_model_problem(typed: &str) -> Option<String> {
     launch::model_problem(typed)
-}
-
-/// What a pick keeps across a provider change, as JSON; `pick`, `models`, `efforts` are JSON.
-#[wasm_bindgen(js_name = launchKeptPick)]
-pub fn launch_kept_pick(pick: &str, same: bool, models: &str, efforts: &str) -> String {
-    let pick: launch::KitLaunchPick = serde_json::from_str(pick).unwrap_or_default();
-    let models: Vec<String> = serde_json::from_str(models).unwrap_or_default();
-    let efforts: Vec<String> = serde_json::from_str(efforts).unwrap_or_default();
-    serde_json::to_string(&launch::kept_pick(&pick, same, &models, &efforts)).unwrap_or_default()
 }
 
 #[wasm_bindgen(js_name = launchDefaultLabel)]

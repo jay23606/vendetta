@@ -324,9 +324,9 @@ fn the_login_row_and_placement_read_as_every_app_shows_them() {
         serde_json::from_value(cases["options"].clone()).unwrap();
     for case in cases["rows"].as_array().unwrap() {
         let (place, provider) = (str_of(&case["place"]), str_of(&case["provider"]));
-        let verdict = placement::verdict(&options, place, provider);
-        assert_eq!(verdict.denied, case["denied"] == true, "{case}");
-        assert_eq!(verdict.reason.as_deref(), case["reason"].as_str(), "{case}");
+        let denied = placement::denied(&options, place, provider);
+        assert_eq!(denied.is_some(), case["denied"] == true, "{case}");
+        assert_eq!(denied.as_deref(), case["reason"].as_str(), "{case}");
         let row = logins::row(&options, place, provider, case["host"].as_str());
         if let Some(labels) = case["labels"].as_array() {
             let named: Vec<_> = row.iter().map(|entry| entry.label.as_str()).collect();

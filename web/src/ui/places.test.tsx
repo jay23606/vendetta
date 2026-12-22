@@ -193,7 +193,7 @@ test("Chats offers each place of the fleet that does not refuse, and starts ther
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: "chats", place: "vm", prompt: "Hello vm" })]));
 });
 
-test("Chats on this host names no place", async () => {
+test("Chats on this host names it too, so a new default elsewhere moves no start", async () => {
   const { user } = await project("Chats", () => mock("/chats-places"));
   await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
@@ -202,9 +202,7 @@ test("Chats on this host names no place", async () => {
   await user.click(chat.getByRole("button", { name: "Start the agent in Chats" }));
   await poll(launched, (l) => expect(l).toHaveLength(1));
   const [launch] = await launched();
-  expect(launch).not.toHaveProperty("place");
-  expect(launch).not.toHaveProperty("project_id");
-  expect(launch).toMatchObject({ prompt: "Hello here" });
+  expect(launch).toMatchObject({ project_id: "chats", place: "host", prompt: "Hello here" });
 });
 
 test("a place's rules gray a denied harness and login with the reason, and a place change re-grays and moves the pick", async () => {
@@ -307,7 +305,7 @@ test("a login the new place refuses gives way to the preselected one, and stays 
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Check the cart");
   await user.click(chat.getByRole("button", { name: "Start the agent in acme-art.shop" }));
   // Always named, the preselected one too.
-  await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("acme-art.shop"), provider: "omp", login: { provider: "claude", source: "own" }, prompt: "Check the cart" }]));
+  await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("acme-art.shop"), place: "gpu-rig", provider: "omp", login: { provider: "claude", source: "own" }, prompt: "Check the cart" }]));
 });
 
 test("a start the place refuses says the server's message, only its code removed", async () => {
