@@ -37,7 +37,10 @@ final class ScreenRowTests: XCTestCase {
             host.view.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         }
-        return host.sizeThatFits(in: CGSize(width: width, height: 2000))
+        // The size asked for counts the window's safe area, which is not the view's.
+        let whole = host.sizeThatFits(in: CGSize(width: width, height: 2000))
+        let edges = host.view.safeAreaInsets
+        return CGSize(width: whole.width - edges.left - edges.right, height: whole.height - edges.top - edges.bottom)
     }
 
     /// Where the row of `topic` draws its team's fold, and the row's size; nil where it draws none.
