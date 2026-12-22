@@ -214,8 +214,11 @@ fn a_member_shows_under_its_own_manager_never_the_managers_copy() {
         state.wire_topic(state.topic(&member).unwrap()).managers
     };
     let both = [(&*host, own()), (&*boxed_chat, boxed())];
-    assert_eq!(managed(&[own()], &both), [host.clone()]);
-    assert_eq!(managed(&[boxed()], &both), [boxed_chat.clone()]);
+    assert_eq!(managed(&[own()], &both), std::slice::from_ref(&host));
+    assert_eq!(
+        managed(&[boxed()], &both),
+        std::slice::from_ref(&boxed_chat)
+    );
     assert!(managed(&[boxed()], &both[..1]).is_empty());
 }
 
