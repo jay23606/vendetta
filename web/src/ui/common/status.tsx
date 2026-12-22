@@ -1,8 +1,8 @@
-// Avatars, agent status marks, team tags, worker/sandbox badges, and row marks.
+// Avatars, a chat's own marks, team tags, the sandbox's, and a project's.
 import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, Crown, FileCog, Flame, Folder, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import type { AgentPlace, AgentSandbox, AgentState, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
-import { sandboxDown, stateLabel } from "../../kit/models";
+import type { AgentSandbox, AgentState, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
+import { stateLabel } from "../../kit/models";
 import { reasonText } from "../../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../../kit/support";
 import { memberNames, memberSpoken, memberTags, teamSize } from "../../kit/teams";
@@ -11,7 +11,7 @@ import { cx } from "./controls";
 import { Menu, type MenuItem, separator, useMenu } from "./dialogs";
 import { useBlobUrl } from "./media";
 import { StateGlyph, stateTone } from "./quiet";
-import { ProviderIcon, colorStyle, colored, useManagerColor, useProjectColor } from "./theme";
+import { colorStyle, colored, useManagerColor, useProjectColor } from "./theme";
 
 /**
  * The chat's picture, or else its initials on a neutral tile (Master's crown),
@@ -228,62 +228,12 @@ const SANDBOX_TITLE: Record<SandboxState, string> = {
   updating: "its sandbox is being updated to Vendetta's new version: it takes input again once it runs",
 };
 
-/**
- * The worker an agent, or a project's agents, run on, while chats run on more than one: each by
- * its icon, its name the label's; a worker the workers list lacks by its name, after a rack.
- */
-export function WorkerMark({ workers, unreachable, className, symbol = true }: { workers: readonly { id: string; name: string }[]; unreachable?: boolean; className?: string; symbol?: boolean }) {
-  // As one string, so the selector's value stays the same between renders.
-  const icons = useApp((s) => workers.map((w) => s.listedWorkerIconOf(w.id) ?? "").join("\n")).split("\n");
-  if (!workers.length) return null;
-  const list = workers.map((w) => w.name).join(", ");
-  const named = workers.filter((_, i) => !icons[i]).map((w) => w.name);
-  return (
-    <span className={cx("worker-mark", unreachable && "is-down", className)} title={unreachable ? `Runs on ${list}, which can't be reached now` : `Runs on ${list}`} aria-label={`On ${list}${unreachable ? ", unreachable" : ""}`} role="img">
-      {workers.map((w, i) => icons[i] && <span key={w.id} className="worker-mark__icon" data-worker={w.name} data-icon={icons[i]}><WorkerGlyph icon={icons[i]} size={12} /></span>)}
-      {named.length > 0 && symbol && <Server size={12} aria-hidden />}
-      {named.length > 0 && <span className="worker-mark__name">{named.join(", ")}</span>}
-      {unreachable && <span className="sandbox-mark__state">unreachable</span>}
-    </span>
-  );
-}
-
 const WORKER_GLYPHS: Record<string, typeof Server> = { linux: Terminal, apple: Apple, desktop: Monitor, laptop: Laptop, server: Server, "raspberry-pi": Cpu, cloud: Cloud };
 
 /** A worker's icon as the kit names it (`workerIcon`): a built-in one's glyph, or the owner's emoji. */
 export function WorkerGlyph({ icon, size = 12 }: { icon: string; size?: number }) {
   const Glyph = WORKER_GLYPHS[icon];
   return Glyph ? <Glyph size={size} aria-hidden /> : <span className="worker-glyph__emoji" style={{ fontSize: size }} aria-hidden>{icon}</span>;
-}
-
-/**
- * Where an agent runs (#381), quietly: its worker's icon, with a box and its sandbox's name in one;
- * a worker the workers list lacks is named instead (`arch`, `arch/home`) after a rack or a box.
- * The worker's name is the label's.
- */
-export function PlaceMark({ place, className, symbol = true }: { place: AgentPlace; className?: string; symbol?: boolean }) {
-  const icon = useApp((s) => (place.worker ? s.listedWorkerIconOf(place.worker) : undefined));
-  const Icon = place.sandbox ? Container : Server;
-  return (
-    <span className={cx("place-mark", className)} title={`Runs on ${place.full}`} aria-label={`On ${place.full}`} role="img" data-place={place.short} data-icon={icon}>
-      {icon ? (
-        <>
-          <WorkerGlyph icon={icon} size={12} />
-          {place.sandboxName && (
-            <>
-              <Container size={12} aria-hidden className="place-mark__box" />
-              <span className="place-mark__name">{place.sandboxName}</span>
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          {(symbol || place.sandbox) && <Icon size={12} aria-hidden />}
-          <span className="place-mark__name">{place.short}</span>
-        </>
-      )}
-    </span>
-  );
 }
 
 /** An agent in a project sandbox: the sandbox's name, and its state when it is not running, dimmed. */
@@ -392,43 +342,12 @@ export function ProjectTile({ project, state, className }: { project: string; st
 }
 
 /**
- * A chat row's host or sandbox icon at the row's right-most end; named on hover and for assistive tech.
- */
-export function RowHost({ place, away, sandbox }: { place?: AgentPlace; away?: { id: string; name: string }; sandbox?: AgentSandbox }) {
-  const workerId = away?.id ?? place?.worker;
-  const icon = useApp((s) => (workerId ? s.listedWorkerIconOf(workerId) : undefined));
-  if (away) {
-    return (
-      <span className="place-mark row__host is-down" role="img" aria-label={`On ${away.name}, unreachable`} title={`Runs on ${away.name}, which can't be reached now`} data-icon={icon}>
-        {icon ? <WorkerGlyph icon={icon} size={12} /> : <Server size={12} aria-hidden />}
-      </span>
-    );
-  }
-  if (sandboxDown(sandbox)) {
-    const down = SANDBOX_DOWN[sandbox!.state as Exclude<SandboxState, "running">];
-    return (
-      <span className="place-mark row__host is-down" role="img" aria-label={`Sandbox ${sandbox!.name}, ${down}`} title={`Sandbox ${sandbox!.name}: ${SANDBOX_TITLE[sandbox!.state]}`}>
-        <Container size={12} aria-hidden />
-      </span>
-    );
-  }
-  if (!place) return null;
-  const Icon = place.sandbox ? Container : Server;
-  return (
-    <span className="place-mark row__host" role="img" aria-label={`On ${place.full}`} title={`Runs on ${place.full}`} data-place={place.short} data-icon={icon}>
-      {icon ? <WorkerGlyph icon={icon} size={12} /> : <Icon size={12} aria-hidden />}
-    </span>
-  );
-}
-
-/**
  * A row's leading mark: a monochrome icon (or the chat's own picture) in a neutral circle, the state at its corner.
- * With `plain` and nothing to hold, no circle: the state's glyph alone, centred in the same width, so titles line up.
  */
-export function RowMark({ state, icon, dim, children, className, plain = false, style }: { state?: AgentState; icon?: ReactNode; dim?: boolean; children?: ReactNode; className?: string; plain?: boolean; style?: React.CSSProperties }) {
+function RowMark({ state, icon, dim, children, className, style }: { state?: AgentState; icon?: ReactNode; dim?: boolean; children?: ReactNode; className?: string; style?: React.CSSProperties }) {
   const inner = children ?? icon;
   return (
-    <span className={cx("q-mark", dim && "is-dim", plain && !inner && "is-plain", className)} style={style} aria-hidden>
+    <span className={cx("q-mark", dim && "is-dim", className)} style={style} aria-hidden>
       <span className="q-mark__circle">
         {inner ?? (state && <StateGlyph state={state} size={13} />)}
       </span>
@@ -441,89 +360,3 @@ export function RowMark({ state, icon, dim, children, className, plain = false, 
   );
 }
 
-/**
- * A chat's row avatar status: coloured ring around the avatar for state, one small harness logo
- * chip at the bottom-right, dimmed picture when muted, and dimmed mark when inactive.
- */
-function RowStatusMark({
-  state,
-  tone: given,
-  error,
-  dim,
-  muted,
-  provider,
-  className,
-  children,
-}: {
-  state?: AgentState;
-  tone?: string;
-  error?: boolean;
-  dim?: boolean;
-  muted?: boolean;
-  provider?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const effectiveState = state ?? "exited";
-  const tone = error ? "alarm" : (given ?? stateTone[effectiveState]);
-  const label = error ? "Failed" : stateLabel[effectiveState];
-  const showRing = !!state || !!error;
-  const showHarness = !!provider;
-  return (
-    <span className={cx("q-mark", "chat-mark", dim && "is-dim", muted && "is-muted", showRing && `tone-${tone}`, className)}>
-      <span className="q-mark__circle" aria-hidden>
-        {children}
-      </span>
-      {showRing && (
-        <span
-          className={cx("q-mark__ring", `tone-${tone}`, !error && state === "team_working" && "is-team-working", !error && state === "running" && "is-running", !error && state === "starting" && "is-starting")}
-          role="img"
-          aria-label={label}
-          title={label}
-        />
-      )}
-      {showHarness && (
-        <span className="q-mark__chip">
-          <ProviderIcon provider={provider} size={9} />
-        </span>
-      )}
-    </span>
-  );
-}
-
-/**
- * An agent's avatar in rows and chat headers: its picture or emoji, else the Master's crown,
- * else its initials, framed by its coloured state ring and optional bottom-right harness chip.
- */
-export function ChatMark({
-  state,
-  tone,
-  error,
-  name,
-  master,
-  avatar,
-  dim,
-  provider,
-  muted,
-}: {
-  state?: AgentState;
-  /** Its ring's tone, as the kit's row model says (`RowLook.tone`); else the state's. */
-  tone?: string;
-  error?: boolean;
-  name?: string;
-  master?: boolean;
-  avatar?: ChatAvatar;
-  dim?: boolean;
-  provider?: string;
-  muted?: boolean;
-}) {
-  const crown = master ? <Crown size={16} strokeWidth={1.75} /> : undefined;
-  const emoji = avatar && "emoji" in avatar ? avatar.emoji : undefined;
-  const fallback = crown ?? (name ? <span className="avatar__initials">{initials(name)}</span> : undefined);
-  const inner = emoji ? <span className="avatar__emoji">{emoji}</span> : avatar && "image" in avatar ? <AvatarImage id={avatar.image} fallback={fallback} /> : fallback;
-  return (
-    <RowStatusMark state={state} tone={tone} error={error} dim={dim} muted={muted} provider={provider} className={cx(master && "is-master", avatar && "has-picture")}>
-      {inner}
-    </RowStatusMark>
-  );
-}

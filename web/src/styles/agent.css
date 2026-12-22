@@ -78,9 +78,7 @@
 }
 
 /* A project's sandbox, an agent's worker: an icon and a name; one that takes no input says why. */
-.sandbox-mark,
-.worker-mark,
-.place-mark {
+.sandbox-mark {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -91,20 +89,15 @@
   line-height: 1.2;
   white-space: nowrap;
 }
-:is(.sandbox-mark, .worker-mark, .place-mark) svg {
+.sandbox-mark svg {
   flex: none;
 }
-.worker-mark__icon {
-  display: inline-flex;
-}
-.sandbox-mark__name,
-.worker-mark__name,
-.place-mark__name {
+.sandbox-mark__name {
   max-width: 16ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-:is(.sandbox-mark, .worker-mark).is-down {
+.sandbox-mark.is-down {
   color: var(--tone-alarm-ink);
 }
 .sandbox-mark__state::before {
