@@ -888,6 +888,13 @@ impl Monitor {
             .values()
             .flat_map(|scanned| scanned.servers.iter().map(|server| server.pid))
             .collect();
+        for scanned in scans.values_mut() {
+            scanned.agents.retain(|(agent, _)| {
+                !ancestry(agent.pid, &processes)[1..]
+                    .iter()
+                    .any(|above| self.servers.contains(above))
+            });
+        }
         crate::agents::hooks::shown(&hooks, adopted.into_values().collect());
         shared::ask(scans, &hooks);
         live::watch(watched);

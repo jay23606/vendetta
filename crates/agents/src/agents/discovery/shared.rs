@@ -736,7 +736,8 @@ pub fn end_turn(id: &str, server: Process, session_id: String, all: bool) -> Res
 #[derive(Default)]
 pub(super) struct Scanned {
     pub(super) servers: Vec<Process>,
-    /// Its agents, each with its pane, where one was read.
+    /// Its agents, each with its pane, where one was read: none that a server
+    /// runs, as Codex's sandbox is by its name.
     pub(super) agents: Vec<(Process, Option<Pane>)>,
 }
 
