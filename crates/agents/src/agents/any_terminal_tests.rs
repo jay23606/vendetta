@@ -306,6 +306,14 @@ fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
     assert_eq!(outcome, dialogs::Outcome::Answered);
     assert_eq!(host.typed(), ["1"]);
 
+    // The next one, though it offers the same, is not what they saw.
+    let host = Stub::new(Some("Trust that folder?\n1. Yes\n2. No\n"));
+    let next = asked(agent, "1", &pane, &host);
+    assert_ne!(next.id, shown.id);
+    let outcome = dialogs::answer(agent, "1", Some(&pane), &host, &shown.id, &pick).unwrap();
+    assert_eq!(outcome, dialogs::Outcome::Refused("closed"));
+    assert!(host.typed().is_empty());
+
     let approval = Stub::new(Some("approve\n"));
     let mut pane = keyed("approves", "running", "ASKS");
     assert_eq!(read(&mut pane, &approval), (State::Approval, false));

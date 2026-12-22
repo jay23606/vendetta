@@ -327,11 +327,20 @@ pub fn open_dialog(
             None => Ok(None),
         };
     }
-    if asks_natively(agent) || pane_blocker(agent, pane, host)?.is_none() {
+    if asks_natively(agent) {
         return Ok(None);
     }
+    let Some(read) = pane_blocker(agent, pane, host)? else {
+        return Ok(None);
+    };
+    // Its questions may follow one another with the same options.
+    let asked = match &read {
+        Blocker::Choice { question, .. } if reads_holds(agent) => question.as_deref(),
+        _ => None,
+    };
+    let asked = asked.unwrap_or_default();
     let base = Dialog {
-        id: format!("{}:{}:{}", agent.pid, start, agent.session_id),
+        id: format!("{}:{start}:{}:{asked}", agent.pid, agent.session_id),
         header: None,
         question: None,
         options: Vec::new(),
@@ -448,19 +457,6 @@ fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether what the screen shows now, `read`, still offers what the owner saw
-/// as `dialog`: the same numbered options, or none, a view whose text may have
-/// moved on.
-fn offered(dialog: &Dialog, choice: &DialogChoice, read: Option<&Blocker>) -> bool {
-    read.is_some_and(|read| {
-        let now = read.fill(Dialog {
-            answer: None,
-            ..dialog.clone()
-        });
-        now.options == dialog.options
-    }) && matches!(choice, DialogChoice::Option(index) if *index < dialog.options.len())
-}
-
 /// Whether `screen` shows `dialog` as Claude Code draws it, so the keys reach
 /// it and nothing else: a confirmation's numbered option, or an MCP form.
 fn on_screen(dialog: &Dialog, choice: &DialogChoice, screen: &str) -> bool {
@@ -569,8 +565,7 @@ pub fn answer(
     };
     let shown = || {
         if matches!(dialog.answer, Some(DialogAnswer::Screen { .. })) {
-            let read = pane_blocker(agent, Some(pane), host)?;
-            return Ok(offered(&dialog, choice, read.as_ref()));
+            return Ok(current()?.is_some_and(|open| open.id == dialog.id));
         }
         Ok(on_screen(&dialog, choice, &screen_of(pane, host)?))
     };
@@ -754,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_dialog_is_answered_only_while_the_screen_offers_the_same() {
+    fn a_screen_dialog_is_another_once_the_screen_offers_other_options() {
         let opus = |labels: &[&str]| Blocker::Choice {
             question: Some("Select model".into()),
             options: labels
@@ -772,24 +767,13 @@ mod tests {
             options: Vec::new(),
             ..base
         };
-        let shown = opus(&["Opus", "Haiku"]).fill(base.clone());
-        let pick = DialogChoice::Option(1);
-        assert!(offered(&shown, &pick, Some(&opus(&["Opus", "Haiku"]))));
-        assert!(!offered(&shown, &pick, Some(&opus(&["Opus", "Sonnet"]))));
-        assert!(!offered(&shown, &pick, None), "the prompt shows again");
-        let view = Blocker::Unknown {
-            text: "Resume session".into(),
-        }
-        .fill(base);
-        let moved = Blocker::Unknown {
-            text: "Resume session\n1 match".into(),
-        };
-        assert!(offered(&view, &DialogChoice::Option(0), Some(&moved)));
-        assert!(!offered(
-            &view,
-            &DialogChoice::Option(0),
-            Some(&opus(&["Opus", "Haiku"]))
-        ));
+        let id = |read: &Blocker| filled(base.clone(), Some(read)).id;
+        let shown = id(&opus(&["Opus", "Haiku"]));
+        assert_eq!(id(&opus(&["Opus", "Haiku"])), shown);
+        assert_ne!(id(&opus(&["Opus", "Sonnet"])), shown);
+        let view = |text: &str| id(&Blocker::Unknown { text: text.into() });
+        assert_eq!(view("Resume session"), view("Resume session\n1 match"));
+        assert_ne!(view("Resume session"), shown);
     }
 
     fn dialog(answer: DialogAnswer, labels: &[&str]) -> Dialog {
