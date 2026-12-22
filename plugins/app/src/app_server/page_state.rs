@@ -88,6 +88,12 @@ fn poll(shared: &Shared, directory: &Path, now: Instant) {
 #[cfg(test)]
 pub(super) static POLLED: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
 
+/// What a test does in a pages folder just before its watch is made.
+#[cfg(test)]
+pub(super) type BeforeWatch = (std::path::PathBuf, Box<dyn FnOnce() + Send>);
+#[cfg(test)]
+pub(super) static BEFORE_WATCH: Mutex<Vec<BeforeWatch>> = Mutex::new(Vec::new());
+
 /// The folder's watch; none where tests read its files' times instead, as
 /// where inotify is not.
 fn watcher(directory: &Path) -> Option<sys::Watcher> {
@@ -100,6 +106,13 @@ fn watcher(directory: &Path) -> Option<sys::Watcher> {
     {
         return None;
     }
+    #[cfg(test)]
+    {
+        let mut before = BEFORE_WATCH.lock().unwrap();
+        if let Some(at) = before.iter().position(|(folder, _)| folder == directory) {
+            (before.swap_remove(at).1)();
+        }
+    }
     sys::Watcher::new(directory)
 }
 
@@ -109,6 +122,8 @@ pub(super) fn watch(shared: &Shared, connection: u64, blob: &str) -> Result<Valu
         .context("That is not a page")?
         .to_owned();
     let directory = shared.hub.lock().pages.clone();
+    // Taken before the state is read: a write in between shows as a change.
+    let seen = stamp(&directory, &page);
     let state = crate::app::load_state_of(&directory, &page)?;
     let mut following = shared.page_state.lock();
     if !following
@@ -129,7 +144,7 @@ pub(super) fn watch(shared: &Shared, connection: u64, blob: &str) -> Result<Valu
     let followed = following.pages.entry(page.clone()).or_default();
     if followed.connections.is_empty() {
         followed.last = state.clone();
-        followed.stamp = stamp(&directory, &page);
+        followed.stamp = seen;
     }
     followed.connections.insert(connection);
     drop(following);
@@ -266,6 +281,11 @@ pub(super) fn start(shared: Arc<Shared>) -> Result<()> {
                 let directory = shared.hub.lock().pages.clone();
                 if watcher.as_ref().is_none_or(|w| !w.watches(&directory)) {
                     watcher = self::watcher(&directory);
+                    // What was written since a page was followed and before
+                    // this watch, it never tells of.
+                    if watcher.is_some() {
+                        poll(&shared, &directory, Instant::now());
+                    }
                 }
                 let wait = if shared.page_state.lock().dirty.is_empty() {
                     TICK

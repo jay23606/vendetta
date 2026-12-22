@@ -61,6 +61,31 @@ fn followers_hear_state_changes_from_file_times() {
     limited(|| followers_hear(true));
 }
 
+/// A page's state may change after its follower read it and before the folder
+/// is watched: the follower hears of that change too.
+#[test]
+fn a_change_made_before_the_folder_is_watched_is_heard() {
+    limited(|| {
+        let fixture = fixture();
+        let pages = fixture.directory.join("pages");
+        std::fs::create_dir_all(&pages).unwrap();
+        fixture.hub.lock().pages = pages.clone();
+        std::fs::write(pages.join("log.html"), "<title>Log</title>").unwrap();
+        let folder = pages.clone();
+        crate::app_server::page_state::BEFORE_WATCH
+            .lock()
+            .unwrap()
+            .push((
+                pages.clone(),
+                Box::new(move || agent_writes(&folder, "log", "{\"n\": 1}")),
+            ));
+        let (mut a, _, _) = pair(&fixture);
+        let watched = page(&mut a, "w1", "watch", json!({"blob": blob("log")}));
+        assert_eq!(watched["data"]["state"], Value::Null, "{watched}");
+        assert_eq!(next_of(&mut a, "page_state")["data"], json!({"n": 1}));
+    });
+}
+
 fn followers_hear(polled: bool) {
     let fixture = fixture();
     let pages = fixture.directory.join("pages");
