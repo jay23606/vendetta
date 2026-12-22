@@ -20,14 +20,24 @@ vendetta_instance::instance_local! {
     static ASKED: Mutex<HashMap<String, Instant>> = Mutex::new(HashMap::new());
 }
 vendetta_instance::instance_local! {
-    /// What each supervisor in this process last set: its enabled plugins,
-    /// and those that run on demand. The coordinator runs two.
-    static SETS: Mutex<HashMap<u64, (BTreeSet<String>, BTreeSet<String>)>> = Mutex::new(HashMap::new());
+    /// What each supervisor in this process last set. The coordinator runs two.
+    static SETS: Mutex<HashMap<u64, Set>> = Mutex::new(HashMap::new());
 }
 
-/// The supervisor `id`'s: every enabled plugin, and those that run on demand.
-pub(crate) fn set(id: u64, all: BTreeSet<String>, on_demand: BTreeSet<String>) {
-    SETS.lock().unwrap().insert(id, (all, on_demand));
+/// A supervisor's plugins.
+#[derive(Default)]
+pub(crate) struct Set {
+    /// Every enabled one.
+    pub all: BTreeSet<String>,
+    /// Those that run on demand.
+    pub on_demand: BTreeSet<String>,
+    /// Vendetta's own, run by the program it ships.
+    pub shipped: BTreeSet<String>,
+}
+
+/// The supervisor `id`'s plugins now.
+pub(crate) fn set(id: u64, plugins: Set) {
+    SETS.lock().unwrap().insert(id, plugins);
 }
 
 /// The supervisor `id` ended.
@@ -40,7 +50,18 @@ pub fn is_enabled(name: &str) -> bool {
     SETS.lock()
         .unwrap()
         .values()
-        .any(|(all, _)| all.contains(name))
+        .any(|set| set.all.contains(name))
+}
+
+/// Whether plugin `name` is enabled and Vendetta's own program, not one a table's
+/// `command` puts in its place.
+pub fn as_shipped(name: &str) -> bool {
+    let sets = SETS.lock().unwrap();
+    let mut enabled = sets
+        .values()
+        .filter(|set| set.all.contains(name))
+        .peekable();
+    enabled.peek().is_some() && enabled.all(|set| set.shipped.contains(name))
 }
 
 /// Whether plugin `name` is enabled and runs on demand.
@@ -48,7 +69,7 @@ pub fn on_demand(name: &str) -> bool {
     SETS.lock()
         .unwrap()
         .values()
-        .any(|(_, on_demand)| on_demand.contains(name))
+        .any(|set| set.on_demand.contains(name))
 }
 
 /// The schemes whose `secrets-SCHEME` an enabled on-demand plugin serves,
@@ -100,6 +121,33 @@ mod tests {
 
     fn names(of: &[&str]) -> BTreeSet<String> {
         of.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn set(id: u64, all: BTreeSet<String>, on_demand: BTreeSet<String>) {
+        super::set(
+            id,
+            Set {
+                all,
+                on_demand,
+                ..Set::default()
+            },
+        );
+    }
+
+    #[test]
+    fn a_plugin_is_as_shipped_only_where_every_supervisor_runs_vendettas_own() {
+        let plugins = |shipped: &[&str]| Set {
+            all: names(&["shipped-a"]),
+            shipped: names(shipped),
+            ..Set::default()
+        };
+        assert!(!as_shipped("shipped-a"));
+        super::set(903, plugins(&["shipped-a"]));
+        assert!(as_shipped("shipped-a"));
+        super::set(904, plugins(&[]));
+        assert!(!as_shipped("shipped-a"));
+        forget(903);
+        forget(904);
     }
 
     #[test]

@@ -290,13 +290,14 @@ pub(crate) fn error(code: ErrorCode, words: &str) -> anyhow::Error {
 }
 
 /// The error text a failed call answers with: a code, then words that name
-/// no value and none of the provider's own output beyond its code.
+/// no value and none of the provider's own output; the code's own when empty.
 pub fn coded(code: ErrorCode, words: &str) -> anyhow::Error {
-    if words.is_empty() {
-        anyhow::anyhow!("{}", code.as_str())
+    let words = if words.is_empty() {
+        code.words()
     } else {
-        anyhow::anyhow!("{}: {words}", code.as_str())
-    }
+        words
+    };
+    anyhow::anyhow!("{}: {words}", code.as_str())
 }
 
 /// At most `max` characters, control characters as spaces.

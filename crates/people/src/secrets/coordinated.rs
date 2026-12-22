@@ -46,9 +46,9 @@ pub(super) fn call<A: Serialize, R: DeserializeOwned>(
     )
     .map_err(|error| {
         let text = format!("{error:#}");
-        // The coordinator's own code stays; only a link that failed is unavailable.
+        // The coordinator's own code and words stay; only a link that failed is unavailable.
         match ErrorCode::of(&text) {
-            Some(code) => coded(code, ""),
+            Some(_) => anyhow::anyhow!(text),
             None => coded(ErrorCode::Unavailable, &text),
         }
     })?;

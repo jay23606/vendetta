@@ -184,6 +184,26 @@ impl ErrorCode {
         }
     }
 
+    /// What it means, for a failure that says nothing more.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Unavailable => "the password manager is not running or cannot be reached",
+            Self::Locked => "the password manager is locked; the owner unlocks it",
+            Self::SignedOut => "the password manager is signed out; the owner signs in",
+            Self::NotFound => "no such vault or item that you may use",
+            Self::Ambiguous => "more than one matches that name; use the id",
+            Self::NoField => "the item has no such field",
+            Self::ReadOnly => "the vault takes no new items",
+            Self::TooLarge => "a value is over 16 KiB",
+            Self::Denied => "the owner said no",
+            Self::Exists => "the vault holds that title already",
+            Self::Pending => "the owner has not decided yet",
+            Self::Expired => "the request ended: it expired, or was used or revoked",
+            Self::Origin => "the page is not on a site the item lists",
+            Self::Failed => "the password manager failed; `vendetta secret status` shows its state",
+        }
+    }
+
     /// The code an error's text starts with (`CODE` or `CODE: words`).
     pub fn of(error: &str) -> Option<Self> {
         let code = error.split(':').next()?.trim();
