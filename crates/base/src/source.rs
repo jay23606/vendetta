@@ -2,7 +2,7 @@
 //! `HOST/OWNER/REPO[/SUBDIR]` on any forge, or any git URL or local path,
 //! with `//SUBDIR` after it. Fetching one is `plugins::install`'s.
 
-use crate::project_identity::without_login;
+use crate::project_identity::{user_info, without_login};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -20,16 +20,28 @@ pub struct Source {
     pub git_ref: Option<String>,
 }
 
-fn scheme(text: &str) -> bool {
-    ["https://", "http://", "ssh://", "git://", "file://"]
-        .iter()
-        .any(|scheme| text.starts_with(scheme))
+/// The scheme of a URL git clones, in any case, and what follows its `://`.
+fn scheme(text: &str) -> Option<(String, &str)> {
+    let (scheme, rest) = text.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    ["https", "http", "ssh", "git", "file"]
+        .contains(&scheme.as_str())
+        .then_some((scheme, rest))
+}
+
+/// `text`, which is refused, as its error names it: no login, nor what may
+/// be one before an `@` where there is no scheme.
+fn refused(text: &str) -> String {
+    match text.rsplit_once('@') {
+        Some((_, rest)) if !text.contains("://") => format!("…@{rest}"),
+        _ => without_login(text),
+    }
 }
 
 /// `git@host:path`.
 fn scp_like(text: &str) -> bool {
     text.split_once(':').is_some_and(|(user_host, _)| {
-        user_host.contains('@') && !user_host.contains('/') && !scheme(text)
+        user_host.contains('@') && !user_host.contains('/') && scheme(text).is_none()
     })
 }
 
@@ -49,7 +61,11 @@ fn checked_subdir(subdir: &str) -> Result<Option<String>> {
     if subdir.is_empty() {
         return Ok(None);
     }
-    ensure!(inside(subdir), "{subdir}: a folder in the repository");
+    ensure!(
+        inside(subdir),
+        "{}: a folder in the repository",
+        refused(subdir)
+    );
     Ok(Some(subdir.to_owned()))
 }
 
@@ -60,7 +76,11 @@ impl Source {
             !text.is_empty() && text.len() <= 2000 && !text.chars().any(char::is_control),
             "Name a plugin's repository, such as OWNER/REPO"
         );
-        ensure!(!text.starts_with('-'), "{text}: not a repository");
+        ensure!(
+            !text.starts_with('-'),
+            "{}: not a repository",
+            refused(text)
+        );
         if let Some(git_ref) = git_ref {
             ensure!(
                 !git_ref.is_empty()
@@ -72,8 +92,12 @@ impl Source {
         let git_ref = git_ref.map(str::to_owned);
         // A URL or path, with `//SUBDIR` after it.
         let local = text.starts_with('/') || text.starts_with("./") || text.starts_with("~/");
-        if scheme(text) || scp_like(text) || local {
-            let start = text.find("://").map_or(0, |at| at + 3);
+        let scheme = scheme(text);
+        if scheme.is_some() || scp_like(text) || local {
+            // Its folder is after its user info, whatever a password holds.
+            let start = scheme.as_ref().map_or(0, |(_, rest)| {
+                text.len() - rest.len() + user_info(rest).map_or(0, |at| at + 1)
+            });
             let (url, subdir) = match text[start..].find("//") {
                 Some(at) => (
                     &text[..start + at],
@@ -90,6 +114,9 @@ impl Source {
                     None => std::path::absolute(url)?,
                 };
                 format!("file://{}", path.display())
+            } else if let Some((scheme, _)) = scheme {
+                // Git takes a scheme in lower case alone.
+                format!("{scheme}{}", &url[scheme.len()..])
             } else {
                 url.to_owned()
             };
@@ -108,7 +135,8 @@ impl Source {
                     .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
                 && *part != "."
                 && *part != ".."),
-            "{text}: OWNER/REPO, HOST/OWNER/REPO, or a git URL"
+            "{}: OWNER/REPO, HOST/OWNER/REPO, or a git URL",
+            refused(text)
         );
         let host = parts[0].contains(['.', ':']);
         let (host, rest) = if host {
@@ -118,7 +146,8 @@ impl Source {
         };
         ensure!(
             rest.len() >= 2,
-            "{text}: OWNER/REPO, HOST/OWNER/REPO, or a git URL"
+            "{}: OWNER/REPO, HOST/OWNER/REPO, or a git URL",
+            refused(text)
         );
         let repo = rest[1].strip_suffix(".git").unwrap_or(rest[1]);
         Ok(Self {
@@ -132,6 +161,11 @@ impl Source {
     /// As the owner gave it, to say where something comes from: no login.
     pub fn shown(&self) -> String {
         without_login(&self.text)
+    }
+
+    /// Whether `other` is the same repository, whatever login each names it with.
+    pub fn same_repository(&self, other: &Self) -> bool {
+        without_login(&self.url) == without_login(&other.url)
     }
 
     /// The plugin's folder in a clone at `checkout`.
@@ -186,6 +220,46 @@ mod tests {
         let error = format!("{error:#}");
         assert!(error.contains("https://127.0.0.1:1/me/notes"), "{error}");
         assert!(!error.contains("me:pw"), "{error}");
+    }
+
+    #[test]
+    fn a_refused_source_is_named_without_its_user_info() {
+        for (bad, named) in [
+            (
+                "ftp://me:invented-pw@h.dev/o/r",
+                "ftp://h.dev/o/r: OWNER/REPO",
+            ),
+            (
+                "git+ssh://me:invented-pw@h.dev/o/r",
+                "git+ssh://me@h.dev/o/r: ",
+            ),
+            ("me:invented-pw@h.dev/o/r", "…@h.dev/o/r: OWNER/REPO"),
+            (
+                "-u=https://me:invented-pw@h.dev/o/r",
+                "-u=https://h.dev/o/r: not",
+            ),
+            (
+                "https://h.dev/o//../https://me:invented-pw@h.dev",
+                "../https://h.dev: a",
+            ),
+        ] {
+            let error = Source::parse(bad, None).unwrap_err().to_string();
+            assert!(error.starts_with(named), "{error}");
+            assert!(!error.contains("invented-pw"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_urls_scheme_is_read_in_any_case_and_its_user_info_holds_no_folder() {
+        let source = parse("HTTPS://me:pw@h.dev/o/r//docs");
+        assert_eq!(source.url, "https://me:pw@h.dev/o/r");
+        assert_eq!(source.subdir.as_deref(), Some("docs"));
+        assert_eq!(source.shown(), "HTTPS://h.dev/o/r//docs");
+        let source = parse("https://me:a//b@h.dev/o/r//docs");
+        assert_eq!(source.url, "https://me:a//b@h.dev/o/r");
+        assert_eq!(source.subdir.as_deref(), Some("docs"));
+        assert!(source.same_repository(&parse("https://h.dev/o/r")));
+        assert!(!source.same_repository(&parse("https://h.dev/o/other")));
     }
 
     #[test]

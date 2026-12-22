@@ -247,6 +247,31 @@ pub fn read_small(path: &Path) -> Option<String> {
     read(path)
 }
 
+/// Where the user info ends in `after`, what follows a URL's `://`: at its `@`.
+/// A password typed with a plain `/` in it counts too: what then reads as the
+/// port is no number.
+pub fn user_info(after: &str) -> Option<usize> {
+    /// The most bytes of a URL such a password is looked for in.
+    const FAR: usize = 4096;
+    let host = after
+        .split(|c: char| c == '/' || c.is_whitespace())
+        .next()
+        .unwrap_or_default();
+    if let Some(at) = host.rfind('@') {
+        return Some(at);
+    }
+    let port = host
+        .split_once(':')
+        .filter(|_| !host.starts_with('['))
+        .map(|(_, port)| port)?;
+    if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let near = &after.as_bytes()[..after.len().min(FAR)];
+    let word = near.split(u8::is_ascii_whitespace).next()?;
+    word.iter().rposition(|byte| *byte == b'@')
+}
+
 /// `text`, a URL or a message naming some, each `SCHEME://` URL in it without
 /// the login in its user info: `https://USER:SECRET@HOST/PATH` is
 /// `https://HOST/PATH`. An SSH URL keeps its user, which its server needs, and
@@ -260,14 +285,7 @@ pub fn without_login(text: &str) -> String {
         let (before, after) = rest.split_at(at + 3);
         clean.push_str(before);
         rest = after;
-        let word = after.split(char::is_whitespace).next().unwrap_or_default();
-        let host = word.split('/').next().unwrap_or_default();
-        // A password typed with a plain `/` in it: what reads as a port is none.
-        let cut_short = !host.contains(['@', '['])
-            && host
-                .split_once(':')
-                .is_some_and(|(_, port)| port.starts_with(|c: char| !c.is_ascii_digit()));
-        let Some(end) = if cut_short { word } else { host }.rfind('@') else {
+        let Some(end) = user_info(after) else {
             continue;
         };
         let scheme = before[..at]
@@ -287,20 +305,26 @@ pub fn without_login(text: &str) -> String {
     clean
 }
 
-/// A remote URL as an id's: host lower-cased, no scheme, credentials, port,
-/// or `.git`, so a repository's https, ssh, and `git@HOST:` remotes are one.
-/// `None` for one that names a folder on this host.
-pub fn normalize(url: &str) -> Option<String> {
-    let url = without_login(url.trim());
-    let (authority, path) = match url.split_once("://") {
+/// A remote on another host, its URL read.
+struct Remote<'a> {
+    /// Written `[USER@]HOST:PATH`, not as a URL.
+    scp: bool,
+    /// Its user, over SSH on SSH's own port.
+    ssh_user: Option<&'a str>,
+    /// Lower-cased, no port.
+    host: String,
+    /// As written, without a query or fragment.
+    path: &'a str,
+}
+
+/// `url`, already without its login, as a [`Remote`]; `None` for one that
+/// names a folder on this host.
+fn remote(url: &str) -> Option<Remote<'_>> {
+    let (scheme, authority, path) = match url.split_once("://") {
+        Some((scheme, _)) if scheme.eq_ignore_ascii_case("file") => return None,
         Some((scheme, rest)) => {
-            if scheme.eq_ignore_ascii_case("file") {
-                return None;
-            }
-            match rest.split_once('/') {
-                Some((authority, path)) => (authority, path),
-                None => (rest, ""),
-            }
+            let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+            (Some(scheme), authority, path)
         }
         // scp form, `[user@]host:path`, never a path with a slash before the colon.
         None => {
@@ -308,24 +332,63 @@ pub fn normalize(url: &str) -> Option<String> {
             if authority.is_empty() || authority.contains('/') {
                 return None;
             }
-            (authority, path)
+            (None, authority, path)
         }
     };
-    let host = authority.rsplit('@').next()?;
-    let host = match host.rsplit_once(':') {
-        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
-        _ => host,
+    let (user, host) = match authority.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, authority),
     };
-    let host = host.to_ascii_lowercase();
+    let (host, port) = match host.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => (host, Some(port)),
+        _ => (host, None),
+    };
+    let ssh = port.is_none() && scheme.is_none_or(|scheme| scheme.eq_ignore_ascii_case("ssh"));
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    if host.is_empty()
+        || path.trim_matches('/').is_empty()
+        || path.split('/').any(|part| part == "..")
+    {
+        return None;
+    }
+    Some(Remote {
+        scp: scheme.is_none(),
+        ssh_user: user.filter(|_| ssh),
+        host: host.to_ascii_lowercase(),
+        path,
+    })
+}
+
+/// A remote URL as an id's: host lower-cased, no scheme, credentials, port,
+/// query, or `.git`, so a repository's https, ssh, and `git@HOST:` remotes are
+/// one. `None` for one that names a folder on this host.
+pub fn normalize(url: &str) -> Option<String> {
+    let url = without_login(url.trim());
+    let Remote { host, path, .. } = remote(&url)?;
     let path = path.trim_matches('/');
     let path = path
         .strip_suffix(".git")
         .unwrap_or(path)
         .trim_end_matches('/');
-    if host.is_empty() || path.is_empty() || path.split('/').any(|part| part == "..") {
-        return None;
-    }
-    Some(format!("{host}/{path}"))
+    (!path.is_empty()).then(|| format!("{host}/{path}"))
+}
+
+/// The host of the remote `url`, and that remote as a git proxy's `gitconfig`
+/// rewrites it: `git@HOST:PATH` and `ssh://git@HOST/PATH` as they are, any
+/// other as `https://HOST/PATH`. The path is as written but for empty parts, a
+/// query, and a fragment, which the proxy takes none of. `None` for a remote
+/// that names a folder on this host.
+pub fn proxied(url: &str) -> Option<(String, String)> {
+    let url = without_login(url.trim());
+    let remote = remote(&url)?;
+    let parts: Vec<&str> = remote.path.split('/').filter(|p| !p.is_empty()).collect();
+    let (host, path) = (remote.host, parts.join("/"));
+    let url = match (remote.ssh_user, remote.scp) {
+        (Some("git"), true) => format!("git@{host}:{path}"),
+        (Some("git"), false) => format!("ssh://git@{host}/{path}"),
+        _ => format!("https://{host}/{path}"),
+    };
+    Some((host, url))
 }
 
 /// The project id of the repository at `root`, on `place`.
@@ -431,7 +494,12 @@ mod tests {
             ("https://token@h.dev/o/r", "https://h.dev/o/r"),
             ("HTTP://me:p%40w@h.dev:8080/o/r", "HTTP://h.dev:8080/o/r"),
             ("https://me@corp:p@w@h.dev/o/r", "https://h.dev/o/r"),
+            // A password with a plain `/`: no port reads as one.
             ("https://me:p/w@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:1p/w@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:p[/w@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:/w@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:a//b@h.dev/o/r", "https://h.dev/o/r"),
             ("https://me:pw@[::1]:80/o/r", "https://[::1]:80/o/r"),
             ("ssh://git:pw@h.dev/o/r", "ssh://git@h.dev/o/r"),
             ("git+ssh://:pw@h.dev/o/r", "git+ssh://h.dev/o/r"),
@@ -454,6 +522,65 @@ mod tests {
             normalize("https://me:p/w@h.dev/o/r").as_deref(),
             Some("h.dev/o/r")
         );
+        assert_eq!(
+            normalize("https://h.dev/o/r.git?private_token=x#y").as_deref(),
+            Some("h.dev/o/r")
+        );
+    }
+
+    /// A job's output goes through it line by line, however long one is.
+    #[test]
+    fn a_long_line_without_spaces_is_read_once() {
+        for piece in ["https://h.dev/o/r,", "https://me:pw@h.dev/"] {
+            let line = piece.repeat((1 << 19) / piece.len()) + "@";
+            let started = std::time::Instant::now();
+            let clean = without_login(&line);
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            assert!(!clean.contains("pw"));
+        }
+    }
+
+    #[test]
+    fn a_proxied_remote_keeps_its_path_in_a_form_a_gitconfig_rewrites() {
+        for (written, host, url) in [
+            ("git@h.dev:o/r.git", "h.dev", "git@h.dev:o/r.git"),
+            ("git@h.dev:/o/r.git", "h.dev", "git@h.dev:o/r.git"),
+            ("ssh://git:pw@H.dev/o/r", "h.dev", "ssh://git@h.dev/o/r"),
+            (
+                "ssh://git@h.dev:2222/o/r.git",
+                "h.dev",
+                "https://h.dev/o/r.git",
+            ),
+            ("git+ssh://git@h.dev/o/r", "h.dev", "https://h.dev/o/r"),
+            ("me@h.dev:o/r.git", "h.dev", "https://h.dev/o/r.git"),
+            ("h.dev:o/r", "h.dev", "https://h.dev/o/r"),
+            (
+                "http://me:pw@H.dev//o/r.git",
+                "h.dev",
+                "https://h.dev/o/r.git",
+            ),
+            (
+                "https://h.dev:8443/o/r.git?t=x#y",
+                "h.dev",
+                "https://h.dev/o/r.git",
+            ),
+        ] {
+            assert_eq!(
+                proxied(written),
+                Some((host.into(), url.into())),
+                "{written}"
+            );
+        }
+        for folder in [
+            "/srv/r",
+            "file:///srv/r",
+            "../r",
+            "https://h.dev",
+            "https://h.dev/../r",
+            "",
+        ] {
+            assert_eq!(proxied(folder), None, "{folder}");
+        }
     }
 
     #[test]

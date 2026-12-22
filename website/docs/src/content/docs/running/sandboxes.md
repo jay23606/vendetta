@@ -318,7 +318,8 @@ Git LFS included.
 - A sandbox made with the git login has its clone's `origin` set to your repo's own
   remote when that remote is on one of the hosts, so agents can `git push origin`. It is
   the URL without user info (`https://USER:PASSWORD@HOST/…` becomes `https://HOST/…`), and
-  `https://HOST/OWNER/REPO` for an SSH remote with a port or a user other than `git`.
+  over `https://HOST/…` for an `http://` remote, and for an SSH one with a port or a user
+  other than `git`.
 - `vendetta git-proxy status` counts each sandbox's git requests and refusals.
 - Without the plugin, git in a sandbox has no login for those hosts. It needs no Claude
   proxy, nor the Claude proxy it.

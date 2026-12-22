@@ -579,26 +579,37 @@ fn a_clones_origin_is_the_remote_without_user_info_in_a_form_the_proxy_rewrites(
             "ssh://git@git.example.dev/o/r",
         ),
         ("git@git.example.dev:o/r.git", "git@git.example.dev:o/r.git"),
-        // Forms no prefix rewrites, on a host the proxy serves.
+        // Forms no prefix rewrites, or that the proxy refuses.
         (
             "ssh://git@git.example.dev:2222/o/r.git",
-            "https://git.example.dev/o/r",
+            "https://git.example.dev/o/r.git",
         ),
-        ("me@git.example.dev:o/r.git", "https://git.example.dev/o/r"),
+        (
+            "me@git.example.dev:o/r.git",
+            "https://git.example.dev/o/r.git",
+        ),
         (
             "http://me:pw@Git.Example.dev/o/r",
             "https://git.example.dev/o/r",
         ),
+        (
+            "git@git.example.dev:/o/r.git",
+            "git@git.example.dev:o/r.git",
+        ),
+        (
+            "https://git.example.dev/o/r.git?private_token=pw",
+            "https://git.example.dev/o/r.git",
+        ),
     ] {
-        assert_eq!(
-            lifecycle::proxied_origin(written, PROXIED, served).as_deref(),
-            Some(origin),
-            "{written}"
-        );
-        // The gitconfig not written yet: the served hosts say it too.
-        let early = lifecycle::proxied_origin(written, "", served).unwrap();
-        assert!(!early.contains("pw") && !early.contains("token"), "{early}");
-        assert!(early.contains("git.example.dev"), "{early}");
+        // Its gitconfig alone, as with a provider's host; or, not written yet,
+        // the served hosts alone.
+        for (gitconfig, served) in [(PROXIED, None), ("", served())] {
+            assert_eq!(
+                lifecycle::proxied_origin(written, gitconfig, || served).as_deref(),
+                Some(origin),
+                "{written}"
+            );
+        }
     }
     for elsewhere in ["https://me:pw@other.dev/o/r", "/srv/r", ""] {
         assert_eq!(lifecycle::proxied_origin(elsewhere, PROXIED, served), None);
@@ -664,6 +675,10 @@ fn a_clone_holds_the_remote_without_user_info_and_the_repository_keeps_its_own()
         }
     }
     assert_eq!(git(&["config", "remote.origin.url"]), written);
+    // Another to push to as well: git fetches from the first.
+    let mirror = "https://git.example.dev/mirror/r.git";
+    git(&["remote", "set-url", "--add", "origin", mirror]);
+    assert_eq!(lifecycle::origin_url(&sandbox).as_deref(), Some(origin));
 }
 
 #[test]

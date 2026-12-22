@@ -159,10 +159,11 @@ pub(super) fn origin_url(sandbox: &Sandbox) -> Option<String> {
             .push_str(&std::fs::read_to_string(entry.path().join("gitconfig")).unwrap_or_default());
     }
     let mut get = git(&sandbox.repo);
-    get.args(["config", "--get", "remote.origin.url"]);
+    // Its first URL: what git fetches from, where it has several.
+    get.args(["config", "--get-all", "remote.origin.url"]);
     let output = get.output().ok()?;
     proxied_origin(
-        String::from_utf8_lossy(&output.stdout).trim(),
+        String::from_utf8_lossy(&output.stdout).lines().next()?,
         &config,
         || {
             let served = vendetta_protocol_rt::socket_path()
@@ -180,29 +181,20 @@ pub(super) fn origin_url(sandbox: &Sandbox) -> Option<String> {
     )
 }
 
-/// The remote `written` as a sandbox whose git has `gitconfig` reaches it, if
-/// it does. `served`: the hosts the admin's git proxy serves, asked when no
-/// prefix matches.
+/// The remote `written` as a sandbox whose git has `gitconfig` reaches it
+/// ([`identity::proxied`]), if it does. `served`: the hosts the admin's git
+/// proxy serves, asked when no prefix matches, as before the target's
+/// gitconfig is written.
 pub(super) fn proxied_origin(
     written: &str,
     gitconfig: &str,
     served: impl FnOnce() -> Option<Vec<String>>,
 ) -> Option<String> {
-    let url = identity::without_login(written);
-    if proxied_prefixes(gitconfig)
+    let (host, url) = identity::proxied(written)?;
+    let rewritten = proxied_prefixes(gitconfig)
         .iter()
-        .any(|prefix| url.starts_with(prefix))
-    {
-        return Some(url);
-    }
-    // The target's gitconfig may not be written yet, or the remote is in a
-    // form it does not rewrite, as with an SSH port: https is one it does.
-    let normalized = identity::normalize(&url)?;
-    let (host, _) = normalized.split_once('/')?;
-    served()?
-        .iter()
-        .any(|served| served.eq_ignore_ascii_case(host))
-        .then(|| format!("https://{normalized}"))
+        .any(|prefix| url.starts_with(prefix));
+    (rewritten || served()?.contains(&host)).then_some(url)
 }
 
 /// After a sandbox starts: waits briefly for the worker's link to it, which

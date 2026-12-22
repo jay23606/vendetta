@@ -417,13 +417,14 @@ pub fn origin_page(common: &Path) -> Option<String> {
             "config",
             "--file",
             &common.join("config").to_string_lossy(),
-            "--get",
+            "--get-all",
             "remote.origin.url",
         ],
         None,
     )
     .ok()?;
-    ok.then(|| text(out).trim().to_owned())
+    // Its first URL: what git fetches from, where it has several.
+    ok.then(|| text(out).lines().next().unwrap_or_default().to_owned())
         .filter(|url| !url.is_empty())
         .map(|url| web_base(&url).unwrap_or_default())
 }
@@ -1330,6 +1331,9 @@ mod tests {
         // Read again from a change's record.
         assert_eq!(web_base(&page), Some(page));
         assert_eq!(config("http://me:pw@h.dev/me/app").as_deref(), Some(""));
+        // Another to push to as well: git fetches from the first.
+        let two = config("https://h.dev/me/app\n\turl = https://h.dev/mirror/app");
+        assert_eq!(two.as_deref(), Some("https://h.dev/me/app"));
         std::fs::write(dir.path().join("config"), "").unwrap();
         assert_eq!(origin_page(dir.path()), None);
     }
