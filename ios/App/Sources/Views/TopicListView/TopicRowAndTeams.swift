@@ -78,7 +78,7 @@ struct TopicRow: View, Equatable {
             HStack(spacing: 6) {
                 if let picture = topic.picture { OwnPicture(picture: picture, size: 20) }
                 Text(title)
-                    .font(look.unread || look.state.waits ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                    .font(look.unread || look.state.waitsOnOwner ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
                     .foregroundStyle(Quiet.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -150,7 +150,7 @@ struct TopicRow: View, Equatable {
     private func spoken(_ feed: ChatFeed, _ look: RowLook) -> String {
         guard feed.words.rests != true else { return look.spoken }
         let place = feed.place.filter { !(inProject && $0.kind == .project) }.map(\.text).joined(separator: ", ")
-        return [look.spoken, feed.words.ask, place, feed.words.team?.text ?? feed.words.subagents, feed.right.git]
+        return [look.spoken, feed.words.ask ?? feed.words.last, place, feed.words.team?.text ?? feed.words.subagents, feed.right.git]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
@@ -268,11 +268,6 @@ struct OwnPicture: View {
         case .generated: EmptyView()
         }
     }
-}
-
-extension AgentState {
-    /// Waiting on the owner or on its usage limit: "Needs you".
-    var waits: Bool { asks || self == .limited }
 }
 
 extension RowWords.Tone {

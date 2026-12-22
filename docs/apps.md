@@ -45,7 +45,8 @@ then exited ones; a new agent shows at the top of its group. Rows stay put as me
 states change: only pinning, reordering, and an agent starting, exiting, being created, or deleted
 move one. A project's header shows how many live agents it has, those that need you by state, and what
 its `vendetta.toml` needs; folded, also how many work. Click or tap it to open the project and its
-rows, and again to fold them; its chevron folds and unfolds without opening. A project stays listed
+rows, and again to fold them; its chevron folds and unfolds without opening. On the iPhone the heading
+also has buttons for its tasks, its schedules, and a new agent (+), and a ··· menu for the rest. A project stays listed
 once all its chats are gone; open it to see its history and start a new agent there. A manager's team
 folds under it: on the iPhone tap the chevron at the end of the manager's row, after its team's words
 ("1 needs you"), on the web the one under its state. A member of several managers shows beneath each.
@@ -70,9 +71,10 @@ Alt+Up go through the chats in the order the list shows them.
 On the iPhone and iPad, a tab bar holds Inbox (with how many agents need you), Tasks, Voice, and
 More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or
 what it has new, then Calendar, Schedules, History, Pins, Command mode and Settings. Tap
-**Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the row says when
-it waits for you, and opens its details with Trust or Untrust), its tasks and schedules as rows,
-then its agents; **New agent** and its menu are at the top. Swiping a row left shows Delete, Stop,
+**Tasks** for the list or the calendar. A project's screen has a line saying how its agents stand
+("2 need you · 3 working"), its tasks and schedules as rows, its `vendetta.toml` (the row says when
+it waits for you, and opens its details with Trust or Untrust), then its agents; **Pin project**, its
+menu and **New agent** are at the top. Swiping a row left shows Delete, Stop,
 and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 **Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on

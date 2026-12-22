@@ -86,14 +86,13 @@ enum HomeGroups {
         }
         let kit = Dictionary(
             out.sections.filter { $0.kind == .project }.map { section in (section.id, Set(section.rows.map { $0.topic })) }, uniquingKeysWith: { first, _ in first })
-        let asking: Set<AgentState> = [.question, .approval, .limited]
         for index in layout.tree.sections.indices {
             guard let listed = kit[layout.tree.sections[index].id] else { continue }
             let kept = layout.tree.sections[index].rows.filter { block in
                 listed.contains(block.topic.id) || ([block.topic] + block.members).contains { !parked($0, at) }
             }
             let asks = kept.filter { block in
-                ([block.topic] + block.members).contains { asking.contains(model.shownState($0)) && !parked($0, at) }
+                ([block.topic] + block.members).contains { model.shownState($0).waitsOnOwner && !parked($0, at) }
             }
             let asked = Set(asks.map(\.id))
             layout.tree.sections[index].rows = asks + kept.filter { !asked.contains($0.id) }

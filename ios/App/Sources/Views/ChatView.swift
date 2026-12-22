@@ -343,7 +343,8 @@ struct ChatView: View {
                     scroll: puller, items: items, insets: clearing(geometry.safeAreaInsets), render: { item in AnyView(cell(item)) },
                     native: native, actions: bubbleActions
                 )
-                .ignoresSafeArea()
+                // Under the bars above and below, never under an iPad's sidebar or a turned phone's notch.
+                .ignoresSafeArea(edges: .vertical)
             }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listBottom = $0 }
             #if DEBUG

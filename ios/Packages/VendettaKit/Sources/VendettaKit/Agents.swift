@@ -80,12 +80,15 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
 
     /// History's sections: the unmuted on top, live then exited, and the
     /// muted below them (owner, 2026-12-08), each newest first by the time its rows show, `active`;
-    /// those of one time keep the order given.
+    /// those of one time keep the order given. One without a time is only starting, and comes first.
     public static func sections(
         _ entries: [HistoryEntry], active: (HistoryEntry) -> Date
     ) -> (live: [HistoryEntry], exited: [HistoryEntry], muted: [HistoryEntry]) {
-        let entries = entries.enumerated().map { (at: $0.offset, active: active($0.element), entry: $0.element) }
-            .sorted { $0.active != $1.active ? $0.active > $1.active : $0.at < $1.at }.map(\.entry)
+        let times = entries.map { entry -> Date in
+            let time = active(entry)
+            return time.timeIntervalSince1970 == 0 ? .distantFuture : time
+        }
+        let entries = entries.indices.sorted { times[$0] != times[$1] ? times[$0] > times[$1] : $0 < $1 }.map { entries[$0] }
         return (entries.filter { !$0.muted && !$0.exited }, entries.filter { !$0.muted && $0.exited }, entries.filter(\.muted))
     }
 

@@ -215,6 +215,8 @@ final class MutedLastTests: XCTestCase {
         let newest = HistoryEntry.sections(entries) { Date(timeIntervalSince1970: $0.id == "e" || $0.id == "c" ? 2 : 1) }
         XCTAssertEqual(newest.live.map(\.id), ["e", "b"])
         XCTAssertEqual(newest.muted.map(\.id), ["c", "a"])
+        let starting = HistoryEntry.sections(entries) { Date(timeIntervalSince1970: $0.id == "e" ? 0 : 1) }
+        XCTAssertEqual(starting.live.map(\.id), ["e", "b"], "one without a time is only starting")
         XCTAssertEqual(entries.mutedLast(\.muted).map(\.id), ["b", "d", "e", "a", "c"])
         // A chat muted or unmuted since history was read moves its entry.
         let listed = entry("f", exited: false, muted: false, topic: "t1")

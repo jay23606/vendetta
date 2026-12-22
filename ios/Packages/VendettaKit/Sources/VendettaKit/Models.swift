@@ -16,7 +16,9 @@ public enum AgentState: String, Codable, Sendable, CaseIterable {
     public var needsAttention: Bool { agentNeedsAttention(state: rawValue) }
 
     /// It waits on the owner, out of usage too: Needs you, and what "2 need you" counts.
-    public var waitsOnOwner: Bool { agentWaitsOnOwner(state: rawValue) }
+    public var waitsOnOwner: Bool { Self.waiting.contains(self) }
+
+    private static let waiting = Set(allCases.filter { agentWaitsOnOwner(state: $0.rawValue) })
 
     /// The agent's own state, for turn ends and what may be sent: a manager
     /// whose team works is idle itself.

@@ -115,7 +115,7 @@ the lock screen and Dynamic Island show a status activity for all your agents, m
 a muted one out of usage and the chats you snoozed or settled count nothing. It leads with "3 need you", with "12 working" beside it, then the two longest waits: the agent, the machine
 it runs on, how long it waits, and what it asks (only with `preview` on). One that waits alone
 has up to two answer buttons and Open; with two, tap a row to open its chat, or hold the island
-to answer there. Allow sits behind Face ID. An answer sends what the chat's card sends, and one
+to answer there. An approval offers Allow only where all it allows can be read, else Open. Allow sits behind Face ID. An answer sends what the chat's card sends, and one
 that does not go through says so on the activity. When nobody waits it says "12 working" or
 "Nothing running", with a row per plan: how much is used and when it resets. The bar turns amber
 at 80% used and red at 95%. Only a question, an approval, or an alert makes a

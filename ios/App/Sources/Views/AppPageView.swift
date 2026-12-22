@@ -173,7 +173,7 @@ struct AppPageScreen: View {
     }
 }
 
-/// An iPhone's chat, folded under the page: its agent and newest line; a tap opens it.
+/// An iPhone's chat, folded under the page: its agent, and what it asks or its newest line; a tap opens it.
 struct ChatPeek: View {
     @Environment(AppModel.self) private var model
     let topic: String
@@ -181,7 +181,7 @@ struct ChatPeek: View {
 
     var body: some View {
         let feed = model.feed(topic)
-        let line = feed.topic == nil || feed.latest == nil ? nil : feed.lines.subtitle
+        let line = feed.words.ask ?? (feed.topic == nil || feed.latest == nil ? nil : feed.lines.subtitle)
         Button(action: open) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
