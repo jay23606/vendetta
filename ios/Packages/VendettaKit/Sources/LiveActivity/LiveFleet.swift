@@ -77,9 +77,14 @@ public enum LiveWords {
 enum LiveAskWords: Hashable {
     case whole, cut(Int), none
 
-    /// What it offers under these words: an approval's Allow only where all it allows can be read.
+    /// What it offers under these words: an approval's Allow only where all it allows can be read, and nothing
+    /// under none of them.
     func answers(_ ask: LiveContent.Ask) -> [LiveContent.Option] {
-        self != .whole && ask.approval ? [] : ask.answers
+        switch self {
+        case .whole: ask.answers
+        case .cut: ask.approval ? [] : ask.answers
+        case .none: []
+        }
     }
 }
 

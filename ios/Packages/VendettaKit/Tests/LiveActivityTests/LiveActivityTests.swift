@@ -148,7 +148,8 @@ final class LiveActivityTests: XCTestCase {
         LiveAnswer.handler = nil
     }
 
-    /// An answer that didn't go through is said however little room there is; Allow stands only by all it allows.
+    /// An answer that didn't go through is said however little room there is; Allow stands only by all it allows,
+    /// and no answer without a word of what it answers.
     func testEveryLayoutOfOneAgentSaysAnAnswerFailed() {
         for approval in [true, false] {
             let ask = LiveContent.Ask(
@@ -161,7 +162,7 @@ final class LiveActivityTests: XCTestCase {
                 let fine = LiveSingleLayout.all(ask, failed: false, high: high)
                 XCTAssertEqual(fine.last, .init(words: .cut(1), foot: false))
                 for layout in failed + fine where layout.words != .whole {
-                    XCTAssertEqual(layout.words.answers(ask).isEmpty, approval)
+                    XCTAssertEqual(layout.words.answers(ask).isEmpty, approval || layout.words == .none)
                 }
             }
         }

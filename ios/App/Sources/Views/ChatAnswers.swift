@@ -34,7 +34,11 @@ struct ChatAnswers<Answers: View>: View {
     /// The list placed its rows. `place` says where one in sight stands, the reader's own scrolling taken out;
     /// `reading` that the reader scrolls now, which alone explains one coming into sight.
     func placed(_ rows: Set<String>, reading: Bool, _ place: (String) -> CGFloat?) {
-        if shifts.keys.contains(where: { !rows.contains($0) }) { shifts = shifts.filter { rows.contains($0.key) } }
+        // One that stops asking is forgotten, and where the answers stood with it: asked again, they wait again.
+        if shifts.keys.contains(where: { !rows.contains($0) }) {
+            shifts = shifts.filter { rows.contains($0.key) }
+            stands.ready = [:]
+        }
         var now: [String: CGFloat] = [:]
         for row in rows {
             guard let at = place(row) else { continue }

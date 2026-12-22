@@ -425,8 +425,11 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(placed(280), 3)
         XCTAssertEqual(placed(nil), 3)
         XCTAssertEqual(placed(280), 4, "the jump button brought it")
+        rows.stands.ready["a"] = .init(request: "a", place: 280)
+        XCTAssertEqual(placed(280), 4)
+        XCTAssertFalse(rows.stands.ready.isEmpty)
         rows.placed([], reading: false) { _ in nil }
-        XCTAssertTrue(rows.shifts.isEmpty, "answered, it is forgotten")
+        XCTAssertTrue(rows.shifts.isEmpty && rows.stands.ready.isEmpty, "answered, it is forgotten")
     }
 
     /// What a project's heading counts as waiting is known before it draws.
