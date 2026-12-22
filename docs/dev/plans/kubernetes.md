@@ -6,204 +6,218 @@ GitHub #809 (split from #41). A cluster is one more host a project's sandbox can
 (`crates/people/src/people/sandboxes/ssh_hosts.rs`) does the rest. Whole hosts (`host` calls)
 and people's sandboxes stay out, as the issue says.
 
-## What the owner sees
+Status: decided 2026-12-22, after two adversarial critiques (the core; Kubernetes itself).
 
 ```toml
 [hosts.lab]
 tags = ["cluster"]
 [hosts.lab.kubernetes]
-kubeconfig = "~/.config/vendetta/lab.kubeconfig"  # required: never kubectl's default
-context = "lab"                                   # required
-namespace = "vendetta"                            # required
-# storage_class = "fast"      # else the cluster's default
-# disk = "10g"                # each of a sandbox's four volumes
-# registry = "registry.example/me/vendetta-sandbox"  # where this install's image is pushed
-# kubectl = "/usr/local/bin/kubectl"                  # else PATH's
+kubeconfig = "~/.config/vendetta/lab.kubeconfig"
+context = "lab"
+namespace = "vendetta"
+registry = "registry.example/me/vendetta-sandbox"  # this install's image goes there
+# storage_class = "fast"             # else the cluster's default
+# disk = "20g"                       # each sandbox's, unless its project says
+# kubectl = "/usr/local/bin/kubectl" # else PATH's
 ```
 
-`vendetta sandbox project add --existing DIR --host lab`, then everything as for an SSH host:
-launch and schedule `--host`, tags, `start`, `stop`, `recreate`, `fetch`, `update`, `shell`,
-`remove`.
+`vendetta sandbox project add --existing DIR --host lab`, then as on an SSH host: launch and
+schedule with `--host`, tags, `start`, `stop`, `recreate`, `fetch`, `update`, `shell`, `remove`.
 
 ## Decisions
 
 ### 1. A cluster is a `[hosts.NAME]` entry
 
-`ssh` or `kubernetes`, exactly one. `Runtime::for_sandbox` picks the provisioner by it and
-passes the table as its settings. Launches, schedules, tags, placement, image records
-(`hosts.json`), pruning and the chooser's words already work by host name. Turned down:
-`[clusters.NAME]` (a second word for "where else it can run" through every client) and
-`runtime = "kubernetes"` (one cluster only, and settings with nowhere to live).
+`ssh` or `kubernetes`, exactly one; the core picks the provisioner by it. Launches, schedules,
+tags, placement and the chooser already go by host name. What assumes SSH today changes with it:
+config checks and schema, `Runtime::for_sandbox`, the listed runtime (`podman` for any host),
+`sandbox runtimes`, image copies and volume ownership (every `remote()`).
+Turned down: `[clusters.NAME]`, a second word through every client; `runtime = "kubernetes"`,
+one cluster with nowhere for its settings.
 
-`kubeconfig`, `context` and `namespace` are required. Every `kubectl` gets all three as flags,
-a cache folder of ours, and an environment without `KUBECONFIG`, so nothing can reach the
-default context: not a typo, not a test.
+The four keys above the comments are required. Every `kubectl` gets the first three as flags, a
+cache folder of ours, `KUBERC=off`, and an environment without `KUBECONFIG` or `KUBECTL_*`:
+nothing, no test either, can reach a default context.
 
 ### 2. Objects
 
-Per sandbox: one StatefulSet of 0 or 1 replica, and four PersistentVolumeClaims made by
-`volume_create`. No Service, Secret, ConfigMap, ServiceAccount or Role.
+Per sandbox, a StatefulSet of 0 or 1 replica and one PersistentVolumeClaim. No Service, Secret,
+ConfigMap, ServiceAccount or Role.
 
-- **StatefulSet**, because it never runs two pods of one name: after a node is lost its pod is
-  replaced only once the cluster knows the old one is gone, so two never write one clone. A
-  Deployment replaces it on a timer; a bare pod is not replaced at all.
-- **Claims are separate**, not `volumeClaimTemplates`, and owned by nothing: deleting or
-  remaking the StatefulSet cannot take the clone.
-- `start` and `stop` set the replicas and wait. Stopping deletes the pod, so what is outside
-  the volumes goes, as on `recreate`; docs say so.
-- **Names:** a contract name that is a DNS label of at most 47 characters is used as it is;
-  any other (`_`, `.`, too long) becomes a slug and 8 hex digits of its hash. The full name and
-  the contract's labels are annotations; the labels are `app.kubernetes.io/managed-by=vendetta`
-  and `dev.vendetta.name`. Every write and delete selects by both labels and checks the
-  annotation, so another workload of the same name is refused, never touched.
-- `create` that fails deletes the StatefulSet it made, never a claim.
+- **StatefulSet:** it starts no second pod until the cluster holds the first gone. A Deployment
+  goes by a timer; a bare pod is not replaced.
+- **The claim** is made apart and owned by nothing: deleting the StatefulSet cannot take it. The
+  contract's four volumes are folders in it (decision 4), so a sandbox attaches one disk, and
+  its parts cannot land in different zones.
+- **A create that fails** leaves its StatefulSet at 0 replicas, labels and all.
+- **Names:** a DNS label of at most 47 characters is used as it is; any other becomes a slug and
+  8 hex digits of its hash. The full name and the contract's labels are annotations.
+  `app.kubernetes.io/managed-by=vendetta` and `dev.vendetta.name` are labels; every change
+  selects by both and checks the annotation, so a foreign object of that name is refused.
+- A claim being deleted is neither there nor gone: calls say so and wait.
 
 ### 3. The pod
 
-Passes the `restricted` Pod Security Standard; docs label the namespace to enforce it.
+It passes the `restricted` Pod Security Standard, which the docs' namespace enforces.
 
-- `runAsUser`/`runAsGroup`/`fsGroup` 1000, `runAsNonRoot`, all capabilities dropped, no
-  privilege escalation, seccomp `RuntimeDefault`, no service account token, no service links.
-- **Init container** `volumes` makes `data/` in each claim as the image's user; the pod mounts
-  that folder (`subPath`). The clone's folder is then the agent's own without root, and
-  `lost+found` is out of the way.
-- **Container** `sandbox`: the image, under its init (`catatonit`, added to the image), since a
-  pod has no `--init`.
-- **Container** `files`: the same image, asleep. It alone mounts the folders copied in
-  read-write; `sandbox` mounts them read-only. `exec` as `root` runs here (decision 4).
-- `memory` is request and limit, so a node has it before the pod starts; `cpus` is the limit,
-  with a small request. `pids` has no per-pod setting: an `add` with `pids` set says the
-  kubelet's `podPidsLimit` rules, and so do the docs.
-- The pod selects nodes by `kubernetes.io/os=linux` and the image's architecture, so
-  `describe` answers from that, and no permission on nodes is needed.
+- The image's user and group (`Spec.user`: not always 1000) with that `fsGroup`, policy
+  `OnRootMismatch`; no capabilities, no privilege escalation, `RuntimeDefault` seccomp, no
+  service account token, no service links.
+- **Init container `volumes`:** makes a folder per volume in the claim and per copied folder in
+  one `emptyDir`, as the image's user, without setgid, and checks that the user owns them and a
+  0600 file stays 0600. A class that cannot (squashed NFS, SMB) fails here, in words.
+- **`sandbox`:** the image under `catatonit`, those folders mounted by `subPath`, the copied ones
+  read-only.
+- **`files`:** the same image, asleep under `catatonit`, the copied folders read-write. `exec` as
+  `root` runs here.
+- Memory in bytes, request and limit alike; `cpus` as the limit with a small request; small ones
+  for the other two. `$(` in values is escaped. A 10 s grace period.
+- Nodes by `kubernetes.io/os=linux` and the image's architecture (`Spec.arch`): no permission on
+  nodes. The core answers `describe`'s architecture from the image too.
+- Annotated so autoscalers do not move it to save a node.
+- `pids` has no per-pod setting: `add` says the kubelet's `podPidsLimit` rules when it is set.
+- Running out of memory ends the whole container, and what is outside the volumes goes on any
+  stop or restart. The state says `out of memory`; the docs say both.
 
-### 4. No root: a contract change
+### 4. Contract
 
-The core uses root for two things: giving volumes to the image's user, and writing folders
-agents must not change. Neither needs root in a pod. In the contract:
-
-- `Spec.copied`: the folders the core copies in. A provisioner may ignore it.
-- `exec` with `user: "root"` means "as whoever may write `Spec.copied`". The core's script
-  empties a folder rather than removing it (it may be a mount) and changes owners only when it
-  is root.
-- `make_clone` asks for root only when the clone's folder is not already the agent's.
-- `own_volumes` stays the SSH hosts' (their user mapping is what it repairs).
-
-Turned down: a root container with a few capabilities (refused by `restricted` namespaces), a
-ConfigMap (1 MiB, and instructions kept in the cluster's database), letting agents write the
-folders.
+- `Spec` gains `copied` (folders the core copies in, agents only read), `user`, `arch`.
+- `exec` as `root` means "as whoever may write `copied`". The copy script fills a new folder
+  beside the old and swaps its contents, changing owners only as root. It runs again when the
+  container's id or the files changed, not at every relink.
+- `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`, and called
+  on a volume that exists, grows it where it can. A group's disk goes with its last volume.
+- `Description.pulls`: images come from a registry. The core then pushes instead of `save`/`load`,
+  and never starts a throwaway run just for a listing.
+- `push_command`: the local runtimes push a reference with the owner's own login here.
+- `exec` answers an error when the runtime failed, and a code only for the command's own.
+- Volumes belong to the image's user once `create` returns; `own_volumes` stays the SSH hosts'.
 
 ### 5. Images
 
-A cluster pulls; it has no `load`.
+One way: this install's image is pushed to `registry` before a create or recreate takes anything
+down. The tag is the local one and 12 digits of the image's id, so it names its content and
+`IfNotPresent` is right. One core function says what a host calls an image, and `run`,
+`runs_built`, listings and `heads` all use it.
 
-- `Description.registry: true` says so, and the core then skips `save`/`load`.
-- With `registry` set, the core tags this install's image `REGISTRY:SOURCES-ID` and pushes it
-  before each create, by the new contract call `push_command` of the local runtime, with the
-  owner's own `podman`/`docker` login here. Pushing what is there costs seconds.
-- Without it, the pod pulls `[sandboxes] registry`, which must hold this install's image.
-- The tag names its content, so it is the image's id: `image` answers the reference itself and
-  `images` nothing; nodes clean up their own copies.
-- **CI's image gets a tag per sources hash**, beside `:latest`, the last 30 kept. Today only
-  `:latest` stays, so a pod moved to another node after the next push could not pull. `pull`
-  takes the tag directly, which also ends "wait for CI: `:latest` is another commit's".
-- A private registry's pull secret is the cluster's own: docs put it on the namespace's
-  default service account. Vendetta never sees or writes one.
+- `images` answers nothing and `image` the reference: nodes and the registry clean up their own.
+  Docs say to keep tags a sandbox still runs.
+- A private registry's pull secret is the cluster's own, on the namespace's default service
+  account, with a read-only token. Vendetta never sees it.
 
-### 6. Exec, link, panes
+Turned down: pulling CI's published image. Only its newest is kept, superseded commits never get
+one, and an install built here has none; a second path for some installs buys little.
 
-`kubectl exec -i [-t] POD -c sandbox -- /usr/bin/env -C DIR K=V… /bin/sh -c 'exec "$@"' NAME CMD…`.
-`NAME` as `$0` gives the attach pane's argv the argument the core finds it by. The reporter's
-parent stays 0. Arguments reach the API server's audit log, so none may hold a prompt or a
-credential: they go on stdin, as today.
+### 6. Exec
 
-### 7. A cut stream
+`kubectl` can exit 1 for its own failure and 0 for a stream that was cut. So `exec` and
+`exec_command` go through the provisioner's own wrapper, except the link and terminals: the
+command's shell writes a one-time end mark with the exit code, and waits until the wrapper has
+read it. No mark is an error, "cut", never a result.
 
-Dropped streams are normal here (API server restarts, load balancers, sleep). In the link, for
-every runtime:
+Arguments reach the API server's audit log: no prompt or credential is ever one. The attach
+pane's shell takes the contract's name as `$0`, the argument the core finds panes by.
 
-- A command cut after it was sent is asked again under one `request_id` once the link is back,
-  within the caller's time. The worker inside already keeps such commands (`requests.rs`), so
-  it runs once and answers with its first result.
-- The reporter ends when it hears nothing for three silences, so a half-open stream leaves none
-  behind.
-- What was copied in is remembered per connection, so a replaced pod gets its files again.
+### 7. The link after a cut, every runtime
 
-### 8. State and its reason
+- A command of the retried list cut after it was sent is asked again under its own `request_id`
+  on the next link, until the caller's time ends. The worker inside answers by ID before it looks
+  at handles, so an agent the command ended needs none. A re-ask's error stays uncertain; so does
+  a command whose worker restarted. Every other method says in docs/protocol.md whether a cut
+  leaves it uncertain; `service_call` is never resent.
+- The link's own requests (`host_take`, `host_reply`) get the same.
+- The reporter ends after 90 s without a line from the host, leaving sockets a newer one made.
+  Pings keep their own 2 s timer.
+- Agents' own connections (Claude, MCP, git) end with the link and are made again by them.
 
-- `Container.reason`: the provisioner's words for a container that is not usable yet. The link
-  shows it in place of "paused, restarting, or being removed": "no node has 4 GiB free", "the
-  image cannot be pulled: not found", "its node stopped answering".
-- Running: replicas 1, both containers running, not deleting, its node answering. Stopped:
-  replicas 0 and no pod. Else busy.
-- **A lost node** leaves the sandbox unreachable until the node is back or the cluster's admin
-  removes it; Vendetta never forces a second pod. The reason says so.
-- Each runtime is polled on its own thread, so one cluster that hangs delays nobody. A host
-  whose link is healthy is asked every 15 s rather than 2 s; a link that ends asks at once.
+### 8. States
+
+- `Container.reason`: the provisioner's words when it is not usable, and a typed flag that calls
+  and starts are refused by, in place of looking for "paused" in the text. Reasons: no node has
+  the memory, the image cannot be pulled, the disk is not attached yet, out of memory, crashed
+  (its last lines), its node stopped answering, the login to the cluster expired.
+- **A lost node:** the sandbox is unreachable until the node is back. Vendetta never forces a
+  second pod. The reason says to turn the machine off first, then remove the node: removing the
+  node of a machine still running lets two pods write one shared disk.
+- Each runtime is polled on its own thread with its own heartbeat, and a start polls its sandbox
+  alone, so a cluster that hangs delays nobody. A pass stays 2 s; only the status call of a host
+  whose link is healthy slows to 15 s, and a link that ends asks at once.
+- A pod with an image that is gone counts for updates as a stopped one does.
 
 ### 9. Time
 
-`create` and `start` where images are pulled may take 30 minutes, with progress, from the CLI
-and jobs. A launch into a stopped sandbox answers with a job, as one that makes its sandbox
-does, and starts once the pod runs.
+`setup` runs before anything is made and names each missing permission. A start waits as long as
+its caller does; the pod not up by then goes on starting, and the call is refused, certain:
+`sandbox_starting: REASON`. Schedules and declared agents wait on that word and try again.
+Creates and pulls get 30 minutes, their job more, with progress; what a killed job started is
+stopped with it.
 
-### 10. Volumes and size
+### 10. Never lost
 
-ReadWriteOnce, `disk` each (10g). A project's `--disk` overrides it; raising it grows the claims
-at the next `recreate` where the storage class can. Storage decides what survives a lost node:
-docs say node-local classes keep a sandbox on its node.
+- The clone is made only by a script that itself finds no `.git`, holds a lock, and moves without
+  nesting; nothing resets a clone that is there.
+- `remove` counts branches it could not read as unfetched, with or without a container, and asks
+  for `--force`.
+- A running sandbox's branches are read by `exec`, on every runtime. A stopped one's, only when
+  removing, by `run_once`: a pod that sleeps and is exec'd, with a deadline of its own, cleaned up
+  by the next call if the provisioner died.
+- `add` names the storage driver and warns when it keeps the disk on one node.
 
-`run_once` on volumes is a pod that sleeps and is exec'd, with a deadline of its own. A running
-sandbox's branches are read by `exec` instead, for every runtime: a claim may be held by one node.
+### 11. Logins
 
-### 11. Permissions
+Nothing of the owner's goes in. `vendetta sandbox login` and Claude's `own` login are refused on
+a cluster, naming the plugin or share that serves it over the link instead. A clone's `origin` is
+the URL without user info.
+
+### 12. Permissions
 
 A Role in one namespace; nothing cluster-wide:
 
-| Resource | Verbs |
-| --- | --- |
-| `statefulsets` | create, get, list, delete |
-| `statefulsets/scale` | get, update |
-| `pods` | create, get, list, delete |
-| `pods/exec` | create, get |
-| `persistentvolumeclaims` | create, get, list, delete, patch |
-| `events` | list |
-| `pods` in `metrics.k8s.io` | list (figures only) |
+| Resource | Verbs | For |
+| --- | --- | --- |
+| `statefulsets` | create, get, list, delete | the workload |
+| `statefulsets/scale` | get, update | start, stop, with the version read |
+| `pods` | create, get, list, delete | state; a stopped clone's branches |
+| `pods/exec` | create, get | the link, panes, files |
+| `persistentvolumeclaims` | create, get, list, delete, patch | the disk |
+| `events` | list | why a pod waits |
+| `pods` in `metrics.k8s.io` | list | figures, when there are any |
 
-`setup` asks the cluster which it has and names each one missing. Docs give one manifest:
-namespace with its Pod Security label, service account, Role, binding, and a NetworkPolicy that
-lets nothing connect to the pods.
-
-### 12. Nothing of the owner's inside
-
-A clone's `origin` never carries a login: a URL's user and password are removed before it is
-set or passed on, for every sandbox.
+Deletes do not wait on a watch; the provisioner polls. The docs give one manifest: the namespace
+with its label, the Role, its binding, and a NetworkPolicy that lets nothing in and nothing out to
+private and link-local ranges but DNS (void on a network plugin that ignores policies). The Role
+binds to a client certificate's user, or on a managed cluster to the owner's own user there: no
+credential is stored in the cluster. OpenShift's default policy refuses a fixed user; docs name
+the one that allows it.
 
 ## Changes, in order
 
 | | Change | Alone it gives |
 | --- | --- | --- |
-| 1 | `origin` without a login; this plan | every sandbox |
-| 2 | The link after a cut (7) | SSH hosts, VMs |
-| 3 | State reasons, a poll per runtime (8) | SSH hosts, VMs |
-| 4 | CI tags by sources, `pull` by tag (5) | every install |
-| 5 | Contract: no root, `push_command`, `registry`, times (4, 5, 9, 10) | any provisioner |
-| 6 | `vendetta-provision-kubernetes` and its call tests; no config reaches it | nothing yet |
-| 7 | `[hosts.NAME.kubernetes]`, docs, permissions, end-to-end tests | the feature |
-| 8 | What the apps and chooser say (as the owner decides) | the same for SSH hosts |
+| 1 | A clone's `origin` (11) | every sandbox |
+| 2 | Clones never overwritten or purged unread (10), images in place before a take-down | SSH hosts, VMs |
+| 3 | The link after a cut (7) | every runtime |
+| 4 | States, polling, `sandbox_starting` (8, 9) | every runtime |
+| 5 | Contract: images by push (4, 5) | any registry-fed provisioner |
+| 6 | Contract: no root, one disk, sizes (4) | any provisioner |
+| 7 | The provisioner and its call tests, not installed, refusing a call without its settings | nothing yet |
+| 8 | `[hosts.NAME.kubernetes]`, docs, manifest, end-to-end tests; this plan | the feature |
+| 9 | What the apps and chooser say | SSH hosts too |
 
-1, 2 and 4 start together; 3 after 2; 5 after 1; 6 beside 5 once the contract types are in.
+1, 2 and 3 start together; 4 after 3; 5 and 6 after 2; 7 beside them once the types are in.
 
 ## Tests
 
-- **Every call**, gate: a stand-in `kubectl` holding objects in a folder: exact manifests, names,
-  foreign objects refused, failures and their words. It exits with an error on any call without
-  all three flags.
-- **A whole sandbox**, nightly, no cluster: the stand-in runs pods as `provision-fake`'s boxes.
-  A stream is cut by killing, by freezing and by half-closing `kubectl`, before, during and
-  after a prompt is written; the agent has each prompt once.
-- **A real cluster**, nightly: two k3s nodes in rootless Podman (or a runner's Docker) with their
-  own kubeconfig, network and folder, and a registry; everything removed after. Add, launch,
-  prompt, attach, stop, start, drain, kill a node, restart the API server under a prompt, fail a
-  create, upgrade, purge; a bystander workload in the namespace is untouched; the documented
-  Role and `restricted` are what it runs under; no login found in any object, volume or log.
+- **Every call**, gate: a stand-in `kubectl` keeping objects in a folder. It refuses a call without
+  the three flags, sizes that are not bytes, and verbs the Role lacks; it can fail as `kubectl`
+  does: exit 1 of its own, exit 0 early, output cut short.
+- **A whole sandbox**, nightly, no cluster: its pods are `provision-fake`'s boxes. The link is cut
+  by killing, freezing and half-closing `kubectl`, before, during and after a prompt is written,
+  and under an agent in mid-turn; the agent gets each prompt once.
+- **A real cluster**, nightly on a runner's Docker, by hand in rootless Podman: two k3s nodes and
+  a registry, with their own kubeconfig, network and folder, all removed after. Volumes both
+  nodes can mount for moves, a loop-mounted ext4 one for ownership, a driver that can grow for
+  size. Add, launch, prompt, attach, stop, start, drain, kill a node, restart the API server and
+  a kubelet under a prompt, fail a create, upgrade, run out of memory, purge. A bystander in the
+  namespace is untouched, the documented Role is all it has, and no login is in any object,
+  volume or log.
