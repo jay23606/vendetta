@@ -43,7 +43,7 @@ test("the Changes action shows its count, and the list filters and searches", as
   await expect(changeRows(page)).toHaveCount(5);
   // Its title over project, branch, state, counts, comments, and age.
   await expect(changeRows(page).first().locator(".ui-row__title")).toHaveText(TITLE);
-  await expect(changeRows(page).first().locator(".ui-row__spans")).toHaveText(/^vendetta\s*link-backoff\s*Open\s*\+38 −12\s*1 comment\s*\d+m$/);
+  await expect(changeRows(page).first().locator(".ui-row__spans")).toHaveText(/^vendetta · Open · 1 comment · Web client parity · link-backoff$/);
   const filters = list(page).getByRole("toolbar", { name: "Filters" });
   await filters.getByRole("button", { name: "Any project", exact: true }).click();
   await page.getByRole("menuitemradio", { name: "billing", exact: true }).click();
