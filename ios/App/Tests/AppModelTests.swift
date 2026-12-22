@@ -447,7 +447,7 @@ final class AppModelTests: XCTestCase {
         let rows = Redraws {
             _ = model.feed("t-coach").homeUnread
             _ = model.hasUnread(chats: ["t-docs"])
-            _ = model.unreadChats
+            _ = model.homeUnreadChats
         }
         let before = model.homeListing
         for n in 0..<6 {
@@ -3106,11 +3106,11 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(all.count, Set(all).count)
         let unread = all.filter { model.state.unreadUpto($0) != nil }
         XCTAssertGreaterThan(unread.count, 1, "the mock has several unread chats")
-        XCTAssertEqual(model.unreadChats, unread.count)
+        XCTAssertEqual(model.homeUnreadChats, unread.count)
         MockSocket.reads = []
         XCTAssertEqual(model.markAllRead(), unread.count)
         XCTAssertEqual(model.toast?.text, "Marked \(unread.count) chats as read")
-        XCTAssertEqual(model.unreadChats, 0)
+        XCTAssertEqual(model.homeUnreadChats, 0)
         XCTAssertTrue(model.state.topics.keys.allSatisfy { model.state.unreadUpto($0) == nil })
         let sent = await wait { !MockSocket.reads.isEmpty }
         XCTAssertTrue(sent)
