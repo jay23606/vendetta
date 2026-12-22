@@ -127,15 +127,18 @@ extension ChatBubble {
                     entry.frame = CGRect(x: 0, y: start, width: textWidth, height: top - start)
                     placed.append(entry)
                 case .changes(let lines):
+                    // The marks' column grows with them, as `ProgressChangeMark`'s does.
+                    let marker = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: ProgressChangeMark.column)
+                    let left = marker + 8
                     var entry = Placed(frame: .zero)
                     let start = top
                     for (n, line) in lines.enumerated() {
                         if n > 0 { top += 4 }
-                        let size = TextMeasure.size(line.text, width: max(textWidth - 22, 1))
+                        let size = TextMeasure.size(line.text, width: max(textWidth - left, 1))
                         let h = px(size.height)
-                        entry.markers.append(CGRect(x: 0, y: top, width: 14, height: h))
-                        entry.items.append(CGRect(x: 22, y: top, width: max(textWidth - 22, 1), height: h))
-                        used = max(used, 22 + size.width)
+                        entry.markers.append(CGRect(x: 0, y: top, width: marker, height: h))
+                        entry.items.append(CGRect(x: left, y: top, width: max(textWidth - left, 1), height: h))
+                        used = max(used, left + size.width)
                         top += h
                     }
                     entry.frame = CGRect(x: 0, y: start, width: textWidth, height: top - start)
