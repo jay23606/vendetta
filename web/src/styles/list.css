@@ -773,6 +773,9 @@ span.row__delete {
     min-height: 40px;
     height: 40px;
   }
+  .project__fold::after {
+    inset: -2px -4px;
+  }
   .project__open {
     font-size: var(--text-row);
   }
