@@ -363,6 +363,7 @@ final class ScreenRowTests: XCTestCase {
                 if asked.above { Color.red.frame(height: 80) }
                 AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) }
                     .environment(\.answerStands, stands)
+                    .environment(\.chatRowID, "row")
                 Spacer(minLength: 0)
             }
             .frame(height: 300)
@@ -407,8 +408,30 @@ final class ScreenRowTests: XCTestCase {
         _ = show(Guarded(asked: again, stands: stands))
         draw { again.enabled }
         XCTAssertTrue(again.enabled)
-        XCTAssertNotNil(stands.ready[again.request ?? ""])
+        XCTAssertNotNil(stands.ready["row"])
         XCTAssertLessThan(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs))
+    }
+
+    /// Back to a question's first page, or to asking after asking nothing, the answers wait again though they stand
+    /// where they stood.
+    func testAnswersThatComeBackAreHeldAgain() {
+        for between in ["second", nil] as [String?] {
+            for stands in [AnswerStands(), nil] {
+                let asked = Asked()
+                _ = show(Guarded(asked: asked, stands: stands))
+                draw { asked.enabled }
+                asked.request = between
+                draw { asked.made == 2 && asked.drawn == between ?? "" && asked.enabled }
+                XCTAssertTrue(asked.enabled)
+                let since = ContinuousClock.now
+                asked.request = "first"
+                draw { asked.made == 3 && asked.drawn == "first" }
+                XCTAssertFalse(asked.enabled, "\(between ?? "nothing") between")
+                draw { asked.enabled }
+                XCTAssertTrue(asked.enabled)
+                XCTAssertGreaterThanOrEqual(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs))
+            }
+        }
     }
 
     /// Answers count as moved wherever they come to stand without the reader's drag or its glide, a finger resting on
