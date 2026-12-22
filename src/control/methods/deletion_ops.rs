@@ -303,18 +303,26 @@ impl Control {
 
     /// Deletes the chats still bound to `conversation`, which no live agent
     /// or history entry here knows, as an exited conversation's: the number
-    /// of chats and topics, or `None` when none are.
+    /// of chats and topics, or `None` when none are, or all are being deleted.
     pub(super) fn delete_orphaned_chats(&mut self, conversation: &str) -> Result<Option<usize>> {
         let orphaned = vendetta_agents::agents::lifecycle::orphaned(conversation)?;
         if orphaned.is_empty() {
             return Ok(None);
         }
-        let plan = vendetta_agents::agents::deletion::planned(
+        let mut plan = vendetta_agents::agents::deletion::planned(
             &self.terminals.server_key()?,
             Vec::new(),
             &[],
             orphaned,
         )?;
+        // Deleted here already, as when its agent was deleted through this
+        // worker: its plugin's router has them still to take.
+        let going = vendetta_agents::agents::lifecycle::on_their_way()?;
+        plan.entries
+            .retain(|(_, bound)| bound.iter().any(|topic| !going.contains(topic)));
+        if plan.entries.is_empty() {
+            return Ok(None);
+        }
         let topics = plan.entries.iter().map(|(_, bound)| bound.len()).sum();
         vendetta_agents::agents::deletion::carry_out(&plan, &self.terminals, self.caller())?;
         Ok(Some(topics))

@@ -137,6 +137,10 @@ pub struct Coordinator {
     /// Plugins installed where they are enabled (`installs.rs`), shared with
     /// the app's relay, which records the owner's confirmation.
     pub installs: Arc<super::installs::Installs>,
+    /// Deleted agents whose chats its app may still hold.
+    pub deleted_chats: super::deleted_chats::DeletedChats,
+    /// Whether it runs an app of its own.
+    pub runs_app: bool,
     pub projects: super::projects::Projects,
     pub schedules: super::schedules::Schedules,
     /// The proxies `coordinator.toml` runs, told each worker at its welcome.
@@ -244,6 +248,9 @@ pub fn serve() -> Result<()> {
         installs: Arc::new(super::installs::Installs::open(
             state.join("installs.json"),
         )?),
+        deleted_chats: super::deleted_chats::DeletedChats::open(state.join("deleted-chats.json"))?,
+        runs_app: vendetta_plugins::enabled_plugins(&super::plugins::plugins(&config)?)
+            .any(|(name, _)| name == vendetta_plugins::APP),
         schedules: super::schedules::Schedules::open(state.join("schedules.json"))?,
         proxies: super::proxies::offered(&config.plugins),
         proxy_targets: Default::default(),
@@ -311,6 +318,16 @@ pub fn serve() -> Result<()> {
                     coordinator.rollouts.tick(&coordinator.registry);
                     thread::sleep(TICK);
                 }
+            })?;
+    }
+    {
+        let coordinator = coordinator.clone();
+        vendetta_instance::Builder::new()
+            .name("coordinator deleted chats".into())
+            .spawn(move || {
+                coordinator
+                    .deleted_chats
+                    .run(|keys| super::plugins::delete_chats(&coordinator, keys));
             })?;
     }
     super::plugins::copy_devices(coordinator.clone())?;

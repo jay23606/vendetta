@@ -48,13 +48,15 @@ pub struct Recovered {
     pub recovered: bool,
 }
 
-/// Another worker deleted these conversations of its own, their keys
+/// A worker of the fleet deleted these conversations of its own, their keys
 /// wrapped: this worker deletes its plugins' chats of them. Only the
 /// coordinator's link asks.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteBoundChats {
     pub keys: Vec<String>,
+    /// The coordinator runs an app: refused while it is not connected here.
+    pub app: bool,
 }
 
 request!(DeleteBoundChats = "delete_bound_chats" => BoundChatsDeleted);
@@ -63,6 +65,8 @@ request!(DeleteBoundChats = "delete_bound_chats" => BoundChatsDeleted);
 pub struct BoundChatsDeleted {
     /// The chats and topics deleted.
     pub topics: usize,
+    /// The keys whose chats could not be deleted now.
+    pub left: Vec<String>,
 }
 
 /// What the next auto-delete pass would delete, and why the rest stay;

@@ -1,7 +1,7 @@
 ---
 title: "Control protocol"
 description: "The reference for the notification worker's control socket, the only way plugins reach Vendetta."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -2444,9 +2444,10 @@ named `worker`, for the owner, whom the asking worker checked),
 `list_workers {}` (the coordinator's `list_workers`, asked at link and on each `workers` event the coordinator sends every linked worker on channel 0 as its registry changes), `worker_set_icon {id, icon?}` (for the owner, whom the asking worker checked; refused `admin_only:` from a worker on a host another worker made), `plugin_installs {}`, `plugin_install_confirm {id}`, and `plugin_install_retry {id}` (the owner's, whom the asking worker checked at their terminal; the last two refused `admin_only:` from a worker on a host another worker made), `coordinator_app {}` (`{app_url?}`, the coordinator's own app, its `[plugins.app] public_url` as `wss://…/v1`, asked once per link; a coordinator that does not know it answers an error, read as none), `fleet_master {method, params}` (`start_master {}` or `master_feed {text, name}`, for
 the worker that runs the Master, below), `fleet_schedule {worker, method, params}`
 (`run_schedule` on the worker a [schedule](#schedules) runs on), `fleet_chats_deleted {keys}`
-(conversations of its own it deleted: the worker the coordinator's app is relayed to,
-unless that is the caller, deletes its plugins' chats of them with `delete_bound_chats
-{keys}`, their keys wrapped, a call only the coordinator's link makes), the project calls below,
+(conversations of its own it deleted, which the coordinator keeps until the worker its app is
+relayed to deleted its plugins' chats of them with `delete_bound_chats {keys, app}`, their keys
+wrapped, a call only the coordinator's link makes: refused with `app` while the coordinator's app
+is not connected there, it answers `{topics, left}`, `left` the keys to ask again), the project calls below,
 and its [lease](#leases) and schedule calls.
 
 The coordinator holds the [projects](#projects) and their project-file trust by id:

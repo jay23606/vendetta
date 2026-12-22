@@ -1232,28 +1232,65 @@ pub fn deleted_elsewhere() {
     forget_kept(None);
 }
 
-/// Conversations of this worker's deleted here: the worker the coordinator's
-/// app is relayed to deletes that app's chats of them (`fleet_chats_deleted`),
-/// on a thread of its own, so no deletion waits on the link. Another worker's
-/// or person's are theirs to tell. Keys not yet told wait for the next
-/// deletion or link ([`retell_deleted`]).
+/// Conversations of this worker's deleted here: the coordinator has its app's
+/// chats of them deleted (`fleet_chats_deleted`), told on a thread of its own,
+/// so no deletion waits on the link. Another worker's or person's are theirs to
+/// tell. Keys not yet told wait, across a restart too, for the next deletion or
+/// link ([`retell_deleted`]).
 pub fn tell_deleted(gone: &[String]) {
-    let own = gone.iter().filter(|key| {
-        worker_identity(key).is_none() && vendetta_protocol::peer_identity(key).is_none()
-    });
-    {
-        let mut pending = UNTOLD.lock().unwrap_or_else(|p| p.into_inner());
-        pending.extend(own.cloned());
+    // Without a coordinator there is none to tell.
+    if vendetta_base::enrollment::worker_id().is_none() {
+        return;
+    }
+    keep_untold(gone);
+    retell_deleted();
+}
+
+fn keep_untold(gone: &[String]) {
+    let own: Vec<String> = gone
+        .iter()
+        .filter(|key| {
+            worker_identity(key).is_none() && vendetta_protocol::peer_identity(key).is_none()
+        })
+        .cloned()
+        .collect();
+    if own.is_empty() {
+        return;
+    }
+    untold(|pending| {
+        pending.extend(own);
         let over = pending.len().saturating_sub(UNTOLD_MAX);
         pending.drain(..over);
+    });
+}
+
+/// Runs `change` on the keys not yet told, as saved, and saves what it changed.
+fn untold<T>(change: impl FnOnce(&mut std::collections::VecDeque<String>) -> T) -> T {
+    let path = vendetta_base::enrollment::directory().join("deleted-untold.json");
+    let mut kept = UNTOLD.lock().unwrap_or_else(|p| p.into_inner());
+    let pending = kept.get_or_insert_with(|| {
+        vendetta_protocol_rt::load_json(&path, 16 * 1024 * 1024).unwrap_or_else(|error| {
+            eprintln!("Fleet: deletions the coordinator has not heard of: {error:#}");
+            Default::default()
+        })
+    });
+    let before = pending.clone();
+    let answer = change(pending);
+    if *pending != before {
+        let saved = serde_json::to_vec(pending)
+            .map_err(anyhow::Error::from)
+            .and_then(|raw| vendetta_protocol_rt::write_private(&path, &raw));
+        if let Err(error) = saved {
+            eprintln!("Fleet: keeping deletions the coordinator has not heard of: {error:#}");
+        }
     }
-    retell_deleted();
+    answer
 }
 
 /// Tells the coordinator of deletions it has not heard of yet, when linked:
 /// as the link comes up, and after each deletion.
 pub fn retell_deleted() {
-    if UNTOLD.lock().unwrap_or_else(|p| p.into_inner()).is_empty() {
+    if untold(|pending| pending.is_empty()) {
         return;
     }
     let Some(link) = link() else {
@@ -1285,7 +1322,7 @@ pub fn retell_deleted() {
                 }
                 // A deletion that came while the last chunk was told, and saw
                 // this thread telling, is told now.
-                let more = !UNTOLD.lock().unwrap_or_else(|p| p.into_inner()).is_empty();
+                let more = !untold(|pending| pending.is_empty());
                 if !more || TELLING.swap(true, std::sync::atomic::Ordering::AcqRel) {
                     return;
                 }
@@ -1300,29 +1337,28 @@ pub fn retell_deleted() {
 /// chunk forgotten once told; the first failure keeps it and the rest.
 fn tell_untold(mut send: impl FnMut(&[String]) -> Result<()>) -> Result<()> {
     loop {
-        let chunk: Vec<String> = {
-            let pending = UNTOLD.lock().unwrap_or_else(|p| p.into_inner());
-            pending.iter().take(TELL_CHUNK).cloned().collect()
-        };
+        let chunk: Vec<String> =
+            untold(|pending| pending.iter().take(TELL_CHUNK).cloned().collect());
         if chunk.is_empty() {
             return Ok(());
         }
         send(&chunk)?;
         // Forgets what was told, unless the oldest were dropped meanwhile.
-        let mut pending = UNTOLD.lock().unwrap_or_else(|p| p.into_inner());
-        for key in &chunk {
-            if pending.front() == Some(key) {
-                pending.pop_front();
+        untold(|pending| {
+            for key in &chunk {
+                if pending.front() == Some(key) {
+                    pending.pop_front();
+                }
             }
-        }
+        });
     }
 }
 
 vendetta_instance::instance_local! {
     /// This worker's deleted conversations the coordinator has not heard of,
-    /// oldest first; at most [`UNTOLD_MAX`], the oldest dropped past it.
-    static UNTOLD: Mutex<std::collections::VecDeque<String>> =
-        Mutex::new(std::collections::VecDeque::new());
+    /// oldest first, once read from their file; at most [`UNTOLD_MAX`], the
+    /// oldest dropped past it.
+    static UNTOLD: Mutex<Option<std::collections::VecDeque<String>>> = Mutex::new(None);
 }
 vendetta_instance::instance_local! {
     /// A thread is telling the coordinator of them.
@@ -1331,7 +1367,7 @@ vendetta_instance::instance_local! {
 /// The most keys one `fleet_chats_deleted` names, as the coordinator takes.
 const TELL_CHUNK: usize = 256;
 /// The most untold keys kept while the coordinator does not answer.
-const UNTOLD_MAX: usize = 65_536;
+const UNTOLD_MAX: usize = 8_192;
 
 /// The coordinator's word on whether this worker holds `job` at `epoch`;
 /// `None` while it is down.
@@ -1447,9 +1483,12 @@ mod tests {
         let mut gone = keys.clone();
         let session = vendetta_protocol::conversation_key("boot", "claude", 1, "1", "s");
         gone.push(vendetta_protocol::worker_key("00112233aabbccdd", &session).unwrap());
-        // Unlinked: nothing is sent, and only this worker's own keys wait.
+        // Of no coordinator: there is none to tell.
         tell_deleted(&gone);
-        assert_eq!(UNTOLD.lock().unwrap().len(), 600);
+        assert_eq!(untold(|pending| pending.len()), 0);
+        // Unlinked: nothing is sent, and only this worker's own keys wait.
+        keep_untold(&gone);
+        assert_eq!(untold(|pending| pending.len()), 600);
         let mut sent = Vec::new();
         let failed = tell_untold(|chunk| {
             sent.push(chunk.to_vec());
@@ -1458,8 +1497,10 @@ mod tests {
         });
         assert!(failed.is_err());
         assert_eq!(sent[0], keys[..256]);
+        // The worker restarts before the next link.
+        *UNTOLD.lock().unwrap() = None;
         assert_eq!(
-            UNTOLD.lock().unwrap().len(),
+            untold(|pending| pending.len()),
             344,
             "the failed chunk and the rest wait"
         );
@@ -1471,11 +1512,11 @@ mod tests {
         .unwrap();
         assert_eq!(sent.iter().map(Vec::len).collect::<Vec<_>>(), [256, 88]);
         assert_eq!(sent.concat(), keys[256..]);
-        assert!(UNTOLD.lock().unwrap().is_empty());
+        assert!(untold(|pending| pending.is_empty()));
         // Unanswered for long, the oldest are dropped past the cap.
         let many: Vec<String> = (0..UNTOLD_MAX + 5).map(|n| format!("claude:{n}")).collect();
-        tell_deleted(&many);
-        let pending = UNTOLD.lock().unwrap();
+        keep_untold(&many);
+        let pending = untold(|pending| pending.clone());
         assert_eq!(pending.len(), UNTOLD_MAX);
         assert_eq!(pending.front().map(String::as_str), Some("claude:5"));
     }

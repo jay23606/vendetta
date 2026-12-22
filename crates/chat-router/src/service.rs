@@ -205,6 +205,9 @@ struct Checkpoint {
 struct Binding {
     conversation_key: String,
     process_key: String,
+    /// The fleet worker whose keys these are, while they name none.
+    #[serde(default)]
+    worker: Option<String>,
     destination: Option<Destination>,
     #[serde(default)]
     name: String,
@@ -223,6 +226,18 @@ struct PendingKind {
 }
 
 impl Binding {
+    /// Its conversation and process as a key of `conversation`'s form names
+    /// them, when it is that conversation's: one bound while the coordinator's
+    /// app was relayed through its own worker is known elsewhere by that
+    /// worker's wrapped key.
+    fn named_as(&self, conversation: &str) -> Option<String> {
+        if self.conversation_key == conversation {
+            return Some(self.process_key.clone());
+        }
+        let wrapped = |key: &str| crate::topics::fleet_form(key, self.worker.as_deref());
+        (wrapped(&self.conversation_key) == conversation).then(|| wrapped(&self.process_key))
+    }
+
     fn gone(&self) -> bool {
         self.deleted
             || self
@@ -268,12 +283,13 @@ pub(crate) fn bound(
         }
         for binding in checkpoint.topics {
             // A resumed conversation with another process is not this one.
-            if binding.gone()
-                || binding.conversation_key != conversation
-                || process.is_some_and(|process| binding.process_key != process)
-            {
+            let Some(process_key) = binding
+                .named_as(conversation)
+                .filter(|bound| process.is_none_or(|process| bound == process))
+                .filter(|_| !binding.gone())
+            else {
                 continue;
-            }
+            };
             let Some(destination) = binding.destination else {
                 continue;
             };
@@ -293,7 +309,7 @@ pub(crate) fn bound(
                 destination,
                 platform: platform.into(),
                 name,
-                process_key: binding.process_key,
+                process_key,
                 service: String::new(),
             });
         }
@@ -402,6 +418,39 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// The coordinator's app, relayed through another worker since it bound a chat.
+    #[test]
+    fn a_chat_bound_by_its_workers_own_key_is_found_by_the_wrapped_one() {
+        const B: &str = "ffeeddccbbaa9988";
+        let directory = tempfile::tempdir().unwrap();
+        let conversation = vendetta_protocol::serialized_key("conversation", &["omp", "s"]);
+        let process = vendetta_protocol::serialized_key("process", &["boot", "omp", "7", "1"]);
+        let wrapped = |key: &str| vendetta_protocol::worker_key(B, key).unwrap();
+        write(
+            directory.path(),
+            "messaging-app-1-2.json",
+            json!({"platform": "app", "account": "1", "owner": "2", "topics": [
+                {"conversation_key": conversation, "process_key": process, "worker": B,
+                 "destination": {"channel": "2", "thread": "7"}, "name": "Theirs"},
+                {"conversation_key": conversation, "process_key": process,
+                 "destination": {"channel": "2", "thread": "8"}, "name": "No fleet"},
+            ]}),
+        );
+        for asked in [None, Some(wrapped(&process))] {
+            let found = bound(
+                directory.path(),
+                &ALL,
+                &wrapped(&conversation),
+                asked.as_deref(),
+            )
+            .unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].name, "Theirs");
+            // Its process in the form asked, so the worker takes it as that one's.
+            assert_eq!(found[0].process_key, wrapped(&process));
+        }
     }
 
     #[test]

@@ -440,32 +440,12 @@ fn ask_services_for(conversation: &str, process: Option<&str>) -> Result<Vec<Bou
     if let Some(process) = process {
         args["process_key"] = process.into();
     }
-    let serving = |listed: &serde_json::Value| -> Vec<(String, String)> {
-        listed["services"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|service| {
-                service["methods"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|method| method["name"] == BOUND_TOPICS)
-            })
-            .filter_map(|service| {
-                Some((
-                    service["name"].as_str()?.to_owned(),
-                    service["plugin"].as_str()?.to_owned(),
-                ))
-            })
-            .collect()
-    };
     let parse = |service: &str, answer: serde_json::Value| -> Result<Vec<BoundTopic>> {
         serde_json::from_value(answer["topics"].clone())
             .with_context(|| format!("{service} answered bound_topics with an unknown shape"))
     };
     let mut topics = Vec::new();
-    let serving = serving(&vendetta_plugins::services::list());
+    let serving = binders();
     if serving.is_empty() && vendetta_base::harnesses::in_process() {
         // Tests have no plugins, and keep out of the state folder.
         return Ok(topics);
@@ -488,6 +468,48 @@ fn ask_services_for(conversation: &str, process: Option<&str>) -> Result<Vec<Bou
         }));
     }
     Ok(topics)
+}
+
+/// The services that say now which chats are bound (`bound_topics`), each with
+/// its plugin.
+fn binders() -> Vec<(String, String)> {
+    vendetta_plugins::services::list()["services"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|service| {
+            service["methods"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|method| method["name"] == BOUND_TOPICS)
+        })
+        .filter_map(|service| {
+            Some((
+                service["name"].as_str()?.to_owned(),
+                service["plugin"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
+}
+
+/// Whether `plugin` says now which of its chats are bound.
+pub fn binds_chats(plugin: &str) -> bool {
+    binders().iter().any(|(_, binder)| binder == plugin)
+}
+
+/// The topics a deletion already on its way deletes.
+pub fn on_their_way() -> Result<Vec<TopicRef>> {
+    Ok(list(&directory())?
+        .iter()
+        .filter(|request| {
+            matches!(
+                request.state,
+                State::Prepared | State::Ready | State::Uncertain
+            )
+        })
+        .flat_map(|request| request.topics.iter().cloned())
+        .collect())
 }
 
 /// The plugins that served `bound_topics`, remembered in the state folder:

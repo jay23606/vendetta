@@ -454,28 +454,38 @@ pub fn worker_call(
     answer
 }
 
-/// Worker `caller` deleted conversations of its own (`{keys}`): the worker its
-/// app is relayed to, which alone asks the app which chats are bound, deletes
-/// them there (`delete_bound_chats`). Nothing when that worker is the caller,
-/// whose own deletion asked already.
+/// Worker `caller` deleted conversations of its own (`{keys}`): kept until the
+/// app's chats of them are deleted ([`delete_chats`]).
 pub fn chats_deleted(coordinator: &Coordinator, caller: &str, params: &Value) -> Result<Value> {
-    let Some((worker, link)) = pick(coordinator).filter(|(worker, _)| worker != caller) else {
-        return Ok(json!({"topics": 0}));
-    };
-    let keys: Vec<String> = params["keys"]
+    let keys = params["keys"]
         .as_array()
-        .context("fleet_chats_deleted names keys")?
-        .iter()
-        .filter_map(Value::as_str)
-        .filter_map(|key| vendetta_protocol::worker_key(caller, key))
-        .collect();
+        .context("fleet_chats_deleted names keys")?;
     ensure!(keys.len() <= 256, "At most 256 conversations");
-    let answer = link.lease()?.call(
-        "delete_bound_chats",
-        json!({"keys": keys}),
-        Duration::from_secs(60),
-    );
-    answer.with_context(|| format!("worker {worker} deleting the app's chats"))
+    coordinator.deleted_chats.add(
+        keys.iter()
+            .filter_map(Value::as_str)
+            .filter_map(|key| vendetta_protocol::worker_key(caller, key))
+            .collect(),
+    )?;
+    Ok(json!({}))
+}
+
+/// Has the worker the app is relayed to, which alone asks the app which chats
+/// are bound, delete those of `keys` there (`delete_bound_chats`): the keys
+/// left to try again.
+pub(super) fn delete_chats(coordinator: &Coordinator, keys: &[String]) -> Result<Vec<String>> {
+    let (worker, link) = pick(coordinator).context("no worker is linked")?;
+    let answer = link
+        .lease()?
+        .call(
+            "delete_bound_chats",
+            json!({"keys": keys, "app": coordinator.runs_app}),
+            Duration::from_secs(60),
+        )
+        .with_context(|| format!("worker {worker}"))?;
+    let answer: vendetta_protocol::rpc::deletions::BoundChatsDeleted =
+        serde_json::from_value(answer)?;
+    Ok(answer.left)
 }
 
 /// One connection of the coordinator's plugin `plugin`, relayed to a worker.
@@ -542,12 +552,15 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
             })?
     };
     while let Ok(Some(line)) = vendetta_link::read_line(&mut reader) {
-        if let Ok(Frame::Request { id, method, params }) = serde_json::from_slice::<Frame>(&line)
-            && let Some(result) = answered(coordinator, plugin, &method, &params)
-        {
-            let frame = Frame::response(id, result, "The answer is too large");
-            let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
-            continue;
+        // The app says which chats are bound from here on.
+        let mut declares = false;
+        if let Ok(Frame::Request { id, method, params }) = serde_json::from_slice::<Frame>(&line) {
+            if let Some(result) = answered(coordinator, plugin, &method, &params) {
+                let frame = Frame::response(id, result, "The answer is too large");
+                let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
+                continue;
+            }
+            declares = method == "set_services";
         }
         if to_worker
             .write_all(&line)
@@ -555,6 +568,9 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
             .is_err()
         {
             break;
+        }
+        if declares {
+            coordinator.deleted_chats.wake();
         }
     }
     let _ = channel.shutdown(std::net::Shutdown::Both);

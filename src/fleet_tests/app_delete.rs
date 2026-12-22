@@ -2,7 +2,8 @@
 //! which of its chats are bound (`coordinator-app`'s `bound_topics`), so a
 //! Delete through the worker it is relayed to deletes its chat too, another
 //! worker's agent as well as that worker's own. A stand-in app, supervised by
-//! the coordinator as its `app` plugin, answers for a chat of each.
+//! the coordinator as its `app` plugin, answers for a chat of each. Deleted while
+//! that app is away, their chats go once it is back.
 
 use super::*;
 use std::os::unix::net::UnixStream;
@@ -250,4 +251,89 @@ fn the_coordinators_app_chat_of_a_deleted_agent_is_deleted_on_its_worker() {
     );
     stop.store(true, Ordering::Release);
     answering.join().unwrap();
+}
+
+#[test]
+fn chats_of_agents_deleted_while_the_coordinators_app_is_away_go_once_it_is_back() {
+    let scratch = vendetta_layers_testing::tempdir().unwrap();
+    let (bridge, socket) = (
+        scratch.path().join("bridge.py"),
+        scratch.path().join("app.sock"),
+    );
+    std::fs::write(&bridge, BRIDGE).unwrap();
+    let coordinator = Coordinator::start(&format!(
+        "[plugins.app]\ncommand = [\"python3\", {:?}, {:?}]\n",
+        bridge.to_str().unwrap(),
+        socket.to_str().unwrap()
+    ));
+    let (a, b) = (Worker::start("a", ""), Worker::start("b", ""));
+    // The app is relayed to A, once it connects.
+    let a_id = a.join(&coordinator, "a");
+    let b_id = b.join(&coordinator, "b");
+    let project = b.0.dir.join("b-project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+
+    // One deleted on B and one on A, the worker the app is relayed to.
+    let chats: Chats = Arc::default();
+    let mut gone = Vec::new();
+    for (worker, id, folder, thread) in [
+        (&b, &b_id, project.as_path(), "t1"),
+        (&a, &a_id, a.0.dir.as_path(), "t2"),
+    ] {
+        let agent = worker.0.start_agent(folder, &format!("app-away-{thread}"));
+        let listed = wait(
+            || format!("the agent of {thread} listed idle"),
+            || {
+                worker.call("list_agents", json!({}))["agents"]
+                    .as_array()?
+                    .iter()
+                    .find(|listed| listed["worker"].is_null() && listed["pid"] == agent.pid)
+                    .filter(|listed| listed["state"] == "idle")
+                    .cloned()
+            },
+        );
+        let own = listed["conversation_key"].as_str().unwrap();
+        let wrapped =
+            |key: &Value| vendetta_protocol::worker_key(id, key.as_str().unwrap()).unwrap();
+        let conversation = wrapped(&listed["conversation_key"]);
+        chats.lock().unwrap().push((
+            conversation.clone(),
+            wrapped(&listed["process_key"]),
+            thread.to_owned(),
+        ));
+        let deleted = worker.owner("delete_agent", json!({"agent": own}));
+        assert_eq!(deleted["deleted"], true, "{deleted}");
+        gone.push((conversation, thread));
+    }
+
+    // The app comes back, its chats of both with it.
+    let app = connect(&socket);
+    let service = serve_bound_topics(&socket);
+    let requests = wait(
+        || "A's journal holds the app's chats of both deletions".into(),
+        || {
+            answer_calls(&service, &chats);
+            let listed = app.call("deletions_list", json!({})).unwrap();
+            gone.iter()
+                .map(|(conversation, _)| {
+                    listed["requests"]
+                        .as_array()?
+                        .iter()
+                        .find(|request| request["conversation_key"] == conversation.as_str())
+                        .cloned()
+                })
+                .collect::<Option<Vec<_>>>()
+        },
+    );
+    for (request, (_, thread)) in requests.iter().zip(&gone) {
+        assert_eq!(
+            request["topics"][0]["service"], "coordinator-app",
+            "{request}"
+        );
+        assert_eq!(
+            request["topics"][0]["destination"]["thread"], *thread,
+            "{request}"
+        );
+        assert_eq!(request["state"], "ready", "{request}");
+    }
 }
