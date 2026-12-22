@@ -261,19 +261,19 @@ pub(super) fn handle_mode(
                     // The worker rebuilds the plan from its own state and
                     // carries it out only if it is what was confirmed.
                     let deletion = deletion.clone();
-                    match deletion_request(&deletion, sandbox_plan.as_ref()).and_then(
-                        |(method, arguments)| {
-                            crate::server::shared(terminals.socket())?.call(method, arguments)
-                        },
-                    ) {
-                        Ok(reply) => {
-                            for (entry, _) in &deletion.entries {
-                                app.remove_history(entry);
-                            }
-                            app.notice = deletion_done(&deletion);
-                            if let Some(why) = reply["continues"].as_str() {
-                                app.notice += &format!(". {why}");
-                            }
+                    match deletion_request(&deletion, sandbox_plan.as_ref()) {
+                        Ok(_) if app.deleting.is_some() => {
+                            app.error = "Another deletion is still under way.".into();
+                        }
+                        Ok((method, arguments)) => {
+                            let socket = terminals.socket().to_path_buf();
+                            let reply = crate::background(move || {
+                                let reply =
+                                    crate::server::shared(&socket)?.call(method, arguments)?;
+                                Ok(reply["continues"].as_str().map(str::to_owned))
+                            });
+                            app.deleting = Some((deletion, reply));
+                            app.notice = "Deleting…".into();
                         }
                         Err(error) => app.error = format!("{error:#}"),
                     }

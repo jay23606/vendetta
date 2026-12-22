@@ -512,6 +512,38 @@ impl App {
         self.team_change = None;
     }
 
+    /// Takes a confirmed deletion's outcome, once it is there.
+    pub(in crate::ui) fn poll_deletion(&mut self) {
+        let Some((_, reply)) = &self.deleting else {
+            return;
+        };
+        let outcome = match reply.try_recv() {
+            Ok(outcome) => outcome,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err(anyhow::anyhow!(
+                "The deletion's outcome is unknown; check before trying again."
+            )),
+        };
+        let Some((deletion, _)) = self.deleting.take() else {
+            return;
+        };
+        match outcome {
+            Ok(continues) => {
+                for (entry, _) in &deletion.entries {
+                    self.remove_history(entry);
+                }
+                self.notice = deletion_done(&deletion);
+                if let Some(why) = continues {
+                    self.notice += &format!(". {why}");
+                }
+            }
+            Err(error) => {
+                self.notice.clear();
+                self.error = format!("{error:#}");
+            }
+        }
+    }
+
     /// Confirms deleting another worker's agents: that worker stops each, if
     /// idle, and deletes its conversation; its chats here go with it.
     pub(in crate::ui) fn delete_elsewhere_mode(&mut self, agents: Vec<TeamAgent>) {

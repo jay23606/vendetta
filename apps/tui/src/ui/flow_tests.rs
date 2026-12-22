@@ -46,6 +46,16 @@ impl Flow {
         .unwrap()
     }
 
+    /// Waits for the deletion the last key confirmed.
+    fn deleted(&self, app: &mut App) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.deleting.is_some() {
+            assert!(Instant::now() < deadline, "the deletion never ended");
+            app.poll_deletion();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// The worker's `list_history`: `entries`, each with its id.
     pub(super) fn list_history(&self, entries: &[vendetta_protocol::history::Entry]) {
         let listed: Vec<Value> = entries
@@ -176,8 +186,30 @@ fn x_on_an_exited_conversation_confirms_then_deletes_only_it_and_esc_sends_nothi
     );
     assert_eq!(app.history.len(), 2);
 
+    // The worker may take its time: the chooser goes on meanwhile.
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let answers = std::sync::Mutex::new(answers);
+    flow.worker.answer("delete_selection", move |_| {
+        let _ = answers.lock().unwrap().recv();
+        Ok(json!({"continues": "Its turn may go on."}))
+    });
     flow.key(&mut app, KeyCode::Char('x'));
     flow.key(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.notice, "Deleting…");
+    assert_eq!(app.history.len(), 2, "not deleted yet");
+    flow.key(&mut app, KeyCode::Char('x'));
+    flow.key(&mut app, KeyCode::Enter);
+    assert!(app.error.contains("still under way"), "{}", app.error);
+    app.error.clear();
+    drop(answer);
+    flow.deleted(&mut app);
+    assert!(
+        app.notice.ends_with(". Its turn may go on."),
+        "{}{}",
+        app.notice,
+        app.error
+    );
     let sent = flow.worker.calls_of("delete_selection");
     assert_eq!(sent.len(), 1, "{}", app.error);
     let entries = sent[0]["plan"]["entries"].as_array().unwrap();
