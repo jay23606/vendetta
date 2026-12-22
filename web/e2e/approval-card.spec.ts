@@ -61,31 +61,32 @@ test("approvals are cards that fold, open, and answer in place", async ({ page }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
 });
 
-/** Presses the first Allow once in `within` on the frame that shows it moved: the earliest a hand could. Says what the press landed on. */
-const pressAsItMoves = (page: Page, within: string) =>
-  page.evaluate(
-    (within) =>
-      new Promise<string | undefined>((done) => {
-        const allow = [...document.querySelectorAll<HTMLElement>(`${within} button`)].find((b) => b.textContent === "Allow once")!;
-        const stood = allow.getBoundingClientRect().y;
-        const look = () => {
-          const { x, y, width, height } = allow.getBoundingClientRect();
-          if (Math.abs(y - stood) < 8) return requestAnimationFrame(look);
-          const under = document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
-          under?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-          done(under?.textContent ?? undefined);
-        };
-        look();
-      }),
-    within,
-  );
+/** Presses the first Allow once in `within` on the frame that shows it moved by `change`: the earliest a hand could. Says what the press landed on. */
+async function pressAsItMoves(page: Page, within: string, change: () => Promise<unknown>) {
+  // Watching begins before the change does.
+  const pressed = await page.evaluateHandle((within) => {
+    const allow = [...document.querySelectorAll<HTMLElement>(`${within} button`)].find((b) => b.textContent === "Allow once")!;
+    const stood = allow.getBoundingClientRect().y;
+    const on = new Promise<string | undefined>((done) => {
+      const look = () => {
+        const { x, y, width, height } = allow.getBoundingClientRect();
+        if (Math.abs(y - stood) < 8) return requestAnimationFrame(look);
+        const under = document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
+        under?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        done(under?.textContent ?? undefined);
+      };
+      look();
+    });
+    return { on };
+  }, within);
+  await change();
+  return pressed.evaluate(({ on }) => on);
+}
 
 test("a request that slides down as the one below it is answered takes no press at once; the reader's own scrolling holds nothing", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const presses = sentFrames(page, ["press"]);
   await open(page, "#/topic/t4");
-  const post = (message: object) => fetch(`${MOCK}/live`, { method: "POST", body: JSON.stringify({ message: { topic: "t4", ...message } }) });
-  for (let i = 0; i < 30; i++) await post({ text: `Reply ${i}.`, ts: Date.now() - (40 - i) * 60_000 });
   const cards = page.locator(".chat__scroll").getByTestId("approval-card");
   for (const count of [1, 2]) {
     await fetch(`${MOCK}/command-approval?topic=t4`);
@@ -94,10 +95,12 @@ test("a request that slides down as the one below it is answered takes no press 
   const [upper, lower] = [0, 1].map((n) => cards.nth(n).getByRole("button", { name: "Allow once" }));
   await expect(upper).not.toHaveAttribute("aria-disabled");
   await expect(lower).not.toHaveAttribute("aria-disabled");
-  const early = pressAsItMoves(page, ".chat__scroll");
-  await lower.click();
-  expect(await early).toBe("Allow once");
+  expect(await pressAsItMoves(page, ".chat__scroll", () => lower.click())).toBe("Allow once");
   await expect(cards).toHaveCount(1);
+  // Its agent goes on and ends its turn: the line that says so comes and goes, and moves the card.
+  const working = page.locator(".strip__text", { hasText: "Working" });
+  await expect(working).toBeVisible();
+  await expect(working).toHaveCount(0);
   await settled(page);
   expect(presses).toHaveLength(1);
 
@@ -110,9 +113,10 @@ test("a request that slides down as the one below it is answered takes no press 
     return seen;
   });
   const rest = (await upper.boundingBox())!.y;
-  await upper.hover();
-  await page.mouse.wheel(0, -120);
-  await expect.poll(async () => (await upper.boundingBox())!.y - rest).toBeGreaterThan(100);
+  const over = (await upper.boundingBox())!;
+  await page.mouse.move(over.x + over.width / 2, over.y);
+  await page.mouse.wheel(0, -50);
+  await expect.poll(async () => (await upper.boundingBox())!.y - rest).toBeGreaterThan(40);
   await chatAtRest(page);
   expect(await holds.jsonValue()).toEqual([]);
   const at = (await upper.boundingBox())!;
@@ -127,13 +131,12 @@ test("Home: a notice coming in above the cards moves their answers, which take n
   const home = page.getByRole("main", { name: "Home" });
   const allow = home.getByRole("button", { name: "Allow once" });
   const notices = home.getByRole("status", { name: "Notices" }).getByRole("listitem");
+  await expect(notices).toHaveCount(2);
   await fetch(`${MOCK}/project-files?none=1`);
   await expect(notices).toHaveCount(1);
   await settled(page);
   await expect(allow).not.toHaveAttribute("aria-disabled");
-  const early = pressAsItMoves(page, ".home");
-  await fetch(`${MOCK}/project-files`);
-  expect(await early).toBe("Allow once");
+  expect(await pressAsItMoves(page, ".home", () => fetch(`${MOCK}/project-files`))).toBe("Allow once");
   await expect(notices).toHaveCount(2);
   await settled(page);
   await expect(allow).not.toHaveAttribute("aria-disabled");
