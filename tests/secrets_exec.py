@@ -46,6 +46,7 @@ import owned_worker  # noqa: E402
 import secrets_world  # noqa: E402
 from secrets_world import BINARY, sha, start_time, wait  # noqa: E402
 import stand_in_secrets as fake  # noqa: E402
+import teams  # noqa: E402
 
 # Runs its arguments as a process that goes by an agent's name, and reports to no worker.
 UNLISTED = ('import ctypes, subprocess, sys; ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0); '
@@ -862,13 +863,18 @@ def main():
                         refused = a1.call(method, params, error=True)
                         assert refused.startswith('worker_starting: '), refused
                     owner = pool.submit(world.cli, 'requests')
-                    # Its harness known, an agent in a terminal not found yet still waits.
+                    # Its harness known and listed, an agent in a terminal not found yet still waits.
+                    watcher = owned_worker.Control(world.env, 'secrets-test-scans')
+                    watcher.call('subscribe', {'topics': ['agents']})
+                    events = teams.Events(watcher)
+                    events.drain()
                     held[0].unlink()
                     wait(lambda: a1.call('secret_policy', error=True).startswith('owner_only: '),
                          'the harness was not known')
-                    for _ in range(10):
-                        refused = pane.call('secret_policy', error=True)
-                        assert refused.startswith('worker_starting: '), refused
+                    events.expect('agents', 60)
+                    watcher.close()
+                    refused = pane.call('secret_policy', error=True)
+                    assert refused.startswith('worker_starting: '), refused
                 finally:
                     for hold in held:
                         hold.unlink(missing_ok=True)
