@@ -25,7 +25,7 @@ struct ProjectMenu: View {
                 ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
         }
         Button { newAgentHere() } label: {
-            Label("New Agent Here", systemImage: "plus.bubble")
+            Label("New agent here", systemImage: "plus.bubble")
         }
         if model.listing.personalHub {
             Button { model.show(.projectTasks(project)) } label: {
