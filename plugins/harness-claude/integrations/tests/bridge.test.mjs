@@ -2549,7 +2549,7 @@ test('an approved call ends unrun, and the same call made again soon runs once, 
   }
 });
 
-test('an approval waits two minutes from Claude\'s next step; a subagent\'s dialog or a person-only tool is never answerable remotely', { timeout: 2000 }, async () => {
+test('an approval waits two minutes from Claude\'s next answer; a subagent\'s dialog or a person-only tool is never answerable remotely', { timeout: 2000 }, async () => {
   globalThis.crypto ??= webcrypto;
   const harness = await nativeHookHarness();
   const local = deferred();
@@ -2601,12 +2601,12 @@ async function approvedTurn() {
     harness,
     minutes(count) { harness.clockNow.value += count * 60_000; },
     // Claude's next request, whose response takes this many minutes.
-    async step(e = {}, takes = 0) {
+    async step(e = {}, takes = 0, stopReason = 'tool_use') {
       const answer = deferred();
       const stepping = step(harness, answer.promise, { index: ++index, ...e });
       await settle();
       harness.clockNow.value += takes * 60_000;
-      answer.resolve({ stopReason: 'tool_use' });
+      answer.resolve({ stopReason });
       await stepping;
     },
     async asks(id, command) {
@@ -2648,9 +2648,9 @@ test('an approval waits for the slow call beside it, a subagent\'s steps not cou
       await turn.step({ turnId: 'child-turn', agentId: 'child' });
       turn.minutes(5);
       await ends();
-      await turn.step({}, 1);
-      // Another step meanwhile gives it no more.
-      await turn.step({}, thinks - 1);
+      // However long Claude takes to answer first; another step gives no more.
+      await turn.step({}, 5);
+      await turn.step({}, thinks);
       assert.equal(await turn.repeat('again', 'make release'), decision);
       assert.equal(await turn.repeat('twice', 'make release'), 'ask', 'one approval runs one call');
     } finally { await turn.harness.close(); }
@@ -2686,6 +2686,82 @@ test('an approval left unused while its response\'s calls ran is over at the nex
   } finally { await turn.harness.close(); }
 });
 
+test('a response cut off, refused, or already streaming as the owner approved starts no two minutes', { timeout: 2000 }, async () => {
+  for (const stopReason of [null, 'refusal', 'max_tokens', 'model_context_window_exceeded']) {
+    const turn = await approvedTurn();
+    try {
+      await turn.asks('first', 'make release');
+      await turn.step({}, 0, stopReason);
+      turn.minutes(5);
+      await turn.step({}, 5);
+      assert.equal(await turn.repeat('again', 'make release'), 'allow', `after ${stopReason}`);
+    } finally { await turn.harness.close(); }
+  }
+  const turn = await approvedTurn();
+  try {
+    // Claude runs a call while its response still streams.
+    const answer = deferred();
+    const streaming = step(turn.harness, answer.promise, { index: 0 });
+    await turn.asks('first', 'make release');
+    answer.resolve({ stopReason: 'tool_use' });
+    await streaming;
+    turn.minutes(5);
+    await turn.step();
+    assert.equal(await turn.repeat('again', 'make release'), 'allow');
+  } finally { await turn.harness.close(); }
+});
+
+test('an error Vendetta continues keeps the approval for that turn alone, within its hour', { timeout: 4000 }, async () => {
+  // What happens between the turn an API error cut off and the next one, and
+  // whether the call then made again still runs.
+  const cases = [
+    ['continued', {}, 'allow'],
+    ['its error told after its end', { stopFirst: false }, 'allow'],
+    ['cut twice', { twice: true }, 'allow'],
+    ['continued past the hour', { waited: 61 }, 'ask'],
+    ['the owner writes first', { sent: false, prompt: 'user', text: 'Go on' }, 'ask'],
+    ['the owner writes the same words', { sent: false, prompt: 'user' }, 'ask'],
+    ['another prompt behind it', { prompt: 'user' }, 'ask'],
+    ['the continuation refused', { drop: true }, 'ask'],
+    ['the same words, not sent by Vendetta', { sent: false }, 'ask'],
+    ['another turn first', { sent: false, text: 'A background task ended' }, 'ask'],
+    ['another turn before the continued one', { text: 'A background task ended' }, 'ask'],
+    ['an error nothing continues', { error: 'authentication_failed' }, 'ask'],
+    ['told late, nothing continues', { error: 'authentication_failed', stopFirst: false }, 'ask'],
+    ['the turn answered', { reason: 'answer' }, 'ask'],
+  ];
+  for (const [what, { stopFirst = true, twice = false, waited = 0, sent = true, prompt = null, drop = false, text = CONTINUE,
+    error = 'server_error', reason = 'error' }, decision] of cases) {
+    const turn = await approvedTurn();
+    const { harness } = turn;
+    const fails = async turnId => {
+      await turn.step({ turnId }, 0, null);
+      const stop = () => harness.invoke('classic.StopFailure', { hook_event_name: 'StopFailure', error }, async () => ({}));
+      if (stopFirst) await stop();
+      await harness.invoke('turn.complete', { turnId, reason, isAborted: false }, async () => ({ text: '' }));
+      if (!stopFirst) await stop();
+    };
+    const starts = async turnId => {
+      // Claude does not call the Mod's own prompt.submit hook for what it sends.
+      harness.$.prompt.submit = async args => (drop ? { drop: 'refused' } : args);
+      for (const pause of harness.pauses.filter(pause => sent && pause.live)) { pause.live = false; pause.fn(); }
+      await settle();
+      if (prompt) await harness.invoke('prompt.submit', { text, origin: { kind: prompt }, wait: false }, async () => ({ text }));
+      await harness.invoke('turn.start', { turnId, text }, async () => ({ turnId }));
+    };
+    try {
+      await turn.asks('first', 'make release');
+      await fails('turn');
+      turn.minutes(waited);
+      await starts('next');
+      if (twice) { await fails('next'); await starts('third'); }
+      await turn.step({}, 5);
+      assert.equal(await turn.repeat('again', 'make release'), decision, what);
+      assert.equal(await turn.repeat('twice', 'make release'), 'ask', what);
+    } finally { await harness.close(); }
+  }
+});
+
 test('an approval waits an hour at most for the calls beside it', { timeout: 2000 }, async () => {
   for (const [waited, decision] of [[59, 'allow'], [61, 'ask']]) {
     const turn = await approvedTurn();
@@ -2715,7 +2791,7 @@ test('an approval ends with its turn, or as the owner interrupts it', { timeout:
   $.turn = { abort: async () => {} };
   bridge.currentTurn = 'turn';
   bridge.state = 'running';
-  bridge.approved.push({ session: 'session', tool: 'Bash', input: '{"command":"make release"}', until: null, bound: 10 });
+  bridge.approved.push({ session: 'session', tool: 'Bash', input: '{"command":"make release"}', told: false, until: null, bound: 10 });
   await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'interrupt' }, bridge.socket);
   assert.equal(bridge.takeApproval({ tool: 'Bash', input: { command: 'make release' } }, 1), false);
 });

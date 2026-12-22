@@ -36,11 +36,14 @@ const INTERRUPTED = 'The owner interrupted this turn from Vendetta.';
 // again, runs once.
 const APPROVED = 'The owner approved this call from Vendetta, but it has not run yet. Make exactly the same call again, unchanged, to run it.';
 const DECLINED = 'The owner declined this call from Vendetta.';
-// How long an approved call waits to be made again, from the step in which
-// Claude reads that it was approved: the calls beside it have ended by then.
+// How long an approved call waits to be made again, from the end of Claude's
+// first response that knows of it: the calls beside it have ended by then.
 const APPROVAL_MS = 120000;
-// How long it waits, from the owner's answer, for that step.
-const APPROVAL_WAIT_MS = 3600000;
+// The longest it waits in all, from the owner's answer.
+const APPROVAL_BOUND_MS = 3600000;
+// What a response that Claude ended itself stopped for: not one cut off,
+// refused, or out of room.
+const ANSWERED = new Set(['tool_use', 'end_turn', 'stop_sequence']);
 // Tools whose dialog only a person in the terminal settles: a hook's allow
 // does not dismiss it.
 const PERSON_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode']);
@@ -456,6 +459,8 @@ export class NativeBridge {
     // wait, was in whole: null while it streams.
     this.approved = [];
     this.answeredAt = null;
+    this.steps = 0;
+    this.approvalsLeft = null;
     // The one command of Vendetta's that Claude has now (startCommand).
     this.command = null;
     // The newest model switch it was, by its command id, whether it runs, and
@@ -574,6 +579,7 @@ export class NativeBridge {
     this.tools.clear();
     this.asks.clear();
     this.approved = [];
+    this.approvalsLeft = null;
     this.working.clear();
     this.agents.clear();
     this.calls.clear();
@@ -657,24 +663,47 @@ export class NativeBridge {
     return true;
   }
   // The main loop's next request goes out: every call of the step before has
-  // ended, and Claude reads what became of them. The approvals among them are
-  // to be used from now; the ones it left unused are over.
-  async stepStarted(api) {
+  // ended, so its answer is the first Claude gives knowing what was approved.
+  stepStarted() {
+    this.steps++;
     this.answeredAt = null;
-    if (!this.approved.length) return;
+    for (const approved of this.approved) approved.told = true;
+  }
+  // Its response is in whole: the two minutes of the approvals it is the first
+  // to know of start, and only expired ones are dropped. One cut off or refused
+  // starts nothing.
+  async stepAnswered(api, result) {
+    if (!this.approved.length || !ANSWERED.has(result?.stopReason)) return;
+    const step = this.steps;
     let now;
     // Unread, they keep waiting, within their bound.
     try { now = Math.floor(await api.clock.now()); } catch { return; }
-    this.approved = this.approved.filter(approved => now <= (approved.until ?? approved.bound));
-    for (const approved of this.approved) {
-      if (approved.until !== null) continue;
-      approved.until = now + APPROVAL_MS;
-      approved.bound = Math.max(approved.bound, approved.until);
-    }
+    if (step !== this.steps) return;
+    this.answeredAt = now;
+    this.approved = this.approved.filter(approved => now <= Math.min(approved.bound, approved.until ?? now));
+    for (const approved of this.approved) if (approved.told) approved.until ??= now + APPROVAL_MS;
   }
-  async stepAnswered(api) {
-    if (!this.approved.length) return;
-    try { this.answeredAt = Math.floor(await api.clock.now()); } catch { /* Judged by when each call runs. */ }
+  // What the owner approved is for its turn, and for the one Vendetta itself
+  // continues it with after an API error (Continuation), with no other prompt
+  // or turn between. `approvalsLeft` tells that wait: 'error' until Vendetta
+  // sends that prompt, which its own prompt.submit hook never hears, then
+  // 'continued' until its turn starts.
+  approvalsTurnEnded(reason) {
+    if (reason !== 'error') this.approved = [];
+    this.approvalsLeft = this.approved.length ? 'error' : null;
+  }
+  approvalsContinued() {
+    if (this.approvalsLeft === 'error') this.approvalsLeft = 'continued';
+  }
+  approvalsTurnStarted(continuation) {
+    if (this.approvalsLeft !== 'continued' || !continuation) this.approved = [];
+    this.approvalsLeft = null;
+  }
+  // Nothing continues the turn they were left by.
+  approvalsLeftOver() {
+    if (this.approvalsLeft === null) return;
+    this.approved = [];
+    this.approvalsLeft = null;
   }
   // The dialog follows the ask just made, told apart by its input where it
   // can be; a settings hook's decision opens none.
@@ -747,7 +776,6 @@ export class NativeBridge {
   // The main loop's turn started: whatever woke it is its own now.
   loopStarted() {
     this.ending.clear();
-    this.approved = [];
     // A turn over before a heartbeat saw it run: the loop is kept again.
     this.loopSaved = null;
     if (this.flushing?.read) this.flushing = null;
@@ -1330,7 +1358,7 @@ export class NativeBridge {
         return this.settle(api, command, 'rejected', socket);
       }
       const ask = this.asks.get(toolUseId);
-      this.approved.push({ session: this.session, tool: ask.tool, input: ask.input, until: null, bound: now + APPROVAL_WAIT_MS });
+      this.approved.push({ session: this.session, tool: ask.tool, input: ask.input, told: false, until: null, bound: now + APPROVAL_BOUND_MS });
     }
     this.pending = command;
     entry.approval = { command, socket };

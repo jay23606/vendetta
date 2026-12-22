@@ -1,5 +1,5 @@
 import { NativeBridge, ComposerReadiness, heldBand, describeConfirmation, describeElicitation, brokenLinks, linksNotice, writtenProjectFile, projectFileError, projectFileNotice, Workflows, limitHit, authFailed } from './bridge.js';
-import { Continuation, isContinuation } from './continuation.js';
+import { CONTINUE, Continuation, isContinuation } from './continuation.js';
 
 // The native compiler follows $ only into same-file top-level functions.
 // Keep every SDK call literal here; the imported state machine receives only
@@ -79,7 +79,7 @@ const OWNER_NOTE = 'The owner may follow and answer this session away from this 
 export const register = on => {
   const bridge = new NativeBridge();
   const readiness = new ComposerReadiness();
-  const continuation = new Continuation();
+  const continuation = new Continuation({ sending: () => bridge.approvalsContinued(), none: () => bridge.approvalsLeftOver() });
   let turn = null;
   const bind = async api => {
     // Unread, the session is bound by the heartbeat: an idle one may see no
@@ -136,7 +136,7 @@ export const register = on => {
   on('prompt.submit', async ($, e, next) => {
     const api = nativeApi($);
     const before = { state: bridge.state, epoch: bridge.epoch, waiting: readiness.waiting };
-    if (!isContinuation(e.origin)) continuation.reset();
+    if (!isContinuation(e.origin)) { continuation.reset(); bridge.approvalsLeftOver(); }
     readiness.activity();
     const generation = readiness.generation;
     bridge.activePrompts++;
@@ -169,6 +169,7 @@ export const register = on => {
       return result;
     }
     const api = nativeApi($);
+    bridge.approvalsTurnStarted(e.text.includes(CONTINUE));
     readiness.activity();
     bridge.activity++;
     bridge.limit = null;
@@ -197,8 +198,7 @@ export const register = on => {
     readiness.activity();
     bridge.activity++;
     bridge.turnOver = e.turnId;
-    // What the owner approved was for this turn.
-    bridge.approved = [];
+    bridge.approvalsTurnEnded(e.reason);
     await bind(api);
     const epoch = bridge.epoch;
     const generation = readiness.generation;
@@ -325,9 +325,9 @@ export const register = on => {
   on('turn.step', async function* ($, e, next) {
     if (bridge.interruptsStep(e)) return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null };
     const api = nativeApi($);
-    if (e.agentId === undefined) await bridge.stepStarted(api);
+    if (e.agentId === undefined) bridge.stepStarted();
     const result = yield* next(e);
-    if (e.agentId === undefined) await bridge.stepAnswered(api);
+    if (e.agentId === undefined) await bridge.stepAnswered(api, result);
     void bridge.responded(api);
     return result;
   });
