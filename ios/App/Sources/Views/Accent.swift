@@ -85,11 +85,15 @@ final class AccentStore {
     /// accent changes and kept, as views ask while they draw.
     private(set) var foreground = Color.white
 
+    private static func resolved(_ color: Color, _ scheme: ColorScheme) -> Color.Resolved {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        return color.resolve(in: environment)
+    }
+
     private func readable() -> Color {
         let shown = { (scheme: ColorScheme) -> UIColor in
-            var environment = EnvironmentValues()
-            environment.colorScheme = scheme
-            let accent = self.color.resolve(in: environment)
+            let accent = Self.resolved(self.color, scheme)
             let byte = { (part: Float) in UInt8(min(255, max(0, part * 255))) }
             let ink = ContextAccent.foreground(on: .init(r: byte(accent.red), g: byte(accent.green), b: byte(accent.blue)))
             return ink.r == 0 ? .black : .white
@@ -108,7 +112,12 @@ final class AccentStore {
     /// UIKit draws some controls itself, such as the back button; they follow
     /// the window's tint. The default leaves the asset's ink.
     func applyToWindows() {
-        let tint: UIColor? = contextColor ?? (choice == .default ? nil : UIColor(color))
+        let tint: UIColor? = contextColor ?? (choice == .default ? nil : { [color] in
+            UIColor { trait in
+                let shown = Self.resolved(color, trait.userInterfaceStyle == .dark ? .dark : .light)
+                return UIColor(red: CGFloat(shown.red), green: CGFloat(shown.green), blue: CGFloat(shown.blue), alpha: 1)
+            }
+        }())
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.tintColor != tint {
                 window.tintColor = tint
