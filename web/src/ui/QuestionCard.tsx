@@ -105,7 +105,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     return () => window.removeEventListener("keydown", onKey);
   }, [keys]);
   return (
-    <section ref={answers} className="chat-card question" aria-label={card.review ? "Review answers" : "Question"}>
+    <section ref={answers} className={cx("chat-card question", buttons && "is-asking tone-ask")} aria-label={card.review ? "Review answers" : "Question"}>
       <header className="ask-head tone-ask">
         <StateGlyph state="question" />
         <span className="ask-head__words">{card.review ? "Review answers" : "Question"}</span>

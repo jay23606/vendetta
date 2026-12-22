@@ -50,8 +50,10 @@ test("a chat whose sandbox is down takes no answer, reply or message, and says w
   const { user } = await openApp("#/topic/t9");
   await mock("/ask?topic=t9&question=release");
   await waitFor(() => expect(all(".question .option__number")).not.toHaveLength(0));
+  expect(document.querySelector(".question")).toHaveClass("is-asking", "tone-ask");
   await mock("/sandbox?name=groceries&state=updating");
   await waitFor(() => expect(strip()).toHaveTextContent("groceries is updating"));
+  expect(document.querySelector(".question")).not.toHaveClass("is-asking");
   for (const option of within(document.querySelector<HTMLElement>(".question")!).getAllByRole("radio")) expect(option).toBeDisabled();
   expect(all(".question .option__number")).toHaveLength(0);
   expect(screen.getByText("This chat is read-only until groceries runs again.")).toBeInTheDocument();
@@ -71,11 +73,13 @@ test("while its sandbox is down a chat's plan takes no reply and its secret requ
   const card = await screen.findByTestId("secret-card");
   expect(within(card).getByRole("group", { name: "Answer" })).toBeInTheDocument();
   expect(within(card).getByTestId("secret-ask-input")).toBeInTheDocument();
+  expect(card).toHaveClass("is-asking", "tone-alarm");
   await user.click(strip()!);
   await waitFor(() => expect(plan()).not.toHaveLength(0));
   await mock("/sandbox?name=groceries&state=stopped");
   await waitFor(() => expect(within(card).queryByRole("group", { name: "Answer" })).toBeNull());
   expect(within(card).queryByTestId("secret-ask-input")).toBeNull();
+  expect(card).not.toHaveClass("is-asking");
   expect(within(card).getByTestId("secret-title")).toBeInTheDocument();
   expect(plan()).toHaveLength(0);
 });

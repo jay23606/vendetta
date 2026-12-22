@@ -83,6 +83,20 @@ test("what can't show all of its call says so, and only a second press, on a dia
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("a call that can be answered here has the edge of what waits; one that can't, and one answered, has none", async () => {
+  const elsewhere = await card({ tool: "Bash", code: "ls" });
+  expect(elsewhere.getByTestId("approval-card")).not.toHaveClass("is-asking");
+  elsewhere.unmount();
+  const app = await openApp("#/topic/t4");
+  await mock("/command-approval?topic=t4");
+  const open = await waitFor(() => screen.getByTestId("approval-card"));
+  expect(open).toHaveClass("is-asking", "tone-alarm");
+  await app.user.click(within(open).getByRole("button", { name: "Deny" }));
+  const settled = await waitFor(() => all('[data-testid="approval-settled"]').at(-1)!);
+  await waitFor(() => expect(screen.queryByTestId("approval-card")).toBeNull());
+  expect(settled).not.toHaveClass("is-asking");
+});
+
 test("Deny asks nothing first", async () => {
   const app = await openApp("#/topic/t4");
   const presses = sentFrames(["press"]);

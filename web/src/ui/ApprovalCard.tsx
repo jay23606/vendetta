@@ -43,7 +43,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
     store.press(button, message);
   };
   return (
-    <section className={cx("approval-card", card.open ? "chat-card" : "is-settled", full && "is-full")} data-testid={card.open ? "approval-card" : "approval-settled"} aria-label={card.open ? `Approval needed: ${card.tool}` : `${card.outcome}: ${card.tool}`}>
+    <section className={cx("approval-card", card.open ? "chat-card" : "is-settled", full && "is-full", answerable && buttons.length > 0 && "is-asking tone-alarm")} data-testid={card.open ? "approval-card" : "approval-settled"} aria-label={card.open ? `Approval needed: ${card.tool}` : `${card.outcome}: ${card.tool}`}>
       {card.open ? (
         <ApprovalHead>
           <ToolIcon name={card.tool} />

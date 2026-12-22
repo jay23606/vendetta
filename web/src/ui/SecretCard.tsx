@@ -68,7 +68,7 @@ export function SecretCard({ card, message, readOnly = false }: { card: Wire.Sec
   const outcome = words.outcome ?? "";
   return (
     <section
-      className={cx("approval-card secret-card", open ? "chat-card" : "is-settled", (open || opened) && "is-full")}
+      className={cx("approval-card secret-card", open ? "chat-card" : "is-settled", (open || opened) && "is-full", answerable && "is-asking tone-alarm")}
       data-testid={open ? "secret-card" : "secret-settled"}
       aria-label={open ? `Agent ${name} ${words.verb} ${what}` : `${outcome}: agent ${name}, ${what}`}
     >

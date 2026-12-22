@@ -11,6 +11,10 @@
   background: var(--panel);
   color: var(--ink);
 }
+/* While it can be answered here, its edge takes its tone. */
+.chat-card.is-asking {
+  border-color: color-mix(in oklab, var(--tone) 45%, transparent);
+}
 .ask-head {
   display: flex;
   align-items: center;
