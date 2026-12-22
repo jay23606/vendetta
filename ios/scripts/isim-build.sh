@@ -18,6 +18,9 @@ ISIM_SRC=$ios ISIM_KIT_DIR=$kitdir python3 "$tools/isim_shim.py" "$out/isim-shim
 python3 "$ios/scripts/isim-coverage-shim.py" "$out/isim-shim" || exit 1
 # isim's WidgetKit lacks this placement, which only moves the island's words beneath the camera.
 sed -i '/\.dynamicIsland(verticalPlacement:/d' "$out/isim-shim/Widgets/VendettaWidgets.swift" || exit 1
+# Its Foundation lacks this name.
+grep -rl 'NSLocale\.currentLocaleDidChangeNotification' "$out/isim-shim/App" --include='*.swift' \
+  | xargs -r sed -i 's/NSLocale\.currentLocaleDidChangeNotification/Notification.Name("kCFLocaleCurrentLocaleDidChangeNotification")/' || exit 1
 rsync -r --links --perms --checksum --delete --exclude /build --exclude /.build "$out/isim-shim/" "$out/isim-app/" || exit 1
 ISIM_COVERAGE=1 python3 "$ios/scripts/isim-tests.py" --build-only "$out/isim-app" >&2 || exit 1
 echo "$out/isim-app"
