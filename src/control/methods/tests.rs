@@ -1547,18 +1547,21 @@ fn a_live_conversation_was_created_when_its_transcript_was() {
 fn the_list_order_and_its_event_read_the_same_listings() {
     vendetta_layers_testing::serve();
     let (_dir, mut control) = plugin_control(false);
-    let agents = control.call("list_agents", json!({})).unwrap();
-    assert_eq!(
-        json!(control.list_reading(ListReading::Agents).unwrap()),
-        agents["agents"]
-    );
-    let history = control
-        .call("list_history", json!({"limit": 2000}))
-        .unwrap();
-    assert_eq!(
-        json!(control.list_reading(ListReading::History).unwrap()),
-        history["entries"]
-    );
+    // On one scan: the agents on this machine may change between two.
+    control.read(|control| {
+        let agents = control.call("list_agents", json!({})).unwrap();
+        assert_eq!(
+            json!(control.list_reading(ListReading::Agents).unwrap()),
+            agents["agents"]
+        );
+        let history = control
+            .call("list_history", json!({"limit": 2000}))
+            .unwrap();
+        assert_eq!(
+            json!(control.list_reading(ListReading::History).unwrap()),
+            history["entries"]
+        );
+    });
 }
 
 #[test]
