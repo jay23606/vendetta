@@ -5,7 +5,6 @@
 
 use anyhow::{Context, Result, bail};
 use std::{
-    collections::BTreeMap,
     ffi::OsString,
     io::{self, IsTerminal},
     time::{Duration, Instant},
@@ -100,9 +99,10 @@ pub struct SaveArgs {
     /// The new item's title.
     #[arg(long)]
     title: String,
-    /// The field the value goes in.
-    #[arg(long, default_value = DEFAULT_FIELD)]
-    field: String,
+    /// The field the value goes in: password when left out. With --request, another name
+    /// for a value a failed save kept.
+    #[arg(long)]
+    field: Option<String>,
     /// The login's username.
     #[arg(long)]
     username: Option<String>,
@@ -168,7 +168,7 @@ fn pending_request(error: &anyhow::Error) -> Option<String> {
 }
 
 /// Exits 75 with the request when the owner has not decided; else the error.
-pub(crate) fn undecided(error: anyhow::Error, command: &str) -> Result<()> {
+pub(crate) fn undecided<T>(error: anyhow::Error, command: &str) -> Result<T> {
     let Some(request) = pending_request(&error) else {
         return Err(error);
     };
@@ -390,9 +390,10 @@ fn value(args: &SaveArgs) -> Result<Secret> {
         return Capture::new(program, rest)
             .run()
             .map_err(|error| match error {
-                RunError::Exited(status) => {
-                    anyhow::anyhow!("The command failed ({status}); nothing was saved")
-                }
+                RunError::Exited(status) => anyhow::anyhow!(
+                    "The command failed ({status}); its output is dropped and nothing was saved"
+                ),
+                error @ RunError::TooLarge(_) => lost(error),
                 error => anyhow::Error::new(error).context("vendetta secret save --from"),
             });
     }
@@ -402,7 +403,15 @@ fn value(args: &SaveArgs) -> Result<Secret> {
             "Pipe the value in (printf %s \"$VALUE\" | vendetta secret save ...) or use --from -- COMMAND"
         );
     }
-    read_secret(stdin.lock()).context("vendetta secret save")
+    read_secret(stdin.lock()).map_err(|error| match error {
+        error @ RunError::TooLarge(_) => lost(error),
+        error => anyhow::Error::new(error).context("vendetta secret save"),
+    })
+}
+
+/// A value over what a vault takes, which nothing keeps.
+fn lost(error: RunError) -> anyhow::Error {
+    anyhow::anyhow!("{error}, more than a vault takes; the value is lost")
 }
 
 /// What let a request through, in words.
@@ -475,13 +484,42 @@ pub(crate) fn request(args: RequestArgs) -> Result<()> {
     }
 }
 
-/// The worker, waited for while it restarts: the caller holds a value nothing else has.
-fn worker_again() -> Result<Client> {
-    let until = Instant::now() + RESTART;
-    loop {
-        match worker() {
-            Err(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(500)),
-            client => return client,
+/// A wait for a worker that restarts, while this process holds a value nothing else has.
+struct Restart {
+    until: Instant,
+    said: bool,
+}
+
+impl Restart {
+    fn new() -> Self {
+        Self {
+            until: Instant::now() + RESTART,
+            said: false,
+        }
+    }
+
+    /// Waits a little, saying once what ending the command loses; false when it is over.
+    fn wait(&mut self, step: Duration) -> bool {
+        if Instant::now() >= self.until {
+            return false;
+        }
+        if !std::mem::replace(&mut self.said, true) {
+            eprintln!(
+                "The Vendetta worker does not answer. Waiting up to {} s for it with the value in \
+                 hand: stopping this command loses the value.",
+                RESTART.as_secs()
+            );
+        }
+        std::thread::sleep(step);
+        true
+    }
+
+    fn worker(&mut self) -> Result<Client> {
+        loop {
+            match worker() {
+                Err(_) if self.wait(Duration::from_millis(500)) => {}
+                client => return client,
+            }
         }
     }
 }
@@ -495,34 +533,44 @@ fn answered(error: &anyhow::Error) -> bool {
 
 /// Saves over a connection of its own, as the command may have outlived the last one. When
 /// the connection fails with the value sent or not, the worker is handed it to keep: it is
-/// never saved twice, and never lost while a worker answers.
-fn send(params: SecretSaveArgs, wait: Option<u64>) -> Result<serde_json::Value> {
-    let valued = !params.fields.is_empty();
-    let failed = match if valued { worker_again() } else { worker() } {
-        Ok(client) => match call(
-            &client,
-            wire::SECRET_SAVE,
-            serde_json::to_value(&params)?,
-            wait,
-        ) {
-            Err(error) if valued && !answered(&error) => error,
+/// never saved twice, and never lost while a worker answers. A value the worker `held`
+/// is not here to hand over.
+fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_json::Value> {
+    let save = |client: &Client| {
+        let params = serde_json::to_value(&params)?;
+        call(client, wire::SECRET_SAVE, params, wait)
+    };
+    if held {
+        return worker().and_then(|client| save(&client)).map_err(|error| {
+            if answered(&error) || error.to_string().starts_with("worker_stopping") {
+                return error;
+            }
+            error.context(
+                "The worker held the value: if it restarted, the value is lost, unless the vault \
+                 has it, so search first",
+            )
+        });
+    }
+    let failed = match Restart::new().worker() {
+        Ok(client) => match save(&client) {
+            Err(error) if !answered(&error) => error,
             answer => return answer,
         },
-        Err(error) if valued => return Err(error.context("The value is lost")),
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.context("The value is lost")),
     };
     let hold = serde_json::to_value(SecretSaveArgs {
         request: None,
         hold: true,
         ..params
     })?;
-    let until = Instant::now() + RESTART;
+    let mut restart = Restart::new();
     loop {
-        match worker_again()
+        match restart
+            .worker()
             .and_then(|client| call(&client, wire::SECRET_SAVE, hold.clone(), Some(0)))
         {
             Err(error) if answered(&error) => return Err(error),
-            _ if Instant::now() < until => std::thread::sleep(Duration::from_secs(1)),
+            _ if restart.wait(Duration::from_secs(1)) => {}
             _ => {
                 return Err(failed.context(
                     "The value is lost, unless the vault has it: search before making another",
@@ -542,15 +590,93 @@ fn kept_request(error: &anyhow::Error) -> Option<String> {
 pub(crate) fn save(args: SaveArgs) -> Result<()> {
     let (scheme, vault) = vault_of(&args.vault)?;
     let wait = wait_ms(args.wait);
-    // Everything that would refuse the save does so here, and the owner decides, before
-    // the command makes a value that could be lost.
+    // A value on stdin is made already: it goes to the worker, which keeps it if it
+    // refuses the save.
+    let checked = if args.from || args.request.is_some() {
+        check(&args, scheme, vault, wait)?
+    } else {
+        Checked {
+            scheme,
+            vault,
+            held: false,
+            request: None,
+        }
+    };
+    let field = args.field.clone();
+    let fields = if checked.held {
+        // The name alone, for the value the worker holds.
+        field.map(|field| (field, String::new()))
+    } else {
+        let text = value(&args)?
+            .into_string()
+            .context("The value is not UTF-8 text, which no vault takes; it is lost")?;
+        Some((field.unwrap_or_else(|| DEFAULT_FIELD.to_owned()), text))
+    };
+    let params = SecretSaveArgs {
+        scheme: checked.scheme,
+        vault: checked.vault,
+        title: args.title,
+        username: args.username,
+        urls: args.urls,
+        fields: fields
+            .into_iter()
+            .map(|(field, text)| (field, SecretValue::new(text)))
+            .collect(),
+        note: args.note,
+        reason: args.reason,
+        wait_ms: wait,
+        request: checked.request,
+        hold: false,
+    };
+    let answer = match send(params, checked.held, wait) {
+        Ok(answer) => answer,
+        Err(error) => {
+            if let Some(request) = kept_request(&error) {
+                eprintln!(
+                    "To save the value, run `vendetta secret save` again with `--request \
+                     {request}`, which runs no command and reads no stdin; --vault, --title and \
+                     --field may be others."
+                );
+            }
+            return undecided(error, "save");
+        }
+    };
+    let saved: SecretSaveAnswer =
+        serde_json::from_value(answer).context("The worker's answer is not secret_save's")?;
+    println!("Saved {}", saved.reference);
+    Ok(())
+}
+
+/// Where a save goes, as far as it is known.
+struct Checked {
+    scheme: Option<String>,
+    vault: String,
+    /// The worker holds `request`'s value.
+    held: bool,
+    request: Option<String>,
+}
+
+/// Everything that would refuse the save does so here, and the owner decides, before the
+/// command makes a value that could be lost. Exits 75 while the owner has not decided.
+fn check(
+    args: &SaveArgs,
+    scheme: Option<String>,
+    vault: String,
+    wait: Option<u64>,
+) -> Result<Checked> {
+    let fields = match &args.field {
+        Some(field) => vec![field.clone()],
+        // The request's own.
+        None if args.request.is_some() => Vec::new(),
+        None => vec![DEFAULT_FIELD.to_owned()],
+    };
     let check = serde_json::to_value(SecretSaveCheckArgs {
         scheme,
         vault,
         title: args.title.clone(),
         username: args.username.clone(),
         urls: args.urls.clone(),
-        fields: vec![args.field.clone()],
+        fields,
         note: args.note.clone(),
         reason: args.reason.clone(),
         ask: args.from,
@@ -563,44 +689,12 @@ pub(crate) fn save(args: SaveArgs) -> Result<()> {
     };
     let checked: SecretSaveCheckAnswer = serde_json::from_value(checked)
         .context("The worker's answer is not secret_save_check's")?;
-    let fields = if checked.held {
-        BTreeMap::new()
-    } else {
-        let text = value(&args)?
-            .into_string()
-            .context("The value is not UTF-8 text, which no vault takes; it is lost")?;
-        BTreeMap::from([(args.field.clone(), SecretValue::new(text))])
-    };
-    let params = SecretSaveArgs {
+    Ok(Checked {
         scheme: Some(checked.scheme),
         vault: checked.vault.id,
-        title: args.title,
-        username: args.username,
-        urls: args.urls,
-        fields,
-        note: args.note,
-        reason: args.reason,
-        wait_ms: wait,
+        held: checked.held,
         request: checked.request,
-        hold: false,
-    };
-    let answer = match send(params, wait) {
-        Ok(answer) => answer,
-        Err(error) => {
-            if let Some(request) = kept_request(&error) {
-                eprintln!(
-                    "To save the value, run `vendetta secret save` again with `--request \
-                     {request}`, which runs no command and reads no stdin; --vault and --title \
-                     may be others."
-                );
-            }
-            return undecided(error, "save");
-        }
-    };
-    let saved: SecretSaveAnswer =
-        serde_json::from_value(answer).context("The worker's answer is not secret_save's")?;
-    println!("Saved {}", saved.reference);
-    Ok(())
+    })
 }
 
 #[cfg(test)]

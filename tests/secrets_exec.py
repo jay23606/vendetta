@@ -55,9 +55,10 @@ MINTED_TWICE = 'vt-fixture-minted-once-Sd8Fh2Jk5Lq1'
 KEPT = 'vt-fixture-kept-Lm3Xd7Gu9Sa2Fj6R'
 RESTARTED = 'vt-fixture-restarted-Ce8Vb4Ni0Hy5'
 HELD = 'vt-fixture-held-Tq7Og1Zw6Dk3Up9S'
+PIPED = 'vt-fixture-piped-Jx2Vn6Bw9Rc4Ht8E'
 ASKED = 'vt-fixture-asked-Pw4Rz8Qe1Ty6Ko3M'
 NEW = {'saved': SAVED, 'picked': PICKED, 'minted': MINTED, 'minted-once': MINTED_TWICE, 'asked': ASKED,
-       'kept': KEPT, 'restarted': RESTARTED, 'held': HELD}
+       'kept': KEPT, 'restarted': RESTARTED, 'held': HELD, 'piped': PIPED}
 PENDING_EXIT = 75
 APP = 'test://Agents/GitHub App'
 APP_TOKEN = 'vt-fixture-app-token-Rk4Wn8Pz1Hc6'
@@ -573,6 +574,20 @@ def main():
             clean(result)
             assert result['code'] == 0 and 'other://Spare/Spare · 2026' in result['stdout'], result
             assert runs.read_text().count('ran') == 1
+            # A value on stdin is made already: refused or not, it waits for a vault that takes it.
+            for vault, words, state in (('Nowhere', 'secrets_not_found', 'ready'), ('Spare', 'secrets_locked', 'locked'),
+                                        ('other://Spare', 'secrets_locked', 'locked')):
+                fake.set_state(other, state)
+                result = a1.cli('save', '--vault', vault, '--title', 'Piped', '--field', 'a.b', stdin=PIPED)
+                request = kept_request(result)
+                assert words in result['stderr'], (words, result)
+            fake.set_state(other, 'ready')
+            # The retry gives its one field another name.
+            result = a1.cli('save', '--vault', 'Spare', '--title', 'Piped', '--field', 'token', '--request', request)
+            clean(result)
+            assert result['code'] == 0 and 'other://Spare/Piped' in result['stdout'], result
+            fields = fake.calls(other, 'save')[-1]['args']['fields']
+            assert list(fields) == ['token'] and fields['token']['sha256'] == sha(PIPED), fields
             # The owner has every vault, so two by one name are both named.
             done = world.cli('save', '--vault', 'Agents', '--title', 'Never', stdin=MINTED)
             assert done.returncode != 0 and 'other://Agents, test://Agents' in done.stderr, world.redact(done.stderr)
@@ -601,6 +616,17 @@ def main():
             result = a1.cli(*mint('Kept', '--vault', 'Agents', '--request', request))
             assert result['code'] not in (0, PENDING_EXIT) and 'secrets_expired' in result['stderr'], result
             assert runs.read_text().count('ran') == 1, 'the minting command ran again'
+            # Its refusal is not the owner's: the value waits.
+            (other / 'fail_save').write_text('secrets_denied: this account may not write')
+            result = a1.cli(*mint('Refused', '--vault', 'Spare'))
+            kept_request(result)
+            assert 'secrets_denied: the password manager refused it' in result['stderr'], result
+            assert 'the owner' not in result['stderr'], result
+            # More than any vault takes is lost, and said to be.
+            source.write_text(KEPT * 1000)
+            result = a1.cli(*mint('Long', '--vault', 'Spare'))
+            clean(result)
+            assert 'the value is lost' in result['stderr'] and '--request' not in result['stderr'], result
         world.check('a save that fails after its command keeps the value for --request', save_fails_after)
 
         def owner_gate():
@@ -724,6 +750,7 @@ def main():
             result = a1.finish(running)
             request = kept_request(result)
             assert 'search before saving it again' in result['stderr'], result
+            assert 'stopping this command loses the value' in result['stderr'], result
             assert len(fake.calls(world.vault, 'save')) == sent + 1, 'the save was sent twice'
             result = a1.cli(*mint('Held', '--vault', 'Agents', '--request', request))
             clean(result)

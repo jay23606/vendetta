@@ -50,24 +50,19 @@ impl Secrets {
         }
         let mut unsaved = sent.then(|| ask.held.clone());
         let mut id = None;
-        let taken = if ask.hold {
-            Ok(())
-        } else {
-            self.take_again(who, &mut ask, sent)
-        };
-        let outcome = match taken {
-            Err(error) => Err(error),
-            Ok(()) if ask.hold => Err(error(
+        let outcome = if ask.hold {
+            Err(error(
                 ErrorCode::Failed,
                 "what became of the save is unknown: search before saving it again",
-            )),
-            Ok(()) => {
+            ))
+        } else {
+            self.take_again(who, &mut ask, sent).and_then(|()| {
                 if !sent && valued(&ask.held) {
                     unsaved = Some(ask.held.clone());
                     id = ask.request.take();
                 }
                 self.save_values(who, ask, &mut unsaved, stop)
-            }
+            })
         };
         if unsaved.is_none()
             && let Some(id) = &id
