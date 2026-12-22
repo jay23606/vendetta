@@ -159,10 +159,10 @@ listen = "{relay_socket}"
         key('Escape')
         # Past the tenth row, a hint is letters.
         row = shown(lambda s: next((line for line in s.splitlines()
-                                    if re.match(r'│[› ]\s*[0-9a-z]+\s+└ .*▣', line)), None),
+                                    if re.match(r' [› ]\s*[0-9a-z]+\s+└ .*▣', line)), None),
                     'the sandbox agent\'s row')
-        hint = re.match(r'│[› ]\s*([0-9a-z]+)', row).group(1)
-        if not row.startswith('│›'):
+        hint = re.match(r' [› ]\s*([0-9a-z]+)', row).group(1)
+        if not row.startswith(' ›'):
             key(*hint)
         shown(lambda s: f'sandbox {name}' in s, 'the sandbox agent to be selected, its preview header shown')
 
@@ -209,9 +209,9 @@ listen = "{relay_socket}"
             # One with a host session open shows the badge before its folder.
             assert re.search(rf'▾ {name}\s+▣\s+/', listing), listing
             row = next(line for line in listing.splitlines() if re.search(rf'{empty}\s+▣', line))
-            if not row.startswith('│›'):
-                key(*re.match(r'│[› ]\s*([0-9a-z]+)', row).group(1))
-                shown(lambda s: any(line.startswith('│›') and empty in line for line in s.splitlines()),
+            if not row.startswith(' ›'):
+                key(*re.match(r' [› ]\s*([0-9a-z]+)', row).group(1))
+                shown(lambda s: any(line.startswith(' ›') and empty in line for line in s.splitlines()),
                       'the sandbox project selected')
             for opens in ('n', 'Enter'):
                 key(opens)
