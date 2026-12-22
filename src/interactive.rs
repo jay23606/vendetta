@@ -235,9 +235,10 @@ fn words(
         (Some(toml::Value::Array(_)), _) => vec![text.to_owned()],
         (_, Some(rest))
             if rest.trim_start().starts_with(['"', '\''])
-                || rest
-                    .find(']')
-                    .is_none_or(|end| rest[end + 1..].trim().is_empty()) =>
+                || (text.trim() != "["
+                    && rest
+                        .find(']')
+                        .is_none_or(|end| rest[end + 1..].trim().is_empty())) =>
         {
             bail!("Write a list as [\"a\", \"b\"], or its entries alone")
         }
@@ -315,7 +316,10 @@ fn value(
     current: Option<&toml::Value>,
 ) -> Result<Option<Vec<String>>> {
     let key = &dotted(parts);
-    if config_edit::holds_credential(parts, node) && !current.is_some_and(toml::Value::is_bool) {
+    // On or off, or a count of tokens, under a name like a password's is asked for as any other.
+    let plain = current
+        .is_some_and(|value| !value.is_str() && !config_edit::credential(parts, node, value));
+    if config_edit::holds_credential(parts, node) && !plain {
         ensure!(
             current.is_none_or(toml::Value::is_str),
             "{key} is no text: `vendetta config edit` changes it"
@@ -490,8 +494,12 @@ pub(crate) fn setting(path: &Path, parts: &[String]) -> Result<Answer> {
         // Nothing typed is no value, but for a list, where it is an empty one.
         if words == [""] {
             let empty = current.is_none_or(|current| current.as_str() == Some(""));
-            if empty || !config_edit::unset(path, &parts)? {
+            if empty {
                 return Ok(Answer::Same);
+            }
+            if !config_edit::unset(path, &parts)? {
+                println!("{} is set by the coordinator, not here", dotted(&parts));
+                return Ok(Answer::Done);
             }
             println!("{} is unset", dotted(&parts));
             config_reload::applied(path, &parts);
@@ -702,6 +710,7 @@ mod tests {
         assert!(read(list, "[\"a\"").is_err());
         // A pattern is an entry.
         assert_eq!(read(list, "[a-z]+-tmp, b").unwrap(), ["[a-z]+-tmp", "b"]);
+        assert_eq!(read(list, "[").unwrap(), ["["]);
         for short in ["[shop, web]", "[shop", "[shop]", "['a', b]"] {
             assert!(read(list, short).is_err(), "{short}");
         }
