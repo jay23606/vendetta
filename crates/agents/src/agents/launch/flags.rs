@@ -2,72 +2,89 @@
 //! launch's other arguments.
 use anyhow::Result;
 
-/// Each as its harness writes it: `--model`, or `--config=SETTING` for one
-/// setting of a flag that takes many.
-pub(crate) struct ChoiceFlags(Vec<String>);
+/// One, as its harness writes it: `--name=value`, or `--name=setting=value`
+/// for one setting of a flag that takes many.
+#[derive(Clone)]
+struct Flag {
+    name: String,
+    setting: Option<String>,
+    /// The short name its harness declares for it.
+    short: Option<&'static str>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ChoiceFlags(Vec<Flag>);
 
 impl ChoiceFlags {
     /// Those `provider`'s harness starts a picked model and effort with.
     pub(crate) fn of(provider: &str) -> Result<Self> {
-        let effort = vendetta_base::harnesses::get(provider)
+        let harness = vendetta_base::harnesses::get(provider);
+        let choice = |model: Option<&str>, effort: Option<String>| {
+            crate::agents::harnesses::arguments(
+                provider,
+                &crate::agents::harnesses::Choice {
+                    model: model.map(str::to_owned),
+                    effort,
+                },
+            )
+        };
+        let effort = harness
+            .as_ref()
             .and_then(|harness| harness.declaration.efforts.first().cloned());
-        let model = crate::agents::harnesses::Choice {
-            model: Some("model".into()),
-            effort: None,
-        };
-        let effort = crate::agents::harnesses::Choice {
-            model: None,
-            effort,
-        };
         // Apart: a harness may write both as one model.
-        let mut written = crate::agents::harnesses::arguments(provider, &model)?;
-        written.extend(crate::agents::harnesses::arguments(provider, &effort)?);
-        Ok(Self::written(&written))
+        let written = [choice(Some("model"), None)?, choice(None, effort)?].concat();
+        let options = harness
+            .and_then(|harness| harness.declaration.detect.services.clone())
+            .map(|services| services.value_options)
+            .unwrap_or_default();
+        Ok(Self::written(&written, &options))
     }
 
-    /// Those `chosen`, a harness's `--name=value` arguments, are.
-    pub(crate) fn written(chosen: &[String]) -> Self {
+    /// Those `written`, a harness's `--name=value` arguments, are; `options`
+    /// are the ones it declares to take a value, short names among them.
+    pub(crate) fn written(written: &[String], options: &[String]) -> Self {
         Self(
-            chosen
+            written
                 .iter()
                 .filter_map(|argument| argument.split_once('='))
-                .map(|(name, value)| match value.split_once('=') {
-                    Some((setting, _)) => format!("{name}={setting}"),
-                    None => name.to_owned(),
+                .map(|(name, value)| Flag {
+                    name: name.to_owned(),
+                    setting: value.split_once('=').map(|(setting, _)| setting.to_owned()),
+                    short: match name {
+                        "--model" => Some("-m"),
+                        "--config" => Some("-c"),
+                        _ => None,
+                    }
+                    .filter(|short| options.iter().any(|option| option == short)),
                 })
                 .collect(),
         )
     }
 
     /// How many of `arguments`' first are one of these flags: `--name=value`,
-    /// `--name value`, or the usual short name with its value after it.
+    /// `--name value`, `-n value`, `-nvalue`, or `-n=value`.
     pub(crate) fn leads(&self, arguments: &[String]) -> Option<usize> {
         let first = arguments.first()?;
         self.0.iter().find_map(|flag| {
-            let (name, setting) = flag
-                .split_once('=')
-                .map_or((flag.as_str(), None), |(name, setting)| {
-                    (name, Some(setting))
-                });
-            let short = match name {
-                "--model" => "-m",
-                "--config" => "-c",
-                _ => name,
-            };
             let joined = first
-                .strip_prefix(name)
-                .and_then(|rest| rest.strip_prefix('='));
+                .strip_prefix(&flag.name)
+                .and_then(|rest| rest.strip_prefix('='))
+                .or_else(|| {
+                    let rest = first.strip_prefix(flag.short?)?;
+                    (!rest.is_empty()).then(|| rest.strip_prefix('=').unwrap_or(rest))
+                });
             let (value, length) = match joined {
                 Some(value) => (Some(value), 1),
-                None if first == name || first == short => {
+                None if *first == flag.name || flag.short == Some(first.as_str()) => {
                     (arguments.get(1).map(String::as_str), 2)
                 }
                 None => return None,
             };
-            setting
+            flag.setting
+                .as_ref()
                 .is_none_or(|setting| {
                     value
-                        .and_then(|value| value.strip_prefix(setting))
+                        .and_then(|value| value.strip_prefix(setting.as_str()))
                         .is_some_and(|rest| rest.starts_with('='))
                 })
                 .then_some(length.min(arguments.len()))
@@ -90,15 +107,19 @@ impl ChoiceFlags {
         (flags, others)
     }
 
+    /// Those of them that `arguments` give.
+    pub(crate) fn given_by(self, arguments: &[String]) -> Self {
+        Self(
+            self.0
+                .into_iter()
+                .filter(|flag| !Self(vec![flag.clone()]).split(arguments).0.is_empty())
+                .collect(),
+        )
+    }
+
     /// `configured` without the flags `own`, a launch's own arguments, gives
     /// too: a harness may refuse a flag given twice.
     pub(crate) fn beside(self, configured: &[String], own: &[String]) -> Vec<String> {
-        let given = Self(
-            self.0
-                .into_iter()
-                .filter(|flag| !Self(vec![flag.clone()]).split(own).0.is_empty())
-                .collect(),
-        );
-        given.split(configured).1
+        self.given_by(own).split(configured).1
     }
 }

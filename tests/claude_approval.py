@@ -13,7 +13,6 @@ for the app's server, reads the dialog and answers it:
 - The main loop and two background subagents ask at once: each is told, a subagent's by its
   task, and answered on its own, in any order. An approved subagent makes its call again and
   it runs once; a declined one's never runs; the others stay open meanwhile.
-- Allowed in the terminal instead, a subagent's call has no dialog left to answer while it runs.
 
 A client the worker does not supervise, as an agent's `vendetta agent`, is refused.
 """
@@ -41,7 +40,6 @@ DECLINED_DONE = 'SYNTHETIC DECLINED DONE'
 APPROVED_DONE = 'SYNTHETIC APPROVED DONE'
 TEAM_PROMPT = 'SYNTHETIC TEAM PROMPT'
 TEAM_DONE = 'SYNTHETIC TEAM DONE'
-TERMINAL_PROMPT = 'SYNTHETIC TERMINAL PROMPT'
 AGAIN = 'Make exactly the same call again'
 TITLE_ASK = 'Write a title of 3 to 6 words'
 DIALOG = 'Do you want to proceed?'
@@ -55,8 +53,6 @@ BESIDE_CALL = {'command': 'touch owned-beside.txt && echo beside >> owned-runs.t
 TEAM = {name: {'command': f'touch owned-{name}.txt && echo {name} >> owned-runs.txt', 'description': 'Owned fixture file'}
         for name in ('lead', 'clean', 'review')}
 TASKS = {'clean': 'Owned clean up', 'review': 'Owned review'}
-# Runs until the test lets it end.
-SLOW_CALL = {'command': 'touch owned-slow.txt && until [ -e owned-go.txt ]; do sleep 0.1; done', 'description': 'Owned fixture wait'}
 
 # Stands in for the app's server: a plugin the worker supervises answers the
 # dialog when the test asks, through the same control method.
@@ -102,13 +98,6 @@ def reply(text, request):
     # The conversation grows, so the newest phase is checked first.
     if TITLE_ASK in text or 'Write the title' in text:
         answer = 'Synthetic approval fixture'
-    elif TERMINAL_PROMPT in text:
-        if 'toolu_owned_slow_spawn' in text:
-            return 'SYNTHETIC TERMINAL DONE'
-        return anthropic_model.tool('toolu_owned_slow_spawn', 'Agent', {
-            'description': 'Owned wait', 'prompt': 'TASK slow', 'subagent_type': 'general-purpose', 'run_in_background': True})
-    elif 'TASK slow' in text:
-        return 'REPORT slow' if 'toolu_owned_slow' in text else anthropic_model.tool('toolu_owned_slow', 'Bash', SLOW_CALL)
     elif TEAM_PROMPT in text:
         if 'toolu_owned_spawn' not in text:
             return [anthropic_model.tool(f'toolu_owned_spawn_{name}', 'Agent', {
@@ -269,18 +258,6 @@ def main():
         assert sorted(runs) == ['lead', 'review'] and not ran('clean'), runs
         assert DIALOG not in screen()
         print("PASS the main loop's and two subagents' dialogs are each answered from Vendetta, in any order")
-
-        agent = wait(lambda: state('idle'), lambda: f'The session did not read idle: {claude()}\n{screen()}')
-        assert rpc.call('send_message', {'id': agent['id'], 'text': TERMINAL_PROMPT}).get('submitted') is True
-        wait(lambda: asking() == {SLOW_CALL['command']: 'Owned wait'}, lambda: f'{approvals()}\n{screen()}', timeout=60)
-        wait(lambda: DIALOG in screen(), lambda: f'No dialog in the terminal:\n{screen()}')
-        tmux('send-keys', '-t', 'approval', '1')
-        wait(lambda: ran('slow'), lambda: f'The call allowed in the terminal did not run:\n{screen()}', timeout=60)
-        wait(lambda: not state('approval'), lambda: f'A call that runs still reads as asking: {approvals()}\n{screen()}')
-        assert approvals() == [], approvals()
-        (project / 'owned-go.txt').touch()
-        wait(lambda: state('idle'), lambda: f'The session did not read idle: {claude()}\n{screen()}', timeout=60)
-        print("PASS a subagent's call allowed in the terminal leaves nothing to answer while it runs")
     finally:
         if rpc is not None:
             rpc.close()

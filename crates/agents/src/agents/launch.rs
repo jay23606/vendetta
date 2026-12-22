@@ -389,19 +389,20 @@ pub fn rechoose(
             continue;
         }
         let configured = crate::agents::harnesses::policy(provider)?.arguments;
-        let own = saved.own(&configured, &ChoiceFlags::of(provider)?, &[]);
-        saved.own = Some(rechosen(&own, &chosen));
+        let flags = ChoiceFlags::of(provider)?;
+        let own = saved.own(&configured, &flags, &[]);
+        saved.own = Some(rechosen(&own, &chosen, flags));
         save_launch_value(&path, &saved)?;
         changed = true;
     }
     Ok(changed)
 }
 
-/// A launch's `own` arguments with `chosen`'s `--name=value` flags in place
-/// of the same flags, `=` or two-argument, where the first of those stood,
-/// else first.
-fn rechosen(own: &[String], chosen: &[String]) -> Vec<String> {
-    let flags = ChoiceFlags::written(chosen);
+/// A launch's `own` arguments with `chosen`, some of its harness's `flags`, in
+/// place of the same flags in any form, where the first of those stood, else
+/// first.
+fn rechosen(own: &[String], chosen: &[String], flags: ChoiceFlags) -> Vec<String> {
+    let flags = flags.given_by(chosen);
     let at = (0..own.len())
         .find(|&at| flags.leads(&own[at..]).is_some())
         .unwrap_or(0);
