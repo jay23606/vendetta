@@ -4,6 +4,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { when } from "../kit/overview";
 import { fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
+import { questionCard } from "../kit/question";
 import { type Schedule, scheduleName } from "../kit/schedules";
 import { type PersonalTask, agenda, overdue, snoozed } from "../kit/tasks";
 import { ago } from "../kit/words";
@@ -88,6 +89,9 @@ function Asking({ card }: { card: PriorityCard }) {
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
   const buttons = approval ? (message()?.buttons.flat() ?? [card.allow, card.deny].flatMap((c) => (c ? [c] : []))) : card.options;
+  const asked = approval ? undefined : message();
+  // What the agent recommends is filled, as Allow is.
+  const first = approval ? card.allow?.data : asked && questionCard(asked)?.options.find((option) => option.recommended)?.button.data;
   return (
     <AskCard topic={card.topic} state={approval ? "approval" : "question"} href={hrefOfTopic(card.topic)} says={approval ? approvalSays(card) : card.text} code={approval ? card.code : undefined} end={<span className="num">{ago(card.ts)}</span>}>
       {buttons.length > 0 && (
@@ -96,7 +100,7 @@ function Asking({ card }: { card: PriorityCard }) {
             <Button
               key={button.data}
               size="sm"
-              variant={approval && button.data === card.allow?.data ? "primary" : "secondary"}
+              variant={button.data === first ? "primary" : "secondary"}
               onClick={() => {
                 const m = message();
                 if (m) store.press(button, m);
