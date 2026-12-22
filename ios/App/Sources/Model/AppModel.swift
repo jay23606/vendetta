@@ -633,6 +633,10 @@ final class AppModel {
     /// A push for another chat while the app is open.
     var pushNotice: PushNotice?
     @ObservationIgnored var pendingPush: (target: PushTarget, from: Route?, expiry: Task<Void, Never>)?
+    /// The server has said on this connection what it offers.
+    @ObservationIgnored var offersKnown = false
+    /// What a link or Siri asked for before that, and until when it may still be done.
+    @ObservationIgnored var onOffers: (run: () -> Void, until: Date)?
 
     struct Toast: Equatable, Identifiable {
         let id = UUID()

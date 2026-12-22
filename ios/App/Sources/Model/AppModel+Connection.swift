@@ -438,6 +438,7 @@ extension AppModel {
     private func linkChanged(_ state: LinkState) {
         link = state
         if state != .online {
+            offersKnown = false
             // Sends the old connection carried will hear nothing more. One not
             // yet sent again stays on its way, to go once more under its ID when
             // the app reconnects; any other waits as failed for the owner,
@@ -591,6 +592,7 @@ extension AppModel {
             liveSupported = supported
             if turnedOn { ensureLiveStatus() }
             sendLiveActivities()
+            heardOffers()
         }
         if opening != nil && !changes.topics.isEmpty { openCreated() }
         // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).

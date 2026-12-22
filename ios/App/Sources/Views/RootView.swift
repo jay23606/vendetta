@@ -95,7 +95,7 @@ struct RootView: View {
                     model.takeShares()
                 } else if url.scheme == "vendetta", url.host() == "command" {
                     // vendetta://command opens the line to the Master, as the Live Activity does.
-                    model.enterCommand()
+                    model.openCommand()
                 } else if url.scheme == "vendetta", url.host() == "search" {
                     // vendetta://search[/QUERY] opens the search, with QUERY typed.
                     model.openSearch(url.pathComponents.dropFirst().joined(separator: " "))
@@ -103,12 +103,7 @@ struct RootView: View {
                 } else if url.scheme == "vendetta", url.host() == "voice" {
                     // vendetta://voice talks to Master from wherever you are;
                     // vendetta://voice/<topic> opens that agent's chat to talk there.
-                    if let id = url.pathComponents.dropFirst().first {
-                        model.openLink(.topic(id))
-                        model.startVoiceMode(topic: id)
-                    } else {
-                        model.startVoiceMode(topic: model.listing.tree().master?.id)
-                    }
+                    model.openVoice(topic: url.pathComponents.dropFirst().first)
                 } else if url.scheme == "vendetta", ["view", "preview"].contains(url.host() ?? ""),
                           let page = url.pathComponents.dropFirst().first {
                     // vendetta://view/PAGE[/TOPIC] opens a pages-folder page with its chat, as a

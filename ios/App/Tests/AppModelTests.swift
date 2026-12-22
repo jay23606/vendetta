@@ -840,6 +840,63 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(opened)
     }
 
+    /// A voice link at launch talks once the server has said how, a call where it takes them: in the
+    /// agent's chat, and to the Master from wherever the owner is.
+    func testAVoiceLinkAtLaunchTalksOnceTheServerAnswers() async throws {
+        MockVoiceCall.on = true
+        defer { MockVoiceCall.on = false }
+        for topic in ["t-coach", nil] {
+            let model = model()
+            model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
+            model.openVoice(topic: topic)
+            XCTAssertNil(model.voiceCall)
+            XCTAssertNil(model.voiceMode)
+            model.start()
+            let talks = await wait { model.voiceCall != nil }
+            XCTAssertTrue(talks)
+            XCTAssertEqual(model.voiceCall?.topic, topic)
+            XCTAssertNil(model.voiceMode)
+            XCTAssertEqual(model.path, topic.map { [.topic($0)] } ?? [])
+            model.endVoiceMode()
+        }
+    }
+
+    /// The owner went elsewhere while a voice link waited, its chat is not one here, or its sandbox is down: nothing listens.
+    func testAVoiceLinkWhoseChatDoesNotShowHearsNothing() async throws {
+        MockVoiceCall.on = true
+        MockSocket.stoppedSandboxes = ["t-approval"]
+        defer {
+            MockVoiceCall.on = false
+            MockSocket.stoppedSandboxes = []
+        }
+        for (topic, left, shows) in [("t-coach", Route.settings, Route.settings), ("t-nowhere", nil, nil), ("t-approval", nil, .topic("t-approval"))] {
+            let model = model()
+            model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
+            model.openVoice(topic: topic)
+            if let left { model.path = [left] }
+            model.start()
+            let known = await wait { model.offersKnown && model.synced }
+            XCTAssertTrue(known)
+            XCTAssertNil(model.voiceCall, topic)
+            XCTAssertNil(model.voiceMode, topic)
+            XCTAssertNil(model.onOffers, topic)
+            XCTAssertEqual(model.path, shows.map { [$0] } ?? [], topic)
+        }
+    }
+
+    /// Command mode asked for at launch, by its link or Siri, opens once the server answers.
+    func testCommandModeAskedForAtLaunchOpensOnceTheServerAnswers() async throws {
+        let model = model()
+        model.openCommand(input: FakeWordInput())
+        XCTAssertNil(model.command)
+        XCTAssertNil(model.toast)
+        model.start()
+        let open = await wait { model.command != nil }
+        XCTAssertTrue(open)
+        XCTAssertNil(model.toast)
+        model.leaveCommand()
+    }
+
     /// The owner went elsewhere while a tapped push waited for its chat: they stay there.
     func testAPushWaitingForItsChatLeavesAScreenTheOwnerOpenedMeanwhile() async throws {
         let model = model()

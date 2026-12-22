@@ -382,6 +382,36 @@ extension AppModel {
         openPush(PushTarget(topic: topic, fleetKey: nil))
     }
 
+    /// A voice link: talks to an agent in its chat, to the Master from wherever you are. A chat that
+    /// did not open, that the owner left meanwhile, or that takes no messages now hears nothing.
+    func openVoice(topic: String?) {
+        if let topic { openLink(.topic(topic)) }
+        onceOffersKnown { [weak self] in
+            guard let self else { return }
+            if let topic, self.current != .topic(topic) || self.outOfReach(self.state.topics[topic]) != nil { return }
+            self.startVoiceMode(topic: topic ?? self.listing.tree().master?.id)
+        }
+    }
+
+    /// Command mode, asked for from outside the app.
+    func openCommand(input: (any VoiceInput)? = nil) {
+        onceOffersKnown { [weak self] in self?.enterCommand(input: input) }
+    }
+
+    /// At launch or while reconnecting, waits for the server to say what it offers, as long as a tapped push would.
+    private func onceOffersKnown(_ run: @escaping () -> Void) {
+        if offersKnown { return run() }
+        onOffers = (run, Date(timeIntervalSinceNow: Double(Self.pushWaitLimit) / 1_000_000_000))
+    }
+
+    /// The server said what it offers: what waited for it is done now, unless that took too long.
+    func heardOffers() {
+        offersKnown = true
+        guard let waiting = onOffers else { return }
+        onOffers = nil
+        if waiting.until > Date() { waiting.run() }
+    }
+
     /// How long a tapped push waits for its chat to be listed.
     static let pushWaitLimit: UInt64 = 30_000_000_000
 
