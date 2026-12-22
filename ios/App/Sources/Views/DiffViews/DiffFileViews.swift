@@ -71,7 +71,7 @@ struct FilesHeading: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                count
+                count.layoutPriority(1)
                 Spacer(minLength: 8)
                 if wraps { WrapSwitch().frame(height: flat ? 0 : nil) }
             }
@@ -85,17 +85,18 @@ struct FilesHeading: View {
 
     private var count: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { counts }
-            VStack(alignment: .leading, spacing: 0) { counts }
+            HStack(spacing: 8) { counts() }
+            VStack(alignment: .leading, spacing: 0) { counts() }
+            VStack(alignment: .leading, spacing: 0) { counts(stacked: true) }
         }
         .font(Quiet.Fonts.time)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private var counts: some View {
+    @ViewBuilder private func counts(stacked: Bool = false) -> some View {
         Text("\(files) file\(files == 1 ? "" : "s")").foregroundStyle(Quiet.ink2)
-        LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)))
+        LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)), stacked: stacked)
     }
 }
 

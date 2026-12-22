@@ -479,13 +479,14 @@ struct MarksTray: View {
     var doc: DiffDocument
     var scope: UiScope
     @State private var open = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let drafts = model.pageMarks(scope.plugin, scope.pageID)
         let problem = doc.problem(drafts.marks)
         let count = drafts.marks.count
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            AdaptiveStack(spacing: 10) {
                 Button {
                     Haptics.select()
                     withAnimation(.snappy) { open.toggle() }
@@ -500,7 +501,7 @@ struct MarksTray: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("page-marks-toggle")
-                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Button {
                     model.sendPageMarks(scope.plugin, scope.pageID, scope.page)
                 } label: {
@@ -520,10 +521,11 @@ struct MarksTray: View {
                                 HStack(alignment: .top, spacing: 10) {
                                     MarkNumber(number: number + 1)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
-                                            .truncationMode(.head)
+                                        Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.head)
                                         Text(draft.note.isEmpty ? "No note" : draft.note).secondFont()
-                                            .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink).lineLimit(2)
+                                            .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink)
+                                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                     }
                                     Spacer(minLength: 0)
                                 }

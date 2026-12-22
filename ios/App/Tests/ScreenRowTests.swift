@@ -663,11 +663,11 @@ final class ScreenRowTests: XCTestCase {
             let line = asked(bare, .large, width: 370).height
             XCTAssertEqual(asked(heading, .large, width: 370).height, flat ? line : asked(WrapSwitch(), .large, width: 370).height, accuracy: 1)
             for width in [CGFloat(288), 370] {
-                let large = asked(heading, .accessibility3, width: width)
+                let large = asked(heading, .accessibility5, width: width)
                 XCTAssertLessThanOrEqual(large.width, width + 0.5)
                 XCTAssertGreaterThanOrEqual(
                     large.height,
-                    asked(bare, .accessibility3, width: width).height + asked(WrapSwitch(), .accessibility3, width: width).height - 1)
+                    asked(bare, .accessibility5, width: width).height + asked(WrapSwitch(), .accessibility5, width: width).height - 1)
             }
         }
     }
@@ -676,7 +676,7 @@ final class ScreenRowTests: XCTestCase {
     func testAChangedFilesRowKeepsItsWordsInTheLargestLetters() throws {
         try skipInIsim()
         func row(_ path: String, note: (String, Color)? = nil) -> CGSize {
-            asked(FileChange(path: path, added: 1204, removed: 1318, note: note), .accessibility3, width: 264)
+            asked(FileChange(path: path, added: 1204, removed: 1318, note: note), .accessibility5, width: 264)
         }
         let short = row("src/a.rs"), noted = row("src/a.rs", note: ("untracked", .red))
         XCTAssertLessThanOrEqual(noted.width, 264.5)
@@ -690,7 +690,7 @@ final class ScreenRowTests: XCTestCase {
     func testADeeplyIndentedLineKeepsRoomForItsWords() {
         func height(_ indent: Int) -> CGFloat {
             let line = HunkLine(index: 0, op: .added, text: String(repeating: " ", count: indent) + "self.serve(connection).await.unwrap_or_default();")
-            return asked(Code(line: line), .accessibility3, width: 270).height
+            return asked(Code(line: line), .accessibility5, width: 270).height
         }
         XCTAssertLessThan(height(20), height(0) * 4)
     }
@@ -699,7 +699,7 @@ final class ScreenRowTests: XCTestCase {
     func testASettingsValueStandsUnderItsNameInTheLargestLetters() {
         let picker = SettingsPicker("Theme", symbol: "circle.lefthalf.filled", selection: .constant("System"), options: ["System", "Dark"]) { $0 }
         let label = SettingsLabel("Theme", symbol: "circle.lefthalf.filled")
-        XCTAssertGreaterThan(asked(picker, .accessibility3, width: 320).height, asked(label, .accessibility3, width: 320).height * 1.5)
+        XCTAssertGreaterThan(asked(picker, .accessibility5, width: 320).height, asked(label, .accessibility5, width: 320).height * 1.5)
     }
 
     /// Of tabs wider than the screen the selected one is in sight, also once another comes before it.
@@ -712,7 +712,7 @@ final class ScreenRowTests: XCTestCase {
         let tabs = ShownTabs()
         let last = UnderlinedTabs.Tab(id: "branch", label: "Branch", selected: true)
         tabs.all = [last]
-        _ = show(Bar(tabs: tabs).environment(\.dynamicTypeSize, .accessibility3))
+        _ = show(Bar(tabs: tabs).environment(\.dynamicTypeSize, .accessibility5))
         tabs.all = [.init(id: "turn", label: "This turn", selected: false), .init(id: "work", label: "Uncommitted", selected: false), last]
         func scroll(_ view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(scroll).first }
         let view = try XCTUnwrap(window?.rootViewController?.view.flatMap(scroll))
@@ -720,10 +720,27 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertGreaterThan(view.contentOffset.x + view.bounds.width, view.contentSize.width - 60)
     }
 
+    /// An approval that doesn't say what it is for names its tool once: waiting, answered, opened and to VoiceOver.
+    func testAnApprovalWithoutATitleNamesItsToolOnce() throws {
+        func card(_ title: String?) throws -> ApprovalCard {
+            var fields: [String: JSON] = ["tool": "Deploy", "decision": "allowed"]
+            if let title { fields["title"] = .string(title) }
+            let approval = try JSONDecoder().decode(WireApproval.self, from: JSONEncoder().encode(JSON.object(fields)))
+            return try XCTUnwrap(Approvals.card(approval))
+        }
+        let bare = try card(nil)
+        XCTAssertFalse(bare.titled)
+        XCTAssertEqual([bare.settled(opened: false), bare.settled(opened: true)], ["Deploy", ""])
+        XCTAssertEqual(bare.spoken.components(separatedBy: "Deploy").count, 2)
+        let titled = try card("Ship the shop")
+        XCTAssertEqual([titled.settled(opened: false), titled.settled(opened: true)], ["Deploy · Ship the shop", "Deploy"])
+        XCTAssertTrue(titled.spoken.hasSuffix("Deploy, Ship the shop"))
+    }
+
     /// In the largest letters what an answered approval says is whole, however long the tool's name.
     func testAnAnsweredApprovalKeepsALongToolNameWhole() {
         func height(_ what: String) -> CGFloat {
-            show(QuietLine(symbol: "checkmark.circle", lead: "Allowed", what: what) {}.environment(\.dynamicTypeSize, .accessibility3)).height
+            show(QuietLine(symbol: "checkmark.circle", lead: "Allowed", what: what) {}.environment(\.dynamicTypeSize, .accessibility5)).height
         }
         let name = "mcp__storefront_reports__send_weekly_report_to_every_region"
         XCTAssertGreaterThan(height(name + name), height(name) * 1.4)

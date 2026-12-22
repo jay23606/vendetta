@@ -772,6 +772,7 @@ struct FileChange: View {
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 8) { facts }
                                 VStack(alignment: .trailing, spacing: 2) { facts }
+                                VStack(alignment: .trailing, spacing: 2) { facts(stacked: true) }
                             }
                             .frame(maxWidth: .infinity, alignment: .trailing)
                         }
@@ -797,9 +798,11 @@ struct FileChange: View {
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.head).unhyphenated()
     }
 
-    @ViewBuilder private var facts: some View {
+    private var facts: some View { facts() }
+
+    @ViewBuilder private func facts(stacked: Bool = false) -> some View {
         if let note { Text(note.0).foregroundStyle(note.1).fixedSize() }
-        LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)), digits: digits)
+        LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)), digits: digits, stacked: stacked)
     }
 }
 
