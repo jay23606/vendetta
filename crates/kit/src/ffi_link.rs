@@ -79,13 +79,6 @@ pub fn launch_short_path(path: &str) -> String {
     launch::short_path(path)
 }
 
-/// What `create` names, as JSON, for `project` (`launch::LaunchProject` JSON) on `chosen`.
-#[uniffi::export]
-pub fn launch_create_args(project: &str, chosen: Option<String>) -> String {
-    let project: launch::LaunchProject = serde_json::from_str(project).unwrap_or_default();
-    project.create_args(chosen.as_deref()).to_string()
-}
-
 use crate::new_agent::{KitNewAgent, KitNewAgentWords, KitProjectRow};
 
 /// A new agent's form (`new_agent::new_agent`) for `ask`, a `NewAgentAsk` as
@@ -136,16 +129,6 @@ pub fn launch_model_problem(typed: &str) -> Option<String> {
 #[uniffi::export]
 pub fn launch_typed_model(typed: &str) -> Option<String> {
     launch::typed_model(typed)
-}
-
-#[uniffi::export]
-pub fn launch_kept_pick(
-    pick: KitLaunchPick,
-    same: bool,
-    models: Vec<String>,
-    efforts: Vec<String>,
-) -> KitLaunchPick {
-    launch::kept_pick(&pick, same, &models, &efforts)
 }
 
 #[uniffi::export]

@@ -134,7 +134,6 @@ pub fn words() -> KitNewAgentWords {
     }
 }
 
-const NOT_ALLOWED: &str = "Not allowed here";
 const CHATS_NOTE: &str = "A new folder for each chat";
 
 /// "Codex can't start here: Codex stays off the GPU box".
@@ -208,10 +207,7 @@ impl Known<'_> {
 
     /// Why rules keep `provider` off `place`.
     fn denied(&self, place: Option<&str>, provider: &str) -> Option<String> {
-        let verdict = placement::verdict(self.options?, place?, self.effective(provider));
-        verdict
-            .denied
-            .then(|| verdict.reason.unwrap_or_else(|| NOT_ALLOWED.into()))
+        placement::denied(self.options?, place?, self.effective(provider))
     }
 
     /// Why the pick `provider` does not run in a sandbox.

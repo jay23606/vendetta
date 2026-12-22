@@ -1,0 +1,253 @@
+import Foundation
+
+/// A new agent's form: what the owner picked, and the kit's answer to it (`new_agent::new_agent`): what it shows,
+/// why nothing starts as picked, and what `create` names. The kit is asked as something changes, so views read only this.
+public struct NewAgentForm: Equatable, Sendable {
+    /// What the form chooses from.
+    public struct Known: Equatable, Sendable {
+        /// The projects an agent can start in, Chats first.
+        public var projects: [ProjectSession]
+        /// The server said its projects; until then one missing may still come.
+        public var listed: Bool
+        /// The projects whose chats run in a sandbox, by name.
+        public var sandboxed: Set<String>
+        public var options: LaunchOptions?
+        public var harnesses: [WireHarness]
+        /// The app's own computer by name, when known.
+        public var own: String?
+
+        public init(
+            projects: [ProjectSession] = [], listed: Bool = false, sandboxed: Set<String> = [], options: LaunchOptions? = nil,
+            harnesses: [WireHarness] = [], own: String? = nil
+        ) {
+            self.projects = projects
+            self.listed = listed
+            self.sandboxed = sandboxed
+            self.options = options
+            self.harnesses = harnesses
+            self.own = own
+        }
+    }
+
+    public private(set) var known = Known()
+    /// The project it starts in: the one picked, as it was once it is no longer listed, else the one it opened from, else Chats.
+    public private(set) var project: ProjectSession?
+    /// What the form shows for the picks.
+    public private(set) var shown: KitNewAgent
+    /// What `create` names of them.
+    public private(set) var create: [String: JSON] = [:]
+    /// The harness's choices, its models those its login runs.
+    public private(set) var choices: LaunchChoices?
+    /// Where it starts, as the project lists it, or last did.
+    public private(set) var place: WireProjectPlace?
+    /// The project with every place its picker shows: one picked that is gone, too.
+    public private(set) var offered: ProjectSession?
+    /// Each project's row, by its id.
+    public private(set) var rows: [String: KitProjectRow] = [:]
+    /// A manager, whose team has a model and effort too.
+    public var manager = false { didSet { if manager != oldValue { read() } } }
+
+    private var opened: String?
+    private var elseChats: Bool
+    private var picked: ProjectSession?
+    private var chosen: String?
+    private var seen: WireProjectPlace?
+    private var provider = ""
+    /// The harness the login, model, effort, and team below were picked for.
+    private var pickedFor = ""
+    private var login: Login?
+    private var pick = LaunchPick()
+    private var team = LaunchPick()
+    private var optionsJSON = ""
+    private var harnessesJSON = "[]"
+    /// The harness `rows` speak of.
+    private var rowsFor: String?
+
+    /// `opened` is the project it opened from and `place` the place first picked there; without one it starts in
+    /// Chats, or, not `elseChats`, in none until one is picked.
+    public init(opened: String? = nil, place: String? = nil, elseChats: Bool = true) {
+        self.opened = opened
+        self.elseChats = elseChats
+        chosen = place
+        shown = Self.blank
+    }
+
+    /// Before anything is known.
+    private static let blank = newAgentForm(ask: "{}", options: "", harnesses: "[]")
+
+    public mutating func know(_ known: Known) {
+        guard known != self.known else { return }
+        self.known = known
+        optionsJSON = known.options?.json ?? ""
+        harnessesJSON = Self.json(known.harnesses) ?? "[]"
+        rowsFor = nil
+        read()
+    }
+
+    /// The project an agent starts in with none picked. Opened from one it cannot start in, none: the owner picks,
+    /// rather than starting elsewhere.
+    public static func first(_ projects: [ProjectSession], opened: String?, elseChats: Bool = true) -> ProjectSession? {
+        if let opened { return projects.first { $0.name == opened } }
+        return elseChats ? projects.first(where: \.isChats) ?? projects.first : nil
+    }
+
+    /// Another project starts on its own default place.
+    public mutating func pick(project: ProjectSession) {
+        if project.id != self.project?.id { (chosen, seen) = (nil, nil) }
+        picked = project
+        read()
+    }
+
+    /// Starts in `project` instead, listed already or not, on its default place.
+    public mutating func open(from project: String) {
+        opened = project
+        (picked, chosen, seen) = (nil, nil, nil)
+        read()
+    }
+
+    public mutating func pick(place: String) {
+        (chosen, seen) = (place, nil)
+        read()
+    }
+
+    /// A harness the place refuses takes no pick, wherever a menu lets it through.
+    public mutating func pick(provider: String) {
+        guard provider != shown.provider, shown.harnesses.first(where: { $0.id == provider })?.reason == nil else { return }
+        self.provider = provider
+        read()
+    }
+
+    /// A login by its `id`.
+    public mutating func pick(login id: String) {
+        guard let entry = shown.logins.first(where: { $0.id == id && $0.allowed }) else { return }
+        keep()
+        login = Login(provider: entry.provider, source: entry.source)
+        read()
+    }
+
+    /// The agent's own model and effort.
+    public var agentPick: LaunchPick {
+        get { LaunchPick(shown.pick) }
+        set {
+            keep()
+            pick = newValue
+            read()
+        }
+    }
+
+    /// What a manager's agents run on.
+    public var teamPick: LaunchPick {
+        get { LaunchPick(shown.team) }
+        set {
+            keep()
+            team = newValue
+            read()
+        }
+    }
+
+    /// The login a start takes.
+    public var takenLogin: KitLoginEntry? { shown.logins.first(where: \.selected) }
+
+    /// The project or its place is why nothing starts, which the note says.
+    public var blocked: Bool { shown.refused != nil && shown.refused == shown.note }
+
+    /// Another place may be picked: the project has several, or the one picked is gone.
+    public var picksPlace: Bool { project?.picksPlace == true || shown.lost }
+
+    /// What a team's unset choices fall to: the project's workflows' own.
+    public var teamDefault: WireLaunchChoice? {
+        choices.flatMap { known.options?.team($0, in: project?.name) }
+    }
+
+    /// The form as a tap on `project`'s row starts it: on that project's own place.
+    public func starting(in project: ProjectSession) -> NewAgentForm {
+        guard project.id != self.project?.id else { return self }
+        var form = self
+        // The harness shown, in a sandbox too.
+        form.provider = shown.provider
+        form.pick(project: project)
+        return form
+    }
+
+    // MARK: Reading
+
+    private struct Login: Equatable, Encodable {
+        var provider, source: String
+    }
+
+    private struct Ask: Encodable {
+        var project: LaunchProjectJSON?
+        var place: String?
+        var seen: WireProjectPlace?
+        var provider: String
+        var picked_for = ""
+        var login: Login?
+        var pick = LaunchPick()
+        var team = LaunchPick()
+        var manager = false
+        var own: String?
+    }
+
+    private static func json(_ value: some Encodable) -> String? {
+        (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// The picks as the form keeps them, which a new one joins.
+    private mutating func keep() {
+        if shown.loginDropped { login = nil }
+        (pick, team, pickedFor) = (LaunchPick(shown.pick), LaunchPick(shown.team), shown.runs)
+    }
+
+    private mutating func read() {
+        var gone = false
+        if let picked {
+            let now = known.projects.first { $0.id == picked.id }
+            gone = known.listed && now == nil
+            project = now ?? picked
+            self.picked = project
+        } else {
+            project = Self.first(known.projects, opened: opened, elseChats: elseChats)
+        }
+        let listed = chosen.flatMap { name in project?.places.first { $0.place == name } }
+        if let listed { seen = listed }
+        shown = newAgentForm(
+            ask: Self.json(Ask(
+                project: project.map { $0.launch(sandbox: known.sandboxed.contains($0.name), gone: gone) }, place: chosen, seen: seen,
+                provider: provider, picked_for: pickedFor, login: login, pick: pick, team: team, manager: manager, own: known.own)) ?? "{}",
+            options: optionsJSON, harnesses: harnessesJSON)
+        // What the form dropped stays dropped, back where it would stand too. In a sandbox the harness is the
+        // sandbox's, not the owner's.
+        if shown.settled {
+            if !shown.sandbox { provider = shown.provider }
+            keep()
+        }
+        if case .object(let fields)? = try? JSON.parse(shown.create) { create = fields } else { create = [:] }
+        choices = known.options?.choices(for: shown.runs).map { found in
+            var found = found
+            found.models = shown.models.compactMap { found.models.indices.contains(Int($0)) ? found.models[Int($0)] : nil }
+            return found
+        }
+        place = shown.place.flatMap { view in listed ?? project?.places.first { $0.place == view.place } ?? seen }
+        offered = project
+        if shown.lost, let view = shown.place {
+            offered?.places.append(
+                WireProjectPlace(
+                    place: view.place, kind: view.sandbox ? .sandbox : .host, on: seen?.on, os: seen?.os ?? "", tags: seen?.tags ?? [],
+                    checkout: seen?.checkout, clonable: false, refused: .workerUnreachable, reason: nil))
+        }
+        if rowsFor != shown.provider {
+            rowsFor = shown.provider
+            let lines = newAgentRows(
+                projects: Self.json(known.projects.map { $0.launch(sandbox: known.sandboxed.contains($0.name)) }) ?? "[]",
+                ask: Self.json(Ask(provider: shown.provider, own: known.own)) ?? "{}", options: optionsJSON, harnesses: harnessesJSON)
+            rows = Dictionary(zip(known.projects.map(\.id), lines), uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// Words both of the form's layouts share.
+    public static let words = newAgentWords()
+}
+
+extension KitLoginEntry: Identifiable {
+    public var id: String { "\(provider)=\(source)" }
+}

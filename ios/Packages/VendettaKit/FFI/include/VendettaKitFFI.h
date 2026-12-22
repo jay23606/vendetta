@@ -1608,11 +1608,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_latest_line(RustBuffer text, RustCallStat
 RustBuffer uniffi_vendetta_kit_fn_func_launch_choice_summary(RustBuffer model, RustBuffer effort, int8_t queued, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_CREATE_ARGS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_CREATE_ARGS
-RustBuffer uniffi_vendetta_kit_fn_func_launch_create_args(RustBuffer project, RustBuffer chosen, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_DEFAULT_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_DEFAULT_LABEL
 RustBuffer uniffi_vendetta_kit_fn_func_launch_default_label(RustBuffer fallback, RustCallStatus *_Nonnull out_status
@@ -1626,11 +1621,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_launch_deletion_outcome(RustBuffer delete
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_DELETION_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_DELETION_WORDS
 RustBuffer uniffi_vendetta_kit_fn_func_launch_deletion_words(RustBuffer titles, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_KEPT_PICK
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_KEPT_PICK
-RustBuffer uniffi_vendetta_kit_fn_func_launch_kept_pick(RustBuffer pick, int8_t same, RustBuffer models, RustBuffer efforts, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_MODEL_PROBLEM
@@ -1757,16 +1747,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_list_siblings(RustBuffer rows, uint32_t a
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_VIEW
 RustBuffer uniffi_vendetta_kit_fn_func_list_view(RustBuffer list, RustBuffer chats, RustBuffer options, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_MODELS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_MODELS
-RustBuffer uniffi_vendetta_kit_fn_func_logins_models(RustBuffer options, RustBuffer provider, RustBuffer login, RustBuffer source, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_ROW
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_ROW
-RustBuffer uniffi_vendetta_kit_fn_func_logins_row(RustBuffer options, RustBuffer place, RustBuffer provider, RustBuffer host, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MANAGER_COLOR
@@ -2170,11 +2150,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_place_short(RustBuffer worker, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_OF_CHAT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_OF_CHAT
 RustBuffer uniffi_vendetta_kit_fn_func_placement_of_chat(RustBuffer places, RustBuffer chat, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_VERDICT
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_VERDICT
-RustBuffer uniffi_vendetta_kit_fn_func_placement_verdict(RustBuffer options, RustBuffer place, RustBuffer provider, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PROJECT_COLOR_NAME
@@ -3433,12 +3408,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_launch_choice_summary(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_CREATE_ARGS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_CREATE_ARGS
-uint16_t uniffi_vendetta_kit_checksum_func_launch_create_args(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_DEFAULT_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_DEFAULT_LABEL
 uint16_t uniffi_vendetta_kit_checksum_func_launch_default_label(void
@@ -3454,12 +3423,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_launch_deletion_outcome(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_DELETION_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_DELETION_WORDS
 uint16_t uniffi_vendetta_kit_checksum_func_launch_deletion_words(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_KEPT_PICK
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LAUNCH_KEPT_PICK
-uint16_t uniffi_vendetta_kit_checksum_func_launch_kept_pick(void
     
 );
 #endif
@@ -3610,18 +3573,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_list_siblings(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_VIEW
 uint16_t uniffi_vendetta_kit_checksum_func_list_view(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LOGINS_MODELS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LOGINS_MODELS
-uint16_t uniffi_vendetta_kit_checksum_func_logins_models(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LOGINS_ROW
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LOGINS_ROW
-uint16_t uniffi_vendetta_kit_checksum_func_logins_row(void
     
 );
 #endif
@@ -4096,12 +4047,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_place_short(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACEMENT_OF_CHAT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACEMENT_OF_CHAT
 uint16_t uniffi_vendetta_kit_checksum_func_placement_of_chat(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACEMENT_VERDICT
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACEMENT_VERDICT
-uint16_t uniffi_vendetta_kit_checksum_func_placement_verdict(void
     
 );
 #endif

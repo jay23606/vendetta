@@ -9,8 +9,6 @@ struct NewChatScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
-    /// The project it opened from, chosen at first.
-    var project: String?
     /// What the first message starts with, from a page (`new_agent.draft`).
     var draft: String? = nil
     /// Called once the agent is on its way.
@@ -20,17 +18,12 @@ struct NewChatScreen: View {
 
     @State private var text = ""
     @State private var attachments: [OutgoingAttachment] = []
-    @State private var chosen: String?
-    /// The place picked for the project; nil is its default.
-    @State private var chosenPlace: String?
+    /// Where it starts and what it runs on, as picked.
+    @State private var form: NewAgentForm
+    /// A voice note whose start was refused, kept to be sent once one can.
+    @State private var note: OutgoingAttachment?
     @State private var ephemeral = false
     @State private var kind: NewAgentSheet.Kind = .agent
-    @State private var provider = ""
-    @State private var pick = LaunchPick()
-    /// What a manager's own agents run on; nil leaves the config's.
-    @State private var teamPick = LaunchPick()
-    /// The login picked (a `LaunchLogin` id); nil takes the row's preselected one.
-    @State private var login: String?
     @State private var typingModel = false
     /// The model being typed is the team's, not the agent's own.
     @State private var typingTeam = false
@@ -52,90 +45,46 @@ struct NewChatScreen: View {
     init(
         project: String? = nil, draft: String? = nil, started: @escaping () -> Void = {}, inTeam: String? = nil, opensAt: String? = nil
     ) {
-        self.project = project
         self.draft = draft
         self.started = started
         self.inTeam = inTeam
-        _chosenPlace = State(initialValue: opensAt)
+        _form = State(initialValue: NewAgentForm(opened: project, place: opensAt))
     }
 
-    private var launchProjects: [ProjectSession] {
-        ProjectSession.launchable(model.projects)
-    }
-
-    /// The chosen project, else the one it opened from, else Chats.
-    private var session: ProjectSession? {
-        let all = launchProjects
-        return all.first { $0.name == chosen } ?? Self.defaultProject(all, opened: project)
-    }
-
-    /// Opened from a project it cannot start in, none: the owner picks, rather
-    /// than starting elsewhere.
-    static func defaultProject(_ projects: [ProjectSession], opened: String?) -> ProjectSession? {
-        if let opened { return projects.first { $0.name == opened } }
-        return projects.first(where: \.isChats) ?? projects.first
-    }
-
-    /// Where the agent starts: the project's place picked, else its default;
-    /// nil for one at another person's, and one that lists no places.
-    private var place: WireProjectPlace? {
-        guard let session, session.group == nil else { return nil }
-        return session.place(chosenPlace)
-    }
-
-    /// That place's computer by name, when known.
-    private var hostName: String? { session.flatMap { model.hostWords(place, in: $0).name } }
+    private var session: ProjectSession? { form.project }
 
     /// A manager's request takes no photos or files.
     private var filesRefused: Bool { managing && !attachments.isEmpty }
 
-    /// Why nothing starts there as chosen, typed or spoken; nil when it can.
-    private var refusal: String? {
-        guard let session else { return "Choose a project first" }
-        if let place, case let shown = session.view(place), !shown.starts { return shown.note }
-        guard !inSandbox(session), let reason = model.launchOptions?.harnessDenied(provider, place: placeName) else { return nil }
-        return "\(model.harnessName(effectiveProvider)) can't start here: \(reason)"
+    /// Why nothing starts there as picked, typed or spoken; nil when it can.
+    private var refusal: String? { form.shown.refused }
+
+    private var typed: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
+
+    /// A held voice note and something written: one of them goes first.
+    private var both: Bool { note != nil && typed }
+
+    /// Why the microphone waits.
+    private var voiceWaits: String? {
+        starting ? "It is starting" : note != nil ? "Send or remove the voice note first" : refusal
     }
 
     /// The Master the chat list heads with: the most recently active, as an
     /// earlier, exited Master's chat may still be listed.
     private var master: Topic? { model.listing.tree(exited: true, starting: model.resumingTopics).master }
 
-    private func inSandbox(_ session: ProjectSession) -> Bool {
-        session.group != nil || model.isSandboxProject(session.name)
-    }
-
-    /// What a launch in `session` names: in a sandbox, one it runs.
-    private func provider(for session: ProjectSession) -> String? {
-        inSandbox(session) ? model.sandboxProvider(provider) : (provider.isEmpty ? nil : provider)
-    }
-
-    /// The place placement rules read.
-    private var placeName: String? { place?.place }
-
-    /// The chosen harness's Login row there; none in a sandbox project, whose logins its Sharing decides.
-    private var loginRow: LoginRow? {
-        guard let options = model.launchOptions, session.map(inSandbox) != true else { return nil }
-        let row = options.loginRow(provider, place: placeName, host: hostName)
-        return row.logins.isEmpty ? nil : row
-    }
-
-    /// The login a start takes.
-    private var pickedLogin: LaunchLogin? { loginRow?.login(login) }
-
-    private var effectiveProvider: String {
-        if let session, inSandbox(session) { return model.sandboxProvider(provider) ?? "" }
-        return provider.isEmpty ? (model.launchOptions?.defaultProvider ?? "") : provider
-    }
-
     var body: some View {
         FullEditor(
             text: $text, attachments: $attachments,
             placeholder: managing ? "What should the team get done?" : "What should it do?",
             attaches: !managing,
-            voice: { note in start(with: [note]) },
-            voiceWaits: starting ? "It is starting" : refusal,
-            beside: { canSend in AnyView(toMasterButton(canSend)) },
+            voice: { spoken in
+                // Kept until its start is taken, so a refusal loses nothing.
+                note = spoken
+                start()
+            },
+            voiceWaits: voiceWaits,
+            beside: { canSend in AnyView(toMasterButton((canSend || note != nil) && !both)) },
             actionsStay: true
         ) {
             topBar
@@ -161,6 +110,7 @@ struct NewChatScreen: View {
                     .transition(.opacity)
             }
         } middle: {
+            if let note, !starting { heldNote(note) }
             Hairline()
             VStack(alignment: .leading, spacing: 0) {
                 choices
@@ -198,12 +148,12 @@ struct NewChatScreen: View {
                     .accessibilityIdentifier("new-chat-error")
             }
         } actions: { canSend in
-            Button { start(with: []) } label: {
+            Button { start() } label: {
                 // As wide while it starts.
                 Text("Start").opacity(starting ? 0 : 1).overlay { if starting { ProgressView().tint(Color.onApp) } }
             }
             .buttonStyle(StartButtonStyle())
-            .disabled(!canSend || refusal != nil || filesRefused || starting)
+            .disabled(!(canSend || note != nil) || both || refusal != nil || filesRefused || starting)
             .padding(.leading, 4)
             .accessibilityLabel(session.map { "Start the \(managing ? "manager" : "agent") in \($0.name)" } ?? "Start")
             .accessibilityIdentifier(managing ? "start-manager" : "start-agent")
@@ -213,58 +163,31 @@ struct NewChatScreen: View {
         .background(Quiet.paper)
         .animation(.quietMotion, value: ephemeral)
         .animation(.quietMotion, value: failure)
-        .animation(.quietMotion, value: place?.place)
-        // Another project starts on its own default.
-        .onChange(of: session?.id) { old, _ in if old != nil { chosenPlace = nil } }
+        .animation(.quietMotion, value: form.shown)
+        .animation(.quietMotion, value: note == nil)
         .animation(.quietMotion, value: uploading == nil)
-        .onChange(of: provider) { old, new in
-            let options = model.launchOptions
-            // A harness the place refuses takes no pick, wherever a menu lets it through.
-            if options?.harnessDenied(new, place: placeName) != nil, options?.harnessDenied(old, place: placeName) == nil {
-                provider = old
-                return
-            }
-            pick = pick.kept(from: options?.choices(for: old), to: options?.choices(for: new))
-            teamPick = teamPick.kept(from: options?.choices(for: old), to: options?.choices(for: new))
-            // Another harness starts on its own default login.
-            login = nil
-        }
-        // Another place re-grays: a harness or login it refuses gives way to the default allowed one.
-        .onChange(of: PlacementKey(place: placeName, options: model.launchOptions != nil), initial: true) {
-            guard let options = model.launchOptions, session.map(inSandbox) != true else { return }
-            provider = options.allowedProvider(provider, place: placeName)
-            if options.loginRow(provider, place: placeName).refuses(login) { login = nil }
-        }
-        // Models follow the login: one the picked login does not run gives way to Default.
-        .onChange(of: pickedLogin) {
-            guard let options = model.launchOptions, let id = pick.model, options.choices(for: provider)?.suggests(id) == true
-            else { return }
-            if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
-        }
+        .onChange(of: model.newAgentKnown, initial: true) { _, known in form.know(known) }
+        .onChange(of: kind) { form.manager = managing }
+        // What a start was refused for may be past once it starts elsewhere.
+        .onChange(of: form.create) { failure = nil }
         .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
             TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             Button("Use") {
                 guard let typed = typedModel.model else { return }
-                if typingTeam { teamPick.model = typed } else { pick.model = typed }
+                if typingTeam { form.teamPick.model = typed } else { form.agentPick.model = typed }
             }
                 .disabled(typedModel.model == nil)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Any model \(model.harnessName(effectiveProvider)) takes: one word, as its --model flag names it.")
+            Text("Any model \(model.harnessName(form.shown.runs)) takes: one word, as its --model flag names it.")
         }
         .sheet(isPresented: $pickingProject) {
-            ProjectPickerSheet(projects: launchProjects, chosen: session?.name) { chosen = $0 }
-            .presentationDetents([.medium, .large])
+            ProjectPickerSheet(form: form) { form.pick(project: $0) }.presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $pickingPlace) {
-            if let session, let place {
-                PlacePickerSheet(project: session, chosen: place.place) { picked in
-                    chosenPlace = picked == session.defaultPlace ? nil : picked
-                }
-                .presentationDetents([.medium, .large])
-            }
+            PlacePickerSheet(form: form) { form.pick(place: $0) }.presentationDetents([.medium, .large])
         }
         .onAppear {
             if text.isEmpty, let draft { text = draft }
@@ -276,7 +199,7 @@ struct NewChatScreen: View {
             if let caption = model.sharedCaption {
                 text = text.isEmpty ? caption : text + "\n" + caption
             }
-            if let project = model.sharedProject { chosen = project }
+            if let project = model.sharedProject { form.open(from: project) }
             model.sharedCaption = nil
             model.sharedProject = nil
             if managing {
@@ -288,7 +211,6 @@ struct NewChatScreen: View {
             if files.count > room { model.toast = AttachButton.tooMany }
         }
         .task {
-            chosen = project
             if model.launchOptions == nil { await model.refreshLaunchOptions() }
             await model.refreshProjects()
         }
@@ -343,6 +265,31 @@ struct NewChatScreen: View {
         .padding(.leading, 4)
         .padding(.trailing, 10)
         .padding(.top, 4)
+        // As a chat's title: larger, its name would run under Cancel and the flame.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// A voice note waiting for a start that takes it.
+    private func heldNote(_ note: OutgoingAttachment) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "mic").font(.system(size: 13, weight: .medium)).foregroundStyle(Quiet.ink2).accessibilityHidden(true)
+            Text("Voice note, \(ListenBar.time(TimeInterval(note.duration ?? 0)))").secondLine()
+                .accessibilityIdentifier("new-chat-voice-note")
+            Spacer(minLength: 8)
+            Button {
+                Haptics.select()
+                self.note = nil
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Quiet.muted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove the voice note")
+            .accessibilityIdentifier("new-chat-voice-note-remove")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .transition(.opacity)
     }
 
     // MARK: Choices
@@ -350,48 +297,32 @@ struct NewChatScreen: View {
     /// Project, computer, harness, login where there is a choice, model and effort: a line takes each that fits.
     /// A manager's team has a line of its own.
     private var choices: some View {
-        let options = model.launchOptions
-        let sandbox = session.map(inSandbox) ?? false
-        let current = options?.choices(for: sandbox ? effectiveProvider : provider, on: pickedLogin)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 16, lineSpacing: 0) {
                 projectChoice
-                if let session {
-                    HostChoice(project: session, place: place, sandbox: sandbox) { pickingPlace = true }
-                        .accessibilityIdentifier("new-chat-place")
+                if session != nil {
+                    HostChoice(form: form) { pickingPlace = true }.accessibilityIdentifier("new-chat-place")
                 }
                 ChoiceChip(
-                    label: "Harness",
-                    value: sandbox || !provider.isEmpty ? model.harnessName(effectiveProvider)
-                        : options.map { model.harnessName($0.defaultProvider) } ?? "Default",
-                    provider: sandbox || !provider.isEmpty ? effectiveProvider : options?.defaultProvider, id: "new-chat-provider"
+                    label: "Harness", value: form.shown.runs.isEmpty ? "Default" : model.harnessName(form.shown.runs),
+                    provider: form.shown.runs, id: "new-chat-provider"
                 ) {
-                    Picker("Harness", selection: $provider) {
-                        if sandbox {
-                            // A sandbox runs only the harnesses with `sandboxes`: those are all it offers,
-                            // the one it would run marked as chosen.
-                            ForEach(model.harnesses.inSandboxes.map(\.id), id: \.self) {
-                                ProviderIcon.item($0, in: model).tag($0 == effectiveProvider ? provider : $0)
-                            }
-                        } else {
-                            HarnessItems(options: options, place: placeName)
-                        }
-                    }
+                    HarnessItems(form: $form)
                 }
                 .id(model.logos.generation)
                 .task(id: model.harnesses) { model.logos.want(model.harnesses.launchable, dark: scheme == .dark) }
-                if let loginRow, loginRow.logins.count > 1 {
-                    LoginChoice(row: loginRow, picked: $login) { value, items in
+                if form.shown.logins.count > 1 {
+                    LoginChoice(form: $form) { value, items in
                         ChoiceChip(label: "Login", value: value, id: "new-chat-login") { items }
                     }
                 }
-                if let current { runs(current, $pick, team: false) }
+                if let choices = form.choices { runs(choices, $form.agentPick, team: false) }
             }
-            if managing, let options, let current {
+            if managing, let choices = form.choices {
                 FlowLayout(spacing: 16, lineSpacing: 0) {
                     Text("Its team runs on").secondLine().frame(minHeight: choiceHeight).accessibilityHidden(true)
                     // The project's workflows decide Default.
-                    runs(current, $teamPick, team: true, fallback: options.team(current, in: session?.name))
+                    runs(choices, $form.teamPick, team: true, fallback: form.teamDefault)
                 }
             }
         }
@@ -439,27 +370,29 @@ struct NewChatScreen: View {
             if let session, let color = model.projectColor(session.name, group: session.group) {
                 RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Quiet.project(color)).frame(width: 9, height: 9).accessibilityHidden(true)
             }
-            Text(session?.name ?? (!model.projectsLoaded ? "Projects…" : launchProjects.isEmpty ? "No projects yet" : "Choose a project"))
+            Text(session?.name ?? (model.projectsLoaded ? "Choose a project" : "Projects…"))
                 .fontWeight(.medium).truncationMode(.middle)
         }
-        let projects = launchProjects
+        let projects = form.known.projects
         Group {
             if projects.count > Self.menuProjects {
                 Button { pickingProject = true } label: { label }.buttonStyle(.plain)
             } else {
                 Menu {
                     ForEach(projects) { project in
+                        let row = form.rows[project.id]
                         Button {
                             Haptics.select()
-                            chosen = project.name
+                            form.pick(project: project)
                         } label: {
-                            if project.name == session?.name {
+                            if project.id == session?.id {
                                 Label(project.name, systemImage: "checkmark")
                             } else {
                                 Text(project.name)
                             }
-                            Text(model.startsOn(project))
+                            Text(row?.noPick ?? row?.line ?? "")
                         }
+                        .disabled(row?.noPick != nil)
                     }
                 } label: {
                     label
@@ -479,7 +412,7 @@ struct NewChatScreen: View {
     private var notes: some View {
         if !model.projectsLoaded, let error = model.projectsError {
             HStack(spacing: 6) {
-                note("Projects unavailable: \(error)", refused: true).lineLimit(2).accessibilityIdentifier("new-chat-places-error")
+                line("Projects unavailable: \(error)", refused: true).lineLimit(2).accessibilityIdentifier("new-chat-places-error")
                 if readingProjects {
                     ProgressView().frame(minWidth: 44, minHeight: 44)
                 } else {
@@ -497,27 +430,27 @@ struct NewChatScreen: View {
                 }
             }
             .transition(.opacity)
-        } else if let session, let place {
-            let shown = session.view(place)
-            if !shown.note.isEmpty { note(shown.note, refused: !shown.starts).accessibilityIdentifier("new-chat-place-note") }
+        } else if !form.shown.note.isEmpty {
+            line(form.shown.note, refused: form.blocked).accessibilityIdentifier("new-chat-place-note")
         }
-        if let options = model.launchOptions, session.map(inSandbox) != true {
-            let refusals = options.placementNotes(provider, place: placeName, host: hostName, name: model.harnessName)
-            if !refusals.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(refusals, id: \.self) { note($0) }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("new-chat-placement")
+        if !form.shown.notes.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(form.shown.notes, id: \.self) { line($0) }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("new-chat-placement")
+        }
+        if both {
+            line("A voice note goes alone: clear the message, or remove the note.", refused: true)
+                .accessibilityIdentifier("new-chat-both")
         }
         if filesRefused {
-            note("A manager’s request is text or a voice note: remove the attachments, or start an Agent.", refused: true)
+            line("A manager’s request is text or a voice note: remove the attachments, or start an Agent.", refused: true)
                 .accessibilityIdentifier("new-chat-files-refused")
         }
     }
 
-    private func note(_ text: String, refused: Bool = false) -> some View {
+    private func line(_ text: String, refused: Bool = false) -> some View {
         Text(text)
             .font(Quiet.Fonts.meta)
             .foregroundStyle(refused ? Quiet.alarmInk : Quiet.ink2)
@@ -528,13 +461,16 @@ struct NewChatScreen: View {
 
     // MARK: Sending
 
-    private func start(with notes: [OutgoingAttachment]) {
-        guard let session, !starting else { return }
-        failure = refusal
-        guard failure == nil else { return }
+    private func start() {
+        guard !starting, !both else { return }
+        // Said already where the place itself is why.
+        failure = form.blocked ? nil : refusal
+        guard refusal == nil else { return }
         starting = true
         let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sent = attachments + notes
+        let spoken = note.map { [$0] } ?? []
+        let sent = attachments + spoken
+        let launch = form.create
         let manager = managing
         let files = manager ? [] : sent.filter(\.uploads)
         work = Task {
@@ -555,10 +491,8 @@ struct NewChatScreen: View {
             }
             // Vendetta answers at once with the new chat, which opens and shows the start.
             let ok = await model.startAgent(
-                in: session, place: chosenPlace, provider: provider(for: session), pick: pick,
-                login: pickedLogin?.wire, manager: manager,
-                task: manager ? first : "", team: teamPick, prompt: manager ? "" : first, ephemeral: ephemeral,
-                attachments: manager ? notes : sent, inTeam: inTeam)
+                launch, manager: manager, task: manager ? first : "", prompt: manager ? "" : first, ephemeral: ephemeral,
+                attachments: manager ? spoken : sent, inTeam: inTeam)
             starting = false
             if ok {
                 // Vendetta holds what it was given now.
@@ -589,7 +523,7 @@ struct NewChatScreen: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "crown").font(.system(size: 13, weight: .semibold))
-                    Text("To Master").secondFont(.medium)
+                    Text(NewAgentForm.words.toMaster).secondFont(.medium)
                 }
                 .lineLimit(1)
                 .foregroundStyle(Quiet.ink2)
@@ -600,13 +534,13 @@ struct NewChatScreen: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend || starting)
-            .accessibilityLabel("Send to Master")
+            .accessibilityLabel(NewAgentForm.words.toMasterSaid)
             .accessibilityIdentifier("send-to-master")
         }
     }
 
     private func toMaster(_ master: Topic) {
-        model.send(text: text, topic: master.id, attachments: attachments)
+        model.send(text: text, topic: master.id, attachments: attachments + (note.map { [$0] } ?? []))
         dismiss()
         model.push(.topic(master.id))
     }
@@ -684,18 +618,6 @@ struct StartButtonStyle: ButtonStyle {
     }
 }
 
-/// The computer an agent starts on, in words, and its sandbox there.
-struct HostWords: Equatable {
-    /// Its name; nil where nothing names the computer Vendetta runs on.
-    var name: String?
-    var icon: String
-    var sandbox: String?
-
-    var host: String { name ?? ProjectPlace.title(ProjectPlace.host) }
-    /// For VoiceOver.
-    var said: String { sandbox.map { "\(host), \($0.hasSuffix("sandbox") ? "" : "sandbox ")\($0)" } ?? host }
-}
-
 extension AppModel {
     /// The worker the app talks to, which its server calls `host`, by name; nil when nothing names it.
     var ownWorkerName: String? {
@@ -703,28 +625,15 @@ extension AppModel {
         return knownWorkerNames[id]
     }
 
-    /// Where an agent of `project` starts on `place`, its computer drawn as an agent's Host row draws it.
-    func hostWords(_ place: WireProjectPlace?, in project: ProjectSession) -> HostWords {
-        let view = place.map(project.view)
+    /// The computer a new agent starts on, drawn as an agent's Host row draws it.
+    func hostIcon(_ form: NewAgentForm) -> String {
         let own = direct?.id ?? pairedWorker
+        let view = form.shown.place
         let worker = workers.first { view?.host == nil ? $0.id == own : $0.name == view?.host }
         // A sandbox's system says nothing of its computer's.
-        let os = view?.sandbox == true ? nil : place?.os
-        let icon = worker.map { VendettaKit.workerIcon(os: $0.os ?? "", icon: $0.icon) }
+        let os = view?.sandbox == true ? nil : form.place?.os
+        return worker.map { VendettaKit.workerIcon(os: $0.os ?? "", icon: $0.icon) }
             ?? os.flatMap { $0.isEmpty ? nil : VendettaKit.workerIcon(os: $0, icon: nil) } ?? "desktop"
-        return HostWords(name: view?.host ?? ownWorkerName, icon: icon, sandbox: view?.sandboxName)
-    }
-
-    /// Where an agent of `project` starts unless another place is chosen, and its folder there.
-    func startsOn(_ project: ProjectSession) -> String {
-        if let by = project.sharedBy { return "Shared by \(by), in their sandbox" }
-        let place = project.place(nil)
-        let words = hostWords(place, in: project)
-        let sandbox = words.sandbox.map { "sandbox \($0)" } ?? (isSandboxProject(project.name) ? "sandbox" : nil)
-        // Its folder is another host's while the one it starts on has none.
-        let elsewhere = place.flatMap { $0.checkout == nil ? project.view($0).status : nil }
-        let folder = project.isChats ? "A new folder for each chat" : elsewhere ?? project.shortPath
-        return [words.host, sandbox, folder.isEmpty ? nil : folder].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The project of a chat's agent and its place there, for another agent beside it;
@@ -746,27 +655,17 @@ extension AppModel {
 /// A computer's icon and name, then its sandbox's; a shared project's agent starts in its sharer's sandbox.
 struct HostLabel: View {
     @Environment(AppModel.self) private var model
-    var project: ProjectSession
-    var place: WireProjectPlace?
-    /// Its agents run in a sandbox, whatever its record says.
-    var sandbox: Bool
-
-    static func said(_ project: ProjectSession, _ place: WireProjectPlace?, sandbox: Bool, in model: AppModel) -> String {
-        if let by = project.sharedBy { return "\(by)’s sandbox" }
-        var words = model.hostWords(place, in: project)
-        if sandbox, words.sandbox == nil { words.sandbox = "sandbox" }
-        return words.said
-    }
+    var form: NewAgentForm
 
     var body: some View {
-        if let by = project.sharedBy {
+        let host = form.shown.host
+        if form.project?.group != nil {
             Image(systemName: "shippingbox").font(.system(size: 12)).accessibilityHidden(true)
-            Text("\(by)’s sandbox")
+            Text(host.host)
         } else {
-            let words = model.hostWords(place, in: project)
-            WorkerGlyph(icon: words.icon, size: 13).accessibilityHidden(true)
-            Text(words.host).layoutPriority(1)
-            if let box = words.sandbox ?? (sandbox ? "sandbox" : nil) {
+            WorkerGlyph(icon: model.hostIcon(form), size: 13).accessibilityHidden(true)
+            Text(host.host).layoutPriority(1)
+            if let box = host.sandbox {
                 Image(systemName: "shippingbox").font(.system(size: 12)).accessibilityHidden(true)
                 Text(box)
             }
@@ -774,46 +673,37 @@ struct HostLabel: View {
     }
 }
 
-/// The computer a new agent starts on, always in words: a menu's button where the project offers several places,
+/// The computer a new agent starts on, always in words: a menu's button where another can be picked,
 /// else the words alone.
 struct HostChoice: View {
-    @Environment(AppModel.self) private var model
-    var project: ProjectSession
-    var place: WireProjectPlace?
-    var sandbox: Bool
+    var form: NewAgentForm
     var open: () -> Void
 
     var body: some View {
-        let refused = place.map { !project.view($0).starts } ?? false
-        let said = HostLabel.said(project, place, sandbox: sandbox, in: model)
-        if project.picksPlace {
+        if form.picksPlace {
             Button {
                 Haptics.select()
                 open()
             } label: {
-                ChoiceWords(chevron: true, ink: refused ? Quiet.alarmInk : Quiet.ink2) {
-                    HostLabel(project: project, place: place, sandbox: sandbox)
-                }
+                ChoiceWords(chevron: true, ink: form.blocked ? Quiet.alarmInk : Quiet.ink2) { HostLabel(form: form) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Host")
-            .accessibilityValue(said)
+            .accessibilityValue(form.shown.host.said)
         } else {
-            ChoiceWords(chevron: false) { HostLabel(project: project, place: place, sandbox: sandbox) }
+            ChoiceWords(chevron: false) { HostLabel(form: form) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Host")
-                .accessibilityValue(said)
+                .accessibilityValue(form.shown.host.said)
         }
     }
 }
 
 /// A long project list, searchable, for a new agent's project.
 struct ProjectPickerSheet: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    var projects: [ProjectSession]
-    var chosen: String?
-    var choose: (String) -> Void
+    var form: NewAgentForm
+    var choose: (ProjectSession) -> Void
     @State private var query = ""
     /// The projects the query finds, found as either changes.
     @State private var search = ProjectSearch()
@@ -826,33 +716,37 @@ struct ProjectPickerSheet: View {
                     Text("No project matches “\(query.trimmingCharacters(in: .whitespaces))”.").foregroundStyle(Quiet.ink2)
                 }
                 ForEach(found) { project in
+                    let row = form.rows[project.id]
+                    let refused = row?.noPick
+                    let chosen = project.id == form.project?.id
                     Button {
                         Haptics.select()
-                        choose(project.name)
+                        choose(project)
                         dismiss()
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "folder").foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
+                            Image(systemName: "folder").foregroundStyle(refused == nil ? Quiet.ink2 : Quiet.faint).frame(width: Quiet.Metrics.icon)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(project.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
-                                Text(model.startsOn(project)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-                                    .lineLimit(1)
+                                Text(project.name).font(Quiet.Fonts.rowTitle).foregroundStyle(refused == nil ? Quiet.ink : Quiet.muted).lineLimit(1)
+                                Text(refused ?? row?.line ?? "").font(Quiet.Fonts.meta).foregroundStyle(refused == nil ? Quiet.ink2 : Quiet.muted)
+                                    .lineLimit(refused == nil ? 1 : nil)
                             }
                             Spacer(minLength: 4)
-                            if project.name == chosen {
+                            if chosen {
                                 Image(systemName: "checkmark").secondFont(.semibold).foregroundStyle(Quiet.ink)
                             }
                         }
                         .contentShape(Rectangle())
                     }
-                    .accessibilityAddTraits(project.name == chosen ? .isSelected : [])
+                    .disabled(refused != nil)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                     .accessibilityIdentifier("new-chat-project-\(project.id)")
                 }
             }
             .quietForm()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Projects")
             .onChange(of: query, initial: true) { search.query = query }
-            .onChange(of: projects, initial: true) { search.projects = projects }
+            .onChange(of: form.known.projects, initial: true) { search.projects = form.known.projects }
             .navigationTitle("Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -860,44 +754,50 @@ struct ProjectPickerSheet: View {
     }
 }
 
-/// A project's places, its default first, for a new agent to start on.
+/// A project's places, its default first, for a new agent to start on, with one picked that is gone.
 struct PlacePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
-    var project: ProjectSession
-    var chosen: String
+    var form: NewAgentForm
     var choose: (String) -> Void
 
     var body: some View {
         NavigationStack {
-            let groups = ProjectPlace.groups(project.places)
             List {
-                Section {
-                    ForEach(groups.hosts, id: \.place) { row($0) }
-                } header: {
-                    if !groups.sandboxes.isEmpty { ListLabel("Hosts") }
-                } footer: {
-                    if !project.isChats && groups.sandboxes.isEmpty { Text("Change the default in the project's settings.") }
-                }
-                if !groups.sandboxes.isEmpty {
-                    Section {
-                        ForEach(groups.sandboxes, id: \.place) { row($0) }
-                    } header: {
-                        ListLabel("Sandboxes").accessibilityIdentifier("new-chat-places-sandboxes")
-                    } footer: {
-                        if !project.isChats { Text("Change the default in the project's settings.") }
+                if let project = form.offered {
+                    let groups = ProjectPlace.groups(project.places)
+                    let both = !groups.hosts.isEmpty && !groups.sandboxes.isEmpty
+                    // A record has a default to change.
+                    let foot = project.record == nil ? nil : NewAgentForm.words.defaultPlace
+                    if !groups.hosts.isEmpty {
+                        Section {
+                            ForEach(groups.hosts, id: \.place) { row($0, in: project) }
+                        } header: {
+                            if both { ListLabel("Hosts") }
+                        } footer: {
+                            if !both, let foot { Text(foot) }
+                        }
+                    }
+                    if !groups.sandboxes.isEmpty {
+                        Section {
+                            ForEach(groups.sandboxes, id: \.place) { row($0, in: project) }
+                        } header: {
+                            if both { ListLabel("Sandboxes").accessibilityIdentifier("new-chat-places-sandboxes") }
+                        } footer: {
+                            if let foot { Text(foot) }
+                        }
                     }
                 }
             }
             .quietForm()
-            .navigationTitle("Start \(project.name) on")
+            .navigationTitle("Start \(form.project?.name ?? "") on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 
-    private func row(_ option: WireProjectPlace) -> some View {
+    private func row(_ option: WireProjectPlace, in project: ProjectSession) -> some View {
         PlaceRow(
-            view: project.view(option), isDefault: option.place == project.defaultPlace, chosen: option.place == chosen
+            view: project.view(option), isDefault: option.place == project.defaultPlace, chosen: option.place == form.shown.place?.place
         ) {
             choose(option.place)
             dismiss()
@@ -970,42 +870,38 @@ struct PlaceRow: View {
 /// there brings about first or why it cannot; a tap opens the project's places
 /// where it has several.
 struct HostRow: View {
-    @Environment(AppModel.self) private var model
-    var project: ProjectSession
-    var place: WireProjectPlace?
-    var sandbox: Bool
+    var form: NewAgentForm
     var open: () -> Void
 
     var body: some View {
-        let shown = place.map(project.view)
-        let refused = shown.map { !$0.starts } ?? false
+        let note = form.shown.note
         Button {
             Haptics.select()
             open()
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) { HostLabel(project: project, place: place, sandbox: sandbox) }
+                    HStack(spacing: 8) { HostLabel(form: form) }
                         .lineLimit(1)
                         .font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
-                    if let note = shown?.note, !note.isEmpty {
+                    if !note.isEmpty {
                         Text(note)
                             .font(Quiet.Fonts.meta)
-                            .foregroundStyle(refused ? Quiet.alarmInk : Quiet.ink2)
+                            .foregroundStyle(form.blocked ? Quiet.alarmInk : Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 4)
-                if project.picksPlace { RowChevron() }
+                if form.picksPlace { RowChevron() }
             }
             .contentShape(Rectangle())
         }
         // Words alone, not a control that is off.
-        .allowsHitTesting(project.picksPlace)
+        .allowsHitTesting(form.picksPlace)
         .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(project.picksPlace ? .isButton : .isStaticText)
-        .accessibilityLabel("Host: \(HostLabel.said(project, place, sandbox: sandbox, in: model))")
-        .accessibilityValue(shown?.note ?? "")
+        .accessibilityAddTraits(form.picksPlace ? .isButton : .isStaticText)
+        .accessibilityLabel("Host: \(form.shown.host.said)")
+        .accessibilityValue(note)
         .accessibilityIdentifier("new-agent-place")
     }
 }

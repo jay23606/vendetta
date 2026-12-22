@@ -12144,85 +12144,6 @@ public func FfiConverterTypeKitPlaced_lower(_ value: KitPlaced) -> RustBuffer {
 
 
 /**
- * What placement rules say of a harness on a place.
- */
-public struct KitPlacementVerdict {
-    /**
-     * The harness may not start there: show it grayed with `reason`.
-     */
-    public var denied: Bool
-    public var reason: String?
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The harness may not start there: show it grayed with `reason`.
-         */denied: Bool, reason: String?) {
-        self.denied = denied
-        self.reason = reason
-    }
-}
-
-#if compiler(>=6)
-extension KitPlacementVerdict: Sendable {}
-#endif
-
-
-extension KitPlacementVerdict: Equatable, Hashable {
-    public static func ==(lhs: KitPlacementVerdict, rhs: KitPlacementVerdict) -> Bool {
-        if lhs.denied != rhs.denied {
-            return false
-        }
-        if lhs.reason != rhs.reason {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(denied)
-        hasher.combine(reason)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKitPlacementVerdict: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitPlacementVerdict {
-        return
-            try KitPlacementVerdict(
-                denied: FfiConverterBool.read(from: &buf), 
-                reason: FfiConverterOptionString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: KitPlacementVerdict, into buf: inout [UInt8]) {
-        FfiConverterBool.write(value.denied, into: &buf)
-        FfiConverterOptionString.write(value.reason, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitPlacementVerdict_lift(_ buf: RustBuffer) throws -> KitPlacementVerdict {
-    return try FfiConverterTypeKitPlacementVerdict.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitPlacementVerdict_lower(_ value: KitPlacementVerdict) -> RustBuffer {
-    return FfiConverterTypeKitPlacementVerdict.lower(value)
-}
-
-
-/**
  * A point on a picture.
  */
 public struct KitPoint {
@@ -24644,30 +24565,6 @@ fileprivate struct FfiConverterOptionTypeKitPinned: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeKitPlacementVerdict: FfiConverterRustBuffer {
-    typealias SwiftType = KitPlacementVerdict?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeKitPlacementVerdict.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeKitPlacementVerdict.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterOptionTypeKitQuote: FfiConverterRustBuffer {
     typealias SwiftType = KitQuote?
 
@@ -28118,17 +28015,6 @@ public func launchChoiceSummary(model: String?, effort: String?, queued: Bool) -
     )
 })
 }
-/**
- * What `create` names, as JSON, for `project` (`launch::LaunchProject` JSON) on `chosen`.
- */
-public func launchCreateArgs(project: String, chosen: String?) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_launch_create_args(
-        FfiConverterString.lower(project),
-        FfiConverterOptionString.lower(chosen),$0
-    )
-})
-}
 public func launchDefaultLabel(fallback: String?) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_launch_default_label(
@@ -28149,16 +28035,6 @@ public func launchDeletionWords(titles: [String]) -> DeletionWords  {
     return try!  FfiConverterTypeDeletionWords_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_launch_deletion_words(
         FfiConverterSequenceString.lower(titles),$0
-    )
-})
-}
-public func launchKeptPick(pick: KitLaunchPick, same: Bool, models: [String], efforts: [String]) -> KitLaunchPick  {
-    return try!  FfiConverterTypeKitLaunchPick_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_launch_kept_pick(
-        FfiConverterTypeKitLaunchPick_lower(pick),
-        FfiConverterBool.lower(same),
-        FfiConverterSequenceString.lower(models),
-        FfiConverterSequenceString.lower(efforts),$0
     )
 })
 }
@@ -28398,36 +28274,6 @@ public func listView(list: KitChatList, chats: [KitViewChat], options: KitViewOp
         FfiConverterTypeKitChatList_lower(list),
         FfiConverterSequenceTypeKitViewChat.lower(chats),
         FfiConverterTypeKitViewOptions_lower(options),$0
-    )
-})
-}
-/**
- * The indexes of a harness's models offered on the picked login
- * (`logins::models`).
- */
-public func loginsModels(options: String, provider: String, login: String, source: String) -> [UInt32]  {
-    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_logins_models(
-        FfiConverterString.lower(options),
-        FfiConverterString.lower(provider),
-        FfiConverterString.lower(login),
-        FfiConverterString.lower(source),$0
-    )
-})
-}
-/**
- * A harness's Login row on a place (`logins::row`); `options` is
- * `agents options`' JSON, `place` empty for the host, `host` its
- * computer by name. Empty when the
- * options do not read.
- */
-public func loginsRow(options: String, place: String, provider: String, host: String?) -> [KitLoginEntry]  {
-    return try!  FfiConverterSequenceTypeKitLoginEntry.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_logins_row(
-        FfiConverterString.lower(options),
-        FfiConverterString.lower(place),
-        FfiConverterString.lower(provider),
-        FfiConverterOptionString.lower(host),$0
     )
 })
 }
@@ -29222,19 +29068,6 @@ public func placementOfChat(places: String, chat: KitChatPlace) -> String?  {
     uniffi_vendetta_kit_fn_func_placement_of_chat(
         FfiConverterString.lower(places),
         FfiConverterTypeKitChatPlace_lower(chat),$0
-    )
-})
-}
-/**
- * What placement rules deny a harness on a place (`placement::verdict`);
- * none when the options do not read.
- */
-public func placementVerdict(options: String, place: String, provider: String) -> KitPlacementVerdict?  {
-    return try!  FfiConverterOptionTypeKitPlacementVerdict.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_placement_verdict(
-        FfiConverterString.lower(options),
-        FfiConverterString.lower(place),
-        FfiConverterString.lower(provider),$0
     )
 })
 }
@@ -30786,9 +30619,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_launch_choice_summary() != 21179) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_launch_create_args() != 6229) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vendetta_kit_checksum_func_launch_default_label() != 17944) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -30796,9 +30626,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_launch_deletion_words() != 62620) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_launch_kept_pick() != 49129) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_launch_model_problem() != 63724) {
@@ -30874,12 +30701,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_list_view() != 30660) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_logins_models() != 61550) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_logins_row() != 3090) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_manager_color() != 63902) {
@@ -31117,9 +30938,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_placement_of_chat() != 43406) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_placement_verdict() != 25180) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_project_color_name() != 33809) {

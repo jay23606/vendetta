@@ -254,6 +254,8 @@ extension MockSocket {
 
     /// Groups renamed with their record, by group id.
     nonisolated(unsafe) static var groupNames: [String: String] = [:]
+    /// `MUX_CREATE_FAILS=N`: the first N creates are refused.
+    nonisolated(unsafe) static var createsFailing = Int(ProcessInfo.processInfo.environment["MUX_CREATE_FAILS"] ?? "") ?? 0
     /// `MUX_PROJECTS_FAIL=N`: the first N projects reads are refused.
     nonisolated(unsafe) static var projectsFailing = Int(ProcessInfo.processInfo.environment["MUX_PROJECTS_FAIL"] ?? "") ?? 0
     nonisolated(unsafe) static var projectReads = 0
