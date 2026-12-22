@@ -21,11 +21,8 @@ pub(super) fn handle_get_message(shared: &Shared, value: &Value) -> Result<Optio
 pub(super) fn handle_older(shared: &Shared, value: &Value) -> Result<Option<Value>> {
     let request: wire::Older = read_frame(value, "Invalid older request")?;
     ensure!(
-        !request.request.is_empty()
-            && request.request.len() <= 64
-            && !request.before.is_empty()
-            && request.before.len() <= 64,
-        "Missing request or message ID"
+        !request.request.is_empty() && request.request.len() <= 64 && request.before.len() <= 64,
+        "Missing request ID, or a message ID too long"
     );
     Ok(Some(shared.hub.lock().older(request)))
 }
