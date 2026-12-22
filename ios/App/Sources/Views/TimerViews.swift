@@ -56,7 +56,7 @@ struct TimerCard: View {
         .padding(.horizontal, Quiet.Metrics.insetPad)
         .padding(.vertical, 8)
         .frame(maxWidth: 340, alignment: .leading)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibility)
         .accessibilityIdentifier("timer-\(timer.state.rawValue)")
@@ -78,7 +78,7 @@ struct TimerCard: View {
         let name = Text(message.text.isEmpty ? "Timer" : message.text)
         return (state.map { $0 + Text(" · ") + name } ?? name)
             .font(Quiet.Fonts.rowSecondary)
-            .foregroundStyle(timer.state == .running ? Quiet.ink2 : Quiet.muted)
+            .foregroundStyle(Quiet.ink2)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
     }

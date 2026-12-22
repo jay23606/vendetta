@@ -273,10 +273,7 @@ struct CardBody: View, Equatable {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Quiet.paper, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule2, lineWidth: 1))
+        .chatCard(Quiet.paper, edge: Quiet.rule2)
         .opacity(ended ? 0.7 : 1)
     }
 
@@ -299,10 +296,14 @@ struct CardBody: View, Equatable {
             let text = replyExpanded && !fullReply.isEmpty ? fullReply : (collapsed.isEmpty ? fullReply : collapsed)
             if !text.isEmpty {
                 let expandable = replyExpanded || (!fullReply.isEmpty && fullReply != collapsed) || collapsed.count > 80 || collapsed.contains("\n")
-                Text(text)
-                    .font(agent.cardLineIsCall ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
-                    .foregroundStyle(Quiet.ink2)
-                    .lineLimit(replyExpanded ? nil : (agent.state == .idle ? 2 : 1))
+                if replyExpanded && !fullReply.isEmpty {
+                    reply
+                } else {
+                    Text(text)
+                        .font(agent.cardLineIsCall ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
+                        .foregroundStyle(Quiet.ink2)
+                        .lineLimit(replyExpanded ? nil : (agent.state == .idle ? 2 : 1))
+                }
                 if expandable {
                     Button(replyExpanded ? "Show Less" : "Read More", action: onToggleReply)
                         .font(Quiet.Fonts.meta)
@@ -313,12 +314,15 @@ struct CardBody: View, Equatable {
         }
     }
 
+    /// The whole reply, drawn as its chat draws it.
+    private var reply: some View {
+        MarkdownView(text: fullReply)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("full-reply")
+    }
+
     @ViewBuilder private var endedReply: some View {
-        if replyExpanded {
-            Text(fullReply)
-                .font(Quiet.Fonts.rowSecondary)
-                .foregroundStyle(Quiet.ink2)
-        }
+        if replyExpanded { reply }
         Button(replyExpanded ? "Hide Latest Reply" : "Read Latest Reply", action: onToggleReply)
             .font(Quiet.Fonts.meta)
             .foregroundStyle(Quiet.muted)

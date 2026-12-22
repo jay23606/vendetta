@@ -22,9 +22,10 @@ struct QuestionCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Text(card.review ? "Review answers" : "Question")
-                    .font(Quiet.Fonts.kicker)
-                    .foregroundStyle(Quiet.muted)
+                StateGlyph(state: .question, size: 14).accessibilityHidden(true)
+                Text(card.review ? "Review your answers" : "Question")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Quiet.askInk)
                 Spacer()
                 if let step = card.step, let steps = card.steps, steps > 1 {
                     Text("\(step) of \(steps)").font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
@@ -32,15 +33,15 @@ struct QuestionCardView: View {
             }
             if !card.prompt.isEmpty {
                 Text(card.prompt)
-                    .font(card.review ? .callout : Quiet.Fonts.heading)
+                    .font(card.review ? .callout : .callout.weight(.semibold))
                     .foregroundStyle(Quiet.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if card.multi {
-                Text("Choose any, then Done.").font(.caption).foregroundStyle(Quiet.muted)
+                Text("Choose any, then Done.").font(.footnote).foregroundStyle(Quiet.ink2)
             }
-            VStack(spacing: 0) {
+            VStack(spacing: 8) {
                 ForEach(card.options) { option in
                     let ticked = option.selected != toggled.contains(option.button.data)
                     OptionRow(option: option, selected: ticked, multi: card.multi, busy: !buttons || pending != nil) {
@@ -55,7 +56,7 @@ struct QuestionCardView: View {
                 }
             }
             ForEach(card.extras, id: \.self) { extra in
-                Text(extra).font(.footnote).foregroundStyle(Quiet.muted)
+                Text(extra).font(.footnote).foregroundStyle(Quiet.ink2)
             }
             if buttons && !card.actions.isEmpty {
                 FlowButtons(buttons: card.actions, busy: pending != nil) { tap($0) }
@@ -65,7 +66,7 @@ struct QuestionCardView: View {
             }
         }
         .padding(14)
-        .background(Quiet.paper2.opacity(0.6), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard(edge: buttons ? Quiet.ask.opacity(0.45) : Quiet.rule)
         .frame(maxWidth: 420, alignment: .leading)
         .onChange(of: message.text) { _, _ in
             pending = nil
@@ -115,30 +116,34 @@ struct OptionRow: View {
                 if multi {
                     Image(systemName: selected ? "checkmark.square.fill" : "square")
                         .font(.body)
-                        .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                        .foregroundStyle(selected ? Quiet.live : Quiet.muted)
                 } else {
                     // Numbered; web answers with the digit keys.
                     Text("\(option.number)")
-                        .font(Quiet.Fonts.time)
+                        .font(.footnote.monospacedDigit())
                         .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
-                        .frame(width: 18, alignment: .trailing)
+                        .frame(minWidth: 10, alignment: .leading)
+                        .padding(.top, 2)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     AdaptiveStack(spacing: 6) {
-                        Text(option.label).font(.body).foregroundStyle(Quiet.ink)
+                        Text(option.label).font(.callout.weight(.medium)).foregroundStyle(Quiet.ink)
                             .multilineTextAlignment(.leading)
                         if option.recommended {
-                            Text("Recommended").font(.footnote).foregroundStyle(Quiet.muted).fixedSize()
+                            Text("Recommended").font(.footnote).foregroundStyle(Quiet.liveInk).fixedSize()
                         }
                     }
                     if let detail = option.detail {
-                        Text(detail).font(.footnote).foregroundStyle(Quiet.muted).multilineTextAlignment(.leading)
+                        Text(detail).font(.footnote).foregroundStyle(Quiet.ink2).multilineTextAlignment(.leading)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 11)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(selected ? Quiet.paper3 : Quiet.paper, in: RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous).strokeBorder(selected ? Quiet.ink2 : Quiet.rule2))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -170,11 +175,7 @@ struct FlowButtons: View {
                 Button(role: role == .cancel ? .cancel : nil) {
                     action(button)
                 } label: {
-                    Text(button.text)
-                        .font(.subheadline.weight(primary ? .semibold : .regular))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .frame(minHeight: 32)
+                    Text(button.text).lineLimit(1)
                 },
                 primary: primary
             )
@@ -188,13 +189,9 @@ extension FlowButtons {
     /// Submit and Done stay the strong button; the rest are text buttons.
     @ViewBuilder func styled(_ button: some View, primary: Bool) -> some View {
         if primary {
-            // A faint fill, one step stronger than the rest: never inverted.
-            button.buttonStyle(.plain)
-                .foregroundStyle(Quiet.ink)
-                .padding(.horizontal, 14)
-                .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+            button.buttonStyle(ChatButtonStyle(primary: true, fills: false))
         } else {
-            button.buttonStyle(.borderless)
+            button.buttonStyle(QueueAction())
         }
     }
 }
@@ -218,7 +215,7 @@ extension QuestionThread.Ending {
 
     var color: Color {
         switch self {
-        case .answered: Quiet.ink2
+        case .answered: Quiet.live
         case .cancelled, .resolved: Quiet.muted
         }
     }
@@ -272,8 +269,7 @@ struct ResolvedQuestionView: View {
                 .transition(.opacity)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).fill(Quiet.paper2.opacity(0.6)))
+        .chatCard()
         .frame(maxWidth: 420, alignment: .leading)
     }
 
@@ -284,7 +280,7 @@ struct ResolvedQuestionView: View {
                 .foregroundStyle(thread.ending.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(count > 1 ? "\(count) questions · \(thread.ending.label)" : "Question · \(thread.ending.label)")
-                    .font(Quiet.Fonts.kicker)
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(Quiet.muted)
                 // Open, the questions below say it in full.
                 if !titles.isEmpty && !open {
@@ -299,7 +295,7 @@ struct ResolvedQuestionView: View {
             if !staticMessages {
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Quiet.ink2)
                     .rotationEffect(.degrees(open ? 180 : 0))
                     .accessibilityHidden(true)
             }
@@ -319,9 +315,9 @@ struct AskedQuestion: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if divided { Divider() }
+            if divided { Hairline() }
             if let step = card.step, let steps = card.steps, steps > 1 {
-                Text("\(step) of \(steps)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(step) of \(steps)").font(.caption.monospacedDigit()).foregroundStyle(Quiet.ink2)
             }
             // A prompt of several lines leads with the question's header.
             let lines = card.prompt.split(separator: "\n", maxSplits: 1).map(String.init)
@@ -332,19 +328,19 @@ struct AskedQuestion: View {
             .fixedSize(horizontal: false, vertical: true)
             ForEach(card.options, id: \.number) { option in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(option.number).").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("\(option.number).").font(.footnote.monospacedDigit()).foregroundStyle(Quiet.ink2)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(option.recommended ? "\(option.label) (recommended)" : option.label)
                             .font(.footnote)
                         if let detail = option.detail {
-                            Text(detail).font(.caption).foregroundStyle(.secondary)
+                            Text(detail).font(.caption).foregroundStyle(Quiet.ink2)
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
             ForEach(card.extras, id: \.self) { extra in
-                Text(extra).font(.caption).foregroundStyle(.secondary)
+                Text(extra).font(.caption).foregroundStyle(Quiet.ink2)
             }
             ForEach(replies) { reply in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -398,8 +394,8 @@ struct AnsweredCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label(cancelled ? "Question cancelled" : "Answered", systemImage: cancelled ? "xmark.circle.fill" : "checkmark.circle.fill")
-                    .font(Quiet.Fonts.kicker)
-                    .foregroundStyle(cancelled ? Quiet.muted : Quiet.ink2)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Quiet.ink2)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if thread?.receiptLine ?? receipt != nil {
@@ -416,16 +412,16 @@ struct AnsweredCard: View {
                 // What it asked, on a line: nothing was answered.
                 Text(items.map { $0.header ?? $0.question }.joined(separator: " · "))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Quiet.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(items) { item in
-                    if item.id > 0 { Divider() }
+                    if item.id > 0 { Hairline() }
                     AnsweredItem(item: item)
                 }
             }
             if !asked.isEmpty {
-                Divider()
+                Hairline()
                 Button {
                     Haptics.select()
                     scroll?.holdPlace()
@@ -440,7 +436,7 @@ struct AnsweredCard: View {
                             .rotationEffect(.degrees(open ? 180 : 0))
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Quiet.ink2)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -456,7 +452,7 @@ struct AnsweredCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Quiet.paper2.opacity(0.6), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .frame(maxWidth: 420, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(cancelled ? "question-cancelled" : "answered-card")
@@ -472,7 +468,7 @@ struct AnsweredItem: View {
                 Text(item.header ?? item.question)
                     .font(.subheadline.weight(.semibold))
                 if item.header != nil {
-                    Text(item.question).font(.footnote).foregroundStyle(.secondary)
+                    Text(item.question).font(.footnote).foregroundStyle(Quiet.ink2)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -480,20 +476,20 @@ struct AnsweredItem: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "checkmark")
                         .font(.footnote.weight(.bold))
-                        .foregroundStyle(Quiet.ink2)
-                    Text(choice).font(.body.weight(.medium))
+                        .foregroundStyle(Quiet.live)
+                    Text(choice).font(.callout.weight(.medium))
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             if let custom = item.custom {
                 HStack(alignment: .top, spacing: 8) {
                     Rectangle().fill(Quiet.rule2).frame(width: 1)
-                    Text(custom).font(.body)
+                    Text(custom).font(.callout)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             if item.isEmpty {
-                Text("Nothing picked").font(.subheadline).italic().foregroundStyle(.secondary)
+                Text("Nothing picked").font(.subheadline).italic().foregroundStyle(Quiet.ink2)
             }
             if let note = item.note {
                 Label {
@@ -502,7 +498,7 @@ struct AnsweredItem: View {
                     Image(systemName: "note.text")
                 }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Quiet.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -534,7 +530,7 @@ struct ReceiptLine: View {
             Haptics.select()
             open()
         } label: {
-            Text(text).font(.footnote).foregroundStyle(Quiet.muted).lineLimit(3)
+            Text(text).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())

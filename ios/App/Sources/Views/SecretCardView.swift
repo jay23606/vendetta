@@ -44,7 +44,7 @@ struct SecretCardView: View {
             }
         }
         .frame(maxWidth: 520, alignment: .leading)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .chatCard(edge: open ? Quiet.alarm.opacity(0.45) : Quiet.rule)
         .onChange(of: message.buttons) { _, _ in pressed = nil }
         .onChange(of: card) { _, now in
             pressed = nil
@@ -89,22 +89,15 @@ struct SecretCardView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "key.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.ask)
-                .frame(width: ToolIcon.side, height: ToolIcon.side)
-            Text(words.provider)
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ink2)
-            Text("·").font(Quiet.Fonts.kicker).foregroundStyle(Quiet.faint)
-            Text("Needs approval")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ask)
+            StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
+            Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
             Spacer(minLength: 8)
+            Image(systemName: "key").font(.system(size: 12)).foregroundStyle(Quiet.ink2)
+            Text(words.provider).font(.footnote).foregroundStyle(Quiet.ink2)
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 Text(card.left(now: context.date))
                     .font(Quiet.Fonts.time)
-                    .foregroundStyle(Quiet.faint)
+                    .foregroundStyle(Quiet.muted)
                     .accessibilityIdentifier("secret-left")
             }
         }
@@ -113,9 +106,9 @@ struct SecretCardView: View {
 
     /// "Agent “Release” asks for GitHub PAT": the agent's title quoted as its own.
     private var headline: some View {
-        (Text("Agent ").foregroundColor(Quiet.muted) + Text(words.agent).fontWeight(.semibold)
+        (Text("Agent ").foregroundColor(Quiet.ink2) + Text(words.agent).fontWeight(.semibold)
             + Text(" \(words.verb) ") + Text(words.what).fontWeight(.semibold))
-            .font(.body)
+            .font(.callout)
             .foregroundStyle(Quiet.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("secret-title")
@@ -127,21 +120,21 @@ struct SecretCardView: View {
         let said = words
         return VStack(alignment: .leading, spacing: 4) {
             if !said.requester.isEmpty {
-                Text(said.requester).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(said.requester).font(.footnote).foregroundStyle(Quiet.ink2)
             }
             if said.items.count == 1, let item = said.items.first {
-                Text(item.words).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(item.words).font(.footnote).foregroundStyle(Quiet.ink2)
             } else {
                 ForEach(Array(said.items.enumerated()), id: \.offset) { _, item in
                     (Text(item.title).foregroundColor(Quiet.ink2) + Text("  " + item.words).foregroundColor(Quiet.muted))
-                        .font(Quiet.Fonts.meta)
+                        .font(.footnote)
                 }
             }
             if let save = said.save {
-                Text(save).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(save).font(.footnote).foregroundStyle(Quiet.ink2)
             }
             if let origin = said.origin {
-                Text(origin).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(origin).font(.footnote).foregroundStyle(Quiet.ink2)
                     .accessibilityIdentifier("secret-origin")
             }
         }
@@ -160,7 +153,7 @@ struct SecretCardView: View {
         let current = picked(save)
         let names = Dictionary(words.vaults.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return HStack(spacing: 8) {
-            Text("Save to").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+            Text("Save to").font(.footnote).foregroundStyle(Quiet.ink2)
             if open && save.vaults.count > 1 {
                 HStack(spacing: 6) {
                         ForEach(save.vaults, id: \.id) { option in
@@ -230,8 +223,8 @@ struct SecretCardView: View {
             .font(.body)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(Quiet.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule2))
+            .background(Quiet.paper, in: RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous).strokeBorder(Quiet.rule2))
             .disabled(pressed != nil)
             .accessibilityIdentifier("secret-ask-field")
     }
@@ -253,8 +246,8 @@ struct SecretCardView: View {
         let said = words
         return VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.faint)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Quiet.muted)
             if let reason = said.reason {
                 Text(reason)
                     .font(.footnote)
@@ -281,28 +274,22 @@ struct SecretCardView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     if let first = choices.first {
-                        Button { press(first.button) } label: { label(first.choice.label) }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.large)
+                        Button(first.choice.label) { press(first.button) }
+                            .buttonStyle(ChatButtonStyle(primary: true))
                             .disabled(!Self.ready(card, typed: typed))
                             .accessibilityIdentifier("secret-choice-\(first.choice.scope.rawValue)")
                     }
                     if let deny {
-                        Button(role: .cancel) { press(deny) } label: { label(deny.text) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
+                        Button(deny.text, role: .cancel) { press(deny) }
+                            .buttonStyle(ChatButtonStyle())
                             .accessibilityIdentifier("secret-deny")
                     }
                 }
                 if choices.count > 1 {
                     HStack(spacing: 8) {
                         ForEach(choices.dropFirst()) { option in
-                            Button { press(option.button) } label: {
-                                Text(option.choice.label).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
+                            Button(option.choice.label) { press(option.button) }
+                                .buttonStyle(ChatButtonStyle())
                             .accessibilityIdentifier("secret-choice-\(option.choice.scope.rawValue)")
                         }
                     }
@@ -317,10 +304,6 @@ struct SecretCardView: View {
         var choice: WireSecretChoice
         var button: Choice
         var id: String { choice.data }
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text).font(.body.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity)
     }
 
     private var settled: some View {
@@ -340,7 +323,7 @@ struct SecretCardView: View {
                 .frame(width: 16)
             Text(outcome)
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(Quiet.ink2)
+                .foregroundStyle(Quiet.ink)
                 .fixedSize()
             Image(systemName: "key")
                 .font(.system(size: 11, weight: .medium))
@@ -349,7 +332,7 @@ struct SecretCardView: View {
                 .accessibilityHidden(true)
             Text(open ? said.provider : "\(said.agent) · \(said.what)")
                 .font(.footnote)
-                .foregroundStyle(Quiet.muted)
+                .foregroundStyle(Quiet.ink2)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)

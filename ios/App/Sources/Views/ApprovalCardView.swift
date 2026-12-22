@@ -28,13 +28,14 @@ struct ApprovalCardView: View {
         }
         .frame(maxWidth: 520, alignment: .leading)
         .background(Quiet.paper2, in: shape)
+        .overlay { shape.stroke(card.open && buttons ? Quiet.alarm.opacity(0.45) : Quiet.rule, lineWidth: 1).allowsHitTesting(false) }
         .onChange(of: message.buttons) { _, _ in pressed = nil }
         .accessibilityIdentifier(card.open ? "approval-card" : "approval-settled")
         .onAppear { if card.open && message.edited == nil { Haptics.attention() } }
     }
 
     private var shape: UnevenRoundedRectangle {
-        let radius: CGFloat = 12
+        let radius = Quiet.Metrics.cardRadius
         let top = place == .alone || place == .first || place == .none ? radius : 3
         let bottom = place == .alone || place == .last || place == .none ? radius : 3
         return UnevenRoundedRectangle(
@@ -51,17 +52,17 @@ struct ApprovalCardView: View {
                     .buttonStyle(.plain)
             }
             Text(card.title)
-                .font(Quiet.Fonts.heading)
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(Quiet.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("approval-title")
             if let path = card.path, card.title != path {
                 Label {
-                    Text(path).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    Text(path).font(.system(.footnote, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 } icon: {
                     Image(systemName: "doc").font(.caption)
                 }
-                .foregroundStyle(Quiet.muted)
+                .foregroundStyle(Quiet.ink2)
                 .labelStyle(.titleAndIcon)
             }
             if let code = card.code {
@@ -72,8 +73,8 @@ struct ApprovalCardView: View {
             }
             if let reason = card.reason {
                 Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(Quiet.muted)
+                    .font(.footnote)
+                    .foregroundStyle(Quiet.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("approval-reason")
             }
@@ -89,18 +90,12 @@ struct ApprovalCardView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: ToolIcon.symbol(card.kind))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.ask)
-                .frame(width: ToolIcon.side, height: ToolIcon.side)
-            Text(card.tool)
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ink2)
-            Text("·").font(Quiet.Fonts.kicker).foregroundStyle(Quiet.faint)
-            Text("Needs approval")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ask)
-            Spacer(minLength: 0)
+            StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
+            Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
+            Spacer(minLength: 8)
+            Image(systemName: ToolIcon.symbol(card.kind)).font(.system(size: 13))
+                .foregroundStyle(Color(uiColor: Quiet.kindUI(card.kind)))
+            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2)
         }
         .accessibilityElement(children: .combine)
     }
@@ -111,17 +106,8 @@ struct ApprovalCardView: View {
         return HStack(spacing: 8) {
             ForEach(buttons, id: \.self) { button in
                 let role = ChoiceRole(button)
-                let label = Text(button.text).font(.body.weight(.semibold)).frame(maxWidth: .infinity)
-                Group {
-                    if button == primary {
-                        Button(role: role == .destructive ? .destructive : nil) { press(button) } label: { label }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button(role: role == .cancel ? .cancel : nil) { press(button) } label: { label }
-                            .buttonStyle(.bordered)
-                    }
-                }
-                .controlSize(.large)
+                Button(button.text, role: role == .destructive ? .destructive : role == .cancel ? .cancel : nil) { press(button) }
+                    .buttonStyle(ChatButtonStyle(primary: button == primary))
                 .disabled(pressed != nil)
                 .accessibilityIdentifier("approval-\(button.text)")
             }
@@ -148,12 +134,12 @@ struct ApprovalCardView: View {
                 .frame(width: 16)
             Text(card.outcome ?? "")
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(Quiet.ink2)
+                .foregroundStyle(Quiet.ink)
                 .fixedSize()
             ToolIcon(name: card.tool)
             Text(open ? card.tool : "\(card.tool) · \(card.title)")
                 .font(.footnote)
-                .foregroundStyle(Quiet.muted)
+                .foregroundStyle(Quiet.ink2)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
@@ -197,6 +183,31 @@ struct ApprovalCardView: View {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             if pressed == button.data { pressed = nil }
         }
+    }
+}
+
+/// A chat card's button: the one that goes on filled with ink, which reads in light and dark whatever
+/// the project's colour, the others outlined.
+struct ChatButtonStyle: ButtonStyle {
+    var primary = false
+    /// As wide as its share of the row.
+    var fills = true
+    static let radius: CGFloat = 10
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
+            .background(primary ? Quiet.ink : Quiet.paper, in: shape)
+            .overlay(shape.strokeBorder(primary ? .clear : Quiet.rule2))
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+            .contentShape(shape)
     }
 }
 
@@ -245,7 +256,7 @@ struct ApprovalCode: View {
             }
         }
         .padding(10)
-        .background(Quiet.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
     }
 }
 
@@ -262,7 +273,7 @@ struct ApprovalDiff: View {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(line.sign == " " ? " " : line.sign)
-                        .foregroundStyle(line.sign == "+" ? Quiet.live : line.sign == "-" ? Quiet.alarm : Quiet.faint)
+                        .foregroundStyle(line.sign == "+" ? Quiet.add : line.sign == "-" ? Quiet.remove : Quiet.faint)
                     Text(line.text.isEmpty ? " " : line.text)
                         .foregroundStyle(line.sign == " " ? Quiet.muted : Quiet.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -271,7 +282,7 @@ struct ApprovalDiff: View {
                 .font(.system(.footnote, design: .monospaced))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 1)
-                .background(line.sign == "+" ? Quiet.live.opacity(0.1) : line.sign == "-" ? Quiet.alarm.opacity(0.1) : .clear)
+                .background(line.sign == "+" ? Quiet.diffAdd : line.sign == "-" ? Quiet.diffRemove : .clear)
             }
             if lines.count > folded {
                 FoldToggle(open: open, lines: lines.count) {
@@ -284,7 +295,7 @@ struct ApprovalDiff: View {
         }
         .padding(.vertical, 8)
         .textSelection(.enabled)
-        .background(Quiet.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .accessibilityIdentifier("approval-diff")
     }
 }
