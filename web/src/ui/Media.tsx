@@ -1,8 +1,8 @@
 // Attachments: photo and video collages, voice and audio, and documents.
 import { fileSize } from "../kit/words";
-import { Download, ExternalLink, FileText, ImageOff, Music, Pause, Play, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NO_LONGER_KEPT, isGone, isVideo, isVisual } from "../kit/media";
+import { Download, ExternalLink, FileText, ImageOff, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { NO_LONGER_KEPT, SPEEDS, isGone, isVideo, isVisual, speedLabel } from "../kit/media";
 import { type Blob, type Message, aspectRatio } from "../kit/models";
 import { keptMedia } from "../model/kept";
 import { type Stream, openDocument, opensInBrowser, saveMedia } from "../model/media";
@@ -341,47 +341,116 @@ export function AudioFile({ blob, topic }: { blob: Blob; topic?: string }) {
   return (
     <div className="audio-file" role="group" aria-label={`Audio ${name}`}>
       <div className="audio-file__head">
-        <Music size={16} aria-hidden />
         <span className="audio-file__name">{name}</span>
-        {seconds !== undefined && <span className="audio-file__meta num">{clock(seconds)}</span>}
         {!gone && (
-          <MarkButton
-            blob={blob.id}
-            topic={topic}
-            compact
-            onOpen={() => element.current?.pause()}
-          />
+          <>
+            <button type="button" className="icon-button" onClick={() => void saveMedia(blob, mediaSources).catch(() => store.showToast("That can't be saved right now.", true))} aria-label={`Download ${name}`} title="Download">
+              <Download size={16} />
+            </button>
+            <MarkButton blob={blob.id} topic={topic} compact onOpen={() => element.current?.pause()} />
+          </>
         )}
       </div>
       {gone ? (
         <span className="audio-file__note">No longer kept</span>
       ) : grant.unplayable ? (
         <span className="audio-file__note">This audio cannot be played</span>
-      ) : grant.url ? (
-        <audio
-          ref={element}
-          className="audio-file__player"
-          controls
-          preload="metadata"
-          src={grant.url}
-          onPlay={started}
-          onPlaying={() => {
-            retried.current = false;
-            // Played from its stream: kept whole for next time.
-            if (!grant.kept && grant.url)
-                void keptMedia.keep(blob, grant.url, async () => {
-                  const fresh = await store.mediaUrl(blob.id, true);
-                  return fresh && "url" in fresh ? fresh.url : undefined;
-                });
-          }}
-          onLoadedMetadata={loaded}
-          onError={failed}
-        />
       ) : (
-        <button type="button" className="btn btn--ghost btn--sm audio-file__play" onClick={() => void load(true)} disabled={grant.loading}>
-          {grant.loading ? <Spinner size={14} /> : <Play size={14} aria-hidden />}
-          <span>{grant.failed ? "Try again" : "Play"}</span>
-        </button>
+        <>
+          <AudioControls audio={element} loading={!!grant.loading} failed={!!grant.failed} length={seconds} onLoad={() => void load(true)} ready={!!grant.url} />
+          {grant.url && (
+            <audio
+              ref={element}
+              preload="metadata"
+              src={grant.url}
+              onPlay={started}
+              onPlaying={() => {
+                retried.current = false;
+                // Played from its stream: kept whole for next time.
+                if (!grant.kept && grant.url)
+                  void keptMedia.keep(blob, grant.url, async () => {
+                    const fresh = await store.mediaUrl(blob.id, true);
+                    return fresh && "url" in fresh ? fresh.url : undefined;
+                  });
+              }}
+              onLoadedMetadata={loaded}
+              onError={failed}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const SOUND_EVENTS = ["timeupdate", "play", "pause", "ended", "seeked", "durationchange", "volumechange", "ratechange"] as const;
+
+/** Play or pause, the place in the sound, its time, its speed, and mute. `ready` once there is something to play. */
+function AudioControls({ audio, ready, loading, failed, length, onLoad }: { audio: RefObject<HTMLAudioElement | null>; ready: boolean; loading: boolean; failed: boolean; length?: number; onLoad: () => void }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  const [speed, setSpeed] = useState(1);
+  useEffect(() => {
+    const el = audio.current;
+    if (!ready || !el) return;
+    tick();
+    SOUND_EVENTS.forEach((name) => el.addEventListener(name, tick));
+    return () => SOUND_EVENTS.forEach((name) => el.removeEventListener(name, tick));
+  }, [audio, ready]);
+  // A new URL starts at the element's default speed.
+  useEffect(() => {
+    if (audio.current) audio.current.defaultPlaybackRate = audio.current.playbackRate = speed;
+  }, [audio, ready, speed]);
+  const el = ready ? audio.current : null;
+  const total = el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : (length ?? 0);
+  const at = el?.currentTime ?? 0;
+  const playing = !!el && !el.paused && !el.ended;
+  const muted = !!el?.muted;
+  return (
+    <div className="audio-file__player">
+      <button
+        type="button"
+        className="audio__play"
+        disabled={loading}
+        onClick={() => {
+          if (!el) onLoad();
+          else if (playing) el.pause();
+          else el.play().catch(() => {});
+        }}
+        aria-label={playing ? "Pause" : "Play"}
+      >
+        {loading ? <Spinner size={16} /> : playing ? <Pause size={14} /> : <Play size={14} />}
+      </button>
+      {failed ? (
+        <span className="audio-file__note" role="alert">
+          Couldn't load it. Press Play to try again.
+        </span>
+      ) : (
+        <>
+          <input
+            type="range"
+            className="seek"
+            min={0}
+            max={total || 1}
+            step={0.1}
+            value={Math.min(at, total || 1)}
+            disabled={!el}
+            style={{ "--at": `${total ? Math.min(100, (at / total) * 100) : 0}%` } as CSSProperties}
+            onChange={(event) => el && (el.currentTime = Number(event.target.value))}
+            aria-label="Position"
+            aria-valuetext={clock(Math.floor(at))}
+          />
+          <span className="audio-file__meta num">{el ? `${clock(Math.floor(at))} / ${clock(Math.round(total))}` : length !== undefined ? clock(length) : ""}</span>
+          {el && (
+            <span className="audio-file__buttons">
+              <button type="button" className="btn btn--ghost btn--sm audio-file__speed num" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])} aria-label={`Speed ${speedLabel(speed)}`} title="Speed">
+                {speedLabel(speed)}
+              </button>
+              <button type="button" className="icon-button" onClick={() => (el.muted = !muted)} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
+                {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              </button>
+            </span>
+          )}
+        </>
       )}
     </div>
   );
@@ -408,7 +477,7 @@ function KeptDocument({ blob }: { blob: Blob }) {
   };
   return (
     <div className="document">
-      <FileText size={22} aria-hidden />
+      <FileText size={18} aria-hidden />
       <div className="document__body">
         <span className="document__name">{name}</span>
         <span className="document__meta num">{isGone(blob) ? NO_LONGER_KEPT : state === "failed" ? "Unavailable" : fileSize(blob.size)}</span>
@@ -437,7 +506,7 @@ function InlineDocument({ blob }: { blob: Blob }) {
   const name = blob.fileName ?? "Document";
   return (
     <div className="document">
-      <FileText size={22} aria-hidden />
+      <FileText size={18} aria-hidden />
       <div className="document__body">
         <span className="document__name">{name}</span>
         <span className="document__meta num">{fileSize(blob.size)}</span>
