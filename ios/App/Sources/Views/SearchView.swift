@@ -102,10 +102,16 @@ struct SearchSheet: View {
                             }
                         }
                         if options.isEmpty {
-                            Text(busy ? "Searching…" : model.listing.topics.isEmpty && query.isEmpty ? "No chats yet." : "Nothing matches.")
-                                .secondFont().foregroundStyle(Quiet.muted)
-                                .listRowSeparator(.hidden)
-                                .accessibilityIdentifier("search-none")
+                            Group {
+                                if busy {
+                                    Text("Searching…").secondFont().foregroundStyle(Quiet.muted)
+                                } else {
+                                    EmptyState(
+                                        query.isEmpty && model.listing.topics.isEmpty ? "No chats yet" : "No matches",
+                                        query.isEmpty ? nil : "Nothing matches “\(query)”.", among: true)
+                                }
+                            }
+                            .listRowSeparator(.hidden)
                         }
                     }
                     .quietListRows()

@@ -104,7 +104,7 @@ struct RootView: View {
                     // vendetta://voice talks to Master from wherever you are;
                     // vendetta://voice/<topic> opens that agent's chat to talk there.
                     if let id = url.pathComponents.dropFirst().first {
-                        model.show(.topic(id))
+                        model.openLink(.topic(id))
                         model.startVoiceMode(topic: id)
                     } else {
                         model.startVoiceMode(topic: model.listing.tree().master?.id)

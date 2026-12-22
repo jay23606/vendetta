@@ -73,7 +73,7 @@ test.describe("on a computer", () => {
     // Escape closes it, and nothing opens.
     await page.keyboard.press("Control+k");
     await page.keyboard.type("zzzz");
-    await expect(page.getByRole("dialog", { name: "Search" })).toContainText("Nothing matches.");
+    await expect(page.getByRole("dialog", { name: "Search" })).toContainText("No matches");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Search" })).toHaveCount(0);
   });
