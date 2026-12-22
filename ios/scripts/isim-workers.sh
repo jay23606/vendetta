@@ -20,7 +20,7 @@ icons() {
   look header; to "shot $out/header.png"
 }
 readonly_chat() {
-  until_has worker-mark-vm-unreachable
+  until_says "vm offline"
   to "openurl vendetta://topic/t-running"
   until_says "can't be reached from here, so this chat is read-only"
   look readonly; to "shot $out/readonly.png; tapid chat-actions"

@@ -78,7 +78,7 @@ check says fleet-up "vm · "
 check says fleet-up "desk · "
 check not has fleet-up connection-banner
 check has fleet-direct connection-banner
-check has fleet-direct worker-mark-vm-unreachable
+check says fleet-direct "vm offline"
 check not says fleet-back "Direct to"
 
 if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/ 2>/dev/null; fi

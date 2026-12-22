@@ -430,21 +430,31 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Voice"].exists)
         app.tabBars.buttons["Inbox"].tap()
         app.tabBars.buttons["Voice"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Inbox"].isSelected, "Voice is an action: the tab stays")
+        let end = app.buttons["voice-end"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 10), "Voice starts voice mode")
+        screenshot(app, "voice-from-the-tab-bar")
+        end.tap()
+        let inbox = app.tabBars.buttons["Inbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: inbox)
+        waitForExpectations(timeout: 5) // Voice is an action: the tab stays.
+        XCTAssertTrue(app.buttons["home-grouping"].exists)
     }
 
-    /// The header's switch groups the list by state or by project, and the choice stays.
+    /// The title's menu groups the list by state or by project.
     func testTheGroupingSwitchChangesTheList() {
-        let app = launch("paired", ["-homeGrouping", "state"])
+        // No `-homeGrouping`: an argument outranks what the menu stores. Whichever it starts on, it goes there and back.
+        let app = launch()
         let grouping = app.buttons["home-grouping"]
         XCTAssertTrue(grouping.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["state-needs"].exists || app.otherElements["state-needs"].exists)
-        XCTAssertFalse(app.staticTexts["project-peak-coach"].exists)
-        grouping.tap()
-        app.buttons["By Project"].tap()
-        XCTAssertTrue(app.staticTexts["project-peak-coach"].waitForExistence(timeout: 5)
-            || app.buttons["project-peak-coach"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.otherElements["state-needs"].exists)
+        let start = grouping.value as? String ?? ""
+        for menu in start == "By State" ? ["By Project", "By State"] : ["By State", "By Project"] {
+            grouping.tap()
+            app.buttons[menu].tap()
+            let byState = app.buttons["state-needs_you"], byProject = app.buttons["project-new-vendetta"]
+            XCTAssertTrue((menu == "By State" ? byState : byProject).waitForExistence(timeout: 5), menu)
+            XCTAssertTrue((menu == "By State" ? byProject : byState).waitForNonExistence(timeout: 5), menu)
+        }
     }
 
     /// A project's screen: new agent in its bar, its tasks and schedules as rows.

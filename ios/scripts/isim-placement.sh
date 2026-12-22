@@ -62,7 +62,7 @@ place() {
 }
 manager() {
   until_has home-grouping; to "tapid home-grouping"
-  until_has home-select-agents; to "tapid home-select-agents"
+  until_has "menu-Select Agents"; to "tapid menu-Select Agents"
   until_has topic-t-store; to "tapid topic-t-store"
   until_has selection-new-manager; to "tapid selection-new-manager"
   until_has new-agent-login

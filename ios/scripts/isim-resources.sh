@@ -62,8 +62,11 @@ measuring() {
   look measuring; to "shot $out/measuring.png"
 }
 menu() {
+  # A wide screen's own bar names its tabs in lower case.
+  local more=tab-More
+  [[ $case_name == *wide* ]] && more=tab-more
   until_says Master
-  to "tapid tab-More"
+  to "tapid $more"
   until_has more-resources
   look $case_name; to "shot $out/$case_name.png; tapid more-resources"
   until_has ui-section-studio
@@ -73,11 +76,11 @@ menu() {
 markall() {
   until_says Master
   until_has home-grouping; to "tapid home-grouping"
-  until_has home-mark-all-read
+  until_has "menu-Mark All as Read"
   look $case_name; to "shot $out/$case_name.png"
   # An iPad's popover is not in isim's dump: its cases stop at the button.
   [[ $case_name == *wide* ]] && return 0
-  to "tapid home-mark-all-read"
+  to "tapid menu-Mark All as Read"
   until_says "Mark all chats as read?"
   look $case_name-ask; to "shot $out/$case_name-ask.png; taptext Mark All as Read"
   look $case_name-done; to "shot $out/$case_name-done.png"
@@ -181,9 +184,9 @@ check has menu-wide more-resources
 check says menu-wide "88%"
 check has menu-wide-page ui-section-studio
 # The menu's row asks before it reads every chat.
-check has markall home-mark-all-read
+check has markall "menu-Mark All as Read"
 check says markall-ask "Mark all chats as read?"
-check has markall-wide home-mark-all-read
+check has markall-wide "menu-Mark All as Read"
 # The figures move, and nothing else does.
 check not grep -q 'text=91%$' "$out/live.txt"
 check has live ui-section-studio
