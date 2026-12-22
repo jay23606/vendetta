@@ -22,9 +22,19 @@
       "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": true, "count": "2", "mark": null, "spoken": "Unknown, 2 unread" }
     },
     {
-      "name": "a sandbox down or a share not linked dims the picture",
-      "facts": { "state": "limited", "sandbox_down": true, "unlinked": true },
-      "look": { "state": "limited", "tone": "limit", "ring": true, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Usage limit" }
+      "name": "a sandbox down: its state is unknown, dimmed",
+      "facts": { "state": "running", "sandbox_down": true },
+      "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Unknown" }
+    },
+    {
+      "name": "a share not linked reads the same",
+      "facts": { "state": "question", "unlinked": true },
+      "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Unknown" }
+    },
+    {
+      "name": "one that ended stays ended, whatever became of its sandbox",
+      "facts": { "state": "exited", "sandbox_down": true },
+      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Ended" }
     },
     {
       "name": "starting shows the start mark before anything on its way",
