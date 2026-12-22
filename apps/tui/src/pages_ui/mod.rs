@@ -226,7 +226,7 @@ enum Answers {
         item: String,
         options: Vec<String>,
     },
-    Approval(Request),
+    Approval(Box<Request>),
     /// More than one pick answers it: in its terminal.
     Elsewhere,
 }

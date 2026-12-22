@@ -101,7 +101,7 @@ impl Screen {
             self.allowing = Some(Allowing {
                 agent,
                 reading: Reading::new(&request.call),
-                request: request.clone(),
+                request: Request::clone(request),
             });
             return;
         }
@@ -129,7 +129,7 @@ impl Screen {
                 if let Some(Allowing { agent, request, .. }) = self.allowing.take()
                     && self.answering.is_none()
                 {
-                    self.send_picked(agent, Answers::Approval(request), 0);
+                    self.send_picked(agent, Answers::Approval(Box::new(request)), 0);
                 }
             }
             Some(Action::Cancel | Action::Quit) => self.allowing = None,
@@ -512,7 +512,7 @@ pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, S
             .map_err(|error| format!("Its approval could not be read: {error}"))?;
         let request = open.as_ref().map(Request::of);
         return Ok(match request {
-            Some(request) if request.call.partial.is_none() => Answers::Approval(request),
+            Some(request) if request.call.partial.is_none() => Answers::Approval(Box::new(request)),
             _ => Answers::Elsewhere,
         });
     }
