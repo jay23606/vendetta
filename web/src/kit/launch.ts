@@ -6,6 +6,7 @@ export { idleWords } from "./agentToasts";
 import type { ProjectSession } from "./support";
 import type * as Wire from "./wire";
 import { CHATS } from "./constants";
+import { groupTitle } from "./sharing";
 
 /** One login a new agent starts on: its provider and where it comes from (`agents create`'s `login`). */
 export type Login = Wire.AgentLogin;
@@ -294,6 +295,9 @@ export type LaunchProject = ProjectSession & { group?: string; by?: string; chat
 /** A project's key among those offered: a shared one may have an own one's name. */
 export const launchKey = (p: LaunchProject) => p.group ?? p.name;
 
+/** Its title, as lists and routes name it: a shared one's says its sharer. */
+export const launchTitle = (p: LaunchProject) => groupTitle({ name: p.name, sharedBy: p.by });
+
 /**
  * Where a new or resumed agent starts: in a sandbox project's
  * sandbox; in the project, for a person who uses Vendetta only through its apps;
@@ -315,7 +319,7 @@ export function resumeNote(place: LaunchPlace, project: string): string {
  * Opened from a project it cannot start in, none: the owner picks, rather than starting elsewhere.
  */
 export function defaultProject(projects: readonly LaunchProject[], from?: string): LaunchProject | undefined {
-  if (from !== undefined) return projects.find((p) => p.name === from);
+  if (from !== undefined) return projects.find((p) => launchTitle(p) === from);
   return projects.find((p) => p.chats) ?? projects.find((p) => !p.by) ?? projects[0];
 }
 

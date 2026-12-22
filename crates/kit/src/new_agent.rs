@@ -254,6 +254,12 @@ fn gone(project: &LaunchProject) -> Option<String> {
     })
 }
 
+/// A share starts agents at the sharer's, never a manager: one's own projects take those.
+fn own_only(project: &LaunchProject, manager: bool) -> Option<String> {
+    (manager && shared_by(project).is_some())
+        .then(|| "A manager starts in your own projects only".into())
+}
+
 fn host_words(
     project: Option<&LaunchProject>,
     place: Option<&PlaceView>,
@@ -410,10 +416,12 @@ pub fn new_agent(
             Some(format!("{} can't be used here: {reason}", login.label))
         }));
     }
-    let blocked = project.and_then(gone).or_else(|| {
-        let place = place.as_ref()?;
-        (!place.starts).then(|| place.note.clone())
-    });
+    let blocked = project
+        .and_then(|project| gone(project).or_else(|| own_only(project, ask.manager)))
+        .or_else(|| {
+            let place = place.as_ref()?;
+            (!place.starts).then(|| place.note.clone())
+        });
     let note = blocked
         .clone()
         .or_else(|| place.as_ref().map(|place| place.note.clone()))
@@ -528,12 +536,15 @@ fn row(project: &LaunchProject, ask: &NewAgentAsk, known: &Known) -> KitProjectR
     } else {
         format!("{host} · {end}")
     };
+    let own_only = own_only(project, ask.manager);
     // Another of its places may still take the pick.
-    let no_pick = takes_not(project, shown, &ask.provider, known).filter(|_| {
-        project
-            .places
-            .iter()
-            .all(|place| takes_not(project, Some(place), &ask.provider, known).is_some())
+    let no_pick = own_only.clone().or_else(|| {
+        takes_not(project, shown, &ask.provider, known).filter(|_| {
+            project
+                .places
+                .iter()
+                .all(|place| takes_not(project, Some(place), &ask.provider, known).is_some())
+        })
     });
     KitProjectRow {
         host,
@@ -541,12 +552,14 @@ fn row(project: &LaunchProject, ask: &NewAgentAsk, known: &Known) -> KitProjectR
         folder,
         line,
         no_pick,
-        no_start: stops(
-            project,
-            shown,
-            ask.shown.as_deref().unwrap_or(&ask.provider),
-            known,
-        ),
+        no_start: own_only.or_else(|| {
+            stops(
+                project,
+                shown,
+                ask.shown.as_deref().unwrap_or(&ask.provider),
+                known,
+            )
+        }),
     }
 }
 
@@ -629,6 +642,8 @@ mod tests {
         provider: String,
         #[serde(default)]
         shown: Option<String>,
+        #[serde(default)]
+        manager: bool,
         row: Map<String, Value>,
     }
 
@@ -688,6 +703,7 @@ mod tests {
             let ask = NewAgentAsk {
                 provider: case.provider,
                 shown: case.shown,
+                manager: case.manager,
                 own: Some("desk".into()),
                 ..NewAgentAsk::default()
             };
@@ -716,6 +732,7 @@ mod tests {
                     project: Some(case.project.clone()),
                     place: place.map(str::to_owned),
                     provider: provider.to_owned(),
+                    manager: case.manager,
                     ..NewAgentAsk::default()
                 };
                 let form = new_agent(&ask, Some(&fixture.options), &fixture.harnesses);
@@ -726,6 +743,7 @@ mod tests {
             let ask = NewAgentAsk {
                 provider: case.provider.clone(),
                 shown: case.shown.clone(),
+                manager: case.manager,
                 ..NewAgentAsk::default()
             };
             let row = &rows(
