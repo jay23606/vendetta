@@ -372,7 +372,7 @@ impl Secrets {
 }
 
 /// Whether `requester` is `who`.
-fn is_mine(who: &Who, requester: &Actor) -> bool {
+pub(crate) fn is_mine(who: &Who, requester: &Actor) -> bool {
     match who {
         Who::Agent(agent) => requester_is(requester, agent),
         _ => *requester == actor_of(who),

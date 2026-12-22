@@ -4,9 +4,7 @@
 use crate::requests::Held;
 use crate::save::check_save;
 use crate::sight::Asker;
-use crate::{
-    Ask, Secrets, Sight, Who, actor_of, creates_vault, cut, error, policy, requester_is, save,
-};
+use crate::{Ask, Secrets, Sight, Who, creates_vault, cut, error, policy, save};
 use anyhow::{Result, bail, ensure};
 use std::{
     sync::atomic::AtomicBool,
@@ -243,8 +241,8 @@ impl Secrets {
             .into_iter()
             .map(|(scheme, _)| scheme)
             .collect();
-        let policys = effective.agent_vaults.iter().map(|found| &found.scheme);
-        for scheme in policys.filter(|scheme| named_in(scheme)) {
+        let opened = effective.agent_vaults.iter().map(|found| &found.scheme);
+        for scheme in opened.filter(|scheme| named_in(scheme)) {
             if !schemes.contains(scheme) {
                 schemes.push(scheme.clone());
             }
@@ -431,16 +429,12 @@ impl Secrets {
             note: args.note.clone(),
         };
         let effective = self.effective()?;
-        let mine = |requester: &Actor| match who {
-            Who::Agent(agent) => requester_is(requester, agent),
-            _ => *requester == actor_of(who),
-        };
         let mut kept = None;
         if let Some(id) = &args.request {
             match self.requests.kept_for(id, vendetta_protocol::now_ms()) {
-                Some(requester) if mine(&requester) => kept = Some(id.clone()),
+                Some(requester) if save::is_mine(who, &requester) => kept = Some(id.clone()),
                 Some(_) => return Err(error(ErrorCode::NotFound, "no such request")),
-                None => return self.check_asked(who, &effective, id, &args, &mine, stop),
+                None => return self.check_asked(who, &effective, id, &args, stop),
             }
         }
         check_save(
@@ -490,10 +484,9 @@ impl Secrets {
         effective: &Policy,
         id: &str,
         args: &SecretSaveCheckArgs,
-        mine: &dyn Fn(&Actor) -> bool,
         stop: &AtomicBool,
     ) -> Result<SecretSaveCheckAnswer> {
-        let open = self.own_request(id, mine)?;
+        let open = self.own_request(id, |requester| save::is_mine(who, requester))?;
         let save = save::saves(&open)?;
         let valued = open.held.as_ref().map(|held| !held.fields.is_empty());
         if valued == Some(true) {
