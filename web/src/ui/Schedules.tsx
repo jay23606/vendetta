@@ -245,16 +245,14 @@ function Detail({ id, project }: { id: string; project?: string }) {
   }, [id]);
   const online = useApp((s) => s.link.kind === "online");
   useEffect(() => {
-    // History is read once the connection is up, and again after a reconnect.
-    setRuns(undefined);
+    // The runs are read with the list: when it opens or reconnects, on Refresh, and after a change made here.
     if (online) loadHistory();
-  }, [loadHistory, online]);
+  }, [loadHistory, online, schedules]);
   const perform = async (action: string, args: Record<string, unknown>, success: string, then?: () => void, key = action) => {
     setBusy(key);
     const outcome = await store.changeSchedule(action, args, success);
     setBusy(null);
     if (outcome.kind === "done") then?.();
-    loadHistory();
   };
   if (!schedule) return schedules ? <Empty title="Schedule removed">The scheduler no longer has it.</Empty> : <SkeletonRows count={3} label="Loading the schedule" />;
   const next = schedule.nextRun;

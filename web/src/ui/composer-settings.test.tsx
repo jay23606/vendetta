@@ -532,6 +532,17 @@ test("reads a schedule's history when opened straight from its address", async (
   await waitFor(() => expect(document.querySelector(".run--linked")).toHaveTextContent("Prompt sent"));
 });
 
+test("an open schedule shows a run that a webhook or the clock started, once the list is read again", async () => {
+  const { user } = await openApp("#/schedule/daily-health-check");
+  await waitFor(() => expect(all(".run").length).toBeGreaterThan(0));
+  const before = all(".run").length;
+  const { store } = await import("../model/store");
+  // As a webhook does: nothing on this page asked for it.
+  expect(await store.call("schedule", "run", { id: "daily-health-check" })).toMatchObject({ kind: "done" });
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(all(".run")).toHaveLength(before + 1));
+});
+
 test("a schedule's own agent is named apart from the manager it is under", async () => {
   await openApp("#/schedule/daily-health-check");
   const { store } = await import("../model/store");
