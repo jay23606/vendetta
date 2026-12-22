@@ -3731,6 +3731,16 @@ extension AppModelTests {
 
 /// What the isim scenarios once drove on screen, read from the model the screens draw from.
 extension AppModelTests {
+    /// A project someone shares says its name once, though its sandbox is named so too, and whose it is.
+    func testASharedProjectIsNamedOnceAndWithWhoSharesIt() async throws {
+        let model = try await sharedModel()
+        _ = await wait { model.feed("ts2").place.count > 1 }
+        XCTAssertEqual(model.feed("ts2").place.map(\.text), ["recipes", "Ana"])
+        let ended = PlacePart.of(
+            sandbox: WireAgentSandbox(name: "recipes", state: .running), project: "recipes", shared: WireSharedFrom(by: "Ana", state: .linked))
+        XCTAssertEqual(ended.map(\.text), ["recipes", "Ana"])
+    }
+
     /// Through the coordinator each project header names its chats' workers and each row its
     /// own (#381); it goes down and the app moves to desk, saying so, where vm's chats are out of
     /// reach with no terminal or stop; back up, the app moves back and they take input again.
@@ -4216,13 +4226,16 @@ extension AppModelTests {
         XCTAssertEqual(model.teamStates("boss"), ["question", "running"])
     }
 
-    /// With lines kept on one line, a hunk is as wide as what is drawn: a tab as four places, wide scripts as they are.
+    /// With lines kept on one line, a hunk is as wide as what is drawn: a tab up to the next fourth place, wide scripts as they are.
     func testALinesWidthIsWhatIsDrawn() {
         let one = Code.width("0")
         XCTAssertEqual(Code.width("\tlet a = 1"), Code.width("    let a = 1"), accuracy: 0.01)
-        XCTAssertEqual(Code.width("a\tb"), one * 6, accuracy: 0.01)
+        XCTAssertEqual(Code.width("  \tlet a = 1"), Code.width("    let a = 1"), accuracy: 0.01)
+        XCTAssertEqual(Code.width("a\tb"), one * 5, accuracy: 0.01)
         XCTAssertGreaterThan(Code.width("漢字漢字"), one * 5)
-        XCTAssertEqual(Code.split("a\tb").rest, "a    b")
+        XCTAssertEqual(Code.split("a\tb").rest, "a   b")
+        XCTAssertEqual(Code.split("\t  id\t\tname").indent, "      ")
+        XCTAssertEqual(Code.split("\t  id\t\tname").rest, "id" + String(repeating: " ", count: 8) + "name", "from the eighth place to the sixteenth")
     }
 
     /// An edited file opens in the work not committed, else this turn, else the branch, once those before it are read.
