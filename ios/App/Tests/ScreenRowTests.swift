@@ -316,6 +316,17 @@ final class ScreenRowTests: XCTestCase {
             .init(name: "empty:", value: [""]),
             .init(name: "odd:", value: ["a", "cwd: /b"], beneath: true),
         ])
+        // A name in quotes is whole, whatever stands inside them.
+        let quoted = [
+            #""to: ana@example.com, cc":"#, #""a\": b":"#, #""a\\":"#, #""a\\\": b":"#, #""a\nb: c":"#, #""  set in":"#, #""":"#,
+            "\"\u{301}a: b\":",
+        ]
+        for name in quoted {
+            XCTAssertEqual(ApprovalArgument.all(name + " bo: \"x\": y"), [.init(name: name, value: ["bo: \"x\": y"])], name)
+            XCTAssertEqual(ApprovalArgument.all(name + "\n  a: b\n  \u{301}c: d"), [.init(name: name, value: ["a: b", "\u{301}c: d"], beneath: true)], name)
+        }
+        // One whose quotes never close is no name.
+        XCTAssertEqual(ApprovalArgument.all(#""to: ana"#), [.init(name: "", value: [#""to: ana"#])])
     }
 
     /// `code` as drawn, 300 wide.
