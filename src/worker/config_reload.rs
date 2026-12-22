@@ -43,6 +43,7 @@ pub(crate) enum Command {
         /// The key, dotted: `auto_delete.after`, `plugins.ntfy.url`.
         key: String,
         /// Its value; for a list, each entry in turn; `-` to read it from stdin.
+        /// Asked for when left out, a password or token unseen.
         #[arg(allow_hyphen_values = true)]
         value: Vec<String>,
     },
@@ -65,9 +66,15 @@ pub(crate) enum Command {
     Reload,
 }
 
-pub(crate) fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
+pub(crate) fn command(config: Option<PathBuf>, command: Option<Command>) -> Result<()> {
     use crate::worker::config_edit;
     let path = config.unwrap_or_else(vendetta_base::config::default_path);
+    let Some(command) = command else {
+        if !crate::interactive::allowed() {
+            return crate::subcommand_help("config");
+        }
+        return crate::interactive::everyday(&path);
+    };
     match command {
         Command::Check => check(&path),
         Command::Show { key } => {
@@ -139,7 +146,7 @@ const UNCHANGED: &str = "Config unchanged";
 
 /// `vendetta config set KEY VALUE...`.
 fn set(path: &Path, key: &str, words: Vec<String>) -> Result<()> {
-    use crate::worker::config_edit;
+    use crate::{interactive, worker::config_edit};
     let (parts, node) = config_edit::resolve(path, key)?;
     let key = crate::config_keys::dotted(&parts);
     let typed = !words.is_empty() && words != ["-"];
@@ -148,26 +155,29 @@ fn set(path: &Path, key: &str, words: Vec<String>) -> Result<()> {
             let text = std::io::read_to_string(std::io::stdin()).context("Read the value")?;
             vec![text.trim_end_matches(['\n', '\r']).to_owned()]
         }
-        [] => anyhow::bail!("Give {key} a value, or `-` to read it from stdin"),
+        [] => {
+            anyhow::ensure!(
+                interactive::allowed(),
+                "Give {key} a value, or `-` to read it from stdin"
+            );
+            match interactive::setting(path, &parts)? {
+                interactive::Answer::Set(changed) => say(&changed),
+                interactive::Answer::Same => println!("No change"),
+                interactive::Answer::Left | interactive::Answer::Done => {}
+            }
+            return Ok(());
+        }
         _ => words,
     };
-    // On is more than a key: the plugin installed, and what it needs set.
-    if let [plugins, name, enabled] = parts.as_slice()
-        && plugins == "plugins"
-        && enabled == "enabled"
-    {
-        return match words.join(" ").as_str() {
-            "true" | "on" | "yes" => crate::plugins::switch::enable(name, path),
-            "false" | "off" | "no" => crate::plugins::switch::disable(name, path),
-            _ => anyhow::bail!("{key}: it takes on or off"),
-        };
+    if config_edit::enables(&parts) {
+        return crate::plugins::switch::set(&parts[1], &words, path);
     }
     let value = config_edit::read(&parts, node, &words)?;
     let credential = config_edit::credential(&parts, node, &value);
     anyhow::ensure!(
         !(credential && typed),
         "{key} looks like a password or token, which your shell would keep in its history: \
-         pipe it to `vendetta config set {key} -`"
+         run `vendetta config set {key}` and type it there, or pipe it to `vendetta config set {key} -`"
     );
     let changed = config_edit::set(path, &parts, node, &value)?;
     if credential {
@@ -181,7 +191,7 @@ fn set(path: &Path, key: &str, words: Vec<String>) -> Result<()> {
 }
 
 /// Says what a change did beside what was asked.
-fn say(changed: &crate::worker::config_edit::Changed) {
+pub(crate) fn say(changed: &crate::worker::config_edit::Changed) {
     if !changed.replaced.is_empty() {
         println!("In place of {}", changed.replaced.join(", "));
     }

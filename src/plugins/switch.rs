@@ -245,8 +245,17 @@ fn named(word: &str, config_path: &Path) -> Result<String> {
     }
 }
 
-/// `vendetta plugin enable WORD`: installs it, at a terminal, when it is not here; says
-/// what to run for the settings it lacks, and leaves it off until they are set.
+/// `vendetta config set plugins.NAME.enabled WORDS`: as `enable` and `disable` do.
+pub(crate) fn set(name: &str, words: &[String], config_path: &Path) -> Result<()> {
+    match words.join(" ").as_str() {
+        "true" | "on" | "yes" => enable(name, config_path),
+        "false" | "off" | "no" => disable(name, config_path),
+        _ => bail!("plugins.{name}.enabled: it takes on or off"),
+    }
+}
+
+/// `vendetta plugin enable WORD`: installs it when it is not here and asks for the
+/// settings it lacks, at a terminal; elsewhere says what to run, and leaves it off.
 pub(crate) fn enable(word: &str, config_path: &Path) -> Result<()> {
     let name = named(word, config_path)?;
     let row = |name: &str| -> Result<Row> {
@@ -265,31 +274,56 @@ pub(crate) fn enable(word: &str, config_path: &Path) -> Result<()> {
     }
     let lacking = lacks(&name, &Layers::read(config_path)?.effective());
     if !lacking.is_empty() {
-        let lines: Vec<String> = lacking
-            .iter()
-            .map(|(parts, node)| {
-                let key = config_keys::dotted(parts);
-                let example = if node.is_table() {
-                    ".secret REFERENCE"
+        if !crate::interactive::allowed() {
+            let lines: Vec<String> = lacking
+                .iter()
+                .map(|(parts, node)| {
+                    let key = config_keys::dotted(parts);
+                    let example = if node.is_table() {
+                        ".secret REFERENCE"
+                    } else {
+                        " VALUE"
+                    };
+                    format!(
+                        "  vendetta config set {key}{example}\n      {}",
+                        node.description()
+                    )
+                })
+                .collect();
+            bail!(
+                "{name} needs {} first:\n{}{}",
+                if lacking.len() == 1 {
+                    "a setting"
                 } else {
-                    " VALUE"
-                };
-                format!(
-                    "  vendetta config set {key}{example}\n      {}",
-                    node.description()
-                )
-            })
-            .collect();
-        bail!(
-            "{name} needs {} first:\n{}{}",
-            if lacking.len() == 1 {
-                "a setting"
-            } else {
-                "settings"
-            },
-            lines.join("\n"),
+                    "settings"
+                },
+                lines.join("\n"),
+                guide(&name)
+            );
+        }
+        println!(
+            "{name} needs {} to start.{}",
+            counted(lacking.len()),
             guide(&name)
         );
+        for (parts, _) in &lacking {
+            crate::interactive::setting_shown(config_path, parts)?;
+            let effective = Layers::read(config_path)?.effective();
+            if lacks(&name, &effective)
+                .iter()
+                .any(|(left, _)| left == parts)
+            {
+                bail!(
+                    "{name} {}: {} is not set",
+                    if now.on {
+                        "does not start"
+                    } else {
+                        "stays off"
+                    },
+                    config_keys::dotted(parts)
+                );
+            }
+        }
     }
     if row(&name)?.on {
         println!("{name} is on already: {}", row(&name)?.state);
@@ -307,6 +341,13 @@ pub(crate) fn enable(word: &str, config_path: &Path) -> Result<()> {
     config_reload::applied(config_path, &parts);
     started(&name, config_path);
     Ok(())
+}
+
+fn counted(count: usize) -> String {
+    match count {
+        1 => "one setting".to_owned(),
+        count => format!("{count} settings"),
+    }
 }
 
 /// Where plugin `name`'s guide is, on a line of its own.
