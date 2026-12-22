@@ -499,6 +499,10 @@ button.task__check:hover .task__box {
 .project-group .list {
   margin-inline: calc(-2 * var(--space-xs));
 }
+/* Loading rows start where the rows will. */
+:is(.screen--tasks .screen__col, .project-group) > .skeletons {
+  padding-inline: 0;
+}
 .project-file__about {
   align-items: center;
 }
