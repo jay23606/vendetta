@@ -242,6 +242,8 @@ pub struct Secrets {
     pub(crate) providers: Box<dyn Providers>,
     pub(crate) config: ReadConfig,
     pub(crate) publish: Mutex<Option<Publish>>,
+    /// Whether the worker is stopping, and so keeps no value.
+    pub(crate) stopping: Mutex<Option<fn() -> bool>>,
     pub(crate) alert: Mutex<Option<Alert>>,
     /// The pending config hash the owner was last alerted of.
     pub(crate) alerted: Mutex<Option<String>>,
@@ -369,6 +371,7 @@ impl Secrets {
             providers,
             config,
             publish: Mutex::new(None),
+            stopping: Mutex::new(None),
             alert: Mutex::new(None),
             alerted: Mutex::new(None),
             coordinator: Mutex::new(None),
@@ -390,9 +393,11 @@ impl Secrets {
         })
     }
 
-    /// Where secrets events go: the worker's control server.
-    pub fn install(&self, publish: Publish) {
+    /// Where secrets events go, and whether the worker is `stopping`: its
+    /// control server's.
+    pub fn install(&self, publish: Publish, stopping: fn() -> bool) {
         *self.publish.lock().unwrap() = Some(publish);
+        *self.stopping.lock().unwrap() = Some(stopping);
     }
 
     /// Runs the upkeep: each minute, ends requests and grants past their

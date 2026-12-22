@@ -95,7 +95,13 @@ impl Secrets {
                 .fields
                 .values()
                 .all(|value| (1..=MAX_VALUE).contains(&value.expose().len()));
-        match ErrorCode::of(&text) {
+        let code = ErrorCode::of(&text);
+        let stopping = *self.stopping.lock().unwrap();
+        if code != Some(ErrorCode::Denied) && stopping.is_some_and(|stopping| stopping()) {
+            // No code: the caller hands its value to the next worker (`hold`).
+            return anyhow::anyhow!("worker_stopping: the worker is restarting ({text})");
+        }
+        match code {
             Some(ErrorCode::Pending) => return failed,
             Some(ErrorCode::Denied) => return anyhow::anyhow!("{text}; the value is dropped"),
             _ if !bounded => return failed,

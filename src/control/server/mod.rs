@@ -256,7 +256,7 @@ impl Server {
         crate::control::requests::install(crate::control::requests::open_worker());
         // The worker's own service calls announce themselves here.
         vendetta_plugins::services::install(server.publisher());
-        vendetta_people::secrets::worker().install(server.publisher());
+        vendetta_people::secrets::worker().install(server.publisher(), stopping);
         vendetta_agents::agents::harness_plugins::install(&server.path, server.publisher());
         vendetta_projects::projects::registry::install(server.publisher());
         vendetta_people::people::sandboxes::host_calls::install(server.publisher());

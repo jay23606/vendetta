@@ -209,9 +209,9 @@ minted with it; `--github-api https://HOST/api/v3` for GitHub Enterprise. While 
 one password manager with a vault of that name; when several have one, the command
 names them and takes `--vault pass://Agents`. With `--from`, the command after `--` runs only once
 the vault is known to take the save and you allowed it. If the save still fails, Vendetta
-keeps the value in the worker's memory for 10 minutes, never on disk, and prints a request:
-the same command with `--request ID` saves it, to another `--vault` if need be, without
-making a new token.
+keeps the value in the worker's memory for 10 minutes, or until it restarts, and never on
+disk. It prints a request: the same command with `--request ID` saves the value, to
+another `--vault` if need be, without making a new token.
 
 ## Filling a page in a browser
 

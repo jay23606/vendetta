@@ -549,3 +549,15 @@ yolo = true"#,
     let text = words(check(&setup, &me(), args("Private")));
     assert!(text.starts_with("secrets_not_found: "), "{text}");
 }
+
+#[test]
+fn a_stopping_worker_promises_to_keep_nothing() {
+    let setup = setup();
+    *setup.secrets.stopping.lock().unwrap() = Some(|| true);
+    *setup.fails.lock().unwrap() = Some(error(ErrorCode::Unavailable, "it stopped"));
+    let text = words(setup.secrets.save(&Who::Owner, plain("Agents"), &stop()));
+    assert!(text.starts_with("worker_stopping: "), "{text}");
+    // A card with the value on it ends with this worker too.
+    let text = words(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    assert!(text.starts_with("worker_stopping: "), "{text}");
+}
