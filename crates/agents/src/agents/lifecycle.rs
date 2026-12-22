@@ -351,71 +351,77 @@ fn orphaned_from(
     conversation: &str,
     source: &dyn Fn(&str) -> Result<Vec<BoundTopic>>,
 ) -> Result<Vec<Entry>> {
-    // Another worker's conversation, or a sandbox's: its chats here are
-    // bound to processes of that worker or sandbox.
-    let (worker, sandbox, own) = match vendetta_protocol::worker_identity(conversation) {
-        Some((worker, inner)) => (Some(worker), None, inner),
-        None => match vendetta_protocol::sandbox_identity(conversation) {
-            Some((sandbox, inner)) => (None, Some(sandbox), inner),
-            None => (None, None, conversation),
-        },
-    };
-    let session = match vendetta_protocol::conversation_identity(own) {
-        Some((_, session)) => session,
-        // A conversation without a session is its process.
-        None if vendetta_protocol::process_identity(own).is_some() => "",
-        None => return Ok(Vec::new()),
-    };
+    if session_of(conversation).is_none() {
+        return Ok(Vec::new());
+    }
     let mut processes: Vec<String> = source(conversation)?
         .into_iter()
-        .filter_map(|topic| match (worker, sandbox) {
-            (Some(worker), _) => vendetta_protocol::worker_identity(&topic.process_key)
-                .filter(|(id, _)| *id == worker)
-                .map(|(_, inner)| inner.to_owned()),
-            (None, Some(sandbox)) => vendetta_protocol::sandbox_identity(&topic.process_key)
-                .filter(|(name, _)| *name == sandbox)
-                .map(|(_, inner)| inner.to_owned()),
-            (None, None) => Some(topic.process_key),
-        })
+        .map(|topic| topic.process_key)
         .collect();
     processes.sort();
     processes.dedup();
     Ok(processes
         .iter()
-        .filter_map(|process| {
-            let (boot, provider, pid, start) = vendetta_protocol::process_identity(process)?;
-            let entry = Entry {
-                boot: boot.into(),
-                server: match (worker, sandbox) {
-                    (Some(id), _) => format!("{}{id}", vendetta_protocol::history::WORKER_SERVER),
-                    (None, Some(name)) => {
-                        format!("{}{name}", vendetta_protocol::history::SANDBOX_SERVER)
-                    }
-                    (None, None) => String::new(),
-                },
-                managed: false,
-                pane: String::new(),
-                tmux_session: String::new(),
-                provider: provider.into(),
-                pid,
-                process_start: start.into(),
-                session_id: session.into(),
-                cwd: String::new(),
-                session_file: String::new(),
-                session_profile_id: None,
-                exited: true,
-                state: crate::agents::discovery::State::Unknown,
-                activity: None,
-                detail: String::new(),
-                updated_ms: 0,
-                title: String::new(),
-                project: String::new(),
-                tab: String::new(),
-                background: Vec::new(),
-            };
-            (entry.conversation() == conversation && entry.process_exited()).then_some(entry)
-        })
+        .filter_map(|process| exited_entry(conversation, process))
         .collect())
+}
+
+/// Whose `key` is: `server` as an entry of that worker or sandbox has it
+/// (empty: this worker's own), and the key there.
+fn origin(key: &str) -> (String, &str) {
+    use vendetta_protocol::history::{SANDBOX_SERVER, WORKER_SERVER};
+    if let Some((worker, inner)) = vendetta_protocol::worker_identity(key) {
+        return (format!("{WORKER_SERVER}{worker}"), inner);
+    }
+    match vendetta_protocol::sandbox_identity(key) {
+        Some((sandbox, inner)) => (format!("{SANDBOX_SERVER}{sandbox}"), inner),
+        None => (String::new(), key),
+    }
+}
+
+/// A conversation key's session: none in one that is its process.
+fn session_of(conversation: &str) -> Option<&str> {
+    let (_, own) = origin(conversation);
+    match vendetta_protocol::conversation_identity(own) {
+        Some((_, session)) => Some(session),
+        None => vendetta_protocol::process_identity(own).map(|_| ""),
+    }
+}
+
+/// The exited entry of `conversation` in `process`, from their keys alone:
+/// none while that process runs here, or when it is not one of that
+/// conversation's worker or sandbox.
+pub fn exited_entry(conversation: &str, process: &str) -> Option<Entry> {
+    let session = session_of(conversation)?;
+    let (server, own) = origin(process);
+    if server != origin(conversation).0 {
+        return None;
+    }
+    let (boot, provider, pid, start) = vendetta_protocol::process_identity(own)?;
+    let entry = Entry {
+        boot: boot.into(),
+        server,
+        managed: false,
+        pane: String::new(),
+        tmux_session: String::new(),
+        provider: provider.into(),
+        pid,
+        process_start: start.into(),
+        session_id: session.into(),
+        cwd: String::new(),
+        session_file: String::new(),
+        session_profile_id: None,
+        exited: true,
+        state: crate::agents::discovery::State::Unknown,
+        activity: None,
+        detail: String::new(),
+        updated_ms: 0,
+        title: String::new(),
+        project: String::new(),
+        tab: String::new(),
+        background: Vec::new(),
+    };
+    (entry.conversation() == conversation && entry.process_exited()).then_some(entry)
 }
 
 /// How long a plugin has to say what it bound.

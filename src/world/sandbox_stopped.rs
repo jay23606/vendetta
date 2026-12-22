@@ -6,6 +6,7 @@
 //! - `vendetta agent send` to one resumes it inside, then sends once;
 //! - `delete_history` takes the plan as `plan_history_deletion` gave it,
 //!   and the entry is never listed again;
+//! - `delete_agent` of one still running is in the host's journal of deletions too;
 //! - launches a sandbox cannot take are refused with their reason.
 
 use super::sandbox::Host;
@@ -187,6 +188,47 @@ fn a_stopped_sandboxs_conversations_read_exited_and_resume_inside() {
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+
+    // `delete_agent`, as the apps and a manager delete one: the host's journal
+    // says so, where its chats and plugins read it.
+    host.worker
+        .call(
+            "create_agent",
+            json!({"project": NAME, "provider": "fixture", "cwd": host.repos[NAME]}),
+        )
+        .unwrap();
+    let mut next = Value::Null;
+    wait("a second agent idle", || {
+        next = host
+            .agents(NAME)
+            .into_iter()
+            .find(|agent| agent["state"] == "idle" && agent["session_id"] != "")
+            .unwrap_or(Value::Null);
+        !next.is_null()
+    });
+    let deleted = host
+        .worker
+        .as_agent(
+            &owner,
+            "delete_agent",
+            json!({"agent": next["conversation_key"]}),
+        )
+        .unwrap();
+    assert_eq!(deleted["deleted"], true, "{deleted}");
+    use vendetta_agents::agents::lifecycle;
+    let journal = host
+        .worker
+        .run(|| lifecycle::list(&lifecycle::directory()))
+        .unwrap();
+    let request = journal
+        .iter()
+        .find(|request| next["conversation_key"] == request.conversation_key.as_str())
+        .expect("a request for the sandbox agent");
+    assert!(
+        next["process_key"] == request.process_key.as_str()
+            && request.state != lifecycle::State::Prepared,
+        "{request:?}"
+    );
 
     // Launches a sandbox cannot take.
     let refused = host

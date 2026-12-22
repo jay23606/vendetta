@@ -27,15 +27,12 @@ pub struct Watch {
     moved: Arc<Mutex<Moved>>,
 }
 
-/// The folders whose changes move a repo's refs: its branches and origin's,
-/// each folder of them (branch names may hold `/`), and the common folder
-/// itself for `packed-refs`.
+/// The folders whose changes move a repo's refs: its branches and its remotes',
+/// each folder of them (branch names may hold `/`), `refs` for the first of
+/// either, and the common folder itself for `packed-refs`.
 fn folders(common: &Path) -> Vec<PathBuf> {
-    let mut out = vec![common.to_path_buf()];
-    let mut walk = vec![
-        common.join("refs/heads"),
-        common.join("refs/remotes/origin"),
-    ];
+    let mut out = vec![common.to_path_buf(), common.join("refs")];
+    let mut walk = vec![common.join("refs/heads"), common.join("refs/remotes")];
     while let Some(dir) = walk.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -239,6 +236,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let common = temp.path().join("repo.git");
         std::fs::create_dir_all(common.join("refs/heads/team")).unwrap();
+        std::fs::create_dir_all(common.join("refs/remotes/fork")).unwrap();
         let watch = Watch::new();
         assert!(watch.works());
         watch.watch(std::slice::from_ref(&common));
@@ -264,5 +262,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(watch.pending(), "packed-refs moves it too");
+        std::thread::sleep(Duration::from_millis(60));
+        watch.settled(Duration::from_millis(50));
+        std::fs::write(common.join("refs/remotes/fork/a"), "z\n").unwrap();
+        let start = Instant::now();
+        while !watch.pending() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(watch.pending(), "so does any remote's branch");
     }
 }
