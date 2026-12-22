@@ -184,6 +184,21 @@ impl Router {
             self.state.notices.pop();
             return done(self.save());
         }
+        if current.state == AgentState::Approval {
+            if command == Some("/stop") {
+                // It ends no turn here, but drops what waits, as with a dialog.
+                if let Some(dropped) = self.drop_held(&key)? {
+                    return done(self.notice(
+                        &update.destination,
+                        &format!(
+                            "The agent waits on an approval; no interrupt was sent. {dropped}"
+                        ),
+                    ));
+                }
+            } else if self.holds_behind_approval(index, update) {
+                return done(self.hold_behind_approval(update, &current));
+            }
+        }
         if matches!(current.state, AgentState::Approval | AgentState::Unknown) {
             let reason = if current.state == AgentState::Approval {
                 Refusal::Approval

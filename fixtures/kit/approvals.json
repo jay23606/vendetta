@@ -17,6 +17,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval.",
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -39,6 +40,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Allowed · runs once",
         "note": null
@@ -80,6 +82,7 @@
         ],
         "diff_folded": 4,
         "reason": "Edits need approval",
+        "agent": null,
         "open": false,
         "outcome": "Denied",
         "note": null
@@ -135,6 +138,7 @@
         ],
         "diff_folded": 4,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": null
@@ -166,6 +170,7 @@
         ],
         "diff_folded": 2,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -186,6 +191,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -209,6 +215,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": true,
         "outcome": null,
         "note": null
@@ -234,6 +241,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "The agent exited. Send a message to continue its conversation."
@@ -259,6 +267,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable: the agent restarted."
@@ -284,6 +293,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable: Vendetta restarted. One still open is asked again."
@@ -309,6 +319,7 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable: it closed or changed in the agent's terminal."
@@ -334,9 +345,57 @@
         "diff": [],
         "diff_folded": 0,
         "reason": null,
+        "agent": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable from here: answer it in the agent's terminal."
+      }
+    },
+    {
+      "approval": {
+        "tool": "Bash",
+        "code": "mkdir -p exp",
+        "agent": "Adversarial review",
+        "terminal": true
+      },
+      "card": {
+        "kind": "terminal",
+        "tool": "Bash",
+        "title": "Bash",
+        "code": "mkdir -p exp",
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "reason": null,
+        "agent": "Adversarial review",
+        "open": true,
+        "outcome": null,
+        "note": "Answer it in the agent's terminal. Messages you send wait until then."
+      }
+    },
+    {
+      "approval": {
+        "tool": "Bash",
+        "code": "mkdir -p exp",
+        "agent": "Adversarial review",
+        "terminal": true,
+        "decision": "closed"
+      },
+      "card": {
+        "kind": "terminal",
+        "tool": "Bash",
+        "title": "Bash",
+        "code": "mkdir -p exp",
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "reason": null,
+        "agent": "Adversarial review",
+        "open": false,
+        "outcome": "Closed",
+        "note": null
       }
     }
   ],

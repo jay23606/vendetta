@@ -427,6 +427,8 @@ mod tests {
                 old: None,
                 new: None,
                 reason: None,
+                agent: None,
+                terminal: false,
                 decision: None,
                 answerable: None,
             });
@@ -526,6 +528,8 @@ mod tests {
                 old: None,
                 new: None,
                 reason: None,
+                agent: None,
+                terminal: false,
                 decision: None,
                 answerable: None,
             });

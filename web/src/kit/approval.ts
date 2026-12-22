@@ -21,7 +21,9 @@ export interface ApprovalCard {
   /** How many of `diff` show before the card is opened. */
   diff_folded: number;
   reason: string | null;
-  /** The owner can still answer it. */
+  /** The subagent whose call asks, by its task. */
+  agent: string | null;
+  /** Its dialog is open; its buttons answer it, unless `note` says only the terminal does. */
   open: boolean;
   /** How it ended, as the folded line says. */
   outcome: string | null;

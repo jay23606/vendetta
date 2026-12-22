@@ -50,6 +50,13 @@ struct ApprovalCardView: View {
                 Button(action: toggle) { settledLine(open: true) }
                     .buttonStyle(.plain)
             }
+            if let agent = card.agent {
+                Text("Subagent: \(agent)")
+                    .font(.footnote)
+                    .foregroundStyle(Quiet.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("approval-agent")
+            }
             Text(card.title)
                 .font(Quiet.Fonts.heading)
                 .foregroundStyle(Quiet.ink)

@@ -8,6 +8,10 @@ use crate::markdown::{self, ToolKind};
 use serde::{Deserialize, Serialize};
 use vendetta_app_wire::{AnswerBy, Answerable, Approval, ApprovalDecision, UnanswerableReason};
 
+/// An open dialog's line where only the agent's terminal can answer it.
+pub const TERMINAL_NOTE: &str =
+    "Answer it in the agent's terminal. Messages you send wait until then.";
+
 /// Lines a command or an edit shows before it is opened.
 pub const FOLDED_LINES: usize = 4;
 
@@ -39,7 +43,10 @@ pub struct ApprovalCard {
     /// How many of `diff` show before the card is opened; all when it is short.
     pub diff_folded: u32,
     pub reason: Option<String>,
-    /// While the dialog is open, the owner can answer it.
+    /// The subagent whose call asks, by its task.
+    pub agent: Option<String>,
+    /// While the dialog is open; its buttons answer it, unless `note` says
+    /// only the terminal does.
     pub open: bool,
     /// How it ended, as the folded line says: `Allowed · runs once`, `Denied`, `Closed`.
     pub outcome: Option<String>,
@@ -172,11 +179,16 @@ pub fn card(approval: &Approval) -> ApprovalCard {
         diff,
         diff_folded,
         reason: text(&approval.reason),
+        agent: text(&approval.agent),
         open: approval.decision.is_none(),
         outcome: approval
             .decision
             .map(|decision| outcome(decision).to_owned()),
-        note: answerable_note(approval.answerable.as_ref()),
+        note: if approval.terminal && approval.decision.is_none() {
+            Some(TERMINAL_NOTE.to_owned())
+        } else {
+            answerable_note(approval.answerable.as_ref())
+        },
     }
 }
 

@@ -116,7 +116,7 @@ export function ApprovalBanner({ project, call, answerable }: { project?: string
       </span>
       {call && <code className="approval__call">{toolText(call)}</code>}
       <p>
-        <Hand size={14} aria-hidden /> {answerable ? "Answer it below, or in the agent’s terminal." : "Review it in the agent’s terminal. Vendetta never approves provider dialogs."}
+        <Hand size={14} aria-hidden /> {answerable ? "Answer it below, or in the agent’s terminal." : "Answer it in the agent’s terminal. Messages you send wait until then."}
       </p>
     </div>
   );

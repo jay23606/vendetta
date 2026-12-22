@@ -389,6 +389,48 @@ fn an_answerable_permission_dialog_shows_allow_and_deny_in_the_app() {
     }));
 }
 
+/// A subagent's dialog is its terminal's to answer: the card says who asks
+/// and what for, offers no buttons, and the owner's message waits behind it.
+#[test]
+fn a_subagents_permission_dialog_shows_its_call_and_holds_messages() {
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    router.tick().unwrap();
+    let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
+    {
+        let mut harness = harness.lock();
+        harness.agents[0]["state"] = json!("approval");
+        harness.approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
+            "input": {"command": "mkdir -p exp"}, "full": {"command": "mkdir -p exp\nls"},
+            "reason": null, "agent": "Adversarial review", "terminal": true}));
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    let cards = |hub: &crate::app::Hub| -> Vec<Value> {
+        app_messages(hub)
+            .into_iter()
+            .filter(|message| message.get("approval").is_some())
+            .collect()
+    };
+    let shown = cards(&hub);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(shown[0].get("buttons").is_none());
+    assert_eq!(
+        shown[0]["approval"],
+        json!({"tool": "Bash", "code": "mkdir -p exp\nls",
+               "agent": "Adversarial review", "terminal": true})
+    );
+    // Alone now, and the agent's own: a card that can be answered follows it.
+    harness.lock().approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
+        "input": {"command": "mkdir -p exp"}, "reason": null}));
+    router.tick().unwrap();
+    let shown = cards(&hub);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert_eq!(shown[0]["approval"]["decision"], "closed");
+    assert!(shown[0]["approval"].get("answerable").is_none());
+    assert!(shown[1].get("buttons").is_some());
+    assert_eq!(app_topic(&hub)["id"], topic.as_str());
+}
+
 #[test]
 fn an_edit_approval_is_a_card_that_says_how_it_ended_in_place() {
     for (label, decision) in [("Allow once", "allowed"), ("Deny", "denied")] {

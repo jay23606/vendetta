@@ -471,11 +471,11 @@ pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, S
         let read = worker.call("read_agent_approval", json!({"id": id}))?;
         let approval = &read["approval"];
         return match approval["id"].as_str() {
-            Some(approval_id) => Ok(Answers::Approval {
+            Some(approval_id) if approval["terminal"] != true => Ok(Answers::Approval {
                 approval: approval_id.to_owned(),
                 tool: text(&approval["tool"]).to_owned(),
             }),
-            None => Ok(Answers::Elsewhere),
+            _ => Ok(Answers::Elsewhere),
         };
     }
     let read = worker.call("read_agent_question", json!({"id": id}))?;

@@ -438,6 +438,8 @@ fn muted() -> Value {
         old: None,
         new: None,
         reason: None,
+        agent: None,
+        terminal: false,
         decision: None,
         answerable: Some(wire::Answerable::NOW),
     });

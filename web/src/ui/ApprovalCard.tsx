@@ -41,6 +41,7 @@ export function ApprovalCard({ card, message, place, buttons: shown }: { card: C
       )}
       {full && (
         <div className="approval-card__body">
+          {card.agent && <p className="approval-card__agent" data-testid="approval-agent">Subagent: {card.agent}</p>}
           <h3 className="approval-card__title">{card.title}</h3>
           {card.path && card.path !== card.title && (
             <div className="approval-card__path" title={card.path}>

@@ -359,12 +359,16 @@ public struct WireApproval: Codable, Equatable, Sendable {
 	public let new: String?
 	/// Why the provider asks.
 	public let reason: String?
+	/// The subagent whose call asks, by its task; absent for the agent's own.
+	public let agent: String?
+	/// Only the agent's terminal can answer it: the message has no buttons.
+	public let terminal: Bool?
 	/// Absent while the dialog is open.
 	public let decision: WireApprovalDecision?
 	/// How it can be answered from here.
 	public let answerable: WireAnswerable?
 
-	public init(tool: String, title: String?, code: String?, path: String?, old: String?, new: String?, reason: String?, decision: WireApprovalDecision?, answerable: WireAnswerable?) {
+	public init(tool: String, title: String?, code: String?, path: String?, old: String?, new: String?, reason: String?, agent: String?, terminal: Bool?, decision: WireApprovalDecision?, answerable: WireAnswerable?) {
 		self.tool = tool
 		self.title = title
 		self.code = code
@@ -372,6 +376,8 @@ public struct WireApproval: Codable, Equatable, Sendable {
 		self.old = old
 		self.new = new
 		self.reason = reason
+		self.agent = agent
+		self.terminal = terminal
 		self.decision = decision
 		self.answerable = answerable
 	}

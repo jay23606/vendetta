@@ -290,6 +290,9 @@ pub(super) struct ApprovalMenu {
     pub(super) message: String,
     /// Binds the buttons to this menu.
     pub(super) token: String,
+    /// Shown without buttons: only the agent's terminal answers it.
+    #[serde(default)]
+    pub(super) terminal: bool,
 }
 
 /// A dialog the agent waits on in its terminal that the chat was told of.
@@ -315,6 +318,12 @@ pub(super) struct OpenApproval {
     pub(super) full: BTreeMap<String, String>,
     #[serde(default)]
     pub(super) reason: Option<String>,
+    /// The subagent whose call asks, by its task.
+    #[serde(default)]
+    pub(super) agent: Option<String>,
+    /// Only the agent's terminal can answer it.
+    #[serde(default)]
+    pub(super) terminal: bool,
 }
 
 impl OpenApproval {
@@ -329,7 +338,11 @@ impl OpenApproval {
     /// The call, as the owner reads it before deciding.
     pub(super) fn text(&self) -> String {
         let shown = self.shown();
-        let mut text = format!("Approval needed\n\n{}", self.tool);
+        let mut text = "Approval needed\n\n".to_owned();
+        if let Some(agent) = &self.agent {
+            text.push_str(&format!("Subagent: {agent}\n"));
+        }
+        text.push_str(&self.tool);
         if let Some(shown) = shown {
             text.push_str(&format!(": {shown}"));
         }
@@ -342,6 +355,9 @@ impl OpenApproval {
         }
         if let Some(reason) = self.reason.as_deref().filter(|reason| !reason.is_empty()) {
             text.push_str(&format!("\n\n{reason}"));
+        }
+        if self.terminal {
+            text.push_str("\n\nAnswer it in the agent's terminal.");
         }
         text
     }
@@ -383,8 +399,10 @@ impl OpenApproval {
             old: text("old_string"),
             new: text("new_string").or_else(|| text("content")),
             reason: self.reason.clone().filter(|reason| !reason.is_empty()),
+            agent: self.agent.clone(),
+            terminal: self.terminal,
             decision: None,
-            answerable: Some(crate::app_wire::Answerable::NOW),
+            answerable: (!self.terminal).then_some(crate::app_wire::Answerable::NOW),
         }
     }
 }

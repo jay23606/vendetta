@@ -432,6 +432,22 @@ impl Router {
     /// through every normal guard. Held only in memory, like a resume's.
     /// A chat that marks no message waiting (Telegram, Discord) says so.
     pub(super) fn hold_behind_question(&mut self, update: &Incoming, agent: &Agent) -> Result<()> {
+        self.hold_behind(update, agent, "the question above is answered")
+    }
+
+    /// The same behind a permission dialog, answered here or in the terminal.
+    pub(super) fn hold_behind_approval(&mut self, update: &Incoming, agent: &Agent) -> Result<()> {
+        self.hold_behind(update, agent, "its permission dialog is answered")
+    }
+
+    /// Whether `update` can wait behind the agent's permission dialog: any
+    /// message of the chat the agent is bound to, never a press.
+    pub(super) fn holds_behind_approval(&self, index: usize, update: &Incoming) -> bool {
+        update.callback.is_none()
+            && self.state.topics[index].destination.as_ref() == Some(&update.destination)
+    }
+
+    fn hold_behind(&mut self, update: &Incoming, agent: &Agent, until: &str) -> Result<()> {
         let key = agent.conversation_key.clone();
         let before = self.held_prompts.get(&key).map_or(0, |held| held.len());
         self.hold_question_input(update, &key, &agent.process_key)?;
@@ -455,10 +471,10 @@ impl Router {
         if !marked {
             self.notice(
                 &update.destination,
-                if is_command(update) {
-                    "Held: it goes to the agent once the question above is answered. Messages you send meanwhile wait behind it."
+                &if is_command(update) {
+                    format!("Held: it goes to the agent once {until}. Messages you send meanwhile wait behind it.")
                 } else {
-                    "Held: it goes to the agent once the question above is answered."
+                    format!("Held: it goes to the agent once {until}.")
                 },
             )?;
         }
@@ -627,8 +643,9 @@ impl Router {
         Ok(id)
     }
 
-    /// Shows Allow/Deny for the agent's open permission dialog where the owner
-    /// can answer it, and takes them away once it closes. True while shown.
+    /// Shows the agent's open permission dialog, with Allow/Deny where the
+    /// owner can answer it from here, and settles it once it closes. True
+    /// while shown.
     pub(super) fn sync_approval(&mut self, index: usize, agent: &Agent) -> Result<bool> {
         if !self.transport.capabilities().approval_buttons {
             return Ok(false);
@@ -645,6 +662,7 @@ impl Router {
         let current = self.state.topics[index].approval.clone();
         if let (Some(menu), Some(open)) = (&current, &open)
             && menu.id == open.id
+            && menu.terminal == open.terminal
             && menu.process_key == agent.process_key
         {
             return Ok(true);
@@ -662,11 +680,12 @@ impl Router {
             } else {
                 Why::Restarted
             };
+            // One the terminal alone answers never could be from here.
             let _ = self.effect()?.settle_approval(
                 &destination,
                 &menu.message,
                 crate::app_wire::ApprovalDecision::Closed,
-                Some(Answerable::no_longer(why)),
+                (!menu.terminal).then(|| Answerable::no_longer(why)),
             );
         }
         let Some(open) = open else {
@@ -683,10 +702,12 @@ impl Router {
         let mut parts = self.transport.render(&open.text(), Format::Plain)?;
         let last = parts.last_mut().context("Approval has no visible text")?;
         last.payload["approval"] = serde_json::to_value(open.card())?;
-        last.payload["reply_markup"] = json!({"inline_keyboard": [[
-            {"text": "Allow once", "callback_data": format!("a:{token}:allow")},
-            {"text": "Deny", "callback_data": format!("a:{token}:deny")},
-        ]]});
+        if !open.terminal {
+            last.payload["reply_markup"] = json!({"inline_keyboard": [[
+                {"text": "Allow once", "callback_data": format!("a:{token}:allow")},
+                {"text": "Deny", "callback_data": format!("a:{token}:deny")},
+            ]]});
+        }
         let count = parts.len();
         for (chunk, part) in parts.iter().enumerate() {
             self.active()?;
@@ -708,6 +729,7 @@ impl Router {
                     process_key: agent.process_key.clone(),
                     message,
                     token: token.clone(),
+                    terminal: open.terminal,
                 });
             } else {
                 self.approval_send(agent, |router| router.delivery()?.send(&destination, part))

@@ -300,7 +300,7 @@ the turn (an interrupt) and what waits for it goes at once as the next turn; a
 toast says how it went. One the turn took meanwhile stops nothing: the turn goes on
 with it, and the toast says so; nor does one still waiting in a turn that took an
 earlier message, which goes when that turn ends. While one waits and Vendetta can still keep it from the
-agent (it waits behind a question, or the agent's harness holds it, as Claude's
+agent (it waits behind a question or an approval, or the agent's harness holds it, as Claude's
 does mid-turn), it carries `cancellable: true`, and clients offer Cancel beside
 Send now: `press` with `data: "n:cancel"` takes it back, never sent, and its
 receipt becomes `cancelled`; a toast says how it went, or that it already went.
@@ -858,9 +858,9 @@ message in the same topic, or one response of a running turn as `{id}~{index}`.
 A reply to an open question card or prompt answers it, one to media sends that media along,
 and one to any other text gives the agent up to 2,000 characters of that text as
 quoted context. A `reply_to` the server no longer holds fails the send, except
-with [marks](#marks). Any other message sent while the agent waits on a question
-is held with `receipt: waiting` and goes, in order, once the question is answered
-or cancelled; a worker restart while it is held reports it unsent.
+with [marks](#marks). Any other message sent while the agent waits on a question,
+and any at all sent while it waits on an approval, is held with `receipt: waiting`
+and goes, in order, once the question or permission dialog is answered or cancelled; a worker restart while it is held reports it unsent.
 
 ### Uploads
 
@@ -917,14 +917,16 @@ holds its prompt.` Sends are refused meanwhile, `terminal_prompt`. Once it close
 message is edited to say so; once a newer card or notice tells what the terminal shows, to
 `See the newer message below for what Claude's terminal shows.`
 
-A Claude Code session's main-loop permission dialog comes as a message naming the
+A Claude Code session's permission dialog comes as a message naming the
 call in its text, `Approval needed`, with `Allow once` and `Deny` buttons bound to that
 dialog of that process, and `approval`: `tool`, and when known `title` (what the call is
 for), `code` (the command or other argument), `path`, `old` and `new` (an edit's text
 and its replacement, or a write's content as `new`), and `reason` (why the provider
 asks). A press answers it once (`answer_agent_approval`): its buttons go and its
 `approval` gains `decision`, `allowed` or `denied`. Allowed, the call ends unrun and the
-agent makes it again, which runs once; denied, it is refused. When the dialog closes in
+agent makes it again, which runs once; denied, it is refused. One only the agent's
+terminal can answer has `terminal: true` and no buttons, and a subagent's has `agent`,
+its task. When the dialog closes in
 the terminal or changes, the buttons go with `decision: closed`; a `buttons_cleared`
 event for an approval a client holds means the same. Other dialogs appear only as
 topic state and a notice.

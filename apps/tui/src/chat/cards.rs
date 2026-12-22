@@ -268,6 +268,9 @@ pub(crate) fn approval_card(
         card.extend(lines);
     }
     if shown.open || opened {
+        if let Some(agent) = &shown.agent {
+            card.text(&format!("Subagent: {agent}"), dim());
+        }
         card.text(&shown.title, Style::default().add_modifier(Modifier::BOLD));
         if let Some(path) = shown.path.as_ref().filter(|path| **path != shown.title) {
             card.text(path, dim());

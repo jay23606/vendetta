@@ -4924,7 +4924,12 @@ public struct ApprovalCard {
     public var diffFolded: UInt32
     public var reason: String?
     /**
-     * While the dialog is open, the owner can answer it.
+     * The subagent whose call asks, by its task.
+     */
+    public var agent: String?
+    /**
+     * While the dialog is open; its buttons answer it, unless `note` says
+     * only the terminal does.
      */
     public var `open`: Bool
     /**
@@ -4963,7 +4968,11 @@ public struct ApprovalCard {
          * How many of `diff` show before the card is opened; all when it is short.
          */diffFolded: UInt32, reason: String?, 
         /**
-         * While the dialog is open, the owner can answer it.
+         * The subagent whose call asks, by its task.
+         */agent: String?, 
+        /**
+         * While the dialog is open; its buttons answer it, unless `note` says
+         * only the terminal does.
          */`open`: Bool, 
         /**
          * How it ended, as the folded line says: `Allowed · runs once`, `Denied`, `Closed`.
@@ -4981,6 +4990,7 @@ public struct ApprovalCard {
         self.diff = diff
         self.diffFolded = diffFolded
         self.reason = reason
+        self.agent = agent
         self.`open` = `open`
         self.outcome = outcome
         self.note = note
@@ -5021,6 +5031,9 @@ extension ApprovalCard: Equatable, Hashable {
         if lhs.reason != rhs.reason {
             return false
         }
+        if lhs.agent != rhs.agent {
+            return false
+        }
         if lhs.`open` != rhs.`open` {
             return false
         }
@@ -5043,6 +5056,7 @@ extension ApprovalCard: Equatable, Hashable {
         hasher.combine(diff)
         hasher.combine(diffFolded)
         hasher.combine(reason)
+        hasher.combine(agent)
         hasher.combine(`open`)
         hasher.combine(outcome)
         hasher.combine(note)
@@ -5067,6 +5081,7 @@ public struct FfiConverterTypeApprovalCard: FfiConverterRustBuffer {
                 diff: FfiConverterSequenceTypeDiffLine.read(from: &buf), 
                 diffFolded: FfiConverterUInt32.read(from: &buf), 
                 reason: FfiConverterOptionString.read(from: &buf), 
+                agent: FfiConverterOptionString.read(from: &buf), 
                 open: FfiConverterBool.read(from: &buf), 
                 outcome: FfiConverterOptionString.read(from: &buf), 
                 note: FfiConverterOptionString.read(from: &buf)
@@ -5083,6 +5098,7 @@ public struct FfiConverterTypeApprovalCard: FfiConverterRustBuffer {
         FfiConverterSequenceTypeDiffLine.write(value.diff, into: &buf)
         FfiConverterUInt32.write(value.diffFolded, into: &buf)
         FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionString.write(value.agent, into: &buf)
         FfiConverterBool.write(value.`open`, into: &buf)
         FfiConverterOptionString.write(value.outcome, into: &buf)
         FfiConverterOptionString.write(value.note, into: &buf)
@@ -19061,7 +19077,8 @@ public struct ToastSubject {
      */
     public var count: UInt32
     /**
-     * Muted, kept, made ephemeral; for release, that a manager was named.
+     * Muted, kept, made ephemeral; for release, that a manager was named; for
+     * set-choice, that the agent is still switching.
      */
     public var on: Bool
     /**
@@ -19084,7 +19101,8 @@ public struct ToastSubject {
          * How many agents it was about (assign), or managers set (managers).
          */count: UInt32, 
         /**
-         * Muted, kept, made ephemeral; for release, that a manager was named.
+         * Muted, kept, made ephemeral; for release, that a manager was named; for
+         * set-choice, that the agent is still switching.
          */on: Bool, 
         /**
          * More words: an ephemeral chat's idle time, a team's summary, a

@@ -65,6 +65,7 @@ final class KitFixturesTests: XCTestCase {
                            (expected["diff"].array ?? []).map { ($0["sign"].string ?? "") + ($0["text"].string ?? "") }, name)
             XCTAssertEqual(Double(card.diffFolded), expected["diff_folded"].number, name)
             XCTAssertEqual(card.reason, expected["reason"].string, name)
+            XCTAssertEqual(card.agent, expected["agent"].string, name)
             XCTAssertEqual(card.open, expected["open"].bool, name)
             XCTAssertEqual(card.outcome, expected["outcome"].string, name)
             XCTAssertEqual(card.note, expected["note"].string, name)

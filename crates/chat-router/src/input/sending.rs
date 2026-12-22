@@ -337,6 +337,15 @@ impl Router {
             {
                 return Ok(());
             }
+            // An approval opened as it went: it waits behind it.
+            if !deleted
+                && reason == vendetta_protocol::InputBlockReason::Approval
+                && images_empty
+                && let Some(index) = index
+                && self.holds_behind_approval(index, update)
+            {
+                return self.hold_behind_approval(update, current);
+            }
             self.refuse_input(update, Refusal::Worker(reason))?;
             if deleted {
                 return Ok(());

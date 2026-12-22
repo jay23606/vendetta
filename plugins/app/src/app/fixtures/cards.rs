@@ -275,6 +275,8 @@ pub(super) fn approval() -> Value {
         old: None,
         new: None,
         reason: Some("This requires explicit approval.".into()),
+        agent: None,
+        terminal: false,
         decision: None,
         answerable: Some(wire::Answerable::NOW),
     };
@@ -286,6 +288,8 @@ pub(super) fn approval() -> Value {
         old: Some("let a = 1;".into()),
         new: Some("let a = 2;".into()),
         reason: None,
+        agent: None,
+        terminal: false,
         decision: None,
         answerable: Some(wire::Answerable::NOW),
     };
