@@ -87,7 +87,7 @@ final class ManyChatsTests: XCTestCase {
     func testOpenScreensListAChatThatComesMeanwhile() async throws {
         let screens: [(String, AnyView)] = [
             ("project", AnyView(NavigationStack { ProjectView(project: "project-1") })),
-            ("search", AnyView(SearchSheet(query: "Zebra"))),
+            ("search", AnyView(SearchSheet(query: "Agent 21"))),
             ("add to manager", AnyView(ManagerPicker(members: ["t2"]) {})),
             ("managers", AnyView(ManagersSheet(topic: "t2"))),
             ("send to agent", AnyView(ForwardSheet(draft: "Hello"))),
@@ -114,7 +114,7 @@ final class ManyChatsTests: XCTestCase {
                 before = now
                 return still == 15
             }
-            let event: JSON = ["type": "topic", "seq": 1001, "topic": Self.topic(81, title: "Zebra")]
+            let event: JSON = ["type": "topic", "seq": 1001, "topic": Self.topic(81, title: "Agent 21 Zebra")]
             model.change { $0.applying(event).changes }
             XCTAssertNotNil(model.listing.topics["t81"])
             try await settle { Self.length(window) != before }

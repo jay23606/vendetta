@@ -15,8 +15,8 @@ struct NewChatScreen: View {
     /// Called once the agent is on its way.
     var started: () -> Void = {}
     /// A manager's chat: the new agent starts in its team.
-    var inTeam: String? = nil
-    /// The project and place it opened on.
+    @State private var inTeam: String?
+    /// The project, place and team it opened on.
     private let opened: [String?]
 
     @State private var text = ""
@@ -52,8 +52,8 @@ struct NewChatScreen: View {
     ) {
         self.draft = draft
         self.started = started
-        self.inTeam = inTeam
-        opened = [project, opensAt]
+        _inTeam = State(initialValue: inTeam)
+        opened = [project, opensAt, inTeam]
         _form = State(initialValue: NewAgentForm(opened: project, place: opensAt))
     }
 
@@ -226,7 +226,9 @@ struct NewChatScreen: View {
             if !model.forms.moving { model.openShared() }
         }
         .onChange(of: model.sharesCame) { if model.forms.takes(Draft.form) { takeShared() } }
-        .task {
+        // Again once connected: a form opened before that has no projects.
+        .task(id: model.isOnline) {
+            guard model.isOnline || !model.projectsLoaded else { return }
             if model.launchOptions == nil { await model.refreshLaunchOptions() }
             await model.refreshProjects()
         }
@@ -246,6 +248,7 @@ struct NewChatScreen: View {
         var kind: NewAgentSheet.Kind
         var form: NewAgentForm
         var opened: [String?]
+        var inTeam: String?
     }
 
     /// What it holds now; nil with nothing typed.
@@ -253,7 +256,7 @@ struct NewChatScreen: View {
         // What a page wrote is not the owner's until they change it.
         let words = text != draft && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard words || note != nil || !carried.isEmpty else { return nil }
-        return Draft(text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened)
+        return Draft(text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened, inTeam: inTeam)
     }
 
     private func load() {
@@ -266,7 +269,7 @@ struct NewChatScreen: View {
         note = note ?? kept.note
         // Opened with a page's words, or from elsewhere, it starts as that says.
         if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
-        if Self.resumes(kept.opened, in: opened, joins: draft != nil || inTeam != nil) { form = kept.form }
+        if Self.resumes(kept.opened, in: opened, paged: draft != nil) { (form, inTeam) = (kept.form, kept.inTeam) }
         form.manager = managing
         form.know(model.newAgentKnown)
     }
@@ -295,10 +298,10 @@ struct NewChatScreen: View {
         }
     }
 
-    /// Whether what was kept starts where it was to: opened from the same place, or from one that names none;
-    /// never with a page's words or in a team, which `joins`.
-    static func resumes(_ kept: [String?], in opened: [String?], joins: Bool) -> Bool {
-        kept == opened || (!joins && opened.allSatisfy { $0 == nil })
+    /// Whether what was kept starts where it was to, in its project and team: opened from the same place,
+    /// or, but with a page's words (`paged`), from one that names none.
+    static func resumes(_ kept: [String?], in opened: [String?], paged: Bool) -> Bool {
+        kept == opened || (!paged && opened.allSatisfy { $0 == nil })
     }
 
     /// The first message a page's `draft` opens it with: the draft, then what was typed before,

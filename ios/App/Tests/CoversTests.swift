@@ -17,15 +17,19 @@ final class CoversTests: XCTestCase {
     }
 
     private func synced() async -> AppModel {
+        let model = unconnected()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        return model
+    }
+
+    private func unconnected() -> AppModel {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("covers-\(UUID().uuidString)")
-        let model = AppModel(
+        return AppModel(
             factory: MockServer(),
             keychain: MemoryCredentialStore(StoredCredentials(server: URL(string: "wss://mock.invalid/v1")!, token: MockServer.token, device: "mock-device")),
             persistence: StatePersistence(url: base.appendingPathComponent("state.json")),
             blobs: BlobCache(directory: base.appendingPathComponent("blobs"), kept: base.appendingPathComponent("kept")))
-        model.start()
-        _ = await wait { model.isOnline && model.synced }
-        return model
     }
 
     private func wait(_ seconds: Double = 8, _ done: () -> Bool) async -> Bool {
@@ -423,16 +427,27 @@ final class CoversTests: XCTestCase {
         XCTAssertEqual(model.sharedProject, "shop")
     }
 
+    /// A form opened as the app starts, by a share say, has its projects once connected.
+    func testAFormOpenedBeforeTheConnectionReadsItsProjects() async throws {
+        let model = unconnected()
+        try show(NewChatScreen(), model)
+        let refused = await wait { model.projectsError != nil }
+        XCTAssertTrue(refused)
+        model.start()
+        let read = await wait { model.projectsLoaded }
+        XCTAssertTrue(read)
+    }
+
     private static func file(_ name: String) -> OutgoingAttachment {
         OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: name)
     }
 
-    /// A request written for a project stays with it in a form that names no other.
+    /// A request written for a project stays with it in a form that names no other, and with its team.
     func testAKeptRequestGoesToItsProject() {
-        XCTAssertTrue(NewChatScreen.resumes(["shop", nil], in: ["shop", nil], joins: true))
-        XCTAssertTrue(NewChatScreen.resumes(["shop", nil], in: [nil, nil], joins: false))
-        XCTAssertFalse(NewChatScreen.resumes(["shop", nil], in: ["dot", nil], joins: false))
-        XCTAssertFalse(NewChatScreen.resumes(["shop", nil], in: [nil, nil], joins: true))
+        XCTAssertTrue(NewChatScreen.resumes(["shop", nil, nil], in: ["shop", nil, nil], paged: true))
+        XCTAssertTrue(NewChatScreen.resumes(["shop", nil, "lead"], in: [nil, nil, nil], paged: false))
+        XCTAssertFalse(NewChatScreen.resumes(["shop", nil, nil], in: ["shop", nil, "lead"], paged: false))
+        XCTAssertFalse(NewChatScreen.resumes(["shop", nil, nil], in: [nil, nil, nil], paged: true))
     }
 
     /// A form opened anew while the first is still being sent is a form of its own.
