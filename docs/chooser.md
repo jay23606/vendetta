@@ -40,7 +40,7 @@ or worktree each runs in. Each agent's row ends with its folder and branch, such
 **n** starts a new agent in the selected project; its **Place** (←/→) is the project's
 default place, or any other, each shown with its OS, tags, and checkout there
 ([Managed agents](agents.md)). Its **Login**, after the harness, picks the login it runs on,
-such as "Claude · Coordinator" or "omp's own login", starting on the default for that place.
+such as "Claude on the coordinator" or "omp's own login", starting on the default for that place.
 A harness or login a [placement rule](configuration.md) denies on the place shows grayed with
 the reason and cannot launch; changing the place moves such a pick to the allowed default.
 The models offered are the picked login's. An exited chat with unread replies stays listed until you
