@@ -195,7 +195,10 @@ pub trait Backend: Send + Sync {
     /// Project sessions, with the lifetime they were read in.
     fn sessions(&self) -> Result<(String, Vec<Session>)>;
 
-    /// The last `lines` lines of a pane's screen and scrollback.
+    /// The last `lines` lines of a pane's screen and scrollback; with 0, its
+    /// screen alone, as its program drew it, however far a viewer scrolled
+    /// back. An error when it cannot be read, never an empty screen: what is
+    /// typed into the pane is decided by it.
     fn capture(&self, pane: &TerminalRef, lines: u32) -> Result<String>;
 
     /// A pane's visible screen with its text attributes; refused when

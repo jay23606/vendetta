@@ -87,7 +87,7 @@ you can, so an error means nothing happened.
 | `panes` | Every pane. |
 | `hosts` | The server identity of every host process the plugin knows, such as each Kitty it reaches, whether or not its panes could be listed just now. |
 | `sessions` | `[server identity, [Session]]`, read in that lifetime. |
-| `capture {pane, lines}` | The last `lines` lines of the pane's screen and scrollback, as text. |
+| `capture {pane, lines}` | The last `lines` lines of the pane's screen and scrollback, as text. With `lines` 0, the screen alone, as its program drew it, even while a viewer has scrolled back. Answer an `error` when it cannot be read, never an empty text: Vendetta looks for an open dialog there before it types. |
 | `screen {pane, viewer_tty}` | Its Screen. Refuse when `viewer_tty` is that pane's own terminal. |
 | `input_activity {server, pane, shown}` | An opaque string, with no control character, that changes whenever someone types into pane id `pane` of `server`, or who shows the pane at `shown` changes. |
 | `input_revisions` | An opaque fingerprint of every pane's input revision. |
