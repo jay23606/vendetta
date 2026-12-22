@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type OverviewAgent } from "../../kit/overview";
 import { type UiFilter, type UiOn, type PageLayout, NO_LAYOUT, filterKey, keptTrees, keptUiFilter, layoutOf, narrows, pathNode, teamOf, treesKey, withTrees } from "../../kit/ui";
+import { outOfReach } from "../../kit/rowLook";
 import { readLocal, writeLocal } from "../../model/storage";
 import { pageKey } from "../../model/slices/ui";
 import { store, useApp } from "../../model/store";
@@ -191,7 +192,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       // What a card takes is its own: the app's single keys (T for Tasks, the list's digits) go on only when it has none.
       if (event.key === "t") {
         const live = agent?.topic ? store.state.topics[agent.topic] : undefined;
-        if (live && live.state !== "exited") {
+        if (live && live.state !== "exited" && !outOfReach(live, store.endpoints)) {
           event.preventDefault();
           store.inspect(live.id);
         }
@@ -201,7 +202,8 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       const button = answer ? card?.querySelector<HTMLButtonElement>(`[data-answer="${answer}"]`) : null;
       if (button) {
         event.preventDefault();
-        button.click();
+        // Held down, it would answer the next card too.
+        if (!event.repeat) button.click();
       }
     };
     // Ahead of the app's own keys, which a key this screen took leaves alone.

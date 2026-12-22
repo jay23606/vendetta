@@ -1,9 +1,11 @@
 // Command mode's line: its state, what is said or heard, and Mute, Repeat, and End.
 import { Mic, MicOff, Repeat2, SkipForward, Square, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { store, useApp } from "../model/store";
+import { useAnswerGuard } from "./answerGuard";
 import { Button, cx } from "./common";
+import { usePriorityCards } from "./PriorityCards";
 import { covered, isTextField } from "./viewport";
 
 export function useNow(every: number, on = true): number {
@@ -59,6 +61,12 @@ export function LineBar() {
   // What the device hears now, where it recognises words itself.
   const live = useApp((s) => s.commandLine?.words.live ?? "");
 
+  const cards = usePriorityCards();
+  const guard = useAnswerGuard(cards);
+  /** An approval just took another's place: its keys hold still with its buttons. */
+  const held = useRef((): boolean => false);
+  held.current = () => cards.some((card) => card.kind === "approval" && guard(card.message));
+
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -90,6 +98,7 @@ export function LineBar() {
         const line = store.commandLine;
         if (!line) return;
         event.preventDefault();
+        if (event.repeat || held.current()) return;
         const text = line.answerLookedAt(letter === "a");
         if (text) store.showToast(text);
       }

@@ -2,8 +2,8 @@
 import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type Topic, sandboxDown, unreachableWorker } from "../kit/models";
-import { rowLook } from "../kit/rowLook";
+import { type Topic, unreachableWorker } from "../kit/models";
+import { reach, rowLook } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { ChatPicture, type Confirmation, MutedMark, PlaceLine, Spinner, UnreadBadge, cx, usePlace, TopicGlyph } from "./common";
@@ -130,9 +130,7 @@ export const TopicRow = memo(function TopicRow({
   const team_updating = useApp((s) => s.teamUpdating.has(topic.id));
   const look = rowLook({
     state: topic.state,
-    away,
-    sandbox_down: sandboxDown(topic.sandbox),
-    unlinked: !!topic.shared && topic.shared.state !== "linked",
+    ...reach(topic, away),
     muted: !!topic.muted,
     kept: !!topic.kept,
     unread: unreadCount,

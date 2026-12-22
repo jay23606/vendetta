@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import * as chat from "../kit/chatState";
 import { type PriorityCard, awayHosts, priorityCards } from "../model/priority";
 import { store, useApp } from "../model/store";
+import { useAnswerGuard } from "./answerGuard";
 import { AskCard } from "./AskCard";
 import { Button, SectionLabel } from "./common";
 
@@ -17,6 +18,7 @@ export function usePriorityCards(): PriorityCard[] {
 
 export function PriorityCards() {
   const cards = usePriorityCards();
+  const held = useAnswerGuard(cards);
   const approvals = cards.filter((c) => c.kind === "approval").length;
   const onCall = useApp((s) => !!s.commandLine);
   // Set aside for the call, as iOS's Back to call: they show again when a new one comes.
@@ -38,13 +40,14 @@ export function PriorityCards() {
         )}
       </SectionLabel>
       {cards.map((card) => (
-        <Card key={card.message} card={card} keys={approvals === 1 && card.kind === "approval"} />
+        <Card key={card.message} card={card} held={held} keys={approvals === 1 && card.kind === "approval"} />
       ))}
     </section>
   );
 }
 
-function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
+/** `held`: its answers take no press yet. */
+function Card({ card, held, keys }: { card: PriorityCard; held: (message: string) => boolean; keys: boolean }) {
   const pending = useApp((s) => (s.commandLine?.pending?.card.message === card.message ? s.commandLine.pending : undefined));
   const open = useApp((s) => s.command?.lookingAt?.topic === card.topic);
   const approval = card.kind === "approval";
@@ -81,12 +84,12 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
           {approval ? (
             <>
               {card.allow && (
-                <Button size="sm" variant="primary" onClick={() => store.commandLine?.answer(card, true)}>
+                <Button size="sm" variant="primary" onClick={() => !held(card.message) && store.commandLine?.answer(card, true)}>
                   {card.allow.text} {keys && <kbd className="key-hint">A</kbd>}
                 </Button>
               )}
               {card.deny && (
-                <Button size="sm" variant="secondary" onClick={() => store.commandLine?.answer(card, false)}>
+                <Button size="sm" variant="secondary" onClick={() => !held(card.message) && store.commandLine?.answer(card, false)}>
                   {card.deny.text} {keys && <kbd className="key-hint">D</kbd>}
                 </Button>
               )}
@@ -101,7 +104,7 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
                   variant="secondary"
                   onClick={() => {
                     const m = message();
-                    if (m) store.press(option, m);
+                    if (m && !held(card.message)) store.press(option, m);
                   }}
                 >
                   {option.text}

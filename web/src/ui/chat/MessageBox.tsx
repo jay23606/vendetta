@@ -257,12 +257,12 @@ function TerminalAnswer({ topic, info }: { topic: string; info: Topic }) {
   );
 }
 
-export function MessageBox({ topic, info, away, answerable, children }: { topic?: string; info?: Topic; away: boolean; /** A card in the chat takes the approval it waits for. */ answerable: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
+export function MessageBox({ topic, info, away, terminal, children }: { topic?: string; info?: Topic; away: boolean; /** It waits for an approval no card in the chat takes, its terminal here. */ terminal: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
   return (
     <div className="box">
       {topic && info?.start && <StartCard topic={topic} start={info.start} />}
       {topic && info && <Strip key={topic} topic={topic} info={info} away={away} />}
-      {topic && info?.state === "approval" && !away && !answerable && <TerminalAnswer topic={topic} info={info} />}
+      {topic && info && terminal && <TerminalAnswer topic={topic} info={info} />}
       {children}
     </div>
   );

@@ -11,8 +11,10 @@ import { formatTime, validZone } from "../kit/time";
 import { ago } from "../kit/words";
 import { type PriorityCard, awayHosts, openCards } from "../model/priority";
 import { routePath, store, useApp } from "../model/store";
+import { useAnswerGuard } from "./answerGuard";
 import { AskCard } from "./AskCard";
-import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx } from "./common";
+import { useStrip } from "./chat/strip";
+import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx, useShown } from "./common";
 import { useMinute } from "./minute";
 import { useMasterUsage } from "./plugin/UsagePart";
 import { standing, useRowWords } from "./rowWords";
@@ -91,8 +93,16 @@ function Notices() {
   );
 }
 
-/** A question with its options, or a call with every button its dialog has. */
-function Asking({ card }: { card: PriorityCard }) {
+const OpenChat = ({ topic }: { topic: string }) => (
+  <div className="card__actions">
+    <Button size="sm" onClick={() => store.show({ kind: "topic", topic })}>
+      Open
+    </Button>
+  </div>
+);
+
+/** A question with its options, or a call with every button its dialog has. `held`: its answers take no press yet. */
+function Asking({ card, held }: { card: PriorityCard; held: (message: string) => boolean }) {
   useMinute();
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
@@ -102,7 +112,9 @@ function Asking({ card }: { card: PriorityCard }) {
   const first = approval ? card.allow?.data : asked && questionCard(asked)?.options.find((option) => option.recommended)?.button.data;
   return (
     <AskCard topic={card.topic} state={approval ? "approval" : "question"} href={hrefOfTopic(card.topic)} says={card.text} code={approval ? card.code : undefined} end={<span className="num">{ago(card.ts)}</span>}>
-      {buttons.length > 0 && (
+      {buttons.length === 0 ? (
+        <OpenChat topic={card.topic} />
+      ) : (
         <div className="card__actions">
           {buttons.map((button) => (
             <Button
@@ -111,7 +123,7 @@ function Asking({ card }: { card: PriorityCard }) {
               variant={button.data === first ? "primary" : "secondary"}
               onClick={() => {
                 const m = message();
-                if (m) store.press(button, m);
+                if (m && !held(card.message)) store.press(button, m);
               }}
             >
               {button.text}
@@ -123,22 +135,19 @@ function Asking({ card }: { card: PriorityCard }) {
   );
 }
 
-/** One that waits with nothing to press here: out of usage, or a dialog only its chat or terminal answers. */
+/** One that waits with nothing to press here: out of usage, out of reach, or a dialog only its chat or terminal answers. */
 function Waiting({ topic }: { topic: string }) {
   const info = useApp((s) => s.state.topics[topic]);
   const since = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
-  const words = useRowWords(info);
+  const { state } = useShown(info);
+  const words = useRowWords(info, state);
+  // Out of reach, it says why, as its chat does.
+  const strip = useStrip(topic);
   useMinute();
   if (!info) return null;
   return (
-    <AskCard topic={topic} state={info.state} href={hrefOfTopic(topic)} says={words.ask ?? undefined} end={since ? <span className="num">{ago(since)}</span> : undefined}>
-      {info.state !== "limited" && (
-        <div className="card__actions">
-          <Button size="sm" onClick={() => store.show({ kind: "topic", topic })}>
-            Open
-          </Button>
-        </div>
-      )}
+    <AskCard topic={topic} state={state} href={hrefOfTopic(topic)} says={(state === "unknown" ? strip?.text : words.ask) ?? undefined} end={since ? <span className="num">{ago(since)}</span> : undefined}>
+      {state !== "limited" && <OpenChat topic={topic} />}
     </AskCard>
   );
 }
@@ -239,6 +248,7 @@ export function Home() {
     const cards = openCards(state, away).sort((a, b) => a.ts - b.ts);
     return (sectionOf(sections, "needs_you")?.rows ?? []).map((row) => ({ topic: row.topic, cards: cards.filter((card) => card.topic === row.topic) }));
   }, [state, away, sections]);
+  const held = useAnswerGuard(needs.flatMap(({ cards }) => cards));
   const unread = useMemo(() => (sectionOf(sections, "review")?.rows ?? []).flatMap((row) => (state.topics[row.topic] && !state.topics[row.topic].master && chat.unread(state, row.topic) > 0 ? [state.topics[row.topic]] : [])), [sections, state]);
   const stands = standing(needs.length, sectionOf(sections, "working")?.count ?? 0);
   return (
@@ -253,7 +263,7 @@ export function Home() {
           {needs.length + unread.length === 0 && <h2 className="home__caught">All caught up</h2>}
           {needs.length > 0 && (
             <Part title="Needs you" count={needs.length}>
-              <div className="home__cards">{needs.map(({ topic, cards }) => (cards.length ? cards.map((card) => <Asking key={card.message} card={card} />) : <Waiting key={topic} topic={topic} />))}</div>
+              <div className="home__cards">{needs.map(({ topic, cards }) => (cards.length ? cards.map((card) => <Asking key={card.message} card={card} held={held} />) : <Waiting key={topic} topic={topic} />))}</div>
             </Part>
           )}
           {unread.length > 0 && (

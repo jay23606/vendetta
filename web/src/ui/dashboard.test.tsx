@@ -148,7 +148,8 @@ describe("desktop", () => {
     await mock(`/say?topic=t3&text=${encodeURIComponent("The changelog is tidy too.")}`);
     await waitFor(() => expect(cardEl("Release notes").querySelector(".dash-card__end")).toHaveTextContent("now"));
     expect(line()).toHaveTextContent(/^Wants to run git push origin main$/);
-    // A second request takes the card, buttons and all.
+    // A second request takes the card, buttons and all; how long they hold still is answer-guard.test.tsx's.
+    (await import("../kit/constants")).KIT.answerGuardMs = 0;
     await mock("/command-approval?topic=t3");
     await waitFor(() => expect(line()).toHaveTextContent(/^Wants to run \.\/deploy\.sh --env staging$/));
     await user.click(all(".dash-answer", cardEl("Release notes"))[0]);

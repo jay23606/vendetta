@@ -1,0 +1,81 @@
+// An agent whose host, sandbox or share is out of reach hears nothing: no screen offers an answer it would not get.
+import { expect, test } from "vitest";
+import { all, mock, openApp, screen, sentFrames, strip, waitFor, within } from "../test/app";
+
+const home = () => screen.getByRole("main", { name: "Home" });
+const card = (title: string) => home().querySelector<HTMLElement>(`.ask-card[aria-label^="${title}"]`)!;
+const buttons = (root: HTMLElement) => within(root).getAllByRole("button").map((b) => b.textContent?.trim());
+
+test("Home: a chat whose sandbox is down shows Unknown and why, with Open alone", async () => {
+  await openApp("#/");
+  await mock("/command-approval?topic=t9");
+  await waitFor(() => expect(buttons(card("Pantry sync"))).toEqual(["Allow once", "Deny"]));
+  await mock("/sandbox?name=groceries&state=stopped");
+  await waitFor(() => expect(within(card("Pantry sync")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
+  expect(card("Pantry sync").querySelector(".ask-card__says")).toHaveTextContent(/^groceries is stopped$/);
+  expect(buttons(card("Pantry sync"))).toEqual(["Open"]);
+});
+
+test("Home: a question answered in words or over several pages has Open", async () => {
+  await openApp("#/");
+  for (const question of ["release", "form"]) {
+    await mock(`/ask?topic=t9&question=${question}`);
+    await waitFor(() => expect(card("Pantry sync")).toHaveTextContent(question === "form" ? "Which team should the issue go to?" : "Where should the release go first?"));
+    expect(buttons(card("Pantry sync"))).toEqual(["Open"]);
+  }
+});
+
+test("a chat whose sandbox is down takes no answer, reply or message, and says why", async () => {
+  const { user } = await openApp("#/topic/t9");
+  await mock("/ask?topic=t9&question=release");
+  await waitFor(() => expect(all(".question .option__number")).not.toHaveLength(0));
+  await mock("/sandbox?name=groceries&state=updating");
+  await waitFor(() => expect(strip()).toHaveTextContent("groceries is updating"));
+  for (const option of within(document.querySelector<HTMLElement>(".question")!).getAllByRole("radio")) expect(option).toBeDisabled();
+  expect(all(".question .option__number")).toHaveLength(0);
+  expect(screen.getByText("groceries is updating, so this chat is read-only.")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  expect(within(document.querySelector<HTMLElement>(".chat__column")!).queryAllByRole("button", { name: "Reply" })).toHaveLength(0);
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(sentFrames(["press", "send"])).toHaveLength(0);
+});
+
+test("an approval only its terminal answers says so while its agent waits here", async () => {
+  await openApp("#/topic/t9");
+  await mock("/state?topic=t9&state=approval");
+  await waitFor(() => expect(screen.getByText("Answer it in the agent’s terminal.")).toBeInTheDocument());
+  await mock("/sandbox?name=groceries&state=unreachable");
+  await waitFor(() => expect(screen.queryByText("Answer it in the agent’s terminal.")).toBeNull());
+});
+
+test("another person's approval never asks for their agent's terminal", async () => {
+  await openApp("#/topic/ts1", { before: () => mock("/sharing?on") });
+  try {
+    await mock("/state?topic=ts1&state=approval");
+    await waitFor(() => expect(strip()).toHaveTextContent("Waiting for your approval"));
+    expect(screen.queryByText("Answer it in the agent’s terminal.")).toBeNull();
+  } finally {
+    await mock("/sharing?off");
+  }
+});
+
+test("Overview: a card out of reach has no Terminal, Stop or Force stop", async () => {
+  await openApp("#/p/dashboard/overview");
+  const pantry = () => within(screen.getByRole("group", { name: "Pantry sync" }));
+  await waitFor(() => expect(pantry().getByRole("button", { name: "Stop Pantry sync" })).toBeInTheDocument());
+  expect(pantry().getByRole("button", { name: "Terminal of Pantry sync" })).toBeInTheDocument();
+  await mock("/sandbox?name=groceries&state=unreachable");
+  await waitFor(() => expect(pantry().queryByRole("button", { name: "Stop Pantry sync" })).toBeNull());
+  expect(pantry().queryByRole("button", { name: "Terminal of Pantry sync" })).toBeNull();
+  expect(pantry().getByRole("button", { name: "Open Pantry sync" })).toBeInTheDocument();
+});
+
+test("Overview: a card whose agent has no chat here shows what the Overview says it asks", async () => {
+  await openApp("#/p/dashboard/overview");
+  const { AgentCard } = await import("./plugin/AgentCard");
+  const { render } = await import("@testing-library/react");
+  const none = () => undefined;
+  const agent = { id: "x", title: "Elsewhere", state: "approval", detail: "Bash: cargo publish", project: "", provider: "claude", updated_ms: Date.now(), topic: "gone" } as unknown as Parameters<typeof AgentCard>[0]["agent"];
+  const { container } = render(<AgentCard agent={agent} cardKey="x" answers={false} actions={[]} focused={false} onFocus={none} onConfirm={none} onAnswered={none} onAction={none} />);
+  expect(container.querySelector(".dash-card__line")).toHaveTextContent(/^Bash: cargo publish$/);
+});
