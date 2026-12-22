@@ -144,6 +144,11 @@ fn mentions_add_a_references_block_for_names_still_in_the_text() {
         .to_string(),
     )
     .unwrap();
+    fixture.hub.lock().set_chats(vec![crate::app::BoundChat {
+        topic: helper.clone(),
+        conversation_key: "k1".into(),
+        ..Default::default()
+    }]);
     let (mut socket, _token, _snapshot) = pair(&fixture);
     write(
         &mut socket,
@@ -152,10 +157,16 @@ fn mentions_add_a_references_block_for_names_still_in_the_text() {
     );
     next_of(&mut socket, "sent");
     let message = next_of(&mut socket, "message")["message"].clone();
+    // Its line has its chat's `fleet_key`, and so does the message's ref.
+    let name = fixture.hub.lock().topic_fleet_key(&helper).unwrap();
+    let link = format!("vendetta://conversation/{name}");
     assert_eq!(
         message["text"],
-        "ask @Helper\n\nVendetta references:\n- @Helper: Vendetta agent in project vendetta (claude), conversation_key k1"
+        format!(
+            "ask @Helper\n\nVendetta references:\n- @Helper: Vendetta agent in project vendetta (claude), link {link}, conversation_key k1"
+        )
     );
+    assert_eq!(message["refs"], json!([{"link": link, "topic": helper}]));
     write(
         &mut socket,
         json!({"type":"send","client_id":"t","topic":topic,"text":"see @task",

@@ -205,6 +205,26 @@ describe("a tapped alert", () => {
   });
 });
 
+describe("a tapped mention", () => {
+  it("opens the copy it names offline, never the session's other one", () => {
+    const { store, sent, receive } = connected();
+    const chat = (id: string, fleet_key: string) => ({ id, title: id, state: "idle", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false, conversation: "a".repeat(32), fleet_key });
+    const copies = [["host", "b"], ["boxed", "c"]] as const;
+    const messages = copies.map(([topic, name], at) => ({
+      id: String(at + 1), topic: "lead", from: "owner", ts: at + 1, kind: "text", format: "plain", rev: 0,
+      text: `ask @Helper\n\nVendetta references:\n- @Helper: Vendetta agent (claude), link vendetta://conversation/${name.repeat(32)}, conversation_key ${topic}`,
+    }));
+    receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics: [chat("lead", "d".repeat(32)), ...copies.map(([id, name]) => chat(id, name.repeat(32)))], messages, root_read: "0", queues: [] });
+    for (const [at, [topic]] of copies.entries()) {
+      const message = store.state.messages.lead[at];
+      store.openReference(message.mentions![0].link, message.refs);
+      expect(store.focus).toMatchObject({ topic });
+    }
+    expect(sent.filter((frame) => frame.type === "agents")).toEqual([]);
+    location.hash = "";
+  });
+});
+
 describe("the chat looked at in command mode", () => {
   it("is named by its own key, never the hash its session's copy shares", () => {
     const { store, sent, receive } = connected();

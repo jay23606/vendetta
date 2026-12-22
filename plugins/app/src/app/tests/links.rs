@@ -147,6 +147,73 @@ fn of_two_chats_of_one_session_the_live_one_opens() {
     assert_ne!(shown(&ended).fleet_key, shown(&live).fleet_key);
 }
 
+/// A prompt's sender is named by its key as its own place has it: found however
+/// it is wrapped here, and never as its session's copy in another place.
+#[test]
+fn a_prompts_sender_is_never_its_sessions_copy() {
+    let (_directory, hub, mut app) = hub();
+    let chat = app.create("✓ shop / CTO", None).unwrap().thread.unwrap();
+    let mut state = hub.lock();
+    let mut sender = |listed: &str, key: &str| {
+        state.set_chats(vec![bound(&chat, listed)]);
+        let origin = crate::PromptOrigin {
+            kind: wire::OriginKind::Agent,
+            name: None,
+            conversation_key: Some(key.to_owned()),
+            via: None,
+        };
+        state.wire_origin(&origin).topic.is_some()
+    };
+    // Another worker's agent, as that worker lists it.
+    assert!(sender(&on(OTHER, &own()), &own()));
+    assert!(sender(&on(OTHER, &boxed()), &boxed()));
+    // The sandbox's sender gone, the host's copy is not it.
+    assert!(!sender(&own(), &boxed()));
+}
+
+/// A mention's link has its agent's `fleet_key` when it was sent. It opens that
+/// very agent's chat, never the copy's, though the worker joined a coordinator
+/// or left it since.
+#[test]
+fn a_mention_opens_its_own_copy_after_joining_and_leaving() {
+    let (_directory, hub, mut app) = hub();
+    let mut chat = || app.create("✓ shop / CTO", None).unwrap().thread.unwrap();
+    let (reader, host, inside) = (chat(), chat(), chat());
+    let mut state = hub.lock();
+    state.set_chats(vec![bound(&host, &own()), bound(&inside, &boxed())]);
+    for (then, now) in [
+        (None, None),
+        (None, Some(ARCH)),
+        (Some(ARCH), Some(ARCH)),
+        (Some(ARCH), None),
+    ] {
+        for (key, chat) in [(own(), &host), (boxed(), &inside)] {
+            state.set_worker_id(then.map(str::to_owned));
+            let name = link(&state.topic_fleet_key(chat).unwrap(), None);
+            let text = format!(
+                "ask @CTO\n\nVendetta references:\n- @CTO: Vendetta agent, link {name}, conversation_key {key}"
+            );
+            let mut message = wire::Message::new(
+                "1".into(),
+                Some(reader.clone()),
+                wire::Sender::Owner,
+                1,
+                wire::Kind::Text,
+                text,
+            );
+            state.set_worker_id(now.map(str::to_owned));
+            crate::app_wire::derive(&mut message);
+            state.link_refs(&mut message);
+            let opens: Vec<_> = message.refs.iter().map(|r| (&r.link, &r.topic)).collect();
+            assert_eq!(
+                opens,
+                [(&name, &Some(chat.clone()))],
+                "{then:?} {now:?} {key}"
+            );
+        }
+    }
+}
+
 /// A tapped alert names the agent it is about ([`place_hash`]): its own chat
 /// opens, though it ended and its session's copy in a sandbox or on another
 /// worker still runs, with this worker joined to a coordinator or not.

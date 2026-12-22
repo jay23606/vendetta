@@ -5,7 +5,9 @@ use crate::chat::{State, key};
 use crate::models::{AgentState, Topic};
 use serde::Serialize;
 use vendetta_app_wire as wire;
-pub use vendetta_app_wire::conversation::{ANCHOR_LEN, HASH_LEN, conversation_hash, reply_anchor};
+pub use vendetta_app_wire::conversation::{
+    ANCHOR_LEN, HASH_LEN, conversation_hash, place_hash, reply_anchor,
+};
 
 const PREFIX: &str = "vendetta://conversation/";
 

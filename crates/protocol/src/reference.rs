@@ -11,24 +11,9 @@ use sha2::{Digest, Sha256};
 pub const PREFIX: &str = "vendetta://conversation/";
 
 pub use vendetta_app_wire::conversation::{
-    ANCHOR_LEN, HASH_LEN, conversation_hash, key_hash, link_hashes, names, opened, reply_anchor,
+    ANCHOR_LEN, HASH_LEN, conversation_hash, key_hash, link_hashes, names, opened, place_hash,
+    reply_anchor,
 };
-
-/// The name of this very conversation in this place, which its session's copies
-/// elsewhere never share: a chat's `fleet_key`, and what an alert opens. `key`
-/// is as this worker lists it, `own` this worker's id at its coordinator.
-///
-/// With an id, every endpoint of the fleet gives the same name. Without one the
-/// name tells apart all this worker lists: its own agent, each sandbox's, and
-/// each person's, and none of them is [`conversation_hash`], which links use
-/// for them all. It cannot say which worker it is of, which only a fleet asks.
-///
-/// Joining, leaving, and joining again each change `own`, and the name with it:
-/// whoever keeps one takes it again when the id read changes, and an id not
-/// read yet is not `None`.
-pub fn place_hash(key: &str, own: Option<&str>) -> String {
-    key_hash(&crate::keys::place_key(key, own))
-}
 
 /// Each hash a link may name `key`'s conversation by on worker `own`: every
 /// [`link_hashes`], and its [`place_hash`], also the one from before the worker

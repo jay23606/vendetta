@@ -218,6 +218,11 @@ pub(super) fn with_references(
                     reference.push_str(&format!(" ({provider})"));
                 }
                 if let Some(key) = field("conversation_key") {
+                    // Its chat's own name, which its session's copies don't share.
+                    if let Some(name) = hub.topic_fleet_key(id) {
+                        let link = vendetta_protocol::reference::link(&name, None);
+                        reference.push_str(&format!(", link {link}"));
+                    }
                     reference.push_str(&format!(", conversation_key {key}"));
                 }
                 (topic.title, reference)

@@ -277,7 +277,7 @@ pub struct Link {
     /// The agent's conversation key, the task's ID, or the photo's number.
     pub id: String,
     /// What it opens: `vendetta://conversation/HASH`, the reference link to
-    /// the agent's chat, `vendetta://task/ID`, or `vendetta://photo/N`, the
+    /// that very agent's chat, never a copy of its session elsewhere, `vendetta://task/ID`, or `vendetta://photo/N`, the
     /// message's own Nth attachment.
     pub link: String,
     /// Where the shown text has `@Name`, as UTF-16 start and end offsets.
@@ -325,6 +325,7 @@ fn block(text: &str) -> Option<(&str, Vec<(&str, Link)>)> {
     let mut links: Vec<(&str, Link)> = Vec::new();
     for whole in text[start + REFERENCES.len()..].lines() {
         let line = whole.strip_prefix("- @")?;
+        let mut named = None;
         let link = if let Some((name, reference)) = line.split_once(": ")
             && reference.ends_with(PHOTO_REFERENCE)
         {
@@ -332,7 +333,12 @@ fn block(text: &str) -> Option<(&str, Vec<(&str, Link)>)> {
         } else if let Some((name, reference)) = line.split_once(": Vendetta agent") {
             reference
                 .rsplit_once(", conversation_key ")
-                .map(|(_, key)| (name, LinkKind::Agent, key.trim()))
+                .map(|(head, key)| {
+                    named = head
+                        .rsplit_once(", link ")
+                        .and_then(|(_, link)| crate::references::parse(link));
+                    (name, LinkKind::Agent, key.trim())
+                })
         } else {
             let (name, reference) = line.split_once(": personal hub task ")?;
             reference
@@ -349,7 +355,9 @@ fn block(text: &str) -> Option<(&str, Vec<(&str, Link)>)> {
                 name: name.to_owned(),
                 kind,
                 id: id.to_owned(),
-                link: link_to(kind, id),
+                link: named
+                    .as_ref()
+                    .map_or_else(|| link_to(kind, id), crate::references::link),
                 at: Vec::new(),
             };
             links.push((whole, link));
@@ -378,12 +386,13 @@ fn place(text: &str, links: &mut [Link]) {
     }
 }
 
-/// The link a mention opens: an agent's chat by the reference link to its
-/// conversation, a task by the app's route to it.
+/// The link a mention opens: a task by the app's route to it, an agent's chat,
+/// when its line has no link, by the name a worker alone gives it: which one it
+/// is on only the server knows, and it takes that name too.
 fn link_to(kind: LinkKind, id: &str) -> String {
     match kind {
         LinkKind::Agent => crate::references::link(&crate::references::Reference {
-            hash: crate::references::conversation_hash(id),
+            hash: crate::references::place_hash(id, None),
             anchor: None,
         }),
         LinkKind::Photo => format!("vendetta://photo/{id}"),
@@ -485,6 +494,49 @@ mod tests {
         let ten =
             format!("@Photo 10{BLOCK}- @Photo 1: album member 1, a photo attached to this message");
         assert!(shown(&ten).unwrap().1.is_empty());
+    }
+
+    /// One session on a host and in its sandbox: each mention opens the copy it
+    /// names, from the chats held, by the name the server gives it; on a line
+    /// without one, by the name a worker joined to no coordinator gives it.
+    #[test]
+    fn a_mention_opens_the_copy_it_names() {
+        use crate::references::{conversation_hash, parse, place_hash, topic_of};
+        use serde_json::json;
+        let host = "vendetta:conversation:v1/6:claude/7:session";
+        let boxed = format!("vendetta:machine:v1/4:shop/{}:{host}", host.len());
+        let worker = Some("00112233aabbccdd");
+        let open = |key: &str, joined: Option<&str>, with_link: bool| {
+            let topic = |id: &str, key: &str| {
+                json!({"id": id, "title": id, "state": "idle", "group": "g", "master": false,
+                    "manager": false, "read": "0", "created_ms": 1, "muted": false, "kept": false,
+                    "ephemeral": false, "reload_pending": false,
+                    "conversation": conversation_hash(key), "fleet_key": place_hash(key, joined)})
+            };
+            let mut chat = crate::chat::Chat::new();
+            chat.apply(
+                &json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d",
+                "features": {}, "groups": [], "root_read": "0", "queues": [], "older": [],
+                "topics": [topic("host", host), topic("boxed", &boxed)], "messages": []}),
+            );
+            let link = match with_link {
+                true => format!(", link vendetta://conversation/{}", place_hash(key, joined)),
+                false => String::new(),
+            };
+            let text = format!(
+                "ask @Helper{BLOCK}- @Helper: Vendetta agent in project vendetta (claude){link}, conversation_key {key}"
+            );
+            let (_, links) = shown(&text).unwrap();
+            assert_eq!(links[0].id, key);
+            topic_of(&chat.state, &parse(&links[0].link).unwrap().hash, &[])
+        };
+        for (key, chat) in [(host, "host"), (&boxed, "boxed")] {
+            assert_eq!(open(key, None, true).as_deref(), Some(chat));
+            assert_eq!(open(key, worker, true).as_deref(), Some(chat));
+            assert_eq!(open(key, None, false).as_deref(), Some(chat));
+            // Joined, a line without its name is the server's to open, never a copy's.
+            assert_eq!(open(key, worker, false), None);
+        }
     }
 
     #[test]

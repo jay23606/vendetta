@@ -1,18 +1,7 @@
 //! Length-prefixed identity keys shared across core and plugins.
 
-use std::fmt::Write as _;
 use vendetta_app_wire::conversation::key_parts as serialized_parts;
-
-/// Length-prefixed, self-describing identity keys shared by the core and plugins.
-pub fn serialized_key(kind: &str, values: &[&str]) -> String {
-    let extra: usize = values.iter().map(|v| 5 + v.len()).sum();
-    let mut key = String::with_capacity(12 + kind.len() + extra);
-    let _ = write!(&mut key, "vendetta:{kind}:v1");
-    for value in values {
-        let _ = write!(&mut key, "/{}:{}", value.len(), value);
-    }
-    key
-}
+pub use vendetta_app_wire::conversation::serialized_key;
 
 /// A process is unique by sandbox boot, PID, and start time, whatever terminal shows it.
 pub fn process_key(boot: &str, provider: &str, pid: u32, start: &str) -> String {
@@ -116,19 +105,6 @@ pub fn worker_identity(key: &str) -> Option<(&str, &str)> {
     (crate::rpc::coordinator::valid_worker_id(id)
         && (inner_key(inner) || sandbox_identity(inner).is_some()))
     .then_some((id, inner))
-}
-
-/// `key` as one place alone has it: on worker `own` a [`worker_key`], and on a
-/// worker joined to no coordinator the same with no id. A key another worker
-/// or person reported is their place's already.
-pub(crate) fn place_key<'k>(key: &'k str, own: Option<&str>) -> std::borrow::Cow<'k, str> {
-    let wrapped = match own {
-        _ if worker_identity(key).is_some() => None,
-        Some(own) => worker_key(own, key),
-        None => (inner_key(key) || sandbox_identity(key).is_some())
-            .then(|| serialized_key("worker", &["", key])),
-    };
-    wrapped.map_or(key.into(), Into::into)
 }
 
 /// The provider a process, conversation, sandbox, peer, or worker key names.

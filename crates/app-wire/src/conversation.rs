@@ -8,6 +8,7 @@
 //! Nothing else hashes or compares a `conversation_key` for a link.
 
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 
 /// Hex digits in a conversation hash.
 pub const HASH_LEN: usize = 32;
@@ -16,6 +17,17 @@ pub const ANCHOR_LEN: usize = 16;
 
 /// The kinds of key that wrap another key, `NAME` and the inner key.
 const WRAPPERS: [&str; 3] = ["worker", "peer", "machine"];
+
+/// Length-prefixed, self-describing identity keys shared by the core and plugins.
+pub fn serialized_key(kind: &str, values: &[&str]) -> String {
+    let extra: usize = values.iter().map(|v| 5 + v.len()).sum();
+    let mut key = String::with_capacity(12 + kind.len() + extra);
+    let _ = write!(&mut key, "vendetta:{kind}:v1");
+    for value in values {
+        let _ = write!(&mut key, "/{}:{}", value.len(), value);
+    }
+    key
+}
 
 /// The values of a `vendetta:KIND:v1/<len>:<value>…` key with exactly `N` of them.
 pub fn key_parts<'a, const N: usize>(key: &'a str, kind: &str) -> Option<[&'a str; N]> {
@@ -66,6 +78,28 @@ pub fn conversation_hash(key: &str) -> String {
 /// conversation, telling apart two places that hold the same session.
 pub fn key_hash(key: &str) -> String {
     hex(&Sha256::digest(key.as_bytes()), HASH_LEN)
+}
+
+/// The name of this very conversation in this place, which its session's copies
+/// elsewhere never share: a chat's `fleet_key`, and what an alert opens. `key`
+/// is as this worker lists it, `own` this worker's id at its coordinator.
+///
+/// With an id, every endpoint of the fleet gives the same name. Without one the
+/// name tells apart all this worker lists: its own agent, each sandbox's, and
+/// each person's, and none of them is [`conversation_hash`], which links use
+/// for them all. It cannot say which worker it is of, which only a fleet asks.
+///
+/// Joining, leaving, and joining again each change `own`, and the name with it:
+/// whoever keeps one takes it again when the id read changes, and an id not
+/// read yet is not `None`.
+pub fn place_hash(key: &str, own: Option<&str>) -> String {
+    let bare = |kind| key_parts::<2>(key, kind).is_some();
+    if bare("conversation") || bare("machine") || key_parts::<4>(key, "process").is_some() {
+        key_hash(&serialized_key("worker", &[own.unwrap_or_default(), key]))
+    } else {
+        // Another worker's or person's key names their place already.
+        key_hash(key)
+    }
 }
 
 /// Each hash a link may name `key`'s conversation by: [`conversation_hash`],

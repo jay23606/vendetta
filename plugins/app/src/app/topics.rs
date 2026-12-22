@@ -1192,7 +1192,9 @@ impl State {
         }
     }
 
-    /// Who sent a prompt in the owner's place, with the sending agent's chat.
+    /// Who sent a prompt in the owner's place, with the sending agent's chat:
+    /// by its key as the place it was sent from has it, whatever wraps it here,
+    /// so never a copy of its session the key does not name.
     pub(super) fn wire_origin(&self, origin: &crate::PromptOrigin) -> wire::Origin {
         wire::Origin {
             kind: origin.kind,
@@ -1201,7 +1203,7 @@ impl State {
                 _ => name.clone(),
             }),
             topic: origin.conversation_key.as_ref().and_then(|key| {
-                let hash = || vendetta_protocol::reference::conversation_hash(key);
+                let hash = || vendetta_protocol::reference::key_hash(key);
                 self.chats
                     .get(key)
                     .or_else(|| self.linked_chat(&hash(), None))
@@ -1224,6 +1226,34 @@ impl State {
             for change in &mut update.changes {
                 if let Some(link) = &mut change.item.link {
                     self.link_ref(link, from);
+                }
+            }
+        }
+        if message.from == wire::Sender::Owner && self.own_id().is_none() {
+            self.link_mentions(message);
+        }
+    }
+
+    /// Points the mentions sent while this worker was joined to a coordinator
+    /// at their agents' chats now that it left: their links have its id then,
+    /// their keys not.
+    fn link_mentions(&self, message: &mut wire::Message) {
+        if message
+            .refs
+            .iter()
+            .all(|reference| reference.topic.is_some())
+        {
+            return;
+        }
+        let (_, mentions) = vendetta_kit::mentions::shown(&message.text).unwrap_or_default();
+        for mention in mentions {
+            let topic = self
+                .chats
+                .get(&mention.id)
+                .filter(|t| self.topic(t).is_some());
+            for reference in &mut message.refs {
+                if reference.topic.is_none() && reference.link == mention.link {
+                    reference.topic = topic.cloned();
                 }
             }
         }
