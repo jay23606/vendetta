@@ -47,110 +47,9 @@ enum HomeStatus {
     }
 }
 
-/// The home screen's places: a new agent, Chats, the plugins' entries (such as Apps),
-/// Tasks, Schedules, and Settings; the tab bar and More show them.
-enum HomePlaces {
-    @MainActor static func items(_ model: AppModel) -> [DockItem] {
-        var items = [
-            DockItem(id: "compose", symbol: "square.and.pencil", label: "New Agent", identifier: "new-agent"),
-            DockItem(id: "chats", symbol: "bubble.left.and.bubble.right", label: "Chats"),
-        ]
-        // The plugins' entries, such as the dashboard's Overview.
-        for entry in model.uiSlot("nav") {
-            items.append(
-                DockItem(
-                    id: "ui:\(entry.id)", symbol: UiSymbol.system(entry.symbol), label: entry.label, identifier: entry.name,
-                    badge: entry.status == nil ? entry.badge : 0, status: entry.status))
-        }
-        if model.listing.personalHub {
-            items.append(DockItem(id: "tasks", symbol: "checkmark.circle", label: "Tasks", identifier: "tasks"))
-        }
-        items.append(DockItem(id: "schedules", symbol: "clock", label: "Schedules"))
-        items.append(DockItem(id: "settings", symbol: "gearshape", label: "Settings", identifier: "dock-settings"))
-        return items
-    }
-
-    @MainActor static func open(_ item: DockItem, model: AppModel, newAgent: () -> Void) {
-        switch item.id {
-        case "compose": newAgent()
-        case "chats": break
-        case let id where id.hasPrefix("ui:"):
-            if let entry = model.uiSlot("nav").first(where: { "ui:\($0.id)" == id }) { model.run(entry) }
-        case "tasks":
-            // Tasks opens in its list, not its calendar.
-            UserDefaults.standard.set(false, forKey: "tasksCalendar")
-            model.show(.tasks)
-        case "schedules": model.show(.schedules)
-        case "settings": model.push(.settings)
-        default: break
-        }
-    }
-}
-
 /// Vendetta's activity history, like the TUI's: live agents first, then exited
 /// conversations newest first, and the muted agents below them in the same
 /// order. Live ones open their chat; exited ones resume.
-/// Holds a weak handle to a SwiftUI `List`'s underlying `UIScrollView` so an inactive
-/// tab can hide its native scroll view cleanly without changing view identity or scroll state.
-@MainActor
-final class ListScrollBox {
-    weak var scrollView: UIScrollView?
-    var hidden = false {
-        didSet {
-            guard hidden != oldValue else { return }
-            apply()
-        }
-    }
-
-    func attach(_ view: UIScrollView) {
-        if scrollView !== view {
-            scrollView = view
-            apply()
-        }
-    }
-
-    private func apply() {
-        scrollView?.isHidden = hidden
-        scrollView?.accessibilityElementsHidden = hidden
-    }
-}
-
-/// Attaches the enclosing `UIScrollView` (the SwiftUI `List`'s collection/scroll view)
-/// to a `ListScrollBox` by walking up `superview` from an in-list row.
-struct ListScrollAttach: UIViewRepresentable {
-    var box: ListScrollBox
-
-    func makeUIView(context: Context) -> AttachView { AttachView(box: box) }
-    func updateUIView(_ uiView: AttachView, context: Context) { uiView.box = box; uiView.locate() }
-
-    final class AttachView: UIView {
-        var box: ListScrollBox
-        init(box: ListScrollBox) {
-            self.box = box
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
-        }
-        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            locate()
-        }
-
-        func locate() {
-            var cursor = superview
-            while let current = cursor {
-                if let scroll = current as? UIScrollView {
-                    box.attach(scroll)
-                    return
-                }
-                cursor = current.superview
-            }
-        }
-    }
-}
-
 struct HistoryList: View {
     @Environment(AppModel.self) private var model
     var query: String
@@ -242,11 +141,7 @@ struct HistoryList: View {
 
     /// A quiet section label, like the chat list's project headers.
     private func header(_ title: String, count: Int) -> some View {
-        SectionLabel(title: title) {
-            Text("\(count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
-        }
-        .padding(.bottom, 4)
-        .quietHeaderSurface()
+        ListLabel(title, count: count).padding(.top, Quiet.Metrics.labelAbove).quietHeaderSurface()
     }
 
     private func row(_ entry: HistoryEntry) -> some View {
@@ -267,15 +162,15 @@ struct HistoryList: View {
         .listRowInsets(TopicRow.insets)
         .swipeActions(edge: .trailing) {
             if exited {
-                Button { resuming = entry } label: { Label("Resume", systemImage: "play.fill") }.tint(.green)
-                Button { askToDelete(entry) } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                Button { resuming = entry } label: { Label("Resume", systemImage: "play.fill") }.tint(Quiet.live)
+                Button { askToDelete(entry) } label: { Label("Delete", systemImage: "trash") }.tint(Quiet.alarm)
             }
             if canKeep(entry) {
                 let kept = model.shown(entry).kept
                 Button { Task { await model.setKept(entry, !kept) } } label: {
                     kept ? Label("Don’t Keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
                 }
-                .tint(.indigo)
+                .tint(Quiet.muted)
             }
         }
         .contextMenu {
@@ -310,58 +205,46 @@ struct HistoryRow: View {
         let exited = state == .exited
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
-        HStack(alignment: .top, spacing: Quiet.Metrics.markGap) {
-            // A conversation without a chat has its own picture, as its chat would.
-            if let topic {
-                AgentMark(topic: topic, state: state, picture: entry.picture, dimmed: exited || entry.sandbox?.dimmed == true)
-            } else {
-                RowMark(state: state, picture: entry.picture, dimmed: exited || entry.sandbox?.dimmed == true, bare: true)
+        AgentRow(
+            topic: topic, title: entry.title, state: state, picture: entry.picture, place: Self.place(entry), provider: entry.provider
+        ) {
+            KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
+            if model.keeping.contains(model.keepKey(entry)) {
+                Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+                    .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
             }
-            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(entry.title).font(Quiet.Fonts.rowTitle).lineLimit(1)
-                        .foregroundStyle(exited ? Quiet.muted : Quiet.ink)
-                    KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
-                    SandboxMark(sandbox: entry.sandbox)
-                    if model.keeping.contains(model.keepKey(entry)) {
-                        Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                            .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
-                    }
-                    Spacer(minLength: 4)
-                    // An agent still starting has no activity yet.
-                    if entry.updated.timeIntervalSince1970 > 0 {
-                        TimelineView(.periodic(from: .now, by: 60)) { context in
-                            Text(Spans.ago(entry.updated, now: context.date))
-                                .font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).fixedSize()
-                        }
-                    }
-                    // At the line's end, where it always is.
-                    if entry.muted {
-                        Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(.secondary)
-                            .accessibilityLabel("Muted")
-                    }
+            if entry.muted {
+                Image(systemName: "bell.slash.fill").font(.system(size: 11)).foregroundStyle(Quiet.faint)
+                    .accessibilityLabel("Muted")
+            }
+            DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
+            // An agent still starting has no activity yet.
+            if entry.updated.timeIntervalSince1970 > 0 {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text(Spans.ago(entry.updated, now: context.date))
+                        .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
                 }
-                HStack(alignment: .center, spacing: 6) {
-                    ProjectMeta(project: entry.project, color: model.projectColor(entry.project), provider: entry.provider)
-                    TeamTagMark(topic: topic, separated: true)
-                    Spacer(minLength: 4)
-                    DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
-                    if model.deletingAgents.contains(entry.id) {
-                        Spinner(color: Quiet.alarm, lineWidth: 1.5).frame(width: 13, height: 13)
-                            .accessibilityLabel(RowLook.words.deleting)
-                    } else if exited {
-                        Label("Resume", systemImage: "play.circle").labelStyle(.iconOnly).foregroundStyle(Quiet.ink2)
-                    }
-                }
-                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+            }
+        } detail: {
+            if model.deletingAgents.contains(entry.id) {
+                Spinner(color: Quiet.alarm, lineWidth: 1.5).frame(width: 13, height: 13)
+                    .accessibilityLabel(RowLook.words.deleting)
+            } else if exited {
+                Text("Resume").fontWeight(.medium).foregroundStyle(Quiet.ink2)
             }
         }
         .padding(.vertical, Quiet.Metrics.rowPad)
-        .frame(minHeight: Quiet.Metrics.row2, alignment: .top)
+        .rowRule()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(state.label)
         .accessibilityHint(exited ? "Resumes this conversation" : "Opens its chat")
+    }
+
+    /// Where a conversation with no chat here ran: its sandbox and its project.
+    private static func place(_ entry: HistoryEntry) -> [PlacePart] {
+        let sandbox = entry.sandbox.map { PlacePart(kind: .sandbox, text: $0.name, down: $0.dimmed) }
+        return [sandbox, PlacePart(kind: .project, text: entry.project)].compactMap { $0 }
     }
 }
 
@@ -434,8 +317,9 @@ struct NewAgentSheet: View {
         let managing = kind == .manager
         NavigationStack {
             List {
-                advanced(managing: managing)
+                Group { advanced(managing: managing) }.quietFormRows()
             }
+            .quietForm()
             .listSectionSpacing(.compact)
             .scrollDismissesKeyboard(.interactively)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search projects")
@@ -553,16 +437,16 @@ struct NewAgentSheet: View {
                     .lineLimit(3...8)
                     .accessibilityIdentifier("manager-request")
             } header: {
-                Text("Request")
+                ListLabel("Request")
             }
             Section {
                 if team.isEmpty {
-                    Text("No agents yet: it can start its own.").foregroundStyle(.secondary)
+                    Text("No agents yet: it can start its own.").foregroundStyle(Quiet.ink2)
                 }
                 ForEach(team, id: \.self) { member($0) }
                     .onDelete { team.remove(atOffsets: $0) }
             } header: {
-                Text("Team · \(team.count)")
+                ListLabel("Team", count: team.count)
             }
         }
     }
@@ -591,7 +475,7 @@ struct NewAgentSheet: View {
                 PlaceButton(project: session, place: place) { pickingPlace = true }
                     .disabled(starting != nil)
             } header: {
-                Text("Place")
+                ListLabel("Place")
             }
         }
     }
@@ -674,8 +558,8 @@ struct NewAgentSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(notes, id: \.self) { Text($0) }
                 }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .combine)
@@ -767,7 +651,7 @@ struct NewAgentSheet: View {
             if !model.projectsLoaded && query.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let error = model.projectsError {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(error).foregroundStyle(.secondary)
+                        Text(error).foregroundStyle(Quiet.ink2)
                         Button("Try Again") { Task { await model.refreshProjects() } }
                     }
                     .accessibilityIdentifier("new-agent-projects-error")
@@ -776,7 +660,7 @@ struct NewAgentSheet: View {
                 }
             } else if found.isEmpty {
                 Text("No project matches “\(query.trimmingCharacters(in: .whitespaces))”.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Quiet.ink2)
             }
             ForEach(shown) { session in
                 Button {
@@ -788,34 +672,31 @@ struct NewAgentSheet: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "folder.fill").foregroundStyle(.tint).frame(width: 28)
+                        Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.name).font(.body.weight(.medium)).foregroundStyle(Color.primary).lineLimit(1)
+                            Text(session.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                             if let by = session.sharedBy {
-                                Text("Shared by \(by)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text("Shared by \(by)").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                             } else {
                                 Text(session.shortPath)
-                                    .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                    .font(Quiet.Fonts.code).foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.middle)
                             }
                         }
                         Spacer(minLength: 4)
                         if let count = live[session.name], count > 0 {
                             Text("\(count) live")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .font(Quiet.Fonts.time)
+                                .foregroundStyle(Quiet.ink2)
                         }
                         if sandboxRefuses(session) {
                             // Its sandbox runs only the harnesses with `sandboxes`.
-                            Text(model.sandboxOnly).font(.caption).foregroundStyle(.secondary)
+                            Text(model.sandboxOnly).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                         } else if starting == session.id && !managing {
                             ProgressView()
                         } else if here && !managing && session.name == project && !session.offersPlaces {
-                            Text("Start").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                            Text("Start").font(Quiet.Fonts.rowTitleUnread).foregroundStyle(Quiet.ink)
                         } else if picking && chosen == session.name {
-                            Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
+                            Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Quiet.ink)
                         }
                     }
                     .contentShape(Rectangle())
@@ -832,7 +713,7 @@ struct NewAgentSheet: View {
                     withAnimation(.snappy) { otherProjects = true }
                 } label: {
                     Label("Another Project…", systemImage: "folder")
-                        .font(.subheadline.weight(.medium))
+                        .font(Quiet.Fonts.rowTitle)
                 }
                 .accessibilityIdentifier("new-agent-other-projects")
             }
@@ -842,20 +723,20 @@ struct NewAgentSheet: View {
                     withAnimation(.snappy) { allProjects = true }
                 } label: {
                     Label("Show all \(found.count) projects", systemImage: "chevron.down")
-                        .font(.subheadline.weight(.medium))
+                        .font(Quiet.Fonts.rowTitle)
                 }
                 .accessibilityIdentifier("new-agent-all-projects")
             }
         } header: {
             let named = launchProjects.first { $0.name == chosen }?.name
             if managing {
-                Text("Project · \(named ?? "choose one")")
+                ListLabel("Project · \(named ?? "choose one")")
             } else if !otherProjects && query.isEmpty {
-                Text("Project")
+                ListLabel("Project")
             } else if picking, let named {
-                Text(query.isEmpty ? "Project · \(named), or tap another" : "Project")
+                ListLabel(query.isEmpty ? "Project · \(named), or tap another" : "Project")
             } else {
-                Text(query.isEmpty ? "Project · tap to start" : "Project")
+                ListLabel(query.isEmpty ? "Project · tap to start" : "Project")
             }
         }
     }
@@ -865,21 +746,9 @@ struct NewAgentSheet: View {
         let title = model.listing.displayName(id)
         return HStack(spacing: 12) {
             if let topic {
-                AgentMark(topic: topic, state: topic.state, size: 34, bare: false)
+                AgentRow(topic: topic, title: title) { EmptyView() }
             } else {
-                RowMark(state: nil, size: 34)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(title).font(.body.weight(.medium)).lineLimit(1)
-                }
-                if let topic {
-                    HStack(spacing: 4) {
-                        Text(model.listing.projectName(topic)).lineLimit(1)
-                        TeamTagMark(topic: topic, separated: true)
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                }
+                Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
             }
             Spacer(minLength: 4)
             Button {
@@ -986,20 +855,20 @@ struct LaunchChoice<Items: View>: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.muted)
                 HStack(spacing: 4) {
                     Text(value).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.muted)
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.tint)
+                .font(Quiet.Fonts.rowTitle)
+                .foregroundStyle(Quiet.ink)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .accessibilityLabel(title)
@@ -1091,6 +960,7 @@ struct TeamChoicesSheet: View {
                     ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
             }
+            .quietForm()
             .listSectionSpacing(.compact)
             // Below the bar, clear of its buttons; the app's own toasts are under this sheet.
             .overlay(alignment: .top) { ToastView() }
@@ -1101,7 +971,7 @@ struct TeamChoicesSheet: View {
                     VStack(spacing: 0) {
                         Text("Team Model & Effort").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                         if !typeSize.isAccessibilitySize {
-                            Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(name).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                         }
                     }
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -1155,9 +1025,9 @@ struct TeamChoicesSheet: View {
         } header: {
             HStack(spacing: 6) {
                 ProviderIcon(provider: name).accessibilityHidden(true)
-                Text(model.harnessName(name))
+                Text(model.harnessName(name)).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
                 if editor.isSending(name) {
-                    Spinner(color: .secondary, lineWidth: 1.5).frame(width: 11, height: 11)
+                    Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
                         .accessibilityLabel("Saving")
                 }
             }
@@ -1221,24 +1091,22 @@ struct ManagerPicker: View {
         let others = candidates.filter { !$0.manager }
         NavigationStack {
             List {
-                Section {
-                    Text(ListFormatter.localizedString(byJoining: members.map(state.displayName)))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    Text(members.count == 1 ? "Joining" : "Joining · \(members.count)")
+                Section(label: members.count == 1 ? "Joining" : "Joining · \(members.count)") {
+                    Text(ListFormatter.localizedString(byJoining: members.map(state.displayName))).secondLine()
                 }
+                .quietFormRows()
                 if !managers.isEmpty {
-                    Section("Managers") { ForEach(managers) { row($0) } }
+                    Section(label: "Managers") { ForEach(managers) { row($0) } }.quietFormRows()
                 }
                 if !others.isEmpty {
                     Section {
                         ForEach(others) { row($0) }
                     } header: {
-                        Text("Agents")
+                        ListLabel("Agents")
                     } footer: {
                         Text("The agent you choose manages them too; they keep their other managers. Vendetta tells it who joined.")
                     }
+                    .quietFormRows()
                 }
                 if candidates.isEmpty {
                     ContentUnavailableView(
@@ -1246,6 +1114,7 @@ struct ManagerPicker: View {
                         description: Text("The Master and agents in their teams can't manage them."))
                 }
             }
+            .quietForm()
             .searchable(text: $query, prompt: "Agents")
             .disabled(assigning != nil)
             .navigationTitle("Add to Manager")
@@ -1259,7 +1128,6 @@ struct ManagerPicker: View {
     private func row(_ topic: Topic) -> some View {
         let state = model.listing
         let team = state.topics.values.filter { $0.managers.contains(topic.id) }.count
-        let exited = topic.state == .exited
         return Button {
             assigning = topic.id
             Task {
@@ -1271,25 +1139,10 @@ struct ManagerPicker: View {
                 }
             }
         } label: {
-            HStack(spacing: 12) {
-                AgentMark(topic: topic, state: topic.state, size: 40, dimmed: exited, bare: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(topic.title).font(.body.weight(.medium)).lineLimit(1)
-                            .foregroundStyle(exited ? Color.secondary : Color.primary)
-                    }
-                    HStack(spacing: 6) {
-                        TeamTagMark(topic: topic, followed: true, opens: false)
-                        Text(
-                            [state.projectName(topic), topic.manager ? (team == 1 ? "1 member" : "\(team) members") : nil]
-                                .compactMap { $0 }.joined(separator: " · ")
-                        )
-                        .lineLimit(1)
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                if assigning == topic.id { ProgressView() }
+            AgentRow(topic: topic, title: topic.title, state: topic.state) {
+                if assigning == topic.id { ProgressView().controlSize(.small) }
+            } detail: {
+                if topic.manager { Text(team == 1 ? "1 member" : "\(team) members") }
             }
             .contentShape(Rectangle())
         }
@@ -1309,15 +1162,17 @@ struct PinsSheet: View {
         let pins = model.pins
         NavigationStack {
             List {
-                Section("Projects") {
-                    if pins.projects.isEmpty { Text("Pin a project from its header.").foregroundStyle(.secondary) }
-                    ForEach(pins.projects, id: \.self) { Label($0, systemImage: "folder") }
+                Section(label: "Projects") {
+                    if pins.projects.isEmpty { Text("Hold a project's name in the list to pin it.").secondLine() }
+                    ForEach(pins.projects, id: \.self) { IconRow($0, symbol: "folder", rule: false) { EmptyView() } }
                         .onMove { from, to in Task { await model.movePinnedProject(pins.projects, from: from, to: to) } }
                         .onDelete { offsets in
                             for project in offsets.map({ pins.projects[$0] }) { Task { await model.setPinned(project: project, false) } }
                         }
                 }
+                .quietFormRows()
             }
+            .quietForm()
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Pinned Projects")
             .navigationBarTitleDisplayMode(.inline)
@@ -1348,16 +1203,18 @@ struct ManagersSheet: View {
         NavigationStack {
             List {
                 if !theirs.isEmpty {
-                    Section("Its Managers") { ForEach(theirs) { row($0, picked: picked) } }
+                    Section(label: "Its Managers") { ForEach(theirs) { row($0, picked: picked) } }.quietFormRows()
                 }
                 Section {
                     ForEach(others) { row($0, picked: picked) }
                 } header: {
-                    Text("Agents")
+                    ListLabel("Agents")
                 } footer: {
                     Text("It shows beneath each of its managers, and each hears what it does. Vendetta tells the managers added and removed.")
                 }
+                .quietFormRows()
             }
+            .quietForm()
             .searchable(text: $query, prompt: "Agents")
             .disabled(saving)
             .navigationTitle("Managers")
@@ -1379,24 +1236,16 @@ struct ManagersSheet: View {
 
     private func row(_ candidate: Topic, picked: [String]) -> some View {
         let on = picked.contains(candidate.id)
-        let exited = candidate.state == .exited
         return Button {
             Haptics.select()
             var next = picked
             if on { next.removeAll { $0 == candidate.id } } else { next.append(candidate.id) }
             chosen = next
         } label: {
-            HStack(spacing: 12) {
-                AgentMark(topic: candidate, state: candidate.state, size: 36, dimmed: exited, bare: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(candidate.title).font(.body.weight(.medium)).lineLimit(1)
-                        .foregroundStyle(exited ? Color.secondary : Color.primary)
-                    Text(model.listing.projectName(candidate)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 4)
+            AgentRow(topic: candidate) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(on ? Quiet.ready : Quiet.faint)
             }
             .contentShape(Rectangle())
         }
