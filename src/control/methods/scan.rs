@@ -390,7 +390,11 @@ impl Control {
         self.terminals.observe_master_start(&server, &panes);
         let master = self.master_project();
         for pane in &mut panes {
-            vendetta_agents::agents::screen_prompts::apply(pane, &*self.terminals);
+            vendetta_agents::agents::screen_prompts::apply(
+                pane,
+                &*self.terminals,
+                self.monitor.unseen(),
+            );
             let project = pane.project().to_owned();
             for agent in &mut pane.agents {
                 if vendetta_agents::agents::master_start::is_master(master, &project, &agent.cwd) {

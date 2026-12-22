@@ -1194,6 +1194,14 @@ before = ["itest"]
 needs = "claude"
 
 [[test]]
+run = "python3 tests/claude_quiet_turn.py"
+tier = "nightly"
+paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/src/blocker.rs", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/dialogs.rs", "tests/claude_quiet_turn.py"]
+before = ["itest"]
+needs = "claude"
+note = "Real Claude Code with the Mod, an owned worker, and a synthetic model: with /status left open, a silent command, a model yet to answer and a slow hook read running; Claude's own refusal dialog reads as input with its choices and closes once answered."
+
+[[test]]
 run = "python3 tests/claude_dialog.py"
 tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs", "crates/protocol/src/harness.rs", "crates/chat-router/src/asking.rs", "crates/chat-router/src/questions.rs", "plugins/app/src/app/transport.rs", "crates/agents/src/terminals/terminal.rs", "crates/tmux/src/input.rs", "tests/claude_dialog.py", "tests/fixtures/elicit_mcp.py"]
@@ -1222,6 +1230,14 @@ tier = "nightly"
 paths = ["src/control/methods/conversation.rs", "crates/agents/src/agents/harnesses.rs", "crates/agents/src/agents/launch.rs", "plugins/harness-claude/src/usage.rs", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "crates/agents/src/agents/interactive.rs", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs", "crates/base/src/settings/harnesses.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 needs = "claude"
+
+[[test]]
+run = "python3 tests/claude_managed_switch.py"
+tier = "nightly"
+paths = ["src/control/methods/conversation/prompts.rs", "src/control/methods/scan.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/screen_prompts.rs", "crates/agents/src/agents/interactive.rs", "plugins/harness-claude/src/blocker.rs", "plugins/harness-claude/src/bridge/**", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "tests/claude_managed_switch.py"]
+before = ["itest"]
+needs = "claude"
+note = "Real Claudes under an organization's PreModelSwitch hook, its settings bound over /etc/claude-code in a mount namespace of their own: a switch asks only while the screen shows its question, is never said to be done before it is, and outside tmux nothing is told."
 
 [[test]]
 run = "python3 tests/claude_interrupt.py"

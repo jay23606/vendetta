@@ -168,7 +168,13 @@ impl Control {
             return Err(InputBlockReason::QuestionPending);
         }
         if inspection.as_ref().is_some_and(|inspection| {
-            inspection.terminal_prompt.is_some() || inspection.dialog.is_some()
+            vendetta_agents::agents::dialogs::inspected(
+                inspection,
+                &agent,
+                pane.as_ref(),
+                &*self.terminals,
+            )
+            .is_some()
         }) {
             return Err(InputBlockReason::TerminalPrompt);
         }

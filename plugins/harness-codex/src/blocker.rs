@@ -214,6 +214,7 @@ mod tests {
                 question: None,
                 options: Vec::new(),
                 answer: None,
+                asks: false,
             })
         };
         let labels = |dialog: &Dialog| {

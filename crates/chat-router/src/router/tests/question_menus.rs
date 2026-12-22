@@ -782,8 +782,21 @@ fn a_dialog_only_the_terminal_answers_is_told_once_with_its_choices_and_again_on
         h.agents[0]["state"] = json!("running");
         h.agents[0]["updated_ms"] = json!(7);
     }
+    assert!(harness.lock().edits.is_empty());
     router.tick().unwrap();
     assert!(router.state.topics[0].dialog.is_none());
+    // Its notice no longer sends the owner to the terminal, edited once.
+    router.tick().unwrap();
+    {
+        let h = harness.lock();
+        assert_eq!(h.edits.len(), 1, "{:?}", h.edits);
+        let (_, id, payload) = &h.edits[0];
+        assert_eq!(h.tracked.last().map(|(_, told)| told), Some(id));
+        assert_eq!(
+            payload["text"],
+            "What was open in OMP's terminal has closed."
+        );
+    }
     {
         let mut h = harness.lock();
         h.dialog = Some(dialog(&"e".repeat(32)));
@@ -792,7 +805,135 @@ fn a_dialog_only_the_terminal_answers_is_told_once_with_its_choices_and_again_on
     }
     router.tick().unwrap();
     assert_eq!(told(&harness).len(), 2);
+    assert_eq!(harness.lock().edits.len(), 1);
+    // Another process took the conversation over, asking nothing: gone with the one that asked.
+    {
+        let mut h = harness.lock();
+        h.dialog = None;
+        h.agents[0]["process_key"] = json!("process-next");
+        h.agents[0]["state"] = json!("idle");
+        h.agents[0]["updated_ms"] = json!(9);
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert!(router.state.topics[0].dialog.is_none());
+    {
+        let h = harness.lock();
+        assert_eq!(h.edits.len(), 2, "{:?}", h.edits);
+        assert_ne!(h.edits[0].1, h.edits[1].1);
+    }
     assert!(approval_calls(&harness).is_empty());
+}
+
+/// A dialog the terminal alone answers, told in a chat: the state it left.
+fn told_dialog(id: &str) -> (TempDir, Arc<Mutex<Harness>>, Router) {
+    let (directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    {
+        let mut h = harness.lock();
+        h.question_cards = true;
+        h.dialog = Some(json!({"id": id, "question": "Switch model?", "options": []}));
+        h.agents[0]["state"] = json!("input");
+        h.agents[0]["updated_ms"] = json!(5);
+    }
+    router.tick().unwrap();
+    assert!(router.state.topics[0].dialog.is_some());
+    assert!(harness.lock().edits.is_empty());
+    (directory, harness, router)
+}
+
+fn edited(harness: &Arc<Mutex<Harness>>) -> Vec<String> {
+    let h = harness.lock();
+    h.edits
+        .iter()
+        .map(|(_, _, payload)| payload["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_told_dialog_the_chat_can_answer_after_a_restart_points_to_its_card_and_is_never_said_to_have_closed()
+ {
+    let (directory, harness, router) = told_dialog(&"d".repeat(32));
+    // Restarted, the worker reads its choices off the screen: another id, the same dialog.
+    drop(router);
+    let mut router = reopen(&directory, &harness);
+    {
+        let mut h = harness.lock();
+        h.dialog = Some(json!({"id": "e".repeat(32), "question": "Switch model?",
+            "options": [{"label": "Yes"}, {"label": "Cancel (Esc)"}, {"label": "Leave it"}],
+            "answer": {"kind": "screen", "picks": 1}}));
+        h.agents[0]["updated_ms"] = json!(6);
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert_eq!(
+        edited(&harness),
+        ["See the newer message below for what OMP's terminal shows."]
+    );
+    assert_eq!(router.state.topics[0].question_menus.len(), 1);
+    // Typed once and still open, it is the terminal's again: a notice of its own.
+    {
+        let mut h = harness.lock();
+        h.dialog = Some(json!({"id": "e".repeat(32), "question": "Switch model?", "options": []}));
+        h.agents[0]["updated_ms"] = json!(7);
+    }
+    router.tick().unwrap();
+    assert!(router.state.topics[0].dialog.is_some());
+    assert_eq!(edited(&harness).len(), 1);
+    // The same one under another id is told anew, still never as closed.
+    {
+        let mut h = harness.lock();
+        h.dialog = Some(json!({"id": "f".repeat(32), "question": "Switch model?", "options": []}));
+        h.agents[0]["updated_ms"] = json!(8);
+    }
+    router.tick().unwrap();
+    assert!(!edited(&harness).iter().any(|text| text.contains("closed")));
+    {
+        let mut h = harness.lock();
+        h.dialog = None;
+        h.agents[0]["state"] = json!("idle");
+        h.agents[0]["updated_ms"] = json!(9);
+    }
+    router.tick().unwrap();
+    assert_eq!(
+        edited(&harness).last().unwrap(),
+        "What was open in OMP's terminal has closed."
+    );
+}
+
+#[test]
+fn a_told_dialog_that_turns_out_a_panel_says_the_next_message_closes_it() {
+    let (_directory, harness, mut router) = told_dialog(&"d".repeat(32));
+    {
+        let mut h = harness.lock();
+        h.dialog = Some(
+            json!({"id": "e".repeat(32), "question": "Its terminal shows /status.",
+            "options": [{"label": "Dismiss (Esc)"}, {"label": "Leave it"}],
+            "answer": {"kind": "screen", "picks": 0, "panel": true}}),
+        );
+        h.agents[0]["updated_ms"] = json!(6);
+    }
+    router.tick().unwrap();
+    assert_eq!(
+        edited(&harness),
+        ["OMP's terminal showed a view that asks nothing. Your next message closes it."]
+    );
+    assert!(router.state.topics[0].question_menus.is_empty());
+}
+
+#[test]
+fn a_told_dialog_hidden_by_an_approval_or_an_unread_session_is_not_said_to_have_closed() {
+    let (_directory, harness, mut router) = told_dialog(&"d".repeat(32));
+    for (updated, state) in [(6, "approval"), (7, "unknown")] {
+        {
+            let mut h = harness.lock();
+            h.agents[0]["state"] = json!(state);
+            h.agents[0]["updated_ms"] = json!(updated);
+        }
+        router.tick().unwrap();
+        assert!(router.state.topics[0].dialog.is_some(), "{state}");
+        assert!(edited(&harness).is_empty(), "{state}");
+    }
 }
 
 fn card_chat() -> (TempDir, Arc<Mutex<Harness>>, Router, Destination) {

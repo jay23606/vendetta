@@ -128,6 +128,7 @@ mod tests {
                 question: None,
                 options: Vec::new(),
                 answer: None,
+                asks: false,
             });
         shown.validate().unwrap();
         let labels: Vec<_> = shown.options.iter().map(|o| o.label.as_str()).collect();

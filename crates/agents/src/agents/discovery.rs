@@ -175,6 +175,9 @@ pub struct Monitor {
     not_agents: HashMap<u32, String>,
     /// The pids the last records named, read afresh each time.
     hooked: Vec<u32>,
+    /// By pid, the dialog each agent's Mod says its command may open
+    /// ([`vendetta_harness::status::HookRecord::unseen`]).
+    unseen: HashMap<u32, vendetta_harness::native::Dialog>,
 }
 
 /// The whole reads' table, kept between them (see
@@ -481,6 +484,7 @@ impl Monitor {
             (processes, crate::agents::hooks::load(), reused)
         };
         self.hooked = hooks.keys().copied().collect();
+        self.unseen.clear();
         let uid = Some(vendetta_protocol_rt::process::uid());
         let state = vendetta_protocol_rt::state_directory();
         let mut watched: BTreeMap<String, Vec<Watched>> = BTreeMap::new();
@@ -634,6 +638,9 @@ impl Monitor {
                     }
                 });
                 source = &harness.declaration.status_source;
+                if let Some(unseen) = &hook.unseen {
+                    self.unseen.insert(pid, unseen.clone());
+                }
             } else if harness.capabilities.idle_until_recorded {
                 signal.state = State::Idle;
                 signal.detail = "Ready for a prompt".into();
@@ -744,6 +751,11 @@ impl Monitor {
     pub fn forget_table(&mut self) {
         self.processes = std::sync::Arc::default();
         self.read_at = None;
+    }
+
+    /// The dialogs the last discovery's records say a command may open, by pid.
+    pub fn unseen(&self) -> &HashMap<u32, vendetta_harness::native::Dialog> {
+        &self.unseen
     }
 
     /// The process table the last discovery read.

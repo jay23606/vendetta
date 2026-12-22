@@ -256,6 +256,33 @@ fn inspects_owned_socket_without_emitting_mutations() {
 }
 
 #[test]
+fn a_helper_of_another_release_is_read_past_the_fields_this_one_does_not_know() {
+    vendetta_layers_testing::serve();
+    let fixture = Fixture::new();
+    let mut reply = fixture.response(None, None);
+    reply["can_submit"] = json!(false);
+    reply["dialog"] = json!({"id": NONCE, "header": "/model", "later": true});
+    reply["deliveries"] = json!([{"id": NONCE, "state": "read", "later": 1}]);
+    reply["identity"]["later"] = json!("x");
+    reply["terminal_prompt"] = json!(true);
+    // What it does know is checked all the same.
+    let mut another = reply.clone();
+    another["identity"]["session_id"] = json!("another");
+    let mut contradictory = reply.clone();
+    contradictory["submitted"] = json!(true);
+    let mut missing = reply.clone();
+    missing.as_object_mut().unwrap().remove("images_supported");
+    let server = fixture.serve(vec![reply, another, contradictory, missing]);
+    let inspection = fixture.client.inspect().unwrap().unwrap();
+    assert_eq!(inspection.can_submit, Some(false));
+    assert_eq!(inspection.dialog.unwrap().header.as_deref(), Some("/model"));
+    for _ in 0..3 {
+        assert!(fixture.client.inspect().is_err());
+    }
+    server.join().unwrap();
+}
+
+#[test]
 fn reads_a_whole_reply_whose_peer_already_closed() {
     let (reader, mut writer) = UnixStream::pair().unwrap();
     // Written whole and closed before the reader starts; it fits the

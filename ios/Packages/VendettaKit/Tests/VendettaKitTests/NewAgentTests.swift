@@ -165,7 +165,7 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(changed.choices(for: "claude")?.name("claude-sonnet-5-5"), "Sonnet 5.5")
         XCTAssertEqual(changed.choices(for: "claude")?.name("claude-haiku-4-5"), "claude-haiku-4-5")
         XCTAssertEqual(
-            AgentChoice.summary(WireAgentChoiceChange(model: "claude-sonnet-5-5", effort: nil, queued: false, saved: true), choices: changed.choices(for: "claude")),
+            AgentChoice.summary(WireAgentChoiceChange(model: "claude-sonnet-5-5", effort: nil, queued: false, saved: true, switching: nil), choices: changed.choices(for: "claude")),
             "Now on Sonnet 5.5")
     }
 
@@ -556,10 +556,10 @@ final class NewAgentTests: XCTestCase {
         XCTAssertFalse(AgentChoice.offered(nil, claude))
         XCTAssertEqual(AgentChoice.set(topic: "t", LaunchPick(effort: "low")), ["topic": "t", "effort": "low"])
         XCTAssertEqual(
-            AgentChoice.summary(WireAgentChoiceChange(model: "sonnet", effort: "low", queued: false, saved: true)),
+            AgentChoice.summary(WireAgentChoiceChange(model: "sonnet", effort: "low", queued: false, saved: true, switching: nil)),
             "Now on sonnet, low effort")
         XCTAssertEqual(
-            AgentChoice.summary(WireAgentChoiceChange(model: nil, effort: "max", queued: true, saved: false)),
+            AgentChoice.summary(WireAgentChoiceChange(model: nil, effort: "max", queued: true, saved: false, switching: nil)),
             "Switches to max effort when this turn ends")
     }
 }

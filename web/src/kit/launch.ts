@@ -264,7 +264,7 @@ export function parseChoiceChange(value: unknown): Wire.AgentChoiceChange | unde
   if (typeof raw.queued !== "boolean" || typeof raw.saved !== "boolean") return undefined;
   const model = optional(raw.model);
   const effort = optional(raw.effort);
-  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), queued: raw.queued, saved: raw.saved };
+  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), queued: raw.queued, saved: raw.saved, ...(raw.switching === true ? { switching: true } : {}) };
 }
 
 /** What the owner is told once the agent took a change, or will once its turn ends. */

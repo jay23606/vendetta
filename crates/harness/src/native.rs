@@ -57,6 +57,17 @@ pub fn detail(id: &str, state: &str) -> String {
 pub use vendetta_protocol::relayed::{Approval, Delivery, Subagent, SubagentStatus};
 pub use vendetta_protocol::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, DialogOption};
 
+/// The newest model switch a bridge ran for Vendetta, by the command id it was
+/// sent under.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ModelSwitch {
+    pub id: String,
+    pub running: bool,
+    /// The last one that took, by the name chosen, while the agent runs on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took: Option<String>,
+}
+
 /// What an agent's screen says of it that no event does (`screen_prompts`):
 /// idle at its prompt with nothing running, or still running and what.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

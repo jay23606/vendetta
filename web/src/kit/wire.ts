@@ -1863,13 +1863,15 @@ export interface LaunchProvider {
 /**
  * `agents set_choice`: the model and effort a chat's running agent was
  * moved to, the part not changed absent. `queued` when it waits for the
- * running turn to end; `saved` when its restores run with them too.
+ * running turn to end; `saved` when its restores run with them too;
+ * `switching` when the agent has not finished, and may yet refuse or ask.
  */
 export interface AgentChoiceChange {
 	model?: string;
 	effort?: string;
 	queued: boolean;
 	saved: boolean;
+	switching?: boolean;
 }
 
 /**

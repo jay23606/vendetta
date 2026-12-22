@@ -904,6 +904,8 @@ export function handleAgents(ws: any, frame: J) {
       const queued = topic.state === "running";
       if (queued && provider !== "claude") return fail("The agent is working on a turn; try again once it is idle.");
       agentChoiceSets.push(structuredClone(args));
+      // One whose hooks take longer than the worker waits.
+      if (choice.model === "slow-switch") return ok({ ...choice, queued: false, saved: false, switching: true });
       const names: Record<string, string> = Object.fromEntries(LAUNCH_OPTIONS.providers.flatMap((p) => p.models.map((m) => [m.id, m.name])));
       const moved = (agentChoices[topic.id] ??= {});
       if (choice.model) moved.name = names[choice.model] ?? choice.model;

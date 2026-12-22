@@ -911,8 +911,11 @@ drops the card until the next message finds the terminal still held. A view that
 only shows (`/mcp`, settings) is closed for the next message instead, which is
 followed by `Closed /mcp's panel in the terminal.` Any other comes once as a plain
 message: `Claude is asking in its terminal: QUESTION`, then each choice on a line of
-its own; without a question, `Claude is asking something in its terminal.` Sends are
-refused meanwhile, `terminal_prompt`.
+its own, or `(HEADER)`, or nothing, in place of a question it cannot read. One known only
+to hold the prompt, as a refused send found it, says `Something open in Claude's terminal
+holds its prompt.` Sends are refused meanwhile, `terminal_prompt`. Once it closes, that
+message is edited to say so; once a newer card or notice tells what the terminal shows, to
+`See the newer message below for what Claude's terminal shows.`
 
 A Claude Code session's main-loop permission dialog comes as a message naming the
 call in its text, `Approval needed`, with `Allow once` and `Deny` buttons bound to that
@@ -1804,7 +1807,8 @@ replies the same; a part left out is that provider's `team` in `options`.
 `set_choice {topic, model?, effort?}` (`set_agent_choice` for the running agent behind the
 chat) moves it to another model, effort, or both, and replies `{model?, effort?, queued,
 saved}`: `queued` when it waits for the running turn to end, `saved` when restores run with
-it too. A refusal (an open question or approval, OMP mid-turn, an agent not running) is an
+it too, `switching: true` when the agent has not finished: it may yet apply, ask, or be
+refused. A refusal (an open question or approval, OMP mid-turn, an agent not running) is an
 error whose message says why; nothing changed. The chat's `info` shows the new pair once the
 agent's provider records it.
 `info {topic}` (`agent_info` for the conversation behind the chat) replies with
