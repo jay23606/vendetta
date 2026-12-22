@@ -35,7 +35,7 @@ Each chat's row says:
   request (`#412`).
 
 Tap the list's title, **Inbox**, to group it on this device and for History, Select agents and Mark
-All as Read (it asks first). **By state**, the list has Needs you, Review and Working, then Snoozed
+all as read (it asks first). **By state**, the list has Needs you, Review and Working, then Snoozed
 and Settled, folded; muted chats are left out, except one waiting on an approval. **By project**,
 Chats come first, then pinned projects, then the rest. The Master stays on top either way. Tap a
 section's name to fold it; on the web it stays folded until you open a chat inside it.
