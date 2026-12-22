@@ -358,7 +358,7 @@
   opacity: 1;
 }
 @media (hover: hover) {
-  .row:hover .row__end {
+  .row:hover:has(> :is(.row__more, .row__voice, .row__delete)) .row__end {
     visibility: hidden;
   }
 }

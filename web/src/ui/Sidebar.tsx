@@ -1,7 +1,7 @@
 // The chat list: what needs the owner, what is ready to review, what is at work, or every project with its chats;
 // history and search in its place. Its header, rows and phone tab bar are ListHead, TopicRow, HistoryRow, ProjectHeader and TabBar.
 import { ChevronRight, Layers, MailOpen, Plus, Search, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import type { SectionKind } from "../kit/lists";
 import type { Topic } from "../kit/models";
@@ -25,7 +25,7 @@ import { PinsDialog } from "./PinsDialog";
 import { ProjectHeader } from "./ProjectHeader";
 import { ScreenKeys, useScreens } from "./screens";
 import { arrangeProjects, flatTopics, useSections } from "./sections";
-import { revealList, useShortcut } from "./shortcuts";
+import { listsChats, revealList, useShortcut } from "./shortcuts";
 import { TabBar } from "./TabBar";
 import { TopicRow, highlight, siblingsOf, teamProps } from "./TopicRow";
 import { usePullToRefresh } from "./touch";
@@ -137,6 +137,9 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   order.current = grouped
     ? listed.flatMap((b) => (bandOpen(b) ? b.topics.map((topic) => topic.id) : []))
     : titles ? [...tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))), ...awayListed.flatMap((b) => (bandOpen(b) ? b.topics.map((topic) => topic.id) : []))] : [];
+  // The next and previous chat keys go by the rows as they are here.
+  const master = titles ? tree.master?.id : undefined;
+  useLayoutEffect(() => listsChats(master ? [master, ...order.current] : order.current));
   const anchor = useRef<string>(undefined);
   const pick = useCallback((topic: string, event: React.MouseEvent) => {
     if (event.shiftKey && anchor.current) return store.select(between(order.current, anchor.current, topic), true);
@@ -445,7 +448,10 @@ export function Sidebar() {
     revealList();
     setTab(value);
   };
-  useShortcut("chats", () => showTab("chats"));
+  useShortcut("chats", () => {
+    setTab("chats");
+    store.showInbox();
+  });
   useShortcut("history", () => showTab("history"));
   useShortcut("newAgent", () => setNewAgent({}));
   const startSelecting = () => {

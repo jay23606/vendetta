@@ -93,7 +93,7 @@ function useActions(): PaletteAction[] {
     ...(voice ? [opens(at("command", "command", "Command mode", <Headset size={15} />, () => store.enterCommand()), "Start")] : []),
     at("master", "master", "Open the Master", <MessageSquareText size={15} />),
     opens(at("history", "history", "History", <History size={15} />)),
-    { key: "home", label: "Home", verb: "Open", icon: <Home size={15} />, run: () => store.show({ kind: "home" }) },
+    { key: "home", label: "Home", verb: "Open", icon: <Home size={15} />, run: () => store.showOverview() },
     ...screens.map((screen) => ({
       ...opens(at(screen.id, `screen:${screen.id}`, screen.label, screen.icon(15), screen.run)),
       detail: screen.status ? { text: screen.status.text, tone: screen.status.tone } : screen.count ? { text: String(screen.count) } : undefined,

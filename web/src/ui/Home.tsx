@@ -6,7 +6,7 @@ import { when } from "../kit/overview";
 import { fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
 import { questionCard } from "../kit/question";
 import { type Schedule, scheduleName } from "../kit/schedules";
-import { type PersonalTask, agenda, overdue, snoozed } from "../kit/tasks";
+import { type PersonalTask, agenda, taskSections } from "../kit/tasks";
 import { formatTime, validZone } from "../kit/time";
 import { ago } from "../kit/words";
 import { type PriorityCard, openCards } from "../model/priority";
@@ -172,17 +172,20 @@ function Next({ schedules }: { schedules: Schedule[] }) {
   );
 }
 
+const live = (t: PersonalTask) => t.status !== "done" && t.status !== "canceled";
+
 function Today() {
   const list = useApp((s) => s.tasks);
   useMinute();
   const rows = useMemo(() => {
     if (!list?.available) return [];
     const now = new Date();
-    const live = (t: PersonalTask) => t.status !== "done" && t.status !== "canceled" && !snoozed(t, now);
-    const late = list.tasks.filter((t) => live(t) && overdue(t, now)).map((task) => ({ id: `${task.id}-late`, task, late: true, time: undefined as Date | undefined }));
-    const today = agenda(list, now, now)
-      .filter((e) => live(e.task) && !overdue(e.task, now))
-      .map((e) => ({ id: e.id, task: e.task, late: false, time: e.time }));
+    // The Tasks screen's own Overdue and Today, today's by the hour.
+    const sections = taskSections({ ...list, tasks: list.tasks.filter(live) }, true, now);
+    const held = (title: string) => sections.find((s) => s.title === title && !s.project)?.tasks ?? [];
+    const due = new Set(held("Today"));
+    const late = held("Overdue").map((task) => ({ id: `${task.id}-late`, task, late: true, time: undefined as Date | undefined }));
+    const today = agenda(list, now, now).flatMap((e) => (due.has(e.task) ? [{ id: e.id, task: e.task, late: false, time: e.time }] : []));
     return [...late, ...today].slice(0, ROWS);
   }, [list]);
   // Without a task list, or before it is read, there is nothing to say of today.

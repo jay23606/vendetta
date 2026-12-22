@@ -89,7 +89,7 @@
 
   --ink: light-dark(#15171b, #f3f4f6);
   --ink-2: light-dark(#555b66, #a4a9b1);
-  --ink-3: light-dark(#686f79, #868c95);
+  --ink-3: light-dark(#60676f, #868c95);
 
   --hover: light-dark(rgb(16 20 28 / 0.045), rgb(255 255 255 / 0.055));
   --press: light-dark(rgb(16 20 28 / 0.08), rgb(255 255 255 / 0.09));
@@ -99,7 +99,8 @@
   --accent-ink: var(--panel);
   --focus: var(--accent);
 
-  /* What a state means, as the terminal chooser colours it. A fill or a glyph takes the tone, words its ink. */
+  /* What a state means, as the terminal chooser colours it. A glyph or a bare fill takes the tone; words, and a
+     fill with words on it, its ink. */
   --tone-live: light-dark(#16955c, #3ecf8e);
   --tone-ready: light-dark(#2f74e6, #5b9eff);
   --tone-ask: light-dark(#d18a00, #f2b63c);
@@ -110,9 +111,9 @@
   --tone-live-ink: light-dark(#0f7a49, #3ecf8e);
   --tone-ready-ink: light-dark(#1f62d0, #5b9eff);
   --tone-ask-ink: light-dark(#8f5e00, #f2b63c);
-  --tone-alarm-ink: light-dark(#c9352b, #ff6a61);
-  --tone-limit-ink: light-dark(#b04e0a, #ff9950);
-  /* A sign cut into a filled tone. */
+  --tone-alarm-ink: light-dark(#c5332a, #ff6a61);
+  --tone-limit-ink: light-dark(#ae4d0a, #ff9950);
+  /* A sign or words on a filled tone. */
   --on-tone: light-dark(#ffffff, #0b0c0e);
 
   /* How much is used: a colour of its own, as green says at work; amber and red as it runs out. */
@@ -127,10 +128,9 @@
   /* Inline code, set apart from the words around it. */
   --code-ink: light-dark(#0c6b79, #7fd6e2);
   /* What a tool call does, by its icon: reads and searches, edits, commands, the web, other agents, and thinking.
-     A command stays grey: amber belongs to what needs the owner. */
+     A command has none and stays grey: amber belongs to what needs the owner. */
   --kind-read: light-dark(#2f74e6, #6aa8ff);
   --kind-edit: light-dark(#16955c, #4fd39a);
-  --kind-run: var(--ink-2);
   --kind-web: light-dark(#0d8594, #5cc9d9);
   --kind-agent: light-dark(#c2417c, #ff8fbe);
   --kind-think: light-dark(#7a52dd, #b69cff);

@@ -319,6 +319,7 @@ describe("desktop", () => {
     // Long reply gets a Read more toggle that expands and collapses in place.
     const longReply = "Updated the hero headline, pricing comparison copy, and checkout guarantee badge so customers immediately see free returns.";
     await mock(`/say?topic=t4&text=${encodeURIComponent(longReply)}`);
+    await waitFor(() => expect(cardEl("Checkout copy")).toHaveTextContent("Updated the hero headline"));
     await waitFor(() => expect(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" })).toBeInTheDocument());
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" }));
     expect(cardEl("Checkout copy").querySelector(".dash-card__opened")).toHaveTextContent(longReply);

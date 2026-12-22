@@ -17,6 +17,8 @@ export type PageStateListener = (value: unknown) => void;
 
 export type Route =
   | { kind: "home" }
+  /** Home as a screen of its own, where a narrow window starts on the chat list. */
+  | { kind: "overview" }
   | { kind: "topic"; topic?: string }
   | { kind: "project"; project: string }
   | { kind: "tasks"; project?: string; task?: string }
@@ -106,6 +108,8 @@ export function parseRoute(hash: string): Route {
     case "preview":
       // A pages-folder page in the viewer: `view/<page>`, or `preview/<page>` with sending and saving off.
       return rest[0] ? { kind: "page_view", page: decodeURIComponent(rest[0]), ...(head === "preview" ? { preview: true } : {}), ...(rest[1] ? { topic: decodeURIComponent(rest[1]) } : {}) } : { kind: "home" };
+    case "overview":
+      return { kind: "overview" };
     case "history":
       return { kind: "history" };
     case "command":

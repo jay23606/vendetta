@@ -232,7 +232,12 @@ export function Menu({ items, at, onClose, side, anchor, within, title }: { item
               {item.label}
               {item.detail && <span className="menu__detail">{item.detail}</span>}
             </span>
-            {item.badge && <span className="menu__badge more-badge" aria-hidden>{item.badge}</span>}
+            {item.badge && (
+              <span className="menu__badge more-badge">
+                <span className="visually-hidden">, </span>
+                {item.badge}
+              </span>
+            )}
             {item.hint && <kbd className="menu__hint">{item.hint}</kbd>}
             {(item.selected || item.checked) && (
               <span className="menu__check">

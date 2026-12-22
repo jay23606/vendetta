@@ -323,13 +323,13 @@ test("reads a Claude agent's model, context, session, and limits from its chat m
   expect(limits[0]).toHaveTextContent("5-hour");
   expect(within(limits[0]).getByRole("meter")).toHaveAttribute("aria-valuetext", "5% used");
   expect(limits[0].title).toContain("resets in 2h 14m");
-  expect(limits[0].querySelector(".limits__reset")).toHaveTextContent(/^2h 14m$/);
+  expect(limits[0].querySelector(".limits__reset")).toHaveTextContent(/^in 2h 14m$/);
   // One age for both limits, said once beside the plan's name.
   expect(limits[0]).not.toHaveTextContent("as of");
   expect(dialog().getByRole("region", { name: "Limits" }).querySelector(".limits__age")).toHaveTextContent("as of 5 min ago");
   expect(limits[1]).toHaveTextContent("Weekly · Opus");
   expect(limits[1].querySelector(".limits__used")).toHaveTextContent(/^61%$/);
-  expect(limits[1].querySelector(".limits__reset")).toHaveTextContent(/^3d 4h$/);
+  expect(limits[1].querySelector(".limits__reset")).toHaveTextContent(/^in 3d 4h$/);
   expect(dialog().getByRole("meter", { name: "Weekly · Opus" })).toHaveAttribute("data-fill", "low");
   expect(dialog().getByRole("region", { name: "Limits" })).toHaveTextContent("Max 20x plan");
   expect(screen.getByRole("dialog", { name: "Web client parity" })).toHaveTextContent("From the agent’s own records · as of 2 min ago");
@@ -362,7 +362,7 @@ test("reads a Codex agent's limits from the chat list, and says when a provider 
   const limits = dialog().getByRole("region", { name: "Limits" });
   const lines = within(within(limits).getByRole("list", { name: "Pro plan" })).getAllByRole("listitem");
   expect(lines).toHaveLength(2);
-  expect(lines[0].querySelector(".limits__reset")).toHaveTextContent(/^1h 5m$/);
+  expect(lines[0].querySelector(".limits__reset")).toHaveTextContent(/^in 1h 5m$/);
   expect(lines[1].querySelector(".limits__used")).toHaveTextContent(/^88%$/);
   expect(dialog().getByRole("meter", { name: "Weekly" })).toHaveAttribute("data-fill", "mid");
   expect(limits).toHaveTextContent("Pro plan");

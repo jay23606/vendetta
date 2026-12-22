@@ -59,8 +59,11 @@
   line-height: 1.3;
   white-space: nowrap;
 }
-:is(.ui-meter, .ui-spark):is(.is-ask, .is-alarm) :is(.ui-meter__figure, .ui-spark__figure) {
-  color: var(--fig-ink);
+:is(.ui-meter, .ui-spark).is-ask :is(.ui-meter__figure, .ui-spark__figure) {
+  color: var(--tone-ask-ink);
+}
+:is(.ui-meter, .ui-spark).is-alarm :is(.ui-meter__figure, .ui-spark__figure) {
+  color: var(--tone-alarm-ink);
 }
 .ui-meter.is-muted .ui-meter__figure,
 .ui-spark.is-muted .ui-spark__figure {

@@ -1167,7 +1167,7 @@ describe("plugin pages", () => {
   it("routes a plugin page by its address", () => {
     expect(parseRoute("#/p/dashboard/overview")).toEqual({ kind: "plugin", plugin: "dashboard", page: "overview" });
     expect(routePath({ kind: "plugin", plugin: "dashboard", page: "overview" })).toBe("p/dashboard/overview");
-    expect(parseRoute("#/overview")).toEqual({ kind: "home" });
+    expect(parseRoute("#/overview")).toEqual({ kind: "overview" });
   });
 
   it("asks once for a page shown twice, takes only its newest ask's reply, and applies patches that follow on", () => {
