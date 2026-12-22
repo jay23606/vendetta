@@ -63,8 +63,12 @@ fn stop_drops_what_waits_for_an_approval() {
         update(&mut router, &harness, 1, "dropped sentinel", false);
         router.tick().unwrap();
         update(&mut router, &harness, 2, "/stop", false);
-        let _ = router.tick();
+        router.tick().unwrap();
         let said = sent_texts(&harness);
+        assert!(
+            !said.iter().any(|text| text.contains("uncertain")),
+            "{said:?}"
+        );
         assert!(
             said.iter().any(|text| text.contains("was dropped")),
             "telegram={telegram} {said:?}"
@@ -168,4 +172,56 @@ fn a_message_an_approval_overtakes_waits_behind_it() {
     let sent = sent_prompts(&harness);
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert!(sent[1].contains("overtaken sentinel"));
+}
+
+/// Held, a reset would reach the agent as an ordinary prompt.
+#[test]
+fn a_reset_is_refused_while_messages_wait() {
+    for master in [true, false] {
+        let (_directory, harness, mut router) = platform_fixture("approval", true);
+        if master {
+            configure_master(&harness, &mut router);
+        }
+        router.tick().unwrap();
+        if master {
+            router.state.topics[0].destination = Some(destination(None));
+        }
+        update(&mut router, &harness, 1, "held sentinel", master);
+        router.tick().unwrap();
+        update(&mut router, &harness, 2, "/new", master);
+        router.tick().unwrap();
+        set_state(&harness, "idle");
+        ticks(&mut router, 4);
+        let sent = sent_prompts(&harness);
+        assert_eq!(sent.len(), 1, "master={master} {sent:?}");
+        assert!(sent[0].contains("held sentinel"));
+        let said = sent_texts(&harness);
+        assert!(
+            said.iter().any(|text| text.contains("/new was not run")),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_document_an_approval_overtakes_waits_and_goes_once() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    let mut message = rich_update(1, router.state.topics[0].destination.clone().unwrap());
+    message.text = Some("document sentinel".into());
+    message.document = Some(remote_document("report"));
+    harness
+        .lock()
+        .documents
+        .insert("report".into(), b"contents".to_vec());
+    harness.lock().after_document = Some(vec![agent("approval")]);
+    harness.lock().rich_updates.push(message);
+    router.tick().unwrap();
+    assert!(mutations(&harness).is_empty());
+    assert_eq!(router.held_prompts.len(), 1);
+    set_state(&harness, "idle");
+    ticks(&mut router, 3);
+    let sent = sent_prompts(&harness);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].contains("document sentinel"));
 }

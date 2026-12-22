@@ -143,9 +143,9 @@ impl Router {
                     "The album and references exceed ten documents. Nothing was submitted.",
                 );
             }
-            let validated =
-                self.validate_attachment_target(update, &current, root && initial.is_none());
-            self.input_preflight(update, validated)?;
+            if !self.attachments_go(update, &current, index, root && initial.is_none())? {
+                return Ok(());
+            }
             if document.kept {
                 // Kept by the transport as a file: copied, never held whole.
                 self.beat();
@@ -173,9 +173,9 @@ impl Router {
                     )
                 };
                 let path = self.input_preflight(update, path)?;
-                let validated =
-                    self.validate_attachment_target(update, &current, root && initial.is_none());
-                self.input_preflight(update, validated)?;
+                if !self.attachments_go(update, &current, index, root && initial.is_none())? {
+                    return Ok(());
+                }
                 documents.push(vendetta_media::document_entry(
                     if document.video {
                         "Current video"
@@ -217,9 +217,9 @@ impl Router {
                     "Document exceeds the 20 MiB limit. Nothing was submitted.",
                 );
             }
-            let validated =
-                self.validate_attachment_target(update, &current, root && initial.is_none());
-            self.input_preflight(update, validated)?;
+            if !self.attachments_go(update, &current, index, root && initial.is_none())? {
+                return Ok(());
+            }
             let path = if self.files_unreachable(&current) {
                 let extension =
                     vendetta_media::photo_cache::document_extension(document.file_name.as_deref());
@@ -235,9 +235,9 @@ impl Router {
                     .put_document(&bytes, document.file_name.as_deref())
             };
             let path = self.input_preflight(update, path)?;
-            let validated =
-                self.validate_attachment_target(update, &current, root && initial.is_none());
-            self.input_preflight(update, validated)?;
+            if !self.attachments_go(update, &current, index, root && initial.is_none())? {
+                return Ok(());
+            }
             documents.push(vendetta_media::document_entry(
                 label,
                 document.file_name.as_deref(),
@@ -426,9 +426,9 @@ impl Router {
             || update.reply_document.is_some()
             || update.media_group_id.is_some()
         {
-            let validated =
-                self.validate_attachment_target(update, &current, root && initial.is_none());
-            self.input_preflight(update, validated)?;
+            if !self.attachments_go(update, &current, index, root && initial.is_none())? {
+                return Ok(());
+            }
         }
         self.state.topics[index].pending = Some(Pending::Input {
             sequence: update.sequence,

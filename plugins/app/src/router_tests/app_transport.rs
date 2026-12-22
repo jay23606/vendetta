@@ -427,6 +427,18 @@ fn a_subagents_permission_dialog_shows_its_call_and_holds_messages() {
     assert_eq!(shown.len(), 1, "{shown:?}");
     assert_eq!(shown[0]["approval"]["answerable"]["by"], "now");
     assert!(shown[0]["approval"].get("terminal").is_none());
+    // A subagent's opens beside it: the buttons go, its notice stays.
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    hub.lock().push = vec![sender];
+    harness.lock().approval.as_mut().unwrap()["terminal"] = json!(true);
+    router.tick().unwrap();
+    assert!(cards(&hub)[0].get("buttons").is_none());
+    assert!(
+        receiver.try_iter().all(|notice| notice.clear.is_empty()),
+        "still waiting"
+    );
+    harness.lock().approval.as_mut().unwrap()["terminal"] = json!(false);
+    router.tick().unwrap();
     assert!(app_press(&hub, &topic, "Deny"));
     router.tick().unwrap();
     assert_eq!(cards(&hub)[0]["approval"]["decision"], "denied");
