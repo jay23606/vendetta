@@ -220,13 +220,18 @@ impl Invites {
 
 /// A client of the running coordinator's control socket.
 pub fn client() -> Result<vendetta_protocol_rt::Client> {
-    let socket = super::socket_path()?;
-    vendetta_protocol_rt::Client::connect(&socket, "coordinator-cli").with_context(|| {
-        format!(
-            "No coordinator runs here ({}): start it with `vendetta coordinator run`",
-            socket.display()
-        )
-    })
+    vendetta_protocol_rt::Client::connect(&super::socket_path()?, "coordinator-cli").map_err(
+        |error| {
+            if !vendetta_protocol_rt::nobody_listens(&error) {
+                return error;
+            }
+            anyhow::anyhow!(if super::config_path().exists() {
+                "The coordinator is not running; start it with `vendetta coordinator run`"
+            } else {
+                "This host runs no coordinator; `vendetta coordinator setup` makes one"
+            })
+        },
+    )
 }
 
 pub(crate) fn invite_command(name: Option<String>) -> Result<()> {

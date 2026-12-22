@@ -1,34 +1,26 @@
 //! `vendetta coordinator status`: this worker's own link, as its
 //! `coordinator_status` says, in plain text or JSON.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::time::Duration;
 use vendetta_protocol::rpc::coordinator::{CoordinatorStatusReply, LinkState};
 
 pub fn command(json: bool) -> Result<()> {
-    let socket = vendetta_protocol_rt::socket_path()?;
-    let status: CoordinatorStatusReply = serde_json::from_value(
-        vendetta_protocol_rt::Client::connect(&socket, "coordinator-status")
-            .with_context(|| {
-                // On the coordinator's own host, its view is the fleet's.
-                if super::socket_path().is_ok_and(|coordinator| coordinator.exists()) {
-                    format!(
-                        "No worker runs here ({}): this is a worker's view of its link. This host runs the coordinator: `vendetta coordinator workers` lists the fleet",
-                        socket.display()
-                    )
-                } else {
-                    format!(
-                        "No worker runs here ({}): start it with `vendetta notify start`",
-                        socket.display()
-                    )
-                }
-            })?
-            .call_timeout(
-                "coordinator_status",
-                serde_json::json!({}),
-                Duration::from_secs(10),
-            )?,
-    )?;
+    let client = vendetta_protocol_rt::worker("coordinator-status").map_err(|error| {
+        // On the coordinator's own host, its view is the fleet's.
+        if super::socket_path().is_ok_and(|coordinator| coordinator.exists()) {
+            anyhow::anyhow!(
+                "{error:#}. This host runs the coordinator: `vendetta coordinator workers` lists its workers"
+            )
+        } else {
+            error
+        }
+    })?;
+    let status: CoordinatorStatusReply = serde_json::from_value(client.call_timeout(
+        "coordinator_status",
+        serde_json::json!({}),
+        Duration::from_secs(10),
+    )?)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&status)?);
     } else {

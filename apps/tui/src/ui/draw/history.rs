@@ -221,6 +221,8 @@ impl App {
             frame.render_widget(
                 Paragraph::new(if compact {
                     "No activity"
+                } else if self.history.is_empty() {
+                    " No agent activity yet. It appears here."
                 } else {
                     " No tracked activity matches. New agent activity appears here."
                 })

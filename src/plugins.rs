@@ -35,7 +35,19 @@ pub(crate) fn install_harness(config: Option<PathBuf>, id: &str, uninstall: bool
     let argv = match vendetta_plugins::configured(&config.plugins, &name) {
         Some(plugin) if plugin.manifest(&name).harness => plugin.argv(&name)?,
         Some(_) => bail!("plugins.{name} is not a harness"),
-        None => bail!("No harness {id}: a harness plugin is configured as [plugins.{name}]"),
+        None if vendetta_plugins::shipped_manifest(&name).is_some() => {
+            bail!("The {name} plugin is off; turn it on with `vendetta plugin enable {name}`")
+        }
+        None => {
+            let ids: Vec<String> = vendetta_plugins::harness_plugin_names(&config.plugins)
+                .iter()
+                .filter_map(|name| name.strip_prefix("harness-").map(str::to_owned))
+                .collect();
+            bail!(
+                "No coding agent {id} here; name one of {}, or add its plugin with `vendetta plugin install`",
+                ids.join(", ")
+            )
+        }
     };
     let (program, arguments) = argv.split_first().context("An empty plugin command")?;
     let error = vendetta_instance::command(program)

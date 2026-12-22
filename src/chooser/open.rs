@@ -10,9 +10,7 @@ pub(crate) fn command(terminals: &Terminals, client: Option<&str>, link: &str) -
     let wanted = reference::parse(link).context(
         "Not a Vendetta link; links look like vendetta://conversation/HASH or …/HASH/reply/ANCHOR",
     )?;
-    let worker =
-        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "open")
-            .context("The Vendetta worker is not running; start it with `vendetta notify start`")?;
+    let worker = vendetta_protocol_rt::worker("open")?;
     let own = vendetta_base::enrollment::worker_id();
     let names = |entry: &&Value| {
         entry["conversation_key"]

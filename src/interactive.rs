@@ -65,7 +65,7 @@ pub(crate) fn allowed() -> bool {
 }
 
 /// Whether `pid` is, or is run by, a program Vendetta knows as an agent's.
-fn agent_runs(pid: u32) -> bool {
+pub(crate) fn agent_runs(pid: u32) -> bool {
     let mut plugins: Vec<String> = vendetta_plugins::shipped_with_settings()
         .map(str::to_owned)
         .collect();

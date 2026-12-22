@@ -13,6 +13,17 @@ for name in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR; do
     exit 2
   fi
 done
+# A .git at or above the temporary folder puts every folder the tests make in one project, and the
+# tests that tell projects apart fail without naming it.
+above=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+while :; do
+  if [ -e "${above%/}/.git" ]; then
+    echo "Refusing to run: ${above%/}/.git makes the tests' temporary folders part of a git project. Look at it, and remove it if it is a leftover." >&2
+    exit 2
+  fi
+  [ "$above" != / ] || break
+  above=$(dirname "$above")
+done
 # --gate: the gate's run, less the tests .config/nextest.toml's `gate` profile leaves to Deploy
 # (those of 2 s or more, scripts/build-speed/gate_slow_tests.py); then its budget: a test it ran
 # for 2 s or more that takes 3 s or more twice again alone fails it (tests/fixtures/gate_budget.py).

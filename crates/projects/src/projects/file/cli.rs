@@ -27,9 +27,7 @@ pub enum Command {
 }
 
 pub fn command(command: Command) -> Result<()> {
-    let client =
-        vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "project")
-            .context("The worker is not running")?;
+    let client = vendetta_protocol_rt::worker("project")?;
     match command {
         Command::Status => {
             let value = client.call("project_files", json!({}))?;

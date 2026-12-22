@@ -588,6 +588,11 @@ impl App {
         })
     }
 
+    /// Whether a search or the needs-you filter is on; the view is not one.
+    fn filtered(&self) -> bool {
+        !self.query.trim().is_empty() || self.attention_only
+    }
+
     /// Clear the search and the needs-you filter, and show every project:
     /// the way to reach one with no agent, whatever the configured view.
     fn clear_filters(&mut self) {

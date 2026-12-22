@@ -993,6 +993,10 @@ fn worker_sandboxes() -> Option<std::collections::HashMap<String, serde_json::Va
 }
 
 fn status_print(entries: &[serde_json::Value]) {
+    if entries.is_empty() {
+        println!("No sandbox projects. {}", super::ADD_PROJECT);
+        return;
+    }
     for entry in entries {
         println!(
             "{}\t{}\t{}\tmemory {}{}",
@@ -1021,7 +1025,5 @@ fn status_print(entries: &[serde_json::Value]) {
             println!("\t{error}");
         }
     }
-    if !entries.is_empty() {
-        println!("Never cd into a clone on the host: its git config belongs to the sandbox.");
-    }
+    println!("Never cd into a clone on the host: its git config belongs to the sandbox.");
 }

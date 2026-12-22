@@ -3306,6 +3306,26 @@ pub(super) fn rendered(app: &mut App, width: u16, height: u16) -> String {
     crate::test_support::screen(width, height, |frame| app.draw(frame))
 }
 
+/// An empty list names a filter only while one is on.
+#[test]
+fn an_empty_list_says_how_to_start_an_agent() {
+    let mut app = App::new(tree());
+    app.agent_filter = View::All;
+    app.rebuild();
+    let screen = rendered(&mut app, 110, 30);
+    assert!(screen.contains("No agents yet. "), "{screen}");
+    assert!(screen.contains("No agent activity yet."), "{screen}");
+    assert!(!screen.contains("clear filters"), "{screen}");
+    app.agent_filter = View::Agents;
+    app.rebuild();
+    let screen = rendered(&mut app, 110, 30);
+    assert!(screen.contains("No agents in this view. "), "{screen}");
+    app.query = "zebra".into();
+    app.rebuild();
+    let screen = rendered(&mut app, 110, 30);
+    assert!(screen.contains("to clear filters"), "{screen}");
+}
+
 #[test]
 fn provider_view_cycle_filters_tree_and_history_consistently() {
     let mut app = App::new(Config {

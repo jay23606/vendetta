@@ -79,9 +79,7 @@ pub fn command(command: &Command) -> Option<Result<()>> {
 }
 
 fn client() -> Result<vendetta_protocol_rt::Client> {
-    let socket = vendetta_protocol_rt::socket_path()?;
-    vendetta_protocol_rt::Client::connect(&socket, "sandbox-cli")
-        .context("Your worker runs these for another person: start it with `vendetta notify start`")
+    vendetta_protocol_rt::worker("sandbox-cli")
 }
 
 fn with_person(person: &str, mut args: Value) -> Value {

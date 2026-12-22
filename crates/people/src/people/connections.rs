@@ -650,9 +650,11 @@ pub enum Command {
     },
 }
 
+/// What turns on the provider most owners want first.
+const ENABLE_GITHUB: &str = "vendetta plugin enable github";
+
 fn worker() -> Result<vendetta_protocol_rt::Client> {
-    vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "providers")
-        .context("The worker is not running: vendetta notify start")
+    vendetta_protocol_rt::worker("providers")
 }
 
 /// A `connections` contribution's provider node, where it lives.
@@ -718,7 +720,15 @@ fn find(client: &vendetta_protocol_rt::Client, id: &str) -> Result<Found> {
     providers(client)?
         .into_iter()
         .find(|found| found.id == id)
-        .with_context(|| format!("No provider {id}: vendetta providers lists them"))
+        .with_context(|| {
+            if id == "github" {
+                format!(
+                    "GitHub comes from the github plugin, which is not running; turn it on with `{ENABLE_GITHUB}`"
+                )
+            } else {
+                format!("No provider {id}; `vendetta providers` lists them")
+            }
+        })
 }
 
 /// Runs one of a provider node's actions by its id.
@@ -788,7 +798,9 @@ pub fn command(command: Command) -> Result<()> {
                 return Ok(());
             }
             if providers.is_empty() {
-                println!("No providers: a plugin such as [plugins.github] declares one.");
+                println!(
+                    "Nothing to connect yet: providers come from plugins. For GitHub, `{ENABLE_GITHUB}`."
+                );
             }
             for found in providers {
                 println!("{}", describe(&found.id, &found.provider));

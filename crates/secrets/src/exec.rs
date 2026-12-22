@@ -123,8 +123,7 @@ pub struct SaveArgs {
 }
 
 pub(crate) fn worker() -> Result<Client> {
-    Client::connect(&vendetta_protocol_rt::socket_path()?, "cli")
-        .context("The Vendetta worker is not running; start it with `vendetta notify start`")
+    vendetta_protocol_rt::worker("cli")
 }
 
 pub(crate) fn wait_ms(seconds: Option<u64>) -> Option<u64> {
