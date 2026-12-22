@@ -199,15 +199,12 @@ impl Router {
                 let dropped = if self.terminal_holds(&key) {
                     self.drop_held(&key)?
                 } else {
-                    0
+                    None
                 };
+                let idle = "Agent is not running; no interrupt was sent.";
                 return done(self.notice(
                     &update.destination,
-                    &match dropped {
-                        0 => "Agent is not running; no interrupt was sent.".to_owned(),
-                        1 => "Agent is not running; no interrupt was sent. The message that waited for it was dropped.".to_owned(),
-                        count => format!("Agent is not running; no interrupt was sent. The {count} messages that waited for it were dropped."),
-                    },
+                    &dropped.map_or(idle.to_owned(), |dropped| format!("{idle} {dropped}")),
                 ));
             }
             if let Err(error) = self.interrupt(index, update.sequence, &current) {

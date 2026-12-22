@@ -729,16 +729,29 @@ impl Router {
         Ok(true)
     }
 
-    /// Drops all that waits for the agent, never sent; how many.
-    pub(super) fn drop_held(&mut self, key: &str) -> Result<usize> {
+    /// Drops all that waits for the agent, never sent, for the owner's
+    /// `/stop`: what the chat says of it, when anything waited.
+    pub(super) fn drop_held(&mut self, key: &str) -> Result<Option<String>> {
         let Some(held) = self.held_prompts.remove(key) else {
-            return Ok(0);
+            return Ok(None);
         };
         self.state
             .held_inputs
             .retain(|receipt| receipt.conversation_key != key);
         self.save()?;
-        Ok(held.len())
+        for update in &held.updates {
+            if let Some(message) = update.message_id.as_deref() {
+                let _ = self.effect()?.input_delivery(
+                    &update.destination,
+                    message,
+                    Some(crate::app_wire::Receipt::Cancelled),
+                );
+            }
+        }
+        Ok(Some(match held.len() {
+            1 => "The message that waited for it was dropped.".to_owned(),
+            count => format!("The {count} messages that waited for it were dropped."),
+        }))
     }
 
     pub(super) fn recover_held_inputs(&mut self) -> Result<()> {
