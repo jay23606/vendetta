@@ -190,6 +190,21 @@ describe("a conversation link no chat here is known by", () => {
   });
 });
 
+describe("a tapped alert", () => {
+  it("opens its agent's own chat offline, from the chats held", async () => {
+    const { store, sent, receive } = connected();
+    const chat = (id: string, fleet_key: string) => ({ id, title: id, state: "idle", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false, conversation: "a".repeat(32), fleet_key });
+    const topics = [chat("boxed", "b".repeat(32)), chat("host", "c".repeat(32))];
+    receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics, messages: [], root_read: "0", queues: [] });
+    for (const [topic, name] of [["host", "c"], ["boxed", "b"]]) {
+      await store.openReferenced({ hash: name.repeat(32) });
+      expect(store.focus).toMatchObject({ topic });
+    }
+    expect(sent.filter((frame) => frame.type === "agents")).toEqual([]);
+    location.hash = "";
+  });
+});
+
 describe("the chat looked at in command mode", () => {
   it("is named by its own key, never the hash its session's copy shares", () => {
     const { store, sent, receive } = connected();

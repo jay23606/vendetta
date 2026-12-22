@@ -3227,6 +3227,31 @@ extension AppModelTests {
         XCTAssertEqual(model.path, [.topic("t-coach")])
     }
 
+    /// A tapped alert names its agent's chat by `fleet_key`: that copy of its session opens from
+    /// the chats held, with no answer from Vendetta.
+    func testATappedAlertOpensItsChatFromThoseHeld() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let socket = try XCTUnwrap(MockSocket.live)
+        let keys = ["t-host": String(repeating: "b", count: 32), "t-boxed": String(repeating: "c", count: 32)]
+        for (id, key) in keys {
+            guard case .object(var topic) = MockSocket.topic(id, id, "idle", group: "g-mux") else { return XCTFail("a topic") }
+            topic["conversation"] = .string(MockSocket.conversationHash("t-running"))
+            topic["fleet_key"] = .string(key)
+            socket.event(["type": "topic", "topic": .object(topic)])
+        }
+        let told = await wait { keys.keys.allSatisfy { model.state.topics[$0] != nil } }
+        XCTAssertTrue(told)
+        MockSocket.unsupported = ["conversation"]
+        defer { MockSocket.unsupported = [] }
+        for (id, key) in keys {
+            await model.openReference(try XCTUnwrap(Reference.named(hash: key)))
+            XCTAssertEqual(model.path, [.topic(id)])
+        }
+        XCTAssertNil(model.toast)
+    }
+
     /// Direct to desk, whose app names no other worker's chat, vm's chat is still vm's: out of
     /// reach, and a send there is refused where the owner sees it, never shown as sent.
     func testDirectToDeskAVmChatIsOutOfReachAndASendThereIsRefused() async throws {

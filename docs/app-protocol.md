@@ -1904,20 +1904,20 @@ A reference link names an agent's chat or one final reply in it:
   the web client, `<web base>` as for [pages](#pages).
 
 Agents write them as Markdown links, `[Login fix is done](vendetta://…)`, and
-messages list them in `refs`. Tapping one, a client opens its `topic`, or
-without one the chat whose `conversation` is `HASH`, or else the one `agents`
-`conversation {hash}` answers: `{topic?, reason?}`, `reason` the words for the
-toast when it has no chat here. It says a conversation was deleted only when
-this app's chat of it was; one it cannot find and one the asker may not see
-read the same. When one session is in two chats, the live one opens, then the
-one in the same place as the chat the link is in. With an `ANCHOR`, it scrolls to the message whose `anchor` matches,
-the newest if several, among all the chat's messages it holds, rendering older
-ones as needed, and highlights it briefly. A reply it cannot find opens the
-chat at its end, and a chat it cannot find opens nothing; either way a toast
-says so. Discord gets a link to the chat's channel, or to the reply's message
-when the router delivered it; otherwise Telegram and Discord get the web link
-when `public_url` is set, else Discord the chat's channel, else the link's
-label as plain text.
+messages list them in `refs`. Tapping one, a client opens the chat it holds whose
+`fleet_key` is `HASH`, as a tapped alert names it, else the ref's `topic`, else the
+chat whose `conversation` is `HASH`, or else the one `agents` `conversation {hash}`
+answers: `{topic?, reason?}`, `reason` the words for the toast when it has no chat
+here. It says a conversation was deleted only when this app's chat of it was; one it
+cannot find and one the asker may not see read the same. When one session is in two
+chats, the live one opens, then the one in the same place as the chat the link is in.
+With an `ANCHOR`, it scrolls to the message whose `anchor` matches, the newest if
+several, among all the chat's messages it holds, rendering older ones as needed, and
+highlights it briefly. A reply it cannot find opens the chat at its end, and a chat
+it cannot find opens nothing; either way a toast says so. Discord gets a link to the
+chat's channel, or to the reply's message when the router delivered it; otherwise
+Telegram and Discord get the web link when `public_url` is set, else Discord the
+chat's channel, else the link's label as plain text.
 
 ### Pages
 

@@ -42,9 +42,10 @@ final class ReferenceLinks: @unchecked Sendable {
 
 extension ChatState {
     /// The chat a reference names, as the kit finds it among those held: the
-    /// tapped message's `refs` first, then the chat of that conversation, then
-    /// any other message's, newest first. Nil when none does; history may
-    /// still know it by its hash.
+    /// very chat whose `fleet_key` it is, as an alert names one, then the tapped
+    /// message's `refs`, then the chat of that conversation, then any other
+    /// message's, newest first. Nil when none does; history may still know it
+    /// by its hash.
     public func topic(for reference: Reference, linkedFrom refs: [WireRef]? = nil) -> String? {
         engine.engine.referenceTopic(hash: reference.hash, linked: refs.flatMap(encoded))
     }

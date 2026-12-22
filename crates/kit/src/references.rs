@@ -2,6 +2,7 @@
 //! `…/reply/ANCHOR` for one final reply in it (`docs/protocol.md`), and the
 //! chat and message one names among those the apps hold.
 use crate::chat::{State, key};
+use crate::models::{AgentState, Topic};
 use serde::Serialize;
 use vendetta_app_wire as wire;
 pub use vendetta_app_wire::conversation::{ANCHOR_LEN, HASH_LEN, conversation_hash, reply_anchor};
@@ -84,14 +85,25 @@ pub fn clean(refs: Vec<wire::Ref>) -> Option<Vec<wire::Ref>> {
     (!refs.is_empty()).then_some(refs)
 }
 
-/// The chat held here that a conversation hash names: the one the tapped
-/// message's `linked` refs give, else the chat of that conversation, else one
-/// any other message's refs give, newest first. Of a session's copies the live
-/// one opens, then the one in the fewest places around it, then the first, as
-/// the server chooses (`vendetta_app_wire::conversation::opened`); the copy in
-/// the place the link was written in is the server's to say, in `linked`.
+/// The chat held here that a link's hash names: the very chat whose
+/// `fleet_key` it is, as an alert names one; else the one the tapped message's
+/// `linked` refs give, else the chat of that conversation, else one any other
+/// message's refs give, newest first. Of a session's copies the live one
+/// opens, then the one in the fewest places around it, then the first, as the
+/// server chooses (`vendetta_app_wire::conversation::opened`); the copy in the
+/// place the link was written in is the server's to say, in `linked`.
 pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<String> {
     let hash = hash.to_ascii_lowercase();
+    let held = |name: fn(&Topic) -> Option<&String>| {
+        let named = state.topics.values().filter(|t| name(t) == Some(&hash));
+        named
+            .min_by_key(|t| {
+                let exited = t.state == AgentState::Exited;
+                let around = [t.sandbox.is_some(), t.worker.is_some(), t.shared.is_some()];
+                (exited, around.into_iter().filter(|is| *is).count(), &t.id)
+            })
+            .map(|t| t.id.clone())
+    };
     let named = |refs: &[wire::Ref]| {
         refs.iter()
             .find(|r| {
@@ -102,20 +114,11 @@ pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<Strin
             })
             .and_then(|r| r.topic.clone())
     };
-    if let Some(topic) = named(linked) {
-        return Some(topic);
-    }
-    if let Some(topic) = state
-        .topics
-        .values()
-        .filter(|t| t.conversation.as_deref() == Some(hash.as_str()))
-        .min_by_key(|t| {
-            let exited = t.state == crate::models::AgentState::Exited;
-            let around = [t.sandbox.is_some(), t.worker.is_some(), t.shared.is_some()];
-            (exited, around.into_iter().filter(|is| *is).count(), &t.id)
-        })
+    if let Some(topic) = held(|t| t.fleet_key.as_ref())
+        .or_else(|| named(linked))
+        .or_else(|| held(|t| t.conversation.as_ref()))
     {
-        return Some(topic.id.clone());
+        return Some(topic);
     }
     let mut linking: Vec<_> = state
         .messages
@@ -301,5 +304,38 @@ mod tests {
         assert_eq!(opened(json!([ended, away])).as_deref(), Some("t1"));
         let twin = topic("t4", "idle", json!({}));
         assert_eq!(opened(json!([twin, host])).as_deref(), Some("t3"));
+    }
+
+    /// An alert names its agent's own chat by `fleet_key`: that very copy opens
+    /// from the chats held, though another is live or nearer, or a message's
+    /// refs say otherwise.
+    #[test]
+    fn a_fleet_key_opens_its_own_chat_among_a_sessions_copies() {
+        let topic = |id: &str, state: &str, fleet_key: &str, sandbox: Value| {
+            json!({"id": id, "title": id, "state": state, "group": "g", "master": false,
+                "manager": false, "read": "0", "created_ms": 1, "muted": false, "kept": false,
+                "ephemeral": false, "reload_pending": false, "conversation": HASH,
+                "fleet_key": fleet_key, "sandbox": sandbox})
+        };
+        let (host, boxed) = ("a".repeat(32), "b".repeat(32));
+        let shop = json!({"name": "shop", "state": "running"});
+        let state = state(&[
+            json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d1",
+            "features": {}, "groups": [], "root_read": "0", "queues": [], "older": [],
+            "topics": [topic("t1", "idle", &host, Value::Null), topic("t2", "exited", &boxed, shop)],
+            "messages": []}),
+        ]);
+        let open = |hash: &str| topic_of(&state, hash, &[]);
+        assert_eq!(open(&host).as_deref(), Some("t1"));
+        assert_eq!(open(&boxed.to_uppercase()).as_deref(), Some("t2"));
+        // Links' shared hash still opens the live copy.
+        assert_eq!(open(HASH).as_deref(), Some("t1"));
+        let linked = [wire::Ref {
+            link: format!("vendetta://conversation/{boxed}"),
+            topic: Some("t1".into()),
+            anchor: None,
+        }];
+        assert_eq!(topic_of(&state, &boxed, &linked).as_deref(), Some("t2"));
+        assert_eq!(open(&"c".repeat(32)), None);
     }
 }
