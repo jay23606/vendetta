@@ -176,8 +176,9 @@ struct NewChatScreen: View {
         .animation(.quietMotion, value: uploading == nil)
         .onChange(of: model.newAgentKnown, initial: true) { _, known in form.know(known) }
         .onChange(of: kind) { form.manager = managing }
-        // What a start was refused for may be past once it starts elsewhere.
+        // What a start was refused for may be past once it starts elsewhere, or what refuses it changes.
         .onChange(of: form.create) { failure = nil }
+        .onChange(of: refusal) { failure = nil }
         .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
             TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()

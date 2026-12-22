@@ -25,6 +25,9 @@ pub struct NewAgentAsk {
     pub seen: Option<ProjectPlace>,
     /// The harness picked; empty is the server's default.
     pub provider: String,
+    /// The harness the form shows, which a tap on a row starts: a sandbox's
+    /// may not be the one picked. Read by `rows`.
+    pub shown: Option<String>,
     /// The harness the login, model, effort and team below were picked for.
     pub picked_for: String,
     pub login: Option<AgentLogin>,
@@ -65,8 +68,9 @@ pub struct KitHarnessChoice {
 pub struct KitNewAgent {
     /// Where it starts; none for a shared project and one that lists no place.
     pub place: Option<PlaceView>,
-    /// The place picked is no longer among the project's.
-    pub lost: bool,
+    /// The place picked is no longer among the project's: why, as a place's
+    /// `refused` names it.
+    pub lost: Option<String>,
     pub host: KitHostWords,
     /// It starts in a sandbox, which decides its login itself.
     pub sandbox: bool,
@@ -227,6 +231,12 @@ impl Known<'_> {
     }
 }
 
+/// A place's `refused` as the wire names it.
+fn refusal_name(place: &ProjectPlace) -> Option<String> {
+    let name = serde_json::to_value(place.refused.as_ref()?).ok()?;
+    name.as_str().map(str::to_owned)
+}
+
 /// The place rules read: this worker's host with no project, none in a shared
 /// project or a sandbox no place names.
 fn ruled(shown: Option<&ProjectPlace>, sandbox: bool) -> Option<&str> {
@@ -286,7 +296,10 @@ pub fn new_agent(
     let known = Known { options, harnesses };
     let project = ask.project.as_ref();
     let shown = project.and_then(|p| p.shown(ask.place.as_deref(), ask.seen.as_ref()));
-    let lost = matches!(shown, Some(Cow::Owned(_)));
+    let lost = match &shown {
+        Some(Cow::Owned(place)) => refusal_name(place),
+        _ => None,
+    };
     let shown = shown.as_deref();
     let sandbox = project.is_some_and(|p| p.in_sandbox(shown));
     let place = project
@@ -465,8 +478,8 @@ fn set(pick: &KitLaunchPick) -> Map<String, Value> {
         .collect()
 }
 
-/// Each project's row, for the harness picked in `ask`; its project and
-/// place are not read: a row speaks for its own.
+/// Each project's row, for the harness picked and the one shown in `ask`; its
+/// project and place are not read: a row speaks for its own.
 pub fn rows(
     projects: &[LaunchProject],
     ask: &NewAgentAsk,
@@ -528,7 +541,12 @@ fn row(project: &LaunchProject, ask: &NewAgentAsk, known: &Known) -> KitProjectR
         folder,
         line,
         no_pick,
-        no_start: stops(project, shown, &ask.provider, known),
+        no_start: stops(
+            project,
+            shown,
+            ask.shown.as_deref().unwrap_or(&ask.provider),
+            known,
+        ),
     }
 }
 
@@ -548,15 +566,16 @@ fn takes_not(
     provider: &str,
     known: &Known,
 ) -> Option<String> {
-    if !provider.is_empty() {
-        return stops(project, place, provider, known);
-    }
-    cannot(project, place).or_else(|| {
-        project
-            .in_sandbox(place)
-            .then(|| known.out_of_sandbox(""))
-            .flatten()
-    })
+    let sandbox = project.in_sandbox(place);
+    let ruled = ruled(place, sandbox);
+    let gives_way = provider.is_empty()
+        && !sandbox
+        && cannot(project, place).is_none()
+        && known
+            .launchable("")
+            .iter()
+            .any(|id| known.denied(ruled, id).is_none());
+    stops(project, place, provider, known).filter(|_| !gives_way)
 }
 
 /// Why `provider`, as picked, starts nothing in `project` at `place`.
@@ -608,6 +627,8 @@ mod tests {
         project: LaunchProject,
         #[serde(default)]
         provider: String,
+        #[serde(default)]
+        shown: Option<String>,
         row: Map<String, Value>,
     }
 
@@ -666,6 +687,7 @@ mod tests {
         for case in fixture.rows {
             let ask = NewAgentAsk {
                 provider: case.provider,
+                shown: case.shown,
                 own: Some("desk".into()),
                 ..NewAgentAsk::default()
             };
@@ -682,32 +704,50 @@ mod tests {
         }
     }
 
-    /// A row whose tap starts it says so exactly where its own form would
-    /// start as picked.
+    /// A row can be started exactly where its project's own form starts the
+    /// harness shown, and picked exactly where one of its places' forms starts
+    /// the one picked.
     #[test]
-    fn a_row_starts_what_its_form_starts() {
+    fn a_row_takes_what_its_forms_start() {
         let fixture = fixture();
         for case in fixture.rows {
+            let starts = |place: Option<&str>, provider: &str, gives_way: bool| {
+                let ask = NewAgentAsk {
+                    project: Some(case.project.clone()),
+                    place: place.map(str::to_owned),
+                    provider: provider.to_owned(),
+                    ..NewAgentAsk::default()
+                };
+                let form = new_agent(&ask, Some(&fixture.options), &fixture.harnesses);
+                let kept =
+                    form.provider == provider || provider.is_empty() && (gives_way || form.sandbox);
+                form.refused.is_none() && kept
+            };
             let ask = NewAgentAsk {
-                project: Some(case.project.clone()),
                 provider: case.provider.clone(),
+                shown: case.shown.clone(),
                 ..NewAgentAsk::default()
             };
-            let form = new_agent(&ask, Some(&fixture.options), &fixture.harnesses);
             let row = &rows(
-                &[case.project],
+                std::slice::from_ref(&case.project),
                 &ask,
                 Some(&fixture.options),
                 &fixture.harnesses,
             )[0];
-            if row.no_start.is_none() {
-                assert_eq!(form.refused, None, "{}", case.name);
-                assert!(
-                    case.provider.is_empty() || form.provider == case.provider,
-                    "{}",
-                    case.name
-                );
-            }
+            let shown = case.shown.as_deref().unwrap_or(&case.provider);
+            assert_eq!(
+                row.no_start.is_none(),
+                starts(None, shown, false),
+                "{}: started",
+                case.name
+            );
+            let picked = starts(None, &case.provider, true)
+                || case
+                    .project
+                    .places
+                    .iter()
+                    .any(|place| starts(Some(&place.place), &case.provider, true));
+            assert_eq!(row.no_pick.is_none(), picked, "{}: picked", case.name);
         }
     }
 

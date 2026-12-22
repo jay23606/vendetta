@@ -60,8 +60,8 @@ public struct NewAgentForm: Equatable, Sendable {
     private var team = LaunchPick()
     private var optionsJSON = ""
     private var harnessesJSON = "[]"
-    /// The harness `rows` speak of.
-    private var rowsFor: String?
+    /// The harnesses `rows` speak of: the one picked, and the one shown.
+    private var rowsFor: [String]?
 
     /// `opened` is the project it opened from and `place` the place first picked there; without one it starts in
     /// Chats, or, not `elseChats`, in none until one is picked.
@@ -110,9 +110,10 @@ public struct NewAgentForm: Equatable, Sendable {
         read()
     }
 
-    /// A harness the place refuses takes no pick, wherever a menu lets it through.
+    /// The one a sandbox shows by itself is a pick too, and goes along to the next place. A harness the place
+    /// refuses takes none, wherever a menu lets it through.
     public mutating func pick(provider: String) {
-        guard provider != shown.provider, shown.harnesses.first(where: { $0.id == provider })?.reason == nil else { return }
+        guard provider != self.provider, shown.harnesses.first(where: { $0.id == provider })?.reason == nil else { return }
         self.provider = provider
         read()
     }
@@ -152,7 +153,7 @@ public struct NewAgentForm: Equatable, Sendable {
     public var blocked: Bool { shown.refused != nil && shown.refused == shown.note }
 
     /// Another place may be picked: the project has several, or the one picked is gone.
-    public var picksPlace: Bool { project?.picksPlace == true || shown.lost }
+    public var picksPlace: Bool { project?.picksPlace == true || shown.lost != nil }
 
     /// What a team's unset choices fall to: the project's workflows' own.
     public var teamDefault: WireLaunchChoice? {
@@ -180,6 +181,7 @@ public struct NewAgentForm: Equatable, Sendable {
         var place: String?
         var seen: WireProjectPlace?
         var provider: String
+        var shown: String?
         var picked_for = ""
         var login: Login?
         var pick = LaunchPick()
@@ -229,17 +231,17 @@ public struct NewAgentForm: Equatable, Sendable {
         }
         place = shown.place.flatMap { view in listed ?? project?.places.first { $0.place == view.place } ?? seen }
         offered = project
-        if shown.lost, let view = shown.place {
+        if let lost = shown.lost, let view = shown.place {
             offered?.places.append(
                 WireProjectPlace(
                     place: view.place, kind: view.sandbox ? .sandbox : .host, on: seen?.on, os: seen?.os ?? "", tags: seen?.tags ?? [],
-                    checkout: seen?.checkout, clonable: false, refused: .workerUnreachable, reason: nil))
+                    checkout: seen?.checkout, clonable: false, refused: WireProjectRefusal(rawValue: lost), reason: nil))
         }
-        if rowsFor != shown.provider {
-            rowsFor = shown.provider
+        if rowsFor != [provider, shown.provider] {
+            rowsFor = [provider, shown.provider]
             let lines = newAgentRows(
                 projects: Self.json(known.projects.map { $0.launch(sandbox: known.sandboxed.contains($0.name)) }) ?? "[]",
-                ask: Self.json(Ask(provider: shown.provider, own: known.own)) ?? "{}", options: optionsJSON, harnesses: harnessesJSON)
+                ask: Self.json(Ask(provider: provider, shown: shown.provider, own: known.own)) ?? "{}", options: optionsJSON, harnesses: harnessesJSON)
             rows = Dictionary(zip(known.projects.map(\.id), lines), uniquingKeysWith: { first, _ in first })
         }
     }

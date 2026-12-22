@@ -11101,9 +11101,10 @@ public struct KitNewAgent {
      */
     public var place: PlaceView?
     /**
-     * The place picked is no longer among the project's.
+     * The place picked is no longer among the project's: why, as a place's
+     * `refused` names it.
      */
-    public var lost: Bool
+    public var lost: String?
     public var host: KitHostWords
     /**
      * It starts in a sandbox, which decides its login itself.
@@ -11160,8 +11161,9 @@ public struct KitNewAgent {
          * Where it starts; none for a shared project and one that lists no place.
          */place: PlaceView?, 
         /**
-         * The place picked is no longer among the project's.
-         */lost: Bool, host: KitHostWords, 
+         * The place picked is no longer among the project's: why, as a place's
+         * `refused` names it.
+         */lost: String?, host: KitHostWords, 
         /**
          * It starts in a sandbox, which decides its login itself.
          */sandbox: Bool, harnesses: [KitHarnessChoice], 
@@ -11307,7 +11309,7 @@ public struct FfiConverterTypeKitNewAgent: FfiConverterRustBuffer {
         return
             try KitNewAgent(
                 place: FfiConverterOptionTypePlaceView.read(from: &buf), 
-                lost: FfiConverterBool.read(from: &buf), 
+                lost: FfiConverterOptionString.read(from: &buf), 
                 host: FfiConverterTypeKitHostWords.read(from: &buf), 
                 sandbox: FfiConverterBool.read(from: &buf), 
                 harnesses: FfiConverterSequenceTypeKitHarnessChoice.read(from: &buf), 
@@ -11328,7 +11330,7 @@ public struct FfiConverterTypeKitNewAgent: FfiConverterRustBuffer {
 
     public static func write(_ value: KitNewAgent, into buf: inout [UInt8]) {
         FfiConverterOptionTypePlaceView.write(value.place, into: &buf)
-        FfiConverterBool.write(value.lost, into: &buf)
+        FfiConverterOptionString.write(value.lost, into: &buf)
         FfiConverterTypeKitHostWords.write(value.host, into: &buf)
         FfiConverterBool.write(value.sandbox, into: &buf)
         FfiConverterSequenceTypeKitHarnessChoice.write(value.harnesses, into: &buf)

@@ -57,8 +57,8 @@ export interface LaunchArgs {
 /** The form for what was picked. */
 export interface NewAgentForm {
   place: PlaceView | null;
-  /** The place picked is no longer listed. */
-  lost: boolean;
+  /** The place picked is no longer listed: why, as a place's `refused`. */
+  lost: Wire.ProjectRefusal | null;
   host: HostWords;
   sandbox: boolean;
   harnesses: { id: string; name: string; reason: string | null }[];
@@ -109,7 +109,7 @@ export function newAgentForm(ask: Ask, options: LaunchOptions | undefined, harne
   return { ...form, create: JSON.parse(form.create) as LaunchArgs };
 }
 
-/** Each project's row for the harness `ask` picked, in their order. */
-export function projectRows(projects: readonly { project: LaunchProject; sandbox: boolean }[], ask: Pick<Ask, "provider" | "own">, options: LaunchOptions | undefined, harnesses: Wire.Harness[]): ProjectRow[] {
+/** Each project's row for the harness picked, `provider`, and the one the form shows, in their order. */
+export function projectRows(projects: readonly { project: LaunchProject; sandbox: boolean }[], ask: Pick<Ask, "provider" | "own"> & { shown: string }, options: LaunchOptions | undefined, harnesses: Wire.Harness[]): ProjectRow[] {
   return JSON.parse(kit.newAgentRows(JSON.stringify(projects.map((p) => projectOf(p.project, p.sandbox))), JSON.stringify(ask), json(options), json(harnesses))) as ProjectRow[];
 }

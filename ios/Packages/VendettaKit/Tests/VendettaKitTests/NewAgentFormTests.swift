@@ -85,10 +85,18 @@ final class NewAgentFormTests: XCTestCase {
         let less = ProjectSession(name: "shop", cwd: "/home/me/shop", record: "p1", defaultPlace: "vm", places: [place("vm")])
         var form = try form()
         form.pick(place: "vm/shop")
-        form.know(try known([chats, less]))
-        XCTAssertTrue(form.shown.lost)
-        XCTAssertEqual(form.shown.host.said, "vm, sandbox shop")
+        var down = less
+        down.places = [place("vm", refused: .workerUnreachable)]
+        form.know(try known([chats, down]))
+        XCTAssertEqual(form.shown.lost, "worker_unreachable")
         XCTAssertEqual(form.shown.refused, "vm is unreachable")
+        XCTAssertEqual(form.offered?.placeViews.last?.status, "Not reachable now")
+        // Its host answers: the sandbox itself is gone.
+        form.know(try known([chats, less]))
+        XCTAssertEqual(form.shown.lost, "place_unknown")
+        XCTAssertEqual(form.shown.host.said, "vm, sandbox shop")
+        XCTAssertEqual(form.shown.refused, "Sandbox shop is no longer listed")
+        XCTAssertEqual(form.offered?.placeViews.last?.status, "No longer listed")
         XCTAssertTrue(form.blocked)
         XCTAssertTrue(form.picksPlace, "one place is left, to pick instead")
         XCTAssertEqual(form.offered?.places.map(\.place), ["vm", "vm/shop"])
@@ -172,6 +180,23 @@ final class NewAgentFormTests: XCTestCase {
         XCTAssertNil(form.rows["shop"]?.noPick)
         // The form's own project starts as the form shows it.
         XCTAssertEqual(form.starting(in: shop), form)
+    }
+
+    /// The harness a sandbox shows is not the owner's pick: other projects are judged by theirs, until they tap it.
+    func testASandboxesHarnessIsAPickOnceTapped() throws {
+        let gpu = ProjectSession(name: "gpu", cwd: "", record: "p3", defaultPlace: "quiet", places: [place("quiet")])
+        var form = try form([chats, shop, box, gpu], opened: "box")
+        XCTAssertEqual(form.shown.runs, "claude")
+        XCTAssertNil(form.rows["gpu"]?.noPick)
+        XCTAssertEqual(form.rows["gpu"]?.noStart, "Claude can't start here: Claude stays off it")
+        var other = form
+        other.pick(project: gpu)
+        XCTAssertEqual(other.shown.runs, "codex")
+        XCTAssertNil(other.shown.refused)
+        form.pick(provider: "claude")
+        XCTAssertEqual(form.rows["gpu"]?.noPick, "Claude can't start here: Claude stays off it")
+        form.pick(project: shop)
+        XCTAssertEqual(form.shown.provider, "claude")
     }
 
     /// Until the options are read, nothing picked is dropped.
