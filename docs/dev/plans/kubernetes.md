@@ -87,10 +87,11 @@ It passes the `restricted` Pod Security Standard, which the docs' namespace enfo
   inside the folder, which may be a mount, and renames into place, changing owners only as root.
   It runs again when the
   container's id or the files changed, not at every relink.
-- `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`. It always
-  gives an empty volume: the claim records a folder per creation, and the removed ones, which the
-  next init container deletes. A group's disk goes with its last volume. The claim also records
-  the image's user: another one is refused before anything is taken down.
+- `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`. A new
+  volume is always empty: the claim records a folder per creation, and the removed ones, which the
+  next init container deletes. One already recorded is refused, and the record is written only
+  against the version read. A group's disk goes with its last volume. The claim also records the
+  image's user: another one is refused before anything is taken down.
 - `volume_grow`: a volume's new size, where it can.
 - `RunOnce` gains `user` and `arch`; `ExecCommand` a mark for the long-lived stream (the link),
   which no wrapper stands in.
@@ -135,9 +136,9 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
   none. A re-ask's error stays uncertain; so does a command whose worker restarted. Every other
   method says in docs/protocol.md whether a cut leaves it uncertain; `service_call` is never
   resent.
-- The link's own requests never touch that ledger, which is on disk: a repeated `host_take` is
-  answered from memory while the call is held, call ids are unique per worker run, and a repeated
-  `host_reply` is ignored.
+- The link's own requests never touch that ledger, which is on disk: a `host_take` with the first
+  take's id is answered from memory while the call is held, any other is refused as taken; call
+  ids are unique per worker run, and a repeated `host_reply` is ignored.
 - The reporter ends after 90 s without a line from the host, leaving sockets a newer one made.
   Pings keep their own 2 s timer.
 - Agents' own connections (Claude, MCP, git) end with the link and are made again by them.
@@ -146,27 +147,33 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 ### 8. States
 
 - **Starting:** on its way without anyone's help: the image is being pulled, the disk attached. A
-  sandbox state of its own in every client, not "unreachable" in the alarm colour. Every call and
-  start answers `sandbox_starting: REASON`, the second as the first.
+  sandbox state of its own in every client, not "unreachable" in the alarm colour. What the
+  cluster keeps retrying (no node with the memory, a failed pull) starts here too, its reason
+  shown, and turns busy after 5 minutes. Every call and start answers `sandbox_starting: REASON`,
+  the second as the first.
 - **Busy:** not usable until something changes: paused, no node with the memory or none that is
   linux/ARCH, an image that cannot be pulled, out of memory, crashed (its last lines), its node
-  not answering, the login to the cluster expired. Calls and starts answer
-  `sandbox_unreachable: REASON`. Both are typed, in place of looking for "paused" in the text.
+  not answering. Calls and starts answer `sandbox_unreachable: REASON`. Both are typed, in place
+  of looking for "paused" in the text.
+- **Unavailable**, as today, when the cluster itself does not answer or its login expired.
 - **A lost node:** the sandbox is unreachable until the node is back. Vendetta never forces a
   second pod. The reason says to turn the machine off first, then remove the node: removing the
   node of a machine still running lets two pods write one shared disk.
 - Each runtime is polled on its own thread with its own heartbeat, and a start polls its sandbox
   alone, so a cluster that hangs delays nobody. A pass stays 2 s; only the status call of a host
   whose link is healthy slows to 15 s, and a link that ends asks at once.
-- A pod with an image that is gone counts for updates as a stopped one does.
+- `recreate` stops a starting or busy sandbox first, asking for `--stop` as for a running one.
+  Updates treat a pod that never became ready as a stopped sandbox, whatever the reason.
 
 ### 9. Time
 
 `setup` runs before anything is made and names each missing permission. A start waits 60 s at
-most; a pod not up by then goes on starting, and the call is refused, certain. Schedules and
-declared agents wait on `sandbox_starting` for 30 minutes and try again, never counting it as a
-crash, and fail at once on the other. Clients' lists of refusals (app wire, chat router) know the
-word. Creates and pulls get 30 minutes, their job more, with progress; what a killed job started
+most; a pod not up by then goes on starting, and the call is refused, certain. A schedule's run
+then goes back to due and is tried on later ticks for 30 minutes: the scheduler never waits in a
+dispatch, where it holds every other schedule. Declared agents count a starting sandbox as not up
+and wait for it, as for one unreachable today. Clients' lists of refusals (app wire, chat router)
+know the word. Creates and pulls get 30 minutes, their job more, with progress; what a killed job
+started
 is stopped with it.
 
 ### 10. Never lost
