@@ -381,7 +381,6 @@ fn holds(holder: u32, wanted: &str, files: u64) -> bool {
     })
 }
 
-/// The `/dev/pts` entry whose device is `device`.
 /// The index of pseudo-terminal `device` in its own device file system, its
 /// minor number; `None` for any other device.
 fn pts_index(device: u64) -> Option<u32> {
