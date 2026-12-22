@@ -86,21 +86,42 @@ struct InfoPick<Words: View>: View {
     }
 }
 
-/// A share used, as a bar that fills: amber from 80%, red from 95%.
+/// How much of a limit or a context window is used, as its colour says: calm, amber, or red. The
+/// kit's bands, on the percent as written.
+enum UsageBand: Equatable {
+    case calm, amber, red
+
+    private static let from = usageBands()
+
+    init(_ used: Double) {
+        let percent = Self.percent(used)
+        self = percent >= Int(Self.from[1]) ? .red : percent >= Int(Self.from[0]) ? .amber : .calm
+    }
+
+    static func percent(_ used: Double) -> Int { Int((used * 100).rounded()) }
+
+    var fill: Color {
+        switch self {
+        case .calm: Quiet.bar
+        case .amber: Quiet.ask
+        case .red: Quiet.alarm
+        }
+    }
+}
+
+/// A share used, as a bar that fills in its band's colour.
 struct InfoBar: View {
     let used: Double
 
     var body: some View {
         Capsule().fill(Quiet.paper3).frame(height: 5)
             .overlay(alignment: .leading) {
-                GeometryReader { bar in Capsule().fill(fill).frame(width: used > 0 ? max(5, bar.size.width * min(used, 1)) : 0) }
+                GeometryReader { bar in Capsule().fill(UsageBand(used).fill).frame(width: used > 0 ? max(5, bar.size.width * min(used, 1)) : 0) }
             }
             .accessibilityHidden(true)
     }
 
-    private var fill: Color { used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.bar }
-
-    static func percent(_ used: Double) -> String { "\(Int((used * 100).rounded()))%" }
+    static func percent(_ used: Double) -> String { "\(UsageBand.percent(used))%" }
 }
 
 /// How full the agent's context window is: a bar, its share, and its tokens.

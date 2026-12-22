@@ -77,30 +77,10 @@ struct ChatStrip: View {
     /// Under its agent's start in such a card.
     var under = false
     @State private var open = false
-    /// When the running turn was first seen here, for a harness that doesn't say when it began.
-    @State private var seen = Date()
-    @State private var start: Date?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let feed = model.feed(topic)
-        let running = feed.topic.map { model.shownState($0) } == .running
-        strip(feed)
-            // Here, not on the strip: a turn that begins while there is none counts from its beginning.
-            .background {
-                if running, feed.strip?.sinceMs == nil {
-                    TurnWatch(turn: { TurnMark(feed.messages) }, seen: seen) {
-                        start = model.state.turnStart(topic, seen: seen, started: nil)
-                    }
-                }
-            }
-            .onChange(of: running) { _, running in
-                start = nil
-                if running { seen = Date() }
-            }
-    }
-
-    @ViewBuilder private func strip(_ feed: ChatFeed) -> some View {
         if let head = head(feed) {
             let more = feed.plan != nil || feed.queued || feed.cards != nil || !feed.subagents.isEmpty
             VStack(spacing: 0) {
@@ -130,9 +110,6 @@ struct ChatStrip: View {
             // `MUX_OPEN_WORK=1` opens the sheet with the chat.
             .onAppear { if ProcessInfo.processInfo.environment["MUX_OPEN_WORK"] != nil { open = true } }
             #endif
-        } else {
-            // Something to watch the turn from.
-            Color.clear.frame(height: 0)
         }
     }
 
@@ -141,18 +118,19 @@ struct ChatStrip: View {
         guard let info = feed.topic else { return feed.strip }
         // Its start stands above, and its first message in the chat: only what was queued after it is left to say.
         if info.starting {
-            return feed.queued ? StripLine(state: .starting, text: queueSummary(feed.queue, dropped: feed.dropped?.count ?? 0)) : nil
+            return feed.queued ? feed.queueWords.map { StripLine(state: .starting, text: $0) } : nil
         }
         if let strip = feed.strip { return strip }
         let state = model.shownState(info)
-        if let plan = feed.plan { return StripLine(state: state, text: plan.step ?? "Plan done") }
-        if feed.queued || feed.cards != nil { return StripLine(state: state, text: Self.queued(feed) ?? "Queued") }
+        // A stopped queue waits on the owner: it comes before the plan.
+        if feed.queueStopped, let words = feed.queueWords { return StripLine(state: state, text: words) }
+        if let plan = feed.plan { return StripLine(state: state, text: plan.says) }
         if let subagents = feed.words.subagents { return StripLine(state: state, text: "\(subagents) working") }
-        return nil
+        return feed.queueWords.map { StripLine(state: state, text: $0) }
     }
 
     @ViewBuilder private func label(_ feed: ChatFeed, _ head: StripLine, more: Bool) -> some View {
-        let queued = head.state == .starting ? nil : Self.queued(feed).flatMap { $0 == head.text ? nil : $0 }
+        let queued = head.state == .starting ? nil : feed.queueWords.flatMap { $0 == head.text ? nil : $0 }
         let subagents = feed.words.subagents.flatMap { head.text.hasPrefix($0) ? nil : $0 }
         // Its subagents beside a queue or a plan take a line of their own: the words above stay whole.
         // So does anything beside it in large letters.
@@ -163,7 +141,7 @@ struct ChatStrip: View {
                 if head.state != .starting { StateGlyph(state: head.state, size: 14) }
                 HStack(spacing: 6) {
                     Text(head.text).secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
-                    if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) ?? (head.state == .running ? start : nil) {
+                    if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(Elapsed.text(max(0, context.date.timeIntervalSince(since))))
                                 .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted).fixedSize()
@@ -187,7 +165,7 @@ struct ChatStrip: View {
     private func waiting(_ feed: ChatFeed, subagents: String?, queued: String?) -> some View {
         HStack(spacing: 10) {
             if let subagents { Text(subagents).foregroundStyle(Quiet.ink2) }
-            if let queued { Text(queued).foregroundStyle(feed.cards?.paused == true || feed.dropped != nil ? Quiet.askInk : Quiet.ink2) }
+            if let queued { Text(queued).foregroundStyle(feed.queueStopped ? Quiet.askInk : Quiet.ink2) }
             if let plan = feed.plan {
                 Text("\(plan.done)/\(plan.total)").foregroundStyle(plan.blocked ? Quiet.alarmInk : Quiet.ink2)
                     .accessibilityLabel("Plan \(plan.done) of \(plan.total)\(plan.blocked ? ", a step is blocked" : "")")
@@ -196,48 +174,6 @@ struct ChatStrip: View {
         .font(Quiet.Fonts.time)
         .monospacedDigit()
         .fixedSize()
-    }
-
-    /// What waits to be sent, in words: "2 queued".
-    private static func queued(_ feed: ChatFeed) -> String? {
-        if let cards = feed.cards, !cards.cards.isEmpty {
-            return cards.paused ? "Queue paused, \(cards.cards.count)" : "\(cards.cards.count) queued"
-        }
-        return feed.queued ? queueSummary(feed.queue, dropped: feed.dropped?.count ?? 0) : nil
-    }
-}
-
-/// The queue in words where no card stands for it.
-func queueSummary(_ queue: MessageQueue?, dropped: Int) -> String {
-    let count = queue?.items.count ?? 0
-    if dropped > 0, count == 0 { return "\(dropped) queued lost in a restart" }
-    if queue?.paused == true { return "Queue paused, \(count)" }
-    return count == 0 ? "Sending the last queued message" : "\(count) queued"
-}
-
-/// What the strip watches of a chat's messages: its count, so older ones loading count, and its newest.
-struct TurnMark: Equatable {
-    var count: Int
-    var newest: String?
-
-    init(_ messages: [Message]) {
-        count = messages.count
-        newest = messages.last?.id
-    }
-}
-
-/// Works the turn's start out again as the chat's messages change: it alone reads them, so the strip
-/// never redraws for them.
-private struct TurnWatch: View {
-    let turn: () -> TurnMark
-    /// When the turn was first seen, which it is worked out from too.
-    let seen: Date
-    let changed: () -> Void
-
-    var body: some View {
-        Color.clear.frame(width: 0, height: 0)
-            .onChange(of: turn(), initial: true) { changed() }
-            .onChange(of: seen) { changed() }
     }
 }
 

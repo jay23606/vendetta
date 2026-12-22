@@ -16,16 +16,19 @@ public struct PlanBar: Codable, Equatable, Sendable {
     public var step: String?
     /// That step's status.
     public var stepStatus: StepStatus?
+    /// The step in words, "Plan finished" once there is none.
+    public var says: String
     /// Done over total, 0 to 1.
     public var fraction: Double
     public var finished: Bool
     public var blocked: Bool
 
-    public init(done: Int, total: Int, step: String? = nil, stepStatus: StepStatus? = nil, fraction: Double, finished: Bool, blocked: Bool = false) {
+    public init(done: Int, total: Int, step: String? = nil, stepStatus: StepStatus? = nil, says: String, fraction: Double, finished: Bool, blocked: Bool = false) {
         self.done = done
         self.total = total
         self.step = step
         self.stepStatus = stepStatus
+        self.says = says
         self.fraction = fraction
         self.finished = finished
         self.blocked = blocked

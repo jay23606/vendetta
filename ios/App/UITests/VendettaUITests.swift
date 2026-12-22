@@ -307,6 +307,26 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "voice-strip")
     }
 
+    func testACallKeepsTheStripAndItsButtonsOnOneLine() {
+        let app = launch()
+        app.launchEnvironment["MUX_VOICE_CONVERSATION"] = "1"
+        app.launch()
+        openChat(app, "topic-t-running")
+        XCTAssertTrue(app.buttons["chat-strip"].waitForExistence(timeout: 5))
+        app.buttons["chat-actions"].tap()
+        app.buttons["Voice mode"].tap()
+        let call = element(app, "voice-call")
+        XCTAssertTrue(call.waitForExistence(timeout: 5))
+        let strip = app.buttons["chat-strip"]
+        XCTAssertTrue(strip.isHittable)
+        XCTAssertLessThan(strip.frame.maxY, call.frame.minY)
+        let (mute, focus, end) = (app.buttons["voice-call-mute"], app.buttons["voice-call-focus"], app.buttons["voice-call-end"])
+        XCTAssertEqual(focus.frame.height, mute.frame.height, accuracy: 1)
+        XCTAssertEqual(focus.frame.height, end.frame.height, accuracy: 1)
+        XCTAssertLessThan(focus.frame.height, 60)
+        screenshot(app, "call-strip")
+    }
+
     func testAHostsMenuOffersANewAgentThere() {
         let app = launch()
         app.launchEnvironment["MUX_FLEET_WORKER"] = "1"

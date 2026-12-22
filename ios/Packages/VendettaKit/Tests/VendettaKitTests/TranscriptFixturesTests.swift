@@ -64,6 +64,7 @@ final class TranscriptFixturesTests: XCTestCase {
             XCTAssertEqual(bar?.total, c["expected"]["total"].int, "\(c["name"])")
             XCTAssertEqual(bar?.step, c["expected"]["step"].string, "\(c["name"])")
             XCTAssertEqual(bar?.stepStatus?.rawValue, c["expected"]["stepStatus"].string, "\(c["name"])")
+            XCTAssertEqual(bar?.says, c["expected"]["says"].string, "\(c["name"])")
             XCTAssertEqual(bar?.finished, c["expected"]["finished"].bool, "\(c["name"])")
         }
     }

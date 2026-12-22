@@ -3643,8 +3643,8 @@ extension AppModelTests {
         let listed = await wait { model.feed("t-running").queue?.items.last?.text == "after this" }
         XCTAssertTrue(listed)
         XCTAssertEqual(model.feed("t-running").queue?.items.count, 3)
-        XCTAssertEqual(queueSummary(model.feed("t-running").queue, dropped: 0), "3 queued")
-        XCTAssertEqual(queueSummary(nil, dropped: 0), "Sending the last queued message")
+        XCTAssertEqual(model.feed("t-running").queueWords, "3 queued")
+        XCTAssertFalse(model.feed("t-running").queueStopped)
     }
 
     /// Deploy (shop) is on Release lead's team (vendetta): shop's list has it at its top
@@ -3681,6 +3681,38 @@ extension AppModelTests {
         // At work it says that; the step in hand is the strip's.
         XCTAssertEqual(model.feed("t-running").headline?.text, "Working")
         XCTAssertNotEqual(model.feed("t-running").strip?.text, "Working")
+        // Cart totals' newest call is done: the strip names none.
+        XCTAssertEqual(model.state.topics["t-thinking"]?.currentTool?.call.done, true)
+        XCTAssertEqual(model.feed("t-thinking").strip?.text, "Working")
+    }
+
+    /// A turn whose harness says no start counts from one moment wherever its time shows, however it streams.
+    func testATurnHasOneBeginning() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let feed = model.feed("t-running")
+        XCTAssertNil(feed.topic?.turnStartedMs)
+        let from = try XCTUnwrap(feed.strip?.sinceMs)
+        XCTAssertEqual(feed.headline?.sinceMs, from)
+        XCTAssertLessThanOrEqual(from, Int64(Date().timeIntervalSince1970 * 1000))
+        try await Task.sleep(for: .milliseconds(30))
+        feed.update(model.state, messages: true)
+        model.refreshWords(["t-running"])
+        XCTAssertEqual(feed.strip?.sinceMs, from)
+        XCTAssertNil(model.feed("t-lead").turnSinceMs)
+    }
+
+    /// A share's colour goes by the percent as written, in the kit's bands.
+    func testUsageColoursFollowTheKitsBands() {
+        XCTAssertEqual([0.5, 0.794, 0.795, 0.8, 0.944, 0.945, 1.2].map { UsageBand($0) }, [.calm, .calm, .amber, .amber, .amber, .red, .red])
+    }
+
+    /// A row's buttons share the room over; with too little, the longest shortens and the others stay whole.
+    func testARowsLongestButtonShortensFirst() {
+        XCTAssertEqual(SharedRow.widths([80, 110, 80], in: 300), [90, 120, 90])
+        XCTAssertEqual(SharedRow.widths([80, 110, 80], in: 250), [80, 90, 80])
+        XCTAssertEqual(SharedRow.widths([80, 110, 80], in: 210), [70, 70, 70])
     }
 
     /// A manager's team counts everyone under it, those of a manager in it too, and nobody twice.

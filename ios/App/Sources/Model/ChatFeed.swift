@@ -96,6 +96,14 @@ final class ChatFeed {
     private(set) var plan: PlanBar?
     /// Its waiting messages as cards above the composer, as the kit words them; read as the chat changes.
     private(set) var cards: Queued?
+    /// What waits to be sent, in the kit's words: "2 queued".
+    private(set) var queueWords: String?
+    /// The queue waits on the owner: a message was refused, or a restart lost some.
+    var queueStopped: Bool { cards?.paused == true || dropped != nil }
+    /// When the running turn began: its harness's word, else what its messages tell, else when it was
+    /// first seen here. Every time shown for it counts from this one.
+    @ObservationIgnored private(set) var turnSinceMs: Int64?
+    @ObservationIgnored private var turnSeen: Date?
     /// Its new agent's start, as the kit words it at each time, while it starts:
     /// worked out as the start changes, so a tick picks a view without asking the kit.
     private(set) var start: StartTimeline?
@@ -170,7 +178,8 @@ final class ChatFeed {
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
         plan = state.planBar(id)
-        cards = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: false))
+        refreshCards(state, deliversNow: false)
+        countTurn(state, messages: true)
         keepStart(topic?.start)
     }
 
@@ -191,6 +200,7 @@ final class ChatFeed {
         let (chat, calls, working) = Self.split(summary.topic)
         if topic != chat { topic = chat }
         keepStart(chat?.start)
+        countTurn(state, messages: changed)
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
@@ -218,6 +228,26 @@ final class ChatFeed {
     func refreshCards(_ state: ChatState, deliversNow: Bool) {
         let waiting = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: deliversNow))
         if cards != waiting { cards = waiting }
+        let words = waitingWords()
+        if queueWords != words { queueWords = words }
+    }
+
+    private func waitingWords() -> String? {
+        let items = UInt32(queue?.items.count ?? 0)
+        if queueStopped { return queueSummary(items: items, paused: queue?.paused == true, dropped: UInt32(dropped?.count ?? 0)) }
+        // The message an agent starts with stands in the chat already.
+        let waiting = cards?.cards.filter { topic?.start == nil || $0.waits == .queue } ?? []
+        if !waiting.isEmpty { return queueSummary(items: UInt32(waiting.count), paused: false, dropped: 0) }
+        return queue != nil && topic?.state != .running ? queueSummary(items: items, paused: false, dropped: 0) : nil
+    }
+
+    private func countTurn(_ state: ChatState, messages changed: Bool) {
+        guard let topic, topic.state == .running else { return (turnSinceMs, turnSeen) = (nil, nil) }
+        if let started = topic.turnStartedMs { return turnSinceMs = started }
+        let seen = turnSeen ?? Date()
+        guard changed || turnSeen == nil else { return }
+        turnSeen = seen
+        turnSinceMs = Int64((state.turnStart(id, seen: seen).timeIntervalSince1970 * 1000).rounded())
     }
 
     /// The kit's cards, or nothing when none wait and the queue runs.

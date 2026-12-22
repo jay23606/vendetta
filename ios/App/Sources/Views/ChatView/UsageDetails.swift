@@ -99,7 +99,9 @@ struct UsageDetails: View {
             }
             FactRow(label: "Harness") {
                 ProviderIcon(provider: info.provider ?? "", size: 14).accessibilityHidden(true)
-                Text(info.modelProviderName)
+                Text(info.providerName)
+                // Who serves its model, where that is another.
+                if info.modelProviderName != info.providerName { Text(info.modelProviderName).foregroundStyle(Quiet.muted) }
             }
             if let detail = info.model?.detail { FactRow("Detail", detail) }
             let host = model.listing.topics[reader.topic].flatMap(model.hostName) ?? model.ownWorkerName

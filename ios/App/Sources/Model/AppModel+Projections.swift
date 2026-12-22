@@ -234,7 +234,8 @@ extension AppModel {
             place.sandboxDown = topic.sandbox?.stateLabel
             place.project = topic.group.flatMap { listing.groups[$0]?.name }
             place.branch = topic.checkout?.branch
-            place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0]?.title }.first
+            // The Master manages everyone: it goes unsaid.
+            place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0] }.first { !$0.master }?.title
             var words = RowWords.Facts(state: state)
             words.preview = feed.lines.subtitle
             let held = state == .approval ? feed.latest?.approval : nil
@@ -246,11 +247,12 @@ extension AppModel {
             strip.sandbox = topic.sandbox?.name
             strip.sandboxDown = topic.sandbox?.stateLabel
             strip.step = feed.plan?.stepStatus == .running ? feed.plan?.step : nil
-            strip.call = feed.tool.map { .init(name: $0.call.name, detail: $0.call.detail) }
+            // Only a call still in flight.
+            strip.call = feed.tool.flatMap { $0.call.done ? nil : $0 }.map { .init(name: $0.call.name, detail: $0.call.detail) }
             strip.team = team
             strip.jobs = Int(topic.background?.jobs ?? 0)
             strip.jobsSinceMs = topic.background?.since_ms
-            strip.sinceMs = state == .running ? topic.turnStartedMs : feed.lines.sinceMs
+            strip.sinceMs = state == .running ? feed.turnSinceMs : feed.lines.sinceMs
             strip.over = topic.ended != nil
             if state == .limited {
                 (words.resetsMs, words.nowMs) = (topic.limitResetsMs, minute)

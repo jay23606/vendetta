@@ -154,8 +154,8 @@ struct AgentInfoSheet: View {
         let away = model.unreachableWorker(info)
         let state = model.headState(info)
         let start = away == nil ? feed.start?.view() : nil
-        // As the strip leads, without the step in hand; one that ended says how, not that it can go on.
-        let words = start?.title ?? (state == .exited ? said.declared(info.declared) : feed.headline?.text) ?? state.label
+        // As the strip leads, without the step in hand; where it says nothing, and once ended, its state.
+        let words = start?.title ?? (state == .exited ? nil : feed.headline?.text) ?? state.label
         let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 9) {
@@ -176,12 +176,12 @@ struct AgentInfoSheet: View {
 
     /// How long it has been at it, or when it last was.
     @ViewBuilder private func since(_ info: Topic, _ state: AgentState) -> some View {
-        let from = state == .running ? info.turnStartedMs ?? feed.strip?.sinceMs : feed.strip?.sinceMs
+        let from = state == .exited ? nil : feed.headline?.sinceMs
         let last = model.listing.lastActive(info)
         TimelineView(.everyMinute) { context in
             if let from {
                 Text(Elapsed.text(max(0, context.date.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(from) / 1000)))))
-            } else if feed.strip == nil || state == .exited, last > 0 {
+            } else if feed.headline == nil || state == .exited, last > 0 {
                 Text("last active \(wordsRecordedAgo(atMs: last, nowMs: Int64(context.date.timeIntervalSince1970 * 1000)))")
             }
         }
@@ -421,7 +421,7 @@ struct AgentInfoSheet: View {
         if !info.master, !managers.isEmpty {
             InfoGroup(title: managers.count == 1 ? "Manager" : "Managers") { ForEach(managers) { person($0) } }
         }
-        let members = info.manager ? row(of: info.id, in: model.listing.tree().sections.flatMap(\.rows))?.members ?? [] : []
+        let members = info.master ? [] : said.order(model.listing.topics.values.filter { $0.id != info.id && $0.managers.contains(info.id) })
         if !members.isEmpty {
             let shown = everyone || members.count <= Self.members + 1 ? members : Array(members.prefix(Self.members))
             InfoGroup(title: "Team", note: feed.words.team.map { Text($0.text).foregroundStyle($0.tone.ink) }) {
@@ -432,14 +432,6 @@ struct AgentInfoSheet: View {
                 }
             }
         }
-    }
-
-    private func row(of id: String, in rows: [TreeRow]) -> TreeRow? {
-        for row in rows {
-            if row.id == id { return row }
-            if let found = self.row(of: id, in: row.team) { return found }
-        }
-        return nil
     }
 
     /// Another agent of its team: its state, its name, and when it last did something; a tap opens its chat.
@@ -531,7 +523,7 @@ struct AgentInfoSheet: View {
 @MainActor
 private final class InfoWords {
     private var folder: (path: String, words: String)?
-    private var declared: (from: WireDeclared, words: String?)?
+    private var team: (states: [String], names: [String], ids: [String], order: [Int])?
     private var notes: (chat: Topic, minute: Int64, words: [String])?
 
     func folder(_ path: String) -> String {
@@ -541,12 +533,15 @@ private final class InfoWords {
         return words
     }
 
-    func declared(_ from: WireDeclared?) -> String? {
-        guard let from else { return nil }
-        if let declared, declared.from == from { return declared.words }
-        let words = from.stateLabel
-        declared = (from, words)
-        return words
+    /// A team in the kit's order: who waits on the owner, then who works.
+    func order(_ members: [Topic]) -> [Topic] {
+        guard !members.isEmpty else { return [] }
+        let members = members.sorted { $0.id < $1.id }
+        let (states, names, ids) = (members.map(\.state.rawValue), members.map(\.title), members.map(\.id))
+        if let team, team.states == states, team.names == names, team.ids == ids { return team.order.map { members[$0] } }
+        let order = teamOrder(states: states, names: names).map(Int.init)
+        team = (states, names, ids, order)
+        return order.map { members[$0] }
     }
 
     /// How the chat is kept, shared and declared; its times go by the minute.
@@ -555,7 +550,7 @@ private final class InfoWords {
         if let notes, notes.minute == minute, notes.chat == info { return notes.words }
         let holds = ChatHolds(
             muted: info.muted, kept: info.kept, ephemeral: info.ephemeral,
-            deletesMs: info.state == .exited || info.ephemeral ? info.deletesMs : nil,
+            deletesMs: info.starting ? nil : info.deletesMs,
             sharedBy: info.shared?.by, shares: info.shares.map(\.name),
             declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
             reloadPending: info.reloadPending, staleMs: info.staleMs)

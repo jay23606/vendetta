@@ -43,8 +43,6 @@ final class ChatFacts {
 struct ComposerSettings: View {
     let facts: ChatFacts
     var open: () -> Void
-    /// The share of the context from which it is said.
-    static let full = 0.8
 
     /// The permission mode in words, from the kit: the default one reads as nothing. Each name crosses
     /// once, so drawing never calls the kit.
@@ -68,9 +66,9 @@ struct ComposerSettings: View {
                     Text([name, facts.effort].compactMap { $0 }.joined(separator: " · "))
                         .foregroundStyle(Quiet.ink2)
                         .lineLimit(1)
-                    if let context = facts.context, context >= Self.full {
-                        let used = Int((context * 100).rounded())
-                        Text("\(used)% used").foregroundStyle(context >= 0.95 ? Quiet.alarmInk : Quiet.askInk).monospacedDigit().fixedSize()
+                    if let context = facts.context, case let band = UsageBand(context), band != .calm {
+                        let used = UsageBand.percent(context)
+                        Text("\(used)% used").foregroundStyle(band == .red ? Quiet.alarmInk : Quiet.askInk).monospacedDigit().fixedSize()
                             .accessibilityLabel("\(used)% of its context used")
                     }
                 }
