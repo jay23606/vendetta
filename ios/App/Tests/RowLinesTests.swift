@@ -22,6 +22,10 @@ final class RowLinesTests: XCTestCase {
         XCTAssertEqual(RowLines(latest: said("Looking."), state: .running, tool: done, preview: "Looking.").subtitle, "Looking.")
     }
 
+    func testAQuestionsLineIsTheKitsWords() {
+        XCTAssertEqual(RowLines(latest: said("Storage\nWhich backend?"), state: .question, tool: nil, preview: "Which backend?").subtitle, "Which backend?")
+    }
+
     func testAChatWithNoWordsSaysItsState() {
         XCTAssertEqual(RowLines(latest: nil, state: .running, tool: nil).subtitle, AgentState.running.label)
         XCTAssertEqual(RowLines(latest: said(""), state: .idle, tool: nil, preview: "").subtitle, AgentState.idle.label)

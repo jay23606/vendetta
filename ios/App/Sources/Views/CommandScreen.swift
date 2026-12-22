@@ -253,15 +253,12 @@ struct CommandCardView: View {
                 CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
             }
             Spacer(minLength: 0)
-            Text(headline)
+            Text(card.headline)
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(Quiet.ink)
                 .lineLimit(6)
                 .minimumScaleFactor(0.6)
                 .accessibilityIdentifier("command-card")
-            if card.kind == .approval, !card.text.isEmpty, card.text != card.tool {
-                Text(card.text).font(.title3).foregroundStyle(Quiet.ink2).lineLimit(3)
-            }
             if let code = card.code {
                 Text(code)
                     .font(Quiet.Fonts.code)
@@ -283,10 +280,6 @@ struct CommandCardView: View {
             answers
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private var headline: String {
-        card.kind == .approval ? "\(card.title) asks to run \(card.tool ?? "a tool")" : "\(card.title) asks: \(card.text)"
     }
 
     @ViewBuilder private var answers: some View {

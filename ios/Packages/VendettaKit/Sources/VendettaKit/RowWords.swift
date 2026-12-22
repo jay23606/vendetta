@@ -44,13 +44,20 @@ public struct PlacePart: Decodable, Hashable, Sendable {
         RowWords.ask(facts) { placeLine(json: $0) } ?? []
     }
 
-    /// Where a conversation with no chat here ran: its sandbox and its project.
-    public static func of(sandbox: WireAgentSandbox?, project: String) -> [PlacePart] {
-        let sandbox = sandbox.map { box in
-            PlacePart(kind: .sandbox, text: [box.name, box.stateLabel].compactMap { $0 }.joined(separator: " "), down: box.dimmed)
-        }
-        return [sandbox, project.isEmpty ? nil : PlacePart(kind: .project, text: project)].compactMap { $0 }
+    /// Where a conversation with no chat here ran: its sandbox and its project. A row asks while it draws,
+    /// so each place is worded once.
+    @MainActor public static func of(sandbox: WireAgentSandbox?, project: String) -> [PlacePart] {
+        var facts = Facts()
+        facts.sandbox = sandbox?.name
+        facts.sandboxDown = sandbox?.stateLabel
+        facts.project = project
+        if let worded = worded[facts] { return worded }
+        let parts = line(facts)
+        worded[facts] = parts
+        return parts
     }
+
+    @MainActor private static var worded: [Facts: [PlacePart]] = [:]
 }
 
 /// What a chat's row says in words beneath its title (`chat_row::words`).

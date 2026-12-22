@@ -33,7 +33,7 @@ cases_done
 check has card command-screen
 check has card command-allow
 check has card command-deny
-check says card "Deploy asks to run Bash"
+check says card "Deploy wants to run"
 # Back to call: the Master's sentence large, three agents it named, and one more.
 check says call "Two agents are working; Deploy waits on your approval."
 check has call command-row-t-approval
@@ -52,7 +52,7 @@ check says countdown "3 s"
 check not says countdown "Speaking"
 check not has cancelled command-pending
 check has cancelled command-card
-check not says allowed "Deploy asks to run"
+check not says allowed "Deploy wants to run"
 # Muted, only "unmute" is heard.
 check says muted "Unmute"
 check not says unmuted "Unmute"
