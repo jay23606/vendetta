@@ -365,13 +365,14 @@ extension ChatScroll {
     /// a chat that followed goes on only where it still stands at its rest, as the row settled
     /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more, and where the chat
     /// stood at its rest by then, is not held against the next row the reader opens or closes either (`written`).
-    func holdPlace(under line: RowLine? = nil) {
+    func holdPlace(under line: RowLine? = nil, of row: String? = nil) {
         let height = layout.collectionViewContentSize.height
         if held, stood {
-            written = max(rest - (standing ?? rest), 0)
+            (written, turned) = (max(rest - (standing ?? rest), 0), [:])
         } else if !held, !resumes {
-            written = 0
+            (written, turned) = (0, [:])
         }
+        if let row = row ?? line?.row, turned[row] == nil { turned[row] = layout.height(of: row) }
         stood = false
         heldUntil = .now.addingTimeInterval(1)
         growing = (line, heldUntil)
@@ -388,12 +389,12 @@ extension ChatScroll {
                 let decides = !view.isDragging && !view.isDecelerating && (self.following || self.resumes)
                 // A row that folded has its height at once; one that opened may take until its animation ends.
                 if decides, hold == self.holds, !self.stood, delay != 0.05 || self.layout.collectionViewContentSize.height < height {
-                    self.stood = self.atRest(but: self.written)
+                    self.stood = self.atRest(but: self.passed)
                 }
                 guard last || Date.now >= self.heldUntil else { return }
                 if decides {
                     // Asked even where it stood: at the very end by now, it stays there.
-                    let rests = self.atRest(but: self.written)
+                    let rests = self.atRest(but: self.passed)
                     self.following = self.stood || rests
                     self.resumes = !self.following
                 }
@@ -406,8 +407,18 @@ extension ChatScroll {
         held = true
     }
 
-    /// The same where the line's own place isn't known: it is in sight, as the reader taps it, and what it opens is below it.
-    func holdPlace(in row: String?) { holdPlace(under: row.map { RowLine(row: $0) }) }
+    /// The same where the line's own place isn't known: it is in sight, as the reader taps it, and what it `opens` is below
+    /// it. Of a row that folds, or grows as a whole, no line is kept.
+    func holdPlace(in row: String?, opens: Bool = true) {
+        holdPlace(under: opens ? row.map { RowLine(row: $0) } : nil, of: row)
+    }
+
+    /// What was `written`, unless a row the reader opened since is still open. Another they folded doesn't make up for it:
+    /// one that starts above the screen takes what shows along.
+    private var passed: CGFloat {
+        let grown = turned.reduce(0) { sum, row in layout.index[row.key] == nil ? sum : sum + max(layout.height(of: row.key) - row.value, 0) }
+        return grown <= Self.pinned ? written : 0
+    }
 
     /// How much of a row follows this place in it.
     func rest(below place: CGRect, in row: String?) -> CGFloat {

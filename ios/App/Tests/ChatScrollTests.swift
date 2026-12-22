@@ -1418,18 +1418,18 @@ final class ChatScrollTests: XCTestCase {
             let chat = Chat(rows: 40)
             for _ in 0..<2 { chat.append(1, height: 250) }
             chat.append(1, height: 60)
-            chat.scroll.holdPlace()
+            chat.scroll.holdPlace(in: "n40", opens: false)
             chat.resize("n40", to: 60)
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             chat.resize("n42", to: 300)
             let read = chat.screenY("n41")!
-            chat.scroll.holdPlace()
+            chat.scroll.holdPlace(in: "n41")
             chat.resize("n41", to: 1500)
             RunLoop.main.run(until: Date().addingTimeInterval(open))
             chat.settle()
             if open > 1 { XCTAssertFalse(chat.scroll.following, "the open row reaches past the end") }
             XCTAssertEqual(chat.screenY("n41")!, read, accuracy: 0.5, "\(open)")
-            chat.scroll.holdPlace()
+            chat.scroll.holdPlace(in: "n41", opens: false)
             chat.resize("n41", to: 250)
             RunLoop.main.run(until: Date().addingTimeInterval(1.3))
             chat.settle()
@@ -1438,25 +1438,38 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
-    /// A row opened past the end after a fold stays where it is as what the turn wrote meanwhile folds.
+    /// Rows opened past the end after a fold stay where they are as what the turn wrote meanwhile folds, within the second
+    /// or after it, and as the reader opens or folds another.
     func testARowOpenedAfterAFoldStaysAsTheTurnsRowsFold() {
-        let chat = Chat(rows: 40)
-        for _ in 0..<2 { chat.append(1, height: 250) }
-        chat.append(1, height: 60)
-        chat.scroll.holdPlace()
-        chat.resize("n40", to: 60)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        chat.append(1, height: 300)
-        chat.scroll.holdPlace()
-        chat.resize("n41", to: 450)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.3))
-        chat.settle()
-        XCTAssertFalse(chat.scroll.following)
-        let read = chat.screenY("n41")!
-        chat.resize("n43", to: 40)
-        chat.settle()
-        XCTAssertFalse(chat.scroll.following)
-        XCTAssertEqual(chat.screenY("n41")!, read, accuracy: 0.5)
+        // The last folds one that starts above the screen.
+        for (wait, row, next) in [(0.2, "n42", nil), (1.3, "n42", nil), (1.3, "n42", 310), (1.3, "n42", 150), (1.3, "m30", 10)]
+            as [(Double, String, CGFloat?)]
+        {
+            let chat = Chat(rows: 40)
+            chat.resize("m30", to: 1200)
+            for _ in 0..<3 { chat.append(1, height: 250) }
+            chat.append(1, height: 60)
+            chat.scroll.holdPlace(in: "n40", opens: false)
+            chat.resize("n40", to: 60)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            chat.append(1, height: 300)
+            chat.scroll.holdPlace(in: "n41")
+            chat.resize("n41", to: 450)
+            RunLoop.main.run(until: Date().addingTimeInterval(wait))
+            chat.settle()
+            let read = chat.screenY("n41")!
+            chat.resize("n44", to: 40)
+            if let next {
+                chat.settle()
+                XCTAssertFalse(chat.scroll.following, "\(wait)")
+                chat.scroll.holdPlace(in: row, opens: next > 250)
+                chat.resize(row, to: next)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+            chat.settle()
+            XCTAssertFalse(chat.scroll.following, "\(wait) \(row) \(next ?? 0)")
+            XCTAssertEqual(chat.screenY("n41")!, read, accuracy: 0.5, "\(wait) \(row) \(next ?? 0)")
+        }
     }
 
     /// A long reply folded second, and scrolled to well above the end, stays in view as after a single fold.
