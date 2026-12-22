@@ -3,7 +3,7 @@
 The Claude and git proxies beside the coordinator: the owner's logins live on the coordinator's
 host, and every enrolled worker's agents and sandboxes reach them over its link. Shared skills and
 MCP tools are each worker's own tools plugin's (`plugins/tools/AGENTS.md`). Read `coordinator.md`
-first; the proxies themselves: `plugins/claude-proxy/AGENTS.md`, `plugins/git-proxy/AGENTS.md`.
+and `plugins/{claude-proxy,git-proxy}/AGENTS.md` first.
 
 ## Behavior to preserve
 
@@ -24,10 +24,9 @@ These rules are the owner's: change them only when asked.
 - The worker mirrors each target's folder: `gitconfig` copied whole, sockets 0600 in 0700 folders,
   this account only; the tools plugin's `shared/` is never the mirror's. Git sockets stay across
   link drops and restarts; a connection while unlinked ends at once. Leaving removes them.
-- The worker keeps the coordinator's whole word (`Word`), targets it does not know yet
-  included: the coordinator says each folder once a link, and a person's sandboxes are known
-  only once their worker lists them. `refresh` serves a target, files too, while this worker has
-  it, and where its targets cannot be read keeps those it had.
+- The worker keeps the coordinator's whole word (`Word`), said once a link, for targets it does
+  not know yet too (a person's sandboxes, until their worker lists them); `refresh` serves those
+  it has.
 - `claude.sock` is bound only for targets whose login is the coordinator's, linked or not, so an
   agent started just after the link finds it. A connection waits up to 30 s (`PROXY_TOLD`) for the
   link and the coordinator's folder to have the socket, so it rides through a relink or restart;
@@ -38,17 +37,16 @@ These rules are the owner's: change them only when asked.
   two sides' reports are kept apart.
 - Codex and agy are TCP-only, so they reach `codex.sock` and `agy.sock` through the worker's
   loopback bridge (`people::login_bridge`).
-- Launch environment for host agents (`src/worker/proxies.rs` `launch_environment`) is added at
-  launch and never kept in the saved launch.
+- Launch environment for host agents (`src/worker/proxies.rs` `launch_environment`) is never
+  kept in the saved launch.
 - Only bytes and the proxies' own files cross: a worker never holds a token or a shared server's
   definition; the coordinator's proxy adds them.
 
 ## Where things live
 
 - `coordinator::proxies`: what `coordinator.toml` runs and the plugins' calls answered from the workers.
-- `src/worker/proxies.rs`: `proxy_call`, the supervisor's standby, the mirror, the sockets.
+- `src/worker/proxies.rs`: `proxy_call`, standby, the mirror, the sockets.
 
 ## Validation
 
-Integration tests here run at Deploy, not in the gate; run one by hand when you change it
-(`tests/map.toml`). `tests/coordinator_proxies.py` also prints CPU and memory.
+Integration tests run nightly; run one by hand when you change it.
