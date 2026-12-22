@@ -24,6 +24,64 @@ private struct LineMarks {
     }
 }
 
+/// Whether a diff's long lines wrap; off, a hunk scrolls sideways.
+private struct CodeWrapsKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    var codeWraps: Bool {
+        get { self[CodeWrapsKey.self] }
+        set { self[CodeWrapsKey.self] = newValue }
+    }
+}
+
+/// The switch over a diff: "Wrap lines", ticked while they do. Every diff on this device keeps it.
+struct WrapSwitch: View {
+    static let key = "diffWraps"
+    @AppStorage(WrapSwitch.key) private var wraps = true
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            wraps.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: wraps ? "checkmark.square.fill" : "square").font(.system(size: 14))
+                Text("Wrap lines")
+            }
+            .font(.footnote)
+            .foregroundStyle(Quiet.ink2)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(wraps ? .isSelected : [])
+        .accessibilityIdentifier("diff-wrap")
+    }
+}
+
+/// A hunk's lines, wrapped, or on one line each in a box that scrolls sideways.
+struct HunkLines<Lines: View>: View {
+    @AppStorage(WrapSwitch.key) private var wraps = true
+    /// The longest line, in characters.
+    let longest: Int
+    @ViewBuilder var lines: Lines
+    @State private var room: CGFloat = 0
+
+    var body: some View {
+        if wraps {
+            VStack(spacing: 0) { lines }
+        } else {
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 0) { lines }
+                    // Every line's ground as wide as the longest: numbers, sign, then its characters.
+                    .frame(width: max(room, CGFloat(longest) * 7.4 + 104))
+            }
+            .environment(\.codeWraps, false)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        }
+    }
+}
+
 private let codeFont = Font.system(size: 12, design: .monospaced)
 private let numberFont = Font.system(size: 11, design: .monospaced)
 
@@ -61,14 +119,15 @@ private func sign(_ op: HunkLine.Op) -> String {
     }
 }
 
-/// A line's code: its sign and text, wrapped.
+/// A line's code: its sign and text.
 struct Code: View {
     var line: HunkLine?
+    @Environment(\.codeWraps) private var wraps
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.live : line?.op == .removed ? Quiet.alarm : Quiet.faint)
-            Text(line?.text ?? "").foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
+            Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.add : line?.op == .removed ? Quiet.remove : Quiet.faint)
+            Text(line?.text ?? "").foregroundStyle(Quiet.ink).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
         }
         .font(codeFont)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -95,7 +154,7 @@ private struct Gutter: View {
             }
         }
         .font(numberFont)
-        .foregroundStyle(state.selected ? Quiet.ink : Quiet.faint)
+        .foregroundStyle(state.selected ? Quiet.ink : Quiet.muted)
         .padding(.top, 2)
         .padding(.trailing, 6)
         // The gutter a step stronger than the line's 8% fill.
@@ -253,8 +312,7 @@ struct NoteComposer: View {
                         Button("Cancel") { doc.cancel() }
                             .accessibilityIdentifier("page-note-cancel")
                         Button(place.id == nil ? "Add mark" : "Save") { doc.save(model: model) }
-                            .buttonStyle(.bordered)
-                            .tint(Quiet.ink2)
+                            .buttonStyle(ChatButtonStyle(primary: true, fills: false))
                             .disabled(!ok)
                             .accessibilityIdentifier("page-note-save")
                     }
@@ -262,7 +320,7 @@ struct NoteComposer: View {
                 }
             }
             .padding(10)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+            .chatCard()
             .onAppear { focused = true }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("page-note")
@@ -304,7 +362,7 @@ struct MarksTray: View {
                 } label: {
                     Label(count == 1 ? "Send 1 mark" : "Send \(count) marks", systemImage: "arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(ChatButtonStyle(primary: true, fills: false))
                 .disabled(problem != nil)
                 .accessibilityIdentifier("page-marks-send")
             }
@@ -360,7 +418,7 @@ struct MarksTray: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.bar)
+        .background(Quiet.paper)
         .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("page-marks-tray")

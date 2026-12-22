@@ -24,8 +24,8 @@ private struct Stats: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("+\(add)").foregroundStyle(Quiet.live)
-            Text("−\(del)").foregroundStyle(Quiet.alarm)
+            Text("+\(add)").foregroundStyle(Quiet.add)
+            Text("−\(del)").foregroundStyle(Quiet.remove)
         }
         .font(Quiet.Fonts.time)
         .monospacedDigit()
@@ -232,7 +232,7 @@ struct DiffFileSection: View {
             .padding(12)
         case .empty:
             Text(doc.node(key)["status"] == "binary" ? "Binary file: no lines to show." : "No lines to show here.")
-                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).padding(12)
+                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).padding(12)
         case .node(let child):
             UiText(node: doc.node(child)).padding(.horizontal, 12).padding(.vertical, 6)
         case .actions:
@@ -252,11 +252,11 @@ private struct FileActions: View {
         HStack(spacing: 8) {
             if let on = doc.page.read(key).on {
                 Button("Open the whole file") { model.follow(on, plugin: doc.plugin) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(ChatButtonStyle(fills: false))
             }
             ForEach(doc.page.read(key).actions.filter { !(node["lazy"] == true && $0.item == 0) }) { action in
                 Button(action.label) { Task { await model.uiAction(doc.plugin, node: key, page: doc.pageID, item: action.item) } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(ChatButtonStyle(fills: false))
             }
         }
         .font(Quiet.Fonts.rowSecondary)
@@ -392,7 +392,7 @@ struct UiThread: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .opacity(state == "outdated" ? 0.6 : 1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(number.map { "Comment \($0)" } ?? "Comment")\(word.map { ", \($0.lowercased())" } ?? "")")

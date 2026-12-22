@@ -24,6 +24,8 @@ struct ChangesScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let topic: String
+    /// The edited file it opens at, by its path.
+    var file: String? = nil
     @State private var source = ChangesSource.branch
     /// The change's pages by source, once its first page is read.
     @State private var pages: [ChangesSource: String] = [:]
@@ -50,14 +52,16 @@ struct ChangesScreen: View {
                     }
                 } else if let page = pages[source] ?? pages[.branch] {
                     if pages.count > 1 {
-                        // Plain text: the one shown is in ink, the others faint.
                         HStack(spacing: 20) {
                             ForEach(ChangesSource.allCases.filter { pages[$0] != nil }) { choice in
                                 Button { source = choice } label: {
                                     Text(choice.label)
                                         .font(.subheadline.weight(source == choice ? .semibold : .regular))
-                                        .foregroundStyle(source == choice ? Quiet.ink : Quiet.faint)
-                                        .frame(minHeight: 36)
+                                        .foregroundStyle(source == choice ? Quiet.ink : Quiet.ink2)
+                                        .frame(minHeight: 44)
+                                        .overlay(alignment: .bottom) {
+                                            if source == choice { Rectangle().fill(Quiet.ink).frame(height: 2) }
+                                        }
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -66,10 +70,11 @@ struct ChangesScreen: View {
                             }
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, Quiet.Metrics.gutter)
+                        .padding(.horizontal, Quiet.Metrics.chatEdge)
+                        .overlay(alignment: .bottom) { Hairline() }
                         .accessibilityIdentifier("changes-source")
                     }
-                    ChangesPager(topic: topic, pageID: page, change: Array(pages.values), dismiss: { dismiss() })
+                    ChangesPager(topic: topic, pageID: page, change: Array(pages.values), file: file, dismiss: { dismiss() })
                         .id(page)
                 } else if let problem {
                     ContentUnavailableView("No Changes", systemImage: "plusminus", description: Text(problem))
@@ -88,9 +93,9 @@ struct ChangesScreen: View {
                 }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Changes").font(.headline)
+                        Text("Changes").font(.callout.weight(.semibold))
                         if !title.isEmpty {
-                            Text(title).font(.caption).foregroundStyle(Quiet.muted).lineLimit(1)
+                            Text(title).font(.system(size: 12.5)).foregroundStyle(Quiet.ink2).lineLimit(1)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -136,9 +141,35 @@ struct ChangesScreen: View {
         if found.count == 1 {
             chosen = true
             await open(found[0].page)
+        } else if let holding = await change(among: found) {
+            choices = found
+            chosen = true
+            await open(holding)
         } else {
             choices = found
         }
+    }
+
+    /// The change that holds the file the screen opens at.
+    private func change(among choices: [ChangeChoice]) async -> String? {
+        guard let file else { return nil }
+        for choice in choices {
+            let page = await read(choice.page)
+            model.closeUiPage(Self.plugin, choice.page)
+            if Task.isCancelled { return nil }
+            if let page, Self.holds(file, page) { return choice.page }
+        }
+        return nil
+    }
+
+    /// Whether a file's path from the repository's root and a path an agent wrote are one file.
+    static func same(_ path: String?, _ file: String) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        return path == file || file.hasSuffix("/" + path) || path.hasSuffix("/" + file)
+    }
+
+    private static func holds(_ file: String, _ page: UiPage) -> Bool {
+        page.nodes.values.contains { $0["kind"] == "diff_file" && same($0["path"].string, file) }
     }
 
     /// Back from a change to the list of changes, else out of the screen.
@@ -190,6 +221,12 @@ struct ChangesScreen: View {
                 } else {
                     held.append(id)
                     pages[source] = id
+                    // The file an edit opened is in the work not committed yet.
+                    if let file, self.source == .branch, let page = model.uiPages[AppModel.uiKey(Self.plugin, id)]?.data,
+                        Self.holds(file, page)
+                    {
+                        self.source = source
+                    }
                 }
             }
         }
@@ -248,11 +285,12 @@ private struct ChangeChoices: View {
                             Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let stat = choice.stat {
-                                Text(stat).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
+                                Text(stat).font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.ink2).fixedSize()
                             }
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Quiet.faint)
                         }
-                        .padding(.horizontal, Quiet.Metrics.gutter).padding(.vertical, 14)
+                        .padding(.horizontal, Quiet.Metrics.chatEdge).padding(.vertical, 14)
+                        .overlay(alignment: .bottom) { Hairline().padding(.leading, Quiet.Metrics.chatEdge) }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -271,9 +309,12 @@ private struct ChangesPager: View {
     let pageID: String
     /// Every page of the change: their comments go together.
     var change: [String]
+    /// The file it opens at.
+    var file: String?
     var dismiss: () -> Void
     @State private var doc: DiffDocument?
     @State private var at = 0
+    @AppStorage(WrapSwitch.key) private var wraps = true
 
     private static let plugin = "diff"
 
@@ -294,7 +335,9 @@ private struct ChangesPager: View {
         .onChange(of: held?.rev, initial: true) { _, _ in
             guard let held else { return }
             guard let doc else {
-                doc = DiffDocument(plugin: Self.plugin, pageID: pageID, page: held)
+                let opened = DiffDocument(plugin: Self.plugin, pageID: pageID, page: held)
+                doc = opened
+                if let file { at = steps(opened).firstIndex { ChangesScreen.same(opened.node($0.file)["path"].string, file) } ?? 0 }
                 return
             }
             doc.page = held
@@ -347,21 +390,28 @@ private struct ChangesPager: View {
                     if let step {
                         hunk(doc, step)
                             .simultaneousGesture(
-                                DragGesture(minimumDistance: 30).onEnded { drag in
+                                // Lines on one row scroll sideways themselves: the buttons below step.
+                                wraps ? DragGesture(minimumDistance: 30).onEnded { drag in
                                     guard abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
                                     move(drag.translation.width < 0 ? 1 : -1, count: all.count)
-                                })
+                                } : nil)
                     } else {
-                        Text("Nothing changed here yet.").font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted)
+                        Text("Nothing changed here yet.").font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(files, id: \.self) { file in
-                        fileRow(doc, file, current: step?.file == file) {
-                            at = all.firstIndex { $0.file == file } ?? 0
+                    if !files.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(files, id: \.self) { file in
+                                if file != files.first { Hairline() }
+                                fileRow(doc, file, current: step?.file == file) {
+                                    at = all.firstIndex { $0.file == file } ?? 0
+                                }
+                            }
                         }
+                        .chatCard(Quiet.paper)
                     }
                 }
-                .padding(.horizontal, Quiet.Metrics.gutter)
+                .padding(.horizontal, Quiet.Metrics.chatEdge)
                 .padding(.bottom, 16)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -390,12 +440,13 @@ private struct ChangesPager: View {
         }
         return HStack(spacing: 6) {
             Text("\(files.count) file\(files.count == 1 ? "" : "s")").foregroundStyle(Quiet.ink2)
-            Text("·").foregroundStyle(Quiet.faint)
-            Text("+\(add)").foregroundStyle(Quiet.live)
-            Text("−\(del)").foregroundStyle(Quiet.alarm)
+            Text("+\(add)").foregroundStyle(Quiet.add)
+            Text("−\(del)").foregroundStyle(Quiet.remove)
+            Spacer(minLength: 8)
+            WrapSwitch()
         }
         .font(Quiet.Fonts.time)
-        .padding(.top, 4)
+        .monospacedDigit()
         .accessibilityIdentifier("changes-summary")
     }
 
@@ -403,27 +454,24 @@ private struct ChangesPager: View {
     private func hunk(_ doc: DiffDocument, _ step: Step) -> some View {
         let file = doc.node(step.file)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(file["path"].string ?? "").font(Quiet.Fonts.time).foregroundStyle(Quiet.ink)
-                    .lineLimit(1).truncationMode(.head)
-                Spacer(minLength: 8)
-                Text("+\(file["add"].int ?? 0)").foregroundStyle(Quiet.live)
-                Text("−\(file["del"].int ?? 0)").foregroundStyle(Quiet.alarm)
-            }
-            .font(Quiet.Fonts.time)
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            FileChange(path: file["path"].string ?? "", added: file["add"].int ?? 0, removed: file["del"].int ?? 0)
+                .padding(.horizontal, 12).frame(minHeight: 40)
+            Hairline()
             if let key = step.hunk {
                 if let header = doc.node(key)["header"].string, !header.isEmpty {
-                    Text(header).font(.system(.caption, design: .monospaced)).foregroundStyle(Quiet.muted).lineLimit(1)
+                    Text(header).font(.system(.caption, design: .monospaced)).foregroundStyle(Quiet.ink2).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Quiet.paper2)
                 }
-                ForEach(doc.lines(key).indices, id: \.self) { index in
-                    UnifiedLine(doc: doc, hunk: key, index: index, marks: true)
-                        .contentShape(Rectangle())
-                        .onLongPressGesture(minimumDuration: 0.35) {
-                            guard let line = doc.lines(key)[safe: index], line.label != nil else { return }
-                            doc.pick(key, line.index, model: model)
-                        }
+                HunkLines(longest: doc.lines(key).map(\.text.count).max() ?? 0) {
+                    ForEach(doc.lines(key).indices, id: \.self) { index in
+                        UnifiedLine(doc: doc, hunk: key, index: index, marks: true)
+                            .contentShape(Rectangle())
+                            .onLongPressGesture(minimumDuration: 0.35) {
+                                guard let line = doc.lines(key)[safe: index], line.label != nil else { return }
+                                doc.pick(key, line.index, model: model)
+                            }
+                    }
                 }
             } else if doc.waiting(step.file) {
                 HStack(spacing: 8) {
@@ -434,10 +482,10 @@ private struct ChangesPager: View {
                 .onAppear { doc.load(step.file, model: model) }
             } else {
                 Text(file["status"] == "binary" ? "Binary file: no lines to show." : "No lines to show here.")
-                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).padding(12)
+                    .font(.footnote).foregroundStyle(Quiet.ink2).padding(12)
             }
         }
-        .background(Quiet.paper2.opacity(0.5), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
+        .chatCard(Quiet.paper)
         .accessibilityIdentifier("changes-hunk")
     }
 
@@ -447,18 +495,14 @@ private struct ChangesPager: View {
             Haptics.select()
             open()
         } label: {
-            HStack(spacing: 8) {
-                Text(node["path"].string ?? "").font(Quiet.Fonts.time)
-                    .foregroundStyle(current ? Quiet.ink : Quiet.ink2).lineLimit(1).truncationMode(.head)
-                Spacer(minLength: 8)
-                Text("+\(node["add"].int ?? 0)").foregroundStyle(Quiet.live)
-                Text("−\(node["del"].int ?? 0)").foregroundStyle(Quiet.alarm)
-            }
-            .font(Quiet.Fonts.time)
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+            FileChange(path: node["path"].string ?? "", added: node["add"].int ?? 0, removed: node["del"].int ?? 0)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(current ? Quiet.paper3 : .clear)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(current ? .isSelected : [])
     }
 
     private func bar(_ doc: DiffDocument, number: Int, count: Int, drafts: Int) -> some View {
@@ -477,14 +521,9 @@ private struct ChangesPager: View {
                         // The screen stays until Vendetta has taken them; a refusal leaves them to send again.
                         Task { if await model.sendChangeMarks(Self.plugin, pages: change) { dismiss() } }
                     } label: {
-                        Text("Send \(drafts) comment\(drafts == 1 ? "" : "s")")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(ready ? Quiet.ink : Quiet.muted)
-                            .fixedSize()
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                        Text("Send \(drafts) comment\(drafts == 1 ? "" : "s")").fixedSize()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ChatButtonStyle(primary: true, fills: false))
                     .disabled(!ready)
                     .accessibilityIdentifier("changes-send")
                 }
@@ -492,6 +531,7 @@ private struct ChangesPager: View {
             .padding(.horizontal, 16).padding(.vertical, 6)
         }
         .background(Quiet.paper)
+        .overlay(alignment: .top) { Hairline() }
     }
 
     private func stepper(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -499,12 +539,39 @@ private struct ChangesPager: View {
             Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(enabled ? Quiet.ink : Quiet.faint)
                 .frame(width: 44, height: 44)
-                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(label)
+    }
+}
+
+/// A changed file on one line: its name in ink, its folder fainter after it, its lines added and removed
+/// at the right.
+struct FileChange: View {
+    let path: String
+    let added: Int
+    let removed: Int
+    var dimmed = false
+    /// What goes on with it, before the counts.
+    var note: (String, Color)? = nil
+
+    static func name(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // The name whole; its folder gives way.
+            Text(Self.name(path)).foregroundStyle(dimmed ? Quiet.ink2 : Quiet.ink)
+                .lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Text(path.split(separator: "/").dropLast().joined(separator: "/"))
+                .foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
+            Spacer(minLength: 0)
+            if let note { Text(note.0).foregroundStyle(note.1).fixedSize() }
+            LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)))
+        }
+        .font(.footnote)
     }
 }
 
