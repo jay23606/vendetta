@@ -7,8 +7,8 @@ pub(in crate::ui) use preview::Unfit;
 
 use super::*;
 use preview::{
-    large_icon_requests, load_file_open, load_hide_exited, put_back_fit, remember_font_ranges,
-    save_file_open, start_icons, update_preview,
+    frame_wait, large_icon_requests, load_file_open, load_hide_exited, put_back_fit,
+    remember_font_ranges, save_file_open, start_icons, update_preview,
 };
 use worker::{Background, Origin, origin_project};
 
@@ -370,7 +370,7 @@ pub fn run(
                 app.error = "The preview pane closed or restarted.".into();
             }
             let size = terminal.size()?;
-            let capturing =
+            let captured =
                 update_preview(&mut app, &terminals, size, preview_interval, &screens_wake);
             // Alt+Shift+E: the message in the owner's editor, the chooser
             // aside meanwhile; the event stream goes too, or it would read the
@@ -404,13 +404,7 @@ pub fn run(
             if app.chat_typing && (app.preview_area.is_empty() || !app.chat_panel_shown()) {
                 app.chat_typing = false;
             }
-            let wait = if capturing {
-                preview_interval
-                    .saturating_sub(app.preview_time.elapsed())
-                    .min(Duration::from_millis(100))
-            } else {
-                Duration::from_millis(100)
-            };
+            let wait = frame_wait(&app, captured, preview_interval);
             let event = match pending.take() {
                 Some(event) => event,
                 None => match futures_core::Stream::poll_next(
