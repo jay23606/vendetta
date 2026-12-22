@@ -125,6 +125,10 @@ impl Screen {
             }
             return Outcome::Stay;
         }
+        if self.allowing.is_some() {
+            self.allowing_key(action);
+            return Outcome::Stay;
+        }
         if let Some((_, on, node)) = &self.confirm {
             let (on, node) = (on.clone(), node.clone());
             match action {
@@ -843,6 +847,7 @@ impl Screen {
             || self.prompt.is_some()
             || self.picker.is_some()
             || self.confirm.is_some()
+            || self.allowing.is_some()
             || self.vault_menu.is_some()
             || self.typing_answer.is_some()
             || self.asking.is_some()

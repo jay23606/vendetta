@@ -802,6 +802,17 @@ impl ChatView {
                 self.dialog = None;
                 self.model.stop(&topic);
             }
+            Dialog::Press { .. } if confirm || key.code == KeyCode::Char('y') => {
+                if let Some(Dialog::Press {
+                    topic,
+                    message,
+                    data,
+                    ..
+                }) = self.dialog.take()
+                {
+                    self.model.press(topic.as_deref(), &message, &data);
+                }
+            }
             Dialog::Confirm { .. } if confirm || key.code == KeyCode::Char('y') => {
                 if let Some(Dialog::Confirm {
                     topic,

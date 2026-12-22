@@ -511,7 +511,8 @@ fn waiting_app(flow: &Flow) -> App {
     flow.worker.reply(
         "read_agent_approval",
         json!({"id": "h0", "approval": {"id": "a1", "tool": "Bash",
-            "input": {"command": "cargo test"}, "full": {"command": "cargo test --all"}}}),
+            "input": {"command": "cargo test"}, "full": {"command": "cargo test --all"},
+            "whole": true, "reason": null}}),
     );
     flow.worker.reply(
         "answer_agent_question",
@@ -746,6 +747,97 @@ fn k_peeks_at_the_selected_approval_in_the_tree_and_escape_sends_nothing() {
     flow.key_with(&mut app, KeyCode::Char('K'), KeyModifiers::SHIFT);
     assert!(matches!(app.mode, Mode::Normal));
     assert!(app.notice.contains("asks nothing"), "{}", app.notice);
+}
+
+/// The approval agent 0 waits on, as the worker reads it next.
+fn asks(flow: &Flow, tool: &str, full: Value, whole: bool) {
+    flow.worker.reply(
+        "read_agent_approval",
+        json!({"id": "h0", "approval": {"id": "a1", "tool": tool, "input": {}, "full": full,
+            "whole": whole, "reason": null}}),
+    );
+}
+
+#[test]
+fn a_peek_answers_an_approval_only_once_all_of_it_was_on_screen() {
+    let long = (1..=40)
+        .map(|n| format!("step {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let edit = json!({"file_path": "/src/a.rs", "old_string": "a", "new_string": "b",
+        "replace_all": "true"});
+    for (tool, full, whole, shown, allowed) in [
+        (
+            "Edit",
+            edit,
+            true,
+            vec!["/src/a.rs", "- a", "+ b", "replace_all: true"],
+            true,
+        ),
+        (
+            "Bash",
+            json!({"command": long}),
+            true,
+            vec!["Not all of it fits here: open it to answer."],
+            false,
+        ),
+        (
+            "Bash",
+            json!({"command": "ls…"}),
+            false,
+            vec![
+                "Not all of this request is shown here",
+                "Open it to answer.",
+            ],
+            false,
+        ),
+    ] {
+        let flow = Flow::new();
+        let mut app = waiting_app(&flow);
+        asks(&flow, tool, full, whole);
+        app.selected = app
+            .rows
+            .iter()
+            .position(|row| row.pane == Some(0) && row.kind != Kind::Session)
+            .unwrap();
+        flow.key_with(&mut app, KeyCode::Char('K'), KeyModifiers::SHIFT);
+        // A key before it was drawn answers nothing.
+        flow.key(&mut app, KeyCode::Char('1'));
+        assert!(flow.worker.calls_of("answer_agent_approval").is_empty());
+        let screen = rendered(&mut app, 100, 24);
+        for part in shown {
+            assert!(screen.contains(part), "{part}: {screen}");
+        }
+        assert_eq!(screen.contains("Allow once"), allowed, "{screen}");
+        flow.key(&mut app, KeyCode::Char('1'));
+        let calls = flow.worker.calls_of("answer_agent_approval");
+        assert_eq!(calls.len(), usize::from(allowed));
+    }
+}
+
+#[test]
+fn b_leaves_out_an_approval_no_line_can_say() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    asks(
+        &flow,
+        "Edit",
+        json!({"file_path": "/src/a.rs", "old_string": "a", "new_string": "b"}),
+        true,
+    );
+    app.tags = app
+        .rows
+        .iter()
+        .filter(|row| row.kind != Kind::Session && row.pane == Some(0))
+        .map(|row| row.key.clone())
+        .collect();
+    flow.key_with(&mut app, KeyCode::Char('B'), KeyModifiers::SHIFT);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(
+        app.error.contains("Open Agent 0 to answer"),
+        "{}",
+        app.error
+    );
 }
 
 #[test]

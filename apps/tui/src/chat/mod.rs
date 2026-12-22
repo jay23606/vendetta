@@ -81,6 +81,14 @@ enum Dialog {
     Managers(chat_actions::Managers),
     /// Snooze's choices, and a typed time.
     Snooze(snooze::Snooze),
+    /// A card's button that asks first: its words, then what pressing it sends.
+    Press {
+        topic: Option<String>,
+        message: String,
+        data: String,
+        title: String,
+        body: String,
+    },
     /// A chat menu action that asks first: its words, then the request.
     Confirm {
         topic: String,

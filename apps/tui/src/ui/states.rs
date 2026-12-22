@@ -4,6 +4,7 @@
 
 use super::chats::waiting_state;
 use super::*;
+use crate::approvals::Request;
 use crate::chat::ChatView;
 use crate::dialog::SURFACE;
 use crossterm::event::KeyEvent;
@@ -103,6 +104,8 @@ pub(super) struct Peek {
     handle: String,
     lines: Vec<String>,
     answers: Answers,
+    /// All of it has been on screen: until then an approval takes no answer.
+    read: bool,
 }
 
 /// An approval the owner is asked to allow with others.
@@ -111,25 +114,18 @@ pub(super) struct Pending {
     who: Who,
     handle: String,
     approval: String,
-    tool: String,
-    command: String,
+    /// All it asks, in one line.
+    line: String,
 }
 
-/// The first line of what an approval runs, as its dialog shows it.
-fn command_of(approval: &vendetta_protocol::relayed::Approval) -> String {
-    ["command", "file_path", "path", "url"]
-        .iter()
-        .find_map(|key| {
-            approval
-                .full
-                .get(*key)
-                .or_else(|| approval.input.get(*key))
-                .filter(|value| !value.is_empty())
-        })
-        .or_else(|| approval.input.values().next())
-        .and_then(|value| value.lines().next())
-        .unwrap_or_default()
-        .to_owned()
+/// The tagged agents' approvals, allowed together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Approving {
+    pending: Vec<Pending>,
+    /// The agents whose approval no line says all of: each is opened to answer it.
+    left: Vec<String>,
+    /// Every line has been on screen.
+    read: bool,
 }
 
 /// A row's right column: `+A −D` or `#PR` (with two spaces after it only while
@@ -842,8 +838,8 @@ impl App {
         let n = digit as usize - '1' as usize;
         let choices = match &peek.answers {
             Answers::Question { options, .. } => options.len().min(9),
-            Answers::Approval { .. } => 2,
-            Answers::Elsewhere => 0,
+            Answers::Approval { .. } if peek.read => 2,
+            Answers::Approval { .. } | Answers::Elsewhere => 0,
         };
         if n >= choices {
             return;
@@ -859,7 +855,21 @@ impl App {
         let Mode::Peek(peek) = &self.mode else {
             return;
         };
-        let peek = peek.clone();
+        let mut peek = peek.clone();
+        let mut lines = self.peek_lines(&peek);
+        peek.read = self.overlay_fits(frame.area(), &lines, 90);
+        if !peek.read && matches!(peek.answers, Answers::Approval { .. }) {
+            peek.answers = Answers::Elsewhere;
+            let note = "Not all of it fits here: open it to answer.";
+            peek.lines.insert(0, note.into());
+            lines = self.peek_lines(&peek);
+        }
+        let title = format!("{} · {}", peek.who.title, peek.who.provider);
+        self.mode = Mode::Peek(peek);
+        self.overlay(frame, &title, lines, 90);
+    }
+
+    fn peek_lines(&self, peek: &Peek) -> Vec<Line<'static>> {
         let keys = &self.config.keys;
         let mut lines: Vec<Line> = peek
             .lines
@@ -906,11 +916,9 @@ impl App {
             Answers::Elsewhere => format!("{} closes", keys.label(Action::Cancel)),
         };
         lines.push(Line::styled(legend, Style::default().fg(MUTED)));
-        let title = format!("{} · {}", peek.who.title, peek.who.provider);
-        self.overlay(frame, &title, lines, 90);
+        lines
     }
 
-    /// `B`: allow the tagged agents' open approvals together, after asking.
     /// Whether a tagged agent waits on an approval.
     pub(super) fn tagged_approvals(&self) -> bool {
         self.rows
@@ -922,6 +930,7 @@ impl App {
             })
     }
 
+    /// `B`: allow the tagged agents' open approvals together, after asking.
     pub(super) fn approve_mode(&mut self, socket: &std::path::Path) {
         let mut seen = HashSet::new();
         let agents: Vec<Agent> = self
@@ -937,30 +946,44 @@ impl App {
             self.error = "None of the selected agents waits on an approval; select them with the select key.".into();
             return;
         }
-        let mut pending = Vec::new();
+        let (mut pending, mut left) = (Vec::new(), Vec::new());
         for agent in &agents {
-            match read_pending(socket, self.who(agent)) {
-                Ok(item) => pending.push(item),
+            let who = self.who(agent);
+            let title = who.title.clone();
+            match read_pending(socket, who) {
+                Ok(Some(item)) => pending.push(item),
+                Ok(None) => left.push(title),
                 Err(error) => {
                     self.error = error;
                     return;
                 }
             }
         }
-        self.mode = Mode::Approve(pending);
+        if pending.is_empty() {
+            self.error = format!(
+                "Open {} to answer: one line can't say all of what is asked.",
+                left.join(", ")
+            );
+            return;
+        }
+        self.mode = Mode::Approve(Box::new(Approving {
+            pending,
+            left,
+            read: false,
+        }));
     }
 
     pub(super) fn approve_key(&mut self, key: KeyEvent, socket: &std::path::Path) {
-        let Mode::Approve(pending) = &self.mode else {
+        let Mode::Approve(approving) = &self.mode else {
             return;
         };
-        let pending = pending.clone();
+        let approving = approving.clone();
         match self.config.keys.action(key) {
             Some(Action::Cancel | Action::Quit) => self.mode = Mode::Normal,
-            Some(Action::Confirm) => {
+            Some(Action::Confirm) if approving.read => {
                 let mut allowed = 0;
                 let mut refused = Vec::new();
-                for item in &pending {
+                for item in &approving.pending {
                     match send_approval(socket, item, true) {
                         Ok(()) => allowed += 1,
                         Err(error) => refused.push(error),
@@ -979,35 +1002,50 @@ impl App {
     }
 
     pub(super) fn draw_approve(&mut self, frame: &mut Frame) {
-        let Mode::Approve(pending) = &self.mode else {
+        let Mode::Approve(approving) = &self.mode else {
             return;
         };
-        let pending = pending.clone();
+        let mut approving = approving.clone();
         let mut lines = Vec::new();
-        for item in &pending {
+        let muted = Style::default().fg(MUTED);
+        if !approving.left.is_empty() {
+            let left = approving.left.join(", ");
+            lines.push(Line::styled(
+                format!("Open {left} to answer: one line can't say all of what is asked."),
+                muted,
+            ));
+            lines.push(Line::raw(""));
+        }
+        for item in &approving.pending {
             lines.push(Line::styled(
                 item.who.title.clone(),
                 Style::default().fg(FG),
             ));
-            lines.push(Line::styled(
-                format!("  {} {}", item.tool, item.command),
-                Style::default().fg(MUTED),
-            ));
+            lines.push(Line::styled(format!("  {}", item.line), muted));
         }
         lines.push(Line::raw(""));
+        let keys = &self.config.keys;
+        let (confirm, cancel) = (keys.label(Action::Confirm), keys.label(Action::Cancel));
         lines.push(Line::styled(
-            format!(
-                "{} allows each once · {} cancels",
-                self.config.keys.label(Action::Confirm),
-                self.config.keys.label(Action::Cancel)
-            ),
-            Style::default().fg(MUTED),
+            format!("{confirm} allows each once · {cancel} cancels"),
+            muted,
         ));
-        let title = if pending.len() == 1 {
+        approving.read = self.overlay_fits(frame.area(), &lines, 90);
+        if !approving.read {
+            lines.insert(
+                0,
+                Line::styled(
+                    format!("Not all of them fit here: select fewer. {cancel} closes."),
+                    Style::default().fg(FG),
+                ),
+            );
+        }
+        let title = if approving.pending.len() == 1 {
             "Allow 1 approval once".to_owned()
         } else {
-            format!("Allow {} approvals once", pending.len())
+            format!("Allow {} approvals once", approving.pending.len())
         };
+        self.mode = Mode::Approve(approving);
         self.overlay(frame, &title, lines, 90);
     }
 }
@@ -1030,21 +1068,27 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
                 handle,
                 lines: vec!["Its terminal holds the approval.".into()],
                 answers: Answers::Elsewhere,
+                read: false,
             });
         };
-        let mut lines = vec![format!("Approve {}?", approval.tool)];
-        let command = command_of(&approval);
-        if !command.is_empty() {
-            lines.push(command);
-        }
-        lines.extend(approval.reason.clone());
+        let request = Request::of(&approval);
+        let mut lines = vec![format!("Approve {}?", request.tool)];
+        lines.extend(request.lines);
+        let answers = match request.partial {
+            Some(note) => {
+                lines.push(note);
+                Answers::Elsewhere
+            }
+            None => Answers::Approval {
+                approval: request.id,
+            },
+        };
         return Ok(Peek {
             who,
             handle,
             lines,
-            answers: Answers::Approval {
-                approval: approval.id,
-            },
+            answers,
+            read: false,
         });
     }
     let read = worker
@@ -1056,6 +1100,7 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
             handle,
             lines: vec!["Its terminal holds the question.".into()],
             answers: Answers::Elsewhere,
+            read: false,
         });
     };
     let lines: Vec<String> = question
@@ -1080,10 +1125,12 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
         handle,
         lines,
         answers,
+        read: false,
     })
 }
 
-fn read_pending(socket: &std::path::Path, who: Who) -> Result<Pending, String> {
+/// The approval `who` waits on, to be allowed with others; none when a line can't say all of it.
+fn read_pending(socket: &std::path::Path, who: Who) -> Result<Option<Pending>, String> {
     let handle = App::handle_for(socket, &who)?;
     let worker = crate::server::shared(socket).map_err(|error| format!("{error:#}"))?;
     let read = worker
@@ -1095,13 +1142,13 @@ fn read_pending(socket: &std::path::Path, who: Who) -> Result<Pending, String> {
             who.title
         )
     })?;
-    Ok(Pending {
+    let request = Request::of(&approval);
+    Ok(request.line.map(|line| Pending {
         handle,
-        approval: approval.id.clone(),
-        tool: approval.tool.clone(),
-        command: command_of(&approval),
+        approval: request.id,
+        line,
         who,
-    })
+    }))
 }
 
 /// Sends the `n`th answer of a peek, once; never again when unconfirmed.
@@ -1146,8 +1193,7 @@ fn send_answer(socket: &std::path::Path, peek: &Peek, n: usize) -> Result<String
                 who: peek.who.clone(),
                 handle: peek.handle.clone(),
                 approval: approval.clone(),
-                tool: String::new(),
-                command: String::new(),
+                line: String::new(),
             };
             send_approval(socket, &item, allow)?;
             Ok(if allow {

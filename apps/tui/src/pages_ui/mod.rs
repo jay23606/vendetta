@@ -6,6 +6,7 @@
 //! `ui_call`. An agent card is the chooser's own: open, message, answer,
 //! interrupt, and the tree's stop, close, rename, schedule, and mute.
 use crate::{
+    approvals::Request,
     dialog,
     keys::Action,
     plugin_page::{self, Look, On, View},
@@ -225,10 +226,7 @@ enum Answers {
         item: String,
         options: Vec<String>,
     },
-    Approval {
-        approval: String,
-        tool: String,
-    },
+    Approval(Request),
     /// More than one pick answers it: in its terminal.
     Elsewhere,
 }
@@ -237,12 +235,23 @@ impl Answers {
     fn labels(&self) -> Vec<String> {
         match self {
             Self::Question { options, .. } => options.clone(),
-            Self::Approval { tool, .. } => {
-                vec![format!("Approve {tool}"), "Deny".into()]
+            Self::Approval(request) => {
+                // One no line can say is read in full first.
+                let more = if request.line.is_none() { "…" } else { "" };
+                vec![format!("Approve {}{more}", request.tool), "Deny".into()]
             }
             Self::Elsewhere => Vec::new(),
         }
     }
+}
+
+/// An approval its card could not say whole, read in full before it is allowed.
+struct Allowing {
+    agent: Chosen,
+    request: Request,
+    scroll: u16,
+    /// How far it scrolls, as last drawn; none until then.
+    end: Cell<Option<u16>>,
 }
 
 /// A message for one agent, written in a box at the bottom.
@@ -349,6 +358,7 @@ pub(crate) struct Screen {
     answers: Option<(String, Result<Answers, String>)>,
     reading: Option<(String, mpsc::Receiver<Result<Answers, String>>)>,
     answering: Option<mpsc::Receiver<(String, Result<String, String>)>>,
+    allowing: Option<Allowing>,
     answered: HashMap<String, Instant>,
     /// The plugin calls waiting: whose, the switch they flip, and their
     /// answer.
@@ -464,6 +474,7 @@ impl Screen {
             answers: None,
             reading: None,
             answering: None,
+            allowing: None,
             answered: HashMap::new(),
             calls: Vec::new(),
             plugin_navs: Vec::new(),
@@ -863,7 +874,11 @@ impl Screen {
 
     fn look<'a>(&'a self, icons: &'a IconSet, answered: &'a HashSet<String>) -> Look<'a> {
         let answers = match (&self.answers, self.focus()) {
-            (Some((key, Ok(answers))), Some(focus)) if *key == focus => Some(answers.labels()),
+            (Some((key, Ok(answers))), Some(focus)) if *key == focus => Some(answers),
+            _ => None,
+        };
+        let request = match answers {
+            Some(Answers::Approval(request)) => request.line.as_deref(),
             _ => None,
         };
         Look {
@@ -871,7 +886,8 @@ impl Screen {
             now: Utc::now(),
             teams: &self.teams,
             colors: &self.colors,
-            answers,
+            answers: answers.map(Answers::labels),
+            request,
             answered,
             asks: &self.asks,
         }

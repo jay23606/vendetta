@@ -642,7 +642,8 @@ impl<T: Clone> Menu<T> {
     }
 }
 
-/// A yes/no question with its consequences, confirmed with the configured key.
+/// A yes/no question with its consequences, confirmed with the configured key; how far its text
+/// still scrolls.
 pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: u16) -> u16 {
     let screen = frame.area();
     let width = width_for(screen.width, 76);
@@ -658,13 +659,12 @@ pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: 
             .scroll((scroll.min(max), 0)),
         areas[0],
     );
-    frame.render_widget(
-        Paragraph::new(action_hints(
-            keys,
-            &[(Action::Confirm, "confirm"), (Action::Cancel, "back")],
-        )),
-        areas[1],
-    );
+    let more = (Action::Down, "more");
+    let mut hints = vec![(Action::Confirm, "confirm"), (Action::Cancel, "back")];
+    if scroll < max {
+        hints.insert(0, more);
+    }
+    frame.render_widget(Paragraph::new(action_hints(keys, &hints)), areas[1]);
     max
 }
 
