@@ -436,6 +436,54 @@ fn a_live_choice_replaces_the_launch_own_flags_in_place() {
 }
 
 #[test]
+fn a_pick_stands_in_for_the_same_configured_flag_in_any_form() {
+    let flags = || {
+        ChoiceFlags::written(&strings(&[
+            "--model=x",
+            "--config=model_reasoning_effort=\"high\"",
+        ]))
+    };
+    let configured = strings(&[
+        "--search",
+        "--model",
+        "a",
+        "-m",
+        "b",
+        "--model=c",
+        "-c",
+        "model_reasoning_effort=low",
+        "--config=model_reasoning_effort=low",
+        "-c",
+        "tools.web=true",
+        "--models=d",
+    ]);
+    let others = ["-c", "tools.web=true", "--models=d"];
+    assert_eq!(
+        flags().beside(
+            &configured,
+            &strings(&["--model=y", "--config=model_reasoning_effort=\"high\""])
+        ),
+        [&["--search"][..], &others].concat()
+    );
+    // Only what was picked: the configured model stays beside a picked effort.
+    assert_eq!(
+        flags().beside(
+            &configured,
+            &strings(&["--config=model_reasoning_effort=\"high\""])
+        ),
+        [
+            &["--search", "--model", "a", "-m", "b", "--model=c"][..],
+            &others
+        ]
+        .concat()
+    );
+    assert_eq!(
+        flags().beside(&configured, &strings(&["--tools="])),
+        configured
+    );
+}
+
+#[test]
 fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
     let marker = format!("{}=token", crate::agents::session_profiles::MARKER);
     let saved = |command: &[&str], own: Option<&[&str]>| SavedLaunch {
@@ -455,10 +503,10 @@ fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
         environment: strings(&["NEW=1"]),
     };
     let program = strings(&["/opt/new/fixture", "agent.js"]);
+    let flags = ChoiceFlags::written(&strings(&["--model=x", "--thinking=low"]));
     let resumed = |saved: SavedLaunch| {
-        saved
-            .repeated_with(&policy, &program, &strings(&["agent.js"]))
-            .0
+        let own = saved.own(&policy.arguments, &flags, &[]);
+        saved.repeated_with(&policy, &program, own).0
     };
     // The launch's model stays; the program, flags, and variables are today's.
     assert_eq!(
@@ -485,7 +533,8 @@ fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
         ))[..5],
         strings(&["env", "--", "NEW=1", &marker, "/opt/new/fixture"])
     );
-    // One saved before its own arguments were kept apart: no flag twice.
+    // One saved before its own arguments were kept apart: no flag twice, and
+    // none configured then and no more, whatever came before it.
     for command in [
         &["/bin/fixture", "agent.js", "--skip", "--model=x"][..],
         &[
@@ -496,12 +545,66 @@ fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
             "--skip",
             "--model=x",
         ],
+        &[
+            "/bin/fixture",
+            "/opt/old/agent.js",
+            "--gone",
+            "--verbose",
+            "--skip",
+            "--model=x",
+        ],
     ] {
         assert_eq!(
             resumed(saved(command, None))[5..],
             strings(&["--skip", "--verbose", "--model=x"])
         );
     }
+    let own = |command: &[&str], configured: &[&str], profile: &[&str]| {
+        saved(command, None).own(&strings(configured), &flags, &strings(profile))
+    };
+    // A configured model is no pick; a picked one after it is.
+    assert!(own(&["/bin/fixture", "--model=x"], &["--model=x"], &[]).is_empty());
+    assert_eq!(
+        own(
+            &["/bin/fixture", "--model=x", "--model=y"],
+            &["--model=x"],
+            &[]
+        ),
+        ["--model=y"]
+    );
+    // A session profile's arguments stay last, and whole.
+    assert_eq!(
+        own(
+            &[
+                "/bin/fixture",
+                "--gone",
+                "--thinking=low",
+                "--no-tools",
+                "--model=z"
+            ],
+            &[],
+            &["--no-tools", "--model=z"]
+        ),
+        ["--thinking=low", "--no-tools", "--model=z"]
+    );
+}
+
+#[test]
+fn a_launch_with_a_picked_model_leaves_the_configured_one_out() {
+    vendetta_layers_testing::serve();
+    let policy = crate::agents::harnesses::LaunchPolicy {
+        arguments: strings(&["--model=a", "--skip", "--thinking=low"]),
+        environment: Vec::new(),
+    };
+    assert_eq!(
+        policy
+            .clone()
+            .beside("fixture", &strings(&["--model=b"]))
+            .unwrap()
+            .arguments,
+        ["--skip", "--thinking=low"]
+    );
+    assert_eq!(policy.clone().beside("fixture", &[]).unwrap(), policy);
 }
 
 #[test]
