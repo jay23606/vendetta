@@ -235,8 +235,9 @@ pub fn remove_listed(folder: &Path, name: &str, paths: &[PathBuf]) -> Result<Rem
 /// shared `~/.agents/skills`. Not found is `Missing`, and a name that is a
 /// path is refused. An entry (link or folder) that sits inside a git work
 /// tree stays (`Kept`): it is the owner's to move there. A link outside a
-/// tree that points into one is only a link, and goes.
-pub fn remove_skill(folder: &Path, name: &str) -> Result<Removal> {
+/// tree that points into one is only a link, and goes. Private: a harness
+/// removes only what the owner listed, by path ([`remove_listed`], rule 86).
+fn remove_skill(folder: &Path, name: &str) -> Result<Removal> {
     anyhow::ensure!(
         !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..",
         "{name} is no skill name"
