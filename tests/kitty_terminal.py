@@ -22,6 +22,7 @@ from fixtures.waiting import soon  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
 import owned_worker
+from owner_check import PROBE
 from plain_terminal_control import BINARY, wait_for
 
 TUI = BINARY.with_name('vendetta-tui')
@@ -458,6 +459,7 @@ def with_tmux(kitty, env, socket, config, temp):
     wait_for(lambda: f'%k{kitty.pid}_{client_window}' not in listed(), 'The tmux client window was listed')
     assert set(first) <= listed(), listed()
     print('PASS both hosts list together, and a window showing a client is not a pane')
+    client_shows_with_its_tab(kitty, env, tmux, tmux_env, client_window, temp)
 
     other = kitty.tab(env, 'sleep', '600', title='other')
     kitty.run('focus-window', '--match', f'id:{other}')
@@ -541,6 +543,34 @@ def with_tmux(kitty, env, socket, config, temp):
     log = Path(env['FIXTURE_LOG'])
     wait_for(lambda: b'scheduled-across-hosts' in log.read_bytes(), f'The schedule did not arrive: {ran.stdout}')
     print('PASS agents of both hosts name their own, and a schedule dispatches past them')
+
+
+def client_shows_with_its_tab(kitty, env, tmux, tmux_env, client_window, temp):
+    """Who the owner is in the window a tmux client shows, as its Kitty tab hides and shows."""
+    results = temp / 'probe'
+    results.mkdir()
+    (temp / 'probe.py').write_text(PROBE)
+    front = kitty.focused()
+    assert front != client_window, 'The client\'s tab is in front already'
+    subprocess.run([*tmux, 'new-window', '-t', 'both:', '-n', 'probe', sys.executable, str(temp / 'probe.py'),
+                    str(owned_worker.control_socket(env)), str(results), 'probe'], env=tmux_env, check=True)
+
+    asks = iter(range(1, 1000))
+
+    def ask():
+        count = next(asks)
+        with open(results / 'probe.in', 'a') as asked:
+            asked.write('trust_project {"project_id": "local:host:0000000000000000", "trusted": false}\n')
+        answer = results / f'probe.{count}.json'
+        return json.loads(wait_for(lambda: answer.exists() and answer.read_text(), 'The probe did not answer'))
+    hidden = ask()
+    assert 'pane no client of yours shows' in (hidden.get('error') or ''), hidden
+    kitty.run('focus-window', '--match', f'id:{client_window}')
+    # The plugin's listing of Kitty's tabs may be a moment old.
+    wait_for(lambda: 'result' in ask(), 'The client\'s window did not show with its tab')
+    kitty.run('focus-window', '--match', f'id:{front}')
+    subprocess.run([*tmux, 'kill-window', '-t', 'both:probe'], env=tmux_env, check=True)
+    print('PASS a tmux client in a Kitty tab shows its window only while that tab shows')
 
 
 def fixture_agent(socket, env, tmux, pane):
