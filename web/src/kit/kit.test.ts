@@ -562,7 +562,7 @@ describe("projects and mentions", () => {
 
   it("groups tasks by project with personal first, and counts open ones", () => {
     const list = { available: true, timezone: "UTC", pending: 0, tasks: [task("a", "Leads", ["xdealer"]), task("b", "Milk"), task("c", "Ship", ["vendetta"]), task("d", "Done", ["xdealer"], "done"), task("e", "Ads", ["xdealer"])] };
-    expect(taskSections(list.tasks, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
+    expect(taskSections(list, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
     expect(countIn(list, "xdealer")).toBe(2);
     expect(countIn(list, "dot")).toBe(0);
     const parsed = parseTaskList({ available: true, timezone: "UTC", tasks: [{ id: "x", hash: "h", title: "Call", project_ids: ["xdealer"] }] });

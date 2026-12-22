@@ -188,10 +188,12 @@
   line-height: 1;
   color: var(--ink-2);
 }
-.jump {
+/* Above whatever stands at the foot of the chat, however tall. */
+.chat__bottom > .jump {
   position: absolute;
   right: var(--space-lg);
-  bottom: 120px;
+  bottom: calc(100% + 10px);
+  margin: 0;
   z-index: var(--z-raised);
   display: grid;
   place-items: center;

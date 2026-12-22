@@ -652,6 +652,7 @@ button.ui-row--card:hover .page-preview__frame {
 /* One on its own is a card whose words wrap. */
 .dash-notice.is-alone {
   display: block;
+  width: auto;
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -856,6 +857,9 @@ button.ui-row--card:hover .page-preview__frame {
 }
 .dash.is-embedded .is-files {
   gap: 0;
+}
+.dash.is-embedded .ui-scroll > .ui-segmented + .dash-notice {
+  margin-top: var(--space-xs);
 }
 .dash.is-embedded .ui-scroll > :is(.dash-notice, .ui-text, .ui-list, .ui-section) {
   margin-bottom: var(--space-sm);

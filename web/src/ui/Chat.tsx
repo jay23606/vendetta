@@ -419,19 +419,19 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           {interrupted && <InterruptedMark />}
         </div>
       </div>
-      {!scroll.atBottom && (
-        <button
-          type="button"
-          className="jump"
-          onClick={scroll.jumpToLatest}
-          aria-label="Jump to latest"
-          title="Jump to latest"
-        >
-          <ArrowDown size={18} />
-          <UnreadBadge count={unreadCount} />
-        </button>
-      )}
       <div className="chat__bottom">
+        {!scroll.atBottom && (
+          <button
+            type="button"
+            className="jump"
+            onClick={scroll.jumpToLatest}
+            aria-label="Jump to latest"
+            title="Jump to latest"
+          >
+            <ArrowDown size={18} />
+            <UnreadBadge count={unreadCount} />
+          </button>
+        )}
         {refreshPull.indicator}
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}

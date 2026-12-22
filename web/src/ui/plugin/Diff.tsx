@@ -513,6 +513,8 @@ export function FileTreeNode({ node }: { node: UiNode }) {
     });
   }, []);
   const long = files.length > LONG_LIST;
+  // A lone file says its name on its own diff, right beneath.
+  const lone = files.length === 1 && files[0].node !== undefined;
   return (
     <div className="ui-files">
       <div className="ui-files__head">
@@ -521,9 +523,11 @@ export function FileTreeNode({ node }: { node: UiNode }) {
         {/* Side by side, lines always wrap. */}
         {!host.split && <Button size="sm" variant="ghost" className="ui-files__wrap" icon={<WrapText size={15} aria-hidden />} label="Wrap long lines" pressed={host.wrap} onClick={() => host.setWrap(!host.wrap)} />}
       </div>
-      <nav className={cx("ui-tree", long && "is-long")} aria-label={text(node.label) || "Files"}>
-        <FileRows files={files} go={go} chosen={chosen} long={long} height={host.finger ? FINGER_ROW_PX : FILE_ROW_PX} />
-      </nav>
+      {!lone && (
+        <nav className={cx("ui-tree", long && "is-long")} aria-label={text(node.label) || "Files"}>
+          <FileRows files={files} go={go} chosen={chosen} long={long} height={host.finger ? FINGER_ROW_PX : FILE_ROW_PX} />
+        </nav>
+      )}
     </div>
   );
 }

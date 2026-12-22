@@ -85,8 +85,8 @@ test("files tasks under projects and opens a project's tasks", async () => {
   await user.click(dialog().getByRole("button", { name: "Add" }));
   await waitFor(() => find(".task", "Ship the web client"));
   await user.click(screen.getByRole("button", { name: "All tasks" }));
-  // Late and today's first, saying their project; then each project, and personal ones.
-  await waitFor(() => expect(all(".task-section .q-section__title").map((el) => el.textContent?.trim())).toEqual(["Overdue 1", "Today 2", "vendetta 1", "Personal 2", "Snoozed 1"]));
+  // Late and today's first, saying their project; then personal ones, and each project.
+  await waitFor(() => expect(all(".task-section .q-section__title").map((el) => el.textContent?.trim())).toEqual(["Overdue 1", "Today 2", "Personal 2", "vendetta 1", "Snoozed 1"]));
   expect(find(".task-section", "Overdue")).toHaveTextContent("Renew the domain");
   expect(find(".task", "Renew the domain")).toHaveTextContent("acme-art.shop");
   await user.click($(".task__body", find(".task", "Read the Bun 2 changelog"))!);

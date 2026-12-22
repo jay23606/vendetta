@@ -36,15 +36,14 @@
 .place__part.is-host {
   flex: none;
 }
-.place__part.is-sandbox {
-  flex-shrink: 1;
+/* One gives way at a time, the least telling first: shrinking together would put an ellipsis in each. */
+.place__part.is-branch {
+  flex-shrink: 100000;
+  min-width: min(3.5em, max-content);
 }
-.place__part.is-project {
-  flex-shrink: 4;
-}
-.place__part.is-branch,
 .place__part.is-manager {
-  flex-shrink: 60;
+  flex-shrink: 10000000000;
+  min-width: min(5em, max-content);
 }
 .place__dot {
   flex: none;

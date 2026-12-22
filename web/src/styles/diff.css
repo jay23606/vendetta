@@ -196,6 +196,9 @@
   padding: 0 6px 0 var(--side);
   border-bottom: 1px solid var(--line);
 }
+.ui-files__head:last-child {
+  border-bottom: 0;
+}
 .ui-files__count {
   color: var(--ink-2);
   font-size: var(--text-xs);
