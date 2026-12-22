@@ -324,6 +324,11 @@ pub fn open_with(
             "list_agents" => {
                 ensure!(!harness.fail_discovery, "discovery unavailable");
                 if let Some(listing) = harness.listings.pop_front() {
+                    if harness.listings.is_empty()
+                        && let Some(stop) = &harness.stop_after_listings
+                    {
+                        stop.store(true, Ordering::Release);
+                    }
                     return Ok(json!({"agents":listing}));
                 }
                 Ok(json!({"agents":harness.agents}))
@@ -383,6 +388,15 @@ pub fn open_with(
                 Ok(json!({"target":"$1:@1.%1","server_key":"server-exact"}))
             }
             "read_agent" => {
+                ensure!(
+                    !harness.failing_reads.iter().any(|id| args["id"] == *id),
+                    "Agent control operation failed; inspect the provider terminal"
+                );
+                let unread = harness.unread(&args);
+                ensure!(
+                    !unread || args["check_input"] == true,
+                    "This terminal cannot be read"
+                );
                 // As the worker: an agent outside tmux has no terminal, so
                 // only a readiness check answers for it, with no text.
                 let terminal = harness
@@ -408,12 +422,23 @@ pub fn open_with(
                 let mut snapshot = json!({"id":args["id"],"text":text,"untrusted":true});
                 if args["check_input"] == true {
                     // A dialog open in the terminal holds input, as the worker reads it.
+                    // A harness that takes messages natively needs no screen.
+                    let screen = !harness.agents.iter().any(|agent| {
+                        agent["id"] == args["id"]
+                            && matches!(agent["provider"].as_str(), Some("omp" | "opencode"))
+                    });
                     let block = harness
                         .readiness_block
                         .clone()
-                        .or_else(|| harness.dialog.is_some().then(|| "terminal_prompt".into()));
+                        .or_else(|| (screen && unread).then(|| "screen_unread".into()))
+                        .or_else(|| {
+                            (screen && harness.dialog.is_some()).then(|| "terminal_prompt".into())
+                        });
                     snapshot["input_ready"] = json!(block.is_none());
                     snapshot["input_blocked_reason"] = json!(block);
+                    if harness.closes_once_asked {
+                        harness.dialog = None;
+                    }
                 }
                 Ok(snapshot)
             }
@@ -467,6 +492,10 @@ pub fn open_with(
                 Ok(result)
             }
             "agent_info" => harness.info.clone().context("No agent info scripted"),
+            "read_agent_dialog" if harness.fail_dialog_reads => bail!("bridge did not answer"),
+            "read_agent_dialog" if harness.unread(&args) => {
+                Ok(json!({"id":args["id"],"dialog":harness.unread_dialog.clone(),"unread":true}))
+            }
             "read_agent_dialog" => Ok(json!({"id":args["id"],"dialog":harness.dialog.clone()})),
             "answer_agent_dialog" => {
                 if let Some(receipt) = &harness.dialog_receipt {
@@ -564,8 +593,8 @@ pub fn open_with(
                 ensure!(!harness.fail_input, "paste receipt lost");
                 if let Some(dialog) = harness.dialog_on_input.take() {
                     harness.dialog = Some(dialog);
-                    // A Mod tells of it, reading `input`; Codex's state never knows.
-                    if harness.agents[0]["provider"] != "codex" {
+                    // A Mod tells of it, reading `input`; another's state never knows.
+                    if harness.agents[0]["provider"] == "claude" {
                         harness.agents[0]["state"] = json!("input");
                     }
                     return Ok(
@@ -606,9 +635,9 @@ pub fn open_with(
                         json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":reason}),
                     );
                 }
-                if harness.refuse_interrupt {
+                if let Some(reason) = harness.refuse_interrupt {
                     return Ok(
-                        json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":"not_running"}),
+                        json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":reason}),
                     );
                 }
                 Ok(json!({"id":args["id"],"interrupt_sent":true}))

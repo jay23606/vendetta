@@ -10,11 +10,51 @@ fn refused_as(reason: &Value) -> Option<Answerable> {
     match reason.as_str()? {
         "exited" => Some(Answerable::message(Why::Exited)),
         "closed" => Some(Answerable::no_longer(Why::Closed)),
-        "unreachable" | "unavailable" | "terminal_only" | "no_tmux" => {
+        "unreachable" | "unavailable" | "terminal_only" | "no_terminal" => {
             Some(Answerable::no_longer(Why::Unreachable))
         }
         _ => None,
     }
+}
+
+/// A dialog of the agent's terminal as the question its card asks.
+fn asked_as(dialog: &vendetta_protocol::Dialog) -> Result<vendetta_protocol::Question> {
+    let (header, question) = match (&dialog.header, &dialog.question) {
+        (header, Some(question)) => (header.clone(), question.clone()),
+        (Some(header), None) => (None, header.clone()),
+        (None, None) => (None, "Answer the dialog in its terminal.".to_owned()),
+    };
+    let question = vendetta_protocol::Question {
+        id: dialog.id.clone(),
+        questions: vec![vendetta_protocol::QuestionItem {
+            id: "dialog".into(),
+            question,
+            header,
+            options: dialog
+                .options
+                .iter()
+                .map(|option| vendetta_protocol::QuestionOption {
+                    label: option.label.clone(),
+                    description: option.description.clone(),
+                    preview: None,
+                })
+                .collect(),
+            multi: false,
+            recommended: None,
+            custom: dialog.takes_text(),
+        }],
+    };
+    question.validate()?;
+    Ok(question)
+}
+
+/// A slash command, which goes into the agent's terminal where its harness
+/// has no other way for it.
+pub(super) fn is_command(update: &Incoming) -> bool {
+    update
+        .text
+        .as_deref()
+        .is_some_and(|text| text.trim_start().starts_with('/'))
 }
 
 impl Router {
@@ -94,11 +134,12 @@ impl Router {
         if !self.has(agent.provider.as_str(), Capability::NativeInteraction)
             && self.screen_held.contains(&agent.conversation_key)
         {
-            let question = self.dialog_question(agent)?;
+            let (question, unread) = self.dialog_question(agent)?;
             return Ok(QuestionState {
                 id: agent.id.clone(),
                 question,
                 images_supported: false,
+                unread,
             });
         }
         if !self.has(agent.provider.as_str(), Capability::NativeInteraction)
@@ -111,6 +152,7 @@ impl Router {
                 id: agent.id.clone(),
                 question: None,
                 images_supported: false,
+                unread: false,
             });
         }
         let mut state: QuestionState =
@@ -121,7 +163,7 @@ impl Router {
             question.validate()?;
             self.dialogs.remove(&agent.conversation_key);
         } else {
-            state.question = self.dialog_question(agent)?;
+            (state.question, state.unread) = self.dialog_question(agent)?;
         }
         Ok(state)
     }
@@ -130,62 +172,45 @@ impl Router {
     /// (its harness's own confirmation, an MCP server's form, a panel or
     /// dialog someone opened there), as the question the owner answers here,
     /// in every chat: only one its terminal takes an answer to, and none the
-    /// owner chose to leave open.
-    fn dialog_question(&mut self, agent: &Agent) -> Result<Option<vendetta_protocol::Question>> {
+    /// owner chose to leave open. And whether the terminal could not be read:
+    /// the question is then the one it last showed, which may still be open.
+    fn dialog_question(
+        &mut self,
+        agent: &Agent,
+    ) -> Result<(Option<vendetta_protocol::Question>, bool)> {
         let key = &agent.conversation_key;
         let screen = self.screen_held.contains(key);
         if (agent.state != AgentState::Input && !screen) || agent.question_pending {
             self.dialogs.remove(key);
-            return Ok(None);
+            return Ok((None, false));
         }
         let read = self.call(
             "read_agent_dialog",
             json!({"id": agent.id, "screen": screen}),
         )?;
         ensure!(read["id"] == agent.id, "Dialog target changed");
-        if read["dialog"].is_null() {
-            self.screen_held.remove(key);
+        if read["unread"] == true {
+            let last = self.dialogs.get(key).map(asked_as).transpose()?;
+            return Ok((last, true));
         }
-        let Some(dialog) =
+        let dialog =
             serde_json::from_value::<Option<vendetta_protocol::Dialog>>(read["dialog"].clone())
                 .ok()
-                .flatten()
-                .filter(|dialog| dialog.validate().is_ok() && dialog.answer.is_some())
-                .filter(|dialog| {
-                    self.left_dialogs.get(key) != Some(&dialog.id) && !dialog.is_panel()
-                })
+                .flatten();
+        // Closed, or a view the next message closes: what it held goes.
+        if read["dialog"].is_null() || dialog.as_ref().is_some_and(|dialog| dialog.is_panel()) {
+            self.screen_held.remove(key);
+        }
+        let Some(dialog) = dialog
+            .filter(|dialog| dialog.validate().is_ok() && dialog.answer.is_some())
+            .filter(|dialog| self.left_dialogs.get(key) != Some(&dialog.id) && !dialog.is_panel())
         else {
             self.dialogs.remove(key);
-            return Ok(None);
+            return Ok((None, false));
         };
-        let (header, question) = match (&dialog.header, &dialog.question) {
-            (header, Some(question)) => (header.clone(), question.clone()),
-            (Some(header), None) => (None, header.clone()),
-            (None, None) => (None, "Answer the dialog in its terminal.".to_owned()),
-        };
-        let question = vendetta_protocol::Question {
-            id: dialog.id.clone(),
-            questions: vec![vendetta_protocol::QuestionItem {
-                id: "dialog".into(),
-                question,
-                header,
-                options: dialog
-                    .options
-                    .iter()
-                    .map(|option| vendetta_protocol::QuestionOption {
-                        label: option.label.clone(),
-                        description: option.description.clone(),
-                        preview: None,
-                    })
-                    .collect(),
-                multi: false,
-                recommended: None,
-                custom: dialog.takes_text(),
-            }],
-        };
-        question.validate()?;
+        let question = asked_as(&dialog)?;
         self.dialogs.insert(key.clone(), dialog);
-        Ok(Some(question))
+        Ok((Some(question), false))
     }
 
     pub(super) fn clear_question_menus(&mut self, index: usize) -> Result<bool> {
@@ -280,6 +305,94 @@ impl Router {
             && update.reply_voice.is_none()
     }
 
+    /// Whether the agent takes a message now, as its worker says; false when
+    /// that is not known.
+    pub(super) fn takes_input(&mut self, agent: &Agent) -> bool {
+        self.call(
+            "read_agent",
+            json!({"id": agent.id, "lines": 1, "check_input": true}),
+        )
+        .is_ok_and(|checked| {
+            checked["id"] == agent.id
+                && checked["untrusted"] == true
+                && checked["input_ready"] == true
+                && checked["input_blocked_reason"].is_null()
+        })
+    }
+
+    /// Whether `update` goes past the card shown: one of the agent's terminal,
+    /// whose harness takes messages natively (omp, OpenCode). A press or a
+    /// reply is the card's, and a slash command is typed.
+    pub(super) fn goes_past_card(&mut self, agent: &Agent, update: &Incoming) -> bool {
+        update.callback.is_none()
+            && update.reply_to.is_none()
+            && self.dialogs.contains_key(&agent.conversation_key)
+            && !self.typed(agent, is_command(update))
+            && self.takes_input(agent)
+    }
+
+    /// Whether a message, or a slash `command`, can only be typed into the
+    /// agent's terminal, as its chat takes it: every command, and all that
+    /// goes to a harness with no bridge.
+    pub(super) fn typed(&mut self, agent: &Agent, command: bool) -> bool {
+        command || !self.has(agent.provider.as_str(), Capability::NativeInteraction)
+    }
+
+    /// Whether a dialog of the agent's terminal is open as last read, or not
+    /// known to have closed: what is typed there waits for a reading that
+    /// shows it gone.
+    pub(super) fn terminal_holds(&self, key: &str) -> bool {
+        self.dialogs.contains_key(key) || self.screen_held.contains(key)
+    }
+
+    /// Says, once for a card, what waits on a terminal's dialog that cannot be
+    /// checked for a while, and how to drop it.
+    fn say_unread(&mut self, index: usize, agent: &Agent) -> Result<()> {
+        let key = &agent.conversation_key;
+        let Some(held) = self.held_prompts.get(key).map(|held| held.len()) else {
+            self.unread_held.remove(key);
+            return Ok(());
+        };
+        let since = self
+            .unread_held
+            .entry(key.clone())
+            .or_insert_with(|| Some(std::time::Instant::now()));
+        if since.is_none_or(|since| since.elapsed() < self.unread_wait) {
+            return Ok(());
+        }
+        *since = None;
+        let destination = self.state.topics[index]
+            .destination
+            .clone()
+            .context("Unbound question topic")?;
+        let name = self.harnesses().name(agent.provider.as_str());
+        let waits = if held == 1 {
+            "Your message waits".to_owned()
+        } else {
+            format!("Your {held} messages wait in order")
+        };
+        let first = self.held_prompts[key].first();
+        let cancels = match first {
+            Some(message) => self
+                .effect()?
+                .input_cancellable(&destination, &message)
+                .unwrap_or(false),
+            None => false,
+        };
+        let drop = if cancels {
+            "Cancel on a message drops it; /stop drops all that waits and ends the agent"
+        } else if self.transport.capabilities().owner_chat {
+            "/stop drops what waits and ends the agent"
+        } else {
+            "/stop, once the agent is idle, drops what waits"
+        };
+        // Said of the moment, so it stays true once the dialog can be checked.
+        self.notice(
+            &destination,
+            &format!("{waits} until Vendetta sees the dialog in {name}'s terminal closed. It could not be checked just now. {drop}."),
+        )
+    }
+
     /// The agent's terminal held the owner's message: a dialog its bridge has
     /// just found. Its card, a left one's again; the message waits behind it
     /// unless it is a press or reply, which is refused. False when no card
@@ -342,7 +455,11 @@ impl Router {
         if !marked {
             self.notice(
                 &update.destination,
-                "Held: it goes to the agent once the question above is answered.",
+                if is_command(update) {
+                    "Held: it goes to the agent once the question above is answered. Messages you send meanwhile wait behind it."
+                } else {
+                    "Held: it goes to the agent once the question above is answered."
+                },
             )?;
         }
         Ok(())
@@ -390,8 +507,31 @@ impl Router {
         agent: &Agent,
         announce: bool,
     ) -> Result<bool> {
-        let state = self.question_state(agent)?;
         let key = &agent.conversation_key;
+        let state = match self.question_state(agent) {
+            Ok(state) => state,
+            // A reading that fails tells no more than one that finds the
+            // terminal unread, and what waits for it is said the same.
+            Err(error) => {
+                if self.terminal_holds(key) {
+                    self.say_unread(index, agent)?;
+                }
+                return Err(error);
+            }
+        };
+        if state.unread {
+            self.say_unread(index, agent)?;
+            // Not known: the terminal's card stays until a reading says otherwise.
+            if state.question.is_some() {
+                return Ok(true);
+            }
+        } else if !self.terminal_holds(key)
+            || !self.held_prompts.contains_key(key)
+            || self.unread_held.get(key).is_some_and(Option::is_some)
+        {
+            // Told already, it is not told again for the same card.
+            self.unread_held.remove(key);
+        }
         let pending = state.question.is_some()
             || (agent.question_pending
                 && matches!(agent.state, AgentState::Idle | AgentState::Input));
@@ -596,8 +736,10 @@ impl Router {
         if agent.state != AgentState::Input || agent.question_pending {
             self.young_dialogs.remove(&key);
             // A question, an approval or an unread session hides a dialog
-            // that may still be open; any other state has none.
+            // that may still be open, and so may a terminal not known to be
+            // free; any other state has none.
             return if !agent.question_pending
+                && !self.terminal_holds(&key)
                 && !matches!(
                     agent.state,
                     AgentState::Input | AgentState::Approval | AgentState::Unknown
@@ -614,6 +756,17 @@ impl Router {
                 .ok()
                 .flatten()
                 .filter(|dialog| dialog.validate().is_ok());
+        // Not known: what the chat was told of it stays. One only its bridge
+        // tells of is told below, unless it had its card or notice, whose id
+        // the screen may have given, or was left open.
+        if read["unread"] == true
+            && (open.is_none()
+                || self.state.topics[index].dialog.is_some()
+                || self.dialogs.contains_key(&key)
+                || self.left_dialogs.contains_key(&key))
+        {
+            return Ok(());
+        }
         let Some(open) = open else {
             self.young_dialogs.remove(&key);
             return Ok(());
@@ -849,6 +1002,9 @@ impl Router {
     ) -> Result<bool> {
         let pending = self.sync_question(index, agent, false);
         let pending = self.input_preflight(update, pending)?;
+        if pending && self.goes_past_card(agent, update) {
+            return Ok(false);
+        }
         let key = &agent.conversation_key;
         if self.holds_behind_question(update) && pending {
             self.hold_behind_question(update, agent)?;
@@ -1099,7 +1255,7 @@ impl Router {
 
     /// The owner's answer to a dialog its card showed: the worker types it
     /// into the agent's terminal, once, and it counts as given only once the
-    /// dialog closed. One typed that stayed open is the terminal's from then.
+    /// dialog was seen closed. One not seen closing is the terminal's from then.
     fn answer_dialog(
         &mut self,
         index: usize,
@@ -1120,6 +1276,10 @@ impl Router {
             && dialog.leaves(&vendetta_protocol::DialogChoice::Option(index_of))
         {
             self.left_dialogs.insert(key.clone(), dialog.id.clone());
+            // What waits goes once a reading shows it closed.
+            if self.held_prompts.contains_key(&key) {
+                self.screen_held.insert(key.clone());
+            }
             self.state.topics[index].pending = None;
             self.state.topics[index].question_id = None;
             self.state.topics[index].question_pending = false;
@@ -1175,7 +1335,15 @@ impl Router {
                     "The dialog is not on the agent's screen right now. Nothing was typed.",
                 ),
                 None => {
-                    self.callback_refusal(update, "That answer was refused. Nothing was typed.")
+                    let unknown = serde_json::from_value(receipt["reason"].clone())
+                        .map(vendetta_protocol::InputBlockReason::message);
+                    self.callback_refusal(
+                        update,
+                        &match unknown {
+                            Ok(why) => format!("Nothing was typed. {why}"),
+                            Err(_) => "That answer was refused. Nothing was typed.".to_owned(),
+                        },
+                    )
                 }
             }
             self.sync_question(index, agent, true)?;
@@ -1185,7 +1353,11 @@ impl Router {
             receipt["reason"] == "not_closed",
             "Dialog answer outcome is uncertain"
         );
-        // Typed, and still open: the card goes, and the terminal answers it.
+        // Typed, and not seen closing: the card goes, the terminal shows the
+        // rest, and what waits goes once a reading shows it closed.
+        if self.held_prompts.contains_key(&key) {
+            self.screen_held.insert(key.clone());
+        }
         self.state.topics[index].question_id = None;
         self.state.topics[index].question_pending = false;
         self.questions.remove(&key);
@@ -1194,11 +1366,14 @@ impl Router {
         self.accept_input(update)?;
         self.clear_question_menus(index)?;
         let name = self.harnesses().name(agent.provider.as_str());
-        self.callback_refusal(update, "The dialog is still open.");
+        self.callback_refusal(
+            update,
+            "Vendetta typed your answer but did not see the dialog close. Check the terminal.",
+        );
         self.notice(
             &update.destination,
             &format!(
-                "Your answer was typed into {name}'s terminal, but its dialog is still open. Answer it there."
+                "Vendetta typed your answer into {name}'s terminal but did not see the dialog close. Check the terminal."
             ),
         )?;
         Ok(true)

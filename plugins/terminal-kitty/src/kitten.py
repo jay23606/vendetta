@@ -163,6 +163,14 @@ def typed(window, pid, start, kind, payload):
     return {}
 
 
+def shown(window):
+    """The window's screen, however far its owner scrolled back: Kitty's own
+    get-text follows the scroll, where what waits at the bottom is out of view."""
+    lines = []
+    window.screen.as_text_non_visual(lines.append, False, False)
+    return {'text': ''.join(lines)}
+
+
 @result_handler(no_ui=True)
 def handle_result(args, answer, target_window_id, boss):
     try:
@@ -174,6 +182,8 @@ def handle_result(args, answer, target_window_id, boss):
             return json.dumps(route(boss, window, args[2], args[3], args[4], args[5:]))
         if command == 'typed':
             return json.dumps(typed(window, int(args[2]), args[3], args[4], args[5]))
+        if command == 'screen':
+            return json.dumps(shown(window))
         if command == 'popup':
             return json.dumps({'popup': popup(boss, window, args[3:], args[2])})
         return json.dumps({'error': f'Unknown command {command}'})

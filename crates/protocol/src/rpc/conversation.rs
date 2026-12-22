@@ -91,11 +91,15 @@ pub struct ReadAgentDialog {
 request!(ReadAgentDialog = "read_agent_dialog" => AgentDialog);
 
 /// What [`ReadAgentDialog`] answers: null while none is open. Its `answer`
-/// says how an app can answer it, absent where only the terminal can.
+/// says how an app can answer it, absent where only the terminal can. With
+/// `unread` its screen could not be read: what was open there before may still
+/// be, and `dialog` is only what is known without it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AgentDialog {
     pub id: String,
     pub dialog: Option<crate::Dialog>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// Ends an agent's running turn, as Escape or Ctrl+C does.
@@ -562,7 +566,7 @@ pub struct ApprovalAnswered {
 
 /// The owner's answer to the dialog `dialog_id` an agent's terminal shows
 /// that its bridge did not raise: one of its options by index, or the text
-/// its field takes. Typed into the agent's tmux pane, then seen closed.
+/// its field takes. Typed into the agent's pane, then seen closed.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerAgentDialog {
@@ -578,7 +582,7 @@ request!(AnswerAgentDialog = "answer_agent_dialog" => DialogAnswered);
 
 /// What [`AnswerAgentDialog`] did: `answered` once its Mod saw it closed;
 /// `rejected` when nothing was typed; neither when it was typed and the
-/// dialog stayed open (`not_closed`), the terminal's from then.
+/// dialog was not seen closing (`not_closed`), the terminal's from then.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DialogAnswered {
     pub id: String,

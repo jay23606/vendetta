@@ -134,6 +134,10 @@ pub(super) struct QuestionState {
     pub(super) id: String,
     pub(super) question: Option<vendetta_protocol::Question>,
     pub(super) images_supported: bool,
+    /// The agent's terminal could not be read: `question` is what it last
+    /// showed, and none is not known to be none.
+    #[serde(skip)]
+    pub(super) unread: bool,
 }
 
 #[derive(Deserialize)]

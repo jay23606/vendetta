@@ -243,11 +243,20 @@ impl Transport for FakeTransport {
         _destinations: &[Destination],
         _history: &[HistoryCursor],
     ) -> Result<Vec<Incoming>> {
-        let harness = self.0.lock();
+        let mut harness = self.0.lock();
+        let new = |sequence: i64| offset.is_none_or(|offset| sequence >= offset);
+        if harness.updates.iter().any(|update| new(update.0))
+            || harness
+                .rich_updates
+                .iter()
+                .any(|update| new(update.sequence))
+        {
+            harness.handed_over();
+        }
         let text = harness
             .updates
             .iter()
-            .filter(|(sequence, _, _, _)| offset.is_none_or(|offset| *sequence >= offset))
+            .filter(|(sequence, _, _, _)| new(*sequence))
             .map(|(sequence, text, destination, authorized)| Incoming {
                 sequence: *sequence,
                 message_id: Some(format!("owner-message-{sequence}")),
@@ -260,7 +269,7 @@ impl Transport for FakeTransport {
                 harness
                     .rich_updates
                     .iter()
-                    .filter(|update| offset.is_none_or(|offset| update.sequence >= offset))
+                    .filter(|update| new(update.sequence))
                     .cloned(),
             )
             .collect())

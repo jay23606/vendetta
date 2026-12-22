@@ -426,17 +426,33 @@ fn read_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<Va
         "lines must be between 1 and 2000"
     );
     let (pane, _) = control.resolve_recent(&args.id)?;
-    // An agent outside tmux has no terminal to read, but its
-    // readiness is still known from its native state.
-    let text = match pane {
-        Some(pane) => {
-            let text = control.terminals.capture(&pane, lines)?;
-            control.still(&args.id)?;
-            text
+    let input = args.check_input.then(|| {
+        let reason = control.prompt_preflight(&args.id, true, false).err();
+        InputCheck {
+            input_ready: reason.is_none(),
+            input_blocked_reason: reason,
         }
-        None if args.check_input => String::new(),
-        None => bail!(InputBlockReason::NoTerminal),
+    });
+    let (text, unread) = match (&pane, &input) {
+        (Some(pane), None) => (control.terminals.capture(pane, lines)?, false),
+        // A readiness check answers without the text: an agent whose terminal
+        // cannot be read, or in none, may still take input natively. Just
+        // found unreadable, it is not waited for twice.
+        (Some(_), Some(check))
+            if check.input_blocked_reason == Some(InputBlockReason::ScreenUnread) =>
+        {
+            (String::new(), true)
+        }
+        (Some(pane), Some(_)) => match control.terminals.capture(pane, lines) {
+            Ok(text) => (text, false),
+            Err(_) => (String::new(), true),
+        },
+        (None, Some(_)) => (String::new(), false),
+        (None, None) => bail!(InputBlockReason::NoTerminal),
     };
+    if pane.is_some() {
+        control.still(&args.id)?;
+    }
     // Limit both history lines and unusually wide terminal output.
     let mut text = text.lines().rev().take(lines as usize).collect::<Vec<_>>();
     text.reverse();
@@ -445,15 +461,9 @@ fn read_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<Va
     while !text.is_char_boundary(start) {
         start += 1;
     }
-    let input = args.check_input.then(|| {
-        let reason = control.prompt_preflight(&args.id, true, false).err();
-        InputCheck {
-            input_ready: reason.is_none(),
-            input_blocked_reason: reason,
-        }
-    });
     Ok(serde_json::to_value(AgentText {
         text: text[start..].to_owned(),
+        unread,
         id: args.id,
         truncated: start > 0,
         untrusted: true,

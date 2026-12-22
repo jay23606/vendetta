@@ -196,23 +196,34 @@ impl Router {
             );
             return Ok(());
         }
+        use vendetta_protocol::InputBlockReason;
         match self.interrupt_turn(index, update.sequence, &agent, Some(&prompt)) {
             Ok(()) => self.callback_notice(update, "Stopping the turn: your message goes next."),
             // It joined the turn between the press and the interrupt: stopping
             // that turn would leave it unanswered.
-            Err(error) if error.is::<super::Taken>() => self.callback_notice(
-                update,
-                "The agent already has your message in this turn; it goes on with it.",
-            ),
+            Err(error) if error.downcast_ref() == Some(&InputBlockReason::Taken) => self
+                .callback_notice(
+                    update,
+                    "The agent already has your message in this turn; it goes on with it.",
+                ),
             // An earlier one joined this turn: stopping it would leave that
             // one unanswered, so this one waits for the turn's end.
-            Err(error) if error.is::<super::AfterTurn>() => self.callback_notice(
+            Err(error) if error.downcast_ref() == Some(&InputBlockReason::AfterTurn) => self
+                .callback_notice(
+                    update,
+                    "This turn already took an earlier message; this one goes when it ends.",
+                ),
+            Err(error) => self.callback_refusal(
                 update,
-                "This turn already took an earlier message; this one goes when it ends.",
-            ),
-            Err(_) => self.callback_refusal(
-                update,
-                "The agent refused to stop its turn. Your message still waits.",
+                &match error.downcast_ref::<InputBlockReason>() {
+                    Some(why) => {
+                        format!("{} Your message still waits.", super::not_interrupted(*why))
+                    }
+                    None => {
+                        "Vendetta could not confirm the turn stopped. Your message still waits."
+                            .to_owned()
+                    }
+                },
             ),
         }
         Ok(())

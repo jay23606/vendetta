@@ -180,7 +180,7 @@ fn confirmed_preflight_refusals_react_without_submitting() {
             "identity" => {
                 let mut changed = agent("idle");
                 changed["process_key"] = json!("different-process");
-                harness.lock().after_read = Some(vec![changed]);
+                harness.lock().change_before_send = Some((2, vec![changed]));
             }
             "photo" => {
                 incoming.photo = Some(vendetta_media::RemotePhoto {

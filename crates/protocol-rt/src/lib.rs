@@ -72,3 +72,17 @@ pub fn exit_on_panic() {
         std::process::exit(101);
     }));
 }
+
+/// Ends a command quietly once nobody reads what it prints, as in `vendetta agent list |
+/// head -1`: `println!` panics there. It exits 141, as one ended by SIGPIPE does: what was
+/// left to do is not done. Not for the worker, which outlives its readers.
+pub fn quiet_when_unread() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let said = info.payload_as_str().unwrap_or_default();
+        if said.starts_with("failed printing to stdout") && said.contains("Broken pipe") {
+            std::process::exit(141);
+        }
+        report(info);
+    }));
+}

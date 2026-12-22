@@ -388,6 +388,21 @@ impl Backend for Kitty {
 
     fn capture(&self, pane: &TerminalRef, lines: u32) -> Result<String> {
         let (instance, window) = self.window_of(pane)?;
+        if lines == 0 {
+            let answer = rc::call(
+                &instance.socket,
+                "kitten",
+                json!({
+                    "kitten": self.kitten()?,
+                    "args": ["screen"],
+                    "match": format!("id:{window}"),
+                }),
+            )?;
+            return Ok(kitten_answer(&answer)?["text"]
+                .as_str()
+                .context("Kitty sent no text")?
+                .to_owned());
+        }
         let data = rc::call(
             &instance.socket,
             "get-text",

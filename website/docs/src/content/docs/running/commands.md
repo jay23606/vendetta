@@ -23,9 +23,9 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 
 | Command | What it does |
 | --- | --- |
-| [`vendetta status`](#vendetta-status) | This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is |
-| [`vendetta config`](#vendetta-config) | Your settings: with nothing after it, pick and change the everyday ones; or show, set, and check any key of config.toml |
-| [`vendetta plugin`](#vendetta-plugin) | Plugins: with nothing after it, pick one to turn on or off or set up; or list, install, update, and remove them |
+| [`vendetta status`](#vendetta-status) | This host at a glance, and what to run for each thing wrong |
+| [`vendetta config`](#vendetta-config) | Your settings: alone, pick and change the everyday ones |
+| [`vendetta plugin`](#vendetta-plugin) | Plugins: alone, pick one to turn on or off, or set up |
 | [`vendetta notify`](#vendetta-notify) | Start, stop, and test the worker, which every other command asks |
 | [`vendetta install`](#vendetta-install) | Add Vendetta's hooks to a coding agent, as `vendetta install claude` |
 | [`vendetta uninstall`](#vendetta-uninstall) | Take Vendetta's hooks out of a coding agent again |
@@ -67,7 +67,9 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 
 ## `vendetta status`
 
-This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is
+This host at a glance, and what to run for each thing wrong.
+
+The worker, config, plugins, agents, and coordinator. Exits 1 when something is wrong.
 
 ```text
 vendetta status [OPTIONS]
@@ -75,15 +77,34 @@ vendetta status [OPTIONS]
 
 ```text
 Options:
-      --json             Print it as JSON
+      --json
+          Print it as JSON
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `vendetta config`
 
-Your settings: with nothing after it, pick and change the everyday ones; or show, set, and check any key of config.toml
+Your settings: alone, pick and change the everyday ones.
+
+Or show, set, and check any key of config.toml.
 
 ```text
 vendetta config [OPTIONS] [COMMAND]
+```
+
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta config show`
@@ -160,10 +181,22 @@ vendetta config reload [OPTIONS]
 
 ## `vendetta plugin`
 
-Plugins: with nothing after it, pick one to turn on or off or set up; or list, install, update, and remove them
+Plugins: alone, pick one to turn on or off, or set up.
+
+Or list, install, update, and remove them.
 
 ```text
 vendetta plugin [OPTIONS] [COMMAND]
+```
+
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta plugin install`
@@ -1137,7 +1170,7 @@ Options:
 
 ```text
 Prints the `read_agent` answer as JSON:
-{id, input_blocked_reason, input_ready, text, truncated, untrusted}
+{id, input_blocked_reason, input_ready, text, truncated, unread, untrusted}
 ```
 
 ### `vendetta agent messages`
@@ -4452,7 +4485,7 @@ vendetta apps list [OPTIONS] [QUERY]...
 
 ```text
 Arguments:
-  [QUERY]...  
+  [QUERY]...  Words to look for; none lists all
 ```
 
 ```text
@@ -4470,7 +4503,7 @@ vendetta apps show [OPTIONS] <APP>
 
 ```text
 Arguments:
-  <APP>  
+  <APP>  The app, as SOURCE/ID
 ```
 
 ```text
@@ -4488,7 +4521,7 @@ vendetta apps use [OPTIONS] <APP>
 
 ```text
 Arguments:
-  <APP>  
+  <APP>  The app, as SOURCE/ID
 ```
 
 ```text
@@ -4520,7 +4553,7 @@ vendetta apps state [OPTIONS] <PAGE>
 
 ```text
 Arguments:
-  <PAGE>  
+  <PAGE>  The page, as `active` lists it
 ```
 
 ```text
@@ -4539,7 +4572,7 @@ vendetta apps close [OPTIONS] <PAGE>
 
 ```text
 Arguments:
-  <PAGE>  
+  <PAGE>  The page, as `active` lists it
 ```
 
 ```text
@@ -4557,7 +4590,7 @@ vendetta apps new [OPTIONS] <DIR>
 
 ```text
 Arguments:
-  <DIR>  
+  <DIR>  The folder to write
 ```
 
 ```text
@@ -4575,7 +4608,7 @@ vendetta apps check [OPTIONS] <DIR>
 
 ```text
 Arguments:
-  <DIR>  
+  <DIR>  The app's folder
 ```
 
 ```text
@@ -4593,7 +4626,7 @@ vendetta apps add [OPTIONS] [DIR]
 
 ```text
 Arguments:
-  [DIR]  
+  [DIR]  The app's folder
 ```
 
 ```text
@@ -4612,7 +4645,7 @@ vendetta apps index [OPTIONS] [DIR]
 
 ```text
 Arguments:
-  [DIR]  
+  [DIR]  A folder of apps
 ```
 
 ```text
@@ -4657,8 +4690,8 @@ vendetta apps source add [OPTIONS] <NAME> <URL>
 
 ```text
 Arguments:
-  <NAME>  
-  <URL>   
+  <NAME>  What to call the source
+  <URL>   The address of its index.json
 ```
 
 ```text
@@ -4677,8 +4710,8 @@ vendetta apps source review [OPTIONS] <NAME> <STATE>
 
 ```text
 Arguments:
-  <NAME>   
-  <STATE>  [possible values: on, off]
+  <NAME>   The source's name
+  <STATE>  Whether each app waits for the owner [possible values: on, off]
 ```
 
 ```text
@@ -4696,7 +4729,7 @@ vendetta apps source remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The source's name
 ```
 
 ```text
@@ -4728,7 +4761,7 @@ vendetta claude-proxy status [OPTIONS]
 ```text
 Options:
       --config <CONFIG>  Config file; defaults to $VENDETTA_CONFIG, then the Vendetta config path
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta diff`
@@ -4754,7 +4787,7 @@ vendetta diff open [OPTIONS] <TITLE>
 
 ```text
 Arguments:
-  <TITLE>  
+  <TITLE>  What the change does, in a few words
 ```
 
 ```text
@@ -4776,12 +4809,12 @@ vendetta diff update [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
 Options:
-      --title <TITLE>  
+      --title <TITLE>  A new title
       --json           Print the plugin's answer as JSON
 ```
 
@@ -4795,7 +4828,7 @@ vendetta diff list [OPTIONS]
 
 ```text
 Options:
-      --team  
+      --team  Your members' changes too
       --all   Every change (the owner's default)
       --json  Print the plugin's answer as JSON
 ```
@@ -4810,7 +4843,7 @@ vendetta diff show [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
@@ -4828,13 +4861,13 @@ vendetta diff addressed [OPTIONS] <ID> [NUMBERS]...
 
 ```text
 Arguments:
-  <ID>          
-  [NUMBERS]...  
+  <ID>          The change
+  [NUMBERS]...  The comments' numbers
 ```
 
 ```text
 Options:
-      --all   
+      --all   Every open comment
       --json  Print the plugin's answer as JSON
 ```
 
@@ -4848,7 +4881,7 @@ vendetta diff close [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
@@ -4866,7 +4899,7 @@ vendetta diff forget [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The change
 ```
 
 ```text
@@ -4954,7 +4987,7 @@ vendetta git-proxy status [OPTIONS]
 ```text
 Options:
       --config <CONFIG>  Config file; defaults to $VENDETTA_CONFIG, then the Vendetta config path
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta telegram`
