@@ -1,15 +1,6 @@
 /* The primitives of common/quiet.tsx, named as iOS's Quiet.swift names them. */
 
 /* A count's glyph, greyed: only the states that need the owner keep their tone. */
-.state-dot.is-mono {
-  --tone: var(--ink-3);
-}
-.state-dot.is-mono.tone-ask {
-  --tone: var(--tone-ask);
-}
-.state-dot.is-mono.tone-alarm {
-  --tone: var(--tone-alarm);
-}
 /* MARK: Counts by state */
 
 .q-counts {

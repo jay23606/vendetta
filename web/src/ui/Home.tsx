@@ -124,8 +124,8 @@ function Waiting({ topic }: { topic: string }) {
 /** A line of what comes up: when, what, and where it belongs. */
 function Line({ href, at, what, where, late = false }: { href: string; at: string; what: string; where?: string; late?: boolean }) {
   return (
-    <a className="item home-line" href={href}>
-      <span className={cx("home-line__when num", late && "is-late")}>{at}</span>
+    <a className="item when-line" href={href}>
+      <span className={cx("when-line__at num", late && "tone-alarm-text")}>{at}</span>
       <span className="item__title">{what}</span>
       <span className="item__end">{where}</span>
     </a>
@@ -141,7 +141,7 @@ function Next({ schedules }: { schedules: Schedule[] }) {
   return (
     <Part title="Next">
       {next.length === 0 && <p className="home__none">Nothing scheduled</p>}
-      <div className="rows home-lines">
+      <div className="rows when-lines">
         {next.map((x) => (
           <Line key={x.id} href={`#/${routePath({ kind: "schedule", id: x.id })}`} at={when(x.nextRun!.getTime(), Date.now(), x.timezone).split(" · ")[0]} what={scheduleName(x)} where={x.tmuxSession} />
         ))}
@@ -168,7 +168,7 @@ function Today() {
   return (
     <Part title="Today">
       {rows.length === 0 && <p className="home__none">Nothing due</p>}
-      <div className="rows home-lines">
+      <div className="rows when-lines">
         {rows.map((row) => (
           <Line
             key={row.id}

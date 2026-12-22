@@ -482,12 +482,6 @@ export function todoShare(todo: { done: number; total: number }): number {
   return todo.total > 0 ? Math.min(1, Math.max(0, todo.done / todo.total)) : 0;
 }
 
-/** A team badge's words: a manager's team size, or a member's first manager. */
-export function teamBadge(manager: boolean, members: number, firstManager?: string): string | undefined {
-  if (manager) return `Manages ${members}`;
-  return firstManager ? `↳ ${firstManager}` : undefined;
-}
-
 // MARK: Diffs
 
 /** A line of a `diff_hunk`: its op (`" "`, `"+"`, `"-"`), its text, and its numbers on each side. */

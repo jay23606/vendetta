@@ -1,14 +1,13 @@
 // Agent cards with team trees, lanes, columns, and phone lane pager for PluginPage.
 import { ChevronDown } from "lucide-react";
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
-import type { AgentState } from "../../../kit/models";
 import type { OverviewAgent } from "../../../kit/overview";
 import { type UiAsk, type UiNode, nodeActions, teamOf, treePath, treeWords } from "../../../kit/ui";
-import { StateGlyph, cx } from "../../common";
+import { cx } from "../../common";
 import { AgentCard, type CardAction } from "../AgentCard";
 import { AskDialog } from "../Ask";
 import { Count } from "../motion";
-import { LANE_STATES, Place, shown, shownChildren, text, usePage } from "./context";
+import { Place, shown, shownChildren, text, usePage } from "./context";
 import { Children, Node } from "./Node";
 
 /**
@@ -27,30 +26,31 @@ export function AgentNode({ k, node, path = k, above }: { k: string; node: UiNod
   const onNewAgent = useCallback((project: string) => c.follow({ navigate: { new_agent: { project } } }, k), [c.follow, k]);
   // An answer hides the agent's card wherever it draws.
   const onAnswered = useCallback(() => c.onAnswered(k), [c.onAnswered, k]);
-  const tree = useId();
+  const id = useId();
   if (!agent || typeof agent !== "object" || typeof agent.title !== "string") return null;
   const on = new Set(above).add(k);
   const members = teamOf(c.page, node).filter((m) => !on.has(m) && shown(c, m) && !c.answered.has(m));
   const counts = c.vis.trees?.[k];
   const open = members.length > 0 && c.trees.has(k);
+  // The disclosure shows while a member passes the filter.
+  const tree = members.length > 0 && !!counts?.shown;
   const card = (
     <>
-      <AgentCard agent={agent} cardKey={path} lane={place.lane} answers={node.answers === true} actions={actions} focused={c.focused === path} onFocus={c.onFocus} onConfirm={c.onConfirm} onAnswered={path === k ? c.onAnswered : onAnswered} onAction={onAction} onNewAgent={onNewAgent} />
+      <AgentCard agent={agent} cardKey={path} lane={place.lane} tree={tree} answers={node.answers === true} actions={actions} focused={c.focused === path} onFocus={c.onFocus} onConfirm={c.onConfirm} onAnswered={path === k ? c.onAnswered : onAnswered} onAction={onAction} onNewAgent={onNewAgent} />
       {asking && <AskDialog ask={asking.ask} title={asking.label} onClose={() => setAsking(undefined)} onChoose={(choice, fields) => c.follow(choice.on!, k, asking.item, choice.index, false, fields)} />}
     </>
   );
-  // The disclosure shows while a member passes the filter.
-  if (!members.length || !counts?.shown) return card;
+  if (!tree) return card;
   const words = treeWords(counts);
   return (
     <div className={cx("dash-tree", open && "is-open")}>
       {card}
-      <button type="button" className="dash-tree__toggle" aria-expanded={open} aria-controls={open ? tree : undefined} aria-label={`Team of ${agent.title}: ${words}`} title={words} onClick={() => c.onTree(k)}>
+      <button type="button" className="dash-tree__toggle" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={`Team of ${agent.title}: ${words}`} title={words} onClick={() => c.onTree(k)}>
         <ChevronDown size={13} className="dash-tree__chevron" aria-hidden />
         <span className="dash-tree__words num">{words}</span>
       </button>
       {open && (
-        <div id={tree} className="dash-tree__members" role="group" aria-label={`Team of ${agent.title}`}>
+        <div id={id} className="dash-tree__members" role="group" aria-label={`Team of ${agent.title}`}>
           {members.map((m) => (
             <AgentNode key={m} k={m} node={c.page.nodes[m]} path={treePath(path, m)} above={on} />
           ))}
@@ -75,15 +75,12 @@ function LaneBody({ node }: { node: UiNode }) {
 /** What a lane counts: its children that show, less cards answered here. */
 const laneCount = (c: ReturnType<typeof usePage>, node: UiNode): number => shownChildren(c, node).length;
 
-const laneState = (node: UiNode): AgentState => (LANE_STATES.has(text(node.state)) ? (node.state as AgentState) : "idle");
-
 export function LaneColumn({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
   const id = text(node.id) || k;
   return (
     <section className={cx("dash-lane", `is-${id}`)} aria-label={text(node.title)}>
       <header className="dash-lane__head">
-        <StateGlyph state={laneState(node)} mono={!node.tone} />
         <h2>{text(node.title)}</h2>
         {node.count !== "none" && <Count value={laneCount(c, node)} />}
       </header>

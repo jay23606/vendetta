@@ -603,14 +603,50 @@ button.ui-row--card:hover .page-preview__frame {
 }
 .dash-notice__meta {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 :is(a, button).dash-notice {
   cursor: pointer;
 }
 :is(a, button).dash-notice:hover .dash-notice__text {
+  color: var(--ink);
+}
+/* Above a board: a line each, the first few, and the rest behind a button at the last one's end. */
+.dash-notices-bar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-md);
+  padding: 6px 18px 2px;
+}
+.dash-notices-bar > .dash-notices {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.dash-notices.is-brief .dash-notice__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-notices__more {
+  flex: none;
+  height: 26px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dash-notices__more:hover {
+  background: var(--hover);
   color: var(--ink);
 }
 /* One on its own is a card whose words wrap. */
@@ -641,6 +677,28 @@ button.ui-row--card:hover .page-preview__frame {
 .dash-filters.is-sheet {
   margin-inline: 0;
   padding-bottom: var(--space-sm);
+}
+/* Above a board: the choices wrap among themselves, the menus stay at the line's end. */
+.dash > .dash-filters {
+  margin-inline: 0;
+  padding: 8px 8px 2px;
+}
+.dash > .dash-filters:not(.dash-actives) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.dash > .dash-filters > .dash-facet {
+  margin-left: 12px;
+}
+.dash > .dash-filters > .dash-facet::before,
+.dash > .dash-filters > .dash-facet::after {
+  content: none;
+}
+.dash > .dash-filters > .dash-facet + .dash-chip {
+  margin-left: auto;
+}
+.dash > .dash-filters > .dash-toggle + .dash-chip {
+  margin-left: 6px;
 }
 .dash-facet {
   display: inline-flex;

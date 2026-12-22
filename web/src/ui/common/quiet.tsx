@@ -34,13 +34,12 @@ const SIGN: Partial<Record<AgentState, ReactNode>> = {
 };
 
 /** An agent's state: one circle, its tone and its sign. At work an arc turns, about a dot when it is the manager's team
- * that works; a starting agent's turns in grey, and one that is gone leaves the circle. `mono` greys every state but the
- * ones that need the owner. */
-export function StateGlyph({ state, size = 14, mono = false }: { state: AgentState; size?: number; mono?: boolean }) {
+ * that works; a starting agent's turns in grey, and one that is gone leaves the circle. */
+export function StateGlyph({ state, size = 14 }: { state: AgentState; size?: number }) {
   const turning = state === "running" || state === "team_working" || state === "starting";
   return (
     <span
-      className={cx("state-dot", `tone-${stateTone[state]}`, turning && "is-turning", state === "starting" && "is-starting", state === "team_working" && "is-team", mono && "is-mono")}
+      className={cx("state-dot", `tone-${stateTone[state]}`, turning && "is-turning", state === "starting" && "is-starting", state === "team_working" && "is-team")}
       style={{ width: size, height: size }}
       role="img"
       aria-label={stateLabel[state]}
@@ -85,7 +84,7 @@ export function GlyphCounts({ counts, label }: { counts: StateCount[]; /** As th
   );
 }
 
-/** A quiet section heading: room above, a small semibold label, a menu at the end, and a hairline beneath. */
+/** A quiet section heading: room above, a small semibold label, and a menu at the end. */
 export function SectionLabel({ title, children, className, as: Tag = "h2" }: { title: ReactNode; children?: ReactNode; className?: string; as?: "h2" | "h3" | "div" }) {
   return (
     <div className={cx("q-section", className)}>

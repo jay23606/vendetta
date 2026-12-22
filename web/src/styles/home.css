@@ -98,26 +98,6 @@
 .home__cols .q-section {
   margin-top: 0;
 }
-/* Its times in a column as wide as the widest. */
-.home-lines {
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
-}
-.home-line {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: baseline;
-  gap: 12px;
-  padding-block: 7px;
-}
-.home-line__when {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  line-height: var(--row-line);
-}
-.home-line__when.is-late {
-  color: var(--tone-alarm-ink);
-}
 .home__none {
   margin: 0;
   color: var(--ink-3);

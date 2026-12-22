@@ -302,12 +302,12 @@ export function overview(): J {
     .filter(({ date }) => date && date <= today)
     .map(({ t, time, date }) => ({ id: t.id, title: t.title, project: t.project_ids?.[0], due_ms: time.instant ? Date.parse(time.instant) : Date.parse(`${date}T23:59:00Z`), all_day: !!time.date, deadline: !!t.deadline, overdue: !!t.deadline && date! < today }))
     .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.due_ms - b.due_ms);
-  const schedule = (r: J) => ({ id: r.schedule.id, provider: r.schedule.provider ?? "codex", project: r.schedule.tmux_session, prompt: r.schedule.prompt, reminder: false, ...(r.schedule.source ? { file: true } : {}) });
+  const schedule = (r: J) => ({ id: r.schedule.id, provider: r.schedule.provider ?? "codex", project: r.schedule.tmux_session, prompt: r.schedule.prompt, reminder: false, ...(r.schedule.source ? { file: true, name: r.schedule.source.id } : {}) });
   return {
     as_of_ms: Date.now(),
     attention: pick(["question", "approval"]),
     running: pick(["running", "starting", "team_working"]),
-    ready: pick(["idle", "unknown"]),
+    ready: pick(["limited", "idle", "unknown"]),
     // Those that exited in the last day: the fixtures' few, and any chat's agent that exited since.
     ended: sortByLastReply(
       entries

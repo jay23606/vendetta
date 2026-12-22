@@ -5,7 +5,7 @@ import { taskDue, when } from "../../../kit/overview";
 import { type NodeAction, type UiNode, type UiOn, nodeActions, readOf } from "../../../kit/ui";
 import { targetOf } from "../../../model/slices/ui";
 import { routePath } from "../../../model/store";
-import { Menu, type MenuItem, cx, useMenu } from "../../common";
+import { Menu, type MenuItem, SectionLabel, cx, useMenu } from "../../common";
 import { ProjectSquare } from "../AgentCard";
 import { AskDialog } from "../Ask";
 import { Stats } from "../Diff";
@@ -89,33 +89,30 @@ const RowView = memo(function RowView({ k, node, media, rows, tile, plugin, foll
     );
   }
   if (place.rows === "list") {
-    // The first part leads in its own column, the row's tone on it; the title and the rest follow.
+    // The first part leads in its own column, the row's tone on it; the title follows, and its project ends the line.
     const [lead, ...rest] = spans;
     const inner = (
       <>
-        <span className={cx("num dash-coming__when", toneClass(node.tone))}>{lead && <Span span={lead} strip={false} />}</span>
-        <span className="dash-coming__what">
+        <span className={cx("when-line__at num", toneClass(node.tone))}>{lead && <Span span={lead} strip={false} />}</span>
+        <span className="item__title">
           {text(node.title)}
           {rest.map((s, i) => (
-            <Span key={i} span={s} strip={false} />
+            <Fragment key={i}>
+              {" "}
+              <Span span={s} strip={false} />
+            </Fragment>
           ))}
-          {project && <span className="dash-strip__faint"> · {project}</span>}
         </span>
+        <span className="item__end">{project}</span>
       </>
     );
     const href = hrefOf(plugin, on);
-    return (
-      <li>
-        {href ? (
-          <a href={href}>{inner}</a>
-        ) : click ? (
-          <a href="#" onClick={(e) => (e.preventDefault(), click())}>
-            {inner}
-          </a>
-        ) : (
-          <a>{inner}</a>
-        )}
-      </li>
+    return href || click ? (
+      <a className="item when-line" href={href ?? "#"} onClick={href ? undefined : (e) => (e.preventDefault(), click!())}>
+        {inner}
+      </a>
+    ) : (
+      <div className="item when-line">{inner}</div>
     );
   }
   const icon = node.icon && typeof node.icon === "object" ? (node.icon as { symbol?: string }) : typeof node.icon === "string" ? node.icon : undefined;
@@ -234,12 +231,7 @@ export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
     <>
       <span className={cx("dash-notice__kicker", toneClass(node.tone))}>{text(node.kicker)}</span>
       <span className="dash-notice__text">{text(node.text)}</span>
-      {project && (
-        <span className="dash-notice__meta">
-          <ProjectSquare project={project} />
-          {project}
-        </span>
-      )}
+      {project && <span className="dash-notice__meta">{project}</span>}
     </>
   );
   const className = cx("dash-notice", alone && "is-alone");
@@ -259,6 +251,35 @@ export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
   return alone ? item : <li>{item}</li>;
 }
 
+/** How many notices stand above a board before the rest wait behind a button. */
+const NOTICES = 2;
+
+/** What waits for the owner or went wrong. Above a board each takes one line, and only the first few show. */
+function Notices({ node, keys, title }: { node: UiNode; keys: string[]; title: string }) {
+  const c = usePage();
+  const place = useContext(Place);
+  const [open, setOpen] = useState(false);
+  const board = !!c.vis.lanes;
+  const list = (
+    <ul className={cx("dash-notices", board && !open && "is-brief")} aria-label={title || "Notices"}>
+      <Place.Provider value={{ ...place, rows: "notices" }}>
+        {board && !open ? keys.slice(0, NOTICES).map((k) => <Node key={k} k={k} />) : <Children node={node} />}
+      </Place.Provider>
+    </ul>
+  );
+  if (!board) return list;
+  return (
+    <div className="dash-notices-bar">
+      {list}
+      {keys.length > NOTICES && (
+        <button type="button" className="dash-notices__more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show fewer" : `${keys.length - NOTICES} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ListNode({ node }: { node: UiNode }) {
   const c = usePage();
   const place = useContext(Place);
@@ -266,16 +287,7 @@ export function ListNode({ node }: { node: UiNode }) {
   const title = text(node.title);
   if (!keys.length && !text(node.empty)) return null;
   // Notices are a list of their own, as the screens' notices are.
-  if (node.style === "notices" || (keys.length && keys.every((k) => c.page.nodes[k].kind === "notice"))) {
-    if (!keys.length) return null;
-    return (
-      <ul className="dash-notices" aria-label={title || "Notices"}>
-        <Place.Provider value={{ ...place, rows: "notices" }}>
-          <Children node={node} />
-        </Place.Provider>
-      </ul>
-    );
-  }
+  if (node.style === "notices" || (keys.length && keys.every((k) => c.page.nodes[k].kind === "notice"))) return keys.length ? <Notices node={node} keys={keys} title={title} /> : null;
   // Outside a lane, rows are full rows under the list's title.
   if (!place.lane) {
     return (
@@ -285,17 +297,18 @@ export function ListNode({ node }: { node: UiNode }) {
       </section>
     );
   }
+  // In a lane, what comes up: a line each, as Home's.
   return (
     <section className="dash-coming" aria-label={title || undefined}>
-      {title && <h2>{title}</h2>}
+      {title && <SectionLabel title={title} />}
       {keys.length ? (
-        <ul>
+        <div className="rows when-lines">
           <Place.Provider value={{ rows: "list" }}>
             {keys.map((k) => (
               <Node key={k} k={k} />
             ))}
           </Place.Provider>
-        </ul>
+        </div>
       ) : (
         <p className="dash-lane__empty">{text(node.empty)}</p>
       )}

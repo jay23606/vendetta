@@ -17,7 +17,6 @@ export const text = (v: unknown) => (typeof v === "string" ? v : "");
 export const readPreview = (node: ReturnType<typeof shown> | undefined) => readOf(node).preview;
 const TONE: Record<string, string> = { ask: "tone-ask-text", alarm: "tone-alarm-text", ok: "tone-live-text", accent: "ui-tone-accent", muted: "muted" };
 export const toneClass = (tone: unknown) => (typeof tone === "string" ? TONE[tone] : undefined);
-export const LANE_STATES: ReadonlySet<string> = new Set(["question", "running", "idle", "exited"]);
 /** How wide a page's content must be to show changes side by side. */
 export const SPLIT_WIDTH = 860;
 

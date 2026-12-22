@@ -8,7 +8,7 @@ import turn from "../../../fixtures/kit/turn.json";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import overviewCases from "../../../fixtures/kit/overview.json";
-import { lastReply, teamBadge, todoShare } from "./ui";
+import { lastReply, todoShare } from "./ui";
 import { parseRuns, parseStatus, scheduleConfig, target, targetLabel } from "./schedules";
 import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
@@ -625,9 +625,6 @@ describe("overview", () => {
     expect(lastReply({ detail: "Idle", peek: [said(false, "Done: 3 files"), said(true, "Thanks")] })).toBe("Done: 3 files");
     expect(lastReply({ detail: "Idle", peek: [said(true, "Go")] })).toBe("Idle");
     expect(lastReply({ detail: "Idle" })).toBe("Idle");
-    expect(teamBadge(true, 3, "Lead")).toBe("Manages 3");
-    expect(teamBadge(false, 0, "Docs lead")).toBe("↳ Docs lead");
-    expect(teamBadge(false, 0)).toBeUndefined();
     expect(todoShare({ done: 2, total: 5 })).toBe(0.4);
     expect(todoShare({ done: 0, total: 0 })).toBe(0);
   });

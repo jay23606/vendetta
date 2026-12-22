@@ -3,7 +3,7 @@
 // on this device; the page's nodes say which facets and texts they pass on.
 import { ChevronDown, Search, X } from "lucide-react";
 import { UiIcon } from "./icons";
-import { useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type UiFilter, NO_UI_FILTER } from "../../kit/ui";
 import { Menu, type MenuItem, ProviderIcon, cx, providerName, useMenu } from "../common";
 import { ProjectSquare } from "./AgentCard";
@@ -157,11 +157,12 @@ function Toggle({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; o
   );
 }
 
-export function FacetControl({ facet, filter, onChange }: { facet: Facet; filter: UiFilter; onChange: (f: UiFilter) => void }) {
+/** `menu`: its choices side by side do not fit. */
+export function FacetControl({ facet, filter, onChange, menu = false }: { facet: Facet; filter: UiFilter; onChange: (f: UiFilter) => void; menu?: boolean }) {
   const chosen = filter.facets[facet.id] ?? [];
   const set = (values: string[]) => onChange({ ...filter, facets: { ...filter.facets, [facet.id]: values } });
   if (facet.style === "toggle") return <Toggle facet={facet} chosen={chosen} onChange={set} />;
-  return facet.style === "chips" && facet.options.length <= MOST_CHIPS ? <Chips facet={facet} chosen={chosen} onChange={set} /> : <FacetMenu facet={facet} chosen={chosen} onChange={set} />;
+  return facet.style === "chips" && facet.options.length <= MOST_CHIPS && !menu ? <Chips facet={facet} chosen={chosen} onChange={set} /> : <FacetMenu facet={facet} chosen={chosen} onChange={set} />;
 }
 
 const isToggle = (facets: readonly Facet[], id: string) => facets.some((f) => f.id === id && f.style === "toggle");
@@ -204,13 +205,35 @@ export function ActiveFilters({ facets, filter, onChange, sheet = false }: { fac
   );
 }
 
-/** The bar on a wide page: the chips' facets and the menus in one toolbar, then what narrows it. */
+/** Whether the bar's chips run past one line. They are tried again once the bar is wider, or its choices change. */
+function useTight(bar: React.RefObject<HTMLDivElement | null>, choices: string): boolean {
+  const [width, setWidth] = useState(0);
+  const [tight, setTight] = useState(-1);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [bar]);
+  useEffect(() => setTight(-1), [choices]);
+  useLayoutEffect(() => {
+    const chips = bar.current?.querySelector<HTMLElement>(".dash-facet");
+    const first = chips?.firstElementChild as HTMLElement | null | undefined;
+    if (chips && first && chips.offsetHeight > first.offsetHeight * 1.5) setTight(bar.current!.clientWidth);
+  });
+  return width <= tight;
+}
+
+/** The bar on a wide page: the chips' facets and the menus in one line, then what narrows it. */
 export function FilterBar({ facets, filter, onChange }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const tight = useTight(bar, facets.map((f) => f.options.map((o) => o.label).join("\n")).join("\n\n"));
   return (
     <>
-      <div className="dash-filters" role="toolbar" aria-label="Filters">
+      <div ref={bar} className="dash-filters" role="toolbar" aria-label="Filters">
         {facets.map((f) => (
-          <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} />
+          <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} menu={tight} />
         ))}
       </div>
       <ActiveFilters facets={facets} filter={filter} onChange={onChange} />

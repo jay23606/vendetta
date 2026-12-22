@@ -32,8 +32,8 @@ export function usePlace(topic: Topic | undefined, without?: readonly PlacePart[
   }, [topic, host, away, project, manager, without]);
 }
 
-/** A conversation without a chat here: history names its project and sandbox, and no host. */
-export function entryPlace(entry: HistoryEntry): PlacePart[] {
+/** A conversation without a chat here: history and the Overview name its project and sandbox, and no host. */
+export function entryPlace(entry: Pick<HistoryEntry, "project" | "sandbox" | "shared">): PlacePart[] {
   const { sandbox, shared } = entry;
   return placeLine({
     sandbox: sandbox?.name,
