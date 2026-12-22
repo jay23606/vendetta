@@ -422,13 +422,12 @@ impl Router {
                 "Your message and reply context exceed 65536 UTF-8 bytes. Nothing was submitted.",
             );
         }
-        if update.document.is_some()
+        if (update.document.is_some()
             || update.reply_document.is_some()
-            || update.media_group_id.is_some()
+            || update.media_group_id.is_some())
+            && !self.attachments_go(update, &current, index, root && initial.is_none())?
         {
-            if !self.attachments_go(update, &current, index, root && initial.is_none())? {
-                return Ok(());
-            }
+            return Ok(());
         }
         self.state.topics[index].pending = Some(Pending::Input {
             sequence: update.sequence,

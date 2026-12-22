@@ -120,7 +120,7 @@ fn the_masters_messages_keep_their_order_behind_an_approval() {
 }
 
 /// The dialog opened after the worker's own check: the agent's bridge refuses
-/// the message, naming no reason, and the agent reads as asking.
+/// the message, naming no approval, and the agent reads as asking.
 #[test]
 fn a_message_the_agents_bridge_refuses_for_an_approval_waits() {
     for reason in [None, Some("native_inspection")] {
