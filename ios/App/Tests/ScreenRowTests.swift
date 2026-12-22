@@ -149,8 +149,8 @@ final class ScreenRowTests: XCTestCase {
         let bar = Quiet.tabBar()
         XCTAssertEqual(bar.shadowColor ?? .clear, .clear)
         for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
-            XCTAssertEqual(item.normal.badgeBackgroundColor, Quiet.askInkUI)
-            XCTAssertEqual(item.selected.badgeBackgroundColor, Quiet.askInkUI)
+            XCTAssertEqual(item.normal.badgeBackgroundColor, Quiet.askUI)
+            XCTAssertEqual(item.selected.badgeBackgroundColor, Quiet.askUI)
         }
     }
 

@@ -65,7 +65,7 @@ extension AppModelTests {
         let model = await secretsModel()
         let open = try XCTUnwrap(model.state.messages["t-approval"]?.first { $0.secret?.request == "r-gh" })
         let requester = try XCTUnwrap(open.secretWords.words?.requester)
-        XCTAssertTrue(requester.hasPrefix("\u{2068}OMP\u{2069}"), requester)
+        XCTAssertTrue(requester.hasPrefix("\u{2068}Codex\u{2069}"), requester)
     }
 
     /// The open read's choices and Deny are its buttons; a choice answers it

@@ -1651,7 +1651,9 @@ final class AppModelTests: XCTestCase {
         let settled = try XCTUnwrap(Approvals.card(approvals[0]))
         XCTAssertEqual(settled.outcome, "Allowed · runs once")
         XCTAssertEqual(settled.title, "List all call/request sites and topics")
-        XCTAssertNotNil(settled.codeFolded)
+        // Six lines show whole.
+        XCTAssertEqual(settled.code?.contains("uniq -c"), true)
+        XCTAssertNil(settled.codeFolded)
         let edit = try XCTUnwrap(Approvals.card(approvals[2]))
         XCTAssertEqual(edit.kind, .edit)
         XCTAssertEqual(edit.diff.map(\.sign), [" ", "-", "+", " "])
