@@ -17,7 +17,7 @@ struct AttachButton: View {
 
     var body: some View {
         Menu {
-            Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+            Button { showPhotos = true } label: { Label("Photo library", systemImage: "photo.on.rectangle") }
             if Self.camera {
                 Button { showCamera = true } label: { Label("Camera", systemImage: "camera") }
             }

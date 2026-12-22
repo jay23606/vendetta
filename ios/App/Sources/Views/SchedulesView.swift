@@ -23,11 +23,11 @@ struct SchedulesView: View {
                     let off = schedules.filter { !$0.recoveryNeeded && (!$0.enabled || $0.consumed) }
                     if schedules.isEmpty {
                         ContentUnavailableView {
-                            Label("No Schedules", systemImage: "calendar.badge.clock")
+                            Label("No schedules", systemImage: "calendar.badge.clock")
                         } description: {
                             Text("Schedules start or resume an agent with a prompt at set times.")
                         } actions: {
-                            Button("New Schedule") { creating = true }.buttonStyle(QuietButtonStyle(primary: true))
+                            Button("New schedule") { creating = true }.buttonStyle(QuietButtonStyle(primary: true))
                         }
                         .padding(.top, 40)
                     }
@@ -51,11 +51,11 @@ struct SchedulesView: View {
                     }
                 } else if let error = model.schedulesError {
                     ContentUnavailableView {
-                        Label("Schedules Unavailable", systemImage: "calendar.badge.exclamationmark")
+                        Label("Schedules unavailable", systemImage: "calendar.badge.exclamationmark")
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Try Again") { model.refreshSchedules() }.buttonStyle(QuietButtonStyle(primary: true))
+                        Button("Try again") { model.refreshSchedules() }.buttonStyle(QuietButtonStyle(primary: true))
                     }
                     .padding(.top, 40)
                 } else {
@@ -74,7 +74,7 @@ struct SchedulesView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .accessibilityLabel("New Schedule")
+                .accessibilityLabel("New schedule")
                 .accessibilityIdentifier("schedule-new")
                 .disabled(model.schedules == nil)
             }
@@ -151,8 +151,10 @@ struct ScheduleLink: View {
 /// One schedule: when it runs next, its name and how its last run ended, then how it repeats and where.
 struct ScheduleRow: View {
     let schedule: Schedule
-    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = Quiet.timeColumn
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var timeColumn: CGFloat { Quiet.timeColumn * scale }
     private var off: Bool { !schedule.recoveryNeeded && (!schedule.enabled || schedule.consumed) }
 
     var body: some View {
@@ -171,12 +173,13 @@ struct ScheduleRow: View {
             }
             .frame(width: timeColumn, alignment: .leading)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // Beneath the name where large text leaves no room beside it.
+                AdaptiveStack(alignment: .firstTextBaseline, spacing: typeSize.isAccessibilitySize ? Quiet.Metrics.lineGap : 8) {
                     Text(schedule.title)
                         .font(Quiet.Fonts.rowTitle)
                         .foregroundStyle(off ? Quiet.muted : Quiet.ink)
                         .lineLimit(1)
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let outcome = schedule.lastOutcome {
                         OutcomeLabel(status: outcome.status, sign: !schedule.recoveryNeeded)
                             .font(Quiet.Fonts.meta)
@@ -206,7 +209,7 @@ struct OutcomeSign: View {
 
     var body: some View {
         Image(systemName: ScheduleText.icon(status))
-            .font(.system(size: 14))
+            .symbolSize(14)
             .foregroundStyle(status == .failed ? Quiet.alarm : status == .uncertain ? Quiet.ask : Quiet.muted)
             .accessibilityHidden(true)
     }
@@ -310,7 +313,7 @@ struct ScheduleDetailView: View {
             } else if model.schedules == nil {
                 ProgressView()
             } else {
-                ContentUnavailableView("Schedule Removed", systemImage: "calendar.badge.minus")
+                ContentUnavailableView("Schedule removed", systemImage: "calendar.badge.minus")
             }
         }
         .navigationTitle(name)
@@ -341,13 +344,13 @@ struct ScheduleDetailView: View {
         }
         .confirmationDialog(title(confirm), isPresented: confirming, titleVisibility: .visible) {
             switch confirm {
-            case .run: Button("Run Now") { perform("run", ["id": .string(id)], "Prompt sent") }
+            case .run: Button("Run now") { perform("run", ["id": .string(id)], "Prompt sent") }
             case .delete:
                 Button("Delete", role: .destructive) {
                     perform("delete", ["id": .string(id)], "Schedule deleted") { dismiss() }
                 }
             case .startAgain:
-                Button(over ? "Mark as Checked" : "Start Again") {
+                Button(over ? "Mark as checked" : "Start again") {
                     perform("enable", ["id": .string(id), "acknowledge_uncertain": true], over ? "Checked" : "Started again")
                 }
             case nil: EmptyView()
@@ -390,7 +393,7 @@ struct ScheduleDetailView: View {
                             .secondFont()
                             .foregroundStyle(Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("I Checked It") { confirm = .startAgain }
+                        Button("I checked it") { confirm = .startAgain }
                             .buttonStyle(QuietButtonStyle())
                             .disabled(busy != nil)
                             .padding(.top, 2)
@@ -461,7 +464,7 @@ struct ScheduleDetailView: View {
                         confirm = .run
                     } label: {
                         HStack(spacing: 6) {
-                            Label("Run Now", systemImage: "play")
+                            Label("Run now", systemImage: "play")
                             if busy == "run" { ProgressView() }
                         }
                     }
@@ -635,13 +638,13 @@ struct ScheduleEditor: View {
     var project: String? = nil
 
     enum Repeat: String, CaseIterable, Identifiable {
-        case daily = "Every Day", weekdays = "Weekdays", weekly = "Weekly", hourly = "Hourly", custom = "Custom"
+        case daily = "Every day", weekdays = "Weekdays", weekly = "Weekly", hourly = "Hourly", custom = "Custom"
         var id: Self { self }
     }
 
 
     enum Timing: String, CaseIterable, Identifiable {
-        case repeating = "Repeatedly", once = "Once", onDemand = "On Demand"
+        case repeating = "Repeatedly", once = "Once", onDemand = "On demand"
         var id: Self { self }
     }
 
@@ -696,7 +699,7 @@ struct ScheduleEditor: View {
             }
             .quietForm()
             .task(id: "\(when) \(builtCron) \(timezone)") { await checkTiming() }
-            .navigationTitle(original == nil ? "New Schedule" : "Edit Schedule")
+            .navigationTitle(original == nil ? "New schedule" : "Edit schedule")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -744,7 +747,7 @@ struct ScheduleEditor: View {
                     }
                 }
                 if repeatKind == .custom {
-                    TextField("Minute Hour Day Month Weekday", text: $cron)
+                    TextField("Minute hour day month weekday", text: $cron)
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -753,7 +756,7 @@ struct ScheduleEditor: View {
                 } else {
                     DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
                 }
-                TextField("Time Zone", text: $timezone)
+                TextField("Time zone", text: $timezone)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
@@ -767,7 +770,7 @@ struct ScheduleEditor: View {
             } else if once {
                 Text("Runs once. If the scheduler is stopped then, it runs once when it starts.")
             } else if when == .onDemand {
-                Text("No time of its own: it runs when you choose Run Now, or when a webhook calls it.")
+                Text("No time of its own: it runs when you choose Run now, or when a webhook calls it.")
             }
         }
     }
@@ -801,7 +804,7 @@ struct ScheduleEditor: View {
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
                     }
-                    .accessibilityLabel("Choose Project")
+                    .accessibilityLabel("Choose project")
                 }
             }
             TextField(

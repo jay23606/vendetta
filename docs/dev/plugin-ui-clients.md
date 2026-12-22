@@ -32,9 +32,8 @@ follows it, at iOS's sizes. The public per-client table is in
 
 ## The web
 
-- Figures in `web/src/ui/plugin/Figures.tsx` (`web/src/kit/figures.ts`,
-  `web/src/styles/figures.css`); section title lines `SectionLine` in `PluginPage.tsx`.
-- Open sections are kept per page on the device as `ui:PLUGIN:PAGE:open`.
+- Nodes in `web/src/ui/plugin/page/`; figures in `Figures.tsx` beside it
+  (`web/src/kit/figures.ts`, `web/src/styles/figures.css`).
 - Row `actions`: a trailing ⋯ button, also on right-click.
 - Resources mock: `web/mock/resources.ts`, `MOCK_RESOURCES=1` (or `measuring`, `single`)
   or `/resources?on=1&variant=…&move=0`.

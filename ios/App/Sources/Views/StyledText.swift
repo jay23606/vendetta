@@ -28,8 +28,8 @@ enum RichFormat: String, CaseIterable, Identifiable {
         case .code: "Code"
         case .link: "Link…"
         case .quote: "Quote"
-        case .bullet: "Bulleted List"
-        case .codeBlock: "Code Block"
+        case .bullet: "Bulleted list"
+        case .codeBlock: "Code block"
         }
     }
 

@@ -94,7 +94,7 @@ struct ProjectView: View {
                 ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
             } else if topics.isEmpty && resumable.isEmpty {
                 ContentUnavailableView {
-                    Label("No Agents", systemImage: "terminal")
+                    Label("No agents", systemImage: "terminal")
                 } description: {
                     Text("Nothing is running in \(project) right now.")
                 } actions: {
@@ -127,19 +127,19 @@ struct ProjectView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
-            // Pin, Mark as Read, and its settings or colour.
+            // Pin, Mark as read, and its settings or colour.
             ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button(pinned ? "Unpin Project" : "Pin Project", systemImage: pinned ? "pin.slash" : "pin") {
+                        Button(pinned ? "Unpin project" : "Pin project", systemImage: pinned ? "pin.slash" : "pin") {
                             Task { await model.setPinned(project: project, !pinned) }
                         }
                         .accessibilityIdentifier("project-pin")
                         if model.hasUnread(projects: [project]) {
-                            Button("Mark as Read", systemImage: "envelope.open") { model.markRead(projects: [project]) }
+                            Button("Mark as read", systemImage: "envelope.open") { model.markRead(projects: [project]) }
                                 .accessibilityIdentifier("project-read")
                         }
                         if hasRecord {
-                            Button("Project Settings…", systemImage: "slider.horizontal.3") { settings = true }
+                            Button("Project settings…", systemImage: "slider.horizontal.3") { settings = true }
                                 .accessibilityIdentifier("project-settings")
                         } else if let target = colorTarget {
                             ProjectColorMenu(project: target.project, person: target.person)
@@ -147,7 +147,7 @@ struct ProjectView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("Project Actions")
+                    .accessibilityLabel("Project actions")
                     .accessibilityIdentifier("project-actions")
             }
             ToolbarItem(placement: .primaryAction) {
@@ -270,7 +270,7 @@ struct DeclaredMark: View {
                 if let label { Text(label).lineLimit(1) }
             }
                 .font(Quiet.Fonts.meta.weight(.medium))
-                .foregroundStyle(declared.failed != nil && state ? Quiet.alarm : Quiet.ink2)
+                .foregroundStyle(declared.failed != nil && state ? Quiet.alarmInk : Quiet.ink2)
                 .fixedSize()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Declared in vendetta.toml" + (declared.stateLabel.map { ", \($0)" } ?? ""))
@@ -329,13 +329,11 @@ private struct TeamFoldLine: View {
         Button(action: team.toggle) {
             HStack(spacing: 4) {
                 Text(team.summary).font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Quiet.faint)
-                    .rotationEffect(.degrees(team.folded ? -90 : 0))
+                FoldMark(folded: team.folded)
             }
             .frame(minHeight: 28)
-            .contentShape(Rectangle())
+            // Down to the row's end, and over the end of the line above, which takes no tap.
+            .tapArea(above: 16 - Quiet.Metrics.rowPad, below: Quiet.Metrics.rowPad, sides: 8)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(team.actionName)
@@ -489,7 +487,7 @@ struct ProjectFileInfo: View {
                 if let error = file.error {
                     Text(error)
                         .secondFont().monospacedDigit()
-                        .foregroundStyle(Quiet.alarm)
+                        .foregroundStyle(Quiet.alarmInk)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .quietInset()
@@ -665,7 +663,7 @@ struct ProjectSettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle(project.isChats ? project.name : "Project Settings")
+            .navigationTitle(project.isChats ? project.name : "Project settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

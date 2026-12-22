@@ -21,7 +21,7 @@ final class ChatFeed {
     /// The newest message, as the chat's row previews it.
     private(set) var latest: Message?
     private(set) var unread: Int
-    /// An agent's message is newer than what was read, as Mark as Read offers.
+    /// An agent's message is newer than what was read, as Mark as read offers.
     private(set) var markable: Bool
     /// Its unread count and whether it can be marked read, as the home list shows them:
     /// while a chat covers the list (`AppModel.homeCovered`), as they were when it last
@@ -52,6 +52,8 @@ final class ChatFeed {
     private(set) var words = RowWords()
     /// The line on its message box's top edge; nil while its agent is simply ready.
     private(set) var strip: StripLine?
+    /// The same without the step in hand, as its info sheet leads.
+    private(set) var headline: StripLine?
     /// What those are worded from (`AppModel.refreshWords`).
     struct Said: Equatable {
         var place: PlacePart.Facts
@@ -76,6 +78,11 @@ final class ChatFeed {
         if old?.strip != next.strip {
             let strip = StripLine.of(next.strip)
             if self.strip != strip { self.strip = strip }
+            let facts = next.strip.withoutStep
+            if old?.strip.withoutStep != facts {
+                let headline = facts == next.strip ? strip : StripLine.of(facts)
+                if self.headline != headline { self.headline = headline }
+            }
         }
     }
 
@@ -302,7 +309,7 @@ struct RowMenu: Equatable {
         var topic: Topic
         /// The home list counts it unread: the Read swipe.
         var unread: Bool
-        /// Mark as Read has something to mark, its team's chats included.
+        /// Mark as read has something to mark, its team's chats included.
         var marked: Bool
         var away: Bool
         var pinned: Bool
@@ -355,5 +362,15 @@ struct StopShown: Equatable {
         acts = control.action != nil
         destructive = control.destructive
         symbol = StopControlSymbol.of(control)
+    }
+}
+
+private extension StripLine.Facts {
+    /// What holds whichever step or call it is at.
+    var withoutStep: Self {
+        var facts = self
+        facts.step = nil
+        facts.call = nil
+        return facts
     }
 }

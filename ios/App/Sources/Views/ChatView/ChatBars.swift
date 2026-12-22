@@ -148,7 +148,7 @@ struct VoiceModeBar: View {
                 Button {
                     voice.sendNow()
                 } label: {
-                    Label("Send Now", systemImage: "arrow.up.circle.fill")
+                    Label("Send now", systemImage: "arrow.up.circle.fill")
                 }
                 .buttonStyle(ChatButtonStyle(primary: true, fills: false))
                 .accessibilityIdentifier("voice-send")
@@ -169,7 +169,7 @@ struct VoiceModeBar: View {
             }
             .frame(minWidth: 44, minHeight: 44)
             .padding(10)
-            .accessibilityLabel("End Voice Mode")
+            .accessibilityLabel("End voice mode")
             .accessibilityIdentifier("voice-end")
         }
         .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -189,7 +189,7 @@ struct VoiceModeBar: View {
                     withAnimation(.snappy) { drag = 0 }
                 })
         .animation(.snappy, value: voice.phase)
-        .accessibilityAction(named: "End Voice Mode") { model.endVoiceMode() }
+        .accessibilityAction(named: "End voice mode") { model.endVoiceMode() }
     }
 
     private var color: Color {

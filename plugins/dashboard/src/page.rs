@@ -313,7 +313,7 @@ pub fn build_with(
             let needs = id == "needs";
             let agent_project = text(&agent["project"]).to_owned();
             let provider = text(&agent["provider"]).to_owned();
-            if name != "ended" && !agent_project.is_empty() {
+            if name != "ended" && !agent_project.is_empty() && !overview::quiet(agent) {
                 live_projects.insert(agent_project.clone());
             }
             match projects.iter_mut().find(|(_, p)| *p == agent_project) {
@@ -1210,12 +1210,20 @@ mod tests {
                 ["text"]
                 .clone()
         };
+        // The Overview calls the same projects active.
+        let active = |overview: &Value| {
+            build(overview, &HashMap::new()).page["nodes"]["strip:projects"]["spans"][0]["text"]
+                .clone()
+        };
         let working = json!({"running": [muted("a", "running")]});
         assert_eq!(counts(&working), json!(null));
+        assert_eq!(active(&working), "1");
         let mine = json!({"running": [muted("a", "running"), agent("b", "web", "claude", "idle")]});
         assert_eq!(counts(&mine), "1 working");
+        assert_eq!(active(&mine), "1 · 1 active");
         let asking = json!({"attention": [muted("a", "approval")]});
         assert_eq!(counts(&asking), "1 needs you");
+        assert_eq!(active(&asking), "1 · 1 active");
     }
 
     #[test]

@@ -293,8 +293,8 @@ struct CueRow: View {
             Menu {
                 Button { edit(.change) } label: { Label("Change", systemImage: "pencil") }
                 Button(role: .destructive) { edit(.remove) } label: { Label("Remove", systemImage: "minus.circle") }
-                Button { edit(.add) } label: { Label("Add After", systemImage: "plus") }
-                Button(action: addHere) { Label("Add at Play Head", systemImage: "plus.viewfinder") }
+                Button { edit(.add) } label: { Label("Add after", systemImage: "plus") }
+                Button(action: addHere) { Label("Add at play head", systemImage: "plus.viewfinder") }
                 Button { edit(.note) } label: { Label("Note", systemImage: "text.bubble") }
             } label: {
                 Image(systemName: mark == nil ? "ellipsis.circle" : "pencil.circle.fill")
@@ -435,7 +435,7 @@ struct CueEditSheet: View {
                 }
                 if editing.mark != nil {
                     Section {
-                        Button("Remove Suggestion", role: .destructive) { done(nil) }
+                        Button("Remove suggestion", role: .destructive) { done(nil) }
                     }
                 }
             }

@@ -140,7 +140,7 @@ extension AppModel {
         scheduleSave()
     }
 
-    /// Whether Mark as Read for these would mark anything.
+    /// Whether Mark as read for these would mark anything.
     func hasUnread(chats: [String] = [], projects: [String] = []) -> Bool {
         // A chat with no team covers itself: no need to ask the kit.
         // Read from the chats' feeds and the listing, not the state: a row asking this
@@ -154,7 +154,7 @@ extension AppModel {
         return covered.contains { feed($0).homeMarkable }
     }
 
-    /// Mark as Read for chats, managers, projects, or a selection: every chat
+    /// Mark as read for chats, managers, projects, or a selection: every chat
     /// they cover, each once, as `ChatState.readCovers` says, sent in one
     /// `read`. The toast says how many had anything unread.
     @discardableResult

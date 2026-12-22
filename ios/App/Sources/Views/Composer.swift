@@ -316,7 +316,7 @@ struct Composer: View {
                     .composerDisc(Quiet.paper3)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Queue for After This Turn")
+            .accessibilityLabel("Queue for after this turn")
             .accessibilityHint("Sends it once the agent's turn ends")
             .accessibilityIdentifier("queue-turn")
             .transition(.scale.combined(with: .opacity))
@@ -332,7 +332,7 @@ struct Composer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
-            .accessibilityLabel(queues ? "Queue" : note == nil ? "Send" : "Send Note")
+            .accessibilityLabel(queues ? "Queue" : note == nil ? "Send" : "Send note")
             .accessibilityHint(queues ? "Sends it once the agent is ready" : note == nil ? "" : "Only the people it names see it")
             .accessibilityIdentifier("send")
             .transition(.scale.combined(with: .opacity))
@@ -439,7 +439,7 @@ struct Composer: View {
 extension View {
     /// A round button of the message box: drawn at 34 points, tapped at 44.
     func composerDisc(_ fill: Color) -> some View {
-        frame(width: 34, height: 34).background(fill, in: Circle()).frame(width: 40, height: 44).contentShape(Rectangle())
+        frame(width: 34, height: 34).background(fill, in: Circle()).frame(width: 44, height: 44).contentShape(Rectangle())
     }
 }
 

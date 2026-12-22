@@ -9,8 +9,8 @@ extension StartView.Tone {
     var ink: Color {
         switch self {
         case .quiet: Quiet.ink2
-        case .attention: Quiet.ask
-        case .error: Quiet.alarm
+        case .attention: Quiet.askInk
+        case .error: Quiet.alarmInk
         }
     }
 
@@ -59,7 +59,7 @@ struct StartBar: View {
                 }
             }
             Spacer(minLength: 0)
-            // The prompt it waits on is in its terminal: its read-only view, as View Terminal opens it.
+            // The prompt it waits on is in its terminal: its read-only view, as View terminal opens it.
             if view.phase == "needs_you" {
                 Button {
                     Haptics.select()

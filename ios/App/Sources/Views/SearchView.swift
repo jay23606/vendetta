@@ -258,7 +258,7 @@ struct SearchSheet: View {
     }
 }
 
-/// A chat or project as the search lists it: a chat with its state, where it runs and its team, a project with
+/// A chat or project as the search lists it: a chat with its state, where it runs and its manager, a project with
 /// how many agents it has.
 struct SearchChoiceRow: View {
     @Environment(AppModel.self) private var model
@@ -273,12 +273,10 @@ struct SearchChoiceRow: View {
                 AgentRow(topic: topic, title: choice.title, state: state, provider: provider.isEmpty ? nil : provider) {
                     if topic.muted { MutedMark(topic: topic.id) }
                     Text(state.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.toneInk(state)).lineLimit(1).fixedSize()
-                } detail: {
-                    TeamTagMark(topic: topic)
-                }
+                } detail: {}
             case .project(let agents):
                 HStack(spacing: Quiet.Metrics.iconGap) {
-                    Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
+                    ColumnIcon("folder")
                     Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(agents == 1 ? "1 agent" : "\(agents) agents").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()

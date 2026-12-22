@@ -219,7 +219,7 @@ struct SplitLayout: View {
                         .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
                 } else {
                     ContentUnavailableView(
-                        "Choose a Conversation", systemImage: "bubble.left.and.bubble.right",
+                        "Choose a conversation", systemImage: "bubble.left.and.bubble.right",
                         description: Text("Master, Vendetta, and every agent are in the list."))
                 }
             }
@@ -321,7 +321,7 @@ struct InspectionSheet: View {
             ContentUnavailableView {
                 Label(failed, systemImage: "exclamationmark.triangle")
             } actions: {
-                Button("Try Again") { model.inspect(topic: current.topic) }
+                Button("Try again") { model.inspect(topic: current.topic) }
                     .buttonStyle(QuietButtonStyle())
             }
         } else {
@@ -526,14 +526,7 @@ struct VoicePill: View {
         .accessibilityIdentifier("voice-pill")
     }
 
-    private var color: Color {
-        switch voice.phase {
-        case .listening: return voice.heard ? Quiet.live : Quiet.ready
-        case .speaking: return Quiet.live
-        case .needsScreen: return Quiet.ask
-        default: return Quiet.muted
-        }
-    }
+    private var color: Color { VoiceSound(voice.phase, heard: voice.heard).tone }
 
     private var symbol: String {
         switch voice.phase {

@@ -101,6 +101,7 @@
     { "name": "open, one member", "members": ["running"], "folded": false, "summary": "1 member", "action": "Collapse team", "counts": [], "spoken": "1 running" },
     { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"], "spoken": "1 running, 1 ready, 1 ended" },
     { "name": "folded, one needs you", "members": ["idle", "question", "running"], "folded": true, "summary": "3 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 question", "1 running", "1 idle"], "spoken": "1 question waiting, 1 running, 1 ready" },
+    { "name": "folded, one out of usage", "members": ["limited", "running"], "folded": true, "summary": "2 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 running", "1 limited"], "spoken": "1 running, 1 usage limit" },
     { "name": "folded, every one needs you", "members": ["approval", "question", "approval"], "folded": true, "summary": "3 members hidden, 3 need you", "action": "Expand team", "counts": ["2 approval", "1 question"], "spoken": "2 approval required, 1 question waiting" },
     { "name": "a starting member reads without its ellipsis", "members": ["starting", "running"], "folded": true, "summary": "2 members hidden", "action": "Expand team", "counts": ["1 running", "1 starting"], "spoken": "1 running, 1 starting" }
   ],
@@ -157,12 +158,13 @@
     {"name": "an approval names the command it holds", "facts": {"state": "approval", "preview": "Approval needed", "call": {"name": "Bash", "detail": "git push origin main"}}, "words": {"ask": "Wants to run git push origin main", "team": null, "subagents": null}},
     {"name": "a command over several lines reads as one", "facts": {"state": "approval", "call": {"name": "Bash", "detail": "cd site &&\n  npm run build"}}, "words": {"ask": "Wants to run cd site && npm run build", "team": null, "subagents": null}},
     {"name": "an approval of an edit", "facts": {"state": "approval", "call": {"name": "Edit", "detail": "src/app.ts"}}, "words": {"ask": "Wants to edit src/app.ts", "team": null, "subagents": null}},
-    {"name": "an approval of another tool", "facts": {"state": "approval", "call": {"name": "mcp__brave__click", "detail": "Save"}}, "words": {"ask": "Wants to use mcp__brave__click", "team": null, "subagents": null}},
+    {"name": "an approval of another tool", "facts": {"state": "approval", "call": {"name": "mcp__brave__click", "detail": "Save"}}, "words": {"ask": "Wants to use mcp__brave__click: Save", "team": null, "subagents": null}},
     {"name": "an approval held only in its terminal never says the chat's last words", "facts": {"state": "approval", "preview": "The redesign is ready."}, "words": {"ask": "Waiting for your approval", "team": null, "subagents": null}},
     {"name": "a usage limit says when it resets", "facts": {"state": "limited", "preview": "Wiring the export", "resetsMs": 7800000, "nowMs": 0}, "words": {"ask": "Usage limit · resets in 2h 10m", "team": null, "subagents": null}},
     {"name": "a usage limit with no reset known", "facts": {"state": "limited"}, "words": {"ask": "Usage limit", "team": null, "subagents": null}},
     {"name": "a team counts who works", "facts": {"state": "team_working", "team": ["running", "idle", "team_working", "exited"]}, "words": {"ask": null, "team": {"text": "2 of 4 working", "tone": "live"}, "subagents": null}},
     {"name": "a member that waits on the owner comes first", "facts": {"state": "running", "team": ["running", "question", "approval"], "subagents": 3}, "words": {"ask": null, "team": {"text": "2 need you", "tone": "ask"}, "subagents": "3 subagents"}},
+    {"name": "so does one out of usage", "facts": {"state": "team_working", "team": ["running", "limited"]}, "words": {"ask": null, "team": {"text": "1 needs you", "tone": "ask"}, "subagents": null}},
     {"name": "a team at rest is its size", "facts": {"state": "idle", "team": ["idle"], "subagents": 1}, "words": {"ask": null, "team": {"text": "1 agent", "tone": "quiet"}, "subagents": "1 subagent"}}
   ],
   "strips": [

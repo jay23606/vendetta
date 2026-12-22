@@ -259,7 +259,7 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.tree(exited: true).written.count, 11, "shown, nothing moves")
     }
 
-    /// Mark as Read covers the list's nesting, whatever a view hides: a chat
+    /// Mark as read covers the list's nesting, whatever a view hides: a chat
     /// and every row beneath each of its rows, a project's section, and all
     /// of them, the Master first and any chat in no row last.
     func testMarkAsReadCoversTheListsNesting() {
@@ -327,12 +327,12 @@ final class ChatStateTests: XCTestCase {
         let team: [ChatAction] = [.removeFromManager, .teamChoices, .stopManaging]
         XCTAssertFalse(actions("t2").contains(where: team.contains))
         XCTAssertFalse(actions("tm").contains(where: team.contains))
-        // A manager's team model and effort sit with its team, before Stop Managing.
+        // A manager's team model and effort sit with its team, before Stop managing.
         XCTAssertEqual(actions("lead").suffix(5), [.teamChoices, .stopManaging, .restart, .stop, .delete])
     }
 
     /// A sub-manager leaves its manager's team keeping its own; releasing
-    /// it, as Stop Managing would, only takes it out, so that waits until it
+    /// it, as Stop managing would, only takes it out, so that waits until it
     /// heads no team. Nobody manages a manager above it.
     func testASubManagersMenuAndCycles() {
         var state = ChatState()

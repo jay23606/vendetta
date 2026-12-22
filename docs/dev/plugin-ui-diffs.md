@@ -8,8 +8,8 @@ The kit holds the shared logic: `vendetta_kit::diffs` (hunks, trees, drafts) and
 ## Links
 
 - `on: {url}`: https only, ≤ 2,000 chars, opened outside the app.
-- A `button` with `back: true` returns to the page this one was opened from; apps with
-  their own back (iOS, the chooser's Esc) leave it out.
+- A `button` with `back: true` returns to the page this one was opened from; where the
+  app's own back does (iOS, the web on a phone, the chooser's Esc) it isn't drawn.
 - `vendetta://page/PLUGIN/PAGE` in a chat message's Markdown opens that plugin's page.
 
 ## Elements

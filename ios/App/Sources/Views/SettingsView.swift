@@ -52,17 +52,17 @@ struct SettingsView: View {
             Picker(selection: $rowSize) {
                 ForEach(RowSize.allCases) { Text($0.title).tag($0) }
             } label: {
-                SettingsLabel("Row Size", symbol: "list.bullet")
+                SettingsLabel("Row size", symbol: "list.bullet")
             }
             .accessibilityIdentifier("row-size")
             .quietSettingsRow()
             AccentPicker().quietSettingsRow()
             Toggle(isOn: Binding(get: { AccentStore.shared.matchProjects }, set: { AccentStore.shared.matchProjects = $0 })) {
-                SettingsLabel("Match Project Colors", symbol: "paintpalette")
+                SettingsLabel("Match project colors", symbol: "paintpalette")
             }
             .accessibilityIdentifier("match-project-colors")
             .quietSettingsRow()
-            note("Buttons and highlights. Your own messages and links stay blue. With Match Project Colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
+            note("Buttons and highlights. Your own messages and links stay blue. With Match project colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
 
             chatSettings
 
@@ -88,26 +88,26 @@ struct SettingsView: View {
                             await refresh()
                         }
                     } label: {
-                        SettingsLabel("Enable Notifications", symbol: "bell")
+                        SettingsLabel("Enable notifications", symbol: "bell")
                     }
                 }
             }
             .quietSettingsRow()
             Toggle(isOn: $alertSounds) {
-                SettingsLabel("Alert Sounds", symbol: "speaker.wave.3")
+                SettingsLabel("Alert sounds", symbol: "speaker.wave.3")
             }
             .accessibilityIdentifier("alert-sounds")
             .quietSettingsRow()
             note("An agent's alert, such as the start of your next set, plays aloud while the app is open, even with the ring switch on silent.")
             Toggle(isOn: Binding(get: { teamUpdates ?? false }, set: { setTeamUpdates($0) })) {
-                SettingsLabel("Manager Updates", symbol: "person.2.badge.gearshape")
+                SettingsLabel("Manager updates", symbol: "person.2.badge.gearshape")
             }
             .disabled(teamUpdates == nil)
             .accessibilityIdentifier("manager-updates")
             .quietSettingsRow()
             note("A manager's replies to its team's updates alert you too. Each manager can override this in its menu. While off, those replies fold in its chat.")
             Toggle(isOn: $bargeIn) {
-                SettingsLabel("Talk Over Replies", symbol: "waveform")
+                SettingsLabel("Talk over replies", symbol: "waveform")
             }
             .accessibilityIdentifier("voice-barge-in")
             .quietSettingsRow()
@@ -118,7 +118,7 @@ struct SettingsView: View {
             .accessibilityIdentifier("live-activities")
             .quietSettingsRow()
             if liveSystem.enabled {
-                RuledRow("Frequent Updates", liveSystem.frequent ? "On" : "Off", divider: false)
+                RuledRow("Frequent updates", liveSystem.frequent ? "On" : "Off", divider: false)
                     .quietSettingsRow()
             } else {
                 Button {
@@ -171,22 +171,22 @@ struct SettingsView: View {
                 Text(limit == 0 ? "All" : "\(limit)").tag(limit)
             }
         } label: {
-            SettingsLabel("Agents per Project", symbol: "rectangle.stack")
+            SettingsLabel("Agents per project", symbol: "rectangle.stack")
         }
         .accessibilityIdentifier("project-limit")
         .quietSettingsRow()
         Toggle(isOn: $showThinking) {
-            SettingsLabel("Show Thinking", symbol: "brain")
+            SettingsLabel("Show thinking", symbol: "brain")
         }
         .accessibilityIdentifier("show-thinking")
         .quietSettingsRow()
         Toggle(isOn: $showToolCalls) {
-            SettingsLabel("Show Tool Calls", symbol: "list.bullet.indent")
+            SettingsLabel("Show tool calls", symbol: "list.bullet.indent")
         }
         .accessibilityIdentifier("show-tool-calls")
         .quietSettingsRow()
         Toggle(isOn: $showLiveDiffs) {
-            SettingsLabel("Show Live Diffs", symbol: "plus.forwardslash.minus")
+            SettingsLabel("Show live diffs", symbol: "plus.forwardslash.minus")
         }
         .accessibilityIdentifier("show-live-diffs")
         .quietSettingsRow()

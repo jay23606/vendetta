@@ -204,15 +204,17 @@ pub(crate) fn denied(place: &str, provider: &str) -> Option<String> {
     })
 }
 
-/// The Login row of `provider` on `place`, as the kit builds it: each login,
-/// denied ones with their reason, and the one preselected.
+/// The Login row of `provider` on `place`, as the kit builds it: each login, by
+/// the computer it is on, denied ones with their reason, and the one preselected.
 pub(crate) fn login_row(place: &str, provider: &str) -> LoginRow {
+    // Another computer by its name; this one is "this computer".
+    let host = (place != vendetta_protocol::rpc::projects::HOST).then_some(place);
     with(|options| {
         let Some(launch) = options.launch.as_ref() else {
             return LoginRow::default();
         };
         let mut row = LoginRow::default();
-        for entry in vendetta_kit::logins::row(launch, place, provider) {
+        for entry in vendetta_kit::logins::row(launch, place, provider, host) {
             let (Some(login), Ok(source)) = (
                 LoginProvider::parse(&entry.provider),
                 serde_json::from_value(serde_json::Value::from(entry.source.as_str())),

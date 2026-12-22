@@ -346,10 +346,11 @@ struct UiList: View {
                         ForEach(keys, id: \.self) { UiNodeView(key: $0, scope: scope) }
                     }
                     .padding(.horizontal, Quiet.Metrics.side)
+                    // Inside what scrolls, which cuts what takes a tap.
+                    .padding(.vertical, 8)
                 }
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 8)
                 .accessibilityIdentifier("ui-notices")
             }
         } else if !keys.isEmpty || node["empty"].string != nil {
@@ -594,10 +595,7 @@ struct UiSections: View {
                                 ProviderIcon(provider: provider)
                             }
                             Text(title)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Quiet.faint)
-                                .rotationEffect(.degrees(open ? 0 : -90))
+                            FoldMark(folded: !open)
                             Spacer(minLength: 0)
                         }
                         .font(depth > 0 ? Quiet.Fonts.meta : Quiet.Fonts.section)

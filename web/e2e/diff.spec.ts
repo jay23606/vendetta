@@ -1,6 +1,6 @@
 // Diff elements on plugin pages against the mock's diff plugin: the Changes nav and
 // its list, a change's files drawn unified or side by side, a collapsed lockfile
-// loaded on request, the file tree (in parts when long), page marks drafted and
+// loaded on request, the list of files (in parts when long), page marks drafted and
 // sent to the change's chat, threads, web links, and a change's three views
 // (Branch vs main, Commits and each commit, Uncommitted) joined by a segmented control,
 // and the revision picker that opens an earlier revision's in the page's place.
@@ -62,7 +62,7 @@ test("the Changes action shows its count, and the list filters and searches", as
   await changeRows(page).filter({ hasText: TITLE }).click();
   await expect(page).toHaveURL(/#\/p\/diff\/change-c7f3a$/);
   await expect(change(page).getByRole("heading", { name: TITLE })).toBeVisible();
-  await expect(file(page, "web/src/model/backoff.ts")).toContainText("web/src/model/retry.ts");
+  await expect(file(page, "web/src/model/backoff.ts")).toContainText("from retry.ts");
 });
 
 test("a chat's menu opens its agent's changes", async ({ page }) => {
@@ -80,7 +80,7 @@ test("hunks are side by side when wide, unified when narrow, numbered from their
   await expect(link.locator(".ui-hunk.is-unified")).toHaveCount(0);
   // The headerless part goes on from the one before, drawn as one hunk.
   await expect(link.locator(".ui-hunk.is-continued")).toHaveCount(1);
-  await expect(link.locator(".ui-hunk__head").first()).toHaveText("@@ -40,12 +40,21 @@ impl Link {");
+  await expect(link.locator(".ui-hunk__head").first()).toHaveText("pub struct Link {");
   await expect(link.locator(".ui-hunk").first().locator(".ui-line__n").first()).toHaveText("40");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(link.locator(".ui-hunk.is-unified").first()).toBeVisible();
@@ -235,7 +235,7 @@ test("the Changes screen's letter, shown by the palette, opens it", async ({ pag
 test("the segmented control switches between a change's views, and back", async ({ page }) => {
   await open(page, "#/p/diff/change-c7f3a");
   await expect(option(page, "Branch vs main")).toHaveAttribute("aria-current", "page");
-  await expect(change(page).locator(".dash-verdict")).toHaveText("link-backoff → main · Open · main is 12 ahead");
+  await expect(change(page).locator(".screen__sub")).toHaveText("link-backoff → main · Open · main is 12 ahead");
   // The commits are a view of their own now.
   await expect(change(page).getByRole("region", { name: "3 commits" })).toHaveCount(0);
   await expect(option(page, "Commits")).toContainText("3");
@@ -246,7 +246,9 @@ test("the segmented control switches between a change's views, and back", async 
   await expect(commits.locator(".ui-row")).toHaveCount(3);
   // Newest first: the subject over short sha, counts, and age.
   await expect(commits.locator(".ui-row").first().locator(".ui-row__title")).toHaveText("Docs: the retry cap");
-  await expect(commits.locator(".ui-row").first().locator(".ui-row__spans")).toHaveText(/^c51e7a00\s*\+6 −1\s*\d+m$/);
+  await expect(commits.locator(".ui-row").first().locator(".ui-row__spans")).toHaveText("c51e7a00");
+  await expect(commits.locator(".ui-row").first()).toHaveText(/\+6\s*−1/);
+  await expect(commits.locator(".ui-row").first().locator(".ui-row__time")).toHaveText(/^\d+m$/);
   await expect(commits.locator(".ui-row").last()).toContainText("3f2a1c9");
   await expect(option(page, "Commits")).toHaveAttribute("aria-current", "page");
   // By keyboard: the arrows move between the options, Enter opens one.
@@ -269,7 +271,7 @@ test("a commit opens from its row, with its own files, marks, and thread", async
   await expect(page).toHaveURL(/#\/p\/diff\/commit-c7f3a-3f2a1c9[0-9a-f]{5}$/);
   const commit = page.getByRole("main", { name: subject });
   await expect(commit.getByRole("heading", { name: subject })).toBeVisible();
-  await expect(commit.locator(".dash-verdict")).toHaveText("3f2a1c94 · Claude · +22 −5");
+  await expect(commit.locator(".screen__sub")).toHaveText("3f2a1c94 · Claude · +22 −5");
   // A page of its own, reached from Commits: no views' control.
   await expect(views(page)).toHaveCount(0);
   const tree = commit.getByRole("navigation", { name: "Files" });
@@ -353,9 +355,9 @@ test("on a phone the views read short, and the views, the picker, its rows, and 
   await expect(option(page, "Branch").locator(".segmented__full")).toBeHidden();
   await expect(option(page, "Branch")).toHaveAttribute("aria-current", "page");
   // The header's subtitle shows whole, on its own line under the title, as iOS draws it.
-  const subtitle = page.getByRole("main").locator(".dash-top .dash-verdict");
+  const subtitle = page.getByRole("main").locator(".page-head .screen__sub");
   await expect(subtitle).toHaveText(/^link-backoff → main · Open/);
-  const [title, sub] = [(await page.getByRole("main").locator(".dash-top h1").boundingBox())!, (await subtitle.boundingBox())!];
+  const [title, sub] = [(await page.getByRole("main").locator(".page-head h1").boundingBox())!, (await subtitle.boundingBox())!];
   expect(sub.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
   expect(await subtitle.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const height = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.height;
@@ -371,7 +373,15 @@ test("on a phone the views read short, and the views, the picker, its rows, and 
   await page.keyboard.press("Escape");
   await option(page, "Commits").click();
   await page.getByRole("main").locator(".ui-row", { hasText: "Docs: the retry cap" }).click();
-  expect(await height(page.getByRole("main").getByRole("button", { name: "Back to commits" }))).toBeGreaterThanOrEqual(44);
+  // The phone's own way back leads to the commits it was opened from, and those to their change.
+  const back = page.locator(".back-link");
+  await expect(back).toHaveAccessibleName(`Commits · ${TITLE}`);
+  expect(await height(back)).toBeGreaterThanOrEqual(44);
+  await back.click();
+  await expect(page).toHaveURL(/#\/p\/diff\/commits-c7f3a$/);
+  await expect(back).toHaveAccessibleName(TITLE);
+  await back.click();
+  await expect(page).toHaveURL(/#\/p\/diff\/change-c7f3a$/);
 });
 
 test("a lazy file asks for its hunks when expanded, and only its new nodes arrive by patch", async ({ page }) => {
@@ -398,7 +408,7 @@ test("a lazy file asks for its hunks when expanded, and only its new nodes arriv
   expect(actions).toHaveLength(1);
 });
 
-test("a file tree sent in parts draws as one tree, and its last file opens from it", async ({ page }) => {
+test("a list of files sent in parts draws as one, and its last file opens from it", async ({ page }) => {
   const frames = receivedUi(page);
   await open(page, "#/p/diff/change-cbig1");
   // Plain selectors: this page is big, and finding by role walks all of it.
@@ -409,9 +419,9 @@ test("a file tree sent in parts draws as one tree, and its last file opens from 
   expect(parts.length).toBeGreaterThan(5);
   const entries = [sent.nodes.tree, ...parts.map((k) => sent.nodes[k])].reduce((n, node) => n + node.entries.length, 0);
   expect(entries).toBe(2501);
-  // One list of every row, in one box that scrolls: folders and all 2,501 files.
+  // One list of all 2,501 files, in one box that scrolls.
   const setsize = Number(await tree.locator("li[aria-setsize]").first().getAttribute("aria-setsize"));
-  expect(setsize).toBeGreaterThan(2501);
+  expect(setsize).toBe(2501);
   await expect(tree.locator("li[aria-posinset='1']")).toContainText("packages");
   await tree.locator("ul").evaluate((el) => (el.scrollTop = el.scrollHeight));
   const last = tree.locator(`li[aria-posinset='${setsize}'] button`);
@@ -429,7 +439,7 @@ test("Uncommitted says what it is, its tree's states, and its threads; a sandbox
   await expect(note).toContainText(/Staged, unstaged and untracked changes in \/home\/owner\/projects\/vendetta-wt\/link-backoff, read at \d\d:\d\d\./);
   await expect(note).toContainText("They are never part of a revision or merged state.");
   const tree = work(page).getByRole("navigation", { name: "Files" });
-  for (const state of ["staged", "unstaged", "untracked"]) await expect(tree.getByLabel(state, { exact: true })).toHaveCount(1);
+  for (const state of ["Staged", "Unstaged", "Untracked"]) await expect(tree.getByText(state, { exact: true })).toHaveCount(1);
   const asked = work(page).getByRole("group", { name: "Comment 4" });
   await expect(asked).toContainText("Say how long it was offline");
   await expect(asked).toContainText("back after 12 s");

@@ -72,17 +72,17 @@ menu() {
   until_has ui-section-studio
   look $case_name-page
 }
-# Mark All as Read in the Inbox menu: a tap asks, the confirmation reads every chat.
+# Mark all as read in the Inbox menu: a tap asks, the confirmation reads every chat.
 markall() {
   until_says Master
   until_has home-grouping; to "tapid home-grouping"
-  until_has "menu-Mark All as Read"
+  until_has "menu-Mark all as read"
   look $case_name; to "shot $out/$case_name.png"
   # An iPad's popover is not in isim's dump: its cases stop at the button.
   [[ $case_name == *wide* ]] && return 0
-  to "tapid menu-Mark All as Read"
+  to "tapid menu-Mark all as read"
   until_says "Mark all chats as read?"
-  look $case_name-ask; to "shot $out/$case_name-ask.png; taptext Mark All as Read"
+  look $case_name-ask; to "shot $out/$case_name-ask.png; taptext Mark all as read"
   look $case_name-done; to "shot $out/$case_name-done.png"
 }
 live() {
@@ -184,9 +184,9 @@ check has menu-wide more-resources
 check says menu-wide "88%"
 check has menu-wide-page ui-section-studio
 # The menu's row asks before it reads every chat.
-check has markall "menu-Mark All as Read"
+check has markall "menu-Mark all as read"
 check says markall-ask "Mark all chats as read?"
-check has markall-wide "menu-Mark All as Read"
+check has markall-wide "menu-Mark all as read"
 # The figures move, and nothing else does.
 check not grep -q 'text=91%$' "$out/live.txt"
 check has live ui-section-studio

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Expandable tool calls in isim, on the app's own mock (-UITestScenario paired, MUX_TOOL_DETAILS and MUX_LIVE_DIFFS): Run's
 # working turn shows its tool lines and edit cards in the order the agent made them; a Bash call opens to its input,
-# output and status; a failed call and a call the worker can no longer read open to theirs; with Show Tool Calls
+# output and status; a failed call and a call the worker can no longer read open to theirs; with Show tool calls
 # turned off in Settings the tool lines are gone. What reaches the server is VendettaTests'
 # (ToolDetailsTests). With SHOTS set, the screenshots are copied there.
 #

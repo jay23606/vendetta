@@ -45,7 +45,10 @@ final class AccentStore {
     static let matchKey = "accentMatchProjects"
 
     var choice: AccentChoice {
-        didSet { UserDefaults.standard.set(choice.rawValue, forKey: Self.choiceKey) }
+        didSet {
+            UserDefaults.standard.set(choice.rawValue, forKey: Self.choiceKey)
+            foreground = readable()
+        }
     }
 
     /// A color picked with the color picker, kept as RGB.
@@ -53,16 +56,22 @@ final class AccentStore {
         didSet {
             let resolved = custom.resolve(in: EnvironmentValues())
             UserDefaults.standard.set("\(resolved.red),\(resolved.green),\(resolved.blue)", forKey: Self.customKey)
+            foreground = readable()
         }
     }
 
     /// Whether the accent takes the colour of the project or team on screen.
     var matchProjects: Bool {
-        didSet { UserDefaults.standard.set(matchProjects, forKey: Self.matchKey) }
+        didSet {
+            UserDefaults.standard.set(matchProjects, forKey: Self.matchKey)
+            foreground = readable()
+        }
     }
 
     /// The board colour of the project or team on screen, nil where none is.
-    var context: UInt32?
+    var context: UInt32? {
+        didSet { if context != oldValue { foreground = readable() } }
+    }
 
     /// The context's colour while matching, else the chosen one.
     var contextColor: UIColor? {
@@ -72,18 +81,27 @@ final class AccentStore {
 
     var color: Color { contextColor.map(Color.init(uiColor:)) ?? choice.preset ?? custom }
 
-    /// What reads drawn on the accent, such as Send's arrow: white or black, by contrast.
-    var foreground: Color {
-        let shown = { (scheme: ColorScheme) -> UIColor in
-            var environment = EnvironmentValues()
-            environment.colorScheme = scheme
-            let accent = self.color.resolve(in: environment)
+    /// What reads drawn on the accent, such as Send's arrow: white or black, by contrast. Worked out when the
+    /// accent changes and kept, as views ask while they draw.
+    private(set) var foreground = Color.white
+
+    private func readable() -> Color {
+        Color(uiColor: inEachLook { accent in
             let byte = { (part: Float) in UInt8(min(255, max(0, part * 255))) }
             let ink = ContextAccent.foreground(on: .init(r: byte(accent.red), g: byte(accent.green), b: byte(accent.blue)))
             return ink.r == 0 ? .black : .white
+        })
+    }
+
+    /// What `make` gives of the accent in light and in dark, as one colour.
+    private func inEachLook(_ make: (Color.Resolved) -> UIColor) -> UIColor {
+        func shown(_ scheme: ColorScheme) -> UIColor {
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            return make(color.resolve(in: environment))
         }
         let (light, dark) = (shown(.light), shown(.dark))
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
 
     static func uiColor(_ index: UInt32) -> UIColor {
@@ -96,7 +114,9 @@ final class AccentStore {
     /// UIKit draws some controls itself, such as the back button; they follow
     /// the window's tint. The default leaves the asset's ink.
     func applyToWindows() {
-        let tint: UIColor? = contextColor ?? (choice == .default ? nil : UIColor(color))
+        let tint: UIColor? = contextColor ?? (choice == .default ? nil : inEachLook {
+            UIColor(red: CGFloat($0.red), green: CGFloat($0.green), blue: CGFloat($0.blue), alpha: 1)
+        })
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.tintColor != tint {
                 window.tintColor = tint
@@ -110,6 +130,7 @@ final class AccentStore {
         let parts = (UserDefaults.standard.string(forKey: Self.customKey) ?? "")
             .split(separator: ",").compactMap { Double($0) }
         custom = parts.count == 3 ? Color(.sRGB, red: parts[0], green: parts[1], blue: parts[2]) : AccentChoice.teal.preset ?? .teal
+        foreground = readable()
     }
 }
 
@@ -127,7 +148,8 @@ struct AccentPicker: View {
     @Bindable private var store = AccentStore.shared
 
     var body: some View {
-        HStack(spacing: 0) {
+        // As many beside each other as a finger can tell apart, the rest beneath.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 0)], spacing: 0) {
             ForEach(AccentChoice.allCases.filter { $0 != .custom }) { choice in
                 Button {
                     Haptics.select()
@@ -142,13 +164,13 @@ struct AccentPicker: View {
             }
         }
         // The first swatch on the rows' left edge.
-        .padding(.horizontal, -5)
+        .padding(.horizontal, -6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Color")
         ColorPicker(
             selection: Binding(get: { store.custom }, set: { store.custom = $0; store.choice = .custom }),
             supportsOpacity: false
-        ) { SettingsLabel("Custom Color", symbol: "eyedropper") }
+        ) { SettingsLabel("Custom color", symbol: "eyedropper") }
         .accessibilityIdentifier("accent-custom")
     }
 

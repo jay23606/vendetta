@@ -201,7 +201,7 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertEqual(topic.declared?.stateLabel, "Failed · start uncertain")
         XCTAssertEqual(StopWording(topic).verb, "Pause")
         topic = engineTopic("a", "API", "exited", ["manager": true, "managers": ["lead"]])
-        XCTAssertEqual(StopWording(topic).button, "Stop Agent")
+        XCTAssertEqual(StopWording(topic).button, "Stop agent")
         XCTAssertTrue(ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }.contains(.rename))
     }
 

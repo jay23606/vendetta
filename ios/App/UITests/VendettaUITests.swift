@@ -11,7 +11,7 @@ final class VendettaUITests: XCTestCase {
     func launch(_ scenario: String = "paired", _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", scenario] + extra
-        // The project tree, which most tests walk; the By State list is `-homeGrouping state`.
+        // The project tree, which most tests walk; the By state list is `-homeGrouping state`.
         app.launchEnvironment["MUX_GROUPING"] = "projects"
         app.launch()
         launched = app
@@ -285,6 +285,68 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "diff-range")
     }
 
+    func testVoiceModeKeepsTheStrip() {
+        XCUIApplication().resetAuthorizationStatus(for: .microphone)
+        let app = launch()
+        addUIInterruptionMonitor(withDescription: "Microphone") { alert in
+            let allow = alert.buttons["kTCCServiceMicrophone-allow-button"].firstMatch
+            (allow.exists ? allow : alert.buttons.element(boundBy: 1)).tap()
+            return true
+        }
+        openChat(app, "topic-t-running")
+        XCTAssertTrue(app.buttons["chat-strip"].waitForExistence(timeout: 5))
+        app.buttons["chat-actions"].tap()
+        app.buttons["Voice mode"].tap()
+        let orb = app.descendants(matching: .any).matching(identifier: "voice-orb").firstMatch
+        if !orb.waitForExistence(timeout: 5) { app.tap() }
+        XCTAssertTrue(orb.waitForExistence(timeout: 5))
+        let strip = app.buttons["chat-strip"]
+        for _ in 0..<3 where !strip.isHittable { app.tap() } // A tap lets the monitor answer the alert.
+        XCTAssertTrue(strip.isHittable)
+        XCTAssertLessThan(strip.frame.maxY, orb.frame.minY)
+        screenshot(app, "voice-strip")
+    }
+
+    func testAHostsMenuOffersANewAgentThere() {
+        let app = launch()
+        app.launchEnvironment["MUX_FLEET_WORKER"] = "1"
+        app.launch()
+        openChat(app, "topic-t-thinking")
+        app.buttons["chat-title"].tap()
+        let state = app.descendants(matching: .any).matching(identifier: "agent-info-state").firstMatch
+        XCTAssertTrue(state.waitForExistence(timeout: 5))
+        XCTAssertTrue(state.label.contains("Working"), state.label)
+        XCTAssertTrue(app.buttons["agent-info-stop"].label == "Stop")
+        app.buttons["agent-info-host"].tap()
+        let new = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New shop agent on desk'")).firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        screenshot(app, "host-menu")
+        XCTAssertTrue(new.isEnabled)
+        new.tap()
+        XCTAssertTrue(app.buttons["new-chat-project"].waitForExistence(timeout: 5))
+        screenshot(app, "host-new-agent")
+    }
+
+    func testAPluginsDiffFollowsWrapLines() {
+        let app = launch()
+        app.open(URL(string: "vendetta://page/diff/change-c7f3a")!)
+        let wrap = app.buttons["diff-wrap"]
+        XCTAssertTrue(wrap.waitForExistence(timeout: 10))
+        if !wrap.isSelected { wrap.tap() }
+        let line = app.buttons["diff-line-h:0:0-2"]
+        for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
+        let wrapped = line.frame.height
+        for _ in 0..<4 where !wrap.isHittable { app.swipeDown(velocity: .slow) }
+        wrap.tap()
+        XCTAssertFalse(wrap.isSelected)
+        for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertLessThan(line.frame.height, wrapped, "the line stands on one line")
+        screenshot(app, "diff-unwrapped")
+        for _ in 0..<4 where !wrap.isHittable { app.swipeDown(velocity: .slow) }
+        wrap.tap()
+        XCTAssertTrue(wrap.isSelected)
+    }
+
     func testVoiceRecordingLocksAndCanBeDeleted() {
         // Asked afresh, whatever an earlier run answered, and allowed here.
         XCUIApplication().resetAuthorizationStatus(for: .microphone)
@@ -314,7 +376,7 @@ final class VendettaUITests: XCTestCase {
         let app = launch()
         openChat(app, "topic-t-running")
         app.buttons["chat-actions"].tap()
-        app.buttons["View Terminal"].tap()
+        app.buttons["View terminal"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'swift test'")).firstMatch.waitForExistence(timeout: 5))
         screenshot(app, "terminal")
         app.buttons["Done"].tap()
@@ -327,7 +389,7 @@ final class VendettaUITests: XCTestCase {
         app.buttons["chat-actions"].tap()
         let interrupt = app.buttons["Interrupt"]
         XCTAssertTrue(interrupt.waitForExistence(timeout: 5))
-        XCTAssertLessThan(interrupt.frame.minY, app.buttons["Voice Mode"].frame.minY)
+        XCTAssertLessThan(interrupt.frame.minY, app.buttons["Voice mode"].frame.minY)
         XCTAssertTrue(interrupt.isEnabled)
         screenshot(app, "interrupt-running")
         interrupt.tap()
@@ -552,12 +614,12 @@ final class VendettaUITests: XCTestCase {
         let grouping = app.buttons["home-grouping"]
         XCTAssertTrue(grouping.waitForExistence(timeout: 5))
         let start = grouping.value as? String ?? ""
-        for menu in start == "By State" ? ["By Project", "By State"] : ["By State", "By Project"] {
+        for menu in start == "By state" ? ["By project", "By state"] : ["By state", "By project"] {
             grouping.tap()
             app.buttons[menu].tap()
             let byState = app.buttons["state-needs_you"], byProject = app.buttons["project-new-vendetta"]
-            XCTAssertTrue((menu == "By State" ? byState : byProject).waitForExistence(timeout: 5), menu)
-            XCTAssertTrue((menu == "By State" ? byProject : byState).waitForNonExistence(timeout: 5), menu)
+            XCTAssertTrue((menu == "By state" ? byState : byProject).waitForExistence(timeout: 5), menu)
+            XCTAssertTrue((menu == "By state" ? byProject : byState).waitForNonExistence(timeout: 5), menu)
         }
     }
 
@@ -728,14 +790,14 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(weekly.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Paused"].exists)
         weekly.tap()
-        XCTAssertFalse(app.buttons["Run Now"].isEnabled, "blocked until its last run is checked")
-        app.buttons["I Checked It"].tap()
-        app.buttons["Start Again"].tap()
-        let run = app.buttons["Run Now"]
+        XCTAssertFalse(app.buttons["Run now"].isEnabled, "blocked until its last run is checked")
+        app.buttons["I checked it"].tap()
+        app.buttons["Start again"].tap()
+        let run = app.buttons["Run now"]
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         XCTAssertTrue(run.isEnabled)
         run.tap()
-        app.sheets.buttons["Run Now"].tap()
+        app.sheets.buttons["Run now"].tap()
         // The mock's run outcome is uncertain: the schedule pauses again.
         XCTAssertTrue(app.staticTexts["Paused: check the last run"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Started, outcome unknown"].waitForExistence(timeout: 5))

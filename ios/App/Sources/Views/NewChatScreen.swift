@@ -241,7 +241,7 @@ struct NewChatScreen: View {
             else { return }
             if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
         }
-        .alert(typingTeam ? "Other Team Model" : "Other Model", isPresented: $typingModel) {
+        .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
             TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -483,7 +483,7 @@ struct NewChatScreen: View {
                 if readingProjects {
                     ProgressView().frame(minWidth: 44, minHeight: 44)
                 } else {
-                    Button("Try Again") {
+                    Button("Try again") {
                         Haptics.select()
                         readingProjects = true
                         Task {

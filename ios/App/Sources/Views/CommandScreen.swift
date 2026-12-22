@@ -62,7 +62,7 @@ struct CommandScreen: View {
         return HStack(spacing: 8) {
             CommandButton(title: muted ? "Unmute" : "Mute", id: "command-mute") { command.setMuted(!muted) }
             CommandButton(title: "Repeat", id: "command-repeat") { command.repeatLast() }
-            CommandButton(title: "End", id: "command-end", tone: Quiet.alarm, ink: .white) { model.leaveCommand() }
+            CommandButton(title: "End", id: "command-end", tone: Quiet.alarm, ink: Quiet.onTone) { model.leaveCommand() }
         }
         .padding(.top, 12)
     }
