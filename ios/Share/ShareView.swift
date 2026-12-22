@@ -33,6 +33,7 @@ struct ShareView: View {
                     }
                 }
             }
+            .tint(.primary)
             .navigationTitle("Vendetta")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -88,7 +89,7 @@ struct ShareView: View {
     @ViewBuilder
     private var destinations: some View {
         if let master = model.targets.master {
-            row(.chat(id: master.id), title: master.title, detail: nil, symbol: "sparkles")
+            row(.chat(id: master.id), title: master.title, detail: nil, symbol: "crown")
         }
         ForEach(model.targets.recent) { chat in
             row(.chat(id: chat.id), title: chat.title, detail: chat.project, symbol: "bubble.left")
@@ -101,9 +102,9 @@ struct ShareView: View {
             model.target = target
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22)
+                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary).lineLimit(1)
+                    Text(title).font(.callout.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
                     if let detail, !detail.isEmpty {
                         Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -133,8 +134,8 @@ struct ShareView: View {
                 model.target = .newChat(project: chosenProject)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "plus.bubble").foregroundStyle(.secondary).frame(width: 22)
-                    Text("New chat").foregroundStyle(.primary)
+                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary).frame(width: 18)
+                    Text("New chat").font(.callout.weight(.medium)).foregroundStyle(.primary)
                     Spacer()
                 }
                 .contentShape(Rectangle())

@@ -120,7 +120,7 @@ struct AccentPicker: View {
     @Bindable private var store = AccentStore.shared
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 12)], spacing: 12) {
+        HStack(spacing: 0) {
             ForEach(AccentChoice.allCases.filter { $0 != .custom }) { choice in
                 Button {
                     Haptics.select()
@@ -134,18 +134,21 @@ struct AccentPicker: View {
                 .accessibilityAddTraits(store.choice == choice ? .isSelected : [])
             }
         }
-        .padding(.vertical, 6)
+        // The first swatch on the rows' left edge.
+        .padding(.horizontal, -5)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Color")
         ColorPicker(
-            "Custom Color",
             selection: Binding(get: { store.custom }, set: { store.custom = $0; store.choice = .custom }),
-            supportsOpacity: false)
+            supportsOpacity: false
+        ) { SettingsLabel("Custom Color", symbol: "eyedropper") }
         .accessibilityIdentifier("accent-custom")
     }
 
     private func swatch(_ color: Color, selected: Bool) -> some View {
         Circle()
             .fill(color)
-            .frame(width: 36, height: 36)
+            .frame(width: 26, height: 26)
             .overlay {
                 if selected {
                     Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.white)
@@ -153,7 +156,7 @@ struct AccentPicker: View {
             }
             .padding(3)
             .overlay(Circle().strokeBorder(selected ? color : .clear, lineWidth: 2))
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Circle())
     }
 }

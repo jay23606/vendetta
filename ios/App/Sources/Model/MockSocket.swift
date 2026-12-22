@@ -280,7 +280,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     /// A chat's git totals and pull request under `MUX_LIFECYCLE=1`.
     static let gitTotals: [String: JSON] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
         ? [
-            "t-coach": ["added": 14, "removed": 2], "t-media": ["added": 128, "removed": 31],
+            "t-crowded": ["added": 212, "removed": 48], "t-coach": ["added": 14, "removed": 2], "t-media": ["added": 128, "removed": 31],
             "t-grocery": ["added": 0, "removed": 0, "pr": ["number": 41, "state": "open"]],
             "t-checklist": ["added": 0, "removed": 0, "pr": ["number": 38, "state": "merged"]],
         ] : [:]

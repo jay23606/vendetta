@@ -39,13 +39,13 @@ struct ProjectView: View {
                         .font(Quiet.Fonts.meta)
                         .foregroundStyle(Quiet.muted)
                         .accessibilityIdentifier("project-shared-line")
-                        .listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter))
+                        .listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
                 }
                 .quietListRows()
             }
-            ForEach(files) { ProjectFileSection(file: $0) }
-                .listRowBackground(Color.clear)
             Group {
+                ForEach(files) { ProjectFileSection(file: $0) }
+                if query.isEmpty { Section { places } }
                 // All project chats in one unified list (live and exited together), each moved by dragging it among its siblings.
                 if !allRows.isEmpty {
                     Section {
@@ -61,7 +61,8 @@ struct ProjectView: View {
                             } : nil)
                         }
                     } header: {
-                        label("Agents", rows: allRows, counts: true, first: sharedLine == nil && files.isEmpty)
+                        ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count)
+                            .modifier(QuietHeader())
                             .accessibilityIdentifier("project-agents")
                     }
                 }
@@ -73,16 +74,13 @@ struct ProjectView: View {
                                 .listRowInsets(TopicRow.insets)
                         }
                     } header: {
-                        SectionLabel(title: "Resume") {
-                            Text("\(resumable.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
-                        }
-                        .modifier(QuietHeader())
+                        ListLabel("Resume", count: resumable.count).modifier(QuietHeader())
                     } footer: {
                         Text(model.speaksTerminal(project)
                             ? "Earlier conversations in this project. Resuming starts a new pane in its Agents window."
                             : "Earlier conversations in this project. Resuming one continues it here.")
                             .font(Quiet.Fonts.meta)
-                            .foregroundStyle(Quiet.faint)
+                            .foregroundStyle(Quiet.muted)
                             .listRowInsets(TopicRow.insets)
                     }
                 }
@@ -108,39 +106,32 @@ struct ProjectView: View {
         .contentMargins(.top, 0, for: .scrollContent)
         .quietListSurface()
         .navigationTitle(project)
-        .modifier(FloatingMenu(items: menuItems, identifier: "project-menu", select: choose))
         // The board gives the project and its managers their colours.
         .task(id: model.link == .online) { await model.readColors(for: [project]) }
         .searchable(text: $query, prompt: "Search \(project)")
         .toolbar {
-            // The title in the project's colour, as its row's tile shows it.
+            // The title, with a folder in the colour the owner gave the project.
             ToolbarItem(placement: .principal) {
                 let color = model.projectColor(project, group: group?.id)
-                HStack(spacing: 8) {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(color.map(Quiet.project) ?? Quiet.ink2)
-                        .frame(width: 26, height: 26)
-                        .background(color.map(Quiet.tile) ?? Quiet.paper2, in: Circle())
-                        .accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    if let color {
+                        Image(systemName: "folder.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Quiet.project(color))
+                            .accessibilityHidden(true)
+                    }
                     Text(project).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
+            // Pin, Mark as Read, and its settings or colour.
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await model.setPinned(project: project, !pinned) }
-                } label: {
-                    Image(systemName: pinned ? "pin.slash" : "pin")
-                }
-                .accessibilityLabel(pinned ? "Unpin Project" : "Pin Project")
-                .accessibilityIdentifier("project-pin")
-            }
-            // Its settings or Color, and Mark as Read.
-            if colorTarget != nil || hasRecord || model.hasUnread(projects: [project]) {
-                ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        Button(pinned ? "Unpin Project" : "Pin Project", systemImage: pinned ? "pin.slash" : "pin") {
+                            Task { await model.setPinned(project: project, !pinned) }
+                        }
+                        .accessibilityIdentifier("project-pin")
                         if model.hasUnread(projects: [project]) {
                             Button("Mark as Read", systemImage: "envelope.open") { model.markRead(projects: [project]) }
                                 .accessibilityIdentifier("project-read")
@@ -156,7 +147,10 @@ struct ProjectView: View {
                     }
                     .accessibilityLabel("Project Actions")
                     .accessibilityIdentifier("project-actions")
-                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("New Agent", systemImage: "square.and.pencil") { newAgent = true }
+                    .accessibilityIdentifier("project-new-agent")
             }
         }
         .fullScreenCover(isPresented: $newAgent) { NewChatScreen(project: project).environment(model) }
@@ -201,11 +195,11 @@ struct ProjectView: View {
             withAnimation(.quietMotion) { foldedRaw = folds.raw }
         }
         if line.topic.isPlaceholder {
-            DeclaredAgentRow(topic: line.topic, depth: line.depth, ancestors: line.ancestors, team: fold)
+            DeclaredAgentRow(topic: line.topic, depth: line.depth, team: fold)
         } else {
             ChatListRow(
                 topic: line.topic, title: line.topic.title, depth: line.depth, ancestors: line.ancestors, team: fold,
-                siblings: siblings
+                siblings: siblings, inProject: true
             ) {
                 stopping = $0
             }
@@ -227,48 +221,36 @@ struct ProjectView: View {
         return sharedWith(chats.flatMap(\.shares).filter { seen.insert($0.id).inserted })
     }
 
-    /// A quiet section label: the section's name, its agents by state, and how many.
-    /// `first`: right under the bar, with little room above.
-    private func label(_ title: String, rows: [TreeRow], counts: Bool = false, first: Bool = false) -> some View {
-        let agents = rows.flatMap { [$0.topic] + $0.members }.once
-        let byState = counts
-            ? StateCount.of(agents.map(\.state).filter { $0 != .exited })
-            : []
-        return SectionLabel(title: title, counts: byState, above: first ? 4 : Quiet.Metrics.sectionAbove) {
-            Text("\(agents.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
-        }
-        .modifier(QuietHeader())
-    }
-
-    /// This project's floating menu: a new agent, then its tasks and
-    /// schedules, each count a grey badge when there is any.
-    private var menuItems: [DockItem] {
-        let tasks = model.tasks?.count(in: project) ?? 0
-        let schedules = model.schedules?.schedules.filter { $0.tmuxSession == project }.count ?? 0
-        var items = [DockItem(id: "compose", symbol: "square.and.pencil", label: "New Agent", identifier: "project-new-agent")]
+    /// The project's own tasks and schedules, each a row with how many it has.
+    @ViewBuilder private var places: some View {
         if model.listing.personalHub {
-            items.append(
-                DockItem(
-                    id: "tasks", symbol: "checkmark.circle", label: "Tasks", identifier: "project-tasks", badge: tasks,
-                    plainBadge: true))
+            place("Tasks", symbol: "checklist", count: model.tasks?.count(in: project) ?? 0, identifier: "project-tasks", rule: group?.sharedBy == nil) {
+                model.push(.projectTasks(project))
+            }
         }
         // Schedules stay with their owner.
         if group?.sharedBy == nil {
-            items.append(
-                DockItem(
-                    id: "schedules", symbol: "clock", label: "Schedules", identifier: "project-schedules", badge: schedules,
-                    plainBadge: true))
+            let schedules = model.schedules?.schedules.filter { $0.tmuxSession == project }.count ?? 0
+            place("Schedules", symbol: "clock", count: schedules, identifier: "project-schedules", rule: false) {
+                model.push(.projectSchedules(project))
+            }
         }
-        return items
     }
 
-    private func choose(_ item: DockItem) {
-        switch item.id {
-        case "compose": newAgent = true
-        case "tasks": model.push(.projectTasks(project))
-        case "schedules": model.push(.projectSchedules(project))
-        default: break
+    private func place(
+        _ title: String, symbol: String, count: Int, identifier: String, rule: Bool, open: @escaping () -> Void
+    ) -> some View {
+        Button(action: open) {
+            IconRow(title, symbol: symbol, rule: rule) {
+                HStack(spacing: 8) {
+                    if count > 0 { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted) }
+                    RowChevron()
+                }
+            }
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .listRowInsets(TopicRow.insets)
     }
 }
 
@@ -301,26 +283,23 @@ struct DeclaredAgentRow: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
     var depth = 0
-    /// The chats it is drawn beneath, the top first.
-    var ancestors: [String] = []
     var team: TeamFold? = nil
 
     var body: some View {
         let file = model.projectFiles.files.first { $0.folder == topic.declared?.folder }
         let agent = model.projectFiles.agent(topic.declared)
         let pending = file?.pending.first { $0.kind == "agent" && $0.id == agent?.id }
-        HStack(alignment: .center, spacing: Quiet.Metrics.markGap) {
-            RowMark(state: topic.state, size: RowSize.regular.mark(nested: depth > 0),
-                    dimmed: topic.state == .exited, bare: true)
+        HStack(spacing: Quiet.Metrics.iconGap) {
+            StateGlyph(state: topic.state, size: Quiet.Metrics.icon)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(topic.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.muted).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(topic.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                     DeclaredMark(declared: topic.declared, state: false)
                 }
                 Text(agent?.detail ?? topic.state.label)
-                    .font(Quiet.Fonts.rowSecondary)
-                    .foregroundStyle(agent?.state == .failed ? Quiet.alarm : Quiet.faint)
+                    .secondLine(agent?.state == .failed ? Quiet.alarmInk : Quiet.ink2)
                     .lineLimit(2)
+                if let team { TeamFoldLine(team: team) }
             }
             Spacer(minLength: 4)
             if let file, let agent, agent.startable {
@@ -333,18 +312,33 @@ struct DeclaredAgentRow: View {
             }
         }
         .padding(.vertical, Quiet.Metrics.rowPad)
-        .frame(minHeight: Quiet.Metrics.row2)
-        .overlay(alignment: .bottom) {
-            if let team {
-                TeamStrip(team: team)
-                    .padding(.leading, RowSize.regular.mark(nested: depth > 0) + Quiet.Metrics.markGap)
-                    .padding(.bottom, -8)
-            }
-        }
-        .padding(.bottom, team == nil ? 0 : 8)
+        .rowRule()
         .accessibilityElement(children: .contain)
-        .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
+        .modifier(TeamIndent(depth: depth))
         .accessibilityIdentifier("declared-\(agent?.id ?? topic.id)")
+    }
+}
+
+/// A declared manager's team, folded and unfolded from its row: how many it has, and which need the owner.
+private struct TeamFoldLine: View {
+    var team: TeamFold
+
+    var body: some View {
+        Button(action: team.toggle) {
+            HStack(spacing: 4) {
+                Text(team.summary).font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Quiet.faint)
+                    .rotationEffect(.degrees(team.folded ? -90 : 0))
+            }
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(team.actionName)
+        .accessibilityValue(team.summary)
+        .accessibilityIdentifier("team-fold")
     }
 }
 
@@ -391,11 +385,13 @@ struct ProjectFileSection: View {
         let folded = FileFolds(foldsRaw).folded(file)
         let superseded = file.agents.filter { $0.state == .superseded }
         Section {
-            HStack(alignment: folded ? .center : .firstTextBaseline, spacing: 10) {
+            HStack(spacing: 10) {
                 Button { info = true } label: {
-                    HStack(alignment: folded ? .center : .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
                         Image(systemName: file.state == .trusted ? "checkmark.shield" : "doc.text")
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 16))
+                            .foregroundStyle(Quiet.ink2)
+                            .frame(width: Quiet.Metrics.icon, height: 20)
                         if folded { foldedLine } else { details }
                         Spacer(minLength: 4)
                     }
@@ -417,80 +413,76 @@ struct ProjectFileSection: View {
                     withAnimation(.snappy) { foldsRaw = folds.raw }
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(folded ? -90 : 0))
-                        .frame(minWidth: 32, minHeight: 32)
+                        .frame(width: 32, height: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(folded ? "Show vendetta.toml" : "Fold vendetta.toml")
                 .accessibilityIdentifier("file-section-fold")
             }
-            .padding(.vertical, folded ? 0 : 2)
+            .padding(.vertical, folded ? 0 : Quiet.Metrics.rowPad)
+            .rowRule()
             .contextMenu {
                 Button("Details", systemImage: "info.circle") { info = true }
                 if file.canUntrust {
                     Button("Stop Trusting…", systemImage: "xmark.shield", role: .destructive) { untrusting = true }
                 }
             }
+            .listRowInsets(TopicRow.insets)
             if !folded {
                 ForEach(file.pending, id: \.key) { item in
                     HStack {
-                        Text(file.label(item)).font(.subheadline)
+                        Text(file.label(item)).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
                         Spacer()
                         ApproveButton(file: file, item: item)
                     }
+                    .fileItem()
                 }
                 ForEach(superseded) { agent in
                     HStack {
-                        Text(agent.title).font(.subheadline)
+                        Text(agent.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
                         Spacer()
-                        Text(agent.detail).font(.caption).foregroundStyle(.secondary)
+                        Text(agent.detail).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                     }
+                    .fileItem()
                     .accessibilityElement(children: .combine)
                 }
             }
-        } header: {
-            if !folded { SectionLabel(title: "Project file").modifier(QuietHeader()) }
         }
         .modifier(TrustDialogs(file: file, trusting: $trusting, untrusting: $untrusting))
         .sheet(isPresented: $info) { ProjectFileInfo(folder: file.folder) }
     }
 
+    private var state: some View {
+        Text(file.stateLine).secondLine(file.error != nil ? Quiet.alarmInk : Quiet.ink2, weight: .medium).lineLimit(1)
+    }
+
+    private var name: some View {
+        Text("vendetta.toml").secondFont(.medium).monospaced().foregroundStyle(Quiet.ink).lineLimit(1).fixedSize()
+    }
+
     /// Folded: the file's name and state, nothing else.
     private var foldedLine: some View {
-        HStack(spacing: 6) {
-            Text("vendetta.toml").font(.subheadline.weight(.medium).monospaced()).foregroundStyle(Quiet.ink).lineLimit(1)
-            Text(file.stateLine)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(file.error != nil ? Quiet.alarm : Color.secondary)
-                .lineLimit(1)
+        HStack(spacing: 8) {
+            name
+            state
         }
         .accessibilityElement(children: .combine)
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("vendetta.toml").font(.body.weight(.medium).monospaced()).foregroundStyle(Quiet.ink).lineLimit(1).fixedSize()
-            Text(file.stateLine)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(file.error != nil ? Quiet.alarm : Color.secondary)
-            Text(file.folder).font(.caption.monospaced()).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.head)
+            name
+            state
             if file.error == nil && (file.state == .untrusted || file.state == .trusted) {
-                Text(counts).font(.caption).foregroundStyle(.secondary)
+                Text(counts).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
             }
-            Text(file.note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let error = file.error {
-                Text(error)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-            }
+            Text(file.folder).font(Quiet.Fonts.code).foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
+            Text(file.note).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).fixedSize(horizontal: false, vertical: true)
+            if let error = file.error { Text(error).font(Quiet.Fonts.code).foregroundStyle(Quiet.ink2).lineLimit(3) }
         }
     }
 
@@ -565,7 +557,7 @@ struct ProjectFileInfo: View {
                             .font(Quiet.Fonts.rowTitle)
                             .foregroundStyle(file.error != nil ? Quiet.alarm : Quiet.ink)
                         Text(file.note)
-                            .font(Quiet.Fonts.rowSecondary)
+                            .secondFont()
                             .foregroundStyle(Quiet.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -614,7 +606,7 @@ struct ProjectFileInfo: View {
                                     Text(agent.id).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
                                 }
                             }
-                            Text(file.run(agent)).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
+                            Text(file.run(agent)).secondFont().foregroundStyle(Quiet.ink2)
                             Text(agent.detail).font(Quiet.Fonts.meta)
                                 .foregroundStyle(agent.state == .failed ? Quiet.alarm : Quiet.muted)
                         }
@@ -628,7 +620,7 @@ struct ProjectFileInfo: View {
                     ForEach(file.schedules) { schedule in
                         VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                             Text(schedule.id).font(Quiet.Fonts.rowTitle.monospaced()).foregroundStyle(Quiet.ink)
-                            Text(schedule.when).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
+                            Text(schedule.when).secondFont().foregroundStyle(Quiet.ink2)
                             Text(schedule.target).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                             if let cwd = schedule.cwd {
                                 Text(cwd).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
@@ -659,21 +651,27 @@ struct ProjectFileInfo: View {
                     }
                 }
             }
-            .padding(.horizontal, Quiet.Metrics.gutter)
+            .padding(.horizontal, Quiet.Metrics.side)
             .padding(.bottom, 24)
         }
         .background(Quiet.paper)
     }
 
-    /// A section's label with how many it holds, in mono.
+    /// A section's label with how many it holds.
     private func fileSection(_ title: String, _ count: Int) -> some View {
-        SectionLabel(title: title) {
-            Text("\(count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
-        }
+        ListLabel(title, count: count).padding(.top, 12)
     }
 }
 
 extension View {
+    /// What a project file holds, beneath its row in the project.
+    fileprivate func fileItem() -> some View {
+        frame(minHeight: 48)
+            .padding(.leading, Quiet.Metrics.icon + Quiet.Metrics.iconGap)
+            .rowRule()
+            .listRowInsets(TopicRow.insets)
+    }
+
     /// A row of the project file sheet, with a hairline under all but the last.
     fileprivate func fileRow(last: Bool) -> some View {
         VStack(spacing: 0) {

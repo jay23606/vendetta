@@ -1,7 +1,7 @@
 import VendettaKit
 import SwiftUI
 
-/// An agent's timer in its chat, as Apple's Clock sets one: large light
+/// An agent's timer in its chat, in large light
 /// tabular numerals counting down with a small label, and one round Cancel in
 /// the running tone. Once done or cancelled it shows its length dimmed: ink
 /// weight shows the state. The clock keeps the width of its widest reading, so
@@ -77,7 +77,7 @@ struct TimerCard: View {
     private func label(_ state: Text?) -> some View {
         let name = Text(message.text.isEmpty ? "Timer" : message.text)
         return (state.map { $0 + Text(" · ") + name } ?? name)
-            .font(Quiet.Fonts.rowSecondary)
+            .secondFont()
             .foregroundStyle(timer.state == .running ? Quiet.ink2 : Quiet.muted)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)

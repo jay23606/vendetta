@@ -14,7 +14,6 @@ struct ChatListRow: View {
     }
 
     @Environment(AppModel.self) private var model
-    @Environment(\.rowSize) private var size
     var topic: Topic
     var title: String
     /// How deep beneath a top-level chat it is drawn.
@@ -27,12 +26,14 @@ struct ChatListRow: View {
     /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
     /// does not move, as while choosing or searching.
     var siblings: (() -> [String])? = nil
-    /// Its project's name, faint before its second line, in the By State list.
-    var projectName: String? = nil
+    /// Under its project's heading, which says the project.
+    var inProject = false
+    /// The hairline under it: none under a section's last row.
+    var rule = true
     var stop: (Topic) -> Void
 
     var body: some View {
-        let row = TopicRow(topic: topic, title: title, projectName: projectName, depth: depth).equatable()
+        let row = TopicRow(topic: topic, title: title, depth: depth, inProject: inProject, folded: team?.folded, rule: rule).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
@@ -42,32 +43,16 @@ struct ChatListRow: View {
         }
     }
 
-    /// The row; a manager's team control sits beside the row's own, never
-    /// over it, so each takes its own taps. While a row is dragged, the control hides.
-    /// The drag sits inside the indent, which sets the list row's insets: outside it, the
-    /// list loses them.
-    @ViewBuilder
+    /// The row; a manager's team control lies over its end, so each takes its own taps, and hides
+    /// while a row is dragged. The drag sits inside the indent, which sets the list row's insets:
+    /// outside it, the list loses them.
     private func content(_ row: some View) -> some View {
-        if let team {
-            VStack(alignment: .leading, spacing: 0) {
-                link(row)
-                // Across the title, under the row; while a row is dragged, it hides.
-                if model.rowDrag?.shown != true {
-                    TeamStrip(team: team)
-                        .padding(.leading, size.mark(nested: depth > 0) + size.gap)
-                        .padding(.top, 2 - size.pad())
-                }
+        link(row)
+            .overlay(alignment: .bottomTrailing) {
+                if let team, choice == nil, model.rowDrag?.shown != true { TeamFoldButton(team: team) }
             }
             .modifier(RowReorder(topic: topic.id, siblings: siblings))
-            .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
-            // On wide screens the whole row shows the selection, as a link's does;
-            // otherwise it is on the page as every other row.
-            .listRowBackground(model.wide && choice == nil && model.selection == .topic(topic.id) ? Quiet.paper3 : Color.clear)
-        } else {
-            link(row)
-            .modifier(RowReorder(topic: topic.id, siblings: siblings))
-            .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
-        }
+            .modifier(TeamIndent(depth: depth))
     }
 
     /// Opens the chat, or while choosing, chooses it. Beside a team's
@@ -79,7 +64,7 @@ struct ChatListRow: View {
                 HStack(spacing: 12) {
                     Image(systemName: choice.selected ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
-                        .foregroundStyle(choice.selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(choice.selected ? Quiet.ready : Quiet.faint)
                     row
                 }
                 .foregroundStyle(Color.primary)
@@ -103,81 +88,12 @@ struct ChatListRow: View {
     }
 }
 
-/// A row's place in a team: indented by its depth inside the list's own
-/// insets, with its team's rails behind it. The indent is padding rather than
-/// per-row insets so the rails are drawn from a known origin.
+/// A row's place in a team: a member's state sits under its manager's title.
 struct TeamIndent: ViewModifier {
-    @Environment(AppModel.self) private var model
-    @Environment(\.rowSize) private var size
-    var topic: Topic
     var depth: Int
-    /// The chats it is drawn beneath, the top first.
-    var ancestors: [String] = []
-    var team: TeamFold?
 
     func body(content: Content) -> some View {
-        let base = TopicRow.insets
-        if depth == 0 && (team == nil || team?.folded == true) {
-            content.listRowInsets(base)
-        } else {
-            content
-                .padding(.leading, TopicRow.insets(depth: depth).leading - base.leading)
-                .background { TeamRails(rails: rails, leading: base.leading, shrunk: model.rowDrag?.shown == true, size: size) }
-                .listRowInsets(base)
-        }
-    }
-
-    /// One rail for each manager above the row, in the faint rule colour,
-    /// under its mark; and its own, from beneath its mark, while its team
-    /// shows below it.
-    private var rails: [TeamRails.Rail] {
-        var rails: [TeamRails.Rail] = []
-        // Deeper than the list nests, the rest of a team shows at the last level.
-        for (level, id) in ancestors.suffix(depth).enumerated() {
-            guard let manager = model.listing.topics[id] else { continue }
-            rails.append(.init(level: level, fromMark: false))
-        }
-        if let team, !team.folded {
-            rails.append(.init(level: depth, fromMark: true))
-        }
-        return rails
-    }
-}
-
-/// A team's rails down the left of its rows, drawn behind the row and out
-/// through its leading inset: 2 pt, centred under each manager's mark, in
-/// the faint rule colour.
-struct TeamRails: View {
-    struct Rail: Hashable {
-        /// The manager's depth: where its mark sits.
-        var level: Int
-        /// The manager's own row: from beneath its mark down.
-        var fromMark: Bool
-    }
-
-    var rails: [Rail]
-    /// The row's leading inset, which the rails reach back through.
-    var leading: CGFloat
-    /// While a row is dragged, the marks are smaller.
-    var shrunk = false
-    var size = RowSize.regular
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(rails, id: \.self) { rail in
-                let mark = size.mark(nested: rail.level > 0, shrunk: shrunk) * min(scale, 1.6)
-                let x = TopicRow.insets(depth: rail.level).leading + mark / 2 - 1
-                Rectangle()
-                    .fill(Quiet.rule2)
-                    .frame(width: 2)
-                    .padding(.top, rail.fromMark ? size.pad(shrunk: shrunk) + mark + 6 : 0)
-                    .offset(x: x - leading)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        content.padding(.leading, TopicRow.indent(depth: depth)).listRowInsets(TopicRow.insets)
     }
 }
 
@@ -332,8 +248,8 @@ struct SelectionBar: View {
         let inTeams = selected.contains { $0.manager || !$0.managers.isEmpty }
         VStack(spacing: 6) {
             Text(status)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Quiet.Fonts.time)
+                .foregroundStyle(Quiet.muted)
                 .lineLimit(1)
                 .accessibilityIdentifier("selection-count")
             HStack(spacing: 4) {
@@ -353,8 +269,8 @@ struct SelectionBar: View {
         .padding(.top, 8)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .background(Quiet.paper)
+        .overlay(alignment: .top) { Hairline() }
         // A tap on it, a disabled action's included, never reaches the list beneath.
         .contentShape(Rectangle())
     }
@@ -375,7 +291,7 @@ struct SelectionBar: View {
                 Text(title).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(enabled ? Quiet.ink : Quiet.faint)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -419,7 +335,7 @@ struct RouteLink<Label: View>: View {
             .buttonStyle(.plain)
             .listRowBackground(
                 highlight
-                    ? (selected ? Color.app.opacity(0.18) : Color(uiColor: .secondarySystemGroupedBackground))
+                    ? (selected ? Quiet.paper3 : Color.clear)
                     : Color.clear)
             .accessibilityAddTraits(selected ? .isSelected : [])
         } else {

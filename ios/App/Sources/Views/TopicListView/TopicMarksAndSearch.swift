@@ -11,7 +11,7 @@ struct FileNeedTag: View {
         // The colour goes on the words alone: the ask tone, or alarm when the file doesn't check.
         Text(need.tag)
             .font(Quiet.Fonts.chip)
-            .foregroundStyle(need == .invalid ? Quiet.alarm : Quiet.ask)
+            .foregroundStyle(need == .invalid ? Quiet.alarmInk : Quiet.askInk)
             .lineLimit(1)
             .fixedSize()
             .layoutPriority(2)
@@ -31,7 +31,7 @@ struct ProjectStatusTag: View {
             Text(status.label)
         }
         .font(Quiet.Fonts.chip)
-        .foregroundStyle(status == .unreachable || status == .unavailable ? Quiet.alarm : Quiet.muted)
+        .foregroundStyle(status == .unreachable || status == .unavailable ? Quiet.alarmInk : Quiet.muted)
         .lineLimit(1)
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -60,13 +60,13 @@ struct KeptMark: View {
         if ephemeral && !kept {
             Image(systemName: "flame")
                 .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Quiet.muted)
                 .accessibilityLabel("Ephemeral")
                 .accessibilityIdentifier("ephemeral-mark")
         } else if kept {
             Image(systemName: "bookmark.fill")
                 .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Quiet.muted)
                 .accessibilityLabel("Kept")
                 .accessibilityIdentifier("kept-mark")
         }
@@ -93,7 +93,7 @@ struct SandboxMark: View {
                 if state, let label = sandbox.stateLabel { Text(name ? "· \(label)" : label).lineLimit(1).fixedSize() }
             }
             .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Quiet.muted)
             .opacity(dimmed ? 0.7 : 1)
             // The title keeps its room first.
             .layoutPriority(-1)
@@ -160,7 +160,7 @@ struct DeletesIn: View {
                 if let text = VendettaKit.deletesIn(deletesMs, now: context.date) {
                     Text(text)
                         .font(font.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Quiet.muted)
                         .lineLimit(1)
                         .fixedSize()
                         .accessibilityLabel("\(text). Keep it to stop that.")
@@ -183,7 +183,7 @@ struct StaleFor: View {
                 if let text = VendettaKit.staleFor(staleMs, now: context.date) {
                     Text(text)
                         .font(font.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Quiet.muted)
                         .lineLimit(1)
                         .fixedSize()
                         .accessibilityIdentifier("stale-for")
@@ -202,7 +202,7 @@ struct MutedMark: View {
         if topic.muted {
             Image(systemName: "bell.slash.fill")
                 .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Quiet.muted)
                 .accessibilityLabel("Muted")
                 .accessibilityIdentifier("muted-\(topic.id)")
         }
@@ -223,7 +223,7 @@ struct ReloadMark: View {
                 Image(systemName: "wrench.and.screwdriver.fill")
             }
             .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Quiet.muted)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Updating tools when idle")
             .accessibilityIdentifier("reload-\(topic.id)")
@@ -261,13 +261,13 @@ struct SearchHitRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(model.listing.displayName(hit.topic)).font(.caption.weight(.semibold)).lineLimit(1)
+                Text(model.listing.displayName(hit.topic)).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                 Spacer()
-                Text(hit.message.date, style: .date).font(.caption2).foregroundStyle(.secondary)
+                Text(hit.message.date, format: .dateTime.day().month(.abbreviated)).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                TeamTagMark(topic: hit.topic.flatMap { model.listing.topics[$0] }, size: 10, followed: true, opens: false)
-                Text(highlighted).font(.subheadline).lineLimit(3)
+                TeamTagMark(topic: hit.topic.flatMap { model.listing.topics[$0] }, followed: true, opens: false)
+                Text(highlighted).secondLine().lineLimit(3)
             }
         }
     }
@@ -275,47 +275,10 @@ struct SearchHitRow: View {
     var highlighted: AttributedString {
         var value = AttributedString(hit.snippet)
         if let range = value.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
-            value[range].backgroundColor = .yellow.opacity(0.4)
-            value[range].font = .subheadline.bold()
+            value[range].backgroundColor = Quiet.ask.opacity(0.28)
+            value[range].foregroundColor = Quiet.ink
         }
         return value
-    }
-}
-
-/// Where an agent runs, quietly: its worker's icon, with a box and its sandbox's name in one, as
-/// a row shows it before its folder and a header below its name. A worker the workers list
-/// lacks is named instead (`arch`, `arch/home`) after a rack or a box. The worker's name is
-/// VoiceOver's.
-struct PlaceMark: View {
-    var place: AgentPlace
-    /// Before a folder on the same line: a separator follows.
-    var separated = false
-    /// A named worker's rack; a sandbox's box always shows.
-    var symbol = true
-    var ink = Quiet.faint
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if let icon = place.icon {
-                WorkerGlyph(icon: icon, size: separated ? 11 : 12)
-                if let sandbox = place.sandboxName {
-                    Image(systemName: "shippingbox").padding(.leading, 2)
-                    Text(sandbox).lineLimit(1)
-                }
-            } else {
-                if symbol || place.sandbox { Image(systemName: place.symbol) }
-                Text(place.short).lineLimit(1)
-            }
-            if separated { Text("·").padding(.leading, 2) }
-        }
-        .font(separated ? Quiet.Fonts.meta : .caption)
-        .foregroundStyle(ink)
-        // Before a folder it stays whole; beside a name, the name keeps its room first.
-        .fixedSize(horizontal: separated, vertical: false)
-        .layoutPriority(separated ? 0 : -1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("On \(place.full)")
-        .accessibilityIdentifier("place-\(place.short)")
     }
 }
 
@@ -336,7 +299,7 @@ struct SharedMark: View {
                 if name { Text(shared.by).lineLimit(1) }
             }
             .font(.caption2.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Quiet.muted)
             .opacity(shared.state == .linked ? 1 : 0.55)
             .fixedSize()
             .accessibilityElement(children: .ignore)
@@ -356,7 +319,7 @@ struct SharedComposerNote: View {
             Text(note).fixedSize(horizontal: false, vertical: true)
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Quiet.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

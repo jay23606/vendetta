@@ -100,7 +100,7 @@ struct UiFilterBar: View {
                     ForEach(toggles) { FacetToggle(facet: $0, filter: scope.filter, set: scope.setFilter) }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.horizontal, scope.wide ? Quiet.Metrics.side : 16)
                 .padding(.top, 8)
                 .padding(.bottom, scope.wide ? 0 : 8)
             }
@@ -123,7 +123,7 @@ struct UiFilterBar: View {
                             }
                         }
                     }
-                    .padding(.horizontal, Quiet.Metrics.gutter)
+                    .padding(.horizontal, Quiet.Metrics.side)
                 }
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +132,7 @@ struct UiFilterBar: View {
             }
             let narrows = scope.filter.without(toggles).narrows
             ActiveFilters(facets: facets, filter: scope.filter, set: scope.setFilter, kept: Set(toggles.map(\.id)))
-                .padding(.horizontal, scope.wide ? Quiet.Metrics.gutter : 16)
+                .padding(.horizontal, scope.wide ? Quiet.Metrics.side : 16)
                 .padding(.bottom, narrows ? (scope.wide ? 10 : 8) : 0)
                 .padding(.top, narrows && !scope.wide ? 8 : 0)
         }
@@ -330,7 +330,7 @@ struct FilterSheet: View {
                         }
                     }
                 }
-                .padding(Quiet.Metrics.gutter)
+                .padding(Quiet.Metrics.side)
             }
             .navigationTitle("Filter")
             .navigationBarTitleDisplayMode(.inline)

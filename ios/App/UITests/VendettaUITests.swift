@@ -44,19 +44,23 @@ final class VendettaUITests: XCTestCase {
         super.tearDown()
     }
 
-    /// Opens the screen's floating menu and taps one of its options.
-    func choose(_ app: XCUIApplication, _ option: String) {
-        // The home screen's new agent is a button in its header.
-        if option == "new-agent", app.buttons["home-search"].waitForExistence(timeout: 5) {
-            app.buttons[option].tap()
+    /// Opens one of the app's screens as a phone does: its tab, or its row in More.
+    func goTo(_ app: XCUIApplication, _ screen: String) {
+        let tab = app.tabBars.buttons[screen]
+        if tab.waitForExistence(timeout: 5) {
+            tab.tap()
             return
         }
-        let menu = app.buttons["menu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        menu.tap()
-        let item = app.buttons[option]
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
-        item.tap()
+        app.tabBars.buttons["More"].tap()
+        let row = app.buttons[screen]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+    }
+
+    func startNewAgent(_ app: XCUIApplication) {
+        let button = app.buttons["new-agent"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
     }
 
     func screenshot(_ app: XCUIApplication, _ name: String) {
@@ -184,12 +188,12 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         chevron.tap()
         XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "the chevron folds")
-        XCTAssertFalse(app.buttons["project-menu"].exists, "and never opens the project")
+        XCTAssertFalse(app.buttons["project-actions"].exists, "and never opens the project")
         screenshot(app, "project-folded-by-chevron")
         // The header's button: its parts carry its identifier too, the colour bar beside the chevron's target.
         let header = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-shop'")).firstMatch
         header.tap()
-        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 5), "the header opens the project")
+        XCTAssertTrue(app.buttons["project-actions"].waitForExistence(timeout: 5), "the header opens the project")
         screenshot(app, "project-opened-by-header")
         if onScreen(app, header) && header.isHittable {
             // The sidebar beside the project: unfolded, then folded by the open project's header.
@@ -198,7 +202,7 @@ final class VendettaUITests: XCTestCase {
             header.tap()
             expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: rows)
             waitForExpectations(timeout: 5)
-            XCTAssertTrue(app.buttons["project-menu"].exists, "the project stays open")
+            XCTAssertTrue(app.buttons["project-actions"].exists, "the project stays open")
             screenshot(app, "open-project-folded-by-header")
         } else {
             // A phone: the project covers the list; back on it, the project is unfolded.
@@ -316,7 +320,7 @@ final class VendettaUITests: XCTestCase {
 
     func testANewChatGoesToChatsAndCanGoToTheMaster() {
         let app = launch()
-        choose(app, "new-agent")
+        startNewAgent(app)
         let project = app.buttons["new-chat-project"]
         XCTAssertTrue(project.waitForExistence(timeout: 5))
         XCTAssertEqual(project.value as? String, "Chats")
@@ -359,7 +363,7 @@ final class VendettaUITests: XCTestCase {
 
     func testANewManagerStartsWithItsRequest() {
         let app = launch()
-        choose(app, "new-agent")
+        startNewAgent(app)
         let kind = app.buttons["new-chat-kind"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
@@ -422,44 +426,52 @@ final class VendettaUITests: XCTestCase {
         let tasks = app.tabBars.buttons["Tasks"]
         XCTAssertTrue(tasks.waitForExistence(timeout: 5))
         tasks.tap()
-        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tasks-view"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Voice"].exists)
         app.tabBars.buttons["Inbox"].tap()
         app.tabBars.buttons["Voice"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Inbox"].isSelected, "Voice is an action: the tab stays")
+        let end = app.buttons["voice-end"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 10), "Voice starts voice mode")
+        screenshot(app, "voice-from-the-tab-bar")
+        end.tap()
+        let inbox = app.tabBars.buttons["Inbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: inbox)
+        waitForExpectations(timeout: 5) // Voice is an action: the tab stays.
+        XCTAssertTrue(app.buttons["home-grouping"].exists)
     }
 
-    /// The header's switch groups the list by state or by project, and the choice stays.
+    /// The title's menu groups the list by state or by project.
     func testTheGroupingSwitchChangesTheList() {
-        let app = launch("paired", ["-homeGrouping", "state"])
+        // No `-homeGrouping`: an argument outranks what the menu stores. Whichever it starts on, it goes there and back.
+        let app = launch()
         let grouping = app.buttons["home-grouping"]
         XCTAssertTrue(grouping.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["state-needs"].exists || app.otherElements["state-needs"].exists)
-        XCTAssertFalse(app.staticTexts["project-peak-coach"].exists)
-        grouping.tap()
-        app.buttons["By Project"].tap()
-        XCTAssertTrue(app.staticTexts["project-peak-coach"].waitForExistence(timeout: 5)
-            || app.buttons["project-peak-coach"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.otherElements["state-needs"].exists)
+        let start = grouping.value as? String ?? ""
+        for menu in start == "By State" ? ["By Project", "By State"] : ["By State", "By Project"] {
+            grouping.tap()
+            app.buttons[menu].tap()
+            let byState = app.buttons["state-needs_you"], byProject = app.buttons["project-new-vendetta"]
+            XCTAssertTrue((menu == "By State" ? byState : byProject).waitForExistence(timeout: 5), menu)
+            XCTAssertTrue((menu == "By State" ? byProject : byState).waitForNonExistence(timeout: 5), menu)
+        }
     }
 
-    /// A project's screen: its new agent, tasks, and schedules, in a menu of its own.
-    func testAProjectScreenHasItsOwnMenu() {
+    /// A project's screen: new agent in its bar, its tasks and schedules as rows.
+    func testAProjectScreenHasItsAgentsTasksAndSchedules() {
         let app = launch()
-        let menu = app.tabBars.buttons["More"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        let bar = app.tabBars.buttons["More"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
         // The header opens its project, a screen or more down the list.
-        // Its name, clear of the menu button, tapped where it shows: on the hosted simulator the
+        // Its name, clear of the tab bar, tapped where it shows: on the hosted simulator the
         // header's button reads unhittable even mid-screen.
         let coach = app.staticTexts["project-peak-coach"]
-        XCTAssertTrue(scroll(app) { onScreen(app, coach) && coach.frame.maxY < menu.frame.minY })
+        XCTAssertTrue(scroll(app) { onScreen(app, coach) && coach.frame.maxY < bar.frame.minY })
         coach.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let projectMenu = app.buttons["project-menu"]
-        XCTAssertTrue(projectMenu.waitForExistence(timeout: 5))
-        projectMenu.tap()
         XCTAssertTrue(app.buttons["project-new-agent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["project-tasks"].exists)
         XCTAssertTrue(app.buttons["project-schedules"].exists)
-        screenshot(app, "project-menu-open")
+        screenshot(app, "project")
         app.buttons["project-new-agent"].tap()
         let project = app.buttons["new-chat-project"]
         XCTAssertTrue(project.waitForExistence(timeout: 5))
@@ -502,7 +514,7 @@ final class VendettaUITests: XCTestCase {
 
     func testTheOverviewShowsLanesAndMovesBetweenThem() {
         let app = launch()
-        choose(app, "overview")
+        goTo(app, "more-overview")
         XCTAssertTrue(app.otherElements["plugin-page-dashboard-overview"].waitForExistence(timeout: 10))
         // Something needs the owner, so a phone opens on Needs you.
         XCTAssertTrue(app.buttons["lane-tab-needs"].waitForExistence(timeout: 5))
@@ -544,7 +556,7 @@ final class VendettaUITests: XCTestCase {
 
     func testTasksList() {
         let app = launch()
-        choose(app, "tasks")
+        goTo(app, "Tasks")
         // Every task, by project, personal first: a row is a button that reads its title and due date.
         let passport = app.buttons["task-task-passport"]
         XCTAssertTrue(passport.waitForExistence(timeout: 5))
@@ -556,7 +568,7 @@ final class VendettaUITests: XCTestCase {
 
     func testTasksAreTickedReopenedAndCreated() {
         let app = launch()
-        choose(app, "tasks")
+        goTo(app, "Tasks")
         let done = app.buttons["task-done-task-dentist"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         done.tap()
@@ -577,7 +589,7 @@ final class VendettaUITests: XCTestCase {
 
     func testUncertainScheduleRunsWaitForAcknowledgement() {
         let app = launch()
-        choose(app, "menu-schedules")
+        goTo(app, "more-schedules")
         let weekly = app.buttons["schedule-weekly-report"]
         XCTAssertTrue(weekly.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Needs attention"].exists)

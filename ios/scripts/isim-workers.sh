@@ -1,7 +1,6 @@
 #!/bin/bash
 # Workers in isim on the app's own mock (MockFleet, UITestScenario.swift): every chat's row and
-# header show its worker's icon in its name's place (desk Linux, vm macOS; `place-NAME`, the
-# name VoiceOver's); paired with worker desk itself
+# header name its worker in words, first in its place line; paired with worker desk itself
 # (MUX_FLEET_WORKER), vm's chat reads but takes no input, its menu keeping what reads it and Mute.
 # One isim process per case, all at once, driven from here and waiting on the screen. With SHOTS
 # set, the cases' screenshots are copied there.
@@ -15,13 +14,13 @@ has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -qF "$2" "$out/$1.txt"; }
 
 icons() {
-  until_has place-vm
+  until_has place-line
   look list; to "shot $out/list.png; openurl vendetta://topic/t-running"
   until_has chat-title
   look header; to "shot $out/header.png"
 }
 readonly_chat() {
-  until_has worker-mark-vm-unreachable
+  until_says "vm offline"
   to "openurl vendetta://topic/t-running"
   until_says "can't be reached from here, so this chat is read-only"
   look readonly; to "shot $out/readonly.png; tapid chat-actions"
@@ -33,8 +32,9 @@ drive icons icons MUX_FLEET=1
 drive readonly readonly_chat MUX_FLEET_WORKER=1
 cases_done
 
-check has list place-desk
-check has header place-vm
+check says list "desk · "
+check says list "vm · "
+check says header "vm"
 check not has readonly composer
 check has readonly unreachable-composer-note
 check has menu menu-Usage

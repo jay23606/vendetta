@@ -103,7 +103,7 @@ struct SearchSheet: View {
                         }
                         if options.isEmpty {
                             Text(busy ? "Searching…" : model.listing.topics.isEmpty && query.isEmpty ? "No chats yet." : "Nothing matches.")
-                                .font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted)
+                                .secondFont().foregroundStyle(Quiet.muted)
                                 .listRowSeparator(.hidden)
                                 .accessibilityIdentifier("search-none")
                         }
@@ -205,15 +205,13 @@ struct SearchSheet: View {
         .padding(.horizontal, 10)
         .frame(minHeight: 38)
         .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-        .padding(.horizontal, Quiet.Metrics.gutter)
+        .padding(.horizontal, Quiet.Metrics.side)
         .padding(.vertical, 8)
         .background(Quiet.paper)
     }
 
     private func label(_ title: String) -> some View {
-        SectionLabel(title: title) { EmptyView() }
-            .padding(.bottom, 4)
-            .quietHeaderSurface()
+        ListLabel(title).padding(.top, Quiet.Metrics.labelAbove).quietHeaderSurface()
     }
 
     @ViewBuilder
@@ -222,7 +220,7 @@ struct SearchSheet: View {
             Group {
                 switch option {
                 case .choice(let choice): SearchChoiceRow(choice: choice, provider: provider(choice))
-                case .hit(let hit): SearchHitRow(hit: hit, query: found.query).padding(.vertical, Quiet.Metrics.rowPad)
+                case .hit(let hit): SearchHitRow(hit: hit, query: found.query).padding(.vertical, Quiet.Metrics.rowPad).rowRule(leading: 0)
                 case .resume(let entry): HistoryRow(entry: entry)
                 }
             }
@@ -260,52 +258,35 @@ struct SearchSheet: View {
     }
 }
 
-/// A chat or project as the search lists it: its mark, its name, where it
-/// runs, its team, and its state.
+/// A chat or project as the search lists it: a chat with its state, where it runs and its team, a project with
+/// how many agents it has.
 struct SearchChoiceRow: View {
     @Environment(AppModel.self) private var model
     var choice: SearchChoice
     var provider: String
 
     var body: some View {
-        HStack(alignment: .center, spacing: Quiet.Metrics.markGap) {
+        Group {
             switch choice.kind {
             case .chat(let topic):
                 let state = model.shownState(topic)
-                AgentMark(topic: topic, state: state, symbol: topic.master ? "crown.fill" : nil, dimmed: choice.exited)
-                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                    HStack(spacing: 6) {
-                        Text(choice.title).font(Quiet.Fonts.rowTitle).lineLimit(1)
-                            .foregroundStyle(choice.exited ? Quiet.muted : Quiet.ink)
-                        Spacer(minLength: 4)
-                        Text(state.label).font(Quiet.Fonts.meta).foregroundStyle(state.tone).lineLimit(1).fixedSize()
-                        // At the line's end, where it always is.
-                        MutedMark(topic: topic)
-                    }
-                    HStack(spacing: 6) {
-                        ProjectMeta(
-                            project: topic.master ? "Master" : choice.project ?? "Other",
-                            color: choice.project.flatMap { model.projectColor($0) }, provider: provider)
-                        TeamTagMark(topic: topic, separated: true)
-                    }
-                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                AgentRow(topic: topic, title: choice.title, state: state, provider: provider.isEmpty ? nil : provider) {
+                    MutedMark(topic: topic, size: 11)
+                    Text(state.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.toneInk(state)).lineLimit(1).fixedSize()
+                } detail: {
+                    TeamTagMark(topic: topic)
                 }
             case .project(let agents):
-                let color = model.projectColor(choice.title)
-                RowMark(
-                    state: nil, symbol: "folder.fill", tint: color.map(Quiet.project), tile: color.map(Quiet.tile))
-                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                    HStack(spacing: 6) {
-                        Text(choice.title).font(Quiet.Fonts.rowTitle).lineLimit(1).foregroundStyle(Quiet.ink)
-                        Spacer(minLength: 4)
-                        Text(agents == 1 ? "1 agent" : "\(agents) agents").font(Quiet.Fonts.meta)
-                            .foregroundStyle(Quiet.muted).fixedSize()
-                    }
-                    Text("Project").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                HStack(spacing: Quiet.Metrics.iconGap) {
+                    Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
+                    Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(agents == 1 ? "1 agent" : "\(agents) agents").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
                 }
             }
         }
         .padding(.vertical, Quiet.Metrics.rowPad)
+        .rowRule()
         .accessibilityElement(children: .combine)
     }
 }

@@ -1,9 +1,7 @@
 import SwiftUI
 import VendettaKit
 
-/// What tapping a project's header in the list does: it opens the project and shows its rows;
-/// on the project already open (beside the list, in the sidebar), it hides them instead.
-/// A project's actions, from its header's `···` and its long press.
+/// A project's actions, from its heading's long press.
 struct ProjectMenu: View {
     @Environment(AppModel.self) private var model
     let project: String
@@ -34,6 +32,12 @@ struct ProjectMenu: View {
                 Label("Project Tasks", systemImage: "checklist")
             }
         }
+        // Schedules stay with their owner.
+        if model.listing.groups[group]?.sharedBy == nil {
+            Button { model.show(.projectSchedules(project)) } label: {
+                Label("Project Schedules", systemImage: "clock")
+            }
+        }
         // A shared project's, named with its sharer's person once the share says who.
         if let target = model.colorTarget(project, group: group) {
             ProjectColorMenu(project: target.project, person: target.person)
@@ -41,6 +45,8 @@ struct ProjectMenu: View {
     }
 }
 
+/// What tapping a project's heading in the list does: it opens the project and shows its rows;
+/// on the project already open (beside the list, in the sidebar), it hides them instead.
 struct ProjectHeaderTap: Equatable {
     /// Whether the tap opens the project.
     var opens: Bool
@@ -58,8 +64,7 @@ struct ProjectHeaderTap: Equatable {
     }
 }
 
-/// A project header's fold chevron: it folds and unfolds the project's rows, never opens it.
-/// The icon stays small; the target is 44×44 pt, reaching under the header's edges.
+/// A project heading's fold chevron, after its name: it folds and unfolds the project's rows, never opens it.
 struct FoldChevron: View {
     var project: String
     var folded: Bool
@@ -73,24 +78,20 @@ struct FoldChevron: View {
             toggle()
         } label: {
             Image(systemName: "chevron.down")
-                .font(.caption2.weight(.bold))
+                .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Quiet.faint)
                 .rotationEffect(.degrees(folded ? -90 : 0))
-                .padding(.leading, 11)
+                .padding(.leading, 8)
                 .frame(width: 44, height: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // Laid out as the 22×32 it looks; the rest of the target overlaps the gutter and the name.
-        .padding(.horizontal, -11)
-        .padding(.vertical, -6)
-        .zIndex(1)
         .accessibilityLabel(folded ? "Show \(project)'s \(noun)" : "Hide \(project)'s \(noun)")
         .accessibilityIdentifier("project-fold-\(project)")
     }
 }
 
-/// Search, title, tabs, toolbar, and refresh for the home screen.
+/// A chat's last messages, as its row's long press shows them.
 struct ChatPreview: View {
     @Environment(AppModel.self) private var model
     let topic: String?
@@ -143,18 +144,18 @@ struct ChatPreview: View {
 
 /// A placeholder row while the first sync is on its way.
 struct SkeletonRow: View {
-    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = Quiet.Metrics.mark
+    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = Quiet.Metrics.icon
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: Quiet.Metrics.markGap) {
-            Circle().fill(Quiet.paper2).frame(width: mark, height: mark)
+        HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
+            Circle().fill(Quiet.paper3).frame(width: mark, height: mark)
             VStack(alignment: .leading, spacing: 8) {
-                RoundedRectangle(cornerRadius: 3).fill(Quiet.paper2).frame(maxWidth: 160).frame(height: 12)
-                RoundedRectangle(cornerRadius: 3).fill(Quiet.paper2).frame(maxWidth: 220).frame(height: 10)
+                RoundedRectangle(cornerRadius: 3).fill(Quiet.paper3).frame(maxWidth: 160).frame(height: 12)
+                RoundedRectangle(cornerRadius: 3).fill(Quiet.paper3).frame(maxWidth: 220).frame(height: 10)
             }
-            .padding(.top, 6)
+            .padding(.top, 3)
         }
         .padding(.vertical, Quiet.Metrics.rowPad)
         .opacity(dim ? 0.5 : 1)
@@ -164,125 +165,44 @@ struct SkeletonRow: View {
     }
 }
 
+/// A project's heading in the By Project list: its name, how many agents, those that need the owner by
+/// state, and what its project file or sandbox needs.
 struct ProjectHeader: View {
-    @Environment(AppModel.self) private var model
     var section: TreeSection
-    /// Its agents by state; without it, how many chats it shows.
-    var summary: ProjectSummary? = nil
-    var collapsed = false
-    /// Whether the header draws its own fold chevron.
-    var chevron = true
+    /// Its agents by state.
+    var summary: ProjectSummary?
     var pinned = false
     /// What its vendetta.toml needs from the owner.
     var need: FileNeed? = nil
-    /// How much of the label the measured room keeps; without it, layout decides.
-    var fit: ProjectLabelFit? = nil
 
     var body: some View {
-        AdaptiveStack(spacing: 6) {
-            if chevron {
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Quiet.faint)
-                    .rotationEffect(.degrees(collapsed ? -90 : 0))
-            }
+        HStack(spacing: 6) {
             if pinned { PinnedMark() }
-            title
-            if let need { FileNeedTag(need: need) }
-            if let status = section.status { ProjectStatusTag(status: status) }
-            GroupMark(group: section.id)
-            // How many agents, faint, and only the most urgent state among them.
-            if section.status == nil || !section.topics.isEmpty {
+            Text(section.title).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).lineLimit(1)
+            if !section.topics.isEmpty {
                 HStack(spacing: 6) {
-                    Text("\(section.topics.count)")
-                        .font(Quiet.Fonts.count)
-                        .monospacedDigit()
-                        .foregroundStyle(Quiet.faint)
-                    if let state = summary?.counts.first?.state {
-                        StateGlyph(state: state, size: 14)
+                    Text("\(section.topics.count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
+                    ForEach(summary?.waiting.counts ?? [], id: \.state) { count in
+                        HStack(spacing: 3) {
+                            StateGlyph(state: count.state, size: 14)
+                            if count.count > 1 {
+                                Text("\(count.count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(count.state))
+                            }
+                        }
                     }
                 }
+                .fixedSize()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(summary?.spoken ?? "\(section.topics.count) agents")
                 .accessibilityIdentifier("project-counts-\(section.title)")
             }
-            Spacer()
+            if let need { FileNeedTag(need: need) }
+            if let status = section.status { ProjectStatusTag(status: status) }
+            GroupMark(group: section.id)
         }
         .textCase(nil)
-        .accessibilityIdentifier("project-\(section.title)")
-    }
-
-    @ViewBuilder private var title: some View {
-        let text = Text(section.title)
-            .font(Quiet.Fonts.section)
-            .foregroundStyle(Quiet.muted)
-            .lineLimit(1)
-            .layoutPriority(1)
-            .textCase(nil)
-        if let fit, let width = fit.titleWidth {
-            text.frame(width: width, alignment: .leading)
-        } else if fit != nil {
-            text.fixedSize()
-        } else {
-            text
-        }
-    }
-}
-
-/// How much of a project's label fits its room. The name says the most, so
-/// where room is short the task and schedule counts go first, then the exited
-/// count, then all but the counts that need the owner; only then is the name
-/// cut, and never below about 14 characters. Measured rather than left to
-/// layout priorities, which simulators and phones weigh differently.
-struct ProjectLabelFit: Equatable {
-    /// The task and schedule counts show.
-    var extras = true
-    /// The name's width when cut; nil when it shows whole.
-    var titleWidth: CGFloat?
-
-    init(
-        room: CGFloat, scale: CGFloat, title: String, pinned: Bool, need: FileNeed?, summary: ProjectSummary?,
-        tasks: Int, schedules: Int, plus: Bool
-    ) {
-        guard room > 0 else { return }
-        let section = UIFont.systemFont(ofSize: 15, weight: .semibold)
-        let figure = UIFont.monospacedSystemFont(ofSize: 12, weight: .semibold)
-        let chip = UIFont.systemFont(ofSize: 13, weight: .medium)
-        func width(_ text: String, _ font: UIFont) -> CGFloat {
-            ceil((text as NSString).size(withAttributes: [.font: font]).width) * scale
-        }
-        let gap: CGFloat = 6
-        // The fold chevron, `+`, and `···` with the stack's spacing, then what sits beside the name.
-        // The project's bar before its name, too.
-        var fixed: CGFloat = 22 + 2 + (plus ? 32 + 2 : 0) + 44 + 2 + 4 + 3 + 6
-        if pinned { fixed += 10 * scale + gap }
-        if let need { fixed += gap + width(need.tag, chip) }
-        // The agent count and the most urgent state's mark.
-        let counted = gap + width("99", figure) + gap + 9 * scale
-        func extra(_ count: Int) -> CGFloat { count > 0 ? 2 + max(30, 12 * scale + 3 + width("\(count)", figure)) : 0 }
-        let extrasWidth = extra(tasks) + extra(schedules)
-        let whole = width(title, section)
-        if fixed + extrasWidth + counted + whole <= room { return }
-        extras = false
-        if fixed + counted + whole <= room { return }
-        let least = title.count > 14 ? width(String(title.prefix(14)) + "…", section) : whole
-        titleWidth = min(whole, max(least, room - fixed - counted))
-    }
-}
-
-/// A count a project's label links to, such as its tasks: a muted symbol and a mono figure.
-struct HeaderCount: View {
-    var count: Int
-    var word: String
-
-    var body: some View {
-        Text("\(count) \(word)")
-            .font(Quiet.Fonts.meta)
-            .monospacedDigit()
-            .foregroundStyle(Quiet.faint)
-        .padding(.horizontal, 4)
-        .frame(minWidth: 30, minHeight: 32, alignment: .trailing)
         .contentShape(Rectangle())
+        .accessibilityIdentifier("project-\(section.title)")
     }
 }
 
@@ -297,9 +217,9 @@ struct NewAgentHere: View {
             action()
         } label: {
             Image(systemName: "plus")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Quiet.muted)
-                .frame(minWidth: 32, minHeight: 32)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Quiet.ink2)
+                .frame(width: 44, height: 36, alignment: .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

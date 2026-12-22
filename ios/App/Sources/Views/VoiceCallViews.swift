@@ -14,11 +14,11 @@ struct VoiceCallBar: View {
     var body: some View {
         let phase = call.phase
         VStack(spacing: 12) {
-            Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 36, height: 5)
+            Capsule().fill(Quiet.rule2).frame(width: 36, height: 5)
                 .accessibilityHidden(true)
             if showsChat {
                 Button { model.show(.topic(model.voiceCallTopic)) } label: {
-                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(name).secondFont(.semibold).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("voice-call-chat")
@@ -27,15 +27,15 @@ struct VoiceCallBar: View {
             VStack(spacing: 4) {
                 Text(status(phase)).font(.headline).accessibilityIdentifier("voice-call-status")
                 if let hint = hint(phase) {
-                    Text(hint).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(hint).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).multilineTextAlignment(.center)
                 }
             }
             if let caption = caption(phase) {
                 Text("“\(caption)”")
-                    .font(.subheadline)
+                    .secondFont()
                     .lineLimit(3)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(phase == .speaking ? .primary : .secondary)
+                    .foregroundStyle(phase == .speaking ? Quiet.ink : Quiet.ink2)
                     .accessibilityIdentifier("voice-call-caption")
             }
             controls
@@ -50,18 +50,18 @@ struct VoiceCallBar: View {
                 model.endVoiceCall()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .secondFont(.bold)
+                    .foregroundStyle(Quiet.ink2)
                     .frame(width: 32, height: 32)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    .background(Quiet.paper3, in: Circle())
             }
             .frame(minWidth: 44, minHeight: 44)
             .padding(10)
             .accessibilityLabel("End Voice Mode")
             .accessibilityIdentifier("voice-end")
         }
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .background(Quiet.paper)
+        .overlay(alignment: .top) { Hairline() }
         .offset(y: max(0, drag))
         // Swiping the panel down ends the call.
         .gesture(
@@ -87,7 +87,7 @@ struct VoiceCallBar: View {
                 .frame(width: 104, height: 104)
                 .scaleEffect(moving(phase) ? 1 + CGFloat(min(1, call.level * 3)) * 0.35 : 1)
                 .animation(.easeOut(duration: 0.12), value: call.level)
-            Circle().fill(color(phase).gradient).frame(width: 72, height: 72)
+            Circle().fill(color(phase)).frame(width: 72, height: 72)
             Image(systemName: Self.symbol(phase)).font(.system(size: 28, weight: .semibold)).foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -116,6 +116,7 @@ struct VoiceCallBar: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .tint(Quiet.ink)
             .accessibilityIdentifier("voice-call-mute")
             VoiceCallFocusMenu(call: call)
             Button(role: .destructive) {
@@ -125,7 +126,7 @@ struct VoiceCallBar: View {
                 Label("End", systemImage: "phone.down.fill").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .tint(Quiet.alarm)
             .accessibilityIdentifier("voice-call-end")
         }
         .controlSize(.large)
@@ -134,10 +135,9 @@ struct VoiceCallBar: View {
 
     private func color(_ phase: VoiceCall.Phase) -> Color {
         switch phase {
-        case .listening: .app
-        case .hearing: .red
-        case .speaking: .green
-        default: .gray
+        case .listening, .hearing: Quiet.live
+        case .speaking: Quiet.ready
+        default: Quiet.muted
         }
     }
 
@@ -205,6 +205,7 @@ private struct VoiceCallFocusMenu: View {
             Label("Talk To", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
+        .tint(Quiet.ink)
         .disabled(call.session == nil)
         .accessibilityIdentifier("voice-call-focus")
     }
@@ -230,16 +231,15 @@ struct VoiceCallPill: View {
         HStack(spacing: 10) {
             Image(systemName: VoiceCallBar.symbol(phase))
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Color.app)
+                .foregroundStyle(Quiet.ink2)
                 .frame(width: 36, height: 36)
-                .background(Color.app.opacity(0.15), in: Circle())
                 .accessibilityHidden(true)
             Button {
                 model.show(.topic(model.voiceCallTopic))
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(voiceCallName(model)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(voiceCallStatus(phase)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(voiceCallName(model)).secondFont(.semibold).lineLimit(1)
+                    Text(voiceCallStatus(phase)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -261,7 +261,7 @@ struct VoiceCallPill: View {
                 Image(systemName: "phone.down.fill")
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(Color.red, in: Circle())
+                    .background(Quiet.alarm, in: Circle())
             }
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)

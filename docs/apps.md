@@ -35,8 +35,8 @@ picture and title. Clicking or tapping a project's header opens it and shows its
 the project already open beside the list, it folds them instead (on the web, a click there
 unfolds them again). Its chevron folds or unfolds it on its own, without opening it.
 A project stays listed once all its chats are gone; open it to see its
-history and start a New Agent there. A manager's team folds under it: tap the thin strip
-under its row, remembered on the device. Folded, the strip ends with its members' counts
+history and start a New Agent there. A manager's team folds under it: tap the line
+under its row, remembered on the device. The line holds its members' counts
 by state, as a project's header counts its agents. A member of several managers shows beneath each.
 
 Each chat's row has two lines: a small mark for its state, its title (medium weight, bold
@@ -56,11 +56,18 @@ include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while A
 The desktop sidebar's footer lists every screen, the plugins' and the app's own, each with its
 status or count and its key (in the tooltip, and as a chip while Alt is held), then Settings.
 
-On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
-and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
-has the State and Projects switch, a Mark all as read button (it asks first; grey with nothing unread), search, and New Agent; under it every plugin screen (Overview,
-Changes, Issues, Resources, Apps, Usage, …) is one tap away with its figure or count. Swiping a row left shows Delete, Stop,
-and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
+On the iPhone and iPad a chat's row says where it runs in words: its harness's logo, its host,
+its sandbox behind a box, its project and its branch. The host shows in full; what comes last
+is cut first. A tab bar holds Inbox (with how many agents need you), Tasks, Voice, and More:
+every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or
+what it has new, then Schedules, History and Settings. More's own number counts what those
+screens have new.
+
+Tap the title **Inbox** to group the list by state or by project, and for History, Select Agents
+and Mark All as Read (it asks first). Tap a section's name to fold it, remembered on the device.
+Tap **Tasks** for the list or the calendar. A project's screen has its tasks and schedules as
+rows, then its agents; New Agent and its menu are at the top. Swiping a row left shows Delete,
+Stop, and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 **Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on
 this device: agents, team members, and project headers. Chats keep their size.

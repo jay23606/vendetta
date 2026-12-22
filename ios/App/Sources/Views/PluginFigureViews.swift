@@ -58,8 +58,8 @@ struct UiSectionHead: View {
             HStack(alignment: .center, spacing: 6) {
                 if let open {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Quiet.muted)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .frame(width: 12)
                 } else if chevronColumn {
@@ -69,8 +69,8 @@ struct UiSectionHead: View {
                     Circle().fill(UiTone.color(tone) ?? .clear).frame(width: 7, height: 7)
                 }
                 Text(node["title"].string ?? "")
-                    .font(depth > 0 ? Quiet.Fonts.meta.weight(.semibold) : Quiet.Fonts.section)
-                    .foregroundStyle(tone == "muted" ? Quiet.muted : Quiet.ink)
+                    .font(depth > 0 ? Quiet.Fonts.section : Quiet.Fonts.rowTitle)
+                    .foregroundStyle(tone == "muted" ? Quiet.ink2 : Quiet.ink)
                     .lineLimit(1)
                     .layoutPriority(1)
                 if !narrow, let subtitle {
@@ -196,7 +196,7 @@ struct UiSparklineView: View {
                         Text(title).font(Quiet.Fonts.label).foregroundStyle(Quiet.ink2).lineLimit(1)
                     }
                     if let caption = line.caption {
-                        Text(caption).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).lineLimit(1)
+                        Text(caption).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     if let text = line.text {
@@ -312,14 +312,14 @@ struct UiTableView: View {
         let columns = Array(table.columns.indices)
         VStack(alignment: .leading, spacing: 0) {
             if let title = table.title {
-                Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                    .padding(.top, 14).padding(.bottom, 4)
+                ListLabel(title)
+                    .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
             }
             if table.rows.isEmpty {
                 if let empty = table.empty {
                     Hairline()
-                    Text(empty).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint).padding(.vertical, 10)
+                    Text(empty).secondLine().padding(.vertical, 10)
                 }
             } else {
                 line(columns) { index in
@@ -365,7 +365,7 @@ struct UiTableView: View {
         let mono = column.end || cell.mono
         let color: Color = cell.faint ? Quiet.faint : row.muted ? Quiet.muted : (UiTone.color(cell.tone) ?? Quiet.ink)
         return Text(cell.text)
-            .font(mono ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
+            .font(mono ? Quiet.Fonts.time : Quiet.Fonts.value)
             .monospacedDigit()
             .foregroundStyle(color)
             .lineLimit(1)
