@@ -2,6 +2,7 @@
 // sent and the agent's answer, and the document a page runs in.
 import { type Message, type Pin, isBlank } from "./models";
 import * as kit from "./rust";
+import { PAGE_SCROLL } from "./pageScroll";
 
 /** A page's saved state is at most this many bytes of JSON. */
 export const PAGE_STATE_LIMIT = 256 * 1024;
@@ -136,7 +137,9 @@ const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src '
  * that opened the channel is gone too. A send counts only within five
  * seconds of the owner's own click or key press on the page. It reports the
  * page's height once the frame has a width: a frame not yet laid out is 0 px
- * wide, and the page would measure every word on a line of its own.
+ * wide, and the page would measure every word on a line of its own. What the
+ * page's code scrolls stays inside the page (`PAGE_SCROLL`), but for a moment
+ * after the owner's press, so a `#id` link they press moves the chat to it.
  */
 export function pageScript(token: string): string {
   return `(function(){
@@ -144,8 +147,7 @@ var token=${JSON.stringify(token)},window_=${PAGE_SEND_WINDOW},channel=new Messa
 var me=document.currentScript;if(me&&me.parentNode)me.parentNode.removeChild(me);
 parent.postMessage({vendettaPage:token,kind:"hello"},"*",[channel.port2]);
 function note(e){if(e.isTrusted)touched=Date.now()}
-addEventListener("click",note,true);addEventListener("keydown",note,true);
-var listeners=[];
+addEventListener("click",note,true);addEventListener("keydown",note,true);${PAGE_SCROLL}var listeners=[];
 port.onmessage=function(e){var d=e.data||{};if(d.method==="state"){listeners.slice().forEach(function(f){try{f(d.value===undefined?null:d.value)}catch(err){console.error(err)}});return}var w=waiting[d.id];if(!w)return;delete waiting[d.id];if(d.ok)w.resolve(d.value===undefined?null:d.value);else w.reject(new Error(d.message||"Vendetta refused it"))};
 function call(method,fields){return new Promise(function(resolve,reject){var id=String(++seq);waiting[id]={resolve:resolve,reject:reject};var m={id:id,method:method};for(var k in fields)m[k]=fields[k];port.postMessage(m)})}
 function send(text){

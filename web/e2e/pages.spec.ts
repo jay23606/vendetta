@@ -304,6 +304,93 @@ test("a link in a message opens the page the reply carries, or the one Vendetta'
   expect(page.context().pages()).toHaveLength(1);
 });
 
+/** A page longer than its card, what it brings into view far down it. */
+const SCROLL_TEST = `<!doctype html><html><head><title>Scroll test</title><style>body{margin:0}</style></head><body>
+<a id="link" href="#low">Down</a> <button id="press">Bring it up</button> <button id="late">Later</button>
+<div id="strip" style="width:200px;overflow:auto;white-space:nowrap"><span style="display:inline-block;width:900px">Wide</span><button id="chip">Chip</button></div>
+<div style="height:1200px"></div>
+<h2 id="low" tabindex="-1">Low words</h2><svg id="svg" tabindex="0" width="20" height="20"></svg><form id="form"><input id="must" required></form>
+<dialog id="dialog"><button id="ok">OK</button></dialog>
+<div style="height:900px"></div>
+<script>
+const low = document.getElementById("low");
+document.getElementById("press").onclick = () => low.scrollIntoView();
+document.getElementById("late").onclick = () => setTimeout(() => { low.scrollIntoView(); document.title = "done"; }, 1200);
+</script></body></html>`;
+
+test("a page's own script scrolls the page, and the chat only right after the owner's press on it", async ({ page }) => {
+  await open(page, "#/topic/t4");
+  await postPage(SCROLL_TEST, "t4", "2026-10-31-scroll-test.html");
+  for (let i = 0; i < 6; i++) await fetch(`${MOCK}/live`, { method: "POST", body: JSON.stringify({ message: { topic: "t4", text: "Words to read. ".repeat(120) } }) });
+  const card = page.locator(".page-card", { hasText: "Scroll test" });
+  await expect(card.locator(".page-frame__loading")).toHaveCount(0);
+  await chatAtRest(page);
+  const inside = (await (await card.locator("iframe").elementHandle())!.contentFrame())!;
+  const scroller = page.locator(".chat__scroll");
+  const place = () => scroller.evaluate((el) => el.scrollTop);
+  // The top of the page's frame shows at the chat's foot, the rest of it below.
+  const rest = async () => {
+    await inside.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      scrollTo(0, 0);
+    });
+    await card.locator("iframe").evaluate((frame) => {
+      const box = frame.closest(".chat__scroll")!;
+      box.scrollTop += frame.getBoundingClientRect().top - box.getBoundingClientRect().bottom + 160;
+    });
+    // A press of the round before no longer counts, and the chat's place is an old one.
+    await page.waitForTimeout(1100);
+    return place();
+  };
+  // Long enough for a jump, its word and its way back.
+  const later = () => page.waitForTimeout(250);
+  const scripts: [string, string, "low" | "top"][] = [
+    ["scrollIntoView", "low.scrollIntoView()", "low"],
+    ["scrollIntoViewIfNeeded", "low.scrollIntoViewIfNeeded()", "low"],
+    ["focus", "low.focus()", "low"],
+    ["an SVG's focus", "document.getElementById('svg').focus()", "low"],
+    ["a script's click on a link", "document.getElementById('link').click()", "low"],
+    ["a changed hash", "location.hash = 'low'", "low"],
+    ["an invalid form", "document.getElementById('form').reportValidity()", "top"],
+    ["an invalid submit", "document.getElementById('form').requestSubmit()", "top"],
+    ["a dialog", "document.getElementById('dialog').showModal()", "top"],
+  ];
+  for (const [name, script, ends] of scripts) {
+    const before = await rest();
+    await inside.evaluate(script);
+    await later();
+    expect(await place(), name).toBe(before);
+    const top = await inside.evaluate(() => scrollY);
+    if (ends === "low") expect(top, name).toBeGreaterThan(700);
+    else expect(top, name).toBe(0);
+  }
+  // The dialog opened as it does anywhere: its button has the focus.
+  expect(await inside.evaluate(() => document.activeElement?.id)).toBe("ok");
+  await inside.evaluate(() => document.querySelector("dialog")!.close());
+  // Its own boxes scroll as a browser scrolls them, sideways too.
+  const before = await rest();
+  await inside.evaluate(() => document.getElementById("chip")!.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  expect(await inside.evaluate(() => {
+    const [strip, chip] = ["strip", "chip"].map((id) => document.getElementById(id)!.getBoundingClientRect());
+    return Math.abs(strip.right - chip.right) < 2 && scrollY === 0;
+  })).toBe(true);
+  expect(await place()).toBe(before);
+  // The owner's press, on a link or a button, brings it to them; a second later the script is on its own again.
+  const frame = card.frameLocator("iframe");
+  for (const id of ["link", "press"]) {
+    const stood = await rest();
+    await frame.locator(`#${id}`).click();
+    await expect.poll(place, id).toBeGreaterThan(stood + 100);
+    expect(await inside.evaluate(() => Math.abs(document.getElementById("low")!.getBoundingClientRect().top)), id).toBeLessThan(2);
+  }
+  await rest();
+  await frame.locator("#late").click();
+  const stood = await place();
+  await expect.poll(() => inside.evaluate(() => document.title)).toBe("done");
+  await later();
+  expect(await place()).toBe(stood);
+});
+
 test("a link tapped in a page, or window.open from a tap, opens in a new tab, and the page stays where it is", async ({ page, context }) => {
   await context.route("https://example.com/**", (route) => route.fulfill({ body: "<title>Example</title>", contentType: "text/html" }));
   await open(page, "#/topic/t4");
