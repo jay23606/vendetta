@@ -66,10 +66,7 @@ pub fn layered_text(path: &std::path::Path, raw: &str) -> anyhow::Result<String>
     }
     let shared_path = shared_path(path);
     let shared = match std::fs::read_to_string(&shared_path) {
-        Ok(text) => Some(
-            toml::from_str::<toml::Table>(&text)
-                .with_context(|| format!("Parse {}", shared_path.display()))?,
-        ),
+        Ok(text) => Some(table(&text).with_context(|| format!("Parse {}", shared_path.display()))?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => {
             return Err(error).with_context(|| format!("Read {}", shared_path.display()));
@@ -81,12 +78,89 @@ pub fn layered_text(path: &std::path::Path, raw: &str) -> anyhow::Result<String>
     Ok(toml::to_string(&layered(own, shared))?)
 }
 
+/// `text` as TOML, or [`unread`]'s reason why it is not.
+pub fn table(text: &str) -> anyhow::Result<toml::Table> {
+    toml::from_str(text).map_err(|error| unread(&error, text))
+}
+
+/// Why `text` was not read: the line, its key, and what is wrong there. TOML's own error
+/// quotes the line, which may hold a password, to whoever reads the worker's log or a check.
+pub fn unread(error: &toml::de::Error, text: &str) -> anyhow::Error {
+    let why = without_strings(error.message());
+    match error.span() {
+        Some(span) => {
+            let before = text.bytes().take(span.start);
+            let line = before.filter(|byte| *byte == b'\n').count();
+            let key = text.lines().nth(line).and_then(key_of);
+            let key = key.map(|key| format!(", {key}")).unwrap_or_default();
+            anyhow::anyhow!("line {}{key}: {why}", line + 1)
+        }
+        None => anyhow::anyhow!(why),
+    }
+}
+
+/// The key `line` sets, when it is sure to be one: bare, with a value after it. A token
+/// may stand on a line of its own, or end in `=`.
+fn key_of(line: &str) -> Option<&str> {
+    let (key, value) = line.split_once('=')?;
+    let key = key.trim();
+    let bare = |letter: char| letter.is_ascii_alphanumeric() || "_-.".contains(letter);
+    let sure = !key.is_empty() && key.chars().all(bare) && !value.trim().is_empty();
+    (sure && !value.starts_with('=')).then_some(key)
+}
+
+/// `message` with each string value it quotes, as in `invalid type: string "x"`, left out.
+fn without_strings(message: &str) -> String {
+    let mut said = String::new();
+    let mut rest = message;
+    while let Some((before, quoted)) = rest.split_once("string \"") {
+        said.push_str(before);
+        said.push_str("a string");
+        let mut escaped = false;
+        let end = quoted.find(|letter| {
+            let ends = letter == '"' && !escaped;
+            escaped = letter == '\\' && !escaped;
+            ends
+        });
+        rest = end.map_or("", |end| &quoted[end + 1..]);
+    }
+    said + rest
+}
+
 #[cfg(test)]
 mod layer_tests {
     use super::*;
 
     fn table(text: &str) -> toml::Table {
         toml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn an_error_names_the_line_and_never_what_it_holds() {
+        for (text, line) in [
+            ("[env]\nA = 1\nAPI_KEY = sk-hunter2\n", "line 3, API_KEY: "),
+            ("[plugins.telegram]\ntoken = \"hunter2\n", "line 2, token: "),
+            // The `=` left out, or a token on a line of its own: no key is named.
+            ("[env]\nAPI_KEY \"hunter2=\"\n", "line 2: "),
+            ("[worker]\ntags = [\nhunter2==\n]\n", "line 3: "),
+            ("[env]\n[\"hunter2\"\n", "line 2: "),
+        ] {
+            let error = format!("{:?}", super::table(text).unwrap_err());
+            assert!(error.contains(line), "{error}");
+            assert!(!error.contains("hunter2"), "{error}");
+        }
+        #[derive(Debug, serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Typed {
+            on: bool,
+        }
+        let text = "on = \"hunter2\\\" more\"\n";
+        let error = unread(&toml::from_str::<Typed>(text).unwrap_err(), text).to_string();
+        assert!(error.starts_with("line 1, on: ") && error.contains("a string"));
+        assert!(
+            !error.contains("hunter2") && !error.contains("more"),
+            "{error}"
+        );
     }
 
     #[test]

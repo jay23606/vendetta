@@ -15,6 +15,7 @@ pub enum Command {
     /// Fleet installs waiting for you or failed on a worker: plugin, source,
     /// commit, what it asks for, and each worker's state.
     List {
+        /// Print them as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -23,6 +24,7 @@ pub enum Command {
     /// From an agent, asks the owner on a card in its chat; exits 75 with the
     /// request while they have not answered.
     Confirm {
+        /// The install, as `vendetta plugin fleet list` numbers it.
         id: u64,
         /// Confirm without asking, after reviewing `vendetta plugin fleet list`.
         #[arg(long)]
@@ -35,7 +37,10 @@ pub enum Command {
         request: Option<String>,
     },
     /// Have each worker that failed fleet install ID fetch and read it again.
-    Retry { id: u64 },
+    Retry {
+        /// The install, as `vendetta plugin fleet list` numbers it.
+        id: u64,
+    },
 }
 
 fn worker() -> Result<Client> {

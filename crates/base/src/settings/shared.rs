@@ -292,7 +292,7 @@ impl Layers {
         let table = |path: &std::path::Path| -> anyhow::Result<Option<toml::Table>> {
             match std::fs::read_to_string(path) {
                 Ok(text) => Ok(Some(
-                    text.parse()
+                    crate::config::table(&text)
                         .with_context(|| format!("Parse {}", path.display()))?,
                 )),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

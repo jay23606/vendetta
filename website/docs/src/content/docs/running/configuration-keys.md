@@ -397,7 +397,7 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.telegram] owner_id` | integer |  |  | Your Telegram user ID: only your messages reach agents. |
 | `[plugins.telegram] secret_approvals` | boolean | `true` | yes | Secret requests' approval cards show here; the apps' policy can turn them off too. |
 | `[plugins.telegram] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
-| `[plugins.telegram-group]` | table |  | some | Telegram group bridge settings under `[plugins.telegram-group]`. |
+| `[plugins.telegram-group]` | table |  | some | One agent shared in a Telegram group: people there mention it or reply to it. |
 | `[plugins.telegram-group] allowed_user_ids` | list of integer | `[]` |  | Default Telegram user IDs allowed to address agents in bound groups. |
 | `[plugins.telegram-group] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
 | `[plugins.telegram-group] enabled` | boolean | `true` | yes | Run the plugin. |

@@ -48,6 +48,7 @@ const GIT_LIMITS: Limits = Limits {
 
 /// Your own GitHub account: your repositories for new projects, and GitHub git for you and your sandboxes from your token.
 #[derive(Default, Deserialize, schemars::JsonSchema)]
+#[schemars(extend("required" = ["client_id"]))]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
     #[serde(rename = "enabled")]

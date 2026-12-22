@@ -6,8 +6,8 @@ description: What to check when an agent shows as unknown, pairing fails, pushes
 Symptoms and their causes. Start with these three commands; most answers below come from one of them.
 
 ```sh
-vendetta notify status   # is the worker running, and each plugin's state
-vendetta config check    # does the config parse
+vendetta status          # the worker, config, plugins, and coordinator, and what fixes each problem
+vendetta config check    # is the config valid, each plugin's settings included
 vendetta snapshot        # every agent as JSON, with where its state came from
 ```
 

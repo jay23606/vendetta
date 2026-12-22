@@ -24,6 +24,7 @@ on:
       - workflows/default/**
       - fixtures/**
       - config.example.toml
+      - docs/schema/config.schema.json
       - Cargo.toml
       - Cargo.lock
       - .dockerignore

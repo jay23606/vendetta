@@ -1,5 +1,35 @@
 # Configuration
 
+Change everyday settings with commands, and leave the file for the host itself:
+
+| To change | Run |
+| --- | --- |
+| Plugins: on, off, and what each needs | `vendetta plugin enable NAME`, `disable NAME`, `list` ([Plugins](plugins.md)) |
+| Skills and MCP servers for your agents | `vendetta skill`, `vendetta mcp` ([Skills and tools](skills-and-tools.md)) |
+| Workflows and a team's settings | `vendetta workflow` ([Workflows](workflows.md)) |
+| What people and projects get from you | `vendetta share`, `vendetta people` ([People](people.md)) |
+| Sandbox projects | `vendetta sandbox` ([Sandboxes](sandboxes.md)) |
+| Schedules | `vendetta schedule` ([Schedules](scheduling.md)) |
+| Any one key | `vendetta config set KEY VALUE` |
+| The host: programs and arguments, sandbox limits, VMs, SSH hosts, placement | `vendetta config edit` |
+
+`vendetta status` says how this host stands, and what to run for anything wrong.
+
+```sh
+vendetta config set auto_delete.enabled on
+vendetta config set auto_delete.skip_projects work notes   # a list: each entry in turn
+vendetta config set plugins.ntfy.url https://ntfy.sh/my-topic
+vendetta config unset auto_delete.after                    # back to its default
+```
+
+`set`, `unset`, and `edit` check the whole file before they write it, keep its comments and
+order, and have the worker apply it. Setting a plugin's key never turns the plugin on:
+`vendetta plugin enable NAME` does. A password or token is read from stdin (`vendetta config
+set KEY -`), never taken from the command line, and the file is then yours alone to read;
+most keys take a reference to one ([Secrets](secrets.md)).
+
+## The files
+
 Vendetta reads two config files:
 
 - **`~/.config/vendetta/config.toml`**: every worker's own. Agents, harnesses, plugins,
@@ -38,7 +68,7 @@ it; the Shared column of [Configuration keys](configuration-keys.md) says which 
 
 ```sh
 vendetta config show              # every value set, and where it comes from
-vendetta config show auto_delete  # one key or table
+vendetta config show auto_delete  # one key or table, its unset keys' defaults too
 ```
 
 Each value is marked `default`, `coordinator`, `coordinator, enforced`, or `this worker`.
@@ -57,9 +87,12 @@ A file with an error changes nothing: the worker keeps the last good one, logs w
 sends you an alert.
 
 ```sh
-vendetta config check    # parse and validate the file, [tui] and its profiles included, and shared.toml
+vendetta config check    # validate the file, its plugins' settings, [tui] and its profiles, and shared.toml
 vendetta config reload   # apply it now and print what changed
 ```
+
+A plugin whose own settings are wrong does not start, while the rest of the file applies:
+`check` names each one, and each setting a plugin that is on still needs, and fails.
 
 ### Tables
 

@@ -1077,8 +1077,8 @@ pub fn join(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => DEFAULT_CONFIG.to_owned(),
         Err(error) => return Err(error).with_context(|| format!("Read {}", path.display())),
     };
-    let current: toml::Table =
-        toml::from_str(&raw).with_context(|| format!("Parse {}", path.display()))?;
+    let current =
+        vendetta_base::config::table(&raw).with_context(|| format!("Parse {}", path.display()))?;
     ensure!(
         !current.contains_key("coordinator") && enrollment().is_none(),
         "This worker has joined a coordinator already: `vendetta coordinator leave` first"
