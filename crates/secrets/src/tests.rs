@@ -182,7 +182,7 @@ impl Providers for Fixture {
             _ => Vec::new(),
         })
     }
-    fn save(&self, _: &str, args: &SaveArgs, _: &super::Asker, _: &AtomicBool) -> Result<Item> {
+    fn save(&self, _: &str, args: &SaveArgs, _: &super::Asker, _: &AtomicBool) -> Result<Saved> {
         assert!(!args.fields.is_empty());
         assert!(args.fields.values().all(|value| value.expose() == VALUE));
         if let Some(failure) = self.fails.lock().unwrap().take() {
@@ -196,9 +196,12 @@ impl Providers for Fixture {
             .unwrap()
             .saved
             .push((args.vault.clone(), args.title.clone()));
-        Ok(Item {
-            fields: args.fields.keys().cloned().collect(),
-            ..item("i-new", (&args.vault, "?"), &args.title)
+        Ok(Saved {
+            item: Item {
+                fields: args.fields.keys().cloned().collect(),
+                ..item("i-new", (&args.vault, "?"), &args.title)
+            },
+            note_missing: false,
         })
     }
 }
@@ -1360,11 +1363,14 @@ fn two_surfaces_deciding_one_card_leave_one_outcome() {
 #[test]
 fn a_saves_reference_uses_the_id_where_its_title_repeats() {
     let setup = setup();
-    let (reference, item, _) = setup
+    let (reference, saved, _) = setup
         .secrets
         .save(&Who::Owner, save("Private", "Bank"), &stop())
         .unwrap();
-    assert_eq!(reference.to_string(), format!("test://Private/{}", item.id));
+    assert_eq!(
+        reference.to_string(),
+        format!("test://Private/{}", saved.item.id)
+    );
     let (reference, _, _) = setup
         .secrets
         .save(&Who::Owner, save("Private", "Fresh"), &stop())

@@ -80,6 +80,23 @@ fn a_plugin_saves_updates_and_reads_its_own_item() {
 }
 
 #[test]
+fn a_save_no_reference_could_name_is_refused_before_anything_is_saved() {
+    let (fake, declared) = (Fake::default(), Declares::default());
+    // Each letter is six bytes in a reference.
+    let vault = format!("local://{}", "é".repeat(100));
+    let error = call(
+        &fake,
+        &declared,
+        "tools",
+        "plugin_secret_save",
+        json!({"vault": vault, "title": "é".repeat(100), "fields": {"t": "1"}}),
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&error), Some(ErrorCode::Failed), "{error:#}");
+    assert!(fake.items.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_save_to_an_existing_title_is_refused() {
     let (fake, declared) = (Fake::default(), Declares::default());
     let save = json!({"vault": "local://MCP", "title": "brave", "fields": {"t": "1"}});

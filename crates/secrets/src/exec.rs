@@ -627,6 +627,12 @@ pub(crate) fn save(args: SaveArgs) -> Result<()> {
     let saved: SecretSaveAnswer =
         serde_json::from_value(answer).context("The worker's answer is not secret_save's")?;
     println!("Saved {}", saved.reference);
+    if saved.note_missing {
+        eprintln!(
+            "Its note was not saved: the password manager took the item, then failed to add it. \
+             Add it there, or ask the owner to."
+        );
+    }
     Ok(())
 }
 

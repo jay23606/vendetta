@@ -219,6 +219,9 @@ pub fn serve(
                 "A title is 1 to 256 bytes, no control characters"
             );
             check_fields(&call.fields)?;
+            // Before the item exists: from then on the answer names it, and never fails.
+            let reference = SecretRef::new(&scheme, &vault, &call.title, None)
+                .map_err(|_| coded(ErrorCode::Failed, "no reference can name the item"))?;
             owning(provide, &scheme, stop)?;
             let save = SaveArgs {
                 vault: vault.clone(),
@@ -239,7 +242,6 @@ pub fn serve(
                 stop,
             )?;
             let _: Saved = typed(answer, &scheme, SAVE)?;
-            let reference = SecretRef::new(&scheme, &vault, &call.title, None)?;
             Ok(json!({"reference": reference}))
         }
         wire::PLUGIN_SECRET_UPDATE => {
