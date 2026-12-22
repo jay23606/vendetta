@@ -11,83 +11,6 @@ final class NewAgentTests: XCTestCase {
         ProjectSession(name: "Vendetta", cwd: "/Users/me/projects/vendetta"),
     ]
 
-    static let placed: JSON = [
-        "default_provider": "claude", "ephemeral_after_ms": 1,
-        "providers": [
-            ["provider": "claude", "models": [["id": "opus", "name": "Opus", "login": "claude"]], "team": [:],
-             "logins": [
-                ["provider": "claude", "source": "own", "label": "Claude · This worker"],
-                ["provider": "claude", "source": "coordinator", "label": "Claude · Coordinator"],
-             ],
-             "default_login": ["provider": "claude", "source": "own"]],
-            ["provider": "omp", "models": [
-                ["id": "anthropic/opus", "name": "Opus", "login": "claude"],
-                ["id": "openai-codex/gpt-5.5", "name": "GPT-5.5", "login": "codex"],
-                ["id": "local/qwen", "name": "Qwen", "login": "native"],
-            ], "team": [:],
-             "logins": [
-                ["provider": "claude", "source": "own", "label": "Claude · This worker"],
-                ["provider": "claude", "source": "coordinator", "label": "Claude · Coordinator"],
-                ["provider": "codex", "source": "coordinator", "label": "Codex · Coordinator"],
-                ["provider": "native", "source": "own", "label": "omp's own login"],
-             ],
-             "default_login": ["provider": "claude", "source": "own"]],
-        ],
-        "placement": ["gpu-box": [
-            "claude": ["reason": "Claude stays off the GPU box"],
-            "omp": ["logins": [["provider": "claude", "source": "own", "reason": "Own Claude stays home"]],
-                    "default_login": ["provider": "codex", "source": "coordinator"]],
-        ]],
-    ]
-
-    /// The Login row: every login, the place's refusals with their reasons,
-    /// its default preselected, and a refused pick giving way to it.
-    func testLoginRowFollowsThePlace() throws {
-        let options = try XCTUnwrap(LaunchOptions(Self.placed))
-        let home = options.loginRow("omp", place: "host")
-        XCTAssertEqual(
-            home.logins.map(\.label),
-            ["Claude on this computer", "Claude on the coordinator", "Codex on the coordinator", "omp's own login"])
-        XCTAssertEqual(home.preselected?.id, "claude=own")
-        XCTAssertEqual(home.login("native=own")?.wire, ["provider": "native", "source": "own"])
-        let gpu = options.loginRow("omp", place: "gpu-box")
-        XCTAssertEqual(gpu.logins.map(\.reason), ["Own Claude stays home", nil, nil, nil])
-        XCTAssertEqual(gpu.preselected?.id, "codex=coordinator")
-        XCTAssertTrue(gpu.refuses("claude=own"))
-        XCTAssertEqual(gpu.login("claude=own")?.id, "codex=coordinator")
-        XCTAssertEqual(gpu.login("claude=coordinator")?.id, "claude=coordinator")
-        XCTAssertEqual(options.loginRow("claude", place: nil).preselected?.label, "Claude on this computer")
-    }
-
-    /// A refused harness says why, and the sheet moves to an allowed one.
-    func testRefusedHarnessGivesWay() throws {
-        let options = try XCTUnwrap(LaunchOptions(Self.placed))
-        XCTAssertEqual(options.harnessDenied("", place: "gpu-box"), "Claude stays off the GPU box")
-        XCTAssertNil(options.harnessDenied("omp", place: "gpu-box"))
-        XCTAssertNil(options.harnessDenied("claude", place: "host"))
-        XCTAssertEqual(options.allowedProvider("", place: "gpu-box"), "omp")
-        XCTAssertEqual(options.allowedProvider("claude", place: "host"), "claude")
-    }
-
-    /// Under the choices, one line per refusal: harnesses, then the chosen one's logins.
-    func testPlacementNotesSayWhatThePlaceRefuses() throws {
-        let options = try XCTUnwrap(LaunchOptions(Self.placed))
-        XCTAssertEqual(
-            options.placementNotes("omp", place: "gpu-box", host: "gpu-box") { $0 },
-            ["claude can't start here: Claude stays off the GPU box",
-             "Claude on gpu-box can't be used here: Own Claude stays home"])
-        XCTAssertEqual(options.placementNotes("omp", place: "host") { $0 }, [])
-    }
-
-    /// The models shown are the picked login's.
-    func testModelsFollowTheLogin() throws {
-        let options = try XCTUnwrap(LaunchOptions(Self.placed))
-        let row = options.loginRow("omp", place: nil)
-        XCTAssertEqual(options.choices(for: "omp", on: row.login("codex=coordinator"))?.models.map(\.id), ["openai-codex/gpt-5.5"])
-        XCTAssertEqual(options.choices(for: "omp", on: row.login("native=own"))?.models.map(\.id), ["local/qwen"])
-        XCTAssertEqual(options.choices(for: "omp", on: nil)?.models.count, 3)
-    }
-
     /// A running agent's logins as its details say them.
     func testRunningAgentsLogins() throws {
         let reply: JSON = ["provider": "omp", "logins": [
@@ -169,7 +92,7 @@ final class NewAgentTests: XCTestCase {
             "Now on Sonnet 5.5")
     }
 
-    /// A model picked before a newer list drops it keeps its name, on its login too and through later lists.
+    /// A model picked before a newer list drops it keeps its name through later lists.
     func testAModelANewerListDropsKeepsItsName() throws {
         func listing(_ id: String, _ name: String) throws -> LaunchOptions {
             try XCTUnwrap(LaunchOptions([
@@ -180,7 +103,7 @@ final class NewAgentTests: XCTestCase {
         let old = try listing("claude-opus-5-5", "Opus 5.5")
         let new = try listing("claude-opus-5-6", "Opus 5.6")
         for options in [new.naming(from: old), new.naming(from: new.naming(from: old))] {
-            let choices = try XCTUnwrap(options.with(harnesses: []).choices(for: "", on: LaunchLogin(provider: "claude", source: "own", label: "Claude · This worker")))
+            let choices = try XCTUnwrap(options.with(harnesses: []).choices(for: ""))
             XCTAssertEqual(choices.models.map(\.id), ["claude-opus-5-6"])
             XCTAssertFalse(choices.suggests("claude-opus-5-5"))
             XCTAssertEqual(choices.name("claude-opus-5-5"), "Opus 5.5")
@@ -209,42 +132,9 @@ final class NewAgentTests: XCTestCase {
         XCTAssertFalse(list.has("pi-agent", "launch"))
         XCTAssertTrue(list.has("claude", "sandboxes"))
         XCTAssertEqual(list.launchable.map(\.id), ["claude", "codex", "opencode"])
-        XCTAssertEqual(list.inSandboxes.map(\.id), ["claude"])
         XCTAssertEqual(ScheduleTarget.new.providers, ["claude", "codex", "opencode"])
         XCTAssertEqual(ScheduleTarget.reuse.providers, ["claude", "codex"])
         XCTAssertEqual(ScheduleTarget.session.providers, ["claude", "codex", "opencode", "agy"])
-    }
-
-    /// A sandbox launch takes the chosen harness, else the default, else Claude,
-    /// whatever order the list has, else the first sandboxes run.
-    func testASandboxLaunchFallsBackToClaudeWhateverTheOrder() {
-        let list = harnesses([
-            ["id": "codex", "name": "Codex", "capabilities": ["launch"], "efforts": [], "launchable": true, "running": true],
-            ["id": "omp", "name": "OMP", "capabilities": ["launch", "sandboxes"], "efforts": [], "launchable": true, "running": true],
-            ["id": "claude", "name": "Claude", "capabilities": ["launch", "sandboxes"], "efforts": [], "launchable": true, "running": true],
-        ])
-        XCTAssertEqual(list.sandboxProvider("omp", default: "claude"), "omp")
-        XCTAssertEqual(list.sandboxProvider("codex", default: "omp"), "omp")
-        XCTAssertEqual(list.sandboxProvider("codex", default: "codex"), "claude")
-        XCTAssertEqual(list.sandboxProvider("", default: nil), "claude")
-        let ompOnly = harnesses([
-            ["id": "omp", "name": "OMP", "capabilities": ["launch", "sandboxes"], "efforts": [], "launchable": true, "running": true],
-        ])
-        XCTAssertEqual(ompOnly.sandboxProvider("codex", default: "codex"), "omp")
-        XCTAssertNil(harnesses([]).sandboxProvider("claude", default: "claude"))
-    }
-
-    /// Changing provider keeps only the choices the new one takes.
-    func testChangingProviderResetsWhatNoLongerApplies() {
-        let claude = options.choices(for: "claude"), codex = options.choices(for: "codex")
-        let opencode = options.choices(for: "opencode")
-        let pick = LaunchPick(model: "opus", effort: "high")
-        XCTAssertEqual(pick.kept(from: options.choices(for: ""), to: claude), pick)
-        XCTAssertEqual(LaunchPick(model: "my-model", effort: "max").kept(from: claude, to: claude), LaunchPick(model: "my-model", effort: "max"))
-        XCTAssertEqual(pick.kept(from: claude, to: codex), LaunchPick(model: nil, effort: "high"))
-        XCTAssertEqual(LaunchPick(model: "claude-sonnet-5-5", effort: "low").kept(from: claude, to: opencode), LaunchPick(model: "claude-sonnet-5-5", effort: nil))
-        XCTAssertEqual(LaunchPick(model: "typed", effort: "max").kept(from: claude, to: codex), LaunchPick())
-        XCTAssertEqual(pick.kept(from: claude, to: nil), LaunchPick())
     }
 
     /// A typed model is one word the worker would take.
@@ -255,18 +145,6 @@ final class NewAgentTests: XCTestCase {
         XCTAssertNil(LaunchPick.model("two words"))
         XCTAssertNil(LaunchPick.model("--yolo"))
         XCTAssertNil(LaunchPick.model(String(repeating: "m", count: 257)))
-    }
-
-    /// A new manager's team choice goes with its create only with the parts chosen.
-    func testANewManagersTeamSendsOnlyWhatWasChosen() {
-        XCTAssertNil(TeamChoices.create(provider: "claude", LaunchPick()))
-        XCTAssertEqual(TeamChoices.create(provider: "claude", LaunchPick(effort: "max")), ["claude": ["effort": "max"]])
-        XCTAssertEqual(
-            TeamChoices.create(provider: "codex", LaunchPick(model: "gpt-5.5", effort: "high")),
-            ["codex": ["model": "gpt-5.5", "effort": "high"]])
-        // Changing provider keeps only what the new one takes, as the agent's own choice does.
-        let claude = options.choices(for: "claude"), codex = options.choices(for: "codex")
-        XCTAssertEqual(LaunchPick(model: "opus", effort: "max").kept(from: claude, to: codex), LaunchPick())
     }
 
     /// Unset shows "Default", with the config's fallback when there is one.
@@ -348,7 +226,6 @@ final class NewAgentTests: XCTestCase {
         ]
         let offered = ProjectSession.launchable(listed)
         XCTAssertEqual(offered.map(\.name), [Kit.constants.chats, "shop"])
-        XCTAssertEqual(offered.first?.createArgs(place: nil), [:])
         XCTAssertTrue(offered.first?.isChats ?? false)
         // Another person's shared project of that name is theirs, not one's own Chats.
         XCTAssertFalse(ProjectSession(name: Kit.constants.chats, cwd: "", group: "g1", sharedBy: "Ana").isChats)
@@ -458,24 +335,6 @@ final class NewAgentTests: XCTestCase {
         XCTAssertFalse(ProjectSession(name: "shop", cwd: "", group: "g1", sharedBy: "Ana").offersPlaces)
     }
 
-    /// Chats names nothing; a record its id, and its place away from the
-    /// default; a sandbox project the records do not list its folder.
-    func testCreateNamesTheRecordAndPlace() throws {
-        let list = ProjectSession.list(Self.records)
-        XCTAssertEqual(list[0].createArgs(place: "host"), [:])
-        XCTAssertEqual(list[1].createArgs(place: nil), ["project_id": "git:https://forge.test/me/shop"])
-        XCTAssertEqual(list[1].createArgs(place: "gpu"), ["project_id": "git:https://forge.test/me/shop"])
-        XCTAssertEqual(list[1].createArgs(place: "host"), ["project_id": "git:https://forge.test/me/shop", "place": "host"])
-        XCTAssertEqual(list[1].createArgs(place: "nowhere"), ["project_id": "git:https://forge.test/me/shop"])
-        // A default its places do not list (a sandbox running another
-        // project) never runs: the place shown does.
-        var stale = list[1]
-        stale.defaultPlace = "company"
-        let shown = try XCTUnwrap(stale.place(nil)?.place)
-        XCTAssertEqual(stale.createArgs(place: nil), ["project_id": "git:https://forge.test/me/shop", "place": .string(shown)])
-        XCTAssertEqual(ProjectSession(name: "soup", cwd: "/p/soup").createArgs(place: nil), ["project": "soup", "cwd": "/p/soup"])
-    }
-
     /// The place a chat runs on, by its worker and sandbox (fixtures/kit/placement.json).
     func testAChatsPlaceIsItsWorkersAndSandboxes() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -492,7 +351,7 @@ final class NewAgentTests: XCTestCase {
     }
 
     /// On a coordinator Chats lists each worker as a place: those that take a chat are offered,
-    /// and one away from this worker's own starts with Chats' id and the place.
+    /// for a new chat to pick from.
     func testChatsOffersTheWorkersThatTakeAChat() throws {
         let fleet: JSON = [
             "projects": [
@@ -513,11 +372,6 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(chats.place(nil)?.place, "desk")
         XCTAssertTrue(chats.places.allSatisfy { shown($0, chats: true).starts })
         XCTAssertEqual(shown(chats.places[1], chats: true).status, "In a folder of its own there")
-        // It starts where the form says, its default too.
-        XCTAssertEqual(chats.createArgs(place: nil), ["project_id": "chats", "place": "desk"])
-        XCTAssertEqual(chats.createArgs(place: "vm/build"), ["project_id": "chats", "place": "vm/build"])
-        XCTAssertEqual(chats.createArgs(place: "vm"), ["project_id": "chats", "place": "vm"])
-        XCTAssertEqual(chats.createArgs(place: "mac"), ["project_id": "chats", "place": "desk"])
         // A coordinator names a worker's place plainly and a sandbox on it.
         XCTAssertEqual(ProjectPlace.title("desk"), "desk")
         XCTAssertEqual(ProjectPlace.title("vm/build"), "build on vm")

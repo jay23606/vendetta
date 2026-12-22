@@ -2,7 +2,7 @@
 //! `placement` (docs/app-protocol.md, "Options"), as every app grays it, and
 //! which of a project's places a chat runs on (`fixtures/kit/placement.json`).
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use vendetta_app_wire::{LaunchOptions, PlaceKind, ProjectPlace};
 
 use crate::launch::HOST;
@@ -49,21 +49,9 @@ pub fn place_of_chat(places: &[ProjectPlace], chat: &KitChatPlace) -> Option<Str
         .map(|place| place.place.clone())
 }
 
-/// What placement rules say of a harness on a place.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct KitPlacementVerdict {
-    /// The harness may not start there: show it grayed with `reason`.
-    pub denied: bool,
-    pub reason: Option<String>,
-}
-
-/// What placement rules say of `provider` on `place` (empty: the host).
-pub fn verdict(options: &LaunchOptions, place: &str, provider: &str) -> KitPlacementVerdict {
-    let reason = crate::logins::verdict_of(options, place, provider)
-        .and_then(|verdict| verdict.reason.clone());
-    KitPlacementVerdict {
-        denied: reason.is_some(),
-        reason,
-    }
+/// Why placement rules keep `provider` off `place`; none where it may start.
+pub fn denied(options: &LaunchOptions, place: &str, provider: &str) -> Option<String> {
+    crate::logins::verdict_of(options, place, provider)?
+        .reason
+        .clone()
 }

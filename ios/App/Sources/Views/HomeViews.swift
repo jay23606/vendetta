@@ -206,8 +206,8 @@ struct HistoryRow: View {
 
 /// Starts an agent in any project, including ones without agents right now,
 /// or a manager: an agent with a team of others and the owner's request.
-/// What it runs with comes first, then the projects, most recently used
-/// first and searched from the bar that always shows.
+/// The projects come first, most recently used first and searched from the bar
+/// that always shows, then its host and what it runs on.
 struct NewAgentSheet: View {
     enum Kind: String, CaseIterable, Identifiable {
         case agent = "Agent", manager = "Manager"
@@ -226,21 +226,12 @@ struct NewAgentSheet: View {
     @State private var team: [String]
     /// What the owner asks a new manager to do.
     @State private var request = ""
-    /// The project a new manager starts in, chosen before starting it.
-    @State private var chosen: String?
-    /// The place picked for the chosen project; nil is its default.
-    @State private var chosenPlace: String?
+    /// What it starts with, as picked.
+    @State private var form = NewAgentForm(elseChats: false)
     @State private var pickingPlace = false
     @State private var query = ""
     /// The projects the query finds, found as either changes.
     @State private var search = ProjectSearch()
-    @State private var provider = ""
-    /// The model and effort chosen; nil leaves the provider's own.
-    @State private var pick = LaunchPick()
-    /// The login picked (a `LaunchLogin` id); nil takes the row's preselected one.
-    @State private var login: String?
-    /// What a new manager's agents of its provider run with; nil leaves the config's.
-    @State private var teamPick = LaunchPick()
     @State private var typingModel = false
     /// The model being typed is the team's, not the agent's own.
     @State private var typingTeam = false
@@ -280,80 +271,53 @@ struct NewAgentSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search projects")
             .onChange(of: query, initial: true) { search.query = query }
-            .onChange(of: launchProjects, initial: true) { search.projects = launchProjects }
+            .onChange(of: form.known.projects, initial: true) { search.projects = form.known.projects }
             .navigationTitle(managing ? "New manager" : "New agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 // A manager always waits for Start; an agent does when its project was named,
                 // or once a project that asks where is chosen.
-                if managing || project != nil || chosenSession?.offersPlaces == true {
+                if picking {
                     ToolbarItem(placement: .confirmationAction) {
-                        let session = launchProjects.first { $0.name == chosen }
+                        let session = form.project
                         Button {
                             guard let session else { return }
-                            if managing { startManager(session) } else { start(session) }
+                            start(session)
                         } label: {
                             if starting != nil { ProgressView() } else { Text("Start") }
                         }
                         .fontWeight(.semibold)
-                        .disabled(session == nil || starting != nil || placeRefuses || harnessRefuses)
+                        .disabled(form.shown.refused != nil || starting != nil)
                         .accessibilityLabel(session.map { "Start the \(managing ? "manager" : "agent") in \($0.name)" } ?? "Start")
                         .accessibilityIdentifier(managing ? "start-manager" : "start-agent")
                     }
                 }
             }
-            .onChange(of: provider) { old, new in
-                let options = model.launchOptions
-                // A harness the place refuses takes no pick, wherever a menu lets it through.
-                if options?.harnessDenied(new, place: placeName) != nil, options?.harnessDenied(old, place: placeName) == nil {
-                    provider = old
-                    return
-                }
-                pick = pick.kept(from: options?.choices(for: old), to: options?.choices(for: new))
-                teamPick = teamPick.kept(from: options?.choices(for: old), to: options?.choices(for: new))
-                // Another harness starts on its own default login.
-                login = nil
-            }
-            // Another place re-grays: a harness or login it refuses gives way to the default allowed one.
-            .onChange(of: PlacementKey(place: placeName, options: model.launchOptions != nil), initial: true) {
-                guard let options = model.launchOptions, !inSandbox else { return }
-                provider = options.allowedProvider(provider, place: placeName)
-                if options.loginRow(provider, place: placeName).refuses(login) { login = nil }
-            }
-            // Models follow the login: one the picked login does not run gives way to Default.
-            .onChange(of: pickedLogin) {
-                guard let options = model.launchOptions, let id = pick.model, options.choices(for: provider)?.suggests(id) == true
-                else { return }
-                if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
-            }
+            .onChange(of: model.newAgentKnown, initial: true) { _, known in form.know(known) }
+            .onChange(of: kind, initial: true) { form.manager = kind == .manager }
             .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
                 TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 Button("Use") {
                     guard let typed = typedModel.model else { return }
-                    if typingTeam { teamPick.model = typed } else { pick.model = typed }
+                    if typingTeam { form.teamPick.model = typed } else { form.agentPick.model = typed }
                 }
                 .disabled(typedModel.model == nil)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Any model \(model.harnessName(effectiveProvider)) takes: one word, as its --model flag names it.")
+                Text("Any model \(model.harnessName(form.shown.runs)) takes: one word, as its --model flag names it.")
             }
             .task {
                 // A manager starts where the first of its team runs, unless a project was named.
-                chosen = project ?? team.first.flatMap { model.listing.topics[$0] }.map(model.listing.projectName)
+                if let from = project ?? team.first.flatMap({ model.listing.topics[$0] }).map(model.listing.projectName) {
+                    form.open(from: from)
+                }
                 await model.refreshProjects()
             }
-            // Another project starts on its own default.
-            .onChange(of: chosen) { chosenPlace = nil }
             .sheet(isPresented: $pickingPlace) {
-                if let session = chosenSession, let place = session.place(chosenPlace) {
-                    PlacePickerSheet(project: session, chosen: place.place) { picked in
-                        chosenPlace = picked == session.defaultPlace ? nil : picked
-                    }
-                    .presentationDetents([.medium, .large])
-                }
+                PlacePickerSheet(form: form) { form.pick(place: $0) }.presentationDetents([.medium, .large])
             }
         }
     }
@@ -372,25 +336,12 @@ struct NewAgentSheet: View {
         }
         projectSection
         placeSection
-        if !managing {
-            Section {
-                launchChoices
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-            }
-        } else {
-            Section {
-                launchChoices
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
-                teamChoices
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-            } footer: {
-                Text(
-                    "A manager runs other agents in its project for you, with standing instructions like the Master's and your request. "
-                        + "The agents it starts run on the team model and effort unless it picks others.")
-            }
+        Section {
+            launchChoices
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+        }
+        if managing {
             Section {
                 TextField("What should the team get done? Optional.", text: $request, axis: .vertical)
                     .lineLimit(3...8)
@@ -400,150 +351,79 @@ struct NewAgentSheet: View {
             }
             Section {
                 if team.isEmpty {
-                    Text("No agents yet: it can start its own.").foregroundStyle(Quiet.ink2)
+                    Text(NewAgentForm.words.teamEmpty).foregroundStyle(Quiet.ink2)
                 }
                 ForEach(team, id: \.self) { member($0) }
                     .onDelete { team.remove(atOffsets: $0) }
             } header: {
                 ListLabel("Team", count: team.count)
             }
+            Section {
+                teamChoices
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            } footer: {
+                Text(
+                    "A manager runs other agents in its project for you, with standing instructions like the Master's and your request. "
+                        + "The agents it starts run on the team model and effort unless it picks others.")
+            }
         }
     }
 
-    /// Chats, then the server's projects.
-    private var launchProjects: [ProjectSession] { ProjectSession.launchable(model.projects) }
-
-    /// The project chosen, before Start.
-    private var chosenSession: ProjectSession? { launchProjects.first { $0.name == chosen } }
-
-    /// Whether the chosen project's place refuses the start, which then waits for another.
-    private var placeRefuses: Bool {
-        guard let session = chosenSession, session.group == nil, let place = session.place(chosenPlace)
-        else { return false }
-        return !session.view(place).starts
-    }
-
-    /// Whether that place refuses the harness; the note under the choices says why.
-    private var harnessRefuses: Bool {
-        !inSandbox && model.launchOptions?.harnessDenied(provider, place: placeName) != nil
-    }
+    /// A project is chosen for a manager, for an agent whose project was named, and once one that asks where is chosen.
+    private var picking: Bool { kind == .manager || project != nil || form.project?.offersPlaces == true }
 
     /// The computer the chosen project's agent starts on, which opens the
     /// project's places where it has several.
     @ViewBuilder
     private var placeSection: some View {
-        if let session = chosenSession {
+        if form.project != nil {
             Section {
-                HostRow(project: session, place: session.group == nil ? session.place(chosenPlace) : nil, sandbox: inSandbox(session)) {
-                    pickingPlace = true
-                }
-                .disabled(starting != nil)
+                HostRow(form: form) { pickingPlace = true }.disabled(starting != nil)
             } header: {
                 ListLabel("Host")
             }
         }
     }
 
-    /// The place the chosen project's agent starts on, which placement rules
-    /// read; nil with no project chosen, or one at another person's.
-    private var placeName: String? {
-        guard let session = chosenSession, session.group == nil else { return nil }
-        return session.place(chosenPlace)?.place
-    }
-
-    /// That place's computer by name, when known.
-    private var hostName: String? {
-        guard let session = chosenSession else { return model.ownWorkerName }
-        return model.hostWords(session.group == nil ? session.place(chosenPlace) : nil, in: session).name
-    }
-
-    /// The chosen harness's Login row on the chosen place; none in a sandbox
-    /// project, whose logins its Sharing decides.
-    private var loginRow: LoginRow? {
-        guard !inSandbox, let options = model.launchOptions else { return nil }
-        let row = options.loginRow(provider, place: placeName, host: hostName)
-        return row.logins.isEmpty ? nil : row
-    }
-
-    /// The login a start takes.
-    private var pickedLogin: LaunchLogin? { loginRow?.login(login) }
-
-    /// The provider the choices are for: the chosen one, or the default.
-    private var effectiveProvider: String {
-        if inSandbox { return model.sandboxProvider(provider) ?? "" }
-        return provider.isEmpty ? (model.launchOptions?.defaultProvider ?? "") : provider
-    }
-
-    /// The chosen project's agents run in a sandbox, which runs only the harnesses with `sandboxes`.
-    private var inSandbox: Bool { chosenSession.map(inSandbox(_:)) ?? false }
-
-    /// A project in a sandbox: a sandbox project of this person's, or one
-    /// another person shares, which is always a sandbox project at theirs.
-    private func inSandbox(_ session: ProjectSession) -> Bool {
-        session.group != nil || model.isSandboxProject(session.name)
-    }
-
-    /// A project in a sandbox, while a harness sandboxes do not run is picked.
-    private func sandboxRefuses(_ session: ProjectSession) -> Bool {
-        inSandbox(session) && !provider.isEmpty && !model.harnesses.has(provider, "sandboxes")
-    }
-
-    /// The provider a launch in `session` names: in a sandbox, one it runs.
-    private func provider(for session: ProjectSession) -> String? {
-        inSandbox(session) ? model.sandboxProvider(provider) : (provider.isEmpty ? nil : provider)
-    }
-
     /// Provider, model, and effort, side by side so the projects stay in view.
     @ViewBuilder
     private var launchChoices: some View {
-        let options = model.launchOptions
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
             LaunchChoice(
-                title: "Harness", value: effectiveProvider.isEmpty ? "Default" : model.harnessName(effectiveProvider),
-                provider: effectiveProvider, id: "new-agent-provider"
+                title: "Harness", value: form.shown.runs.isEmpty ? "Default" : model.harnessName(form.shown.runs),
+                provider: form.shown.runs, id: "new-agent-provider"
             ) {
-                Picker("Harness", selection: $provider) {
-                    // Those are all a sandbox offers, the one it would run marked as chosen.
-                    if inSandbox {
-                        ForEach(model.harnesses.inSandboxes.map(\.id), id: \.self) {
-                            ProviderIcon.item($0, in: model).tag($0 == effectiveProvider ? provider : $0)
-                        }
-                    } else {
-                        HarnessItems(options: options, place: placeName)
-                    }
-                }
+                HarnessItems(form: $form)
             }
             .id(model.logos.generation)
             .task(id: model.harnesses) { model.logos.want(model.harnesses.launchable, dark: scheme == .dark) }
-            if let loginRow, loginRow.logins.count > 1 {
-                LoginChoice(row: loginRow, picked: $login) { value, items in
+            if form.shown.logins.count > 1 {
+                LoginChoice(form: $form) { value, items in
                     LaunchChoice(title: "Login", value: value, id: "new-agent-login") { items }
                 }
             }
         }
-        if let options, !inSandbox {
-            let notes = options.placementNotes(provider, place: placeName, host: hostName, name: model.harnessName)
-            if !notes.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(notes, id: \.self) { Text($0) }
-                }
-                .font(Quiet.Fonts.meta)
-                .foregroundStyle(Quiet.ink2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("new-agent-placement")
+        if !form.shown.notes.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(form.shown.notes, id: \.self) { Text($0) }
             }
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(Quiet.ink2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("new-agent-placement")
         }
-        if let choices = options?.choices(for: inSandbox ? effectiveProvider : provider, on: pickedLogin) {
+        if let choices = form.choices {
             layout {
-                ModelChoice(title: "Model", id: "new-agent-model", choices: choices, model: $pick.model) {
-                    typeModel(pick.model, of: choices, team: false)
+                ModelChoice(title: "Model", id: "new-agent-model", choices: choices, model: $form.agentPick.model) {
+                    typeModel(form.agentPick.model, of: choices, team: false)
                 }
                 if !choices.efforts.isEmpty {
-                    EffortChoice(title: "Effort", id: "new-agent-effort", choices: choices, effort: $pick.effort)
+                    EffortChoice(title: "Effort", id: "new-agent-effort", choices: choices, effort: $form.agentPick.effort)
                 }
             }
         }
@@ -553,22 +433,22 @@ struct NewAgentSheet: View {
     /// each unset showing the config's.
     @ViewBuilder
     private var teamChoices: some View {
-        if let options = model.launchOptions, let choices = options.choices(for: inSandbox ? effectiveProvider : provider) {
+        if let choices = form.choices {
             // The project's workflows decide Default.
-            let team = options.team(choices, in: chosen ?? project)
+            let team = form.teamDefault
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
             layout {
                 ModelChoice(
-                    title: "Team model", id: "new-agent-team-model", choices: choices, fallback: team.model,
-                    model: $teamPick.model
+                    title: "Team model", id: "new-agent-team-model", choices: choices, fallback: team?.model,
+                    model: $form.teamPick.model
                 ) {
-                    typeModel(teamPick.model, of: choices, team: true)
+                    typeModel(form.teamPick.model, of: choices, team: true)
                 }
                 if !choices.efforts.isEmpty {
                     EffortChoice(
-                        title: "Team effort", id: "new-agent-team-effort", choices: choices, fallback: team.effort,
-                        effort: $teamPick.effort)
+                        title: "Team effort", id: "new-agent-team-effort", choices: choices, fallback: team?.effort,
+                        effort: $form.teamPick.effort)
                 }
             }
         }
@@ -588,9 +468,6 @@ struct NewAgentSheet: View {
     @ViewBuilder
     private var projectSection: some View {
         let managing = kind == .manager
-        // A project is chosen for a manager, for an agent whose project was named,
-        // and once one that asks where is chosen.
-        let picking = managing || project != nil || chosenSession?.offersPlaces == true
         let state = model.listing
         let live = Dictionary(grouping: state.topics.values.filter { !$0.master && $0.state != .exited }, by: state.projectName)
             .mapValues(\.count)
@@ -610,7 +487,7 @@ struct NewAgentSheet: View {
         let shown: [ProjectSession] = {
             guard short else { return found }
             var first = Array(found.prefix(Self.firstProjects))
-            if let picked = found.first(where: { $0.name == chosen }), !first.contains(picked) { first.append(picked) }
+            if let picked = found.first(where: { $0.id == form.project?.id }), !first.contains(picked) { first.append(picked) }
             return first
         }()
         Section {
@@ -630,20 +507,27 @@ struct NewAgentSheet: View {
                     .foregroundStyle(Quiet.ink2)
             }
             ForEach(shown) { session in
+                // A tap picks it, or starts an agent there where there is nothing to choose.
+                let picks = managing || session.offersPlaces
+                let row = form.rows[session.id]
+                let refused = picks ? row?.noPick : row?.noStart
+                let chosen = picking && form.project?.id == session.id
                 Button {
-                    if managing || session.offersPlaces {
+                    if picks {
                         Haptics.select()
-                        chosen = session.name
+                        form.pick(project: session)
                     } else {
                         start(session)
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
+                        Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(refused == nil ? Quiet.ink2 : Quiet.faint)
+                            .frame(width: Quiet.Metrics.icon)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
-                            Text(model.startsOn(session))
-                                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
+                            Text(session.name).font(Quiet.Fonts.rowTitle).foregroundStyle(refused == nil ? Quiet.ink : Quiet.muted).lineLimit(1)
+                            Text(refused ?? row?.line ?? "")
+                                .font(Quiet.Fonts.meta).foregroundStyle(refused == nil ? Quiet.ink2 : Quiet.muted)
+                                .lineLimit(refused == nil ? 1 : nil)
                         }
                         Spacer(minLength: 4)
                         if let count = live[session.name], count > 0 {
@@ -651,23 +535,19 @@ struct NewAgentSheet: View {
                                 .font(Quiet.Fonts.time)
                                 .foregroundStyle(Quiet.ink2)
                         }
-                        if sandboxRefuses(session) {
-                            // Its sandbox runs only the harnesses with `sandboxes`.
-                            Text(model.sandboxOnly).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                        } else if starting == session.id && !managing {
+                        if starting == session.id && !managing {
                             ProgressView()
-                        } else if here && !managing && session.name == project && !session.offersPlaces {
+                        } else if here && !managing && session.name == project && !session.offersPlaces && refused == nil {
                             Text("Start").font(Quiet.Fonts.rowTitleUnread).foregroundStyle(Quiet.ink)
-                        } else if picking && chosen == session.name {
+                        } else if chosen {
                             Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Quiet.ink)
                         }
                     }
                     .contentShape(Rectangle())
                 }
-                .disabled(starting != nil || sandboxRefuses(session))
-                .accessibilityAddTraits(picking && chosen == session.name ? .isSelected : [])
-                .accessibilityHint(
-                    managing || session.offersPlaces ? "Chooses this project" : "Starts an agent in this project")
+                .disabled(starting != nil || refused != nil)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+                .accessibilityHint(picks ? "Chooses this project" : "Starts an agent in this project")
                 .accessibilityIdentifier("new-agent-project-\(session.id)")
             }
             if !otherProjects && query.isEmpty {
@@ -691,7 +571,7 @@ struct NewAgentSheet: View {
                 .accessibilityIdentifier("new-agent-all-projects")
             }
         } header: {
-            let named = launchProjects.first { $0.name == chosen }?.name
+            let named = form.project?.name
             if managing {
                 ListLabel("Project · \(named ?? "choose one")")
             } else if !otherProjects && query.isEmpty {
@@ -726,13 +606,15 @@ struct NewAgentSheet: View {
         .accessibilityIdentifier("team-\(id)")
     }
 
-    /// Vendetta answers at once with the new chat, which opens and shows the start.
+    /// Vendetta answers at once with the new chat, which opens and shows the start; a manager's until it took its brief.
     private func start(_ session: ProjectSession) {
+        let form = form.starting(in: session)
+        guard starting == nil, form.shown.refused == nil else { return }
         starting = session.id
+        let managing = kind == .manager
         Task {
             let started = await model.startAgent(
-                in: session, place: session.name == chosen ? chosenPlace : nil, provider: provider(for: session), pick: pick,
-                login: pickedLogin?.wire)
+                form.create, manager: managing, members: managing ? team : [], task: managing ? request : "")
             guard starting == session.id else { return }
             starting = nil
             if started {
@@ -741,68 +623,46 @@ struct NewAgentSheet: View {
             }
         }
     }
+}
 
-    /// A manager's chat opens at once too, and shows its start until it took its brief.
-    private func startManager(_ session: ProjectSession) {
-        starting = session.name
-        Task {
-            let started = await model.startAgent(
-                in: session, place: session.name == chosen ? chosenPlace : nil, provider: provider(for: session), pick: pick,
-                login: pickedLogin?.wire,
-                manager: true, members: team,
-                task: request, team: teamPick)
-            guard starting == session.name else { return }
-            starting = nil
-            if started {
-                self.started()
-                dismiss()
+/// The harness a new agent runs on, for a menu: each the form offers, one its place refuses grayed with why.
+struct HarnessItems: View {
+    @Environment(AppModel.self) private var model
+    @Binding var form: NewAgentForm
+
+    var body: some View {
+        Picker("Harness", selection: Binding(get: { form.shown.provider }, set: { form.pick(provider: $0) })) {
+            ForEach(form.shown.harnesses, id: \.id) { harness in
+                Group {
+                    if harness.id.isEmpty {
+                        MenuItemText(title: harness.name, detail: harness.reason)
+                    } else {
+                        ProviderIcon.item(harness.id, in: model, title: harness.name, detail: harness.reason)
+                    }
+                }
+                .tag(harness.id)
+                .disabled(harness.reason != nil)
             }
         }
     }
 }
 
-/// The harnesses a new agent can run, Default first, each one the chosen
-/// place refuses grayed with why, for a harness picker's items.
-struct HarnessItems: View {
-    @Environment(AppModel.self) private var model
-    var options: LaunchOptions?
-    var place: String?
-
-    var body: some View {
-        let refused = options?.harnessDenied("", place: place)
-        MenuItemText(title: options.map { "Default (\(model.harnessName($0.defaultProvider)))" } ?? "Default", detail: refused)
-            .tag("")
-            .disabled(refused != nil)
-        ForEach(options?.providers.map(\.provider) ?? model.harnesses.launchable.map(\.id), id: \.self) { id in
-            let reason = options?.harnessDenied(id, place: place)
-            ProviderIcon.item(id, in: model, detail: reason).tag(id).disabled(reason != nil)
-        }
-    }
-}
-
-/// The login a new agent runs on, in the menu `menu` makes of the picked
-/// one's name and the items: each login the harness can run on, those the
+/// The login a new agent runs on, in the menu `menu` makes of the one a start takes
+/// and the items: each login the harness can run on, those the
 /// place refuses grayed with why.
 struct LoginChoice<Menu: View>: View {
-    var row: LoginRow
-    @Binding var picked: String?
+    @Binding var form: NewAgentForm
     var menu: (String, AnyView) -> Menu
 
     var body: some View {
-        let current = row.login(picked)
-        menu(current?.label ?? "None allowed here", AnyView(
-            Picker("Login", selection: Binding(get: { current?.id ?? "" }, set: { picked = $0 })) {
-                ForEach(row.logins) { login in
-                    MenuItemText(title: login.label, detail: login.reason).tag(login.id).disabled(login.denied)
+        let taken = form.takenLogin
+        menu(taken?.label ?? "None allowed here", AnyView(
+            Picker("Login", selection: Binding(get: { taken?.id ?? "" }, set: { form.pick(login: $0) })) {
+                ForEach(form.shown.logins) { login in
+                    MenuItemText(title: login.label, detail: login.reason).tag(login.id).disabled(!login.allowed)
                 }
             }))
     }
-}
-
-/// Where the chosen place and launch options stand, so a change of either re-grays.
-struct PlacementKey: Equatable {
-    var place: String?
-    var options: Bool
 }
 
 /// One of a new agent's choices as a compact menu: what it is, above what is chosen.

@@ -217,7 +217,7 @@ export class AgentsSlice {
     const payload: Record<string, unknown> = {};
     if (args.project) payload.project = args.project;
     if (args.cwd) payload.cwd = args.cwd;
-    // A project record by its id, on its default place unless another is named.
+    // A project record by its id, on the place the form shows.
     if (args.project_id) payload.project_id = args.project_id;
     if (args.place) payload.place = args.place;
     if (args.manager) {

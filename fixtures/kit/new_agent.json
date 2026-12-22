@@ -1,0 +1,1479 @@
+{
+ "description": "A new agent's form: what it shows and what `create` names for what was picked, and each project's row in its list, the app's own computer being desk. `harnesses` is each offered one's refusal, `logins` the one selected.",
+ "options": {
+  "default_provider": "codex",
+  "ephemeral_after_ms": 1800000,
+  "providers": [
+   {
+    "provider": "claude",
+    "models": [
+     {
+      "id": "opus",
+      "name": "Opus",
+      "login": "claude"
+     }
+    ],
+    "team": {},
+    "logins": [
+     {
+      "provider": "claude",
+      "source": "own",
+      "label": "Claude"
+     },
+     {
+      "provider": "claude",
+      "source": "coordinator",
+      "label": "Claude"
+     }
+    ],
+    "default_login": {
+     "provider": "claude",
+     "source": "own"
+    }
+   },
+   {
+    "provider": "codex",
+    "models": [
+     {
+      "id": "gpt-6",
+      "name": "GPT-6"
+     }
+    ],
+    "team": {},
+    "logins": [
+     {
+      "provider": "codex",
+      "source": "own",
+      "label": "Codex"
+     }
+    ],
+    "default_login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   },
+   {
+    "provider": "omp",
+    "models": [
+     {
+      "id": "opus",
+      "name": "Opus",
+      "login": "claude"
+     },
+     {
+      "id": "gpt-6",
+      "name": "GPT-6",
+      "login": "codex"
+     }
+    ],
+    "team": {},
+    "logins": [
+     {
+      "provider": "claude",
+      "source": "own",
+      "label": "Claude"
+     },
+     {
+      "provider": "codex",
+      "source": "own",
+      "label": "Codex"
+     }
+    ],
+    "default_login": {
+     "provider": "claude",
+     "source": "own"
+    }
+   }
+  ],
+  "placement": {
+   "mac": {
+    "codex": {
+     "reason": "Codex stays off the Mac"
+    },
+    "omp": {
+     "logins": [
+      {
+       "provider": "claude",
+       "source": "own",
+       "reason": "The Mac keeps its Claude"
+      }
+     ]
+    }
+   },
+   "vm/locked": {
+    "claude": {
+     "reason": "Claude stays out of it"
+    }
+   },
+   "off": {
+    "claude": {
+     "reason": "Nothing runs here"
+    },
+    "codex": {
+     "reason": "Nothing runs here"
+    },
+    "omp": {
+     "reason": "Nothing runs here"
+    }
+   }
+  }
+ },
+ "harnesses": [
+  {
+   "id": "claude",
+   "name": "Claude",
+   "capabilities": [
+    "launch",
+    "sandboxes"
+   ],
+   "efforts": [
+    "low",
+    "high",
+    "max"
+   ],
+   "launchable": true,
+   "running": true
+  },
+  {
+   "id": "codex",
+   "name": "Codex",
+   "capabilities": [
+    "launch"
+   ],
+   "efforts": [
+    "low",
+    "high"
+   ],
+   "launchable": true,
+   "running": true
+  },
+  {
+   "id": "omp",
+   "name": "OMP",
+   "capabilities": [
+    "launch",
+    "sandboxes"
+   ],
+   "efforts": [
+    "low",
+    "high"
+   ],
+   "launchable": true,
+   "running": true
+  },
+  {
+   "id": "agy",
+   "name": "Antigravity",
+   "capabilities": [
+    "sandboxes"
+   ],
+   "efforts": [],
+   "launchable": false,
+   "running": true
+  }
+ ],
+ "forms": [
+  {
+   "name": "a sandbox by default, its host picked: the host's harnesses and login",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm/shop",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "place": "vm"
+   },
+   "form": {
+    "sandbox": false,
+    "said": "vm",
+    "harnesses": {
+     "": null,
+     "claude": null,
+     "codex": null,
+     "omp": null
+    },
+    "logins": "Codex on vm",
+    "refused": null
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a host by default, a sandbox picked: only what runs there, and no login",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "place": "vm/shop",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    },
+    "picked_for": "codex"
+   },
+   "form": {
+    "sandbox": true,
+    "said": "vm, sandbox shop",
+    "harnesses": {
+     "claude": null,
+     "omp": null
+    },
+    "logins": null,
+    "provider": "claude",
+    "runs": "claude",
+    "models": [
+     0
+    ],
+    "refused": null,
+    "login_dropped": true
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/shop",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a sandbox by default is shown and named",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm/shop",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    }
+   },
+   "form": {
+    "sandbox": true,
+    "place": "vm/shop"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/shop",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a host by default is shown and named, whatever the project's chats run in",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ],
+     "sandbox": true
+    }
+   },
+   "form": {
+    "sandbox": false,
+    "place": "vm"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a sandbox project that lists no place",
+   "ask": {
+    "project": {
+     "name": "box",
+     "cwd": "/src/box",
+     "sandbox": true
+    },
+    "own": "desk"
+   },
+   "form": {
+    "sandbox": true,
+    "said": "desk, sandbox",
+    "place": null
+   },
+   "create": {
+    "project": "box",
+    "cwd": "/src/box",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "no project yet: the app's own computer",
+   "ask": {
+    "own": "desk"
+   },
+   "form": {
+    "logins": "Codex on desk",
+    "said": "desk",
+    "refused": "Choose a project first"
+   },
+   "create": {
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a shared project starts in its sharer's sandbox",
+   "ask": {
+    "project": {
+     "name": "soup",
+     "cwd": "",
+     "group": "g1",
+     "by": "Ana"
+    },
+    "provider": "omp"
+   },
+   "form": {
+    "sandbox": true,
+    "said": "Ana’s sandbox",
+    "place": null,
+    "refused": null,
+    "notes": []
+   },
+   "create": {
+    "project": "soup",
+    "cwd": "",
+    "group": "g1",
+    "provider": "omp"
+   }
+  },
+  {
+   "name": "a shared project whose sharer went away",
+   "ask": {
+    "project": {
+     "name": "soup",
+     "cwd": "",
+     "group": "g1",
+     "by": "Ana",
+     "gone": true
+    }
+   },
+   "form": {
+    "refused": "Ana’s Vendetta is unreachable",
+    "note": "Ana’s Vendetta is unreachable"
+   },
+   "create": {
+    "project": "soup",
+    "cwd": "",
+    "group": "g1",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a project picked and no longer listed",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ],
+     "gone": true
+    }
+   },
+   "form": {
+    "refused": "shop is no longer listed"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a sandbox picked, its worker unlinked since: it stays, unreachable",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "desk",
+     "places": [
+      {
+       "place": "desk",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false,
+       "refused": "worker_unreachable"
+      }
+     ]
+    },
+    "place": "vm/shop",
+    "seen": {
+     "place": "vm/shop",
+     "kind": "sandbox",
+     "on": "vm",
+     "os": "linux",
+     "tags": [],
+     "checkout": "/src/shop",
+     "clonable": false
+    }
+   },
+   "form": {
+    "lost": true,
+    "place": "vm/shop",
+    "sandbox": true,
+    "said": "vm, sandbox shop",
+    "refused": "vm is unreachable",
+    "note": "vm is unreachable"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/shop",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a sandbox of this computer picked and gone since",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "host",
+     "places": [
+      {
+       "place": "host",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "place": "shop",
+    "seen": {
+     "place": "shop",
+     "kind": "sandbox",
+     "on": null,
+     "os": "linux",
+     "tags": [],
+     "checkout": "/src/shop",
+     "clonable": false
+    }
+   },
+   "form": {
+    "lost": true,
+    "sandbox": true,
+    "refused": "shop is unreachable"
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "shop",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a host of Chats picked, unlinked since",
+   "ask": {
+    "project": {
+     "name": "Chats",
+     "cwd": "",
+     "record": "chats",
+     "chats": true,
+     "default_place": "desk",
+     "places": [
+      {
+       "place": "desk",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "place": "vm"
+   },
+   "form": {
+    "lost": true,
+    "said": "vm",
+    "refused": "vm is unreachable"
+   },
+   "create": {
+    "project_id": "chats",
+    "place": "vm",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a default that goes away follows the project",
+   "ask": {
+    "project": {
+     "name": "Chats",
+     "cwd": "",
+     "record": "chats",
+     "chats": true,
+     "default_place": "desk",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    }
+   },
+   "form": {
+    "lost": false,
+    "said": "vm",
+    "refused": null
+   },
+   "create": {
+    "project_id": "chats",
+    "place": "vm",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a pick stays with its harness",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "claude",
+    "picked_for": "claude",
+    "pick": {
+     "model": "opus",
+     "effort": "max"
+    },
+    "team": {
+     "model": "opus",
+     "effort": "max"
+    },
+    "manager": true
+   },
+   "form": {
+    "pick": {
+     "model": "opus",
+     "effort": "max"
+    }
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "provider": "claude",
+    "model": "opus",
+    "effort": "max",
+    "login": {
+     "provider": "claude",
+     "source": "own"
+    },
+    "team": {
+     "claude": {
+      "model": "opus",
+      "effort": "max"
+     }
+    }
+   }
+  },
+  {
+   "name": "the place changes the harness: only what the new one takes is kept",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm/shop",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "codex",
+    "picked_for": "codex",
+    "pick": {
+     "model": "gpt-6",
+     "effort": "high"
+    },
+    "team": {
+     "model": "typed-model",
+     "effort": "low"
+    },
+    "manager": true
+   },
+   "form": {
+    "runs": "claude",
+    "pick": {
+     "model": null,
+     "effort": "high"
+    },
+    "team": {
+     "model": null,
+     "effort": "low"
+    }
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/shop",
+    "provider": "claude",
+    "effort": "high",
+    "team": {
+     "claude": {
+      "effort": "low"
+     }
+    }
+   }
+  },
+  {
+   "name": "the default by its own name is the same harness",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "",
+    "picked_for": "codex",
+    "pick": {
+     "model": "typed-model"
+    }
+   },
+   "form": {
+    "pick": {
+     "model": "typed-model",
+     "effort": null
+    }
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "model": "typed-model",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a team is sent for a manager only",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "picked_for": "codex",
+    "team": {
+     "effort": "low"
+    }
+   },
+   "form": {},
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a harness the place refuses gives way, its login and model with it",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "mac",
+     "places": [
+      {
+       "place": "mac",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "codex",
+    "picked_for": "codex",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    },
+    "pick": {
+     "model": "gpt-6"
+    }
+   },
+   "form": {
+    "provider": "claude",
+    "harnesses": {
+     "": "Codex stays off the Mac",
+     "claude": null,
+     "codex": "Codex stays off the Mac",
+     "omp": null
+    },
+    "notes": [
+     "Codex can't start here: Codex stays off the Mac"
+    ],
+    "pick": {
+     "model": null,
+     "effort": null
+    },
+    "refused": null,
+    "login_dropped": true
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "mac",
+    "provider": "claude",
+    "login": {
+     "provider": "claude",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a login the place refuses gives way, with the model it ran",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "mac",
+     "places": [
+      {
+       "place": "mac",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "omp",
+    "picked_for": "omp",
+    "login": {
+     "provider": "claude",
+     "source": "own"
+    },
+    "pick": {
+     "model": "opus"
+    }
+   },
+   "form": {
+    "logins": "Codex on mac",
+    "models": [
+     1
+    ],
+    "pick": {
+     "model": null,
+     "effort": null
+    },
+    "notes": [
+     "Codex can't start here: Codex stays off the Mac",
+     "Claude on mac can't be used here: The Mac keeps its Claude"
+    ],
+    "login_dropped": true
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "mac",
+    "provider": "omp",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a login picked is taken, and its models offered",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "omp",
+    "picked_for": "omp",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    },
+    "pick": {
+     "model": "gpt-6"
+    }
+   },
+   "form": {
+    "logins": "Codex on vm",
+    "models": [
+     1
+    ],
+    "login_dropped": false
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "provider": "omp",
+    "model": "gpt-6",
+    "login": {
+     "provider": "codex",
+     "source": "own"
+    }
+   }
+  },
+  {
+   "name": "a place that refuses every harness",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "off",
+     "places": [
+      {
+       "place": "off",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "claude"
+   },
+   "form": {
+    "provider": "claude",
+    "refused": "Claude can't start here: Nothing runs here",
+    "notes": [
+     "Claude can't start here: Nothing runs here",
+     "Codex can't start here: Nothing runs here",
+     "OMP can't start here: Nothing runs here"
+    ]
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "off",
+    "provider": "claude"
+   }
+  },
+  {
+   "name": "a sandbox whose rules refuse a harness starts another it runs",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm/locked",
+     "places": [
+      {
+       "place": "vm/locked",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "claude"
+   },
+   "form": {
+    "provider": "omp",
+    "harnesses": {
+     "claude": "Claude stays out of it",
+     "omp": null
+    },
+    "refused": null
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm/locked",
+    "provider": "omp"
+   }
+  },
+  {
+   "name": "a model that is not one word",
+   "ask": {
+    "project": {
+     "name": "shop",
+     "cwd": "/home/me/shop",
+     "record": "p1",
+     "default_place": "vm",
+     "places": [
+      {
+       "place": "vm",
+       "kind": "host",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/home/me/shop",
+       "clonable": false
+      },
+      {
+       "place": "vm/shop",
+       "kind": "sandbox",
+       "on": "vm",
+       "os": "linux",
+       "tags": [],
+       "checkout": "/src/shop",
+       "clonable": false
+      }
+     ]
+    },
+    "provider": "claude",
+    "picked_for": "claude",
+    "pick": {
+     "model": "two words"
+    }
+   },
+   "form": {
+    "refused": "A model name is one word."
+   },
+   "create": {
+    "project_id": "p1",
+    "place": "vm",
+    "provider": "claude",
+    "login": {
+     "provider": "claude",
+     "source": "own"
+    }
+   }
+  }
+ ],
+ "rows": [
+  {
+   "name": "its host and folder",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "desk",
+    "places": [
+     {
+      "place": "desk",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "line": "desk · ~/shop",
+    "no_pick": null,
+    "no_start": null
+   }
+  },
+  {
+   "name": "its sandbox",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm/shop",
+    "places": [
+     {
+      "place": "vm",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     },
+     {
+      "place": "vm/shop",
+      "kind": "sandbox",
+      "on": "vm",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/src/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "line": "vm · sandbox shop · ~/shop"
+   }
+  },
+  {
+   "name": "a sandbox no place names",
+   "project": {
+    "name": "box",
+    "cwd": "/home/me/box",
+    "sandbox": true
+   },
+   "provider": "",
+   "row": {
+    "line": "desk · sandbox · ~/box"
+   }
+  },
+  {
+   "name": "Chats",
+   "project": {
+    "name": "Chats",
+    "cwd": "",
+    "record": "chats",
+    "chats": true,
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "line": "desk · A new folder for each chat",
+    "folder": "",
+    "no_start": null
+   }
+  },
+  {
+   "name": "a clone first, in the folder's place",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm",
+    "places": [
+     {
+      "place": "vm",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": null,
+      "clonable": true
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "line": "vm · Clones it there first",
+    "folder": "~/shop"
+   }
+  },
+  {
+   "name": "shared",
+   "project": {
+    "name": "soup",
+    "cwd": "",
+    "group": "g1",
+    "by": "Ana"
+   },
+   "provider": "",
+   "row": {
+    "line": "Shared by Ana, in their sandbox"
+   }
+  },
+  {
+   "name": "a sandbox takes no Codex, its host does",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm/shop",
+    "places": [
+     {
+      "place": "vm",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     },
+     {
+      "place": "vm/shop",
+      "kind": "sandbox",
+      "on": "vm",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/src/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "codex",
+   "row": {
+    "no_pick": null,
+    "no_start": "Its sandbox runs Claude, OMP only"
+   }
+  },
+  {
+   "name": "a sandbox alone takes no Codex",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm/shop",
+    "places": [
+     {
+      "place": "vm/shop",
+      "kind": "sandbox",
+      "on": "vm",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/src/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "codex",
+   "row": {
+    "no_pick": "Its sandbox runs Claude, OMP only",
+    "no_start": "Its sandbox runs Claude, OMP only"
+   }
+  },
+  {
+   "name": "a sandbox left to choose starts one it runs",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm/shop",
+    "places": [
+     {
+      "place": "vm/shop",
+      "kind": "sandbox",
+      "on": "vm",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/src/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "no_pick": null,
+    "no_start": null
+   }
+  },
+  {
+   "name": "a harness its one place refuses",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "mac",
+    "places": [
+     {
+      "place": "mac",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "codex",
+   "row": {
+    "no_pick": "Codex can't start here: Codex stays off the Mac",
+    "no_start": "Codex can't start here: Codex stays off the Mac"
+   }
+  },
+  {
+   "name": "the default harness refused: the form offers another, a tap does not",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "mac",
+    "places": [
+     {
+      "place": "mac",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "no_pick": null,
+    "no_start": "Codex can't start here: Codex stays off the Mac"
+   }
+  },
+  {
+   "name": "its one place refuses",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm",
+    "places": [
+     {
+      "place": "vm",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false,
+      "refused": "worker_unreachable"
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "no_pick": "vm is unreachable",
+    "no_start": "vm is unreachable"
+   }
+  },
+  {
+   "name": "its default refuses, another place starts",
+   "project": {
+    "name": "shop",
+    "cwd": "/home/me/shop",
+    "record": "p1",
+    "default_place": "vm",
+    "places": [
+     {
+      "place": "vm",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false,
+      "refused": "worker_unreachable"
+     },
+     {
+      "place": "desk",
+      "kind": "host",
+      "os": "linux",
+      "tags": [],
+      "checkout": "/home/me/shop",
+      "clonable": false
+     }
+    ]
+   },
+   "provider": "",
+   "row": {
+    "no_pick": null,
+    "no_start": "vm is unreachable"
+   }
+  }
+ ]
+}

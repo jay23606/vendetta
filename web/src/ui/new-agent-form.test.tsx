@@ -1,0 +1,230 @@
+// What the new agent form shows is what it sends, and what cannot start it does not offer: in the message box's
+// form and in the manager's dialog. The decisions' cases are fixtures/kit/new_agent.json.
+import { expect, test, vi } from "vitest";
+import type { ProjectSession } from "../kit/support";
+import type * as Wire from "../kit/wire";
+import type { Recorder as Mic } from "../model/recorder";
+import { type Opened, all, launched, newAgent, newChatScreen, openApp, poll, screen, startSelecting, waitFor, within } from "../test/app";
+
+const host = (place: string, more: Partial<Wire.ProjectPlace> = {}): Wire.ProjectPlace => ({ place, kind: "host", os: "linux", tags: [], checkout: "/home/me/shop", clonable: false, ...more });
+const box = (place: string, on: string, more: Partial<Wire.ProjectPlace> = {}): Wire.ProjectPlace => ({ place, kind: "sandbox", on, os: "linux", tags: [], checkout: "/src/shop", clonable: false, ...more });
+const record = (name: string, defaultPlace: string, ...places: Wire.ProjectPlace[]): ProjectSession => ({ name, cwd: `/home/me/${name}`, id: name, defaultPlace, places });
+const CHATS = { ...record("Chats", "host", host("host")), cwd: "", id: "chats", chats: true as const };
+
+/** The app listing just these projects, which `list` changes as the server would. */
+async function world(...projects: ProjectSession[]) {
+  const app = await openApp();
+  const { store } = app;
+  await store.refreshLaunchOptions();
+  vi.spyOn(store, "refreshProjects").mockImplementation(async () => {});
+  vi.spyOn(store, "refreshLaunchOptions").mockImplementation(async () => {});
+  // The mock knows none of them: what is sent is read here.
+  const create = vi.spyOn(store, "createAgent").mockResolvedValue({ kind: "failed", message: "Not now" });
+  const list = (...now: ProjectSession[]) => {
+    store.projects = [CHATS, ...now];
+    store.changed();
+  };
+  list(...projects);
+  return { ...app, create, list, sent: () => create.mock.calls.at(-1)![0] };
+}
+const form = () => newChatScreen();
+const button = (name: RegExp | string) => form().getByRole("button", { name });
+
+async function pickProject(user: Opened["user"], name: string) {
+  await user.click(button(/^Project: /));
+  await user.click(await form().findByRole("option", { name: new RegExp(`^${name}`) }));
+}
+async function pickHost(user: Opened["user"], project: string, name: RegExp) {
+  await user.click(button(/^Host: /));
+  await user.click(within(await screen.findByRole("dialog", { name: `Start ${project} on` })).getByRole("option", { name }));
+}
+async function harnesses(user: Opened["user"]) {
+  await user.click(button(/^Harness: /));
+  const names = (await screen.findAllByRole("menuitemradio")).map((item) => item.textContent);
+  await user.keyboard("{Escape}");
+  return names;
+}
+
+test("the place shown decides host or sandbox, both ways round", async () => {
+  const { user, sent } = await world(record("shop", "vm/shop", host("vm"), box("vm/shop", "vm")), record("till", "vm", host("vm"), box("vm/till", "vm")));
+  await newAgent(user);
+  await user.type(form().getByRole("textbox", { name: "First message" }), "Hello");
+  // A sandbox by default: only what runs there, and no login.
+  await pickProject(user, "shop");
+  expect(button("Host: vm, sandbox shop")).toBeInTheDocument();
+  expect(await harnesses(user)).not.toContain("Codex");
+  expect(form().queryByRole("button", { name: /^Login: / })).toBeNull();
+  // Its host picked: a host's words, harnesses and login.
+  await pickHost(user, "shop", /^vm/);
+  expect(button("Host: vm")).toHaveTextContent(/^vm$/);
+  expect(await harnesses(user)).toContain("Codex");
+  await user.click(button("Start the agent in shop"));
+  await waitFor(() => expect(sent()).toMatchObject({ project_id: "shop", place: "vm", login: { provider: "claude", source: "own" } }));
+  // The other way round.
+  await pickProject(user, "till");
+  expect(button("Host: vm")).toBeInTheDocument();
+  await pickHost(user, "till", /^till/);
+  expect(await harnesses(user)).not.toContain("Codex");
+  await user.click(button("Start the agent in till"));
+  await waitFor(() => expect(sent()).toMatchObject({ project_id: "till", place: "vm/till", provider: "claude" }));
+  expect(sent()).not.toHaveProperty("login");
+});
+
+test("a place picked that goes away stays, unreachable, and Start waits for another", async () => {
+  const [desk, vm, inside] = [host("desk"), host("vm"), box("vm/shop", "vm", { checkout: undefined, clonable: true })];
+  const { user, list, sent, create } = await world(record("shop", "desk", desk, vm, inside));
+  await newAgent(user);
+  await pickProject(user, "shop");
+  await user.type(form().getByRole("textbox", { name: "First message" }), "Hello");
+  await pickHost(user, "shop", /^New sandbox/);
+  list(record("shop", "desk", desk, { ...vm, refused: "worker_unreachable" }));
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("vm is unreachable"));
+  // As it read before.
+  expect(button("Host: vm, new sandbox")).toBeInTheDocument();
+  expect(button("Start the agent in shop")).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(create).not.toHaveBeenCalled();
+  await user.click(button(/^Host: /));
+  const picker = within(await screen.findByRole("dialog", { name: "Start shop on" }));
+  expect(picker.getByRole("option", { selected: true })).toHaveTextContent("Not reachable now");
+  await user.click(picker.getByRole("option", { name: /^desk/ }));
+  await user.click(button("Start the agent in shop"));
+  await waitFor(() => expect(sent()).toMatchObject({ place: "desk" }));
+});
+
+test("a shared project whose sharer unlinks stays picked, and nothing starts", async () => {
+  const { user, store } = await world();
+  const groups = store.state.groups;
+  const soup = (sharedState: "linked" | "unreachable") => {
+    store.state.groups = { ...groups, soup: { id: "soup", name: "soup", sharedBy: "Ana", sharedState } as (typeof groups)[string] };
+    store.changed();
+  };
+  soup("linked");
+  await newAgent(user);
+  await pickProject(user, "soup");
+  expect(form().getByRole("group", { name: "Host: Ana’s sandbox" })).toBeInTheDocument();
+  await user.type(form().getByRole("textbox", { name: "First message" }), "Hello");
+  soup("unreachable");
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("Ana’s Vendetta is unreachable"));
+  expect(button("Project: soup")).toBeInTheDocument();
+  expect(button("Start the agent in soup")).toBeDisabled();
+});
+
+test("a model and effort stay with the harness they were picked for when the place changes it", async () => {
+  const { user, sent } = await world(record("shop", "vm", host("vm"), box("vm/shop", "vm")));
+  await newAgent(user);
+  await pickProject(user, "shop");
+  await user.click(button(/^Harness: /));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
+  await user.click(button(/^Model: /));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Other…" }));
+  await user.type(form().getByRole("textbox", { name: "Model name" }), "gpt-special");
+  await pickHost(user, "shop", /^shop/);
+  expect(button("Harness: Claude")).toBeInTheDocument();
+  expect(button("Model: Default model")).toBeInTheDocument();
+  await user.type(form().getByRole("textbox", { name: "First message" }), "Hello");
+  await user.click(button("Start the agent in shop"));
+  await waitFor(() => expect(sent()).toMatchObject({ provider: "claude", place: "vm/shop" }));
+  expect(sent()).not.toHaveProperty("model");
+});
+
+test("a project the picked harness runs nowhere in is grey, and says why", async () => {
+  const { user } = await world(record("shop", "vm/shop", box("vm/shop", "vm")), record("till", "vm/till", box("vm/till", "vm"), host("vm")));
+  await newAgent(user);
+  await user.click(button(/^Harness: /));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
+  await user.click(button(/^Project: /));
+  const shop = await form().findByRole("option", { name: /^shop/ });
+  expect(shop).toBeDisabled();
+  expect(shop).toHaveTextContent(/Its sandbox runs .*Claude.* only/);
+  // Its host runs it.
+  expect(form().getByRole("option", { name: /^till/ })).toBeEnabled();
+});
+
+/** The dialog for the chats selected, turned to an agent. */
+async function dialog(user: Opened["user"]) {
+  await startSelecting(user);
+  await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
+  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New manager" }));
+  return within(await screen.findByRole("dialog", { name: "New manager" }));
+}
+
+test("a tap on a project's row starts it on its own place, not the one chosen before", async () => {
+  const { user, sent, create } = await world(record("shop", "vm", host("vm"), box("vm/shop", "vm")), record("till", "vm/till", box("vm/till", "vm")), record("mine", "vm", host("vm", { refused: "worker_unreachable" })));
+  const chat = await dialog(user);
+  // Its team gone, it may be an agent.
+  await user.click(chat.getByRole("button", { name: /^Remove / }));
+  await user.click(chat.getByRole("radio", { name: "Agent" }));
+  const agent = within(await screen.findByRole("dialog", { name: "New agent" }));
+  await user.click(agent.getByRole("option", { name: /^shop/ }));
+  expect(agent.getByRole("button", { name: "Host: vm" })).toBeInTheDocument();
+  expect(agent.getByRole("option", { name: /^mine/ })).toBeDisabled();
+  expect(agent.getByRole("option", { name: /^mine/ })).toHaveTextContent("vm is unreachable");
+  await user.click(agent.getByRole("option", { name: /^till/ }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(sent()).toEqual({ project_id: "till", place: "vm/till", provider: "claude" });
+});
+
+test("the manager's dialog asks for the project, its host, what it runs on, the request, then the team; Ctrl+Enter waits as Start does", async () => {
+  const { user, create, list } = await world(record("shop", "vm", host("vm", { refused: "worker_unreachable" }), host("desk")));
+  const chat = await dialog(user);
+  await user.click(await chat.findByRole("option", { name: /^shop/ }));
+  const order = all(".field__label", document.querySelector<HTMLElement>("dialog[open]")!).map((label) => label.textContent!.split(":")[0]);
+  expect(order.filter((label) => ["Project", "Host", "Harness", "Model", "Request", "Team", "Team model"].includes(label))).toEqual(["Project", "Host", "Harness", "Model", "Request", "Team", "Team model"]);
+  await user.type(chat.getByRole("textbox", { name: "Request" }), "Ship it");
+  expect(chat.getByRole("button", { name: "Start the manager in shop" })).toBeDisabled();
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(create).not.toHaveBeenCalled();
+  list(record("shop", "vm", host("vm"), host("desk")));
+  await waitFor(() => expect(chat.getByRole("button", { name: "Start the manager in shop" })).toBeEnabled());
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ project_id: "shop", place: "vm", manager: true, task: "Ship it" })));
+});
+
+test("a voice note whose start is refused stays in the form, and goes once another place takes it", async () => {
+  const { user, create, list, sent } = await world(record("shop", "vm", host("vm"), host("desk")));
+  const note = { kind: "voice" as const, mime: "audio/mp4", data: new Blob(["voice"]), fileName: "note.m4a", duration: 7 };
+  // The app's own copy, loaded as it opened.
+  const { Recorder } = await import("../model/recorder");
+  vi.spyOn(Recorder.prototype, "start").mockImplementation(async function (this: Mic) {
+    this.active = true;
+    return true;
+  });
+  vi.spyOn(Recorder.prototype, "finish").mockImplementation(async function (this: Mic, cancel) {
+    this.active = false;
+    this.locked = false;
+    return cancel ? undefined : note;
+  });
+  await newAgent(user);
+  await pickProject(user, "shop");
+  await user.click(button(/^Host: /));
+  await user.click(within(await screen.findByRole("dialog", { name: "Start shop on" })).getByRole("option", { name: /^vm/ }));
+  const mic = button("Record a voice message");
+  mic.focus();
+  await user.keyboard("{Enter}");
+  // Its host goes while the owner speaks.
+  list(record("shop", "vm", host("vm", { refused: "worker_unreachable" }), host("desk")));
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("vm is unreachable"));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(form().getByLabelText("Voice note")).toHaveTextContent("Voice note, 0:07"));
+  expect(create).not.toHaveBeenCalled();
+  expect(button("Record a voice message")).toHaveAccessibleDescription("Send or remove the voice note first");
+  await pickHost(user, "shop", /^desk/);
+  await user.click(button("Start the agent in shop"));
+  await waitFor(() => expect(sent()).toMatchObject({ place: "desk", voice: note }));
+  // Refused by the server too: still here.
+  await waitFor(() => expect(form().getByLabelText("Voice note")).toBeInTheDocument());
+  await user.click(button("Remove the voice note"));
+  expect(form().queryByLabelText("Voice note")).toBeNull();
+  expect(button("Start the agent in shop")).toBeDisabled();
+});
+
+test("the places' foot names the default only where the project has one", async () => {
+  const { user } = await openApp();
+  await newAgent(user);
+  await user.click(button(/^Project: /));
+  await user.click(await form().findByRole("option", { name: /^acme-art/ }));
+  await user.click(button(/^Host: /));
+  expect(await screen.findByText("Change the default in the project's settings.")).toBeInTheDocument();
+  await poll(launched, (l) => expect(l).toEqual([]));
+});

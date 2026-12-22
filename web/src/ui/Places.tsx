@@ -7,14 +7,15 @@ import { HOST, placeDetail, placeGroups, placesOf, startsThere, statusThere } fr
 import type { ProjectSession } from "../kit/support";
 import type * as Wire from "../kit/wire";
 import { Button, Dialog, cx, useDark, useProjectColor } from "./common";
-import { usePlaceWords } from "./picks";
+import { usePlaceName } from "./picks";
+import { NEW_AGENT_WORDS } from "../kit/newAgent";
 
 /**
  * A place as the pickers list it: its name, Default, then where a sandbox is, its system and tags, and its checkout,
  * a clone, or, quietly, why it cannot be picked.
  */
 export function PlaceRow({ place, project, isDefault, chosen, onPick, chats = false }: { place: Wire.ProjectPlace; project: string; isDefault: boolean; chosen: boolean; onPick: () => void; chats?: boolean }) {
-  const { nameOf } = usePlaceWords();
+  const nameOf = usePlaceName();
   const starts = startsThere(place, chats);
   const detail = placeDetail(place);
   return (
@@ -35,8 +36,8 @@ export function PlaceRow({ place, project, isDefault, chosen, onPick, chats = fa
 }
 
 /** A project's places in their groups: its hosts, then its sandboxes, named only where it has both. */
-function PlaceRows({ project, chosen, onPick, label }: { project: ProjectSession; chosen: string; onPick: (place: string) => void; label: string }) {
-  const { hosts, sandboxes } = placeGroups(placesOf(project));
+function PlaceRows({ project, lost, chosen, onPick, label }: { project: ProjectSession; lost?: Wire.ProjectPlace; chosen: string; onPick: (place: string) => void; label: string }) {
+  const { hosts, sandboxes } = placeGroups([...placesOf(project), ...(lost ? [lost] : [])]);
   const both = hosts.length > 0 && sandboxes.length > 0;
   const group = (title: string, places: Wire.ProjectPlace[]) =>
     places.length > 0 && (
@@ -61,12 +62,13 @@ function PlaceRows({ project, chosen, onPick, label }: { project: ProjectSession
   );
 }
 
-/** The project's places, its default first, for a new agent to start on. */
-export function PlacePicker({ project, chosen, onPick, onClose }: { project: ProjectSession; chosen: string; onPick: (place: string) => void; onClose: () => void }) {
+/** The project's places, its default first, for a new agent to start on; `lost`, one picked that is no longer among them. */
+export function PlacePicker({ project, chosen, lost, onPick, onClose }: { project: ProjectSession; chosen: string; lost?: Wire.ProjectPlace; onPick: (place: string) => void; onClose: () => void }) {
   return (
     <Dialog title={`Start ${project.name} on`} onClose={onClose} closeLabel="Cancel" className="place-picker">
       <PlaceRows
         project={project}
+        lost={lost}
         chosen={chosen}
         label="Places"
         onPick={(place) => {
@@ -74,7 +76,7 @@ export function PlacePicker({ project, chosen, onPick, onClose }: { project: Pro
           onClose();
         }}
       />
-      <p className="field__help">Change the default in the project's settings.</p>
+      {project.id && <p className="field__help">{NEW_AGENT_WORDS.default_place}</p>}
     </Dialog>
   );
 }

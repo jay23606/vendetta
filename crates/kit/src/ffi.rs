@@ -704,47 +704,10 @@ pub fn photo_edit_arrow_head(from: KitPoint, to: KitPoint, width: f64) -> Vec<Ki
         .collect()
 }
 
-/// A harness's Login row on a place (`logins::row`); `options` is
-/// `agents options`' JSON, `place` empty for the host, `host` its
-/// computer by name. Empty when the
-/// options do not read.
-#[uniffi::export]
-pub fn logins_row(
-    options: String,
-    place: String,
-    provider: String,
-    host: Option<String>,
-) -> Vec<crate::logins::KitLoginEntry> {
-    crate::logins::parse(&options)
-        .map(|options| crate::logins::row(&options, &place, &provider, host.as_deref()))
-        .unwrap_or_default()
-}
-
 /// The one of a project's `places` (JSON) a chat runs on, by its name; none
 /// when the project has no place there (`placement::place_of_chat`).
 #[uniffi::export]
 pub fn placement_of_chat(places: String, chat: crate::placement::KitChatPlace) -> Option<String> {
     let places: Vec<vendetta_app_wire::ProjectPlace> = serde_json::from_str(&places).ok()?;
     crate::placement::place_of_chat(&places, &chat)
-}
-
-/// What placement rules deny a harness on a place (`placement::verdict`);
-/// none when the options do not read.
-#[uniffi::export]
-pub fn placement_verdict(
-    options: String,
-    place: String,
-    provider: String,
-) -> Option<crate::placement::KitPlacementVerdict> {
-    let options = crate::logins::parse(&options)?;
-    Some(crate::placement::verdict(&options, &place, &provider))
-}
-
-/// The indexes of a harness's models offered on the picked login
-/// (`logins::models`).
-#[uniffi::export]
-pub fn logins_models(options: String, provider: String, login: String, source: String) -> Vec<u32> {
-    crate::logins::parse(&options)
-        .map(|options| crate::logins::models(&options, &provider, &login, &source))
-        .unwrap_or_default()
 }
