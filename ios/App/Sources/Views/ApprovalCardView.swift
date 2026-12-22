@@ -368,18 +368,33 @@ struct ApprovalArgument: Equatable {
     static func all(_ text: String) -> [Self] {
         var all: [Self] = []
         for line in ApprovalCode.split(text) {
-            if !all.isEmpty, line.hasPrefix("  ") || line.isEmpty {
-                all[all.count - 1].value += pieces(line.dropFirst(2))
+            let letters = line.unicodeScalars
+            if !all.isEmpty, letters.starts(with: "  ".unicodeScalars) || line.isEmpty {
+                all[all.count - 1].value += pieces(Substring(letters.dropFirst(2)))
                 all[all.count - 1].beneath = true
-            } else if let colon = line.firstIndex(of: ":") {
-                let value = line[line.index(after: colon)...]
+            } else if let colon = colon(letters) {
+                let value = Substring(letters[letters.index(after: colon)...])
                 let lines = value.isEmpty ? [] : pieces(value.hasPrefix(" ") ? value.dropFirst() : value)
-                all.append(.init(name: String(line[...colon]), value: lines, beneath: lines.count > 1))
+                all.append(.init(name: String(letters[...colon]), value: lines, beneath: lines.count > 1))
             } else {
                 all.append(.init(name: "", value: pieces(line[...])))
             }
         }
         return all
+    }
+
+    /// Where a line's name ends. A name in quotes, written as JSON writes a string, ends after its closing one.
+    private static func colon(_ line: String.UnicodeScalarView) -> String.Index? {
+        guard line.first == "\"" else { return line.firstIndex(of: ":") }
+        var escaped = false
+        for at in line.indices.dropFirst() {
+            if !escaped, line[at] == "\"" {
+                let next = line.index(after: at)
+                return next < line.endIndex && line[next] == ":" ? next : nil
+            }
+            escaped = !escaped && line[at] == "\\"
+        }
+        return nil
     }
 
     /// A value's own breaks, of any kind, each a line set in as the others.
