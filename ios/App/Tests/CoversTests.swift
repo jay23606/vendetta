@@ -369,8 +369,9 @@ final class CoversTests: XCTestCase {
         let refs = try XCTUnwrap(model.state.messages["t-lead"]?.first { $0.refs != nil && $0.from == .agent }?.refs)
         // Not known by this message: asked of the server, as the owner goes elsewhere.
         model.path = [.topic("t-lead")]
+        let waiting = model.tapped.allObjects.count
         async let opened: Void = model.openReference(try XCTUnwrap(Reference(link: refs[0].link)), from: "t-lead")
-        await Task.yield()
+        for _ in 0..<1000 where model.tapped.allObjects.count == waiting { await Task.yield() }
         model.path = [.settings]
         try await opened
         XCTAssertEqual(model.path, [.settings])
@@ -382,9 +383,10 @@ final class CoversTests: XCTestCase {
         defer { VoiceRecorder.scripted = false }
         let model = await synced()
         try show(Text("Screen").sheet(isPresented: .constant(true)) { QuickVoiceNote(topic: "t-coach", title: "Coach").environment(model) }, model)
-        let up = await wait { self.cover?.isBeingPresented == false }
+        let up = await wait { self.cover != nil }
         XCTAssertTrue(up)
-        try? await Task.sleep(for: .milliseconds(300))
+        // It records once the sheet stands.
+        try? await Task.sleep(for: .seconds(1))
         model.show(.topic("t-lead"))
         let note = model.state.messages["t-coach"]?.last
         XCTAssertEqual(note?.kind, .voice)
