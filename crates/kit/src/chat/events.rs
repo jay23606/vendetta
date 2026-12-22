@@ -143,6 +143,7 @@ impl Chat {
                 let boundary = self.state.gaps.get(k).map_or(held, |&o| o.min(held));
                 self.state.gaps.insert(k.clone(), boundary);
             }
+            self.reach(k, messages.iter().filter(|m| key(m.topic.as_deref()) == *k));
         }
         // Chats the server holds nothing more of have no gap left to fill.
         self.state.gaps.retain(|k, _| older.contains(k));
@@ -173,6 +174,18 @@ impl Chat {
             .filter(|(at, _)| *at > boundary)
             .min()
             .map(|(_, id)| id.clone())
+    }
+
+    /// Notes how far back `messages` of chat `k` go when the oldest is one the chat doesn't hold,
+    /// so what came before it can still be asked for.
+    fn reach<'a>(&mut self, k: &str, messages: impl Iterator<Item = &'a Message>) {
+        if let Some(hidden) = messages
+            .min_by_key(|m| sort_key(m))
+            .filter(|m| m.is_hidden())
+        {
+            let at = (sort_key(hidden), hidden.id.clone());
+            self.state.reached.insert(k.to_owned(), at);
+        }
     }
 
     /// Asks for the messages of a gap in chat `k` down to `boundary`.
@@ -207,13 +220,9 @@ impl Chat {
             .cloned()
             .filter_map(Message::from_json)
             .collect();
-        let first = messages.iter().min_by_key(|m| sort_key(m));
-        let oldest = first.map(sort_key);
+        let oldest = messages.iter().map(sort_key).min();
         self.state.reached.remove(&k);
-        if let Some(hidden) = first.filter(|m| m.is_hidden()) {
-            let at = (sort_key(hidden), hidden.id.clone());
-            self.state.reached.insert(k.clone(), at);
-        }
+        self.reach(&k, messages.iter());
         // The flags change what the chat draws above its messages.
         self.changes.chat(&k).reordered = true;
         self.upsert_all(messages);

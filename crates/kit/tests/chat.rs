@@ -613,4 +613,35 @@ fn a_look_at_the_terminal_is_no_part_of_the_chat() {
     assert_eq!(chat.load_older(Some("t1")).as_deref(), Some("330"));
     chat.apply(&older("330", 300..330, false));
     assert_eq!(ids(&chat).first(), Some(&300));
+    // One that carries more than its words is a message like any other.
+    let mut photo = look(386, "owner", "/read");
+    photo["kind"] = json!("image");
+    photo["blobs"] = json!([{"id": "b", "mime": "image/png", "size": 9}]);
+    let mut alert = look(387, "agent", screen);
+    alert["alert"] = json!("chime");
+    for wire in [photo, alert] {
+        let id = wire["id"].as_str().unwrap().parse::<u64>().unwrap();
+        chat.apply(&json!({"type": "message", "seq": id, "message": wire}));
+        assert_eq!(ids(&chat).last(), Some(&id));
+    }
+}
+
+/// What came while this device was away is asked for even where the newest messages the server
+/// sends say nothing.
+#[test]
+fn a_gap_is_filled_from_messages_the_chat_does_not_hold() {
+    let mut chat = Chat::new();
+    chat.apply(&snapshot("e1", 100..103, true));
+    let mut back = snapshot("e2", 200..203, true);
+    for wire in back["messages"].as_array_mut().unwrap() {
+        wire["text"] = json!(" ");
+    }
+    let effects = chat.apply(&back);
+    assert_eq!(ids(&chat), [100, 101, 102]);
+    assert!(
+        matches!(effects.last(), Some(Effect::Older { before, .. }) if before == "200"),
+        "{effects:?}"
+    );
+    chat.apply(&older("200", 101..200, true));
+    assert_eq!(ids(&chat).len(), 100);
 }

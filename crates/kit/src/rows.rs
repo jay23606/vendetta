@@ -383,30 +383,35 @@ fn drawn(
         }
         return;
     };
-    for (index, text) in responses.iter().enumerate() {
-        let thought = message
-            .thinking
-            .as_ref()
-            .is_some_and(|list| list.contains(&(index as u32)));
-        let cards = !thought
+    let thought = |index: usize| {
+        let thinking = message.thinking.as_ref();
+        thinking.is_some_and(|list| list.contains(&(index as u32)))
+    };
+    let cards = |index: usize| {
+        !thought(index)
             && options.diffs()
             && message.tool_keys.iter().any(|(response, _, key)| {
                 *response as usize == index && message.edits.iter().any(|e| &e.key == key)
-            });
-        let shows = if options.mode == ViewMode::Reply {
-            false
-        } else if thought {
-            options.thinking()
-        } else {
-            options.tools() || cards || !without_tool_calls(text).is_empty()
-        };
-        if shows {
-            // The thought a running turn is at stays in view.
-            let now = newest && options.running && index + 1 == responses.len();
-            let shape = match thought {
-                true if now || !options.joins_runs() => Shape::PLAIN,
+            })
+    };
+    let shows = |index: usize| {
+        options.mode != ViewMode::Reply
+            && if thought(index) {
+                options.thinking()
+            } else {
+                options.tools() || cards(index) || !without_tool_calls(&responses[index]).is_empty()
+            }
+    };
+    // The thought a running turn is at stays in view, as `fold_runs` has it: the last response shown.
+    let last = (newest && options.running)
+        .then(|| (0..responses.len()).rev().find(|index| shows(*index)))
+        .flatten();
+    for (index, text) in responses.iter().enumerate() {
+        if shows(index) {
+            let shape = match thought(index) {
+                true if last == Some(index) || !options.joins_runs() => Shape::PLAIN,
                 true => Shape::FOLDED,
-                false => shape(text, cards, options),
+                false => shape(text, cards(index), options),
             };
             each(true, shape);
         }

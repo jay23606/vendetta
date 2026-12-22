@@ -1,4 +1,4 @@
-//! The pinned plan above the composer: a chat's current plan as one bar.
+//! A chat's current plan as one line of its message box.
 use serde::Serialize;
 use vendetta_app_wire::{PlanStatus, Progress, ProgressItem};
 
@@ -11,7 +11,7 @@ pub enum StepStatus {
     Pending,
 }
 
-/// What the bar shows: done of total, the step in hand, and the bar's fill.
+/// What it shows: done of total, the step in hand, and how far that is.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanBar {
@@ -23,6 +23,8 @@ pub struct PlanBar {
     /// That step's status: `running`, `blocked` or `pending`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step_status: Option<StepStatus>,
+    /// The step in words, "Plan finished" once there is none.
+    pub says: String,
     /// Done over total, 0 to 1.
     pub fraction: f64,
     /// Every step is done.
@@ -64,6 +66,7 @@ pub fn bar(plan: &Progress) -> Option<PlanBar> {
     Some(PlanBar {
         done: summary.done,
         total: summary.total,
+        says: step.clone().unwrap_or_else(|| "Plan finished".to_owned()),
         step,
         step_status,
         fraction: f64::from(summary.done.min(summary.total)) / f64::from(summary.total),
@@ -92,6 +95,7 @@ mod tests {
         .unwrap();
         assert_eq!((bar.done, bar.total), (3, 5));
         assert_eq!(bar.step.as_deref(), Some("Wire the limiter into AuthLayer"));
+        assert_eq!(bar.says, "Wire the limiter into AuthLayer");
         assert_eq!(bar.fraction, 0.6);
         assert!(!bar.finished);
     }
@@ -106,6 +110,7 @@ mod tests {
         let bar = bar(&plan(done)).unwrap();
         assert!(bar.finished && bar.step.is_none());
         assert_eq!(bar.step_status, None);
+        assert_eq!(bar.says, "Plan finished");
     }
 
     #[test]

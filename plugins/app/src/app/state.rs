@@ -605,7 +605,13 @@ impl State {
         }
     }
 
+    /// Adds a message to its chat and tells every device. A look at an agent's terminal is only
+    /// told: the chat keeps nothing of it, so it never stands for the agent's last word.
     pub(crate) fn push_message(&mut self, mut message: wire::Message) {
+        if vendetta_kit::models::is_terminal_look(&message) {
+            self.emit(json!({"type": "message", "message": message}));
+            return;
+        }
         if let Some(anchor) = message
             .anchor
             .as_ref()

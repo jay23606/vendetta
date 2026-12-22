@@ -508,6 +508,32 @@ pub const ALERT_WINDOW_MS: i64 = 60_000;
 /// How the answer to `/read` starts, the agent's screen after it.
 const TERMINAL_LOOK: &str = "Terminal snapshot (untrusted; read-only";
 
+/// Whether a message belongs to a look at an agent's terminal: the owner's `/read`, or the screen
+/// it brings. Both apps show it in a view of its own, and it is no part of the chat.
+pub fn is_terminal_look(message: &wire::Message) -> bool {
+    look(
+        message.from,
+        message.format == wire::TextFormat::Plain,
+        &message.text,
+    ) && message.kind == wire::Kind::Text
+        && message.blobs.is_empty()
+        && message.buttons.is_empty()
+        && message.question.is_none()
+        && message.approval.is_none()
+        && message.secret.is_none()
+        && message.alert.is_none()
+        && message.timer.is_none()
+        && message.marks.is_empty()
+        && message.page_marks.is_empty()
+}
+
+fn look(from: Sender, plain: bool, text: &str) -> bool {
+    match from {
+        Sender::Owner => text.trim() == "/read",
+        Sender::Agent => plain && text.starts_with(TERMINAL_LOOK),
+    }
+}
+
 impl Message {
     pub fn from_wire(message: wire::Message) -> Message {
         let delivery = match message.outcome {
@@ -808,7 +834,7 @@ impl Message {
                     return if question.review {
                         "Review answers".to_owned()
                     } else {
-                        plain_line(lines(&question.prompt).next().unwrap_or("Question"))
+                        asked(&question.prompt)
                     };
                 }
                 // Nor its tool calls: a turn that has only called tools previews nothing.
@@ -866,11 +892,9 @@ impl Message {
             .unwrap_or_default()
     }
 
-    /// A text message without text, media, or buttons; a timer or an alert
-    /// shows without text.
-    pub fn is_blank(&self) -> bool {
+    /// A text message that carries nothing besides its text.
+    fn is_text_only(&self) -> bool {
         self.kind == Kind::Text
-            && self.text.chars().all(char::is_whitespace)
             && self.blobs.is_empty()
             && self.buttons.is_empty()
             && self.responses.as_ref().is_none_or(Vec::is_empty)
@@ -883,14 +907,21 @@ impl Message {
             && self.page_marks.as_ref().is_none_or(Vec::is_empty)
     }
 
+    /// A text message without text, media, or buttons; a timer or an alert
+    /// shows without text.
+    pub fn is_blank(&self) -> bool {
+        self.is_text_only() && self.text.chars().all(char::is_whitespace)
+    }
+
     /// Whether a chat has nothing to draw of it: it is blank, or belongs to a look at the
-    /// agent's terminal, the owner's `/read` and the screen it brings, which has its own view.
+    /// agent's terminal ([`is_terminal_look`]).
     pub fn is_hidden(&self) -> bool {
-        let look = match self.from {
-            Sender::Owner => self.text.trim() == "/read",
-            Sender::Agent => self.format == Format::Plain && self.text.starts_with(TERMINAL_LOOK),
-        };
-        look || self.is_blank()
+        self.is_blank()
+            || (look(self.from, self.format == Format::Plain, &self.text)
+                && self.is_text_only()
+                && self.question.is_none()
+                && self.approval.is_none()
+                && self.secret.is_none())
     }
 
     /// Its photos and videos, in order: what the gallery lists.
@@ -1201,21 +1232,44 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
 }
 
 /// A reply's first line as its row says it. One that only leads in to a list, as "Two things:"
-/// does, says nothing alone: the list's first item follows it.
+/// does, says nothing alone: the list's first item follows it. Code in a block is never the line.
 fn opening(text: &str) -> String {
-    let mut said = lines(text).map(plain_line).filter(|line| !line.is_empty());
+    let mut in_code = false;
+    let mut said = lines(text)
+        .filter(|line| {
+            let fence = line.trim_start().starts_with("```");
+            in_code ^= fence;
+            !fence && !in_code
+        })
+        .map(plain_line)
+        .filter(|line| !line.is_empty());
     let first = said.next().unwrap_or_default();
     match said.next() {
-        Some(next) if first.ends_with(':') => {
-            let item = next.trim_start_matches(|c: char| c.is_ascii_digit());
-            let item = match item.strip_prefix(['.', ')']) {
-                Some(item) if item.len() + 1 < next.len() => item.trim_start_matches(is_space),
-                _ => &next,
-            };
-            format!("{first} {item}")
-        }
+        Some(next) if first.ends_with(':') => format!("{first} {}", item(&next)),
         _ => first,
     }
+}
+
+/// What a question card asks, of its heading, the question and what explains it: the first line
+/// that ends with a question mark, else the last.
+fn asked(prompt: &str) -> String {
+    let said: Vec<String> = lines(prompt)
+        .map(plain_line)
+        .filter(|l| !l.is_empty())
+        .collect();
+    said.iter()
+        .find(|line| line.ends_with('?'))
+        .or(said.last())
+        .cloned()
+        .unwrap_or_else(|| "Question".to_owned())
+}
+
+/// A list's line without its number: `Fixed it` of `1. Fixed it`, but all of `1.5 seconds`.
+fn item(line: &str) -> &str {
+    line.trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix(['.', ')'])
+        .filter(|rest| rest.starts_with(is_space) && rest.len() + 1 < line.len())
+        .map_or(line, |rest| rest.trim_start_matches(is_space))
 }
 
 /// Tabs and space separators, which a preview trims.
@@ -1227,7 +1281,7 @@ fn is_space(c: char) -> bool {
 /// A line as a preview shows it: links as their labels, without the marks of a
 /// heading, a quote, a bullet, bold or code.
 fn plain_line(line: &str) -> String {
-    const MARKS: [&str; 12] = [
+    const MARKS: [&str; 14] = [
         "# ",
         "## ",
         "### ",
@@ -1237,8 +1291,10 @@ fn plain_line(line: &str) -> String {
         "> ",
         "- [ ] ",
         "- [x] ",
+        "- [X] ",
         "- ",
         "* ",
+        "+ ",
         "\u{2022} ",
     ];
     let line = line.trim_matches(is_space);

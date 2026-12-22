@@ -1817,8 +1817,9 @@ from the app, `source: "vendetta"`: `/help`, `/agents`, `/status`, `/usage` (`/c
 `/read`, `/photo <path>`, `/stop`, `/delete`, `/mute`,
 `/unmute`, `/keep`, `/unkeep`, `/queue <prompt>` when the chat's harness has `queues_prompts`, and `/new`
 when it has `resets_from_chat`. Nothing is kept;
-fetch it again after reconnecting. Clients list neither a `/read` nor its answer, which starts
-`Terminal snapshot (untrusted; read-only`, in the chat: they show the screen apart.
+fetch it again after reconnecting. A `/read` and its answer, which starts `Terminal snapshot
+(untrusted; read-only`, arrive as `message` events only: no snapshot or history holds them, and
+clients show the screen apart from the chat.
 
 `stop {topic}` ends the live agent behind a chat with the core's guarded
 shutdown (`close_agent`): one SIGTERM to its exact process, refused while a
@@ -2023,7 +2024,7 @@ push-starts what should show and the device lacks, sends updates to each activit
 most every 20 s at priority 5, at once at priority 10 when something newly needs the
 owner; an agent's at most every 5 s at priority 10) with a `stale-date` 30 minutes out
 on the status one, ends what should no longer show, and restarts one after 7 h 45 min.
-Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`), and `asks` the two longest waits, an approval always among them, with their `topic`, `message`, `host` (the machine's short name, where known), and up to two answers (`options`, each the `data` a `press` sends); the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
+Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` and `limited`, out of usage, among them, and `working`, as the Overview counts them: muted agents left out), and `asks` the two longest waits, an approval always among them, with their `topic`, `message`, `host` (the machine's short name, where known), and up to two answers (`options`, each the `data` a `press` sends); the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
 activity's `usage` is the percent used of one account's weekly and 5-hour limits, or each account's weekly (at most three), from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone
@@ -2061,9 +2062,6 @@ One rule makes them agree:
   lands; the app removes those notices. Browsers must show every push, so they get no
   clear: an open web page closes them as the `read` and `buttons_cleared` events
   arrive, and a chat's newer notice replaces its older one.
-- The home screen counts the Overview's lanes: the `lanes {asking, approvals,
-  working}` frame comes after a connection's snapshot or welcome and on each change,
-  counted as the status Live Activity counts them.
 - After a notice, the status Live Activity's next change skips its 20 s gap, so it
   agrees with the notice as it lands.
 

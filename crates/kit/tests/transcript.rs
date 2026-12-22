@@ -59,6 +59,81 @@ fn modes_show_and_fold_as_listed() {
     }
 }
 
+/// A running turn's last thought stays open while the tool call after it is hidden, in the
+/// count as in the rows.
+#[test]
+fn what_is_counted_is_what_is_drawn_whatever_hides() {
+    let messages = json!([
+        {"id": "1", "from": "owner", "ts": 1, "kind": "text", "format": "plain", "text": "Go", "rev": 1},
+        {"id": "2", "from": "agent", "ts": 2, "kind": "text", "format": "progress", "text": "", "rev": 1,
+            "responses": ["First thought", "Second thought", "\u{1f527} Bash: cargo test"], "thinking": [0, 1]},
+    ]);
+    let chat = engine(&messages);
+    let list = chat.list(&chat::key(None));
+    let mut folded = Vec::new();
+    for mode in ["reply", "normal", "all"] {
+        for bits in 0..16u32 {
+            let options = RowsOptions {
+                rows: 60,
+                show_thinking: bits & 1 != 0,
+                show_tool_calls: bits & 2 != 0,
+                show_live_diffs: bits & 4 != 0,
+                running: bits & 8 != 0,
+                mode: ViewMode::parse(mode),
+            };
+            let drawn = rows::chat_rows(list, &options);
+            assert_eq!(
+                rows::row_count(list, 0, &options),
+                drawn.rows.len(),
+                "{options:?}"
+            );
+            if options.running && mode == "normal" && options.show_thinking {
+                folded.push((options.show_tool_calls, drawn.rows.len()));
+            }
+        }
+    }
+    folded.sort();
+    folded.dedup();
+    // The owner's message, the first thought's run, and the thought at hand.
+    assert!(folded.contains(&(false, 3)), "{folded:?}");
+}
+
+#[test]
+fn a_runs_line_counts_its_work() {
+    use vendetta_app_wire::{ToolRun, WorkCount, WorkKind};
+    let run = ToolRun {
+        label: "Worked 9m".into(),
+        spoken: String::new(),
+        work: vec![
+            WorkCount {
+                kind: WorkKind::Read,
+                count: 6,
+            },
+            WorkCount {
+                kind: WorkKind::Edit,
+                count: 1,
+            },
+        ],
+        tools: 7,
+        seconds: Some(540),
+        added: 14,
+        removed: 2,
+        working: false,
+        parts: Vec::new(),
+    };
+    assert_eq!(
+        vendetta_kit::transcript::line(&run),
+        "Worked 9m · 6 reads · 1 edit · +14 −2"
+    );
+    let plain = ToolRun {
+        added: 0,
+        removed: 0,
+        work: Vec::new(),
+        ..run
+    };
+    assert_eq!(vendetta_kit::transcript::line(&plain), "Worked 9m");
+}
+
 /// A window of the newest rows never cuts a run, and counts what the chat draws.
 #[test]
 fn windows_keep_runs_whole_in_every_mode() {

@@ -361,6 +361,43 @@ fn a_live_batch_keeps_one_delta_per_message_and_copies_several() {
 }
 
 #[test]
+fn a_look_at_a_terminal_is_told_and_never_kept() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let thread = destination.thread.clone();
+    app.send(&destination, &rendered(json!({"text": "Done."})))
+        .unwrap();
+    let (epoch, seq, unread) = {
+        let state = hub.lock();
+        (state.epoch.clone(), state.seq, state.unread())
+    };
+    let topic = thread.clone().unwrap();
+    hub.lock().owner_command(&topic, "c1", "/read");
+    let screen = "Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n$ ls";
+    app.send(&destination, &rendered(json!({"text": screen})))
+        .unwrap();
+    let mut state = hub.lock();
+    let events = state.events_after(&epoch, seq).unwrap();
+    assert_eq!(events.len(), 2, "every device hears both");
+    let kept: Vec<_> = state.messages[&thread].iter().map(|m| &*m.text).collect();
+    assert_eq!(kept, ["Done."]);
+    assert_eq!(state.unread(), unread);
+    // What an interrupt marks is the agent's own last message.
+    state.mark_interrupted(&thread);
+    assert!(state.messages[&thread].back().unwrap().interrupted);
+    drop(state);
+    // A reply that only quotes a screen is a reply.
+    app.send(
+        &destination,
+        &rendered(
+            json!({"text": "Terminal snapshot (untrusted; not a parsed assistant reply):\n$"}),
+        ),
+    )
+    .unwrap();
+    assert_eq!(hub.lock().messages[&thread].len(), 2);
+}
+
+#[test]
 fn an_interrupt_marks_the_chats_newest_message_once_for_every_device() {
     let (_directory, hub, mut app) = hub();
     let destination = topic(&mut app);
