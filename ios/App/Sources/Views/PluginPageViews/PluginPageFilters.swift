@@ -57,21 +57,22 @@ struct UiFacet: Identifiable {
 struct UiOptionLabel: View {
     var option: UiFacet.Option
     var prefix: String = ""
+    var lines: Int? = 1
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let project = option.project {
             HStack(spacing: 5) {
                 ProjectSquare(project: project)
-                Text(prefix + option.label).lineLimit(1)
+                Text(prefix + option.label).lineLimit(lines)
             }
         } else if let provider = option.provider {
             HStack(spacing: 5) {
                 ProviderIcon(provider: provider)
-                Text(prefix + model.harnessName(provider)).lineLimit(1)
+                Text(prefix + model.harnessName(provider)).lineLimit(lines)
             }
         } else {
-            Text(prefix + option.label).lineLimit(1)
+            Text(prefix + option.label).lineLimit(lines)
         }
     }
 }
@@ -260,6 +261,7 @@ struct ActiveFilters: View {
     var set: (UiFilter) -> Void
     /// Facets Clear leaves as they are: the switches, which choose a view, not a narrowing.
     var kept: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Chip: Identifiable {
         var facet: UiFacet?
@@ -282,7 +284,7 @@ struct ActiveFilters: View {
                         if let facet = chip.facet { set(filter.toggling(facet.id, chip.option.value)) } else { set(UiFilter(facets: filter.facets)) }
                     } label: {
                         HStack(spacing: 5) {
-                            UiOptionLabel(option: chip.option, prefix: prefix)
+                            UiOptionLabel(option: chip.option, prefix: prefix, lines: typeSize.isAccessibilitySize ? nil : 1)
                             Image(systemName: "xmark").imageScale(.small).foregroundStyle(Quiet.muted)
                         }
                         .font(Quiet.Fonts.chip)

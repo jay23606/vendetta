@@ -1007,6 +1007,7 @@ struct EntryRow: View {
     var divider = true
     var action: () -> Void
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
@@ -1025,7 +1026,7 @@ struct EntryRow: View {
                         + Text("  ")
                         + Text(word).font(Quiet.Fonts.meta).foregroundColor(tone))
                         .font(Quiet.Fonts.rowTitle)
-                        .lineLimit(3)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 11)

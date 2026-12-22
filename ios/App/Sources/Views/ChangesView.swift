@@ -384,6 +384,8 @@ struct UnderlinedTabs: View {
             .onAppear { if let shown = tabs.first(where: \.selected) { proxy.scrollTo(shown.id) } }
         }
         .overlay(alignment: .bottom) { Hairline() }
+        // One group: what its caller names it stays off the tabs.
+        .accessibilityElement(children: .contain)
     }
 }
 
