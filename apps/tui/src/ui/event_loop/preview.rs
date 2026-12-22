@@ -12,7 +12,25 @@ const SANDBOX_PREVIEW: &str = "\x1fsandbox";
 /// Where the chooser remembers the Nerd Font code points it last found.
 const FONT_RANGES: &str = "nerd_font_ranges";
 
+/// The longest the loop sleeps between frames. Keys and what its threads read
+/// wake it sooner.
+const IDLE: Duration = Duration::from_millis(100);
+
+/// How long the loop may sleep after a frame: with a pane `captured` here,
+/// until its next capture is due. A screen the worker reads wakes the loop as
+/// it comes.
+pub(super) fn frame_wait(app: &App, captured: bool, preview_interval: Duration) -> Duration {
+    if captured {
+        preview_interval
+            .saturating_sub(app.preview_time.elapsed())
+            .min(IDLE)
+    } else {
+        IDLE
+    }
+}
+
 /// Updates the preview capture or sandbox screen for the current frame.
+/// Whether the preview captures a pane here, by `preview_interval`.
 pub(super) fn update_preview(
     app: &mut App,
     terminals: &Terminals,
@@ -34,10 +52,7 @@ pub(super) fn update_preview(
     }
     // An agent in no pane here (a sandbox's, another worker's) shows
     // the screen its worker reads, by its process key.
-    let capturing = preview_shown
-        && !chat_panel
-        && (app.selected_pane().is_some() || app.worker_screen().is_some());
-    let target = capturing
+    let target = (preview_shown && !chat_panel)
         .then(|| {
             app.selected_pane().map(Pane::location).or_else(|| {
                 app.worker_screen()
@@ -79,7 +94,9 @@ pub(super) fn update_preview(
     } else if let Some(screens) = &app.sandbox_screens {
         screens.want(None);
     }
-    if let Some(pane) = target.filter(|_| sandbox_key.is_none())
+    let target = target.filter(|_| sandbox_key.is_none());
+    let captured = target.is_some();
+    if let Some(pane) = target
         && (Some(&pane) != app.preview_pane.as_ref()
             || app.preview_time.elapsed() >= preview_interval)
     {
@@ -102,7 +119,7 @@ pub(super) fn update_preview(
         }
         app.preview_pane = Some(pane);
     }
-    capturing
+    captured
 }
 
 /// Whether exited conversations were hidden when the chooser last changed it.
@@ -242,4 +259,107 @@ pub(super) fn large_icon_requests(icons: &IconSet) -> Vec<(String, char, [u8; 3]
 
 pub(super) fn remember_font_ranges(ranges: &[(u32, u32)]) {
     remember_value(FONT_RANGES, serde_json::json!(ranges));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::{flow_tests::Flow, tests::*};
+    use super::*;
+    use serde_json::{Value, json};
+
+    const INTERVAL: Duration = Duration::from_millis(33);
+    const WIDE: Size = Size::new(200, 50);
+
+    /// A chooser on a sandbox's agent, and what its worker answers for its screen.
+    fn sandbox_app(
+        flow: &Flow,
+        screen: impl FnMut(&Value) -> Result<Value, String> + Send + 'static,
+    ) -> App {
+        let mut app = App::new(Config {
+            view: View::All,
+            icons: crate::config::Icons::Text,
+            ..tree()
+        });
+        app.panes = tracked_panes();
+        let handle = crate::sandboxes_ui::handle("sandbox:one");
+        app.unplaced = vec![vendetta_protocol::agent::Agent {
+            pid: handle,
+            ..app.panes[0].agents[0].clone()
+        }];
+        app.teams.sandboxes.insert(
+            handle,
+            crate::sandboxes_ui::SandboxAgent {
+                process_key: "sandbox:one".into(),
+                ..Default::default()
+            },
+        );
+        app.rebuild();
+        app.selected = app
+            .rows
+            .iter()
+            .position(|row| row.hostless() == Some(0))
+            .unwrap();
+        flow.worker.reply(
+            "list_agents",
+            json!({"agents": [{"id": "s1", "process_key": "sandbox:one"}]}),
+        );
+        flow.worker.answer("screen", screen);
+        app
+    }
+
+    /// The loop sleeps while an agent's screen is the worker's to read, before
+    /// one comes and after, read or refused; one that came wakes it.
+    #[test]
+    fn the_loop_sleeps_until_the_worker_brings_a_screen() {
+        for refused in [false, true] {
+            let flow = Flow::new();
+            let (answer, answers) = mpsc::channel::<()>();
+            let mut app = sandbox_app(&flow, move |_| {
+                let _ = answers.recv();
+                match refused {
+                    true => Err("sandbox_stopped: The sandbox is stopped.".into()),
+                    false => Ok(json!({"cols": 40, "rows": 3, "lines": [[{"t": "IN THE BOX"}]]})),
+                }
+            });
+            let (wake, woken) = mpsc::sync_channel(1);
+            let wait = |app: &mut App| {
+                let captured = update_preview(app, &flow.terminals, WIDE, INTERVAL, &wake);
+                frame_wait(app, captured, INTERVAL)
+            };
+            assert_eq!(wait(&mut app), IDLE);
+            assert!(app.preview.is_none() && app.preview_error.is_empty());
+            answer.send(()).unwrap();
+            woken.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert_eq!(wait(&mut app), IDLE);
+            assert_eq!(app.preview.is_some(), !refused);
+            assert_eq!(app.preview_error.contains("is stopped"), refused);
+            assert_eq!(wait(&mut app), IDLE);
+        }
+    }
+
+    #[test]
+    fn the_loop_sleeps_with_no_terminal_previewed_and_paces_a_pane_here() {
+        let flow = Flow::new();
+        let mut app = sandbox_app(&flow, |_| Ok(json!({})));
+        let (wake, _woken) = mpsc::sync_channel(1);
+        let wait = |app: &mut App, size| {
+            let captured = update_preview(app, &flow.terminals, size, INTERVAL, &wake);
+            frame_wait(app, captured, INTERVAL)
+        };
+        // Too narrow for a preview.
+        assert_eq!(wait(&mut app, Size::new(60, 20)), IDLE);
+        // Its chat in the preview.
+        app.chat_panel = true;
+        assert_eq!(wait(&mut app, WIDE), IDLE);
+        app.chat_panel = false;
+        // A pane here is due again within the frame interval.
+        app.selected = app.rows.iter().position(|row| row.pane.is_some()).unwrap();
+        assert!(wait(&mut app, WIDE) <= INTERVAL);
+        assert!(app.preview_time.elapsed() < Duration::from_secs(10));
+        // Nothing selected.
+        app.query = "no such agent".into();
+        app.rebuild();
+        assert!(app.selected_pane().is_none());
+        assert_eq!(wait(&mut app, WIDE), IDLE);
+    }
 }

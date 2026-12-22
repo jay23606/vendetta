@@ -54,30 +54,23 @@ def asleep(pid):
     return state in ('S', 'I', 'Z', 'X')
 
 
-def read(tty, pid=None, timeout=10, busy=.16):
+def read(tty, pid=None, timeout=10):
     """Wait until the program on `tty` has read its input, and with `pid`, until that
     program has handled it: no input left and its main thread asleep, twice in a row. A
-    main thread that stays awake `busy` seconds after the read, as one spinning does, is
-    taken as done. A terminal gone has none left."""
+    main thread that never sleeps, as one spinning, fails. A terminal gone has none left."""
     deadline = time.monotonic() + timeout
     settled = 0
-    read_at = None
     while True:
         try:
             empty = not unread(tty)
         except OSError:
             return
-        if empty and read_at is None:
-            read_at = time.monotonic()
-        if not empty:
-            read_at = None
         settled = settled + 1 if empty and (pid is None or asleep(pid)) else 0
         if settled >= (1 if pid is None else 2):
             return
-        if read_at is not None and time.monotonic() - read_at > busy:
-            return
         if time.monotonic() > deadline:
-            raise AssertionError(f'The program on {tty} did not read its input in {timeout} s')
+            did = 'did not sleep after reading its input' if empty else 'did not read its input'
+            raise AssertionError(f'The program on {tty} {did} in {timeout} s')
         time.sleep(.003)
 
 
