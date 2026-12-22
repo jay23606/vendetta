@@ -847,7 +847,7 @@ struct TaskTimeline: View {
         let between = Self.between(typeSize, columns)
         let hour = 56 * scale
         let twelve = ClockHours.shared.twelve
-        let label = Self.labelWidth(scale, twelve: twelve)
+        let label = Self.labelWidth(typeSize, twelve: twelve)
         let rise = 7 * scale
         DayGrid(hour: hour, lead: label + 8, rise: between ? 0 : rise, itemHeight: larger ? nil : hour * 0.8, between: between) {
             ForEach(0..<24, id: \.self) { hour in
@@ -897,7 +897,12 @@ struct TaskTimeline: View {
     }
 
     /// The room of the widest one, which takes 36 pt at the default size, or 42 with AM and PM.
-    static func labelWidth(_ scale: CGFloat, twelve: Bool) -> CGFloat { max(42, (twelve ? 42 : 36) * scale) }
+    /// It grows as a footnote's letters do, from 13 pt: more than a line's height does (`ScaledMetric`). In the accessibility
+    /// sizes, where items stand between the hours, a label takes what it needs.
+    static func labelWidth(_ size: DynamicTypeSize, twelve: Bool) -> CGFloat {
+        let letters: CGFloat = size <= .large ? 13 : size == .xLarge ? 15 : size == .xxLarge ? 17 : 19
+        return max(42, (twelve ? 42 : 36) * letters / 13)
+    }
 
     /// Whether items stand between the hours, not beside them.
     static func between(_ size: DynamicTypeSize, _ columns: [String: (Int, Int)]) -> Bool {

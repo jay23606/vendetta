@@ -704,15 +704,10 @@ final class ScreenRowTests: XCTestCase {
         }
     }
 
-    /// An hour's label fits its column on one line at every text size, on a clock of 24 hours or of 12.
+    /// An hour's label beside the items fits its column on one line, on a clock of 24 hours or of 12.
     func testTheCalendarsHoursFitTheirColumn() {
-        let sizes: [(DynamicTypeSize, UIContentSizeCategory)] = [
-            (.large, .large), (.xLarge, .extraLarge), (.xxxLarge, .extraExtraExtraLarge), (.accessibility5, .accessibilityExtraExtraExtraLarge),
-        ]
         XCTAssertEqual(TaskTimeline.label(14, twelve: false), "14:00")
-        for (size, category) in sizes {
-            let scale = UIFontMetrics(forTextStyle: .footnote)
-                .scaledValue(for: 1, compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+        for size in DynamicTypeSize.allCases where !size.isAccessibilitySize {
             for twelve in [false, true] {
                 // The simulator's own clock may be of 24 hours.
                 let labels = twelve ? ["12 AM", "10 PM", "12 PM"] : (0..<24).map { TaskTimeline.label($0, twelve: false) }
@@ -723,7 +718,7 @@ final class ScreenRowTests: XCTestCase {
                     ).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width
                 }.max() ?? 0
                 XCTAssertGreaterThan(widest, 20)
-                XCTAssertLessThanOrEqual(widest, TaskTimeline.labelWidth(scale, twelve: twelve) + 0.5, "\(size) \(twelve)")
+                XCTAssertLessThanOrEqual(widest, TaskTimeline.labelWidth(size, twelve: twelve) + 0.5, "\(size) \(twelve)")
             }
         }
     }
