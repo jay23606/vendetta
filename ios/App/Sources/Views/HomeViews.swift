@@ -217,13 +217,16 @@ struct HistoryRow: View {
                 Image(systemName: "bell.slash.fill").font(.system(size: 11)).foregroundStyle(Quiet.faint)
                     .accessibilityLabel("Muted")
             }
-            DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
             // An agent still starting has no activity yet.
             if entry.updated.timeIntervalSince1970 > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     Text(Spans.ago(entry.updated, now: context.date))
                         .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
                 }
+            }
+            if entry.deletesMs != nil {
+                Text("·").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).accessibilityHidden(true)
+                DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
             }
         } detail: {
             if model.deletingAgents.contains(entry.id) {
