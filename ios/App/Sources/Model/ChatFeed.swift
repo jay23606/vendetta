@@ -53,9 +53,12 @@ final class ChatFeed {
     /// The message that asks what `words` says it waits for, whose buttons its card shows; nil while it asks
     /// nothing that is answered here (`ChatState.asking`).
     private(set) var asking: String?
+    /// Whether `words` say all of it, so it may be allowed beside them alone.
+    private(set) var asksWhole = false
 
-    func asks(_ message: String?) {
-        if asking != message { asking = message }
+    func asks(_ request: Asking?) {
+        if asking != request?.message { asking = request?.message }
+        if asksWhole != (request?.whole ?? false) { asksWhole.toggle() }
     }
 
     /// The line on its message box's top edge; nil while its agent is simply ready.

@@ -212,6 +212,42 @@ extension AppModelTests {
         XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
     }
 
+    /// A request its line doesn't say all of is answered in its chat: an edit's, and one not shown whole.
+    func testACardAllowsOnlyWhatItsLineSaysWhole() async throws {
+        let model = try await pageModel()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let card = try XCTUnwrap(try page(model).agents["agent:conv-t-x1"])
+        let feed = model.feed("t-x1")
+        let first = try XCTUnwrap(model.cardAnswer(card)).message.id
+        for (name, approval) in [
+            ("edit", ["tool": "Edit", "path": "/a.toml", "old": "a", "new": "b"]), ("part", ["tool": "Bash", "code": "curl", "partial": true]),
+        ] as [(String, JSON)] {
+            let id = socket.next()
+            func send(_ approval: JSON, _ buttons: JSON) {
+                socket.event([
+                    "type": "message",
+                    "message": [
+                        "id": .string(id), "topic": "t-x1", "from": "agent", "ts": socket.now(), "kind": "text", "format": "plain",
+                        "text": "Approval needed", "approval": approval, "buttons": buttons,
+                    ],
+                ])
+            }
+            send(approval, [[["text": "Allow once", "data": "a:part:allow"], ["text": "Deny", "data": "a:part:deny", "role": "cancel"]]])
+            let asked = await wait { feed.asking == id }
+            XCTAssertTrue(asked, name)
+            XCTAssertNil(model.cardAnswer(card), name)
+            XCTAssertEqual(AnswerShown(model.cardAnswer(card)), .open)
+            // A card put away for the answer before comes back at once for it.
+            model.answered["conv-t-x1"] = DashboardAnswer(message: first, at: .now)
+            model.settleAnswers()
+            XCTAssertNil(model.answered["conv-t-x1"], name)
+            send(["tool": "Bash", "decision": "denied"], [])
+            let back = await wait { feed.asking == first }
+            XCTAssertTrue(back, name)
+        }
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
+    }
+
     func testADeniedDialogGoesToReady() async throws {
         MockSocket.approvalDecisions["deploy"] = "closed"
         defer { MockSocket.approvalDecisions["deploy"] = nil }
