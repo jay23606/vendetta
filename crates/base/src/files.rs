@@ -71,9 +71,12 @@ mod tests {
                 "--ignored",
             ])
             .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // Its first output: macOS never starts a program whose file goes as it launches.
+        let mut started = [0];
+        std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut started).unwrap();
         let unchanged = super::replaced_binary(child.id());
         let staged = binary.with_extension("new");
         std::fs::copy(std::env::current_exe().unwrap(), &staged).unwrap();
