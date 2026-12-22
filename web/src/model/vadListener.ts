@@ -71,6 +71,8 @@ export class VadListener implements VoiceInput {
   private closed = false;
   /** The recording of an ended turn, as its microphone goes. */
   private stopped?: Promise<void>;
+  /** When it was. */
+  private lostAt?: number;
 
   constructor(private readonly load: () => Promise<Silero> = loadSilero) {}
 
@@ -171,7 +173,10 @@ export class VadListener implements VoiceInput {
       this.delayed = context.createMediaStreamDestination();
       source.connect(delay).connect(this.delayed);
       this.node = node;
-      this.stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      const track = this.stream.getAudioTracks()[0];
+      // It may have gone while the rest loaded.
+      if (track?.readyState === "ended") throw new DOMException("The microphone went", "NotReadableError");
+      track?.addEventListener("ended", () => {
         if (this.context === context) this.lost();
       });
       await this.wake(context);
@@ -189,6 +194,7 @@ export class VadListener implements VoiceInput {
     if (mode === "turn" && this.media && (this.gate.paused || this.full)) {
       // The owner had finished: what was recorded waits for `finish`.
       this.generation++;
+      this.lostAt = performance.now();
       this.stopped = stopped(this.media);
       this.closeAudio();
       return this.onLost?.();
@@ -250,6 +256,7 @@ export class VadListener implements VoiceInput {
     };
     media.start(1000);
     this.media = media;
+    this.lostAt = undefined;
     this.parts = parts;
     this.recordingSince = performance.now();
   }
@@ -310,7 +317,7 @@ export class VadListener implements VoiceInput {
     if (this.fallback) return this.fallback.finish();
     if (this.mode !== "turn" || !this.media || !this.format) return undefined;
     // From here the recording is the note's alone: a cancel or a new turn meanwhile leaves it.
-    const { media, parts, format, recordingSince } = this;
+    const { media, parts, format, recordingSince, lostAt } = this;
     const paused = this.gate.paused;
     this.mode = "off";
     this.generation++;
@@ -326,7 +333,7 @@ export class VadListener implements VoiceInput {
       await caughtUp;
       if (this.finishing === caughtUp) this.finishing = undefined;
     }
-    const elapsed = (performance.now() - recordingSince) / 1000;
+    const elapsed = ((lostAt ?? performance.now()) - recordingSince) / 1000;
     await (media.state === "inactive" ? this.stopped : stopped(media));
     if (elapsed < Recorder.minDuration) return undefined;
     const mime = format.mime.split(";")[0];

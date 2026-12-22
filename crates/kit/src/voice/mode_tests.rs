@@ -1177,7 +1177,11 @@ fn a_microphone_that_goes_starts_the_turn_over_on_the_next() {
     assert_eq!(line.sent.len(), 1);
     // A turn the owner had finished goes all the same.
     let mut line = second_turn_ended();
-    assert_eq!(line.voice.mic_lost(&line.chat), vec![]);
+    let actions = line.voice.mic_lost(&line.chat);
+    line.run(actions);
+    // Nothing hears them now, so the line does not say it does.
+    assert_eq!(line.phase(), VoiceModePhase::Sending);
+    assert!(asked(&line, &["StartMic", "CancelMic"]).is_empty());
     let actions = line.voice.transcribed(Some("check the build".into()));
     line.run(actions);
     assert_eq!(line.sent.len(), 2);
@@ -1304,4 +1308,88 @@ fn a_refusal_that_comes_while_the_owner_speaks_is_told_after() {
     let actions = line.voice.stop_reading(&line.chat);
     line.run(actions);
     assert_eq!(line.speaking.as_deref(), Some("voice-refused-c1"));
+}
+
+#[test]
+fn a_phone_call_mutes_the_line_and_a_finished_turn_still_goes() {
+    let mut line = second_turn_ended();
+    let actions = line.voice.interrupted(&line.chat, true);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    assert!(asked(&line, &["StartMic", "CancelMic"]).is_empty());
+    let actions = line.voice.interrupted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    assert!(line.listening);
+
+    // Back before the turn before has its words: the finished one still waits, then goes.
+    let mut line = second_turn_ended();
+    for on in [true, false] {
+        let actions = line.voice.interrupted(&line.chat, on);
+        line.run(actions);
+    }
+    assert_eq!(line.phase(), VoiceModePhase::Sending);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    // The owner's own mute drops it, as ever.
+    let mut line = second_turn_ended();
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1);
+}
+
+#[test]
+fn a_phone_call_leaves_the_owners_own_mute_and_hears_unmute_after_it() {
+    let mut line = Line::new(VoiceModeOptions {
+        listen_muted: true,
+        ..command_line()
+    });
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    let actions = line.voice.interrupted(&line.chat, true);
+    line.run(actions);
+    line.log.clear();
+    let actions = line.voice.interrupted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    assert_eq!(asked(&line, &["StartMic"]), ["StartMic"]);
+    // Taken back during the call, with no microphone yet: the call's end opens it.
+    let mut line = Line::new(command_line());
+    let actions = line.voice.interrupted(&line.chat, true);
+    line.run(actions);
+    let actions = line.voice.set_muted(&line.chat, false);
+    line.voice.mic_started(mic_attempt(&actions), false, false);
+    assert_eq!(line.phase(), VoiceModePhase::Paused);
+    let actions = line.voice.interrupted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+}
+
+#[test]
+fn a_question_that_comes_before_the_agent_shows_as_waiting_is_heard_out() {
+    let mut line = Line::new(command_line());
+    line.say(8.0);
+    line.echo();
+    line.agent("running");
+    let ts = line.ts;
+    line.frame(
+        json!({"type": "message", "message": {"id": "5001", "topic": TOPIC, "from": "agent",
+        "ts": ts + 1, "kind": "text", "format": "question", "text": "Which one?",
+        "buttons": [[{"text": "A", "data": "a"}]], "question": {"review": false, "prompt": "Which one?", "multi": false, "freeform": false, "options": [], "actions": [], "extras": [], "submits_on_pick": true, "resolved": false}}}),
+    );
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    assert!(line.speaking.is_some());
+    line.agent("question");
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
 }

@@ -391,9 +391,8 @@ impl Line {
             CommandWord::Unmute => vec![CommandAction::Mute { on: false }],
             CommandWord::Repeat => vec![CommandAction::Repeat],
             CommandWord::Stop => {
-                // An answer still to be read back stops with it: nothing goes that the owner did not hear.
-                let unread = self.pending.as_ref().is_some_and(|p| p.reading);
-                let cancelled = if unread { self.cancel(true) } else { vec![] };
+                // An answer on its way stops too: said over its read-back, "stop" is for it.
+                let cancelled = self.cancel(true);
                 let mut out = vec![CommandAction::StopReading];
                 if master_busy {
                     out.extend(self.hush());

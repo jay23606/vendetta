@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import UIKit
 import VendettaKit
 
 /// What voice mode listens with: it hears when the owner starts speaking and
@@ -133,9 +134,7 @@ final class VoiceMode {
     @ObservationIgnored private(set) var read: [String] = []
     /// The note the microphone closed on, until it goes or is handled here.
     @ObservationIgnored private var note: OutgoingAttachment?
-    @ObservationIgnored private var interruptions: NSObjectProtocol?
-    /// Muted by an interruption, not by the owner.
-    @ObservationIgnored private var held = false
+    @ObservationIgnored private var interruptions: [NSObjectProtocol] = []
 
     static let refusedNotice = "That voice note didn't go through."
     /// Settings' Talk over replies; unset, on where the conversation asks for it (command mode).
@@ -184,29 +183,54 @@ final class VoiceMode {
             guard let self else { return }
             reading { $0.micLost(chat: $1) }
         }
-        interruptions = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            let began = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
-            Task { @MainActor in self?.interrupted(began) }
-        }
+        let center = NotificationCenter.default
+        interruptions = [
+            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+                guard let interruption = Interruption(note.userInfo ?? [:]) else { return }
+                Task { @MainActor in self?.interrupted(interruption) }
+            },
+            // An interruption may end without a word: back in the app, the owner has the line again.
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.reading { $0.interrupted(chat: $1, on: false) } }
+            },
+        ]
         reading { $0.start(chat: $1, nowMs: Date().timeIntervalSince1970 * 1000) }
     }
 
-    /// A phone call or Siri took the microphone and the voice: the line is muted until it gives them back.
-    private func interrupted(_ began: Bool) {
-        if began {
-            guard phase != .muted else { return }
-            setMuted(true)
-            held = true
-        } else if held {
-            setMuted(false)
+    /// What the phone says of a call or Siri taking the microphone and the voice, or giving them back.
+    enum Interruption: Equatable {
+        case began
+        /// `resume`: the app may go on by itself.
+        case ended(resume: Bool)
+        /// No interruption but a microphone that went, as headphones that come off.
+        case routeGone
+
+        init?(_ info: [AnyHashable: Any]) {
+            guard let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt else { return nil }
+            if raw == AVAudioSession.InterruptionType.ended.rawValue {
+                let options = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                self = .ended(resume: options & AVAudioSession.InterruptionOptions.shouldResume.rawValue != 0)
+            } else {
+                let reason = info[AVAudioSessionInterruptionReasonKey] as? UInt
+                self = reason == AVAudioSession.InterruptionReason.routeDisconnected.rawValue ? .routeGone : .began
+            }
+        }
+    }
+
+    private func interrupted(_ interruption: Interruption) {
+        switch interruption {
+        case .began: reading { $0.interrupted(chat: $1, on: true) }
+        case .routeGone: reading { $0.micLost(chat: $1) }
+        // The microphone never opens unseen where the phone does not say it may.
+        case .ended(let resume):
+            guard resume || UIApplication.shared.applicationState == .active else { return }
+            reading { $0.interrupted(chat: $1, on: false) }
         }
     }
 
     func end() {
-        if let interruptions { NotificationCenter.default.removeObserver(interruptions) }
-        interruptions = nil
+        interruptions.forEach(NotificationCenter.default.removeObserver)
+        interruptions = []
         input.onHeard = nil
         input.onEnded = nil
         input.onBargeIn = nil
@@ -222,10 +246,7 @@ final class VoiceMode {
 
     /// Muted, nothing is heard or sent, and replies wait to be read on
     /// unmute; what was being read is read again then.
-    func setMuted(_ on: Bool) {
-        held = false
-        reading { $0.setMuted(chat: $1, on: on) }
-    }
+    func setMuted(_ on: Bool) { reading { $0.setMuted(chat: $1, on: on) } }
 
     /// Reads the last reply again, unless the owner is speaking.
     func repeatLast() { reading { $0.repeat(chat: $1) } }
@@ -287,8 +308,7 @@ final class VoiceMode {
             let said = input.words
             let recognized = input.recognizes
             let finished = input.finish()
-            // Muted, what the device heard is only for "unmute": the recording is dropped.
-            note = phase == .muted ? nil : finished
+            note = finished
             reading { $0.finished(chat: $1, note: finished != nil, words: recognized ? said : nil) }
         case .monitor(let on):
             input.monitor(on)
@@ -299,7 +319,7 @@ final class VoiceMode {
         case .heard:
             Haptics.select()
         case .micFailed:
-            model?.toast = .init(text: "Allow the microphone in Settings to talk to agents.", isError: true)
+            model?.toast = .init(text: "The microphone didn't start. A call may have it, or Settings doesn't allow it.", isError: true)
         case .stopSpeaker:
             speaker.stop()
         case .speak(let id, let topic, let text, let server):

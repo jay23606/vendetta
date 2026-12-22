@@ -4250,6 +4250,8 @@ public protocol VoiceModeEngineProtocol: AnyObject, Sendable {
     
     func intercepted(chat: ChatEngine, handled: Bool)  -> [VoiceModeAction]
     
+    func interrupted(chat: ChatEngine, on: Bool)  -> [VoiceModeAction]
+    
     func listenMuted()  -> [VoiceModeAction]
     
     func micLost(chat: ChatEngine)  -> [VoiceModeAction]
@@ -4406,6 +4408,15 @@ open func intercepted(chat: ChatEngine, handled: Bool) -> [VoiceModeAction]  {
     uniffi_vendetta_kit_fn_method_voicemodeengine_intercepted(self.uniffiClonePointer(),
         FfiConverterTypeChatEngine_lower(chat),
         FfiConverterBool.lower(handled),$0
+    )
+})
+}
+    
+open func interrupted(chat: ChatEngine, on: Bool) -> [VoiceModeAction]  {
+    return try!  FfiConverterSequenceTypeVoiceModeAction.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_voicemodeengine_interrupted(self.uniffiClonePointer(),
+        FfiConverterTypeChatEngine_lower(chat),
+        FfiConverterBool.lower(on),$0
     )
 })
 }
@@ -32007,6 +32018,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_intercepted() != 23078) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_voicemodeengine_interrupted() != 7491) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_listen_muted() != 8435) {

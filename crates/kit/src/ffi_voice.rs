@@ -72,6 +72,10 @@ impl VoiceModeEngine {
         self.read(chat, |m, r| m.mic_lost(r))
     }
 
+    pub fn interrupted(&self, chat: &ChatEngine, on: bool) -> Vec<VoiceModeAction> {
+        self.read(chat, |m, r| m.interrupted(r, on))
+    }
+
     pub fn heard(&self) -> Vec<VoiceModeAction> {
         self.own(|m| m.heard())
     }

@@ -10,6 +10,9 @@ class FakeTrack extends EventTarget {
   stop() {
     this.live = false;
   }
+  get readyState() {
+    return this.live ? "live" : "ended";
+  }
 }
 class FakeStream {
   track = new FakeTrack();
@@ -193,7 +196,11 @@ test("a turn that had ended as its microphone went is still handed over whole", 
   streams[0].track.dispatchEvent(new Event("ended"));
   expect(events).toEqual(["heard", "ended", "lost"]);
   expect(live()).toBe(0);
-  expect(await (await input.finish())?.data.text()).toBe(`note ${recorded}`);
+  // However long the turn before takes, the note is as long as what was recorded.
+  await vi.advanceTimersByTimeAsync(30_000);
+  const note = await input.finish();
+  expect(await note?.data.text()).toBe(`note ${recorded}`);
+  expect(note?.duration).toBeLessThan(5);
   expect(await input.start()).toBe(true);
   expect(live()).toBe(1);
 });
@@ -227,6 +234,16 @@ test("whoever wants the microphone while it opens gets the same one", async () =
   await again();
   expect(await turn).toBe(true);
   expect(streams).toHaveLength(2);
+});
+
+test("a microphone that goes while the rest still loads is a start that failed", async () => {
+  const { input } = listener();
+  const answer = prompt();
+  const start = input.start();
+  streams[0].track.live = false;
+  await answer();
+  expect(await start).toBe(false);
+  expect(input.problem).toBeTruthy();
 });
 
 test("voice mode that ends right after Send now lets the note catch up first", async () => {

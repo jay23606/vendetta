@@ -164,6 +164,25 @@ final class SpeechListener: VoiceInput {
     /// A turn this long sends even without a pause.
     static let longestTurn = voiceLongestTurn()
 
+    /// What a start hears with.
+    enum Ears { case words, level, none }
+
+    /// The recognizer on the microphone `open` opens; the level where the phone recognizes no words, or the
+    /// microphone's sound is no use to it. A microphone that cannot be had now, as during a call, is no reason to settle for less.
+    static func ears(recognizes: Bool, open: () throws -> Bool) -> Ears {
+        guard recognizes else { return .level }
+        do { return try open() ? .words : .level } catch { return .none }
+    }
+
+    /// What becomes of a turn or a reading listened over as the microphone's route changes.
+    enum Rerouted { case keep, startOver, listenOver, nothing }
+
+    static func rerouted(turning: Bool, monitoring: Bool, ended: Bool) -> Rerouted {
+        if monitoring { return .listenOver }
+        if !turning { return .nothing }
+        return ended ? .keep : .startOver
+    }
+
     func start(limit: TimeInterval) async -> Bool {
         stopTurn()
         self.limit = limit
@@ -174,9 +193,12 @@ final class SpeechListener: VoiceInput {
             let recognizer = await Self.recognizer()
             // Another start may have opened it meanwhile.
             if fallback == nil, engine == nil {
-                if let recognizer, open() {
+                switch Self.ears(recognizes: recognizer != nil, open: open) {
+                case .words:
                     self.recognizer = recognizer
-                } else {
+                case .none:
+                    return false
+                case .level:
                     close()
                     let level = LevelListener()
                     level.onHeard = { [weak self] in self?.onHeard?() }
@@ -288,40 +310,35 @@ final class SpeechListener: VoiceInput {
         return nil
     }
 
-    /// Starts the microphone for the conversation; false when it cannot.
-    private func open() -> Bool {
-        do {
-            try Self.activateVoiceChat()
-            let engine = AVAudioEngine()
-            let input = engine.inputNode
-            if cancelsEcho { Self.cancelEcho(input) }
-            let format = input.outputFormat(forBus: 0)
-            guard Self.usable(format) else { return false }
-            let tap = MicTap(rate: format.sampleRate)
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in tap.take(buffer) }
-            engine.prepare()
-            try engine.start()
-            self.engine = engine
-            self.tap = tap
-            // A new route (headphones, Bluetooth) stops the engine: it starts
-            // again on the new one, and a turn under way starts over (`onLost`).
-            changes = NotificationCenter.default.addObserver(
-                forName: Self.configurationChange, object: engine, queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in self?.reopen() }
-            }
-            return true
-        } catch {
-            return false
+    /// Starts the microphone for the conversation; false when its sound cannot be used.
+    private func open() throws -> Bool {
+        try Self.activateVoiceChat()
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        if cancelsEcho { Self.cancelEcho(input) }
+        let format = input.outputFormat(forBus: 0)
+        guard Self.usable(format) else { return false }
+        let tap = MicTap(rate: format.sampleRate)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in tap.take(buffer) }
+        engine.prepare()
+        try engine.start()
+        self.engine = engine
+        self.tap = tap
+        // A new route (headphones, Bluetooth) stops the engine: it starts
+        // again on the new one, and a turn under way starts over (`onLost`).
+        changes = NotificationCenter.default.addObserver(
+            forName: Self.configurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.reopen() }
         }
+        return true
     }
 
     private func reopen() {
-        let turning = inTurn, over = monitoring
-        let ended = turn.paused || full || gate?.paused() == true
+        let next = Self.rerouted(turning: inTurn, monitoring: monitoring, ended: turn.paused || full || gate?.paused() == true)
         stopTurn()
         closeEngine()
-        if turning, !over, ended {
+        if next == .keep {
             // The owner had finished: the turn waits for `finish`, and the next start opens the microphone.
             inTurn = true
             onLost?()
@@ -329,10 +346,10 @@ final class SpeechListener: VoiceInput {
         }
         _ = tap?.end()
         tap = nil
-        let opened = open()
-        if over, opened {
+        let opened = (try? open()) == true
+        if next == .listenOver, opened {
             monitor(true)
-        } else if turning, !over {
+        } else if next == .startOver {
             // Where it did not open, the next start tries again, and says so when it cannot.
             onLost?()
         }

@@ -1242,6 +1242,11 @@ RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_input_ended(void*_Nonnu
 RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_intercepted(void*_Nonnull ptr, void*_Nonnull chat, int8_t handled, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_INTERRUPTED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_INTERRUPTED
+RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_interrupted(void*_Nonnull ptr, void*_Nonnull chat, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_LISTEN_MUTED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_LISTEN_MUTED
 RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_listen_muted(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -5788,6 +5793,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_input_ended(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_INTERCEPTED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_INTERCEPTED
 uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_intercepted(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_INTERRUPTED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_INTERRUPTED
+uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_interrupted(void
     
 );
 #endif

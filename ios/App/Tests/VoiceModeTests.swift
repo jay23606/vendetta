@@ -112,6 +112,11 @@ extension AppModelTests {
     func testAPhoneCallMutesTheLineUntilItEnds() async throws {
         let (model, voice, input, _) = try await voiceChat()
         defer { done(model) }
+        // An app that is not in front goes on only where the phone says it may.
+        XCTAssertEqual(VoiceMode.Interruption([AVAudioSessionInterruptionTypeKey: UInt(0)]), .ended(resume: false))
+        XCTAssertEqual(
+            VoiceMode.Interruption([AVAudioSessionInterruptionTypeKey: UInt(0), AVAudioSessionInterruptionOptionKey: UInt(1)]), .ended(resume: true))
+        XCTAssertNil(VoiceMode.Interruption([:]))
         func call(_ type: AVAudioSession.InterruptionType) {
             NotificationCenter.default.post(
                 name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
@@ -127,6 +132,25 @@ extension AppModelTests {
         call(.ended)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(voice.phase, .muted, "the owner's own mute stays")
+        // One that ends without a word: back in the app, the line is the owner's.
+        voice.setMuted(false)
+        call(.began)
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        let front = await wait { voice.phase == .listening && input.listening }
+        XCTAssertTrue(front)
+    }
+
+    /// A microphone a call holds is no phone without speech recognition; and what a route change leaves of a turn.
+    func testWhatVoiceModeHearsWithAndWhatARouteChangeLeaves() {
+        struct Held: Error {}
+        XCTAssertEqual(SpeechListener.ears(recognizes: true) { true }, .words)
+        XCTAssertEqual(SpeechListener.ears(recognizes: true) { false }, .level)
+        XCTAssertEqual(SpeechListener.ears(recognizes: true) { throw Held() }, .none)
+        XCTAssertEqual(SpeechListener.ears(recognizes: false) { XCTFail("not opened"); return true }, .level)
+        XCTAssertEqual(SpeechListener.rerouted(turning: true, monitoring: false, ended: true), .keep)
+        XCTAssertEqual(SpeechListener.rerouted(turning: true, monitoring: false, ended: false), .startOver)
+        XCTAssertEqual(SpeechListener.rerouted(turning: true, monitoring: true, ended: false), .listenOver)
+        XCTAssertEqual(SpeechListener.rerouted(turning: false, monitoring: false, ended: false), .nothing)
     }
 
     /// Starts that overlap, as a mute and an unmute at once, leave nothing recording once cancelled.

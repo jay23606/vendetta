@@ -826,7 +826,13 @@ fn an_answer_whose_read_back_was_not_heard_never_goes() {
         line.step(5000.0, VoicePhase::Listening, false, false)
             .is_empty()
     );
-    // Heard in part, then stopped: it goes unless cancelled.
+    // "stop" said over the read-back ended it as heard, before the word was made out.
+    say(&mut line, "allow", None, &[]).unwrap();
+    let id = line.pending().unwrap().read_id.clone();
+    line.read(&id, true);
+    say(&mut line, "stop", None, &[]).unwrap();
+    assert!(line.pending().is_none());
+    // Heard: it goes.
     say(&mut line, "allow", None, &[]).unwrap();
     let id = line.pending().unwrap().read_id.clone();
     line.read(&id, true);
