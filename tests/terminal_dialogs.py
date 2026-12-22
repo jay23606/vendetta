@@ -511,8 +511,15 @@ def check_unseen(terminal, env, log):
         wait(lambda: agent()['updated_ms'] > changed, lambda: f'No new status: {agent()}', every=.05)
         assert agent()['state'] == 'input', agent()
         unknown()
+        terminal.readable(True)
+        refused('terminal_prompt')
+        terminal.readable(False)
+        unknown()
     finally:
         terminal.readable(True)
+    # Each spell is logged once.
+    noted = (log.parent / 'worker.log').read_text().count('reading the terminal of ' + agent()['id'])
+    assert noted == 2, noted
     pick('No, go back', '2')
     receipt = control.call('send_message', {'id': agent()['id'], 'text': 'ONCE IT CLOSED'})
     assert receipt.get('submitted') is True and logged()[-1] == {'prompt': 'ONCE IT CLOSED'}, (receipt, logged())
