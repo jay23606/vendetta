@@ -1348,6 +1348,73 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// A turn that goes on writing as a fold settles, scrolled to or not, is followed on.
+    func testAFoldAsATurnWritesKeepsTheFollowing() {
+        for (scrolls, delays) in [(true, [0.9]), (false, [0.9]), (false, [0.2, 0.9])] {
+            let chat = Chat(rows: 40)
+            chat.append(1, height: 2000)
+            chat.append(1, height: 60)
+            XCTAssertTrue(chat.scroll.following)
+            chat.scroll.holdPlace()
+            chat.resize("n40", to: 300)
+            if scrolls { chat.scroll.scroll(to: "n40", center: true, animated: true, keeps: true) }
+            let start = Date()
+            for (n, delay) in delays.enumerated() {
+                RunLoop.main.run(until: start.addingTimeInterval(delay))
+                chat.resize("n41", to: 100 + CGFloat(n) * 40)
+            }
+            RunLoop.main.run(until: start.addingTimeInterval(1.3))
+            chat.settle()
+            XCTAssertTrue(chat.scroll.following, "\(scrolls) \(delays)")
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(scrolls) \(delays)")
+            chat.append(1, height: 400)
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(scrolls) \(delays)")
+        }
+    }
+
+    /// A long reply below a request that waits, folded: the chat stays where the fold took it.
+    func testAReplyFoldedBelowARequestDoesNotLeapBack() {
+        let chat = Chat(rows: 40)
+        chat.asks = ["n40"]
+        chat.append(1, height: 200)
+        chat.append(1, height: 60)
+        chat.resize("n41", to: 900)
+        XCTAssertGreaterThan(chat.end - chat.offset, 800)
+        chat.scroll.holdPlace()
+        chat.resize("n41", to: 300)
+        chat.scroll.scroll(to: "n41", center: true, animated: true, keeps: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+        let place = chat.screenY("n41")!
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        chat.settle()
+        XCTAssertTrue(chat.scroll.following)
+        XCTAssertEqual(chat.screenY("n41")!, place, accuracy: 0.5)
+    }
+
+    /// The keyboard up within a second of a fold keeps the end above it; of a row opened past the end, it moves nothing.
+    func testTheKeyboardRightAfterAFoldKeepsTheEnd() {
+        for folds in [true, false] {
+            let chat = Chat(rows: 40)
+            chat.append(1, height: folds ? 2000 : 300)
+            let place = chat.screenY("n40")!
+            chat.scroll.holdPlace()
+            chat.resize("n40", to: folds ? 300 : 2000)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            chat.insets.bottom = 400
+            chat.update()
+            if folds { XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            chat.settle()
+            XCTAssertEqual(chat.scroll.following, folds)
+            if folds {
+                XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+            } else {
+                XCTAssertEqual(chat.screenY("n40")!, place, accuracy: 0.5)
+            }
+        }
+    }
+
     /// An external programmatic scroll up (status-bar tap, accessibility/UI test scroll-into-view)
     /// exits following so subsequent live updates/layouts don't snap the reader back to the end.
     func testAnExternalScrollUpStopsFollowing() {
