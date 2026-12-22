@@ -21,56 +21,48 @@ test("the strip fits a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await step("t4", 0);
   await step("t4", 1);
-  const strip = page.locator(".working");
-  await expect(strip.locator(".working__step")).toHaveText("Tests for expired tokens");
-  const line = (await strip.locator(".working__line").boundingBox())!;
-  expect(line.height).toBeLessThanOrEqual(40);
+  const strip = page.locator(".strip");
+  await expect(strip.locator(".strip__text")).toHaveText("Tests for expired tokens");
+  const line = (await strip.boundingBox())!;
+  expect(line.height).toBeLessThanOrEqual(46);
   expect(line.x + line.width).toBeLessThanOrEqual(390);
   await shot(page, "phone-strip-collapsed");
-  await page.getByRole("button", { name: "Show Progress" }).click();
-  await expect(strip.locator(".progress-item")).toHaveCount(5);
-  const fits = await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  await page.getByRole("button", { name: /^Show Progress/ }).click();
+  const plan = page.locator(".details");
+  await expect(plan.locator(".progress-item")).toHaveCount(5);
+  const fits = await plan.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
   expect(fits).toBe(true);
   await shot(page, "phone-strip-expanded");
-  await page.getByRole("button", { name: "Hide Progress" }).click();
+  await page.getByRole("button", { name: /^Hide Progress/ }).click();
   await page.getByRole("main").getByRole("group", { name: "Progress", exact: true }).getByRole("button", { name: "Reply to Fix login token refresh" }).click();
   await shot(page, "phone-item-reply");
 });
 
-test("a narrow strip keeps its counts and time, shortens blocked to its mark, and shows the item's mark alone only when a few characters won't fit", async ({ page }) => {
+test("a narrow strip keeps its counts and time whole, and its words give way", async ({ page }) => {
   await open(page, "#/topic/t1");
   const plan = await (await fetch(`${MOCK}/progress?topic=t1&plan=1`)).json();
   plan.rev += 1;
   plan.summary.blocked = 1;
   plan.phases[0].items[2].status = "blocked";
   expect((await fetch(`${MOCK}/progress?topic=t1&set=${encodeURIComponent(JSON.stringify(plan))}`)).ok).toBe(true);
-  const strip = page.getByRole("main", { name: "Web client parity" }).locator(".working");
-  await expect(strip.locator(".working__blocked-full")).toHaveText("1 blocked");
-  expect(await strip.locator(".working__blocked").evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"·"');
-  await expect(strip.locator(".working__step")).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  // Short of room: ⚠1, and the item's text still takes what is left.
-  await expect(strip.locator(".working__blocked-full")).toBeHidden();
-  await expect(strip.locator(".working__blocked-short")).toHaveText("1");
-  expect(await strip.locator(".working__blocked").evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
-  await expect(strip.locator(".working__step")).toBeVisible();
-  await expect(strip.locator(".working__step")).toHaveCSS("text-overflow", "ellipsis");
-  for (const part of [".working__elapsed", ".working__count"]) {
-    const el = strip.locator(part);
-    await expect(el).toBeVisible();
-    expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  const strip = page.getByRole("main", { name: "Web client parity" }).locator(".strip");
+  await expect(strip.locator(".strip__blocked")).toHaveText("1 blocked");
+  await expect(strip.locator(".strip__count")).toHaveText("1/5");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(strip.locator(".strip__text")).toHaveCSS("text-overflow", "ellipsis");
+    // What the agent is at still reads: a few characters of it at least.
+    expect((await strip.locator(".strip__text").boundingBox())!.width).toBeGreaterThanOrEqual(40);
+    const edge = (await strip.boundingBox())!;
+    for (const part of [".strip__since", ".strip__blocked", ".strip__count"]) {
+      const el = strip.locator(part);
+      await expect(el).toBeVisible();
+      expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth || getComputedStyle(e).display === "inline")).toBe(true);
+      const box = (await el.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(edge.x + edge.width);
+    }
+    await shot(page, `phone-strip-${width}`);
   }
-  await shot(page, "phone-strip-narrow");
-  // Too narrow for a few characters: the mark alone; the counts and time stay whole.
-  await page.setViewportSize({ width: 250, height: 844 });
-  await expect(strip.locator(".working__focus")).toHaveClass(/is-mark-only/);
-  await expect(strip.locator(".working__step")).toBeHidden();
-  await expect(strip.locator(".working__focus .progress-mark")).toBeVisible();
-  await expect(strip.locator(".working__count")).toHaveText("1/5");
-  await expect(strip.locator(".working__elapsed")).toBeVisible();
-  // Room again, the text comes back.
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await expect(strip.locator(".working__step")).toBeVisible();
 });
 
 test("a long plan and many updates, opened on a phone, keep the chat its width", async ({ page }) => {
@@ -99,16 +91,16 @@ test("a long plan and many updates, opened on a phone, keep the chat its width",
   await page.goto("/#/topic/t4");
   await page.reload();
   const chat = page.getByRole("main", { name: "Checkout copy" });
-  await expect(chat.locator(".working__count")).toHaveText("8/13", { timeout: 15_000 });
+  await expect(chat.locator(".strip__count")).toHaveText("8/13", { timeout: 15_000 });
   await expect(chat.getByRole("group", { name: "Progress update" }).first()).toBeAttached();
-  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll(".working, .progress-update, .progress-card, .composer")].every((el) => {
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll(".box, .strip, .details, .progress-update, .progress-card, .composer")].every((el) => {
     const box = el.getBoundingClientRect();
     return box.left >= 0 && box.right <= window.innerWidth + 0.5;
   }));
   expect(await fits()).toBe(true);
   await shot(page, "phone-long-plan");
-  await page.getByRole("button", { name: "Show Progress" }).click();
-  await expect(chat.locator(".working .progress-item")).toHaveCount(13);
+  await page.getByRole("button", { name: /^Show Progress/ }).click();
+  await expect(chat.locator(".details .progress-item")).toHaveCount(13);
   expect(await fits()).toBe(true);
   await shot(page, "phone-long-plan-open");
 });
