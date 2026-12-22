@@ -21,7 +21,6 @@ export {
   stateTone,
 } from "./common/quiet";
 export {
-  Avatar,
   ChatPicture,
   DeclaredMark,
   DeletesIn,

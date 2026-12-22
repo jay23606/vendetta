@@ -323,12 +323,6 @@ export function fnv(text: string): number {
   return hash;
 }
 
-export function initials(name: string): string {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const letters = words.slice(0, 2).map((w) => Array.from(w)[0].toUpperCase());
-  return letters.length ? letters.join("") : "?";
-}
-
 /** A notification's name for a conversation: the first 32 hex digits of SHA-256 over its key. */
 export async function conversationHash(key: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));

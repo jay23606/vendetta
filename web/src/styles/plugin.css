@@ -985,12 +985,6 @@ button.ui-line__nums:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.forward-dialog__project {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
 /* A switch row's parts after its status, such as when a grant ends. */
 .entry__spans {
   display: inline-flex;

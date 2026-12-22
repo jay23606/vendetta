@@ -1,67 +1,23 @@
-// Avatars, a chat's own marks, team tags, the sandbox's, and a project's.
-import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, Crown, FileCog, Flame, Folder, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
+// A chat's own marks, team tags, the sandbox's, and a project's.
+import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, FileCog, Flame, Folder, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AgentSandbox, AgentState, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
 import { stateLabel } from "../../kit/models";
 import { reasonText } from "../../kit/projectFiles";
-import { deletesIn, initials, limitResets, staleFor } from "../../kit/support";
-import { memberNames, memberSpoken, memberTags, teamSize } from "../../kit/teams";
+import { deletesIn, limitResets, staleFor } from "../../kit/support";
+import { memberNames, memberSpoken, memberTags } from "../../kit/teams";
 import { store, useApp } from "../../model/store";
 import { cx } from "./controls";
 import { Menu, type MenuItem, separator, useMenu } from "./dialogs";
 import { useBlobUrl } from "./media";
-import { StateGlyph, stateTone } from "./quiet";
+import { StateGlyph } from "./quiet";
 import { colorStyle, colored, useManagerColor, useProjectColor } from "./theme";
 
-/**
- * The chat's picture, or else its initials on a neutral tile (Master's crown),
- * with the state in a corner.
- */
-export function Avatar({ name, state, master, size = 40, dim, avatar, team, topic }: { name: string; state?: AgentState; master?: boolean; size?: number; dim?: boolean; avatar?: ChatAvatar; team?: boolean; topic?: string }) {
-  const badge = team;
-  const emoji = avatar && "emoji" in avatar ? avatar.emoji : undefined;
-  const fallback = master ? <Crown size={size * 0.44} strokeWidth={1.75} /> : <span style={{ fontSize: size * 0.36 }}>{initials(name)}</span>;
-  return (
-    <span className={cx("avatar", master && "avatar--master", emoji && "avatar--emoji", dim && "is-dim", badge && "has-team")} style={{ width: size, height: size }} aria-hidden>
-      {emoji ? (
-        <span className="avatar__emoji" style={{ fontSize: size * 0.55 }}>
-          {emoji}
-        </span>
-      ) : avatar && "image" in avatar ? (
-        <AvatarImage id={avatar.image} fallback={fallback} />
-      ) : (
-        fallback
-      )}
-      {state && !badge && <StateGlyph state={state} size={Math.max(11, size * 0.38)} />}
-      {badge && <TeamBadge state={state} topic={topic} />}
-    </span>
-  );
-}
-
-/** A manager's team badge at its avatar's bottom corner: coloured by its state, reusing one icon for both. */
-function TeamBadge({ state, topic }: { state?: AgentState; topic?: string }) {
-  const size = useApp((s) => (topic ? teamSize(s.state, topic) : undefined));
-  const tone = state ? stateTone[state] : "quiet";
-  const detail = state && state !== "idle" ? stateLabel[state].toLowerCase() : undefined;
-  const label = detail ? `Manager, ${detail}` : "Manager";
-  const title = size === undefined ? label : `Manager of ${size} agent${size === 1 ? "" : "s"}${detail ? `, ${detail}` : ""}`;
-  return (
-    <span
-      className={cx("q-mark__team", `tone-${tone}`, state === "team_working" && "is-team-working", state === "running" && "is-running", state === "starting" && "is-starting")}
-      role="img"
-      aria-label={label}
-      title={title}
-    >
-      <Users size={9} fill="currentColor" strokeWidth={1.5} aria-hidden />
-    </span>
-  );
-}
-
-/** A picture filling the circle, fetched once and cached; the initials while it loads or when it cannot be shown. */
-function AvatarImage({ id, fallback }: { id: string; fallback: ReactNode }) {
+/** A picture filling its square, fetched once and cached; nothing while it loads or when it cannot be shown. */
+function AvatarImage({ id }: { id: string }) {
   const { url } = useBlobUrl(id);
   const [broken, setBroken] = useState<string>();
-  if (!url || url === broken) return fallback;
+  if (!url || url === broken) return null;
   return <img className="avatar__image" src={url} alt="" draggable={false} onError={() => setBroken(url)} />;
 }
 
@@ -70,7 +26,7 @@ export function ChatPicture({ avatar, size = 18, className }: { avatar?: ChatAva
   if (!avatar) return null;
   return (
     <span className={cx("chat-picture", className)} style={{ width: size, height: size, fontSize: size * 0.72 }} aria-hidden>
-      {"emoji" in avatar ? avatar.emoji : <AvatarImage id={avatar.image} fallback={null} />}
+      {"emoji" in avatar ? avatar.emoji : <AvatarImage id={avatar.image} />}
     </span>
   );
 }
