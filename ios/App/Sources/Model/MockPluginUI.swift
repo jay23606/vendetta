@@ -553,7 +553,12 @@ extension MockSocket {
         nodes["creds"] = ["kind": "section", "title": "Credentials", "children": ["c:token", "c:key", "c:busy"]]
         nodes["c:token"] = [
             "kind": "toggle_row", "title": "telegram · token", "detail": "From the password manager", "status": "config", "tone": "ok",
-            "actions": [["label": "Copy reference", "icon": ["symbol": "copy"], "on": ["copy": "ref://telegram"]]],
+            "actions": [
+                ["label": "Copy reference", "icon": ["symbol": "copy"], "on": ["copy": "ref://telegram"]],
+                ["label": "Every agent", "pressed": true, "on": ["action": "grant", "args": ["to": "all"]]],
+                ["label": "Only the Master", "on": ["action": "grant", "args": ["to": "master"]]],
+                ["label": "No agent", "on": ["action": "grant", "args": ["to": "none"]]],
+            ],
         ]
         nodes["c:key"] = [
             "kind": "toggle_row", "title": "A very long credential name that has to wrap onto a second line on a phone",

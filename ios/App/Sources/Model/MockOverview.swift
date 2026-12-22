@@ -8,10 +8,14 @@ import VendettaKit
 extension MockSocket {
     /// The newest prompt sent to each chat, which its peek shows.
     nonisolated(unsafe) static var prompts: [String: String] = [:]
-    static let providers = [
-        "t-master": "claude", "t-running": "claude", "t-question": "omp", "t-starting": "omp", "t-approval": "omp",
-        "t-thinking": "codex", "t-coach": "claude", "t-lead": "claude", "t-grocery": "claude", "t-pantry": "claude",
-    ]
+    /// The harness each chat runs, the same wherever the mock names it.
+    static func provider(_ topic: String) -> String {
+        switch topic {
+        case "t-approval", "t-docs", "t-payments": "codex"
+        case "t-question", "t-banner", "t-notes": "omp"
+        default: "claude"
+        }
+    }
 
     /// Every conversation, as the server lists it: clean titles, live first, running leading.
     static func history(now: Double) -> [JSON] {
@@ -34,9 +38,9 @@ extension MockSocket {
             ["id": "h-11", "title": "Review the release checklist and notes", "provider": "claude", "project": "vendetta",
              "state": "idle", "updated_ms": .number(now - 200_000), "topic": "t-checklist", "conversation_key": "conv-t-checklist",
              "kept": false, "ephemeral": false],
-            ["id": "h-10", "title": "Deploy", "provider": "omp", "project": "shop", "state": "approval",
+            ["id": "h-10", "title": "Deploy", "provider": "codex", "project": "shop", "state": "approval",
              "updated_ms": .number(now - 240_000), "topic": "t-approval", "conversation_key": "conv-t-approval", "kept": false, "ephemeral": false],
-            ["id": "h-6", "title": "Docs pass", "provider": "claude", "project": "vendetta", "state": "exited",
+            ["id": "h-6", "title": "Docs pass", "provider": "codex", "project": "vendetta", "state": "exited",
              "updated_ms": .number(now - 2 * 86_400_000), "topic": "t-docs", "conversation_key": "conv-docs", "kept": false, "ephemeral": false],
             ["id": "h-7", "title": "Grocery list", "provider": "claude", "project": "groceries", "state": "idle",
              "updated_ms": .number(now - 120_000), "topic": "t-grocery", "conversation_key": "conv-t-grocery", "kept": false, "ephemeral": false,
@@ -205,7 +209,7 @@ extension MockSocket {
             let extra = Self.extra(id)
             var value: [String: JSON] = [
                 "id": .string("h-\(id)"), "title": topic["master"] == true ? "Master" : topic["title"],
-                "provider": .string(Self.providers[id] ?? extra?.provider ?? "claude"),
+                "provider": .string(extra?.provider ?? Self.provider(id)),
                 "project": .string(project(topic)), "state": topic["state"],
                 "detail": .string(extra.map { Self.extraDetail($0, state: state) } ?? Self.details[id] ?? ""),
                 "updated_ms": .number(now - (extra.map { Double($0.index % 50) * 47_000 } ?? 60_000)), "topic": .string(id),
@@ -243,7 +247,7 @@ extension MockSocket {
         let baseEnded: [JSON] = [
             ["id": "h-3", "title": "Personal coach", "provider": "claude", "project": "peak-coach", "state": "exited",
              "detail": "", "updated_ms": .number(now - 3 * 3_600_000), "conversation_key": "conv-coach", "kept": false, "ephemeral": false],
-            ["id": "h-6", "title": "Docs pass", "provider": "claude", "project": "vendetta", "state": "exited", "detail": "",
+            ["id": "h-6", "title": "Docs pass", "provider": "codex", "project": "vendetta", "state": "exited", "detail": "",
              "updated_ms": .number(now - 5 * 3_600_000), "topic": "t-docs", "conversation_key": "conv-docs", "kept": false, "ephemeral": false],
             ["id": "h-8", "title": "Pantry check", "provider": "claude", "project": "groceries", "state": "exited", "detail": "",
              "updated_ms": .number(now - 10 * 3_600_000), "topic": "t-pantry", "conversation_key": "conv-t-pantry", "kept": false, "ephemeral": false,
