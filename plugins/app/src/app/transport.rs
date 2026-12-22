@@ -902,8 +902,14 @@ impl Transport for App {
         let before = current.clone();
         body.apply(current);
         current.edited = Some(crate::app_devices::now_ms());
-        // A question whose buttons an edit takes away was answered: its notice is stale.
-        let answered = !before.buttons.is_empty() && current.buttons.is_empty();
+        // A question whose buttons an edit takes away was answered: its notice is
+        // stale. An approval still open only moved to the agent's terminal.
+        let answered = !before.buttons.is_empty()
+            && current.buttons.is_empty()
+            && !current
+                .approval
+                .as_ref()
+                .is_some_and(|approval| approval.decision.is_none());
         state.emit_change(&topic, message_id, Some(before));
         if answered {
             state.clear_notices(vec![crate::apns::Cleared {

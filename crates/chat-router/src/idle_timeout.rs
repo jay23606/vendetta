@@ -600,7 +600,7 @@ impl Router {
         self.notice(&update.destination, "The exact conversation was resumed, but its terminal is not ready. Your original prompt has not been submitted and is held only in this worker's memory. Resolve local approval or questions in the provider terminal; held prompts will then be submitted once in order. Do not resend while held. If the messaging worker restarts, unsent prompt text cannot be recovered and must be sent again after checking readiness.")
     }
 
-    /// Holds input sent while the agent waits on a question, in sequence
+    /// Holds input sent while the agent waits on a question or approval, in sequence
     /// order, so a restart reports it unsent; `retry_held_prompts` sends it.
     pub(super) fn hold_question_input(
         &mut self,
@@ -613,7 +613,7 @@ impl Router {
             .get(key)
             .map_or(0, |held| held.updates.len());
         if held >= MAX_HELD_PROMPTS {
-            return self.rejected_input(update, Refusal::HeldFull, "16 messages already wait for this question. This one was not sent or held; answer the question first.");
+            return self.rejected_input(update, Refusal::HeldFull, "16 messages already wait for what the agent asks. This one was not sent or held; answer the agent first.");
         }
         match self
             .state
@@ -772,7 +772,7 @@ impl Router {
             let count = receipt.sequences.len();
             self.state.held_inputs[index].recovery_notified = true;
             self.save()?;
-            self.notice(&destination, &format!("Action needed: {count} unsent prompt(s) were held only in memory, behind a conversation resuming, a question, or a voice message being transcribed, when Vendetta restarted. They were not submitted and cannot be recovered after worker interruption. Inspect the provider terminal, then resend those unsent prompts in order. No launch or prompt will be replayed automatically."))?;
+            self.notice(&destination, &format!("Action needed: {count} unsent prompt(s) were held only in memory, behind a conversation resuming, a question, an approval, or a voice message being transcribed, when Vendetta restarted. They were not submitted and cannot be recovered after worker interruption. Inspect the provider terminal, then resend those unsent prompts in order. No launch or prompt will be replayed automatically."))?;
         }
         Ok(())
     }

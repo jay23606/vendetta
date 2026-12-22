@@ -381,6 +381,20 @@ impl Router {
                 )
             });
         if !ready || question {
+            // It waits as it came, to be transcribed again once it goes.
+            if identical
+                && !question
+                && let Ok(fresh) = &fresh
+                && fresh.state == AgentState::Approval
+                && let Some(index) = self
+                    .state
+                    .topics
+                    .iter()
+                    .position(|topic| topic.conversation_key == key && !topic.deleted)
+                && self.holds_behind_approval(index, &update)
+            {
+                return self.hold_behind_approval(&update, fresh);
+            }
             if marked {
                 return self.refuse_settled(&update, Refusal::AgentChanged, "Agent changed or started a question while transcribing. The marked message was not sent.");
             }

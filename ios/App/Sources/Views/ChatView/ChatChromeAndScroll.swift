@@ -434,7 +434,7 @@ struct JumpButton: View {
     }
 }
 
-/// Approvals are human-only and happen in the provider terminal.
+/// An agent waits on a permission dialog, which only the owner answers.
 struct ApprovalBanner: View {
     /// Where the agent runs, as `project · provider`, when known.
     var kicker: [String?] = []
@@ -449,7 +449,7 @@ struct ApprovalBanner: View {
                     .lineLimit(1)
             }
             Text("Approval required").font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
-            Text("Review it in the agent's terminal. The app never approves provider dialogs.")
+            Text("Answer it in the agent's terminal. Messages you send wait until its call is done.")
                 .font(.footnote)
                 .foregroundStyle(Quiet.ink2)
                 .fixedSize(horizontal: false, vertical: true)

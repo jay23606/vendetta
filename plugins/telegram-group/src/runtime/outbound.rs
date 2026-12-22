@@ -1,7 +1,7 @@
 //! Outbound Telegram message queue, media attachment extraction, and rate-limited delivery.
 
 use crate::telegram_io::{
-    BotMessageTracker, OutboundFile, ReplyTarget, send_audio, send_chunk, send_document,
+    OutboundFile, RecentMessages, ReplyTarget, send_audio, send_chunk, send_document,
     send_media_group, send_photo, send_video,
 };
 use anyhow::Result;
@@ -394,7 +394,7 @@ pub(super) fn read_reply_media_file(
 #[cfg(test)]
 pub(super) fn drain_outbound_queue(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     queue: &mut VecDeque<PendingSend>,
     heartbeat: &Heartbeat,
 ) {
@@ -403,7 +403,7 @@ pub(super) fn drain_outbound_queue(
 
 pub(super) fn drain_outbound_queue_with_retry_bounds(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     queue: &mut VecDeque<PendingSend>,
     heartbeat: &Heartbeat,
     retry_min: Duration,
@@ -422,7 +422,7 @@ pub(super) fn drain_outbound_queue_with_retry_bounds(
 
 pub(super) fn send_outbound_payload(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
@@ -515,7 +515,7 @@ pub(super) fn send_outbound_payload(
 #[cfg(test)]
 pub(super) fn drain_outbound_queue_at(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     queue: &mut VecDeque<PendingSend>,
     heartbeat: &Heartbeat,
     now: Instant,
@@ -533,7 +533,7 @@ pub(super) fn drain_outbound_queue_at(
 
 fn drain_outbound_queue_with_retry_bounds_at(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     queue: &mut VecDeque<PendingSend>,
     heartbeat: &Heartbeat,
     retry_min: Duration,

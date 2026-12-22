@@ -169,6 +169,7 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   what was accepted. Answering locally removes the buttons.
 - **Approvals** are never offered in Telegram or Discord: answer a permission dialog in
   the terminal, or a Claude Code or omp one in the [apps](/using/apps/#questions-and-approvals).
+  A message sent meanwhile waits until the call it asks about is done; `/stop` drops it.
   Antigravity's permission prompt, read off its terminal, comes to every chat as a
   card with its own options, as below.
 - **Claude's own prompts** in its terminal, such as its offer to switch models after a
@@ -343,7 +344,8 @@ title = "^backend-.*"                # regex matched against the agent's title
 
 - **Authorization and addressing.** Only positive user IDs listed in the group's
   `allowed_user_ids` (or the top-level `allowed_user_ids` default when empty) can reach an
-  agent, and only when they mention `@bot` or reply to one of the bot's messages.
+  agent, and only when they mention `@bot`, or reply to one of the bot's messages or to their
+  own message that was addressed to the bot.
   `/status` and `/help` answer locally; other messages prompt the bound agent only while
   it is idle, and final replies are posted back to the group (and the same forum topic
   `message_thread_id` when sent in a supergroup with topics enabled).
@@ -363,7 +365,8 @@ title = "^backend-.*"                # regex matched against the agent's title
 - **Fleet lease.** On a fleet with a [coordinator](/running/coordinator/#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
   one host polls the bot token at a time; while the coordinator is unreachable, it keeps
-  running on its current holder.
+  running on its current holder. A new holder knows a follow-up only by the `@bot` in the
+  message it replies to.
 - **Strict 1:1 binding.** Each `[[plugins.telegram-group.groups]]` entry binds one
   negative `chat_id` using `title` (regex) and/or exact `id` (`conversation_key`,
   `process_key`, `session_id`, `id`, or `declared.id`), optionally narrowed by `project`.

@@ -11,7 +11,31 @@ impl Router {
         agent.worker.is_some() || self.transport.capabilities().away_from_worker
     }
 
-    pub(in super::super) fn validate_attachment_target(
+    /// Whether an attachment may still go to `current`; false when it waits
+    /// behind an approval opened meanwhile, to be fetched again once it goes.
+    pub(in super::super) fn attachments_go(
+        &mut self,
+        update: &Incoming,
+        current: &Agent,
+        index: usize,
+        master: bool,
+    ) -> Result<bool> {
+        if self.holds_behind_approval(index, update)
+            && let Ok(fresh) = self.target(&current.conversation_key, master)
+            && fresh.id == current.id
+            && fresh.process_key == current.process_key
+            && fresh.state == AgentState::Approval
+        {
+            self.active()?;
+            self.hold_behind_approval(update, &fresh)?;
+            return Ok(false);
+        }
+        let validated = self.validate_attachment_target(update, current, master);
+        self.input_preflight(update, validated)?;
+        Ok(true)
+    }
+
+    fn validate_attachment_target(
         &mut self,
         update: &Incoming,
         expected: &Agent,

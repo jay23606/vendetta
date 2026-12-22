@@ -277,6 +277,8 @@ pub(super) fn approval() -> Value {
         args: None,
         partial: false,
         reason: Some("This requires explicit approval.".into()),
+        agent: None,
+        terminal: false,
         decision: None,
         answerable: Some(wire::Answerable::NOW),
     };
@@ -290,6 +292,8 @@ pub(super) fn approval() -> Value {
         args: None,
         partial: false,
         reason: None,
+        agent: None,
+        terminal: false,
         decision: None,
         answerable: Some(wire::Answerable::NOW),
     };
