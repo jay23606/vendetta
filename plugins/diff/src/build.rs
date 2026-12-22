@@ -510,10 +510,9 @@ impl Plugin {
     /// One commit's own diff, against its first parent.
     fn commit_page(&mut self, page: &str, change: &Change, short: &str) -> Result<Value> {
         let latest = change.latest().map_or(0, |r| r.n);
-        let revision = change.latest().context("No revision")?.clone();
         self.mirror(&change.repo.common)?;
         let mirror = &self.mirrors[&change.repo.common];
-        // The latest revision that has it: a rebase or an amend leaves it to the ones before.
+        // From the latest revision that has it: a rebase or an amend leaves it to the ones before.
         let mut found = None;
         for r in change.revisions.iter().rev() {
             // What a revision keeps answers for it; past that its commits are read.
@@ -521,17 +520,17 @@ impl Plugin {
                 continue;
             }
             let all = self.cache.commits(mirror, &r.merge_base, &r.tip)?;
-            found = all.iter().find(|c| c.sha.starts_with(short)).cloned();
-            if found.is_some() {
+            if let Some(commit) = all.iter().find(|c| c.sha.starts_with(short)) {
+                found = Some((commit.clone(), &r.tip));
                 break;
             }
         }
-        let commit = found.context("That commit is in none of the change's revisions")?;
+        let (commit, tip) = found.context("That commit is in none of the change's revisions")?;
         let (add, del) = self.cache.line_counts(mirror, slice::from_ref(&commit))?[0];
         let sha = commit.sha;
         let parent = mirror.parent(&sha);
         let local = if change.repo.remote.is_some() {
-            Some(self.cache.not_on_remote(mirror, &revision.tip)?)
+            Some(self.cache.not_on_remote(mirror, tip)?)
         } else {
             None
         };

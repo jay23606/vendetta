@@ -911,6 +911,8 @@ fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
     let project = temp.path().join("project");
     std::fs::create_dir(&project).unwrap();
     git(&project, &["init", "-q", "-b", "main"]);
+    let forge = "https://forge.example/team/work";
+    git(&project, &["remote", "add", "origin", forge]);
     commit(&project, "a.txt", "one\n", "Start");
     git(&project, &["checkout", "-q", "-b", "work"]);
     commit(&project, "a.txt", "two\nthree\n", "First try");
@@ -920,6 +922,7 @@ fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
         .command("open", &json!({"title": "Work"}), &caller(&project))
         .unwrap();
     let id = opened["id"].as_str().unwrap().to_owned();
+    let replaced = git(&project, &["rev-parse", "work"]);
     std::fs::write(project.join("a.txt"), "four\n").unwrap();
     git(
         &project,
@@ -927,21 +930,39 @@ fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
     );
     assert!(rig.plugin.refresh_repo(&project.join(".git")).unwrap());
 
+    let mut pages = Vec::new();
     for (revision, title, counts) in [(1, "First try", "+2 −1"), (2, "Second try", "+1 −1")] {
         let commits = rig.open(&format!("commits-{id}-r{revision}"));
         let key = kind(&commits, "list")[0].1["children"][0].as_str().unwrap();
         let row = &commits["nodes"][key];
         assert_eq!(row["title"], title);
         assert_eq!(row["spans"][1]["text"], counts);
-        let page = rig.open(row["on"]["page"].as_str().unwrap());
+        let one = row["on"]["page"].as_str().unwrap().to_owned();
+        let page = rig.open(&one);
+        pages.push(one);
         let header = kind(&page, "header")[0].1;
         assert_eq!(header["title"], title);
+        assert!(page["nodes"].get("forge").is_none(), "not pushed: {page}");
         let subtitle = header["subtitle"].as_str().unwrap();
         let words: Vec<&str> = subtitle.split(" · ").collect();
         assert_eq!(words.len(), 3, "{subtitle}");
         assert!(!words[1].is_empty(), "its author: {subtitle}");
         assert_eq!(words[2], counts);
     }
+
+    // Pushed before it was replaced: the forge has the first, not the second.
+    git(
+        &project,
+        &["update-ref", "refs/remotes/origin/work", &replaced],
+    );
+    rig.plugin.refresh_repo(&project.join(".git")).unwrap();
+    let first = rig.open(&pages[0]);
+    assert_eq!(
+        first["nodes"]["forge"]["on"]["url"],
+        format!("{forge}/commit/{replaced}")
+    );
+    let second = rig.open(&pages[1]);
+    assert!(second["nodes"].get("forge").is_none(), "{second}");
 }
 
 /// A change as the plugin keeps it: merged by agent `n`, its branch and base gone.
