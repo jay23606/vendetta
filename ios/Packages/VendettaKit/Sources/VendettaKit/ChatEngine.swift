@@ -244,6 +244,12 @@ extension ChatState {
         engine.engine.rowPreview(topic: topic, state: state.rawValue)
     }
 
+    /// What a chat waits on the owner for while its agent is in `state`: the words beside it and the
+    /// buttons on its card both come from this one request, so a button answers only what stands above it.
+    public func asking(_ topic: String, state: AgentState) -> Asking? {
+        engine.engine.asking(topic: topic, state: state.rawValue)
+    }
+
     /// A shown message's one-line preview, as a quote or a notification
     /// shows it; nil when the chat doesn't hold it.
     public func preview(_ topic: String?, id: String) -> String? {

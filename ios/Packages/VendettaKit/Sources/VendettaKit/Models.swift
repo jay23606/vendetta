@@ -15,6 +15,9 @@ public enum AgentState: String, Codable, Sendable, CaseIterable {
     /// Approval and questions need the owner; they sort and badge first.
     public var needsAttention: Bool { agentNeedsAttention(state: rawValue) }
 
+    /// It waits on the owner, out of usage too: Needs you, and what "2 need you" counts.
+    public var waitsOnOwner: Bool { agentWaitsOnOwner(state: rawValue) }
+
     /// The agent's own state, for turn ends and what may be sent: a manager
     /// whose team works is idle itself.
     public var own: AgentState { self == .teamWorking ? .idle : self }

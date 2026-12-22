@@ -15,6 +15,7 @@ struct AgentInfoSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     let topic: String
     @State private var reader: AgentInfoReader
     @State private var path: [AgentInfoPage]
@@ -43,7 +44,12 @@ struct AgentInfoSheet: View {
         self.topic = topic
         _reader = State(initialValue: AgentInfoReader(topic: topic))
         _path = State(initialValue: page == .usage ? [.usage] : [])
-        _detent = State(initialValue: page == .usage || ProcessInfo.processInfo.environment["MUX_OPEN_LARGE"] != nil ? .large : Self.window)
+        var tall = page == .usage
+        #if DEBUG
+        // `MUX_OPEN_LARGE=1` opens it at its full height.
+        if ProcessInfo.processInfo.environment["MUX_OPEN_LARGE"] != nil { tall = true }
+        #endif
+        _detent = State(initialValue: tall ? .large : Self.window)
     }
 
     private var feed: ChatFeed { model.feed(topic) }
@@ -149,13 +155,20 @@ struct AgentInfoSheet: View {
 
     // MARK: State
 
-    /// Its state in words with what it does or waits for, and since when.
-    private func head(_ info: Topic) -> some View {
+    /// Its state in words with what it does or waits for, and since when. A start's words move with the clock.
+    @ViewBuilder private func head(_ info: Topic) -> some View {
+        if let start = feed.start, model.unreachableWorker(info) == nil {
+            TimelineView(.periodic(from: .now, by: startTick)) { context in head(info, start: start.view(at: context.date)) }
+        } else {
+            head(info, start: nil)
+        }
+    }
+
+    private func head(_ info: Topic, start: StartView?) -> some View {
         let away = model.unreachableWorker(info)
         let state = model.headState(info)
-        let start = away == nil ? feed.start?.view() : nil
-        // As the strip leads, without the step in hand; one that ended says how, not that it can go on.
-        let words = start?.title ?? (state == .exited ? said.declared(info.declared) : feed.headline?.text) ?? state.label
+        // As the strip leads, without the step in hand; where it says nothing, and once ended, its state.
+        let words = start?.title ?? (state == .exited ? nil : feed.headline?.text) ?? state.label
         let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 9) {
@@ -176,16 +189,16 @@ struct AgentInfoSheet: View {
 
     /// How long it has been at it, or when it last was.
     @ViewBuilder private func since(_ info: Topic, _ state: AgentState) -> some View {
-        let from = state == .running ? info.turnStartedMs ?? feed.strip?.sinceMs : feed.strip?.sinceMs
+        let from = state == .exited ? nil : feed.headline?.sinceMs
         let last = model.listing.lastActive(info)
-        TimelineView(.everyMinute) { context in
-            if let from {
-                Text(Elapsed.text(max(0, context.date.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(from) / 1000)))))
-            } else if feed.strip == nil || state == .exited, last > 0 {
+        if let from {
+            RunningTime(since: Date(timeIntervalSince1970: TimeInterval(from) / 1000))
+        } else if feed.headline == nil || state == .exited, last > 0 {
+            TimelineView(.everyMinute) { context in
                 Text("last active \(wordsRecordedAgo(atMs: last, nowMs: Int64(context.date.timeIntervalSince1970 * 1000)))")
             }
+            .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
         }
-        .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
     }
 
     // MARK: Where it runs
@@ -257,16 +270,23 @@ struct AgentInfoSheet: View {
                     image: UIImage(systemName: "plus"), attributes: beside.place.starts ? [] : .disabled
                 ) { _ in starting = beside.place.place })
         }
+        let worker = model.worker(of: info)?.id
         let others = model.listing.topics.values
-            .filter { $0.id != topic && $0.state != .exited && model.hostName($0) == host.text }
+            .filter { $0.id != topic && $0.state != .exited && model.worker(of: $0)?.id == worker }
             .sorted { model.listing.lastActive($0) > model.listing.lastActive($1) }
-        if others.isEmpty {
-            items.append(UIAction(title: "Nothing else runs on \(host.text)", attributes: .disabled) { _ in })
-        } else {
+        if !others.isEmpty {
             items.append(
                 UIMenu(
                     title: "On \(host.text)", options: .displayInline,
-                    children: others.map { agent in UIAction(title: agent.master ? "Master" : agent.title) { _ in open(.topic(agent.id)) } }))
+                    children: others.map { agent in
+                        UIAction(
+                            title: agent.master ? "Master" : agent.title,
+                            subtitle: agent.group == nil ? nil : model.listing.projectName(agent),
+                            image: MenuGlyph.image(agent, state: model.headState(agent), dark: colorScheme == .dark)
+                        ) { _ in open(.topic(agent.id)) }
+                    }))
+        } else if items.isEmpty {
+            items.append(UIAction(title: "Nothing else runs on \(host.text)", attributes: .disabled) { _ in })
         }
         return items
     }
@@ -275,7 +295,7 @@ struct AgentInfoSheet: View {
         Text(name).lineLimit(1).truncationMode(.middle)
         Spacer(minLength: 0)
         if let git {
-            if git.added > 0 || git.removed > 0 { ChangeCounts(added: Int(git.added), removed: Int(git.removed)) }
+            if git.added > 0 || git.removed > 0 { LinesChanged(added: git.added, removed: git.removed) }
             if let pull = git.pr {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.triangle.pull").font(.system(size: 11, weight: .medium))
@@ -299,7 +319,7 @@ struct AgentInfoSheet: View {
             model.toast = .init(text: "Copied")
         } label: {
             Image(systemName: "doc.on.doc").font(.system(size: 13)).foregroundStyle(Quiet.ink2)
-                .frame(width: 44, height: 40, alignment: .trailing).contentShape(Rectangle())
+                .frame(width: 44, height: 40, alignment: .trailing).tapArea(above: 2, below: 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Copy folder")
@@ -419,7 +439,7 @@ struct AgentInfoSheet: View {
         if !info.master, !managers.isEmpty {
             InfoGroup(title: managers.count == 1 ? "Manager" : "Managers") { ForEach(managers) { person($0) } }
         }
-        let members = info.manager ? row(of: info.id, in: model.listing.tree().sections.flatMap(\.rows))?.members ?? [] : []
+        let members = info.master ? [] : said.order(model.members(of: info.id))
         if !members.isEmpty {
             let shown = everyone || members.count <= Self.members + 1 ? members : Array(members.prefix(Self.members))
             InfoGroup(title: "Team", note: feed.words.team.map { Text($0.text).foregroundStyle($0.tone.ink) }) {
@@ -430,14 +450,6 @@ struct AgentInfoSheet: View {
                 }
             }
         }
-    }
-
-    private func row(of id: String, in rows: [TreeRow]) -> TreeRow? {
-        for row in rows {
-            if row.id == id { return row }
-            if let found = self.row(of: id, in: row.team) { return found }
-        }
-        return nil
     }
 
     /// Another agent of its team: its state, its name, and when it last did something; a tap opens its chat.
@@ -529,7 +541,7 @@ struct AgentInfoSheet: View {
 @MainActor
 private final class InfoWords {
     private var folder: (path: String, words: String)?
-    private var declared: (from: WireDeclared, words: String?)?
+    private var team: (states: [String], names: [String], ids: [String], order: [Int])?
     private var notes: (chat: Topic, minute: Int64, words: [String])?
 
     func folder(_ path: String) -> String {
@@ -539,12 +551,14 @@ private final class InfoWords {
         return words
     }
 
-    func declared(_ from: WireDeclared?) -> String? {
-        guard let from else { return nil }
-        if let declared, declared.from == from { return declared.words }
-        let words = from.stateLabel
-        declared = (from, words)
-        return words
+    /// A team in the kit's order: who waits on the owner, then who works.
+    func order(_ members: [Topic]) -> [Topic] {
+        guard !members.isEmpty else { return [] }
+        let (states, names, ids) = (members.map(\.state.rawValue), members.map(\.title), members.map(\.id))
+        if let team, team.states == states, team.names == names, team.ids == ids { return team.order.map { members[$0] } }
+        let order = teamOrder(states: states, names: names).map(Int.init)
+        team = (states, names, ids, order)
+        return order.map { members[$0] }
     }
 
     /// How the chat is kept, shared and declared; its times go by the minute.
@@ -553,7 +567,7 @@ private final class InfoWords {
         if let notes, notes.minute == minute, notes.chat == info { return notes.words }
         let holds = ChatHolds(
             muted: info.muted, kept: info.kept, ephemeral: info.ephemeral,
-            deletesMs: info.state == .exited || info.ephemeral ? info.deletesMs : nil,
+            deletesMs: info.starting ? nil : info.deletesMs,
             sharedBy: info.shared?.by, shares: info.shares.map(\.name),
             declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
             reloadPending: info.reloadPending, staleMs: info.staleMs)
@@ -592,20 +606,27 @@ private struct MenuAsOpened: UIViewRepresentable {
     }
 }
 
-/// Added and removed lines, green and red.
-struct ChangeCounts: View {
-    let added: Int
-    let removed: Int
+/// An agent's state icon as a menu's row takes it: a still picture, drawn once a state and look.
+@MainActor
+private enum MenuGlyph {
+    private struct Key: Hashable {
+        var state: AgentState
+        var dark: Bool
+    }
 
-    var body: some View {
-        HStack(spacing: 5) {
-            Text("+\(added)").foregroundStyle(Quiet.add)
-            Text("−\(removed)").foregroundStyle(Quiet.remove)
-        }
-        .monospacedDigit()
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(added) added, \(removed) removed")
+    private static var drawn: [Key: UIImage] = [:]
+
+    static func image(_ agent: Topic, state: AgentState, dark: Bool) -> UIImage? {
+        // The Master at rest wears its crown, as in the list.
+        if agent.master, state == .idle { return UIImage(systemName: "crown") }
+        let key = Key(state: state, dark: dark)
+        if let image = drawn[key] { return image }
+        let renderer = ImageRenderer(content: StateGlyph(state: state, size: 18).environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 3
+        let image = renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+        image?.accessibilityLabel = state.label
+        drawn[key] = image
+        return image
     }
 }
 

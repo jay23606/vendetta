@@ -28,10 +28,12 @@ extension AppModel {
     /// How long it stays out of Needs you at most while the overview has not moved it.
     static let answerLongest: TimeInterval = 60
 
-    /// What a needs-you card answers in place, from its chat's newest open menu.
+    /// What a needs-you card answers in place: the request its chat's words name, and no other.
     func cardAnswer(_ agent: WireOverviewAgent) -> CardAnswer? {
         guard agent.state == .question || agent.state == .approval, let topic = agent.topic else { return nil }
-        return CardAnswer.of(state.messages[topic] ?? [])
+        let feed = feed(topic)
+        guard let id = feed.asking else { return nil }
+        return feed.messages.last { $0.id == id }.flatMap(CardAnswer.init)
     }
 
     /// Answers a needs-you card in place with the chat's own button. Once the

@@ -85,3 +85,11 @@ fn usage_bands_turn_at_eighty_and_ninety_five() {
         .collect();
     assert_eq!(bands, [0, 0, 1, 1, 2, 2]);
 }
+
+#[test]
+fn a_context_window_says_itself_from_the_first_band() {
+    use vendetta_kit::live::context_words;
+    assert_eq!(context_words(79), None);
+    assert_eq!(context_words(80).as_deref(), Some("80% context"));
+    assert_eq!(context_words(100).as_deref(), Some("100% context"));
+}

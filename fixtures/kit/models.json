@@ -52,29 +52,29 @@
   },
   {
    "clock": "1:00",
-   "elapsed": "1m 0s",
-   "elapsedFrac": "1m 0s",
+   "elapsed": "1m",
+   "elapsedFrac": "1m",
    "seconds": 60,
    "widest": "0:00"
   },
   {
    "clock": "1:01",
-   "elapsed": "1m 1s",
-   "elapsedFrac": "1m 1s",
+   "elapsed": "1m",
+   "elapsedFrac": "1m",
    "seconds": 61,
    "widest": "0:00"
   },
   {
    "clock": "9:59",
-   "elapsed": "9m 59s",
-   "elapsedFrac": "9m 59s",
+   "elapsed": "9m",
+   "elapsedFrac": "9m",
    "seconds": 599,
    "widest": "0:00"
   },
   {
    "clock": "59:59",
-   "elapsed": "59m 59s",
-   "elapsedFrac": "59m 59s",
+   "elapsed": "59m",
+   "elapsedFrac": "59m",
    "seconds": 3599,
    "widest": "00:00"
   },

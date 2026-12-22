@@ -95,10 +95,7 @@ impl Chat {
                 .is_some_and(|s| s.phase == vendetta_app_wire::StartPhase::Failed && s.retry),
             running: topic.state == AgentState::Running,
             exited: topic.state == AgentState::Exited,
-            shared: topic
-                .shared
-                .as_ref()
-                .map(|s| s.state == vendetta_app_wire::PeerState::Linked),
+            shared: topic.linked(),
             stopping: topic.stopping_ms.is_some(),
             update: topic.stale_build.is_some(),
         }

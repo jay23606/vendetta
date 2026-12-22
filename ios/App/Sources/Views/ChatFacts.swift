@@ -38,13 +38,13 @@ final class ChatFacts {
     }
 }
 
-/// The agent's model and effort in the message box, "Opus 5.5 · xhigh", and beside them how much of its
-/// context is used once that is much. A tap opens its info sheet, where they change.
+/// What the agent runs with, in the message box: "Opus 5.5 · xhigh · bypass". How full its context is
+/// takes the permission mode's place once that is much. A tap opens its info sheet, where they change.
 struct ComposerSettings: View {
     let facts: ChatFacts
+    /// The agent's permission mode as its harness names it.
+    var mode: String?
     var open: () -> Void
-    /// The share of the context from which it is said.
-    static let full = 0.8
 
     /// The permission mode in words, from the kit: the default one reads as nothing. Each name crosses
     /// once, so drawing never calls the kit.
@@ -58,20 +58,35 @@ struct ComposerSettings: View {
         return label
     }
 
+    /// The kit's words for how full a context is, asked once a percent: none until it is much.
+    @MainActor private static var contexts: [Int: String?] = [:]
+
+    @MainActor static func words(context: Double?) -> String? {
+        guard let context else { return nil }
+        let percent = UsageBand.percent(context)
+        if let known = contexts[percent] { return known }
+        let words = contextWords(percent: UInt32(max(0, percent)))
+        contexts[percent] = .some(words)
+        return words
+    }
+
     var body: some View {
         if let name = facts.modelName {
+            let context = Self.words(context: facts.context)
+            let settings = [name, facts.effort, context == nil ? Self.words(mode) : nil].compactMap { $0 }
             Button {
                 Haptics.select()
                 open()
             } label: {
-                HStack(spacing: 10) {
-                    Text([name, facts.effort].compactMap { $0 }.joined(separator: " · "))
+                HStack(spacing: 0) {
+                    Text(settings.joined(separator: " · "))
                         .foregroundStyle(Quiet.ink2)
                         .lineLimit(1)
-                    if let context = facts.context, context >= Self.full {
-                        let used = Int((context * 100).rounded())
-                        Text("\(used)% used").foregroundStyle(context >= 0.95 ? Quiet.alarmInk : Quiet.askInk).monospacedDigit().fixedSize()
-                            .accessibilityLabel("\(used)% of its context used")
+                    if let context, let used = facts.context {
+                        // Whole: the names before it give way.
+                        (Text(" · ").foregroundColor(Quiet.ink2)
+                            + Text(context).foregroundColor(UsageBand(used) == .red ? Quiet.alarmInk : Quiet.askInk))
+                            .monospacedDigit().fixedSize()
                     }
                 }
                 .font(.footnote)

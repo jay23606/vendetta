@@ -1,6 +1,7 @@
 //! A question's card as the apps show it: which buttons show and to whom,
 //! how an action is weighted, and its heading. What a resolved question
 //! asked is `asked.rs`.
+use crate::models::Message;
 use vendetta_app_wire::{AnswerBy, Answerable, Question};
 
 /// Whether a question's or approval's buttons show: it has some, its agent's
@@ -16,6 +17,19 @@ pub fn shows_buttons(
     let now = answerable.is_none_or(|answerable| answerable.by == AnswerBy::Now);
     let action = if approval { "approve" } else { "answer" };
     has_buttons && now && crate::sharing::allows(shared, action)
+}
+
+/// `shows_buttons` for a message as it is.
+pub fn takes_answer(message: &Message, shared: Option<bool>) -> bool {
+    let answerable = match &message.approval {
+        Some(approval) => approval.answerable.as_ref(),
+        None => message
+            .question
+            .as_ref()
+            .and_then(|question| question.answerable.as_ref()),
+    };
+    let approval = message.approval.is_some();
+    shows_buttons(!message.buttons.is_empty(), answerable, shared, approval)
 }
 
 /// An action that ends the card's page, drawn as its main button: Submit or Done.

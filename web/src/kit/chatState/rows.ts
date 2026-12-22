@@ -22,7 +22,7 @@ export const rowPreview = once((state, topic, agent) => engineReading(state)?.ro
 
 /** What a chat waits on the owner for (`chat::Asking`). */
 export interface Asking {
-  /** The message whose buttons answer it; none while only its terminal can. */
+  /** The message whose buttons answer it here; none while only its terminal can, or only the person who shares it. */
   message: string | null;
   /** What it asks, in one line. */
   text: string | null;

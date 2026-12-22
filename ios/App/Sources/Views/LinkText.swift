@@ -169,7 +169,7 @@ enum Linkify {
 }
 
 /// Message text. Each link answers its own long press with a menu for that
-/// link alone, like Telegram; holding anywhere else keeps the message's menu.
+/// link alone; holding anywhere else keeps the message's menu.
 /// Text without links stays a plain `Text`.
 struct RichText: View {
     let value: AttributedString

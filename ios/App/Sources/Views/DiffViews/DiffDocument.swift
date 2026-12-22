@@ -35,6 +35,7 @@ final class DiffDocument {
 
     @ObservationIgnored private var cacheRev: UInt64?
     @ObservationIgnored private var readCache: [String: HunkRead] = [:]
+    @ObservationIgnored private var widthCache: [String: CGFloat] = [:]
     @ObservationIgnored private var treeCache: [String: [TreeFile]] = [:]
     @ObservationIgnored private var threadCache: [String: [Int: [String]]] = [:]
     @ObservationIgnored private var problemCache: (drafts: [PageMarkDraft], problem: String?)?
@@ -52,6 +53,7 @@ final class DiffDocument {
         guard cacheRev != page.rev else { return }
         cacheRev = page.rev
         readCache = [:]
+        widthCache = [:]
         treeCache = [:]
         placeCache = [:]
         threadCache = [:]
@@ -90,6 +92,15 @@ final class DiffDocument {
     }
 
     func lines(_ hunk: String) -> [HunkLine] { read(hunk).lines }
+
+    /// How wide a hunk's longest line is drawn on one line at the standard text size, measured once per revision.
+    func width(_ hunk: String) -> CGFloat {
+        fresh()
+        if let held = widthCache[hunk] { return held }
+        let width = lines(hunk).reduce(0) { max($0, Code.width($1.text)) }
+        widthCache[hunk] = width
+        return width
+    }
 
     /// A file tree's files, its parts' after its own, read once per revision.
     func treeFiles(_ key: String) -> [TreeFile] {

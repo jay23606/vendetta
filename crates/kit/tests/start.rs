@@ -50,6 +50,25 @@ fn scenarios_leave_the_chat_they_name() {
 }
 
 #[test]
+fn the_message_an_agent_starts_with_is_no_queued_card() {
+    let fixture = fixture();
+    let mut chat = Chat::new();
+    for frame in fixture["scenarios"][0]["frames"].as_array().unwrap() {
+        chat.apply(frame);
+    }
+    assert!(chat.find(Some("t7"), "701").is_some());
+    assert_eq!(chat.queued(Some("t7"), false, true).cards, []);
+    // What the owner queued behind it still waits.
+    chat.apply(&json!({"type": "queue", "seq": 13, "topic": "t7",
+        "items": [{"id": "q1", "text": "then the docs"}], "paused": false}));
+    let ids: Vec<_> = chat.queued(Some("t7"), false, true).cards;
+    assert_eq!(
+        ids.iter().map(|card| card.id.as_str()).collect::<Vec<_>>(),
+        ["q1"]
+    );
+}
+
+#[test]
 fn views_word_each_start() {
     for case in fixture()["views"].as_array().unwrap() {
         let start: wire::Start = serde_json::from_value(case["start"].clone()).unwrap();

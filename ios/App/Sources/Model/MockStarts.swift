@@ -322,6 +322,13 @@ extension MockSocket {
                     MockPlace(place: session.name, kind: "sandbox", clonable: true),
                 ]
             }
+            // MUX_VM_REFUSES=1: worker vm is a place of every project, which starts nothing there.
+            if ProcessInfo.processInfo.environment["MUX_VM_REFUSES"] == "1" {
+                record.places.append(
+                    MockPlace(
+                        place: "vm", kind: "host", os: "macos", refused: "project_unreachable",
+                        reason: "forge.example does not answer from vm"))
+            }
             list.append(record)
         }
         return list

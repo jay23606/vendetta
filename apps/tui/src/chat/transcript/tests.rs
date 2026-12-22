@@ -202,7 +202,7 @@ fn in_between_responses_draw_one_by_one() {
     };
     view.selected = Some("2~1".to_owned());
     let (drawn, lines) = draw(&messages, &view, 60, true);
-    assert_eq!(lines.last().unwrap(), "  ● Working · 3m 20s");
+    assert_eq!(lines.last().unwrap(), "  ● Working · 3m");
     assert!(lines.contains(&"  ✻ Thinking".to_owned()));
     // The selected response is marked in the gutter.
     assert!(

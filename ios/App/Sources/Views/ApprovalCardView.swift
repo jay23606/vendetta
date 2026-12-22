@@ -93,8 +93,7 @@ struct ApprovalCardView: View {
             StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
             Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
             Spacer(minLength: 8)
-            Image(systemName: ToolIcon.symbol(card.kind)).font(.system(size: 13))
-                .foregroundStyle(Color(uiColor: Quiet.kindUI(card.kind)))
+            KindIcon(symbol: ToolIcon.symbol(card.kind), color: Color(uiColor: Quiet.kindUI(card.kind)))
             Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2)
         }
         .accessibilityElement(children: .combine)
@@ -129,9 +128,9 @@ struct ApprovalCardView: View {
     private func settledLine(open: Bool) -> some View {
         HStack(spacing: 6) {
             Image(systemName: Self.symbol(card.outcome))
-                .font(.system(size: 13, weight: .semibold))
+                .symbolSize(13, .semibold)
                 .foregroundStyle(Self.tone(card.outcome))
-                .frame(width: 16)
+                .frame(minWidth: 16)
             Text(card.outcome ?? "")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Quiet.ink)
@@ -148,7 +147,7 @@ struct ApprovalCardView: View {
                 .foregroundStyle(Quiet.faint)
         }
         .frame(minHeight: 24)
-        .contentShape(Rectangle())
+        .tapArea(above: 10, below: 10, sides: 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(card.outcome ?? ""): \(card.tool), \(card.title)")
         .accessibilityHint(open ? "Folds the approval" : "Shows the call")

@@ -34,9 +34,9 @@ extension WireOverviewAgent {
     }
 }
 
-/// What a needs-you card answers in place from its chat: the open question's
-/// options when one press answers it, Allow and Deny for a permission dialog,
-/// or nothing, which the card offers as Open.
+/// What a needs-you card answers in place, from the message its chat asks with (`ChatState.asking`): its
+/// question's options when one press answers it, Allow and Deny for a permission dialog, or nothing, which
+/// the card offers as Open.
 public enum CardAnswer: Equatable, Sendable {
     /// The question's options, the recommended first, each pressing its own button.
     case options(message: Message, prompt: String, options: [QuestionCard.Option])
@@ -48,22 +48,18 @@ public enum CardAnswer: Equatable, Sendable {
         }
     }
 
-    /// The answer for a chat's messages, newest last: its newest open menu.
-    public static func of(_ messages: [Message]) -> CardAnswer? {
-        for message in messages.reversed() where message.from == .agent && !message.buttons.isEmpty {
-            if let card = QuestionCard(message: message) {
-                // One question, one choice, nothing typed: anything more opens the chat.
-                guard !card.multi, !card.freeform, (card.steps ?? 1) <= 1, !card.review, !card.options.isEmpty else { return nil }
-                let options = card.options.filter(\.recommended) + card.options.filter { !$0.recommended }
-                return .options(message: message, prompt: card.prompt, options: options)
-            }
-            let choices = message.buttons.flatMap { $0 }
-            if let allow = choices.first(where: { $0.data.hasSuffix(":allow") }),
-                let deny = choices.first(where: { $0.data.hasSuffix(":deny") })
-            {
-                return .approval(message: message, allow: allow, deny: deny)
-            }
+    public init?(_ message: Message) {
+        if let card = QuestionCard(message: message) {
+            // One question, one choice, nothing typed: anything more opens the chat.
+            guard !card.multi, !card.freeform, (card.steps ?? 1) <= 1, !card.review, !card.options.isEmpty else { return nil }
+            let options = card.options.filter(\.recommended) + card.options.filter { !$0.recommended }
+            self = .options(message: message, prompt: card.prompt, options: options)
+            return
         }
-        return nil
+        let choices = message.buttons.flatMap { $0 }
+        guard let allow = choices.first(where: { $0.data.hasSuffix(":allow") }),
+            let deny = choices.first(where: { $0.data.hasSuffix(":deny") })
+        else { return nil }
+        self = .approval(message: message, allow: allow, deny: deny)
     }
 }

@@ -43,7 +43,7 @@ final class AgentCardTests: XCTestCase {
             fields["question"] = .object(card)
             one = .object(fields)
         }
-        guard case .options(let asked, let prompt, let options)? = CardAnswer.of([message(one)]) else {
+        guard case .options(let asked, let prompt, let options)? = CardAnswer(message(one)) else {
             return XCTFail("one question answers in place")
         }
         XCTAssertEqual(asked.id, "1")
@@ -51,16 +51,16 @@ final class AgentCardTests: XCTestCase {
         XCTAssertEqual(options.map(\.label), ["SQLite", "Redis"])
         XCTAssertEqual(options[0].button.data, "q:n1:1:pick-0:1")
         // Several steps open the chat.
-        XCTAssertNil(CardAnswer.of([message(menu("2", step: 1, steps: 2, prompt: "Two"))]))
+        XCTAssertNil(CardAnswer(message(menu("2", step: 1, steps: 2, prompt: "Two"))))
         // A resolved one takes no answer.
-        XCTAssertNil(CardAnswer.of([message(menu("3", step: 1, steps: 1, prompt: "Old", resolved: true))]))
+        XCTAssertNil(CardAnswer(message(menu("3", step: 1, steps: 1, prompt: "Old", resolved: true))))
         // A permission dialog: Allow and Deny.
         let dialog = message(wire([
             "id": "4", "topic": "t1", "from": "agent", "ts": 5, "text": "Approval needed\nBash(git push)",
             "buttons": [[["text": "Allow", "data": "a:tok:allow"], ["text": "Deny", "data": "a:tok:deny"]]],
         ]))
-        guard case .approval(let shown, let allow, let deny)? = CardAnswer.of([message(one), dialog]) else {
-            return XCTFail("the newest menu, a permission dialog, answers in place")
+        guard case .approval(let shown, let allow, let deny)? = CardAnswer(dialog) else {
+            return XCTFail("a permission dialog answers in place")
         }
         XCTAssertEqual(shown.id, "4")
         XCTAssertEqual(allow.data, "a:tok:allow")
@@ -70,7 +70,6 @@ final class AgentCardTests: XCTestCase {
             "id": "5", "topic": "t1", "from": "agent", "ts": 6, "text": "Pick",
             "buttons": [[["text": "Retry", "data": "r:1"]]],
         ]))
-        XCTAssertNil(CardAnswer.of([other]))
-        XCTAssertNil(CardAnswer.of([]))
+        XCTAssertNil(CardAnswer(other))
     }
 }

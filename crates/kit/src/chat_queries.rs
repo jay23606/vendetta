@@ -337,13 +337,14 @@ mod tests {
                 "buttons": [[{"text": "1", "data": format!("q:{id}:1")}]]})
         };
         let said = |id: &str| json!({"id": id, "topic": "t", "from": "agent", "ts": 1, "kind": "text", "text": "By the way", "format": "markdown"});
-        let asking = |messages: Vec<Value>, state: AgentState| {
+        let of = |topic: Value, messages: Vec<Value>, state: AgentState| {
             let mut chat = Chat::new();
             chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
-                "root_read": "0", "queues": [], "topics": [topic.clone()], "messages": messages}));
+                "root_read": "0", "queues": [], "topics": [topic], "messages": messages}));
             chat.asking(Some("t"), state)
                 .map(|asking| (asking.message, asking.text))
         };
+        let asking = |messages, state| of(topic.clone(), messages, state);
         let found = |message: &str, text: &str| Some((Some(message.into()), Some(text.into())));
         use AgentState::{Approval, Question, Running};
         // The newest that is open, not the newest message or the newest approval.
@@ -382,6 +383,30 @@ mod tests {
             Some((None, Some("By the way".into())))
         );
         assert_eq!(asking(two(None), Running), None);
+        // In another person's chat an approval stays theirs, and a question waits for their computer.
+        let theirs = |state: &str| {
+            let mut topic = topic.clone();
+            topic["shared"] = json!({"by": "Ana", "state": state});
+            topic
+        };
+        let port = || vec![question("1", "Which port?", false)];
+        let text = |text: &str| Some((None, Some(text.into())));
+        assert_eq!(
+            of(theirs("linked"), port(), Question),
+            found("1", "Which port?")
+        );
+        assert_eq!(
+            of(theirs("unreachable"), port(), Question),
+            text("Which port?")
+        );
+        assert_eq!(
+            of(
+                theirs("linked"),
+                vec![approval("1", "git push", None)],
+                Approval
+            ),
+            text("Wants to run git push")
+        );
     }
 
     #[test]

@@ -24,7 +24,8 @@ fn counts(message: &Message, muted: bool) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Asking {
-    /// The message whose buttons answer it; none while only its terminal can.
+    /// The message whose buttons answer it here; none while only its terminal can, or only
+    /// the person who shares it.
     pub message: Option<String>,
     /// What it asks, in one line.
     pub text: Option<String>,
@@ -94,8 +95,9 @@ impl Chat {
             let list = self.list(&key(topic));
             list.iter().rev().find(|message| open(message))
         };
+        let shared = topic.and_then(|topic| self.state.topics.get(topic)?.linked());
         let of = |message: &Message, text| Asking {
-            message: Some(message.id.clone()),
+            message: crate::question::takes_answer(message, shared).then(|| message.id.clone()),
             text,
         };
         match state {
@@ -141,16 +143,20 @@ impl Chat {
         })
     }
 
-    /// The cards above a chat's composer for messages sent while its agent works (`queued`).
+    /// The cards above a chat's composer for messages sent while its agent works (`queued`). While
+    /// it starts, the messages it starts with stand in the chat already: only its queue waits.
     pub fn queued(
         &self,
         topic: Option<&str>,
         running: bool,
         delivers_now: bool,
     ) -> crate::queued::Queued {
+        let starts = topic
+            .and_then(|id| self.state.topics.get(id))
+            .is_some_and(|topic| topic.start.is_some());
         crate::queued::cards(
             self.state.queues.get(&key(topic)),
-            self.list(&key(topic)),
+            if starts { &[] } else { self.list(&key(topic)) },
             running,
             delivers_now,
         )

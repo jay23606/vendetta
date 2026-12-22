@@ -20,7 +20,7 @@ final class ElapsedTests: XCTestCase {
     func testTheWorkingLineSaysHowLongTheTurnHasTaken() {
         XCTAssertEqual(Elapsed.text(0), "0s")
         XCTAssertEqual(Elapsed.text(12.9), "12s")
-        XCTAssertEqual(Elapsed.text(80), "1m 20s")
+        XCTAssertEqual(Elapsed.text(80), "1m")
         XCTAssertEqual(Elapsed.text(3780), "1h 3m")
         XCTAssertEqual(Elapsed.text(-5), "0s")
     }

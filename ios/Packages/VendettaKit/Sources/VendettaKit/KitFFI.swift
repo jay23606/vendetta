@@ -614,6 +614,12 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func apply(frame: String)  -> KitReport
     
     /**
+     * What a chat waits on the owner for while its agent is in `state`; none in a state
+     * that asks nothing.
+     */
+    func asking(topic: String?, state: String)  -> Asking?
+    
+    /**
      * The chats holding messages, by key.
      */
     func chats()  -> [String]
@@ -886,6 +892,19 @@ open func apply(frame: String) -> KitReport  {
     return try!  FfiConverterTypeKitReport_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_chatengine_apply(self.uniffiClonePointer(),
         FfiConverterString.lower(frame),$0
+    )
+})
+}
+    
+    /**
+     * What a chat waits on the owner for while its agent is in `state`; none in a state
+     * that asks nothing.
+     */
+open func asking(topic: String?, state: String) -> Asking?  {
+    return try!  FfiConverterOptionTypeAsking.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_asking(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(topic),
+        FfiConverterString.lower(state),$0
     )
 })
 }
@@ -5091,6 +5110,93 @@ public func FfiConverterTypeApprovalCard_lift(_ buf: RustBuffer) throws -> Appro
 #endif
 public func FfiConverterTypeApprovalCard_lower(_ value: ApprovalCard) -> RustBuffer {
     return FfiConverterTypeApprovalCard.lower(value)
+}
+
+
+/**
+ * What a chat waits on the owner for.
+ */
+public struct Asking {
+    /**
+     * The message whose buttons answer it here; none while only its terminal can, or only
+     * the person who shares it.
+     */
+    public var message: String?
+    /**
+     * What it asks, in one line.
+     */
+    public var text: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The message whose buttons answer it here; none while only its terminal can, or only
+         * the person who shares it.
+         */message: String?, 
+        /**
+         * What it asks, in one line.
+         */text: String?) {
+        self.message = message
+        self.text = text
+    }
+}
+
+#if compiler(>=6)
+extension Asking: Sendable {}
+#endif
+
+
+extension Asking: Equatable, Hashable {
+    public static func ==(lhs: Asking, rhs: Asking) -> Bool {
+        if lhs.message != rhs.message {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(message)
+        hasher.combine(text)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAsking: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Asking {
+        return
+            try Asking(
+                message: FfiConverterOptionString.read(from: &buf), 
+                text: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Asking, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.message, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAsking_lift(_ buf: RustBuffer) throws -> Asking {
+    return try FfiConverterTypeAsking.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAsking_lower(_ value: Asking) -> RustBuffer {
+    return FfiConverterTypeAsking.lower(value)
 }
 
 
@@ -23515,6 +23621,30 @@ fileprivate struct FfiConverterOptionTypeApprovalCard: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeAsking: FfiConverterRustBuffer {
+    typealias SwiftType = Asking?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAsking.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAsking.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeCardButton: FfiConverterRustBuffer {
     typealias SwiftType = CardButton?
 
@@ -26781,6 +26911,16 @@ public func agentStateLabel(state: String) -> String  {
 })
 }
 /**
+ * Whether a chat in `state` waits on the owner, out of usage too: the list's Needs you.
+ */
+public func agentWaitsOnOwner(state: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_agent_waits_on_owner(
+        FfiConverterString.lower(state),$0
+    )
+})
+}
+/**
  * An alert sound's name as settings show it; `sound` as the wire names it.
  */
 public func alertLabel(sound: String) -> String  {
@@ -26957,6 +27097,16 @@ public func contextAccentRgb(index: UInt32, dark: Bool) -> UInt32  {
     uniffi_vendetta_kit_fn_func_context_accent_rgb(
         FfiConverterUInt32.lower(index),
         FfiConverterBool.lower(dark),$0
+    )
+})
+}
+/**
+ * How full an agent's context window is, in words (`live::context_words`).
+ */
+public func contextWords(percent: UInt32) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_context_words(
+        FfiConverterUInt32.lower(percent),$0
     )
 })
 }
@@ -29689,6 +29839,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_agent_state_label() != 33744) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_agent_waits_on_owner() != 53654) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_alert_label() != 8265) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29741,6 +29894,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_context_accent_rgb() != 34596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_context_words() != 20534) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_conversation_hash() != 24460) {
@@ -30548,6 +30704,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_apply() != 20509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_asking() != 1648) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_chats() != 34040) {

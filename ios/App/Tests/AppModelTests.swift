@@ -3682,8 +3682,8 @@ extension AppModelTests {
         let listed = await wait { model.feed("t-running").queue?.items.last?.text == "after this" }
         XCTAssertTrue(listed)
         XCTAssertEqual(model.feed("t-running").queue?.items.count, 3)
-        XCTAssertEqual(queueSummary(model.feed("t-running").queue, dropped: 0), "3 queued")
-        XCTAssertEqual(queueSummary(nil, dropped: 0), "Sending the last queued message")
+        XCTAssertEqual(model.feed("t-running").queueWords, "3 queued")
+        XCTAssertFalse(model.feed("t-running").queueStopped)
     }
 
     /// Deploy (shop) is on Release lead's team (vendetta): shop's list has it at its top
@@ -3720,6 +3720,38 @@ extension AppModelTests {
         // At work it says that; the step in hand is the strip's.
         XCTAssertEqual(model.feed("t-running").headline?.text, "Working")
         XCTAssertNotEqual(model.feed("t-running").strip?.text, "Working")
+        // Cart totals' newest call is done: the strip names none.
+        XCTAssertEqual(model.state.topics["t-thinking"]?.currentTool?.call.done, true)
+        XCTAssertEqual(model.feed("t-thinking").strip?.text, "Working")
+    }
+
+    /// A turn whose harness says no start counts from one moment wherever its time shows, however it streams.
+    func testATurnHasOneBeginning() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let feed = model.feed("t-running")
+        XCTAssertNil(feed.topic?.turnStartedMs)
+        let from = try XCTUnwrap(feed.strip?.sinceMs)
+        XCTAssertEqual(feed.headline?.sinceMs, from)
+        XCTAssertLessThanOrEqual(from, Int64(Date().timeIntervalSince1970 * 1000))
+        try await Task.sleep(for: .milliseconds(30))
+        feed.update(model.state, messages: true)
+        model.refreshWords(["t-running"])
+        XCTAssertEqual(feed.strip?.sinceMs, from)
+        XCTAssertNil(model.feed("t-lead").turnSinceMs)
+    }
+
+    /// A share's colour goes by the percent as written, in the kit's bands.
+    func testUsageColoursFollowTheKitsBands() {
+        XCTAssertEqual([0.5, 0.794, 0.795, 0.8, 0.944, 0.945, 1.2].map { UsageBand($0) }, [.calm, .calm, .amber, .amber, .amber, .red, .red])
+    }
+
+    /// A row's buttons share the room over; with too little, the longest shortens and the others stay whole.
+    func testARowsLongestButtonShortensFirst() {
+        XCTAssertEqual(SharedRow.widths([80, 110, 80], in: 300), [90, 120, 90])
+        XCTAssertEqual(SharedRow.widths([80, 110, 80], in: 250), [80, 90, 80])
+        XCTAssertEqual(SharedRow.widths([80, 110, 80], in: 210), [70, 70, 70])
     }
 
     /// A manager's team counts everyone under it, those of a manager in it too, and nobody twice.
@@ -3765,6 +3797,85 @@ extension AppModelTests {
         XCTAssertEqual(ChangesScreen.first(holding: [.uncommitted: true], of: [.uncommitted, .turn]), .uncommitted)
         XCTAssertEqual(ChangesScreen.first(holding: [.uncommitted: false, .turn: true], of: [.uncommitted, .turn]), .turn)
         XCTAssertEqual(ChangesScreen.first(holding: [.uncommitted: false, .turn: false], of: [.uncommitted, .turn]), .branch)
+    }
+
+    /// A tapped file is the one with its whole path, else the longest that matches from the end; under the chat's
+    /// checkout, never another of the same name.
+    func testATappedFileIsFoundByItsPath() {
+        let paths = ["README.md", "web/README.md", "web/src/main.ts"]
+        func found(_ file: String, _ paths: [String], root: String? = "/repo") -> Int? { ChangedFile.index(of: file, in: paths, root: root) }
+        XCTAssertEqual(found("/repo/web/README.md", paths), 1)
+        XCTAssertEqual(found("/repo/README.md", paths), 0)
+        XCTAssertNil(found("/repo/web/README.md", ["README.md"]), "another file of its name")
+        XCTAssertEqual(found("/elsewhere/web/README.md", paths), 1)
+        XCTAssertEqual(found("/elsewhere/web/README.md", paths, root: nil), 1)
+        XCTAssertEqual(found("web/README.md", paths), 1)
+        XCTAssertEqual(found("main.ts", paths), 2)
+        XCTAssertNil(found("/tmp/notes.md", paths))
+        XCTAssertNil(found("/tmp/notes.md", []))
+    }
+
+    /// A file's header in a diff is heard with why it starts closed and its counts.
+    func testAFilesHeaderSaysItsReasonAndCounts() {
+        let node: JSON = ["add": 1204, "del": 3]
+        XCTAssertEqual(
+            DiffFileHeader.spoken(node, path: "web/bun.lock", old: nil, note: "lockfile", open: false),
+            "Expand web/bun.lock, lockfile, 1204 added, 3 removed")
+        XCTAssertEqual(
+            DiffFileHeader.spoken(node, path: "b.rs", old: "a.rs", note: nil, open: true), "Collapse b.rs, from a.rs, 1204 added, 3 removed")
+    }
+
+    /// A time moves each second of its first minute, then as each minute is full.
+    func testARunningTimeMovesWithItsWords() {
+        let since = Date(timeIntervalSince1970: 1_000_000)
+        let schedule = RunningSchedule(since: since)
+        XCTAssertEqual(schedule.after(since).timeIntervalSince(since), 1, accuracy: 0.01)
+        XCTAssertEqual(schedule.after(since.addingTimeInterval(12.4)).timeIntervalSince(since), 13, accuracy: 0.01)
+        XCTAssertEqual(schedule.after(since.addingTimeInterval(59.5)).timeIntervalSince(since), 60, accuracy: 0.01)
+        XCTAssertEqual(schedule.after(since.addingTimeInterval(75)).timeIntervalSince(since), 120, accuracy: 0.01)
+        let start = since.addingTimeInterval(57.5)
+        let next = Array(schedule.entries(from: start, mode: .normal).prefix(6)).map { $0.timeIntervalSince(since) }
+        for (at, wanted) in zip(next, [57.5, 58, 59, 60, 120, 180]) { XCTAssertEqual(at, wanted, accuracy: 0.01) }
+    }
+
+    /// The message box names the mode that isn't the default, and how full a context is once it is much.
+    func testTheMessageBoxNamesTheModeAndAFullContext() {
+        XCTAssertNil(ComposerSettings.words(nil))
+        XCTAssertNil(ComposerSettings.words("default"))
+        XCTAssertNotNil(ComposerSettings.words("bypassPermissions"))
+        XCTAssertNil(ComposerSettings.words(context: 0.79))
+        XCTAssertEqual(ComposerSettings.words(context: 0.82), "82% context")
+    }
+
+    /// A hunk of thousands of lines on one row each builds those near the screen, and is as tall and wide as all of them.
+    func testALongHunkBuildsTheLinesNearTheScreen() {
+        final class Built { var lines: Set<Int> = [] }
+        let count = 4000
+        let lines: [JSON] = (0..<count).map { [.string($0 % 3 == 0 ? "+" : " "), .string("let line\($0) = \($0)")] }
+        let hunk: JSON = ["kind": "diff_hunk", "old_start": 1, "new_start": 1, "lines": .array(lines)]
+        let page = UiPage(rev: 1, title: "T", root: "h", nodes: ["h": hunk])
+        let doc = DiffDocument(plugin: "diff", pageID: "p", page: page)
+        let wraps = UserDefaults.standard.object(forKey: WrapSwitch.key)
+        UserDefaults.standard.set(false, forKey: WrapSwitch.key)
+        defer { UserDefaults.standard.set(wraps, forKey: WrapSwitch.key) }
+        let built = Built()
+        let view = ScrollView {
+            HunkLines(doc: doc, hunk: "h") { index in
+                let _ = built.lines.insert(index)
+                UnifiedLine(doc: doc, hunk: "h", index: index, marks: false)
+            }
+        }
+        let host = UIHostingController(rootView: view.environment(model()))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertTrue(built.lines.contains(0))
+        XCTAssertLessThan(built.lines.count, 400)
+        XCTAssertGreaterThan(host.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height, 0)
+        XCTAssertEqual(doc.width("h"), Code.width("let line3999 = 3999"), accuracy: 0.01)
     }
 
     /// A running chat whose turn ended with background jobs says so in place of a turn's timer;

@@ -1353,8 +1353,6 @@ export interface ToolRun {
 	spoken: string;
 	/** What it did, in the order a line shows it: only the kinds it has. */
 	work: WorkCount[];
-	/** Calls in the run, edits included. */
-	tools: number;
 	/** How long it took, in seconds, when the chat's times tell. */
 	seconds?: number;
 	/** Lines the run's live edits added and removed; zero without any. */

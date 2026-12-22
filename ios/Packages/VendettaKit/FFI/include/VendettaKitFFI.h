@@ -277,6 +277,11 @@ RustBuffer uniffi_vendetta_kit_fn_method_chatengine_add_outgoing(void*_Nonnull p
 RustBuffer uniffi_vendetta_kit_fn_method_chatengine_apply(void*_Nonnull ptr, RustBuffer frame, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_ASKING
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_ASKING
+RustBuffer uniffi_vendetta_kit_fn_method_chatengine_asking(void*_Nonnull ptr, RustBuffer topic, RustBuffer state, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_CHATS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_CHATS
 RustBuffer uniffi_vendetta_kit_fn_method_chatengine_chats(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -1383,6 +1388,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_agent_refusal_words(RustBuffer message, R
 RustBuffer uniffi_vendetta_kit_fn_func_agent_state_label(RustBuffer state, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_AGENT_WAITS_ON_OWNER
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_AGENT_WAITS_ON_OWNER
+int8_t uniffi_vendetta_kit_fn_func_agent_waits_on_owner(RustBuffer state, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ALERT_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ALERT_LABEL
 RustBuffer uniffi_vendetta_kit_fn_func_alert_label(RustBuffer sound, RustCallStatus *_Nonnull out_status
@@ -1472,6 +1482,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_command_without_agent_lines(RustBuffer ma
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_ACCENT_RGB
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_ACCENT_RGB
 uint32_t uniffi_vendetta_kit_fn_func_context_accent_rgb(uint32_t index, int8_t dark, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_WORDS
+RustBuffer uniffi_vendetta_kit_fn_func_context_words(uint32_t percent, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONVERSATION_HASH
@@ -3144,6 +3159,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_agent_state_label(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_AGENT_WAITS_ON_OWNER
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_AGENT_WAITS_ON_OWNER
+uint16_t uniffi_vendetta_kit_checksum_func_agent_waits_on_owner(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ALERT_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ALERT_LABEL
 uint16_t uniffi_vendetta_kit_checksum_func_alert_label(void
@@ -3249,6 +3270,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_command_without_agent_lines(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_ACCENT_RGB
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_ACCENT_RGB
 uint16_t uniffi_vendetta_kit_checksum_func_context_accent_rgb(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_WORDS
+uint16_t uniffi_vendetta_kit_checksum_func_context_words(void
     
 );
 #endif
@@ -4863,6 +4890,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_chatengine_add_outgoing(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_APPLY
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_APPLY
 uint16_t uniffi_vendetta_kit_checksum_method_chatengine_apply(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_ASKING
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_ASKING
+uint16_t uniffi_vendetta_kit_checksum_method_chatengine_asking(void
     
 );
 #endif

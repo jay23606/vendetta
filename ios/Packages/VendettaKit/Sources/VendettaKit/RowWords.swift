@@ -87,20 +87,9 @@ public struct RowWords: Decodable, Equatable, Sendable {
     public init() {}
 
     public struct Facts: Encodable, Hashable, Sendable {
-        public struct Call: Encodable, Hashable, Sendable {
-            public var name: String
-            public var detail: String?
-
-            public init(name: String, detail: String?) {
-                self.name = name
-                self.detail = detail
-            }
-        }
-
         public var state: String
+        /// What it asks the owner (`ChatState.asking`), else its newest message's words.
         public var preview: String?
-        /// The tool call it holds until the owner approves it.
-        public var call: Call?
         public var resetsMs: Int64?
         public var nowMs: Int64 = 0
         /// The states of everyone in its team, at any depth.
@@ -142,6 +131,16 @@ public struct StripLine: Equatable, Sendable {
     }
 
     public struct Facts: Encodable, Hashable, Sendable {
+        public struct Call: Encodable, Hashable, Sendable {
+            public var name: String
+            public var detail: String?
+
+            public init(name: String, detail: String?) {
+                self.name = name
+                self.detail = detail
+            }
+        }
+
         public var state: String
         /// Its host's name, when it can't be reached.
         public var away: String?
@@ -150,7 +149,7 @@ public struct StripLine: Equatable, Sendable {
         /// The plan's step in hand.
         public var step: String?
         /// The newest tool call of a running turn.
-        public var call: RowWords.Facts.Call?
+        public var call: Call?
         public var team: [String] = []
         /// Background jobs that keep an ended turn going, and since when.
         public var jobs = 0

@@ -539,7 +539,7 @@ export function latestLine(message: Message): string {
 /** A text message without text, media, or buttons, as the kit reads it: a timer or an alert shows without text. */
 export const isBlank = (message: Message): boolean => !!message.blank;
 
-/** A running turn's elapsed time: "12s", "1m 20s", "1h 3m". */
+/** How long something has run: "12s" in its first minute, then "20m", "1h 3m". */
 export function elapsedText(ms: number): string {
   return kitElapsedText(Math.max(0, ms) / 1000);
 }

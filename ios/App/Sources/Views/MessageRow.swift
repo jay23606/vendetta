@@ -389,12 +389,12 @@ struct ReceiptMark: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(enabled ? Quiet.mine : Quiet.faint)
                         .padding(.vertical, 6)
-                        .contentShape(Rectangle())
+                        .tapArea(above: 7, below: 7, sides: 6)
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
-                    .accessibilityHint("Sends its text again as a new message")
-                    .accessibilityIdentifier("receipt-resend")
+                .accessibilityHint("Sends its text again as a new message")
+                .accessibilityIdentifier("receipt-resend")
             }
         }
     }
@@ -912,8 +912,7 @@ struct ThinkingNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: ToolIcon.thinking).font(.system(size: 13)).foregroundStyle(Quiet.thinking)
-                    .frame(width: ToolIcon.side, height: ToolIcon.side)
+                KindIcon(symbol: ToolIcon.thinking, color: Quiet.thinking)
                 Text("Thinking").secondFont().foregroundStyle(Quiet.ink2)
             }
             RichText(RenderedMarkdown.inline(text), font: TextFont(style: .subheadline), secondary: true)

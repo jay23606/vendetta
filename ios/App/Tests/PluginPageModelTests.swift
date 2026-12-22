@@ -177,6 +177,41 @@ extension AppModelTests {
         XCTAssertNil(model.answerErrors["conv-t-x0"])
     }
 
+    /// What a card says it asks and what its buttons answer are one request, whatever came after it.
+    func testACardAnswersTheRequestItsWordsName() async throws {
+        let model = try await pageModel()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let card = try XCTUnwrap(try page(model).agents["agent:conv-t-x1"])
+        let feed = model.feed("t-x1")
+        let push = "Wants to run git push origin \(card.project)-release"
+        let first = try XCTUnwrap(model.cardAnswer(card)).message.id
+        XCTAssertEqual(feed.words.ask, push)
+        func send(_ id: String, _ fields: [String: JSON]) {
+            var message: [String: JSON] = ["id": .string(id), "topic": "t-x1", "from": "agent", "ts": socket.now(), "kind": "text", "format": "plain"]
+            message.merge(fields) { _, new in new }
+            socket.event(["type": "message", "message": .object(message)])
+        }
+        // A newer message asks nothing: the dialog under it still does.
+        send(socket.next(), ["text": "By the way"])
+        let said = await wait { feed.latest?.text == "By the way" }
+        XCTAssertTrue(said)
+        XCTAssertEqual(feed.words.ask, push)
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
+        // A second dialog takes the words and the buttons together, and gives both back once it is answered.
+        let second = socket.next()
+        send(second, [
+            "text": "Approval needed", "approval": ["tool": "Bash", "code": "rm -r dist"],
+            "buttons": [[["text": "Allow", "data": "a:second:allow"], ["text": "Deny", "data": "a:second:deny"]]],
+        ])
+        let asked = await wait { feed.words.ask == "Wants to run rm -r dist" }
+        XCTAssertTrue(asked)
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, second)
+        send(second, ["text": "Approval needed", "approval": ["tool": "Bash", "code": "rm -r dist", "decision": "allowed"], "buttons": []])
+        let back = await wait { feed.words.ask == push }
+        XCTAssertTrue(back)
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
+    }
+
     func testADeniedDialogGoesToReady() async throws {
         MockSocket.approvalDecisions["deploy"] = "closed"
         defer { MockSocket.approvalDecisions["deploy"] = nil }

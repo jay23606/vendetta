@@ -30,7 +30,7 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
     /// The counts of what waits on the owner alone, one out of usage too, for where the rest has no room.
     public var waiting: ProjectSummary {
         var summary = self
-        summary.counts = counts.filter { $0.state.needsAttention || $0.state == .limited }
+        summary.counts = counts.filter { $0.state.waitsOnOwner }
         return summary
     }
 

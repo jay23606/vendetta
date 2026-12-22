@@ -170,7 +170,7 @@ extension ChatBubble {
                                 }
                                 column += 2 + line
                             }
-                            let row = max(marker + 2, column + (step.last ? 0 : 8), step.reply ? 28 : 0)
+                            let row = max(marker + 2, column + (step.last ? 0 : 8), step.reply ? (step.last ? 28 : ProgressItemRow.reach.row) : 0)
                             entry.markers.append(CGRect(x: 0, y: top + 2, width: marker, height: marker))
                             entry.items.append(CGRect(x: marker + 10, y: top, width: width, height: h))
                             if step.reply { entry.taps.append(CGRect(x: textWidth - 32, y: top, width: 32, height: 28)) }

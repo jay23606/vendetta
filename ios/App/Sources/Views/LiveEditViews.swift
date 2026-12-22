@@ -76,6 +76,7 @@ struct LiveEditCard: View {
     let open: Bool
     let show: () -> Void
     let toggle: () -> Void
+    private let scale = CodeScale()
 
     private var name: String { FileChange.name(file.path) }
 
@@ -116,7 +117,7 @@ struct LiveEditCard: View {
                         switch line {
                         case .hunk(let heading):
                             Text(heading.isEmpty ? "⋯" : heading)
-                                .font(.system(size: 12, design: .monospaced))
+                                .font(scale.font)
                                 .foregroundStyle(Quiet.muted)
                                 .lineLimit(1)
                                 .padding(.horizontal, 12)

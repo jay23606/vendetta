@@ -389,11 +389,11 @@ enum ChatBubble {
     /// A kind of work's outline icon at a line's start, as wide as every other, and the gap after it.
     @MainActor private static func icon(_ name: String, _ color: UIColor, _ font: UIFont, dark: Bool) -> NSAttributedString {
         let resolved = color.resolvedColor(with: traits(dark: dark))
-        let drawn = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))?
+        let drawn = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13 * ToolIcon.scale))?
             .withTintColor(resolved, renderingMode: .alwaysOriginal)
         guard let drawn else { return NSAttributedString() }
         // Centred in the icon's column, never stretched to it.
-        let side = ToolIcon.side
+        let side = ToolIcon.side * ToolIcon.scale
         let size = CGSize(width: side + 8, height: side)
         let image = UIGraphicsImageRenderer(size: size).image { _ in
             let scale = min(1, side / max(drawn.size.width, 1), side / max(drawn.size.height, 1))
@@ -438,7 +438,7 @@ enum ChatBubble {
                 let ink: UIColor = switch item.status {
                 case .done, .abandoned: Quiet.mutedUI
                 case .active: Quiet.inkUI
-                case .blocked: Quiet.alarmUI
+                case .blocked: Quiet.alarmInkUI
                 case .pending: Quiet.ink2UI
                 }
                 var attributes: [NSAttributedString.Key: Any] = [.font: second, .foregroundColor: ink]

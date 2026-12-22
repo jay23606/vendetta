@@ -192,14 +192,7 @@ struct VoiceModeBar: View {
         .accessibilityAction(named: "End voice mode") { model.endVoiceMode() }
     }
 
-    private var color: Color {
-        switch voice.phase {
-        case .listening: return voice.heard ? Quiet.alarm : Quiet.mine
-        case .speaking: return Quiet.live
-        case .needsScreen: return Quiet.ask
-        default: return Quiet.muted
-        }
-    }
+    private var color: Color { VoiceSound(voice.phase, heard: voice.heard).tone }
 
     private var symbol: String {
         switch voice.phase {

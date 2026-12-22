@@ -114,7 +114,6 @@ fn a_runs_line_counts_its_work() {
                 count: 1,
             },
         ],
-        tools: 7,
         seconds: Some(540),
         added: 14,
         removed: 2,

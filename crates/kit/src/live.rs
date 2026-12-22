@@ -121,6 +121,12 @@ pub fn usage(provider_name: &str, limits: &[Limit]) -> Vec<Usage> {
         .collect()
 }
 
+/// How full an agent's context window is, as its message box says it: "82% context"; none below
+/// the first of [`USAGE_BANDS`].
+pub fn context_words(percent: u32) -> Option<String> {
+    (percent >= USAGE_BANDS[0]).then(|| format!("{percent}% context"))
+}
+
 /// How many of [`USAGE_BANDS`] a plan has reached.
 pub fn usage_band(used: u32) -> usize {
     USAGE_BANDS.iter().filter(|band| used >= **band).count()

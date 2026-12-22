@@ -59,7 +59,10 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         MockSocket.made += 1
         return MockSocket.made
     }
-    nonisolated(unsafe) static var queues: [String: [[String: JSON]]] = [
+    /// `MUX_START_QUEUED=1`: a message waits behind a starting agent's first.
+    nonisolated(unsafe) static var queues: [String: [[String: JSON]]] = ProcessInfo.processInfo.environment["MUX_START_QUEUED"] == nil
+        ? runningQueue : runningQueue.merging(["t-starting": [["id": "s1", "text": "Then compare the sizes before and after"]]]) { $1 }
+    private static let runningQueue: [String: [[String: JSON]]] = [
         "t-running": [
             ["id": "1", "text": "Then run the full suite on CI"],
             // Queued with a mention: the queue shows the text, the agent gets the block.

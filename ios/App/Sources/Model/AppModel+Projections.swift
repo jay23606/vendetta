@@ -198,16 +198,26 @@ extension AppModel {
         refreshMenus(chats)
     }
 
+    private func membersByManager() -> [String: [String]] {
+        if let members { return members }
+        var members: [String: [String]] = [:]
+        for topic in listing.topics.values { for id in topic.managers { members[id, default: []].append(topic.id) } }
+        self.members = members
+        return members
+    }
+
+    /// The agents `manager` manages directly, by id.
+    func members(of manager: String) -> [Topic] {
+        // Read so a view redraws as the chats change, the index kept or not.
+        let topics = listing.topics
+        return (membersByManager()[manager] ?? []).filter { $0 != manager }.compactMap { topics[$0] }.sorted { $0.id < $1.id }
+    }
+
     /// The states of everyone in `manager`'s team, at any depth; ended ones left out. It walks that
     /// team alone.
     func teamStates(_ manager: String) -> [String] {
         let topics = listing.topics
-        let members = members ?? {
-            var members: [String: [String]] = [:]
-            for topic in topics.values { for id in topic.managers { members[id, default: []].append(topic.id) } }
-            self.members = members
-            return members
-        }()
+        let members = membersByManager()
         guard var below = members[manager] else { return [] }
         var seen: Set<String> = []
         var states: [String] = []
@@ -236,15 +246,18 @@ extension AppModel {
             place.sandboxDown = topic.sandbox?.stateLabel
             place.project = topic.group.flatMap { listing.groups[$0]?.title }
             place.branch = topic.checkout?.branch
-            place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0]?.title }.first
-            var words = RowWords.Facts(state: feed.look.state)
+            // The Master manages everyone: it goes unsaid.
+            place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0] }.first { !$0.master }?.title
+            let shown = feed.look.state
+            let asks = shown == .question || shown == .approval
+            let asking = asks ? chat.asking(id, state: shown) : nil
+            feed.asks(asking?.message)
+            var words = RowWords.Facts(state: shown)
             words.master = topic.master
             words.unread = feed.look.unread
             words.starting = topic.starting || topic.declared?.failed != nil
             words.putAway = topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
-            words.preview = feed.lines.subtitle
-            let held = state == .approval ? feed.latest?.approval : nil
-            words.call = held.map { .init(name: $0.tool, detail: $0.code ?? $0.path) }
+            words.preview = asks ? asking?.text : feed.lines.subtitle
             words.team = team
             words.subagents = feed.subagents.count
             var strip = StripLine.Facts(state: state)
@@ -252,11 +265,12 @@ extension AppModel {
             strip.sandbox = topic.sandbox?.name
             strip.sandboxDown = topic.sandbox?.stateLabel
             strip.step = feed.plan?.stepStatus == .running ? feed.plan?.step : nil
-            strip.call = feed.tool.map { .init(name: $0.call.name, detail: $0.call.detail) }
+            // Only a call still in flight.
+            strip.call = feed.tool.flatMap { $0.call.done ? nil : $0 }.map { .init(name: $0.call.name, detail: $0.call.detail) }
             strip.team = team
             strip.jobs = Int(topic.background?.jobs ?? 0)
             strip.jobsSinceMs = topic.background?.since_ms
-            strip.sinceMs = state == .running ? topic.turnStartedMs : feed.lines.sinceMs
+            strip.sinceMs = state == .running ? feed.turnSinceMs : feed.lines.sinceMs
             strip.over = topic.ended != nil
             if state == .limited {
                 (words.resetsMs, words.nowMs) = (topic.limitResetsMs, minute)

@@ -160,13 +160,9 @@ pub fn stale_shapes() -> Vec<SpanShape> {
         .collect()
 }
 
-/// How long a running turn has taken: "12s", "1m 20s", "1h 3m".
+/// How long something has run: "12s" in its first minute, then "20m", "1h 3m".
 pub fn elapsed_shapes() -> Vec<SpanShape> {
-    shapes(&[
-        (i64::MIN, "{s}s"),
-        (MINUTE, "{m}m {s}s"),
-        (HOUR, "{h}h {m}m"),
-    ])
+    shapes(&[(i64::MIN, "{s}s"), (MINUTE, "{m}m"), (HOUR, "{h}h {m}m")])
 }
 
 /// Each kind's stretches, for an app to keep: asked once.

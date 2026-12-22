@@ -9,7 +9,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
 import { type AgentState, type Choice, type Message, type Topic, stateLabel, waitsOnOwner } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
-import { questionCard, showsButtons } from "../../kit/question";
+import { questionCard } from "../../kit/question";
 import { type UiAsk, type UiOn, lastReply, todoShare } from "../../kit/ui";
 import { store, useApp } from "../../model/store";
 import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
@@ -133,8 +133,7 @@ function AnswerButton({ answer, filled, title, onClick, children }: { answer: st
 function Answers({ topic, state, onPressed }: { topic?: string; state: AgentState; onPressed: () => void }) {
   const asked = useApp((s) => {
     const id = topic && chat.asking(s.state, topic, state)?.message;
-    const message = id ? chat.find(s.state, topic, id) : undefined;
-    return message && showsButtons(message, s.state.topics[topic!]?.shared) ? message : undefined;
+    return id ? chat.find(s.state, topic, id) : undefined;
   });
   const press = (button: Choice, message: Message) => {
     if (store.press(button, message)) onPressed();

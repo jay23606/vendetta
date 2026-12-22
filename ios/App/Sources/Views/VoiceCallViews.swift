@@ -107,7 +107,7 @@ struct VoiceCallBar: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
+        SharedRow(spacing: 12) {
             Button {
                 Haptics.select()
                 call.setMuted(!call.muted)
@@ -131,6 +131,7 @@ struct VoiceCallBar: View {
         }
         .controlSize(.large)
         .labelStyle(.titleAndIcon)
+        .lineLimit(1)
     }
 
     private func color(_ phase: VoiceCall.Phase) -> Color { VoiceSound(phase).tone }
@@ -158,6 +159,42 @@ struct VoiceCallBar: View {
         case .ended: return nil
         case .listening: return working ? "\(name) is working. Ask how it’s going." : "Talk any time."
         }
+    }
+}
+
+/// Views side by side over the whole width, each on a line of its own length and an equal part of the
+/// room over; with too little, the longest shortens first.
+struct SharedRow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? own.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, own.count - 1))
+        return CGSize(width: width, height: own.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = bounds.width - spacing * CGFloat(max(0, subviews.count - 1))
+        var x = bounds.minX
+        for (view, width) in zip(subviews, Self.widths(subviews.map { $0.sizeThatFits(.unspecified).width }, in: room)) {
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+
+    /// What each of `own` widths gets of `room`.
+    static func widths(_ own: [CGFloat], in room: CGFloat) -> [CGFloat] {
+        guard !own.isEmpty else { return [] }
+        let over = room - own.reduce(0, +)
+        if over >= 0 { return own.map { $0 + over / CGFloat(own.count) } }
+        // The widest a view may be: what is left once the shorter ones have theirs.
+        var (left, most) = (room, CGFloat(0))
+        for (index, width) in own.sorted().enumerated() {
+            most = left / CGFloat(own.count - index)
+            if width > most { break }
+            left -= width
+        }
+        return own.map { min($0, max(0, most)) }
     }
 }
 
