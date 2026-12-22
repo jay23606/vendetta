@@ -595,13 +595,13 @@ pub struct SecretRequestArgs {
     pub references: Vec<SecretRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The command `vendetta secret exec` runs, shown on the card, never kept.
+    // The command `vendetta secret exec` runs, shown on the card, never kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
-    /// How long to wait for the owner, at most [`MAX_WAIT_MS`].
+    // How long to wait for the owner, at most [`MAX_WAIT_MS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
-    /// A request this caller made before, to wait on again rather than ask anew.
+    // A request this caller made before, to wait on again rather than ask anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -721,17 +721,17 @@ pub struct SecretFillAnswer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretAskArgs {
-    /// What the owner is asked for, such as "GitHub 2FA code": the agent's
-    /// words, at most [`MAX_LABEL`] characters.
+    // What the owner is asked for, such as "GitHub 2FA code": the agent's
+    // words, at most [`MAX_LABEL`] characters.
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The command `vendetta secret ask` runs, shown on the card, never kept.
+    // The command `vendetta secret ask` runs, shown on the card, never kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
-    /// An earlier ask of this caller's, to pick up its answer.
+    // An earlier ask of this caller's, to pick up its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -764,12 +764,12 @@ pub struct SecretConfirmArgs {
 #[serde(deny_unknown_fields)]
 pub struct SecretRunArgs {
     pub method: String,
-    /// The method's arguments, an object.
+    // The method's arguments, an object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
-    /// An earlier run's request, with the same `method` and `params`, to pick up its answer.
+    // An earlier run's request, with the same `method` and `params`, to pick up its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -1020,16 +1020,16 @@ pub struct AgentRef {
 pub struct DecideArgs {
     pub request: String,
     pub allow: bool,
-    /// One of the request's `scopes`; its first when absent.
+    // One of the request's `scopes`; its first when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
-    /// A `project` grant's minutes.
+    // A `project` grant's minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<u32>,
-    /// A save's vault, by id, one of its `save.vaults`; the agent's when absent.
+    // A save's vault, by id, one of its `save.vaults`; the agent's when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<String>,
-    /// An ask's answer, which allowing one needs; nothing else takes it.
+    // An ask's answer, which allowing one needs; nothing else takes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<SecretValue>,
 }
