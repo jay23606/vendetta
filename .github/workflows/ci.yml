@@ -41,6 +41,12 @@ jobs:
             --exclude vendetta-dictation-hyprland \
             --exclude vendetta-hud-kitty \
             --exclude vendetta-provision-fake
+      # The decoder must start under the limits macOS allows; the runner has no ffmpeg.
+      - name: Audio decoding
+        timeout-minutes: 10
+        run: |
+          .github/scripts/retry brew install --quiet ffmpeg
+          cargo test --locked -p vendetta-transcription audio:: -- --include-ignored --skip ffmpeg_cuts_twenty_minutes
       # What only macOS can tell: a send there blocks but for a flag its headers don't name.
       # A regression hangs, so the step has a limit of its own.
       - name: Sends that must not wait
