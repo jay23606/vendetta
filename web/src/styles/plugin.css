@@ -808,16 +808,11 @@ button.ui-row--card:hover .page-preview__frame {
 
 /* Send to agent: the draft's first line, then the live chats to pick from. */
 .forward-dialog__draft {
+  min-height: 1lh;
   margin: 0 0 var(--space-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.forward-dialog__project {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
 }
 /* A switch row's parts after its status, such as when a grant ends. */
 .entry__spans {

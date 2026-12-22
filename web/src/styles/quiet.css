@@ -222,25 +222,6 @@
   color: var(--pc);
   background: color-mix(in srgb, var(--pc) var(--tint), var(--ground));
 }
-/* Manager team badge on Avatar pickers in dialogs. */
-.q-mark__team {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  display: grid;
-  place-items: center;
-  width: max(11px, 42%);
-  height: max(11px, 42%);
-  border-radius: 50%;
-  background: var(--tone, var(--ink-2));
-  color: var(--ground);
-  box-shadow: 0 0 0 2px var(--avatar-ground, var(--ground));
-  transition: background-color var(--dur-short) var(--ease-out);
-}
-.q-mark__team.is-running,
-.q-mark__team.is-starting {
-  animation: pulse 1.8s var(--ease-out) infinite;
-}
 .q-mark__state {
   position: absolute;
   right: -3px;

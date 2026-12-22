@@ -221,8 +221,9 @@ conversation shows a bookmark.
 An ephemeral conversation is stopped and deleted once it has been idle for
 `ephemeral_after`, whether auto-delete is on or not: no turn running, no question or
 approval open, and no message sent or waiting for that long. The worker checks every
-minute. The apps' flame button makes a new chat ephemeral, and **Make Ephemeral** in a
-chat's menu an existing one; `vendetta agent create --ephemeral` and
+minute. **Ephemeral** on the new chat screen makes a new chat ephemeral (a switch on the
+web, the flame button on iPhone), and **Make Ephemeral** in a chat's menu an existing
+one; `vendetta agent create --ephemeral` and
 `vendetta agent ephemeral KEY` (`--off` to clear) do the same. Keeping a conversation
 ends its being ephemeral, and the reverse. The Master, a manager whose team has members,
 a member while a manager of it runs, a declared agent, and a schedule's conversation

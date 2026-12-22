@@ -3,7 +3,7 @@ import { Check, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import type { Topic } from "../kit/models";
-import { above, managersOf, selectable } from "../kit/teams";
+import { above, count, managersOf, selectable, teamSize } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { Button, Dialog, SectionLabel, cx } from "./common";
 import { AgentPick } from "./picks";
@@ -50,7 +50,7 @@ export function ManagersDialog({ topic, onClose }: { topic: string; onClose: () 
         <span className={cx("check", on && "is-on")} aria-hidden>
           {on && <Check size={12} strokeWidth={2.5} />}
         </span>
-        <AgentPick topic={t} title={chat.displayName(state, t.id)} />
+        <AgentPick topic={t} title={chat.displayName(state, t.id)} end={t.manager ? `manages ${count(teamSize(state, t.id), "agent")}` : undefined} />
       </button>
     );
   };

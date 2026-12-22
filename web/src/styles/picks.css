@@ -194,7 +194,8 @@
   max-height: 300px;
   margin-top: calc(-1 * var(--space-xs));
 }
-.dialog--create .project-picker.is-lone {
+/* The first few, or the one it was opened from: nothing to scroll. */
+.dialog--create .project-picker.is-whole {
   max-height: none;
 }
 .dialog__note {

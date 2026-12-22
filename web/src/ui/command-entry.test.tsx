@@ -10,7 +10,7 @@ test("the palette's actions list every screen the nav had, and Command with its 
   await user.type(await screen.findByRole("combobox"), ">");
   const names = () => all("[role=option] .switcher__title", screen.getByRole("dialog", { name: "Search" })).map((el) => el.textContent);
   await waitFor(() => expect(names()).toEqual(expect.arrayContaining(["Overview", "Apps", "Changes", "Issues", "Tasks", "Calendar", "Schedules", "Settings", "History", "New agent", "Select agents", "Talk to Master", "Command mode"])));
-  const command = all("[role=option]", screen.getByRole("dialog", { name: "Search" })).find((el) => el.textContent?.startsWith("Command mode"))!;
+  const command = all("[role=option]", screen.getByRole("dialog", { name: "Search" })).find((el) => el.textContent?.startsWith("Start Command mode"))!;
   expect(command).toHaveTextContent(/K$/);
 });
 

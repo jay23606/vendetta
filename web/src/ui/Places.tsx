@@ -16,7 +16,7 @@ export function PlaceButton({ project, place, field, onOpen }: { project: Projec
   return (
     <button type="button" className={cx("pick", field && "pick--field", !startsThere(place, !!project.chats) && "is-wrong")} onClick={onOpen} aria-haspopup="dialog" aria-label={`Place: ${placeTitle(place.place)}`}>
       {isSandbox(place) && <Container size={13} aria-hidden />}
-      <span className="pick__value">{nameOf(place, project.name)}</span>
+      <span className="pick__value">{nameOf(place, project.name, true)}</span>
       <ChevronDown size={12} className="pick__chevron" aria-hidden />
     </button>
   );

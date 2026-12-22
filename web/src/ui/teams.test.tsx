@@ -243,15 +243,15 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   expect(sub.querySelector(".team-tag--member")).toBeNull();
   expect(within(sub).getByRole("button", { name: "Hide 2 agents" })).toBeInTheDocument();
   expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", "Hide 4 agents");
-  // The search tags a member with its direct manager.
+  // The search says a member's direct manager in its line.
   await searchFor(user, "error codes");
-  await waitFor(() => expect(found("Error codes table")[0]?.querySelector(".team-tag--member")).toHaveTextContent("API reference lead"));
-  // The sub-manager wears its state ring and its member tag in search.
+  await waitFor(() => expect(found("Error codes table")[0]?.querySelector(".place")).toHaveTextContent("under API reference lead"));
+  // The sub-manager shows its state and its manager in search.
   const box = within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox");
   await user.clear(box);
   await user.type(box, "API reference");
   await waitFor(() => expect(found("API reference lead")[0]?.querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working"));
-  expect(found("API reference lead")[0].querySelector(".team-tag--member")).toHaveTextContent("Docs lead");
+  expect(found("API reference lead")[0].querySelector(".place")).toHaveTextContent("under Docs lead");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
   // The project's own page nests them the same way, and its search keeps the chain above a match.
@@ -477,10 +477,26 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   expect(manager.querySelector(`.state-dot[aria-label="Exited"]`)).not.toBeNull();
 });
 
-/** A segmented choice's options and the one that is on. */
-function segments(dialog: HTMLElement, name: string) {
-  const group = within(within(dialog).getByRole("radiogroup", { name }));
-  return { options: group.getAllByRole("radio").map((r) => r.textContent), on: group.getByRole("radio", { checked: true }).textContent };
+type Scope = () => ReturnType<typeof within>;
+const openMenu = async (user: User, scope: Scope, name: string) => {
+  await user.click(await scope().findByRole("button", { name: new RegExp(`^${name}: `) }));
+  return screen.findAllByRole("menuitemradio");
+};
+
+/** What a choice's menu offers and the one that is on; the menu closes again. */
+async function offered(user: User, scope: Scope, name: string) {
+  const items = await openMenu(user, scope, name);
+  const read = { options: items.map((i) => i.textContent), on: items.find((i) => i.getAttribute("aria-checked") === "true")?.textContent };
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  return read;
+}
+
+/** Picks from a choice's menu. */
+async function choose(user: User, scope: Scope, name: string, option: string) {
+  await openMenu(user, scope, name);
+  await user.click(screen.getByRole("menuitemradio", { name: option }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
 
 /** On the new chat screen: picks a provider from its chip. */
@@ -488,17 +504,6 @@ async function pickProvider(user: User, name: string | RegExp) {
   await user.click(newChat().getByRole("button", { name: /^Provider: / }));
   await user.click(await screen.findByRole("menuitemradio", { name }));
 }
-
-/** On the new chat screen: opens the model and effort chip's dialog. */
-async function choices(user: User) {
-  await user.click(await newChat().findByRole("button", { name: /^Model and effort/ }));
-  return screen.findByRole("dialog", { name: "Model and effort" });
-}
-async function closeChoices(user: User) {
-  await user.click(within(screen.getByRole("dialog", { name: "Model and effort" })).getByRole("button", { name: "Done" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Model and effort" })).toBeNull());
-}
-const radioIn = (dialog: HTMLElement, group: string, name: string | RegExp) => within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { name });
 
 /** On the new chat screen: picks a project from its menu. */
 async function pickProject(user: User, name: string) {
@@ -512,57 +517,44 @@ test("starts an agent on a model and effort of its provider's, sending only what
   await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   // The server's default provider, Claude, suggests its models.
-  let dialog = await choices(user);
-  expect(segments(dialog, "Model")).toEqual({ options: ["Default", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default" });
-  expect(segments(dialog, "Effort")).toEqual({ options: ["Default", "low", "medium", "high", "xhigh", "max"], on: "Default" });
+  expect(await offered(user, newChat, "Model")).toEqual({ options: ["Default", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default" });
+  expect(await offered(user, newChat, "Effort")).toEqual({ options: ["Default", "low", "medium", "high", "xhigh", "max"], on: "Default" });
   // A provider keeps only what it has: an effort it takes, never another's model.
-  await user.click(radioIn(dialog, "Effort", "high"));
-  await user.click(within(dialog).getByRole("radio", { name: "Opus 5.5" }));
-  await closeChoices(user);
-  expect(newChat().getByRole("button", { name: /^Model and effort/ })).toHaveAccessibleName("Model and effort: Opus 5.5, high");
+  await choose(user, newChat, "Effort", "high");
+  await choose(user, newChat, "Model", "Opus 5.5");
+  expect(newChat().getByRole("button", { name: "Model: Opus 5.5" })).toBeInTheDocument();
+  expect(newChat().getByRole("button", { name: "Effort: high" })).toBeInTheDocument();
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  expect(segments(dialog, "Model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
-  expect(segments(dialog, "Effort")).toEqual({ options: ["Default", "minimal", "low", "medium", "high", "xhigh"], on: "high" });
-  await closeChoices(user);
+  expect(await offered(user, newChat, "Model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
+  expect(await offered(user, newChat, "Effort")).toEqual({ options: ["Default", "minimal", "low", "medium", "high", "xhigh"], on: "high" });
   await pickProvider(user, "OMP");
-  dialog = await choices(user);
-  expect(segments(dialog, "Effort").on).toBe("high");
-  await user.click(radioIn(dialog, "Effort", "max"));
-  await closeChoices(user);
+  expect((await offered(user, newChat, "Effort")).on).toBe("high");
+  await choose(user, newChat, "Effort", "max");
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  expect(segments(dialog, "Effort").on).toBe("Default");
-  await closeChoices(user);
+  expect((await offered(user, newChat, "Effort")).on).toBe("Default");
   // OpenCode takes no effort.
   await pickProvider(user, "OpenCode");
-  dialog = await choices(user);
-  expect(within(dialog).queryByRole("radiogroup", { name: "Effort" })).toBeNull();
-  await closeChoices(user);
+  expect(newChat().queryByRole("button", { name: /^Effort: / })).toBeNull();
   // Any other model can be typed, as one word.
   await pickProvider(user, "Claude");
-  dialog = await choices(user);
-  await user.click(within(dialog).getByRole("radio", { name: "Other…" }));
-  const model = await waitFor(() => within(dialog).getByLabelText("Model name"));
+  await user.type(newChat().getByRole("textbox", { name: "First message" }), "Sort the dotfiles");
+  await choose(user, newChat, "Model", "Other…");
+  const model = await waitFor(() => newChat().getByLabelText("Model name"));
   await waitFor(() => expect(model).toHaveFocus());
   await user.type(model, "two words");
-  await waitFor(() => expect(within(dialog).getByText("A model name is one word.")).toBeInTheDocument());
-  expect(within(dialog).getByRole("button", { name: "Done" })).toBeDisabled();
-  await user.click(radioIn(dialog, "Effort", "xhigh"));
+  await waitFor(() => expect(newChat().getByText("A model name is one word.")).toBeInTheDocument());
+  expect(newChat().getByRole("button", { name: /^Start in / })).toBeDisabled();
+  await choose(user, newChat, "Effort", "xhigh");
   await user.clear(model);
   await user.type(model, "claude-opus-4-1");
-  await closeChoices(user);
   await pickProject(user, "dot");
-  await user.type(newChat().getByRole("textbox", { name: "First message" }), "Sort the dotfiles");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
   await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-opus-4-1", effort: "xhigh", login: { provider: "claude", source: "own" }, prompt: "Sort the dotfiles" }]));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
   // Left on its defaults, it sends neither.
   await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
-  dialog = await choices(user);
-  expect(segments(dialog, "Model").on).toBe("Default");
-  await closeChoices(user);
+  expect((await offered(user, newChat, "Model")).on).toBe("Default");
   await pickProvider(user, /^Default/);
   await pickProject(user, "dot");
   await user.type(newChat().getByRole("textbox", { name: "First message" }), "Again");
@@ -575,36 +567,28 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   const { user } = await openApp();
   await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
-  let dialog = await choices(user);
-  expect(within(dialog).queryByRole("radiogroup", { name: "Team model" })).toBeNull();
-  await closeChoices(user);
+  expect(newChat().queryByRole("button", { name: /^Team model: / })).toBeNull();
   await asManager(user);
   // Default is the config's team choice, named where it has one.
-  dialog = await choices(user);
-  expect(segments(dialog, "Team model")).toEqual({ options: ["Default (sonnet)", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default (sonnet)" });
-  expect(segments(dialog, "Team effort")).toEqual({ options: ["Default (high)", "low", "medium", "high", "xhigh", "max"], on: "Default (high)" });
-  await closeChoices(user);
+  expect(await offered(user, newChat, "Team model")).toEqual({ options: ["Default (sonnet)", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default (sonnet)" });
+  expect(await offered(user, newChat, "Team effort")).toEqual({ options: ["Default (high)", "low", "medium", "high", "xhigh", "max"], on: "Default (high)" });
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  expect(segments(dialog, "Team model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
-  expect(segments(dialog, "Team effort").options[0]).toBe("Default");
-  await closeChoices(user);
+  expect(await offered(user, newChat, "Team model")).toEqual({ options: ["Default", "Other…"], on: "Default" });
+  expect((await offered(user, newChat, "Team effort")).options[0]).toBe("Default");
   await pickProvider(user, "Claude");
-  dialog = await choices(user);
-  await user.click(radioIn(dialog, "Model", "Haiku 5.5"));
-  await user.click(radioIn(dialog, "Effort", "low"));
+  await choose(user, newChat, "Model", "Haiku 5.5");
+  await choose(user, newChat, "Effort", "low");
+  await user.type(newChat().getByRole("textbox", { name: "Request" }), "Tidy the dotfiles");
   // Its team runs on a typed model, checked as its own is, and the config's effort.
-  await user.click(radioIn(dialog, "Team model", "Other…"));
-  const teamModel = await waitFor(() => within(dialog).getByLabelText("Team model name"));
+  await choose(user, newChat, "Team model", "Other…");
+  const teamModel = await waitFor(() => newChat().getByLabelText("Team model name"));
   await waitFor(() => expect(teamModel).toHaveFocus());
   await user.type(teamModel, "two words");
-  await waitFor(() => expect(within(dialog).getByText("A model name is one word.")).toBeInTheDocument());
-  expect(within(dialog).getByRole("button", { name: "Done" })).toBeDisabled();
+  await waitFor(() => expect(newChat().getByText("A model name is one word.")).toBeInTheDocument());
+  expect(newChat().getByRole("button", { name: /^Start in / })).toBeDisabled();
   await user.clear(teamModel);
   await user.type(teamModel, "claude-opus-4-1");
-  await closeChoices(user);
   await pickProject(user, "dot");
-  await user.type(newChat().getByRole("textbox", { name: "Request" }), "Tidy the dotfiles");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
   await screen.findByRole("main", { name: "New claude manager" });
   expect(await launched()).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-haiku-5-5", effort: "low", login: { provider: "claude", source: "own" }, manager: true, task: "Tidy the dotfiles", team: { claude: { model: "claude-opus-4-1" } } }]);
@@ -615,7 +599,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await screen.findByRole("dialog", { name: "Team model & effort" });
   const teamDialog = () => screen.getByRole("dialog", { name: "Team model & effort" });
   await waitFor(() => expect(within(teamDialog()).getByLabelText("Claude model name")).toHaveValue("claude-opus-4-1"));
-  expect(segments(teamDialog(), "Claude effort").on).toBe("Default (high)");
+  expect((await offered(user, () => within(teamDialog()), "Claude effort")).on).toBe("Default (high)");
   await user.click(within(teamDialog()).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Team model & effort" })).toBeNull());
   // Left on the config's, it sends no team.
@@ -623,10 +607,8 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await screen.findByRole("dialog", { name: "New chat" });
   await asManager(user);
   await pickProvider(user, "Codex");
-  dialog = await choices(user);
-  await user.click(radioIn(dialog, "Team effort", "high"));
-  await user.click(radioIn(dialog, "Team effort", "Default"));
-  await closeChoices(user);
+  await choose(user, newChat, "Team effort", "high");
+  await choose(user, newChat, "Team effort", "Default");
   await pickProject(user, "dot");
   await user.type(newChat().getByRole("textbox", { name: "Request" }), "Again");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));

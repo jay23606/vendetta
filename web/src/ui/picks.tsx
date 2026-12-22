@@ -77,10 +77,10 @@ export function LoginMenu({ row, login, field, disabled, onPick }: { row: readon
   );
 }
 
-/** A place in words: a host by its name, a sandbox by its own. */
-export function usePlaceName(): (place: Wire.ProjectPlace, project: string) => string {
+/** A place in words: a host by its name, a sandbox by its own; `short` for one still to be made, where the project already shows. */
+export function usePlaceName(): (place: Wire.ProjectPlace, project: string, short?: boolean) => string {
   const own = useApp((s) => (s.pairedWorker ? s.workerNameOf({ id: s.pairedWorker, name: "" }) : undefined));
-  return (place, project) => (place.place === HOST && own ? own : isSandbox(place) && placeView(place, project).new_sandbox ? placeView(place, project).chip : placeName(place, project));
+  return (place, project, short) => (place.place === HOST && own ? own : short && isSandbox(place) && placeView(place, project).new_sandbox ? placeView(place, project).chip : placeName(place, project));
 }
 
 /** A project's colour, as the one small square before its name. */
@@ -100,7 +100,7 @@ function ProjectWhere({ project, query }: { project: LaunchProject; query: strin
   const elsewhere = !!place && !place.checkout && !query.trim();
   return (
     <>
-      {place && `${nameOf(place, project.name)}${folder || elsewhere ? " · " : ""}`}
+      {place && `${nameOf(place, project.name, true)}${folder || elsewhere ? " · " : ""}`}
       {elsewhere ? statusThere(place, false) : <span className="mono project-option__folder">{highlight(folder, query)}</span>}
     </>
   );

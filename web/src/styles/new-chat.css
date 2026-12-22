@@ -37,13 +37,15 @@
   flex: none;
   font-size: var(--text-row);
 }
-.new-chat__type {
+.new-chat .new-chat__type {
+  max-width: none;
   margin-left: -7px;
   color: var(--ink);
   font-size: inherit;
   font-weight: 600;
 }
 .new-chat__type .pick__value {
+  flex: none;
   overflow: visible;
 }
 .new-chat__team {
@@ -96,8 +98,12 @@
   padding: 7px 11px;
   border-top: 1px solid var(--line);
 }
+/* What the agent runs on stays together: too long for the line, it takes the next. */
 .new-chat__agent {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
 }
 .new-chat__choices .picks__typed {
   flex-basis: 100%;
@@ -161,7 +167,7 @@
   position: relative;
   min-width: 0;
 }
-.pick--project {
+.new-chat .pick--project {
   color: var(--ink);
   font-weight: 500;
 }
@@ -193,7 +199,8 @@
 }
 
 @media (max-width: 640px) {
-  .new-chat {
+  .new-chat,
+  .new-chat[open] {
     width: 100%;
     /* The whole page above the keyboard, as the dialogs' sheets keep to. */
     height: var(--visible-height, 100dvh);
@@ -201,6 +208,7 @@
     inset: auto 0 var(--keyboard, 0px);
     border: 0;
     border-radius: 0;
+    animation: none;
     background: var(--panel);
     box-shadow: none;
   }

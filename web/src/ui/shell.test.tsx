@@ -100,7 +100,7 @@ test("the palette's Group by action shows the toggle's key, not Chats'", async (
   await user.keyboard("{Control>}k{/Control}");
   await user.keyboard(">group by");
   const option = await screen.findByRole("option", { name: /Group by project/ });
-  expect(option).toHaveTextContent("Shift+U");
+  expect(option).toHaveTextContent(/Shift U$/);
   expect(option).not.toHaveTextContent(/\bL\b/);
 });
 
@@ -195,7 +195,7 @@ test("the palette's > lists the actions the old strip and nav reached", async ()
   const { user } = await openApp("#/", STATE);
   await user.keyboard("{Control>}k{/Control}");
   await user.type(await screen.findByRole("combobox"), ">");
-  const names = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent ?? "");
+  const names = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.querySelector(".switcher__title")?.textContent ?? "");
   for (const name of ["New agent", "Select agents", "History", "Settings"]) expect(names.some((n) => n.startsWith(name)), name).toBe(true);
 });
 
