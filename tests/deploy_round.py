@@ -69,17 +69,15 @@ case "$1 $2" in
     "coordinator workers") printf '{"workers":[{"id":"w1","state":"%s","revision":"%s"}]}' \
         "$([ -e "$T/down" ] && echo unreachable || echo linked)" "$(cat "$T/revision")" ;;
     "agent key") echo round-key ;;
-    # Said too of a worker whose state folder this session does not know. A binary that cannot run says nothing.
-    "notify status")
-        [ ! -e "$T/down" ] || exit 1
-        [ -e "$T/list.fails" ] && echo "Notification worker is stopped" || echo "Notification worker running (PID 1)" ;;
+    "notify status") [ ! -e "$T/down" ] || exit 1; echo "Notification worker running (PID 1)" ;;
     "agent list")
-        # The worker comes and goes from one look to the next.
-        if [ -e "$T/turns" ]; then
-            mapfile -t turns < "$T/turns"; printf '%s\\n' "${turns[@]:1}" > "$T/turns"
-            if [ "${turns[0]}" = down ]; then : > "$T/down"; else rm -f "$T/down"; fi
+        # What each look finds, from $T/turns; the last stays.
+        if [ -s "$T/turns" ]; then
+            mapfile -t turns < "$T/turns"; echo "${turns[0]}" > "$T/turn"
+            for turn in "${turns[@]:1}"; do echo "$turn"; done > "$T/turns"
         fi
-        [ ! -e "$T/down" ] && [ ! -e "$T/list.fails" ] || { echo "no answer in time" >&2; exit 1; }
+        turn=""; [ ! -e "$T/turn" ] || turn=$(<"$T/turn")
+        [ ! -e "$T/down" ] && [ "${turn:-busy}" = busy ] || { echo "no answer in time" >&2; exit 1; }
         cat "$T/agents.json" ;;
     "agent create")
         while [ $# -gt 0 ]; do case "$1" in --name) name="$2";; --prompt) prompt="$2";; esac; shift; done
@@ -117,12 +115,14 @@ esac
 echo "$*" >> "$T/systemctl.calls"
 case "$*" in
     *"show vendetta-notify.service"*)
-        [ ! -e "$T/manager.fails" ] || exit 1
-        [ ! -e "$T/no-unit" ] || { printf 'LoadState=not-found\\nMainPID=0\\n'; exit; }
-        echo LoadState=loaded
-        # In a crash loop the unit has no process now and then.
-        [ ! -e "$T/crashes" ] || [ "$(grep -c show "$T/systemctl.calls")" -lt 2 ] || { echo MainPID=0; exit; }
-        [ -e "$T/down" ] && echo MainPID=0 || echo MainPID=42 ;;
+        [ ! -e "$T/turn" ] || turn=$(<"$T/turn"); [ ! -e "$T/down" ] || turn=down
+        case "$turn" in
+            silent) exit 1 ;;
+            unused) printf 'ActiveState=inactive\\nUnitFileState=disabled\\nMainPID=0\\n' ;;
+            down) printf 'ActiveState=inactive\\nUnitFileState=enabled\\nMainPID=0\\n' ;;
+            restart) printf 'ActiveState=activating\\nUnitFileState=disabled\\nMainPID=0\\n' ;;
+            *) printf 'ActiveState=active\\nUnitFileState=enabled\\nMainPID=42\\n' ;;
+        esac ;;
     *) ! grep -qxF -- "$*" "$T/restart.fails" 2>/dev/null ;;
 esac
 """,
@@ -137,7 +137,18 @@ exec /usr/bin/flock "$@"
 """,
     # What $T/hangs names is stopped at its limit.
     "timeout": '[ ! -e "$T/hangs" ] || [[ "$*" != *"$(cat "$T/hangs")"* ]] || exit 124; exec /usr/bin/timeout "$@"',
-    "launchctl": '[ ! -e "$T/launchctl.rc" ] || exit "$(cat "$T/launchctl.rc")"; [ -e "$T/down" ] || echo "	pid = 42"',
+    "launchctl": """
+[ ! -e "$T/launchctl.rc" ] || exit "$(cat "$T/launchctl.rc")"
+[ ! -e "$T/turn" ] || turn=$(<"$T/turn"); [ ! -e "$T/down" ] || turn=down
+case "$1 $turn" in
+    *" silent") exit 112 ;;
+    "print-disabled unused") echo '	"dev.vendetta.notify" => disabled' ;;
+    "print-disabled "*) echo '	"dev.vendetta.notify" => enabled' ;;
+    "print unused" | "print down") exit 113 ;;
+    "print restart") echo "	state = spawn scheduled" ;;
+    *) echo "	pid = 42" ;;
+esac
+""",
     "plutil": 'cat "${@: -1}"',  # the test's plist is the PATH itself
     "scp": 'to="${@: -1}"; cp "${@: -2:1}" "${to#*:}"',
     "shasum": 'shift 2; exec sha256sum "$@"',
@@ -575,63 +586,42 @@ def an_unreadable_proxy_is_not_quiet(r: Remote) -> None:
         assert (res.returncode, res.stdout.strip()) == (code, out), f"{res.returncode} {res.stdout!r}"
 
 
-def an_update_never_starts_over_agents_it_cannot_list(r: Remote) -> None:
-    r.write("looks", "1")
-    r.write("list.fails")
-    expect(r.update(r.second, "t1"), "agent-done 1", "exit 14", "the worker runs, but does not list its agents (no answer in time)")
-    r.write("manager.fails")
-    expect(r.update(r.second, "t2"), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
-    r.clear("manager.fails")
-    r.write("no-unit")
-    expect(r.update(r.second, "t3"), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
-    r.clear("no-unit")
-    r.clear("list.fails")
+def an_update_installs_only_over_a_worker_that_is_down(r: Remote) -> None:
+    """The table in agent_after.sh, with a minute of 3 looks. `mute` has a process that lists nothing."""
     r.write("agents.json", '{"agents":[{"title":"x","state":"running"}]}')
-    expect(r.update(r.second, "t4"), "agent-done 1", "exit 14", "1 agents are still mid-turn")
-    assert not r.read("installs")
-    # A binary that cannot run at all, and no worker: a person's own does not count.
-    r.write("down")
-    expect(r.update(r.second, "t5"), "agent-done 0", "the worker does not run: installing")
-    runtime = Path(f"/run/user/{os.getuid()}")
-    assert r.read("install.runtime") == (str(runtime) if runtime.is_dir() else "")
+    r.env["VENDETTA_TEST_WORKER_DOWN_MS"] = "15000"
 
+    def update(name: str, turns: str, *texts: str, installs: bool = False) -> None:
+        looks = turns.split()
+        r.write("turns", "".join(f"{t}\n" for t in looks))
+        r.write("looks", str(len(looks)))
+        r.write("revision", r.first)
+        r.write("installs")
+        log = r.update(r.second, f"{system}-{name}", {"ssh": "mac-ssh"})
+        left = r.read("turns").split()
+        done = " ".join(looks[:len(looks) - len(left)])
+        assert bool(r.read("installs")) == installs, f"{system}: installed: {not installs}, after {done!r}"
+        # An install comes at the last look but one, not sooner or later.
+        assert left == (["busy"] if installs else []), f"{system}: ended after {done!r}"
+        expect(log, "agent-done 0" if installs else "agent-done 1", *texts)
 
-def an_update_repairs_a_crash_loop(r: Remote) -> None:
-    r.write("list.fails")
-    r.write("crashes")
-    expect(r.update(r.second, "t1"), "agent-done 0", "the worker does not run: installing")
-
-
-def an_update_waits_out_a_restart_of_the_worker(r: Remote) -> None:
-    r.write("agents.json", '{"agents":[{"title":"x","state":"running"}]}')
-    r.env["VENDETTA_TEST_WORKER_DOWN_MS"] = "10000"  # two looks
-    r.write("looks", "4")
     for system in ("Linux", "Darwin"):
         r.stand_in("uname", f"echo {system}")
-        r.write("turns", "busy\ndown\nbusy\ndown\n")
-        expect(r.update(r.second, system, {"ssh": "mac-ssh"}), "agent-done 1", "exit 14", "went down only just now")
-        assert not r.read("turns"), "not every look was taken"
-        assert not r.read("installs"), f"installed over a busy agent on {system}"
-
-
-def an_update_asks_launchd_on_a_mac(r: Remote) -> None:
-    r.stand_in("uname", "echo Darwin")
-    keys = {"ssh": "mac-ssh"}
-    r.write("looks", "1")
-    r.write("list.fails")
-    expect(r.update(r.second, "t1", keys), "agent-done 1", "exit 14", "the worker runs, but")
-    r.write("launchctl.rc", "112")  # no such domain: nobody is logged in
-    expect(r.update(r.second, "t2", keys), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
-    assert not r.read("installs")
-    r.write("launchctl.rc", "113")  # not loaded, though its job is there
-    expect(r.update(r.second, "t3", keys), "agent-done 0", "the worker does not run: installing")
-    r.clear("launchctl.rc")
-    r.write("down")
-    expect(r.update(r.first, "t4", keys), "agent-done 0", "the worker does not run: installing")
-    r.write("down")
-    r.write("launchctl.rc", "113")
+        update("mute", "mute", "exit 14", "the worker runs, but does not list its agents (no answer in time)")
+        update("unused", "silent unused", "exit 14", "the service manager does not answer or does not run the worker")
+        # A hung worker's one restart; then each thing that starts the minute over.
+        update("over", "mute mute mute down busy down down busy down down mute down down silent down down unused "
+               "down down busy", "exit 14", "1 agents are still mid-turn")
+        # Nothing but looks without a process count before a listing.
+        update("before", "silent silent silent down down unused unused unused restart restart", "exit 14",
+               "went down only just now")
+        update("down", "down down down busy", "the worker does not run: installing", installs=True)
+        update("loop", "restart mute restart mute mute restart busy", "the worker does not run: installing", installs=True)
+    runtime = Path(f"/run/user/{os.getuid()}")
+    assert r.read("install.runtime") == (str(runtime) if runtime.is_dir() else "")
+    # A Mac whose worker was never installed as a service.
     (r.mac / "Library" / "LaunchAgents" / "dev.vendetta.notify.plist").unlink()
-    expect(r.update(r.second, "t5", keys), "agent-done 1", "exit 14", "the service manager does not answer or has no unit")
+    update("no-plist", "down down down", "the service manager does not answer or does not run the worker")
 
 
 def settings_that_cannot_be_read_are_said(r: Remote) -> None:
@@ -801,10 +791,7 @@ REMOTE_TESTS = [
     a_rollback_names_what_failed,
     a_check_that_reads_nothing_fails,
     an_unreadable_proxy_is_not_quiet,
-    an_update_never_starts_over_agents_it_cannot_list,
-    an_update_repairs_a_crash_loop,
-    an_update_waits_out_a_restart_of_the_worker,
-    an_update_asks_launchd_on_a_mac,
+    an_update_installs_only_over_a_worker_that_is_down,
     settings_that_cannot_be_read_are_said,
     testflight_waits_and_runs_with_a_limit,
     testflight_runs_one_round_at_a_time,

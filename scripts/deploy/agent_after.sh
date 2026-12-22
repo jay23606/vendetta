@@ -47,7 +47,19 @@ print(next(("%s %s" % (w["state"], w.get("revision") or "-") for w in workers if
 ' "$out" "$worker_id"
 }
 
-# The update, as run on the host.
+# The update, as run on the host. A look every 5 s says whether to install:
+#
+#   service manager says             agents are listed        agents are not listed
+#   ------------------------------   ----------------------   -----------------------------------------
+#   a process                        none mid-turn: install   wait; once agents were listed, start over
+#   no process, on a used service    else wait, start over    count the look: install at the 12th
+#   no process, on an unused one     (whatever it says)       wait, start over
+#   no answer                                                 wait, start over
+#
+# The 12 looks are a minute without a process and without a listing: agents outlive a restart of their
+# worker, so a shorter gap proves nothing. Until agents were listed, a process neither counts nor starts
+# over, so a crash loop is repaired after a few minutes. A service is used when it is enabled or active in
+# systemd, or loaded, or installed and not disabled, in launchd: a worker can also run without one.
 update_script() {
     local launchd_check="" down_looks=$((${VENDETTA_TEST_WORKER_DOWN_MS:-60000} / 5000))
     if [ -n "$launchd_csv" ]; then
@@ -68,17 +80,23 @@ git -C "\$REPO" fetch -q origin main 9>&- || exit 10
 git -C "\$W" checkout -q --detach \$C || exit 12
 U=/run/user/\$(id -u)
 [ ! -d "\$U" ] || export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-\$U}"
-# The process of this host's own worker, as its service manager has it: 0 when it runs none, and nothing
-# when the manager does not answer or has no such unit: a worker can run without one.
+# The process of this host's own worker, as its service manager has it: 0 when a used service has none, and
+# nothing when the service is not used or the manager does not answer.
 worker_pid() {
-  local out rc
+  local out rc domain
   if [ "\$(uname)" = Darwin ]; then
-    out=\$(launchctl print "gui/\$(id -u)/dev.vendetta.notify" 2>/dev/null); rc=\$?
-    [ "\$rc" != 113 ] || [ ! -e "\$HOME/Library/LaunchAgents/dev.vendetta.notify.plist" ] || echo 0  # not loaded
-    [ "\$rc" != 0 ] || printf '%s\n' "\$out" | awk '\$1 == "pid" { p = \$3; exit } END { print p + 0 }'
+    domain="gui/\$(id -u)"
+    out=\$(launchctl print "\$domain/dev.vendetta.notify" 2>/dev/null); rc=\$?
+    if [ "\$rc" = 0 ]; then
+      printf '%s\n' "\$out" | awk '\$1 == "pid" { p = \$3; exit } END { print p + 0 }'
+    elif [ "\$rc" = 113 ] && [ -e "\$HOME/Library/LaunchAgents/dev.vendetta.notify.plist" ]; then  # not loaded
+      out=\$(launchctl print-disabled "\$domain" 2>/dev/null) || return 0
+      printf '%s\n' "\$out" | grep -qE '"dev.vendetta.notify" => (disabled|true)' || echo 0
+    fi
   else
-    systemctl --user show vendetta-notify.service -p LoadState -p MainPID 2>/dev/null \\
-      | awk -F= '{ v[\$1] = \$2 } END { if (v["LoadState"] == "loaded") print v["MainPID"] }'
+    systemctl --user show vendetta-notify.service -p ActiveState -p UnitFileState -p MainPID 2>/dev/null \\
+      | awk -F= '{ v[\$1] = \$2 }
+          END { if (v["UnitFileState"] ~ /^enabled/ || v["ActiveState"] ~ /^(de)?activ/) print v["MainPID"] }'
   fi
 }
 down=0 listed=""
@@ -90,11 +108,13 @@ print(sum(1 for a in d if not a.get("worker") and a.get("state")=="running" and 
   if [ -n "\$busy" ]; then
     down=0 listed=1
   else
-    # Agents outlive a restart of their worker: only one that stays down for about a minute has none to
-    # interrupt. A crash loop shows a process now and then, which counts as down until agents were listed.
     pid=\$(worker_pid)
-    if [ "\$pid" = 0 ] || [ -z "\$listed" ]; then down=\$((down + 1)); else down=0; fi
-    [ "\$pid" = 0 ] && [ "\$down" -ge $down_looks ] && { echo "the worker does not run: installing"; busy=0; break; }
+    case "\$pid" in
+      0) down=\$((down + 1)) ;;
+      "") down=0 ;;
+      *) [ -z "\$listed" ] || down=0 ;;
+    esac
+    [ "\$down" -lt $down_looks ] || { echo "the worker does not run: installing"; busy=0; break; }
   fi
   sleep 5
 done
@@ -102,7 +122,7 @@ if [ "\$busy" != 0 ]; then
   if [ -n "\$busy" ]; then why="\$busy agents are still mid-turn"
   elif [ "\$pid" = 0 ]; then why="the worker went down only just now"
   elif [ -n "\$pid" ]; then why="the worker runs, but does not list its agents (\$(vendetta agent list 2>&1 >/dev/null | head -1))"
-  else why="its agents cannot be listed, and the service manager does not answer or has no unit for the worker"; fi
+  else why="its agents cannot be listed, and the service manager does not answer or does not run the worker"; fi
   echo "not installed after 60 min: \$why"
   exit 14
 fi
