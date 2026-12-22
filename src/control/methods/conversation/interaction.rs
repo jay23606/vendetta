@@ -87,7 +87,7 @@ pub(super) fn read_agent_dialog(
             .flatten()
             .is_some_and(|inspection| inspection.text_supported);
     let open = if bridged {
-        agent.state == State::Input
+        may_ask(&agent, &start)
     } else {
         agent.state != State::Approval && typed
     };
@@ -101,6 +101,19 @@ pub(super) fn read_agent_dialog(
         dialog,
         unread,
     })?)
+}
+
+/// Whether an agent with a Mod may wait on a dialog of its terminal's: one its
+/// Mod only names makes it `input` no sooner than the screen was read.
+fn may_ask(agent: &vendetta_agents::agents::discovery::Agent, start: &str) -> bool {
+    match agent.state {
+        State::Input => true,
+        State::Approval => false,
+        _ => vendetta_agents::agents::interactive::inspect(agent, start)
+            .ok()
+            .flatten()
+            .is_some_and(|inspection| inspection.unseen.is_some()),
+    }
 }
 
 /// The owner's answer to that dialog, from an app device through the
@@ -134,18 +147,18 @@ pub(super) fn answer_agent_dialog(
         return refused("unavailable");
     };
     let bridged = vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod;
-    if (bridged && agent.state != State::Input)
-        || (!bridged && agent.state == State::Approval)
-        || agent.question_pending
-    {
-        return refused("closed");
-    }
     let start = control
         .agents
         .get(&args.id)
         .context("Agent identity unavailable")?
         .start
         .clone();
+    if (bridged && !may_ask(&agent, &start))
+        || (!bridged && agent.state == State::Approval)
+        || agent.question_pending
+    {
+        return refused("closed");
+    }
     use vendetta_agents::agents::dialogs::{Outcome, answer};
     match answer(
         &agent,

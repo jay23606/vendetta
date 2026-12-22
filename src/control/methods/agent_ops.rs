@@ -38,6 +38,17 @@ fn newly_unread(pid: u32, start: &str, unread: Option<InputBlockReason>) -> bool
     known.insert(agent, reason) != Some(reason)
 }
 
+/// Why the terminal of the agent `id` could not be read before input. Asked
+/// again on every look at a message that waits, it is logged once.
+fn unread(id: &str, pid: u32, start: &str, error: anyhow::Error) -> InputBlockReason {
+    let said = format!("{error:#}");
+    let why = InputBlockReason::from_error(error);
+    if newly_unread(pid, start, Some(why)) {
+        eprintln!("vendetta: reading the terminal of {id} before typing: {said}");
+    }
+    why
+}
+
 impl Control {
     pub(super) fn controllable(&mut self, id: &str) -> Result<(Option<Pane>, Agent)> {
         self.controllable_scan(id)
@@ -209,10 +220,12 @@ impl Control {
                 Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
                 // Its command may have asked, and nobody could look: even
                 // native input waits until its screen, or its Mod, tells.
-                Err(error) => return Err(InputBlockReason::from_error(error)),
+                Err(error) => return Err(unread(id, agent.pid, &start, error)),
             }
         }
-        if vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod
+        let has_mod =
+            vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod;
+        if has_mod
             && !inspection
                 .as_ref()
                 .is_some_and(|inspection| inspection.can_submit == Some(true))
@@ -221,8 +234,7 @@ impl Control {
         }
         // Pin the terminal, then repeat identity, foreground and state guards.
         // Native bridges queue text themselves; other agents need a terminal.
-        let native = vendetta_agents::agents::harness::capabilities(agent.provider.as_str())
-            .has_mod
+        let native = has_mod
             || (!command
                 && inspection
                     .as_ref()
@@ -266,22 +278,12 @@ impl Control {
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree), and so may input
         // typed while what is open there is not known; native input goes.
-        let blocker = blocker.map_err(|error| {
-            let said = format!("{error:#}");
-            (InputBlockReason::from_error(error), said)
-        });
-        let unread = blocker.as_ref().err().map(|(why, _)| *why);
-        // Asked again on every look at a message that waits: said once.
-        let new = !native && newly_unread(agent.pid, &start, unread);
-        match blocker {
-            Ok(None) => {}
-            Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
-            Err((why, said)) => {
-                if new {
-                    eprintln!("vendetta: reading the terminal of {id} before typing: {said}");
-                }
-                return Err(why);
-            }
+        let blocker = blocker.map_err(|error| unread(id, agent.pid, &start, error))?;
+        if has_mod || !native {
+            newly_unread(agent.pid, &start, None);
+        }
+        if blocker.is_some() {
+            return Err(InputBlockReason::TerminalPrompt);
         }
         let target = match &pane {
             _ if native => None,

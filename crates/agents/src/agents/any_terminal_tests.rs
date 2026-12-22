@@ -244,6 +244,46 @@ fn a_running_agent_whose_screen_asks_reads_as_input() {
     assert_eq!(host.captures(), 1);
 }
 
+/// Claude's question on a model switch, which its Mod names for the screen to show.
+#[test]
+fn a_dialog_its_mod_cannot_see_stays_open_while_its_terminal_cannot_be_read() {
+    let unseen: Dialog = serde_json::from_value(serde_json::json!({
+        "id": "c".repeat(32), "asks": true, "question": "Trust this", "options": [],
+    }))
+    .unwrap();
+    let named = HashMap::from([(1, unseen.clone())]);
+    let read = |id: &str, updated_ms: i64, host: &Stub| {
+        let mut pane = shown_in(id, "running");
+        pane.agents[0].updated_ms = updated_ms;
+        screen_prompts::apply(&mut pane, host, &named);
+        pane.agents[0].state
+    };
+    let (open, unread) = (Stub::new(Some(DIALOG)), Stub::new(None));
+    assert_eq!(read("switch", 1, &open), State::Input);
+    // Its reading is over a second old, and its status changed meanwhile.
+    screen_prompts::expire();
+    assert_eq!(read("switch", 2, &unread), State::Input);
+    assert_eq!(unread.captures(), 1);
+    assert_eq!(read("switch", 3, &unread), State::Input);
+    assert_eq!(unread.captures(), 1, "not asked every pass");
+    screen_prompts::expire();
+    assert_eq!(
+        read("switch", 3, &Stub::new(Some(PROMPT))),
+        State::Running,
+        "read again: it closed"
+    );
+    // Never read: nothing is known of it, and that is what is said.
+    assert_eq!(read("never", 1, &unread), State::Running);
+    let pane = shown_in("never", "running");
+    let told = |host: &Stub| dialogs::on_pane(&unseen, &pane.agents[0], Some(&pane), host);
+    assert_eq!(
+        InputBlockReason::from_error(told(&unread).unwrap_err()),
+        InputBlockReason::ScreenUnread
+    );
+    assert!(told(&open).unwrap());
+    assert!(!told(&Stub::new(Some(PROMPT))).unwrap());
+}
+
 #[test]
 fn a_typed_prompt_is_looked_for_and_an_interrupt_goes_by_the_screen() {
     let pane = shown_in("typed", "running");

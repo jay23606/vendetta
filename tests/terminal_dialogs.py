@@ -17,6 +17,12 @@ as Codex does, and logs each prompt and pick it is given:
 - An answer that leaves its dialog open, in a terminal that then cannot be read, is
   never told as given.
 
+A stand-in `claude` there, with the Mod's real helper, asks before a model switch,
+which its Mod names and only the screen shows: while the terminal cannot be read the
+agent keeps waiting for input, whatever its status says meanwhile, whether the question
+is open is said to be unknown, a message is refused, and a switch already sent is no
+failure.
+
 By default the terminal is a stand-in served by this test over the terminal protocol
 (docs/terminal-protocol.md). With `--kitty` it is an owned hidden Kitty, where a
 window scrolled back into its history holds the message too.
@@ -44,6 +50,7 @@ from fixtures.waiting import wait  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
 HOOK = build.BIN / 'vendetta-harness-codex'
+HELPER = build.BIN / 'vendetta-harness-claude'
 KITTY_PLUGIN = build.BIN / 'vendetta-terminal-kitty'
 KIND = 'standin'
 
@@ -115,6 +122,87 @@ while True:
 '''
 
 
+CLAUDE = r'''
+import http.client, json, os, socket, subprocess, sys, threading, time, tty
+LOG, HELPER = sys.argv[1], sys.argv[2]
+RULE = "─" * 60
+PROMPT = [RULE, "❯ ", RULE, "  ? for shortcuts"]
+QUESTION = [RULE, "  Switch model?", "  Your next response will be slower", "",
+            "  ❯ 1. Yes, switch to Haiku 5.5", "    2. No, go back", "",
+            "  enter to confirm · esc to cancel"]
+NAMED = {"asks": True, "header": "/model", "question": "Switch model?", "options": []}
+SESSION = {"v": 1, "session_id": "dialogs-claude"}
+lock = threading.RLock()
+asking, asks, turn, sequence = False, 0, 0, 0
+
+def log(**entry):
+    with open(LOG, "a") as out:
+        out.write(json.dumps(entry) + "\n")
+
+def draw():
+    sys.stdout.write("\x1b[H\x1b[2J" + "\r\n".join(QUESTION if asking else PROMPT))
+    sys.stdout.flush()
+
+def post(path, **body):
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(5)
+        connection.connect(control)
+        data = json.dumps({**SESSION, **body}).encode()
+        connection.sendall(f"POST {path} HTTP/1.1\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+        answer = http.client.HTTPResponse(connection)
+        answer.begin()
+        return json.loads(answer.read() or b"{}")
+
+def report():
+    global sequence
+    with lock:
+        sequence += 1
+        body = dict(seq=sequence, cwd=os.getcwd(), state="idle", can_submit=True, turn=f"turn-{turn}")
+        if asking:
+            body.update(unseen={**NAMED, "id": f"{asks:032x}"}, switch={"id": "d" * 32, "running": True})
+        post("/state", **body)
+
+def ask(open_):
+    global asking, asks
+    with lock:
+        asking = open_
+        asks += open_  # Each command's question is one of its own.
+        draw()
+        report()
+
+def serve():
+    while True:
+        report()
+        command = post("/poll").get("command")
+        if command and command["op"] == "submit":
+            log(prompt=command["text"])
+            if command["text"].startswith("/model"):
+                ask(True)
+            post("/settle", id=command["id"], status="accepted")
+        time.sleep(.1)
+
+tty.setraw(0)
+draw()
+helper = subprocess.Popen([HELPER, "bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+helper.stdin.write(json.dumps({**SESSION, "cwd": os.getcwd()}) + "\n")
+helper.stdin.flush()
+control = json.loads(helper.stdout.readline())["control_socket"]
+threading.Thread(target=serve, daemon=True).start()
+while data := os.read(0, 64).decode(errors="replace"):
+    for key in data:
+        if key == "t":
+            turn += 1
+            report()
+        elif asking and key in "12":
+            log(picked=key)
+            ask(False)
+        elif key == "s":
+            ask(True)
+        else:
+            log(stray=key)
+'''
+
+
 class StandIn:
     """A terminal of one pane, served over the terminal protocol: a pseudo-terminal
     whose screen is what was drawn since it was last cleared. `reads` turned off, it
@@ -136,7 +224,7 @@ class StandIn:
                          attached=True, activity=1, window='w1', window_index=0, window_name='codex',
                          window_active=True, id='p1', index=0, active=True, pid=self.pid, command='codex',
                          title='codex', cwd=str(cwd), dead=False)
-        path = owned_worker.terminal_socket(env, KIND)
+        self.path = path = owned_worker.terminal_socket(env, KIND)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.parent.chmod(0o700)
         path.parent.parent.chmod(0o700)
@@ -210,13 +298,14 @@ class StandIn:
 
     def close(self):
         self.listener.close()
+        self.path.unlink()
         with contextlib.suppress(ProcessLookupError):
             os.kill(self.pid, signal.SIGTERM)
         os.waitpid(self.pid, 0)
 
 
 class KittyWindow:
-    """The stand-in Codex in a window of an owned hidden Kitty."""
+    """The stand-in in a window of an owned hidden Kitty."""
 
     def __init__(self, kitty, env, command, cwd):
         self.kitty = kitty
@@ -368,6 +457,81 @@ def check(terminal, env, log):
     control.close()
 
 
+def check_unseen(terminal, env, log):
+    """Claude's question on a model switch, which its Mod cannot see."""
+    control = owned_worker.Control(env, 'terminal-dialogs-claude')
+
+    def logged():
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def agent():
+        return next((listed for listed in control.call('list_agents')['agents']
+                     if listed['provider'] == 'claude'), None)
+
+    def reads(state):
+        wait(lambda: (found := agent()) and found['state'] == state and found['pane'],
+             lambda: f'Not {state} in its terminal: {agent()}\n{terminal.text()}', every=.05)
+
+    def dialog():
+        return control.call('read_agent_dialog', {'id': agent()['id']})
+
+    def refused(reason):
+        before = logged()
+        receipt = control.call('send_message', {'id': agent()['id'], 'text': 'WHILE IT ASKS'})
+        assert receipt.get('rejected') is True and receipt.get('reason') == reason, (receipt, terminal.text())
+        assert logged() == before, logged()
+
+    def unknown():
+        read = dialog()
+        assert read['dialog'] is None and read['unread'] is True, read
+        refused('screen_unread')
+
+    def pick(label, digit):
+        shown = wait(lambda: dialog()['dialog'], lambda: f'No dialog read:\n{terminal.text()}', every=.05)
+        labels = [option['label'] for option in shown['options']]
+        assert labels == ['Yes, switch to Haiku 5.5', 'No, go back', 'Cancel (Esc)', 'Leave it'], shown
+        receipt = control.call('answer_agent_dialog', {'id': agent()['id'], 'dialog_id': shown['id'],
+                                                       'option': labels.index(label)})
+        assert receipt.get('answered') is True, (receipt, terminal.text())
+        assert logged()[-1] == {'picked': digit}, logged()
+        reads('idle')
+
+    reads('idle')
+    terminal.type('s')
+    reads('input')
+    refused('terminal_prompt')
+    terminal.readable(False)
+    try:
+        unknown()
+        changed = agent()['updated_ms']
+        # Its status is written anew meanwhile: the question may be open all the same.
+        terminal.type('t')
+        wait(lambda: agent()['updated_ms'] > changed, lambda: f'No new status: {agent()}', every=.05)
+        assert agent()['state'] == 'input', agent()
+        unknown()
+    finally:
+        terminal.readable(True)
+    pick('No, go back', '2')
+    receipt = control.call('send_message', {'id': agent()['id'], 'text': 'ONCE IT CLOSED'})
+    assert receipt.get('submitted') is True and logged()[-1] == {'prompt': 'ONCE IT CLOSED'}, (receipt, logged())
+    print('PASS a question only the screen shows holds messages while the terminal cannot be read')
+
+    reads('idle')
+    terminal.readable(False)
+    try:
+        switched = control.call('set_agent_choice', {'id': agent()['id'], 'model': 'haiku'}, timeout=30)
+        assert switched.get('switching') is True and not switched.get('rejected'), switched
+        assert logged()[-1]['prompt'].startswith('/model'), logged()
+        # No reading of this question yet: still nothing says it is closed.
+        unknown()
+    finally:
+        terminal.readable(True)
+    pick('Yes, switch to Haiku 5.5', '1')
+    assert not any('stray' in entry for entry in logged()), logged()
+    control.close()
+    print('PASS a switch that was sent is no failure while its question cannot be read')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--kitty', action='store_true', help='in an owned hidden Kitty (needs a display)')
@@ -386,13 +550,21 @@ def main():
         (project / '.git').mkdir(parents=True)
         log = temp / 'codex.jsonl'
         (temp / 'bin').mkdir()
-        script = temp / 'stand_in.py'
-        script.write_text(CODEX)
-        codex = temp / 'bin/codex'
-        codex.write_text(f'#!{sys.executable}\nimport runpy, sys\n'
-                         f'sys.argv[1:] = [{str(log)!r}, {str(HOOK)!r}]\n'
-                         f'runpy.run_path({str(script)!r}, run_name="__main__")\n')
-        codex.chmod(0o755)
+
+        def stand_in(name, body, log, tool):
+            script = temp / f'{name}.py'
+            script.write_text(body)
+            command = temp / 'bin' / name
+            command.write_text(f'#!{sys.executable}\nimport runpy, sys\n'
+                               f'sys.argv[1:] = [{str(log)!r}, {str(tool)!r}]\n'
+                               f'runpy.run_path({str(script)!r}, run_name="__main__")\n')
+            command.chmod(0o755)
+            return command
+
+        codex = stand_in('codex', CODEX, log, HOOK)
+        claude_log = temp / 'claude.jsonl'
+        claude = stand_in('claude', CLAUDE, claude_log, HELPER)
+        env['CLAUDE_CONFIG_DIR'] = str(temp / 'claude')
         env['PATH'] = f"{temp / 'bin'}{os.pathsep}{env['PATH']}"
         config = temp / 'worker.toml'
         config.write_text('[plugins.terminal-tmux]\nenabled = false\n')
@@ -413,9 +585,11 @@ def main():
                                   f'sockets = ["unix:{kitty.socket}"]\npopup = "overlay"\n')
             try:
                 with owned_worker.worker(BINARY, temp / 'no-tmux', config, env, temp / 'worker.log'):
-                    terminal = KittyWindow(kitty, env, codex, project) if kitty else StandIn(env, str(codex), project)
-                    cleanup.callback(terminal.close)
-                    check(terminal, env, log)
+                    for command, checked, log in ((codex, check, log), (claude, check_unseen, claude_log)):
+                        terminal = (KittyWindow(kitty, env, command, project) if kitty
+                                    else StandIn(env, str(command), project))
+                        with contextlib.closing(terminal):
+                            checked(terminal, env, log)
             except BaseException:
                 with contextlib.suppress(OSError):
                     print((temp / 'worker.log').read_text(errors='replace')[-3000:])

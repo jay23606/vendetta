@@ -53,8 +53,9 @@ struct Reading {
     read: bool,
 }
 
-/// The last reading of each agent's pane, by its PID, pane (and the dialog
-/// looked for), and the time of its status, so a new status reads it again.
+/// The last reading of each agent's pane, by its PID, pane, and the time of
+/// its status, so a new status reads it again; one for a dialog its Mod names
+/// by that dialog alone, which outlasts a status.
 type Readings = HashMap<(u32, String, i64), Reading>;
 vendetta_instance::instance_local! {
     static READ: Mutex<Option<Readings>> = Mutex::new(None);
@@ -107,7 +108,12 @@ fn shown(
     every: Duration,
     read: impl FnOnce() -> Result<Shown>,
 ) -> Shown {
-    let key = (agent.pid, format!("{pane} {unseen}"), agent.updated_ms);
+    let status = if unseen.is_empty() {
+        agent.updated_ms
+    } else {
+        0
+    };
+    let key = (agent.pid, format!("{pane} {unseen}"), status);
     let last = {
         let mut known = READ.lock().unwrap_or_else(|poison| poison.into_inner());
         let known = known.get_or_insert_with(HashMap::new);
@@ -134,6 +140,15 @@ fn shown(
             },
         );
     shown
+}
+
+/// Every reading grown too old to stand for another.
+#[cfg(test)]
+pub(crate) fn expire() {
+    let mut known = READ.lock().unwrap();
+    for reading in known.iter_mut().flat_map(|known| known.values_mut()) {
+        reading.at -= EVERY_IDLE;
+    }
 }
 
 fn read(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {

@@ -303,7 +303,8 @@ A prompt that has to be typed (Codex's, agy's, and any other harness's slash com
 without a Mod) goes in only after the agent's screen was read, in whichever terminal shows
 it: a dialog there refuses it `terminal_prompt`, a screen that could not be read
 `screen_unread`, and a harness plugin that did not answer `harness_unavailable`, nothing
-typed. Messages a harness takes natively need no screen. A program that only reports its
+typed. Messages a harness takes natively need no
+screen, except while Claude runs a model switch, whose question only the screen shows. A program that only reports its
 status takes none (`status_only`).
 Claude's Mod never runs a built-in that opens a panel in its terminal, which would hold
 the session's input until someone closed it there: an info-only one run bare (`/mcp`,
