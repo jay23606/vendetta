@@ -119,6 +119,46 @@ fn a_held_reply_shows_in_its_chat_once_its_wait_is_over() {
     chat.shows(&worker, |text| worker.reply(&agent, text));
 }
 
+/// Its agent exits while its reply is held back: the next read, by its handle
+/// or by its history entry, gives it with nothing to wait for.
+#[test]
+fn a_reply_still_held_back_as_its_agent_exits_is_given_at_once() {
+    timers(&[("LINKS_WAIT", "600000")]);
+    let worker = Worker::start("solo", "").0;
+    let agent = worker.start_agent(&worker.dir, "solo");
+    let home = worker.agents_dir().join("fixture-home");
+    let mut chat = Chat::open(&worker, &home, |listed| listed["pid"] == agent.pid);
+    let linked = "See [it](vendetta://conversation/00).";
+    worker.reply(&agent, linked);
+    let before = chat.cursor.clone();
+    assert_eq!(chat.read(), [""; 0], "its agent still runs");
+    let past_prompt = chat.cursor.clone();
+    agent.kill();
+    wait(
+        || "the agent exits".into(),
+        || (!agent.alive_as_started()).then_some(()),
+    );
+    assert_eq!(chat.read(), [linked]);
+    // As a chat that opens again after the exit reads it.
+    let entry = wait(
+        || "the history lists the exit".into(),
+        || {
+            chat.worker.call("list_history", json!({})).unwrap()["entries"]
+                .as_array()?
+                .iter()
+                .find(|entry| {
+                    entry["process_key"] == chat.agent["process_key"] && entry["exited"] == true
+                })
+                .cloned()
+        },
+    );
+    for cursor in [before, past_prompt] {
+        chat.agent = entry.clone();
+        chat.cursor = cursor;
+        assert_eq!(chat.read(), [linked]);
+    }
+}
+
 #[test]
 fn a_held_reply_shows_on_another_worker_of_the_fleet() {
     begin();

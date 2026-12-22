@@ -1,6 +1,6 @@
 //! Topics: adopting live agents, renaming and archiving their topics, and showing a conversation's history and prompts.
 
-use super::*;
+use super::{running::Drained, *};
 
 impl Router {
     /// Chats whose name changed since they were last synced, as by a rename,
@@ -1355,6 +1355,31 @@ impl Router {
         }
     }
 
+    /// Topic `index`'s agent as the worker's history has it. Handles are not
+    /// persisted: one that exited while this router was down has none here.
+    fn exited_agent(&mut self, index: usize) -> Result<Option<Agent>> {
+        let topic = &self.state.topics[index];
+        if topic.cursor.is_none() || !topic.session_known {
+            return Ok(None);
+        }
+        let (key, process) = (topic.conversation_key.clone(), topic.process_key.clone());
+        let mut listed = self.call("list_history", json!({"conversation_key": key}))?;
+        let entry = listed["entries"]
+            .as_array_mut()
+            .and_then(|entries| {
+                entries.iter_mut().find(|entry| {
+                    entry["conversation_key"] == key.as_str()
+                        && entry["process_key"] == process.as_str()
+                })
+            })
+            .map(Value::take);
+        entry
+            .map(|entry| serde_json::from_value(entry).context("Invalid history entry"))
+            .transpose()
+    }
+
+    /// Closes the topic of an agent no longer listed, once every reply it wrote
+    /// is sent; false while one is not.
     pub(super) fn archive(&mut self, index: usize) -> Result<bool> {
         let key = self.state.topics[index].conversation_key.clone();
         // A name the owner gave the exited conversation retitles its topic.
@@ -1393,17 +1418,22 @@ impl Router {
             crate::app_wire::Answerable::message(crate::app_wire::UnanswerableReason::Exited),
         )?;
         let key = self.state.topics[index].conversation_key.clone();
-        if let Some(agent) = self.handles.get(&key).cloned() {
-            match self.drain(index, &agent) {
-                Ok(true) => {}
-                Ok(false) => return Ok(false),
+        let agent = match self.handles.get(&key).cloned() {
+            Some(agent) => Some(agent),
+            None => self.exited_agent(index)?,
+        };
+        if let Some(agent) = agent {
+            match self.drain_replies(index, &agent) {
+                Ok(Drained::All) => {}
+                // Held back, its process has not ended yet: read again once it has.
+                Ok(Drained::Held | Drained::Partly) => return Ok(false),
                 // A stopped or unreachable sandbox cannot hand over the rest of
                 // its transcript yet: the topic waits for it, untouched.
                 Err(error) if sandboxes::refused(&error).is_some() => return Ok(false),
                 Err(error) => return Err(error),
             }
         } else if !self.state.topics[index].progress.is_empty() {
-            // Handles are deliberately not persisted; never discard a partial reply after restart.
+            // Never discard a partial reply.
             bail!(
                 "Exited agent lacks a known handle for its partial final reply; topic remains open"
             );

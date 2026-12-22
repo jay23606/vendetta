@@ -113,6 +113,7 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         hint.as_deref(),
         args.cursor.as_deref(),
         since_ms,
+        control.agent_ended(&args.id),
     )?;
     if let Some(path) = &result.path {
         control
@@ -152,6 +153,8 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         let cwd = control
             .resolve_recent(&args.id)
             .map(|(_, agent)| agent.cwd)
+            // Exited: where its history last had it.
+            .or_else(|_| history::cwd_of(&provider, &session_id).context("No recorded folder"))
             .unwrap_or_default();
         for (shown, message) in messages.iter_mut().zip(&result.messages) {
             if message.image_refs.is_empty() {
@@ -178,6 +181,7 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         reset: result.reset,
         untrusted: true,
         local_root,
+        held_until_ms: result.held_until_ms,
     })?)
 }
 

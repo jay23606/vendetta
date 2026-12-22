@@ -234,7 +234,7 @@ fn resolve_reply_link_kind(
         hint.as_deref(),
         anchor,
         message_id,
-        cursor,
+        cursor.map(|cursor| (cursor, control.agent_ended(id))),
     )?
     .context("not_linked: reply not found in this agent's transcript")?;
     let links = extract_reply_links(&reply, cwd);
@@ -268,7 +268,8 @@ fn matching_reply_text(
     hint: Option<&std::path::Path>,
     anchor: &str,
     message_id: Option<&str>,
-    cursor: Option<&str>,
+    // The cursor the reply was read from, and whether its agent has ended.
+    cursor: Option<(&str, bool)>,
 ) -> Result<Option<String>> {
     const MAX_REPLY_TEXT: usize = 256 * 1024;
     let matches = |text: &str, msg_id: Option<&str>| {
@@ -294,8 +295,16 @@ fn matching_reply_text(
                 vendetta_protocol::reference::reply_anchor(&cut) == anchor
             }
     };
-    if let Some(cursor) = cursor {
-        let read = transcripts::read(provider, session_id, conversation, hint, Some(cursor), None)?;
+    if let Some((cursor, ended)) = cursor {
+        let read = transcripts::read(
+            provider,
+            session_id,
+            conversation,
+            hint,
+            Some(cursor),
+            None,
+            ended,
+        )?;
         if let Some(found) = read.messages.into_iter().find(|message| {
             (message.final_reference.is_some() || message.id.starts_with("vendetta-part:"))
                 && matches(&message.text, Some(&message.id))
