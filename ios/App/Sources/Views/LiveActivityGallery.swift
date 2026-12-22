@@ -22,7 +22,7 @@ struct LiveActivityGallery: View {
     static func ms(_ seconds: Double) -> Int64 { Int64((Date().timeIntervalSince1970 + seconds) * 1000) }
 
     static func question(
-        _ agent: String = "Add rate limiting", _ text: String? = "Which limiter backend?", host: String? = "atlas",
+        _ agent: String = "Add rate limiting", _ text: String? = "Which limiter backend?", host: String? = "vm",
         since: Double = -2640, options: [String] = ["Redis", "In-memory"]
     ) -> LiveContent.Ask {
         .init(
@@ -30,10 +30,12 @@ struct LiveActivityGallery: View {
             since: ms(since), options: options.enumerated().map { .init(label: $1, data: "q:\($0 + 1)") })
     }
 
-    static func approval(_ text: String? = "git push origin checkout") -> LiveContent.Ask {
+    static func approval(
+        _ text: String? = "Wants to run git push origin checkout", agent: String = "Checkout redesign", options: [String] = ["Allow", "Deny"]
+    ) -> LiveContent.Ask {
         .init(
-            kind: "approval", topic: "t-checkout", message: "m2", agent: "Checkout redesign", host: "forge", text: text,
-            since: ms(-900), options: [.init(label: "Allow", data: "a:m2:allow")])
+            kind: "approval", topic: "t-checkout", message: "m2", agent: agent, host: "desk", text: text,
+            since: ms(-900), options: options.map { .init(label: $0, data: "a:m2:\($0.lowercased())") })
     }
 
     /// The status activity as the server sends it: the fleet's counts, the asks waiting, and the plans.
@@ -74,11 +76,17 @@ struct LiveActivityGallery: View {
         "limited": Self.status(needs: 1, limited: 1, working: 3, usage: claude),
         "approval": Self.status(needs: 1, approvals: 1, working: 2, asks: [approval()], usage: claude),
         "approval-long": Self.status(
-            needs: 1, approvals: 1, working: 2, asks: [approval("git push origin checkout && git tag -a v2.4.0 -m 'Release 2.4.0' && git push origin…")],
+            needs: 1, approvals: 1, working: 2, asks: [approval("Wants to run git push origin checkout && ↵ git tag -a v2.4.0 -m 'Release 2.4.0' && ↵ git push origin…", options: [])],
             usage: claude),
-        "approvals": Self.status(needs: 2, approvals: 2, working: 2, asks: [approval(), approval("rm -r dist")], usage: claude),
+        "approval-two-lines": Self.status(
+            needs: 1, approvals: 1, working: 2,
+            asks: [approval("Wants to run git push origin checkout && ↵ gh release create v2.4.0", agent: "Rewrite the onboarding emails for new workspaces")],
+            usage: claude),
+        "approvals": Self.status(needs: 2, approvals: 2, working: 2, asks: [approval(), approval("Wants to run make", agent: "Site intro")], usage: claude),
         "private": Self.status(
-            needs: 2, approvals: 1, working: 3, asks: [question("Add rate limiting", nil, options: []), approval(nil)]),
+            needs: 2, approvals: 1, working: 3, asks: [question("Add rate limiting", nil, options: []), approval(nil, options: [])]),
+        "private-one": Self.status(needs: 1, approvals: 1, working: 3, asks: [approval(nil, options: [])], usage: claude),
+        "yesterday": Self.status(needs: 1, working: 3, asks: [question(since: -90_000)], usage: claude),
         "failure": Self.status(needs: 1, working: 3, asks: [question()], failure: "Not sent: Vendetta is offline", usage: claude),
         "failure-busy": Self.status(
             needs: 2, approvals: 1, working: 3, asks: [question(), approval()], failure: "Not sent: Vendetta is offline", usage: claude),

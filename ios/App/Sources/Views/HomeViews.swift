@@ -25,15 +25,11 @@ struct HistoryList: View {
             if !model.historyLoaded && model.history.isEmpty {
                 Section { ForEach(0..<5, id: \.self) { _ in SkeletonRow() } }.quietListRows()
             } else if let error = model.historyError, model.history.isEmpty {
-                ContentUnavailableView("History unavailable", systemImage: "clock.badge.exclamationmark", description: Text(error))
-                    .quietListRows()
+                EmptyState("History unavailable", error).aloneInScroll().quietListRows()
             } else if let sections, sections.isEmpty, !model.history.isEmpty {
-                ContentUnavailableView.search(text: query).quietListRows()
+                EmptyState("No matches", "Nothing in history matches “\(query)”.").aloneInScroll().quietListRows()
             } else if model.history.isEmpty {
-                ContentUnavailableView(
-                    "No history yet", systemImage: "clock",
-                    description: Text("Conversations appear here once Vendetta sees them."))
-                    .quietListRows()
+                EmptyState("No history yet", "Conversations appear here once Vendetta sees them.").aloneInScroll().quietListRows()
             }
             Group {
                 if !live.isEmpty {
@@ -780,8 +776,7 @@ struct TeamChoicesSheet: View {
                             last: choices.provider == options.providers.last?.provider, manager: name)
                     }
                 } else if let failure {
-                    ContentUnavailableView(
-                        "Couldn't read the team's choices", systemImage: "exclamationmark.triangle", description: Text(failure))
+                    EmptyState("Couldn't read the team's choices", failure).aloneInScroll().quietListRows()
                 } else {
                     ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
@@ -935,9 +930,8 @@ struct ManagerPicker: View {
                     .quietFormRows()
                 }
                 if candidates.isEmpty {
-                    ContentUnavailableView(
-                        "No agent can manage them", systemImage: "person.2",
-                        description: Text("The Master and agents in their teams can't manage them."))
+                    EmptyState("No agent can manage them", "The Master and agents in their teams can't manage them.", among: true)
+                        .quietFormRows()
                 }
             }
             .quietForm()

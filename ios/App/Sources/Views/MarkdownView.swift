@@ -406,7 +406,7 @@ struct TableBlock: View {
 }
 
 /// A tool call's icon, by what its tool does as the shared kit tells: a
-/// terminal for commands, a page for reading, a pencil for edits, a
+/// terminal for commands, a page for reading, a pencil on a page for edits, a
 /// magnifier for searches, a globe for the web. A thin outline in the colour
 /// of its kind of work, never the filled disc of a state.
 struct ToolIcon: View {
@@ -416,7 +416,7 @@ struct ToolIcon: View {
     static func symbol(_ kind: WireWorkKind) -> String {
         switch kind {
         case .read: "doc.text"
-        case .edit: "pencil"
+        case .edit: "square.and.pencil"
         case .run: "terminal"
         case .web: "globe"
         case .agent: "person.2"
@@ -431,7 +431,7 @@ struct ToolIcon: View {
         switch kind {
         case .terminal: "terminal"
         case .read: "doc.text"
-        case .edit: "pencil"
+        case .edit: "square.and.pencil"
         case .search: "magnifyingglass"
         case .web: "globe"
         case .agent: "person.2"

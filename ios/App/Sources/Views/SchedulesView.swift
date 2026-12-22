@@ -22,14 +22,10 @@ struct SchedulesView: View {
                     let active = schedules.filter(\.isOn)
                     let off = schedules.filter { !$0.recoveryNeeded && (!$0.enabled || $0.consumed) }
                     if schedules.isEmpty {
-                        ContentUnavailableView {
-                            Label("No schedules", systemImage: "calendar.badge.clock")
-                        } description: {
-                            Text("Schedules start or resume an agent with a prompt at set times.")
-                        } actions: {
+                        EmptyState("No schedules", "Schedules start or resume an agent with a prompt at set times.") {
                             Button("New schedule") { creating = true }.buttonStyle(QuietButtonStyle(primary: true))
                         }
-                        .padding(.top, 40)
+                        .aloneInScroll()
                     }
                     if !paused.isEmpty {
                         ListLabel("Paused", count: paused.count, tint: Quiet.askInk).padding(.top, Quiet.Metrics.labelAbove)
@@ -49,14 +45,10 @@ struct SchedulesView: View {
                         ForEach(off) { ScheduleLink(schedule: $0) }
                     }
                 } else if let error = model.schedulesError {
-                    ContentUnavailableView {
-                        Label("Schedules unavailable", systemImage: "calendar.badge.exclamationmark")
-                    } description: {
-                        Text(error)
-                    } actions: {
+                    EmptyState("Schedules unavailable", error) {
                         Button("Try again") { model.refreshSchedules() }.buttonStyle(QuietButtonStyle(primary: true))
                     }
-                    .padding(.top, 40)
+                    .aloneInScroll()
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
@@ -330,7 +322,7 @@ struct ScheduleDetailView: View {
             } else if model.schedules == nil {
                 ProgressView()
             } else {
-                ContentUnavailableView("Schedule removed", systemImage: "calendar.badge.minus")
+                EmptyState("Schedule removed")
             }
         }
         .navigationTitle(name)
@@ -442,12 +434,9 @@ struct ScheduleDetailView: View {
                         RuledRow("Next run", "When run by hand or a webhook")
                     }
                     RuledRow(label: "Enabled", divider: false) {
-                        HStack(spacing: 8) {
-                            if schedule.recoveryNeeded { Text("Paused").foregroundStyle(Quiet.askInk) }
-                            Toggle("Enabled", isOn: enabledBinding(schedule))
-                                .labelsHidden()
-                                .disabled(busy != nil || (schedule.consumed && !schedule.recoveryNeeded))
-                        }
+                        Toggle("Enabled", isOn: enabledBinding(schedule))
+                            .labelsHidden()
+                            .disabled(busy != nil || (schedule.consumed && !schedule.recoveryNeeded))
                     }
                 }
                 ListLabel("Agent").padding(.top, Quiet.Metrics.labelAbove)

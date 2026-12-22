@@ -145,12 +145,21 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(ScheduleText.rule(nightly, now: winter, viewer: zone("Europe/London")), "Daily at 07:30, Europe/Athens")
     }
 
+    /// Level with its step's first line, 44 points to press, and never over the next step's, whatever the letters' size.
+    func testAStepsReplyButtonIsLevelWithItsTextAndClearOfTheNext() {
+        for line in stride(from: CGFloat(14), through: 60, by: 1) {
+            let reach = ProgressItemRow.reach(line: line)
+            XCTAssertGreaterThanOrEqual(reach.above + reach.line + reach.below, 44)
+            XCTAssertLessThanOrEqual(reach.line + reach.below, reach.row + 4 - reach.above, "\(line)")
+        }
+    }
+
     func testTheTabBarHasNoRuleAndNumbersThatRead() {
         let bar = Quiet.tabBar()
         XCTAssertEqual(bar.shadowColor ?? .clear, .clear)
         for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
-            XCTAssertEqual(item.normal.badgeBackgroundColor, Quiet.askInkUI)
-            XCTAssertEqual(item.selected.badgeBackgroundColor, Quiet.askInkUI)
+            XCTAssertEqual(item.normal.badgeBackgroundColor, Quiet.askUI)
+            XCTAssertEqual(item.selected.badgeBackgroundColor, Quiet.askUI)
         }
     }
 
@@ -283,6 +292,8 @@ final class ScreenRowTests: XCTestCase {
 
     @Observable final class Asked {
         var request: String? = "first"
+        /// Whether another card stands above.
+        var above = true
         @ObservationIgnored var drawn = ""
         @ObservationIgnored var enabled = false
         @ObservationIgnored var made = 0
@@ -301,24 +312,75 @@ final class ScreenRowTests: XCTestCase {
 
     private struct Guarded: View {
         let asked: Asked
-        var body: some View { AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) } }
+        var stands: AnswerStands?
+        var body: some View {
+            VStack(spacing: 0) {
+                if asked.above { Color.red.frame(height: 80) }
+                AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) }
+                    .environment(\.answerStands, stands)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 300)
+            .coordinateSpace(.named(CardSpace.name))
+        }
     }
 
-    /// Answers that took another request's place are new ones, and take no press for a moment; a first request's do at once.
-    func testAnswersHoldStillAfterTheirRequestChanged() {
+    /// Answers take no press until they stood still for a moment: as they are drawn, once another request took
+    /// their place, and once the card above went and they moved up.
+    func testAnswersHoldStillWhereTheyCameToStand() {
         let asked = Asked()
+        func held(since: ContinuousClock.Instant, _ why: String) {
+            draw { asked.enabled }
+            XCTAssertTrue(asked.enabled, why)
+            XCTAssertGreaterThanOrEqual(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs), why)
+        }
+        var since = ContinuousClock.now
         _ = show(Guarded(asked: asked))
-        XCTAssertTrue(asked.enabled, "a card's first request")
+        held(since: since, "drawn")
         XCTAssertEqual(asked.made, 1)
-        let changed = ContinuousClock.now
+
+        since = .now
         asked.request = "second"
-        draw { asked.drawn == "second" && asked.made == 2 }
-        XCTAssertEqual(asked.drawn, "second")
+        draw { asked.drawn == "second" && asked.made == 2 && !asked.enabled }
         XCTAssertEqual(asked.made, 2, "its own buttons, not the first's")
-        if ContinuousClock.now - changed < .milliseconds(Kit.constants.answerGuardMs) { XCTAssertFalse(asked.enabled) }
-        draw { asked.enabled }
-        XCTAssertTrue(asked.enabled)
-        XCTAssertGreaterThanOrEqual(ContinuousClock.now - changed, .milliseconds(Kit.constants.answerGuardMs))
+        held(since: since, "another request")
+
+        since = .now
+        asked.above = false
+        draw { !asked.enabled }
+        held(since: since, "moved up")
+        XCTAssertEqual(asked.made, 2, "the same buttons")
+    }
+
+    /// A chat's list draws a card again as it scrolls back: its answers, which stood there, take a press at once.
+    func testAnswersThatStoodAreNotHeldAsTheyAreDrawnAgain() {
+        let (stands, first, again) = (AnswerStands(), Asked(), Asked())
+        _ = show(Guarded(asked: first, stands: stands))
+        draw { first.enabled }
+        XCTAssertTrue(first.enabled)
+        let since = ContinuousClock.now
+        _ = show(Guarded(asked: again, stands: stands))
+        draw { again.enabled }
+        XCTAssertTrue(again.enabled)
+        XCTAssertNotNil(stands.ready[again.request ?? ""])
+        XCTAssertLessThan(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs))
+    }
+
+    /// A chat moves a card's answers by itself, as the one above is answered; its reader's scrolling does not count.
+    func testOnlyWhatAChatMovesByItselfHoldsItsAnswers() {
+        let rows = AnswerRows()
+        func placed(_ at: CGFloat?, scrolled: Bool = false) { rows.placed(scrolled: scrolled) { _ in at } }
+        rows.watch("a")
+        placed(400)
+        placed(400)
+        XCTAssertNil(rows.shifts["a"], "it came to stand there")
+        placed(250, scrolled: true)
+        placed(nil, scrolled: true)
+        placed(120, scrolled: true)
+        placed(120)
+        XCTAssertNil(rows.shifts["a"], "scrolled away and back")
+        placed(60)
+        XCTAssertEqual(rows.shifts["a"], 1)
     }
 
     /// What a project's heading counts as waiting is known before it draws.

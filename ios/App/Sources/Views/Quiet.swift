@@ -444,10 +444,13 @@ struct IconRow<Trailing: View>: View {
     var title: String
     var symbol: String
     var rule: Bool
+    /// A file's name, which shortens in its middle rather than break.
+    var file: Bool
     @ViewBuilder var trailing: Trailing
 
-    init(_ title: String, symbol: String, rule: Bool = true, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, symbol: String, rule: Bool = true, file: Bool = false, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
+        self.file = file
         self.symbol = symbol
         self.rule = rule
         self.trailing = trailing()
@@ -457,6 +460,7 @@ struct IconRow<Trailing: View>: View {
         HStack(spacing: Quiet.Metrics.iconGap) {
             ColumnIcon(symbol)
             Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+                .lineLimit(file ? 1 : nil).truncationMode(.middle)
             Spacer(minLength: 8)
             trailing
         }
@@ -641,6 +645,44 @@ struct QuietButtonStyle: ButtonStyle {
             .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
             // 44 pt to tap, 36 pt to see.
             .tapArea(above: 4, below: 4, sides: 4)
+    }
+}
+
+/// Where nothing is to list: a title in a row's size, a line under it, a button. Under a list's other rows
+/// (`among`) it stands at the left margin, as they do; alone on its screen, in the middle.
+struct EmptyState<Actions: View>: View {
+    var title: String
+    var detail: String?
+    var among: Bool
+    @ViewBuilder var actions: Actions
+
+    init(_ title: String, _ detail: String? = nil, among: Bool = false, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
+        self.title = title
+        self.detail = detail
+        self.among = among
+        self.actions = actions()
+    }
+
+    var body: some View {
+        VStack(alignment: among ? .leading : .center, spacing: Quiet.Metrics.lineGap) {
+            Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+            if let detail { Text(detail).secondFont().foregroundStyle(Quiet.ink2) }
+            // Both of a view's buttons, or none and no room for them.
+            HStack(spacing: 8) { actions }.padding(.top, Actions.self == EmptyView.self ? 0 : 8)
+        }
+        .multilineTextAlignment(among ? .leading : .center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 12)
+        .padding(.horizontal, among ? 0 : Quiet.Metrics.gutter)
+        .frame(maxWidth: .infinity, maxHeight: among ? nil : .infinity, alignment: among ? .leading : .center)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// Alone in a scrolling list or page, it stands in the middle of what shows.
+    func aloneInScroll() -> some View {
+        containerRelativeFrame(.vertical) { height, _ in height * 0.7 }
     }
 }
 

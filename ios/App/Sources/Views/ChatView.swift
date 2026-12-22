@@ -433,10 +433,6 @@ struct ChatView: View {
         if messages.isEmpty, let empty = emptyKind(away: gone?.host, starting: starting) {
             items.append(ChatItem(id: "~empty", look: .line(empty)))
         }
-        // Approvals in a row share one panel.
-        let places = Approvals.places(rows.map { row in
-            if case .message(let message) = row { message.approval != nil } else { false }
-        })
         let newest = messages.last?.id
         let running = info?.state == .running
         let collapsed = Set(model.collapsed)
@@ -455,7 +451,6 @@ struct ChatView: View {
             look.thread = drawn.threads[start.id]
             look.routine = drawn.routine[start.id]
             look.routineOpen = openRuns.contains(start.id)
-            look.place = places[index]
             if let newest, ids.contains(newest) {
                 look.latest = newest
                 look.running = running
@@ -506,7 +501,7 @@ struct ChatView: View {
     @ViewBuilder func cell(_ item: ChatItem) -> some View {
         Group {
             switch item.look {
-            case .row(let look): rowView(look).environment(\.chatRowID, look.row.id)
+            case .row(let look): rowView(look).coordinateSpace(.named(CardSpace.name)).environment(\.chatRowID, look.row.id)
             case .line(let line): lineView(item.id, line)
             }
         }
@@ -546,15 +541,13 @@ struct ChatView: View {
             ProgressView("Loading messages")
                 .padding(.top, 120)
         } else if kind.hasPrefix("away"), let away = model.unreachableWorker(info) {
-            ContentUnavailableView(
-                "\(away.name) can't be reached", systemImage: "server.rack",
-                description: model.pairedWorker != nil ? nil
-                    : Text(model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again."))
+            EmptyState(
+                "\(away.name) can't be reached",
+                model.pairedWorker != nil ? nil
+                    : model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again.")
                 .padding(.top, 80)
         } else {
-            ContentUnavailableView(
-                "No messages yet", systemImage: "bubble.left.and.bubble.right",
-                description: info?.ended == nil ? Text("Send a prompt to start.") : nil)
+            EmptyState("No messages yet", info?.ended == nil ? "Send a prompt to start." : nil)
                 .padding(.top, 80)
         }
     }
@@ -583,13 +576,12 @@ struct ChatView: View {
     }
 
     private func messageRow(_ message: Message, _ drawn: MessageLook, _ look: RowLook, first: Bool) -> some View {
-        // Approvals in a row share one panel.
-        let above = look.place == .middle || look.place == .last ? 0 : ChatBubble.above(first: first)
+        let above = ChatBubble.above(first: first)
         return MessageRow(
             message: message, look: drawn,
             latest: message.id == look.latest, running: message.id == look.latest && look.running,
             reply: { replyTo = $0 }, open: { reading = $0 },
-            toggle: { toggleCollapsed(message.id) }, thread: look.thread, place: look.place,
+            toggle: { toggleCollapsed(message.id) }, thread: look.thread,
             collapsed: look.collapsed.contains(message.id), shared: look.shared,
             readOnly: look.readOnly, speaking: look.speaking == message.id
         )

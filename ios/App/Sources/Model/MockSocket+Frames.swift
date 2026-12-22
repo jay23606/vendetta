@@ -563,14 +563,16 @@ extension MockSocket {
             case "options":
                 value = Self.launchOptions
             case "info":
-                // As a Claude agent's records read: model, context, session, and limits.
+                // As an agent's records read: model, context, session, and limits.
+                let topic = frame["args"]["topic"].string ?? ""
+                let provider = Self.provider(topic), codex = provider == "codex"
                 let soon = (now + 8_040_000)
-                let choice = Self.agentChoices[frame["args"]["topic"].string ?? ""] ?? (name: "Opus 5.5", effort: "xhigh")
+                let choice = Self.agentChoices[topic] ?? (name: codex ? "GPT-5.5" : "Opus 5.5", effort: "xhigh")
                 // `MUX_USAGE_FULL=1`: its context and week are nearly spent.
                 let full = ProcessInfo.processInfo.environment["MUX_USAGE_FULL"] != nil
                 var info: [String: JSON] = [
-                    "provider": "claude", "supported": true, "as_of_ms": .number(now - 60_000),
-                    "model": ["id": "claude-opus-5-5", "name": .string(choice.name), "effort": .string(choice.effort),
+                    "provider": .string(provider), "supported": true, "as_of_ms": .number(now - 60_000),
+                    "model": ["id": .string(codex ? "gpt-5.5" : "claude-opus-5-5"), "name": .string(choice.name), "effort": .string(choice.effort),
                               "detail": "thinking summarized"],
                     "context": ["used": .number(full ? 962_400 : 713_695), "window": 1_000_000],
                     "session": ["input": 12_000, "output": 340_000, "cache_read": 51_000_000, "cache_write": 900_000,
@@ -578,12 +580,12 @@ extension MockSocket {
                     "limits": [
                         ["name": "5-hour", "used_percent": 42, "window_minutes": 300, "resets_at_ms": .number(soon),
                          "as_of_ms": .number(now - 300_000)],
-                        ["name": "Weekly", "scope": "Opus", "used_percent": .number(full ? 97 : 88), "window_minutes": 10080,
+                        ["name": "Weekly", "scope": codex ? .null : "Opus", "used_percent": .number(full ? 97 : 88), "window_minutes": 10080,
                          "resets_at_ms": .number(now + 3 * 86_400_000), "as_of_ms": .number(now - 300_000)],
                     ],
-                    "plan": "max 20x",
+                    "plan": .string(codex ? "pro" : "max 20x"),
                 ]
-                if let logins = Self.createdLogins[frame["args"]["topic"].string ?? ""] { info["logins"] = logins }
+                if let logins = Self.createdLogins[topic] { info["logins"] = logins }
                 value = .object(info)
             case "avatar":
                 // As the server: the chat's picture follows the answer as its topic event.

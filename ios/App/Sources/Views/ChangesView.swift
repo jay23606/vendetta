@@ -68,7 +68,7 @@ struct ChangesScreen: View {
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), root: root, file: landing, dismiss: { dismiss() })
                         .id(page)
                 } else if let problem {
-                    ContentUnavailableView("No changes", systemImage: "plusminus", description: Text(problem))
+                    EmptyState("No changes", problem).frame(maxHeight: .infinity)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -273,8 +273,7 @@ struct ChangesScreen: View {
         func walk(_ key: String) {
             guard seen.insert(key).inserted, let node = page.nodes[key] else { return }
             if let target = node["on"]["page"].string, target.hasPrefix("change-"), !found.contains(where: { $0.page == target }) {
-                let stat = (node["spans"].array ?? []).first { $0["mono"].bool == true }?["text"].string
-                found.append(ChangeChoice(page: target, title: node["title"].string ?? target, stat: stat))
+                found.append(ChangeChoice(page: target, row: node))
             }
             for child in page.keys(node) { walk(child) }
         }
@@ -391,10 +390,17 @@ struct UnderlinedTabs: View {
 /// One change of a chat, as the list before it opens shows it.
 private struct ChangeChoice: Identifiable, Equatable {
     var page: String
-    var title: String
-    /// Its lines added and removed, as the plugin words them: `+34 −12`.
-    var stat: String?
+    /// Its row in the plugin's list: its title, then its state, open comments, branch, age and lines changed.
+    var node: JSON
     var id: String { page }
+
+    /// Without its project and whose it is, which the chat says: its branch, the last of its quiet words, has their room.
+    init(page: String, row: JSON) {
+        let spans = row["spans"].array ?? []
+        let branch = spans.lastIndex { $0["faint"] == true }
+        self.page = page
+        node = ["title": row["title"], "spans": .array(spans.enumerated().filter { $0.element["faint"] != true || $0.offset == branch }.map(\.element))]
+    }
 }
 
 /// The chat's changes, one row each, as web's panel lists them: a tap opens the change.
@@ -404,38 +410,38 @@ private struct ChangeChoices: View {
     var missing: String?
     let pick: (ChangeChoice) -> Void
 
-    /// `+34 −12` with what was added in green and what was removed in red.
-    private static func coloured(_ stat: String) -> Text {
-        stat.split(separator: " ").enumerated().reduce(Text("")) { line, part in
-            let tone = part.element.hasPrefix("+") ? Quiet.add : part.element.hasPrefix("−") ? Quiet.remove : Quiet.ink2
-            return line + Text((part.offset > 0 ? " " : "") + part.element).foregroundColor(tone)
-        }
-    }
-
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
                 if let missing { MissingChange(file: missing).padding(.horizontal, Quiet.Metrics.chatEdge) }
-                ForEach(choices) { choice in
-                    Button { pick(choice) } label: {
-                        HStack(spacing: 8) {
-                            Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if let stat = choice.stat {
-                                Self.coloured(stat).font(.footnote).monospacedDigit().fixedSize()
-                            }
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Quiet.faint)
-                        }
-                        .padding(.horizontal, Quiet.Metrics.chatEdge).padding(.vertical, 14)
-                        .overlay(alignment: .bottom) { Hairline().padding(.leading, Quiet.Metrics.chatEdge) }
-                        .contentShape(Rectangle())
+                TimelineView(.everyMinute) { context in
+                    VStack(spacing: 0) {
+                        ForEach(choices) { choice in row(choice, now: context.date) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("change-choice")
                 }
             }
         }
         .accessibilityIdentifier("change-choices")
+    }
+
+    private func row(_ choice: ChangeChoice, now: Date) -> some View {
+        Button { pick(choice) } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                    Text(choice.node["title"].string ?? choice.page)
+                        .font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(2).multilineTextAlignment(.leading)
+                    let line = UiSpanLine(node: choice.node, now: now)
+                    if line.draws { line }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                RowChevron()
+            }
+            .padding(.horizontal, Quiet.Metrics.chatEdge).padding(.vertical, 12)
+            .overlay(alignment: .bottom) { Hairline().padding(.leading, Quiet.Metrics.chatEdge) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("change-choice")
     }
 }
 

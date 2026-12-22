@@ -103,16 +103,12 @@ struct ProjectView: View {
             }
             .quietListRows()
             if topics.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
+                EmptyState("No matches", "No agent here matches “\(query)”.", among: true).quietListRows()
             } else if topics.isEmpty && resumable.isEmpty {
-                ContentUnavailableView {
-                    Label("No agents", systemImage: "terminal")
-                } description: {
-                    Text("Nothing is running in \(project) right now.")
-                } actions: {
+                EmptyState("No agents in \(project)", among: true) {
                     Button("New agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
                 }
-                .listRowBackground(Color.clear)
+                .quietListRows()
             }
         }
         .listStyle(.plain)
@@ -402,7 +398,7 @@ struct ProjectFileRow: View {
 
     var body: some View {
         Button { info = true } label: {
-            IconRow("vendetta.toml", symbol: "doc.text", rule: rule) {
+            IconRow("vendetta.toml", symbol: "doc.text", rule: rule, file: true) {
                 HStack(spacing: 8) {
                     if folder {
                         Text(ProjectPlace.shortPath(file.folder))
@@ -471,7 +467,7 @@ struct ProjectFileInfo: View {
                         .safeAreaInset(edge: .bottom, spacing: 0) { decision(file) }
                         .modifier(TrustDialogs(file: file, trusting: $trusting, untrusting: $untrusting))
                 } else {
-                    ContentUnavailableView("No vendetta.toml", systemImage: "doc.text", description: Text(folder))
+                    EmptyState("No vendetta.toml", folder)
                 }
             }
             .navigationTitle("vendetta.toml")

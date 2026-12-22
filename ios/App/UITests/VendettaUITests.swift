@@ -235,17 +235,31 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         XCTAssertEqual(option.label, "SQLite")
         screenshot(app, "question")
-        // Two questions: the pick moves to the second, then Done and Submit on the review.
-        option.tap()
-        XCTAssertTrue(app.buttons["Hit rate"].waitForExistence(timeout: 5))
-        app.buttons["Hit rate"].tap()
-        app.buttons["action-Done"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["action-Submit"].waitForExistence(timeout: 5))
-        app.buttons["action-Submit"].tap()
+        // Two questions: the pick moves to the second, then Done and Submit on the review. Each page's
+        // answers take a press once they stood still.
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: option)
+        waitForExpectations(timeout: 5)
+        option.doubleTap()
+        let next = app.buttons["Hit rate"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isSelected, "the second tap picks nothing on the next page")
+        press(next)
+        press(app.buttons["action-Done"].firstMatch)
+        press(app.buttons["action-Submit"])
         // One line for the exchange, with what was picked and nothing left to press.
         XCTAssertTrue(app.buttons["answer-receipt"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["option-1"].exists)
         screenshot(app, "question-answered")
+        app.buttons["answer-receipt"].tap()
+        XCTAssertTrue(app.buttons["answered-questions"].waitForExistence(timeout: 5))
+        screenshot(app, "question-answered-opened")
+    }
+
+    /// Presses an answer once it takes one.
+    private func press(_ answer: XCUIElement) {
+        expectation(for: NSPredicate(format: "exists == true AND isEnabled == true"), evaluatedWith: answer)
+        waitForExpectations(timeout: 5)
+        answer.tap()
     }
 
     func testAnApprovalIsSaidOnceByItsCard() {
@@ -256,6 +270,14 @@ final class VendettaUITests: XCTestCase {
         let approve = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'approve'"))
         XCTAssertEqual(approve.count, 0)
         screenshot(app, "approval")
+        // One that is over opens to its call, whose fold says how much it hides.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'List all call/request sites'")).firstMatch.tap()
+        let fold = app.buttons["approval-fold"].firstMatch
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        XCTAssertEqual(fold.label, "Show 4 more lines")
+        screenshot(app, "approval-opened")
+        fold.tap()
+        XCTAssertTrue(app.buttons["Show less"].waitForExistence(timeout: 5))
     }
 
     func testAStoppedSandboxsCardsTakeNoAnswer() {
@@ -367,7 +389,7 @@ final class VendettaUITests: XCTestCase {
         let state = app.descendants(matching: .any).matching(identifier: "agent-info-state").firstMatch
         XCTAssertTrue(state.waitForExistence(timeout: 5))
         XCTAssertTrue(state.label.contains("Working"), state.label)
-        XCTAssertTrue(app.buttons["agent-info-stop"].label == "Stop")
+        XCTAssertTrue(app.buttons["agent-info-stop"].label == "Stop agent")
         app.buttons["agent-info-host"].tap()
         let new = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New shop agent on desk'")).firstMatch
         XCTAssertTrue(new.waitForExistence(timeout: 5))

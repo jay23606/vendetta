@@ -549,7 +549,7 @@ enum ChatBubble {
             case .sending: add(symbol("clock", timeFont, Quiet.mutedUI, dark: dark))
             case .queued: add(symbol("checkmark", timeFont, Quiet.mutedUI, dark: dark))
             case .delivered: add(symbol("checkmark.circle", timeFont, Quiet.mutedUI, dark: dark))
-            case .accepted: add(symbol("checkmark.circle.fill", timeFont, Quiet.liveUI, dark: dark))
+            case .accepted: add(symbol("checkmark.circle", timeFont, Quiet.liveInkUI, dark: dark))
             default: break
             }
         }

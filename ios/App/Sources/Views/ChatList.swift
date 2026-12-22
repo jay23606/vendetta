@@ -163,6 +163,8 @@ final class ChatScroll: NSObject {
     @ObservationIgnored private var cellKeys: [String: RowHeightCache.Key] = [:]
     @ObservationIgnored private var measuring = false
     let cache: RowHeightCache
+    /// The rows whose answers wait until they stood still.
+    @ObservationIgnored let answers = AnswerRows()
     /// The list moves its own offset, for rows above what shows settling: not the reader scrolling.
     @ObservationIgnored var adjustingOffset = false
     /// `set(_:)` is applying a programmatic offset of `ChatScroll`'s own.

@@ -50,7 +50,7 @@ struct TopicRow: View, Equatable {
                 Group {
                     if feed.words.rests != true {
                         if let ask = feed.words.ask {
-                            Text(ask).secondLine(Quiet.ink).lineLimit(1)
+                            Text(ask).secondLine(Quiet.ink).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                         } else if let last = feed.words.last {
                             Text(last).secondLine().lineLimit(1)
                         }
@@ -117,7 +117,7 @@ struct TopicRow: View, Equatable {
         Group {
             if typeSize.isAccessibilitySize {
                 place
-                if feed.words.team != nil || feed.words.subagents != nil || folded != nil || feed.right.git != nil { ends(feed) }
+                if hasEnds(feed) { ends(feed) }
             } else {
                 HStack(spacing: 8) {
                     place.layoutPriority(1)
@@ -126,12 +126,16 @@ struct TopicRow: View, Equatable {
                         Color.clear.frame(width: 0, height: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    ends(feed)
+                    if hasEnds(feed) { ends(feed) }
                 }
             }
         }
         .font(Quiet.Fonts.time)
         .lineLimit(1)
+    }
+
+    private func hasEnds(_ feed: ChatFeed) -> Bool {
+        feed.words.team != nil || feed.words.subagents != nil || folded != nil || feed.right.git != nil
     }
 
     /// Who works with it, then what it changed.

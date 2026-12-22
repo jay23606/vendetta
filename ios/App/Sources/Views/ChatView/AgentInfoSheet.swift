@@ -17,6 +17,7 @@ struct AgentInfoSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     let topic: String
+    @Environment(\.dynamicTypeSize) private var type
     @State private var reader: AgentInfoReader
     @State private var path: [AgentInfoPage]
     /// A model or effort change is out.
@@ -178,7 +179,12 @@ struct AgentInfoSheet: View {
                 Spacer(minLength: 8)
                 if away == nil, start == nil { since(info, state) }
             }
-            if let detail, detail != words { Text(detail).secondLine().lineLimit(3) }
+            if let detail, detail != words {
+                Text(detail).secondLine().lineLimit(3)
+            } else if state == .unknown, feed.headline == nil, let stale = info.staleMs {
+                // Nothing else says why it is unknown: its reports stopped.
+                TimelineView(.everyMinute) { context in Text(staleFor(stale, now: context.date) ?? "").secondLine() }
+            }
         }
         .padding(.horizontal, Quiet.Metrics.side)
         .padding(.top, 12)
@@ -508,31 +514,49 @@ struct AgentInfoSheet: View {
     private func foot(_ info: Topic) -> some View {
         VStack(spacing: 0) {
             Hairline()
-            HStack(spacing: 10) {
-                if reader.info?.supported != false {
-                    Button { path = [.usage] } label: {
-                        Text("Usage details").secondLine(weight: .medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
+            Group {
+                // Large letters leave no room for all three beside each other.
+                if type.isAccessibilitySize {
+                    VStack(spacing: 4) {
+                        usage
+                        HStack(spacing: 10) { process(info) }
                     }
-                    .buttonStyle(.plain).accessibilityIdentifier("agent-info-usage")
-                }
-                if info.state != .exited, !info.starting, info.access.manages, model.outOfReach(info) == nil {
-                    SheetButton(title: "Restart", busy: model.restarting.contains(topic)) {
-                        requestRestart(topic, asking: $restartAsking, model: model)
+                } else {
+                    HStack(spacing: 10) {
+                        usage
+                        process(info)
                     }
-                    .accessibilityIdentifier("agent-info-restart")
-                    let control = stopControl(info, now: stopNow)
-                    SheetButton(title: control.label, destructive: control.phase != "stop") {
-                        if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
-                    }
-                    .disabled(control.phase != "stop" && control.action == nil)
-                    .accessibilityIdentifier("agent-info-stop")
                 }
             }
             .padding(.horizontal, Quiet.Metrics.side)
             .padding(.vertical, 10)
         }
         .background(Quiet.paper)
+    }
+
+    @ViewBuilder private var usage: some View {
+        if reader.info?.supported != false {
+            Button { path = [.usage] } label: {
+                Text("Usage details").secondLine(weight: .medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("agent-info-usage")
+        }
+    }
+
+    @ViewBuilder private func process(_ info: Topic) -> some View {
+        if info.state != .exited, !info.starting, info.access.manages, model.outOfReach(info) == nil {
+            SheetButton(title: "Restart", busy: model.restarting.contains(topic)) {
+                requestRestart(topic, asking: $restartAsking, model: model)
+            }
+            .accessibilityIdentifier("agent-info-restart")
+            let control = stopControl(info, now: stopNow)
+            SheetButton(title: control.phase == "stop" ? StopDialogs.button(info) : control.label, destructive: control.phase != "stop") {
+                if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
+            }
+            .disabled(control.phase != "stop" && control.action == nil)
+            .accessibilityIdentifier("agent-info-stop")
+        }
     }
 }
 
@@ -666,12 +690,15 @@ struct StopDialogs: ViewModifier {
     @Binding var confirmStop: Bool
     @Binding var confirmForceStop: Bool
 
+    /// An agent its project declares pauses; any other stops.
+    static func button(_ info: Topic?) -> String { info?.declared != nil ? "Pause agent" : "Stop agent" }
+
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
                 info?.declared != nil ? "Pause this agent?" : "Stop this agent?", isPresented: $confirmStop, titleVisibility: .visible
             ) {
-                Button(info?.declared != nil ? "Pause agent" : "Stop agent", role: .destructive) {
+                Button(Self.button(info), role: .destructive) {
                     if let topic { Task { await model.stop(topic: topic) } }
                 }
             } message: {

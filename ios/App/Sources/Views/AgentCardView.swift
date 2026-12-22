@@ -230,30 +230,98 @@ enum AnswerShown: Equatable {
     }
 }
 
-/// Answers of one request, its `message`: a press begun on them never lands on the next one's, and once a
-/// request gave way to another they take no press for a moment.
+/// Answers of one request, its `message`: a press begun on them never lands on the next one's. They take a press
+/// only once they stood still for a moment, since they were drawn, their request changed, or they moved in their
+/// list: a card that slides under the finger is not the one the owner read.
 struct AnswerGuard<Answers: View>: View {
     var request: String?
     var answers: Answers
-    /// The request whose answers take a press.
-    @State private var ready: String?
+    @Environment(\.cardsTop) private var top
+    @Environment(\.answerStands) private var stands
+    /// Where they stand in their list, whatever it is scrolled to.
+    @State private var place: CGFloat?
+    /// What stood long enough to take a press.
+    @State private var ready: Stand?
 
     init(request: String?, @ViewBuilder answers: () -> Answers) {
         self.request = request
         self.answers = answers()
-        _ready = State(initialValue: request)
     }
 
     var body: some View {
+        let stand = request.flatMap { request in place.map { Stand(request: request, place: $0 + top) } }
+        let held = request != nil && (stand == nil || !stood(stand))
         answers
             .id(request)
-            .disabled(ready != request)
-            .task(id: request) {
-                guard ready != request else { return }
+            .disabled(held)
+            // A press on them now is nobody's: not the card's under them, either.
+            .overlay { if held { Color.clear.contentShape(Rectangle()).padding(.top, -4).padding(.bottom, -12).onTapGesture {} } }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(CardSpace.name)).minY.rounded() } action: { place = $0 }
+            .task(id: stand) {
+                guard let stand, !stood(stand) else { return }
                 ready = nil
+                stands?.ready[stand.request] = nil
                 try? await Task.sleep(for: .milliseconds(Kit.constants.answerGuardMs))
-                if !Task.isCancelled { ready = request }
+                if !Task.isCancelled {
+                    ready = stand
+                    stands?.ready[stand.request] = stand
+                }
             }
+    }
+
+    private func stood(_ stand: Stand?) -> Bool {
+        ready == stand || stand.map { stands?.ready[$0.request] == $0 } ?? false
+    }
+}
+
+extension AnswerGuard {
+    typealias Stand = AnswerStands.Stand
+}
+
+/// The answers that stood long enough in a list that draws its rows again as they scroll back.
+@MainActor final class AnswerStands {
+    struct Stand: Equatable {
+        var request: String
+        var place: CGFloat
+    }
+
+    var ready: [String: Stand] = [:]
+}
+
+private struct AnswerStandsKey: EnvironmentKey { static let defaultValue: AnswerStands? = nil }
+extension EnvironmentValues {
+    var answerStands: AnswerStands? {
+        get { self[AnswerStandsKey.self] }
+        set { self[AnswerStandsKey.self] = newValue }
+    }
+}
+
+/// A list of cards, by whose content they tell that they moved; its scrolling moves none.
+enum CardSpace { static let name = "cards" }
+
+private struct CardsTopKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+extension EnvironmentValues {
+    /// Where the scrolling list of cards begins on the screen: what comes or goes above it moves them all.
+    var cardsTop: CGFloat {
+        get { self[CardsTopKey.self] }
+        set { self[CardsTopKey.self] = newValue }
+    }
+}
+
+/// On the scrolling list whose content is the `CardSpace`.
+struct CardsScroll: ViewModifier {
+    @State private var top: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.environment(\.cardsTop, top)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { top = $0 }
+    }
+}
+
+/// An answer's button: held or not it looks the same, so a list that moves never blinks.
+struct AnswerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -492,7 +560,7 @@ struct CardBody: View, Equatable {
                 // Into the card's own margin, short of the line above.
                 .tapArea(above: 4, below: 12, sides: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AnswerButtonStyle())
         .accessibilityIdentifier(id)
     }
 }

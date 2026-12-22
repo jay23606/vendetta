@@ -15,8 +15,6 @@ struct MessageRow: View, Equatable {
     var toggle: (() -> Void)? = nil
     /// A resolved question menu's thread: the pages of its question, shown as one.
     var thread: QuestionThread? = nil
-    /// Where a permission dialog sits among the approvals next to it.
-    var place: GroupPlace = .none
     /// Its text collapsed, as the chat passes it: read here, every row of a long
     /// chat would redraw when any one collapses. Nil reads it from the model.
     var collapsed: Bool? = nil
@@ -39,7 +37,7 @@ struct MessageRow: View, Equatable {
     nonisolated static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
         lhs.message == rhs.message && lhs.look == rhs.look && lhs.latest == rhs.latest
             && lhs.running == rhs.running
-            && (lhs.toggle == nil) == (rhs.toggle == nil) && lhs.thread == rhs.thread && lhs.place == rhs.place
+            && (lhs.toggle == nil) == (rhs.toggle == nil) && lhs.thread == rhs.thread
             && lhs.collapsed == rhs.collapsed && lhs.shared == rhs.shared && lhs.readOnly == rhs.readOnly
             && lhs.speaking == rhs.speaking
     }
@@ -79,12 +77,10 @@ struct MessageRow: View, Equatable {
                                 menus: [message], ending: .resolved, titles: look.asked.map { [$0] } ?? [], note: look.askedNote))
                 case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress) }
                 case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update) }
-                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
+                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message, answers: !readOnly) }
                 case .approval:
                     if let card = look.approval {
-                        ApprovalCardView(
-                            card: card, message: message, place: place == .none ? .alone : place,
-                            buttons: buttons)
+                        ApprovalCardView(card: card, message: message, buttons: buttons)
                     }
                 case .bubble: if !cardOnly { bubble }
                 }
@@ -244,13 +240,13 @@ struct DeliveryMark: View {
         case .delivered:
             Image(systemName: "checkmark.circle").accessibilityLabel("Delivered")
         case .accepted:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Quiet.live).accessibilityLabel("Accepted")
+            Image(systemName: "checkmark.circle").foregroundStyle(Quiet.liveInk).accessibilityLabel("Accepted")
         case .rejected:
             RefusalMark(message: message)
         case .failed where message.refusal != nil:
             // Refused for its sandbox before anything reached it: the
             // worker's sentence, never a resend.
-            Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle.fill")
+            Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle")
                 .foregroundStyle(Quiet.alarmInk)
                 .accessibilityIdentifier("delivery-refused")
         case .failed:
@@ -258,7 +254,7 @@ struct DeliveryMark: View {
             Button {
                 if unconfirmed { confirming = true } else { model.resend(message) }
             } label: {
-                Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle.fill")
+                Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle")
                     .foregroundStyle(Quiet.alarmInk)
             }
             .buttonStyle(.plain)
@@ -283,8 +279,8 @@ struct RefusalMark: View {
 
     var body: some View {
         Button { explaining = true } label: {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(Quiet.alarm)
+            Image(systemName: "xmark.circle")
+                .foregroundStyle(Quiet.alarmInk)
                 // A finger-sized target around the small mark, without moving it.
                 .padding(10)
                 .contentShape(Rectangle())
@@ -327,7 +323,7 @@ struct RefusalSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.alarm)
+                Image(systemName: "xmark.circle").foregroundStyle(Quiet.alarmInk)
                 Text("Not taken").font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
             }
             // A long reason scrolls; a short one sits under the heading.
@@ -366,7 +362,7 @@ struct ReceiptMark: View {
         switch receipt {
         case .waiting:
             // Send now and Cancel are on the queued card above the composer.
-            mark("Waiting", "clock").accessibilityIdentifier("receipt-waiting")
+            mark("Queued", "clock").accessibilityIdentifier("receipt-waiting")
             .task(id: message.id) {
                 // Send now needs the chat's harness, which history names.
                 if let topic = message.topic, model.isOnline, !model.history.contains(where: { $0.topic == topic }) {
@@ -374,12 +370,12 @@ struct ReceiptMark: View {
                 }
             }
         case .read:
-            mark("Read", "checkmark.circle.fill").accessibilityIdentifier("receipt-read")
+            mark("Read", "checkmark.circle").accessibilityIdentifier("receipt-read")
         case .cancelled:
             mark("Cancelled", "xmark.circle").accessibilityIdentifier("receipt-cancelled")
         case .dropped:
             HStack(spacing: 6) {
-                mark("Not delivered", "exclamationmark.circle.fill")
+                mark("Not delivered", "exclamationmark.circle")
                     .foregroundStyle(Quiet.alarmInk)
                     .accessibilityIdentifier("receipt-dropped")
                 let enabled = model.canResend(message)
@@ -879,6 +875,12 @@ struct ChoiceButtons: View {
     @State private var pressed: String?
 
     var body: some View {
+        ChatAnswers(request: message.id) { rows }
+            .frame(maxWidth: 360)
+            .onChange(of: message.buttons) { _, _ in pressed = nil }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(message.buttons.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 6) {
@@ -890,15 +892,13 @@ struct ChoiceButtons: View {
                         } label: {
                             Text(button.text)
                         }
-                        .buttonStyle(ChatButtonStyle())
+                        .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
                         .disabled(pressed != nil)
                         .accessibilityIdentifier("choice-\(button.text)")
                     }
                 }
             }
         }
-        .frame(maxWidth: 360)
-        .onChange(of: message.buttons) { _, _ in pressed = nil }
     }
 }
 

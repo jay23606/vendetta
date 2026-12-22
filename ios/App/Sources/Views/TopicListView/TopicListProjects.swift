@@ -113,9 +113,9 @@ struct ChatPreview: View {
                 .background(.bar)
             Group {
                 if messages.isEmpty, feed.topic?.history != nil {
-                    ContentUnavailableView("Couldn't load this chat's history", systemImage: "exclamationmark.triangle")
+                    EmptyState("Couldn't load this chat's history")
                 } else if messages.isEmpty {
-                    ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right")
+                    EmptyState("No messages yet")
                 } else {
                     // Anchored to the bottom whatever height the menu allows: the newest show.
                     ScrollView {
@@ -236,6 +236,7 @@ struct ProjectHeading: View {
                 Text("\(count)").font(Quiet.Fonts.time)
             }
             .foregroundStyle(Quiet.muted)
+            .padding(.horizontal, 6)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }

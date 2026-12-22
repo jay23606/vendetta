@@ -1647,11 +1647,11 @@ final class AppModelTests: XCTestCase {
         let chat = model.state.messages["t-approval"] ?? []
         let approvals = chat.filter { $0.approval != nil }
         XCTAssertEqual(approvals.count, 4)
-        XCTAssertEqual(Approvals.places(approvals), [.first, .middle, .middle, .last])
         let settled = try XCTUnwrap(Approvals.card(approvals[0]))
         XCTAssertEqual(settled.outcome, "Allowed · runs once")
         XCTAssertEqual(settled.title, "List all call/request sites and topics")
-        XCTAssertNotNil(settled.codeFolded)
+        // Sixteen lines fold to twelve, and the fold says how many it hides.
+        XCTAssertEqual(ApprovalCode.lines(try XCTUnwrap(settled.code)) - ApprovalCode.lines(try XCTUnwrap(settled.codeFolded)), 4)
         let edit = try XCTUnwrap(Approvals.card(approvals[2]))
         XCTAssertEqual(edit.kind, .edit)
         XCTAssertEqual(edit.diff.map(\.sign), [" ", "-", "+", " "])

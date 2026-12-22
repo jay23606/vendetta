@@ -100,8 +100,8 @@ struct AnswerButton: View {
     var body: some View {
         #if !targetEnvironment(simulator)
             if ask.approval {
-                Button(intent: AllowLineIntent(ask, option)) {
-                    LiveAnswerLabel(option.label, primary: primary, locked: true, island: island)
+                Button(intent: ApprovalLineIntent(ask, option)) {
+                    LiveAnswerLabel(option.label, primary: primary, locked: primary, island: island)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -111,7 +111,7 @@ struct AnswerButton: View {
                 .buttonStyle(.plain)
             }
         #else
-            LiveAnswerLabel(option.label, primary: primary, locked: ask.approval, island: island)
+            LiveAnswerLabel(option.label, primary: primary, locked: ask.approval && primary, island: island)
         #endif
     }
 }

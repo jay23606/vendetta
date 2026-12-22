@@ -294,7 +294,7 @@ struct UiToggleRowView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("\(id)-spans")
             }
-            if busy { ProgressView().controlSize(.mini) }
+            if busy { ProgressView().controlSize(.mini).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 } }
         }
         .fixedSize()
     }
@@ -362,9 +362,9 @@ struct ForwardSheet: View {
                     if !live.isEmpty {
                         Section(label: "Agents") { ForEach(live) { row($0) } }
                     } else {
-                        ContentUnavailableView(
-                            query.isEmpty ? "No live agents" : "No matches", systemImage: "bubble.left.and.bubble.right",
-                            description: Text(query.isEmpty ? "Start an agent, or use New agent on the page." : "No live agent matches “\(query)”."))
+                        EmptyState(
+                            query.isEmpty ? "No live agents" : "No matches",
+                            query.isEmpty ? "Start an agent, or use New agent on the page." : "No live agent matches “\(query)”.", among: true)
                     }
                 }
                 .quietFormRows()

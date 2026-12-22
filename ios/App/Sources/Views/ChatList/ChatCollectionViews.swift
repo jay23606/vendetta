@@ -50,6 +50,7 @@ final class ChatCollectionView: UICollectionView {
                 (cell as? ChatBubbleCell)?.reveal(in: self)
             }
             scroll.layAhead()
+            scroll.placedAnswers()
         }
     }
 

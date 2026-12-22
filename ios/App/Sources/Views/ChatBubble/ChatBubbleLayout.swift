@@ -145,6 +145,7 @@ extension ChatBubble {
                     placed.append(entry)
                 case .plan(let phases):
                     let marker = UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: Quiet.Metrics.stepMarker)
+                    let reach = ProgressItemRow.reach
                     var entry = Placed(frame: .zero)
                     let start = top
                     for (p, phase) in phases.enumerated() {
@@ -170,10 +171,10 @@ extension ChatBubble {
                                 }
                                 column += 2 + line
                             }
-                            let row = max(marker + 2, column + (step.last ? 0 : 8), step.reply ? (step.last ? 28 : ProgressItemRow.reach.row) : 0)
+                            let row = max(marker + 2, column + (step.last ? 0 : 8), step.reply ? (step.last ? reach.line : reach.row) : 0)
                             entry.markers.append(CGRect(x: 0, y: top + 2, width: marker, height: marker))
                             entry.items.append(CGRect(x: marker + 10, y: top, width: width, height: h))
-                            if step.reply { entry.taps.append(CGRect(x: textWidth - 32, y: top, width: 32, height: 28)) }
+                            if step.reply { entry.taps.append(CGRect(x: textWidth - 32, y: top, width: 32, height: reach.line)) }
                             if !step.last {
                                 entry.joins.append(CGRect(x: marker / 2 - 0.5, y: top + marker + 5, width: 1, height: max(row - marker - 6, 0)))
                             }
