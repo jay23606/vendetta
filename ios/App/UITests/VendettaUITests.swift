@@ -669,6 +669,37 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Shop manager"].waitForExistence(timeout: 10))
     }
 
+    /// Projects another person shares are listed after one's own, each under its owner; New agent on
+    /// such a project's screen starts in that one.
+    func testAProjectSomeoneSharedStartsAnAgentInTheirs() {
+        let app = launch("paired", ["-UITestSharing"])
+        startNewAgent(app)
+        let project = app.buttons["new-chat-project"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        project.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("recipes")
+        let shared = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Shared by Ana'")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 5))
+        screenshot(app, "new-agent-shared-projects")
+        shared.tap()
+        XCTAssertEqual(project.value as? String, "recipes")
+        let host = app.descendants(matching: .any)["new-chat-place"].firstMatch
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertTrue((host.value as? String ?? "").contains("Ana"), "\(host.value ?? "")")
+        screenshot(app, "new-agent-shared-project")
+        app.buttons["new-chat-cancel"].tap()
+        app.open(URL(string: "vendetta://project/recipes%20%C2%B7%20Ana")!)
+        let new = app.buttons["project-new-agent"]
+        XCTAssertTrue(new.waitForExistence(timeout: 10))
+        screenshot(app, "shared-project")
+        new.tap()
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertTrue((host.value as? String ?? "").contains("Ana"), "\(host.value ?? "")")
+    }
+
     func testANewAgentInAProjectStartsThere() {
         let app = launch()
         // A project's header has its own New agent button: shop's, as peak-coach's
