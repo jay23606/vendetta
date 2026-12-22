@@ -73,37 +73,6 @@ struct KeptMark: View {
     }
 }
 
-/// The sandbox an agent runs in: a shipping box and its name, dimmed with its
-/// state when the sandbox is not running. Nothing for the host's own agents.
-struct SandboxMark: View {
-    @Environment(AppModel.self) private var model
-    var sandbox: WireAgentSandbox?
-    var size: CGFloat? = nil
-    /// Where a header shows the name and the state apart, each says one.
-    var name = true
-    var state = true
-
-    var body: some View {
-        if let sandbox {
-            let dimmed = sandbox.dimmed
-            HStack(spacing: 2) {
-                Image(systemName: dimmed ? "shippingbox" : "shippingbox.fill")
-                if name { Text(sandbox.name).lineLimit(1) }
-                // The name gives way first: the state always shows.
-                if state, let label = sandbox.stateLabel { Text(name ? "· \(label)" : label).lineLimit(1).fixedSize() }
-            }
-            .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-            .foregroundStyle(Quiet.muted)
-            .opacity(dimmed ? 0.7 : 1)
-            // The title keeps its room first.
-            .layoutPriority(-1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(sandbox.accessibilityLabel)
-            .accessibilityIdentifier("sandbox-mark")
-        }
-    }
-}
-
 /// A worker's icon, as the kit names it (`workerIcon`): a built-in one as its symbol, or
 /// the owner's emoji.
 struct WorkerGlyph: View {
@@ -171,28 +140,6 @@ struct DeletesIn: View {
     }
 }
 
-/// How long an agent's status has gone unreported, such as "Status stale for
-/// 3h", counting up each minute; nothing while it is reported.
-struct StaleFor: View {
-    var staleMs: Int64?
-    var font: Font = .caption
-
-    var body: some View {
-        if let staleMs {
-            TimelineView(.everyMinute) { context in
-                if let text = VendettaKit.staleFor(staleMs, now: context.date) {
-                    Text(text)
-                        .font(font.monospacedDigit())
-                        .foregroundStyle(Quiet.muted)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .accessibilityIdentifier("stale-for")
-                }
-            }
-        }
-    }
-}
-
 /// The mark of a muted agent, whose chat notifies no one but for its alerts.
 struct MutedMark: View {
     var topic: Topic
@@ -205,28 +152,6 @@ struct MutedMark: View {
                 .foregroundStyle(Quiet.muted)
                 .accessibilityLabel("Muted")
                 .accessibilityIdentifier("muted-\(topic.id)")
-        }
-    }
-}
-
-/// The mark of an agent whose session reloads for new tools the admin shared
-/// once it is idle: a small glyph beside the muted and kept ones, never its
-/// state.
-struct ReloadMark: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    var size: CGFloat? = nil
-
-    var body: some View {
-        if topic.reloadPending {
-            HStack(spacing: 2) {
-                Image(systemName: "wrench.and.screwdriver.fill")
-            }
-            .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
-            .foregroundStyle(Quiet.muted)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Updating tools when idle")
-            .accessibilityIdentifier("reload-\(topic.id)")
         }
     }
 }

@@ -38,7 +38,6 @@ extension AppModel {
         // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
         Spans.warm()
         ProjectColor.warm()
-        _ = AgentState.counted
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }

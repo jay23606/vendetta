@@ -204,23 +204,11 @@ enum Quiet {
         static let labelAbove: CGFloat = 14
         static let rowPad: CGFloat = 10
         static let lineGap: CGFloat = 3
-        /// A row's leading mark: a monochrome circle with the state at its corner.
-        static let mark: CGFloat = 40
-        static let markNested: CGFloat = 32
-        static let markGap: CGFloat = 12
-        static let row1: CGFloat = 48
-        static let row2: CGFloat = 68
-        static let dockHeight: CGFloat = 54
         static let taskRow: CGFloat = 44
-        static let sectionAbove: CGFloat = 24
-        static let sectionBelow: CGFloat = 8
         static let hairline: CGFloat = 1
         static let ruledRow: CGFloat = 36
-        static let stepPitch: CGFloat = 36
         static let stepMarker: CGFloat = 16
         static let insetPad: CGFloat = 12
-        /// The small switch beside a title.
-        static let controlRadius: CGFloat = 6
         static let insetRadius: CGFloat = 8
         /// A chat's margin at each side, and its cards: the owner's, questions, files, code, media.
         static let chatEdge: CGFloat = 16
@@ -380,76 +368,6 @@ struct QuietPulse: ViewModifier {
 }
 
 // MARK: - Section label
-
-/// How many agents of a project are in a state, for a section label's counts.
-struct StateCount: Hashable {
-    var state: AgentState
-    var count: Int
-
-    /// How many of `states` are in each state, in the kit's order (what needs the owner first),
-    /// none for a state none is in.
-    static func of(_ states: [AgentState]) -> [StateCount] {
-        AgentState.counted.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
-            .filter { $0.count > 0 }
-    }
-}
-
-/// Numbers beside their glyphs, both in the state's tone; exited and unknown stay grey.
-struct GlyphCounts: View {
-    var counts: [StateCount]
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(counts.filter { $0.count > 0 }, id: \.self) { item in
-                HStack(spacing: 3) {
-                    Text("\(item.count)")
-                        .contentTransition(.numericText())
-                        .fixedSize()
-                    StateGlyph(state: item.state, size: 12)
-                }
-                .foregroundStyle(Quiet.toneInk(item.state))
-            }
-        }
-        .font(Quiet.Fonts.count)
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-    }
-}
-
-/// A quiet section heading: room above, a small semibold label, its counts and
-/// menu at the trailing edge, and a hairline beneath. Folding stays with the caller.
-struct SectionLabel<Trailing: View>: View {
-    var title: String
-    var counts: [StateCount] = []
-    /// The room above it: less for a screen's first section, right under its bar.
-    var above = Quiet.Metrics.sectionAbove
-    @ViewBuilder var trailing: Trailing
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Quiet.Metrics.sectionBelow) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(title)
-                    .font(Quiet.Fonts.section)
-                    .foregroundStyle(Quiet.muted)
-                    .lineLimit(1)
-                    .textCase(nil)
-                    .layoutPriority(1)
-                if !counts.isEmpty { GlyphCounts(counts: counts) }
-                Spacer(minLength: 4)
-                trailing
-            }
-            Hairline()
-        }
-        .padding(.top, above)
-    }
-}
-
-extension SectionLabel where Trailing == EmptyView {
-    init(title: String, counts: [StateCount] = []) {
-        self.init(title: title, counts: counts) { EmptyView() }
-    }
-}
 
 /// A one-pixel-weight rule across the available width.
 struct Hairline: View {
@@ -686,33 +604,6 @@ struct MetaLine: View {
     }
 }
 
-/// A property shown, not a button: its icon and words, no outline or fill, so
-/// it never reads as one. Interactive chips use `Chip`.
-struct TagLabel: View {
-    var text: String
-    var symbol: String? = nil
-    /// A provider whose mark leads the label.
-    var provider: String? = nil
-
-    init(_ text: String, symbol: String? = nil, provider: String? = nil) {
-        self.text = text
-        self.symbol = symbol
-        self.provider = provider
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            if let provider { ProviderIcon(provider: provider).accessibilityHidden(true) }
-            Text(text).lineLimit(1)
-        }
-        .font(Quiet.Fonts.chip)
-        .foregroundStyle(Quiet.ink2)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// A small property chip on a control: outlined; filled only
 /// when active.
 struct Chip: View {
@@ -816,36 +707,6 @@ struct RuledTable<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-    }
-}
-
-/// A usage limit as a thin bar, with when it resets where that is known.
-struct LimitBar: View {
-    /// How much is used, from 0 to 1.
-    var fraction: Double
-    var resets: String? = nil
-
-    var body: some View {
-        let used = min(max(fraction, 0), 1)
-        VStack(alignment: .trailing, spacing: 4) {
-            Capsule()
-                .fill(Quiet.rule)
-                .frame(height: 3)
-                .overlay(alignment: .leading) {
-                    GeometryReader { geometry in
-                        Capsule().fill(fill(used)).frame(width: geometry.size.width * used)
-                    }
-                }
-            if let resets {
-                Text(resets).font(Quiet.Fonts.meta).monospacedDigit().foregroundStyle(Quiet.muted)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(Int((used * 100).rounded()))% used\(resets.map { ", \($0)" } ?? "")")
-    }
-
-    private func fill(_ used: Double) -> Color {
-        used >= 0.95 ? Quiet.alarm : used >= 0.8 ? Quiet.ask : Quiet.ink
     }
 }
 
@@ -966,146 +827,32 @@ struct StepMarker: View {
 
 // MARK: - Rows
 
-/// A row's leading mark: a monochrome symbol (provider, Master, project) or
-/// the chat's picture in a neutral circle, with the state's glyph at its corner;
-/// a manager's team badge takes that corner, and the state the top one.
+/// A round mark: a chat's picture, else a monochrome symbol, in a neutral circle. The words beside it say the rest.
 struct RowMark: View {
-    var state: AgentState?
     var symbol: String? = nil
     var picture: ChatPicture? = nil
-    var size: CGFloat = Quiet.Metrics.mark
-    var dimmed = false
-    /// With no symbol or picture, the state's glyph alone, centred in the
-    /// mark's column, with no circle behind it.
-    var bare = false
-    /// A project's or manager's colour: the circle takes its tile tint and
-    /// the symbol its full colour. Nil keeps the neutral circle.
-    var tint: Color? = nil
-    var tile: Color? = nil
-    /// A manager's team badge at the bottom corner, in this colour.
-    var team: Color? = nil
-    /// What VoiceOver reads for it; nil hides it, as the row says the rest.
-    var label: String? = nil
+    var size: CGFloat
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         let size = size * min(scale, 1.6)
-        Group {
-            if bare && symbol == nil && picture == nil && team == nil {
-                Group {
-                    if let state { StateGlyph(state: state, size: size * 0.35) }
+        Circle()
+            .fill(Quiet.paper2)
+            .overlay {
+                switch picture {
+                case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.5))
+                case .image(let id), .generated(let id): PictureImage(id: id) { mark(size) }.clipShape(Circle())
+                case nil: mark(size)
                 }
-                .frame(width: size, height: size)
-                .opacity(dimmed ? 0.7 : 1)
-            } else {
-                circled(size)
             }
-        }
-        .modifier(MarkLabel(label: label))
-    }
-
-    private func circled(_ size: CGFloat) -> some View {
-        let filled = symbol != nil || picture != nil
-        return ZStack(alignment: .bottomTrailing) {
-            Circle()
-                .fill(tile ?? Quiet.paper2)
-                .overlay {
-                    switch picture {
-                    case .emoji(let emoji):
-                        Text(emoji).font(.system(size: size * 0.5))
-                    case .image(let id), .generated(let id):
-                        PictureImage(id: id) { mark(size) }.clipShape(Circle())
-                    case nil:
-                        mark(size)
-                    }
-                }
-                .frame(width: size, height: size)
-                .opacity(dimmed ? 0.7 : 1)
-            if let team {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: size * 0.17, weight: .bold))
-                    .foregroundStyle(Quiet.paper)
-                    .frame(width: size * 0.42, height: size * 0.42)
-                    .background(Circle().fill(team))
-                    .overlay(Circle().stroke(Quiet.paper, lineWidth: max(1.5, size * 0.05)))
-                    .offset(x: size * 0.08, y: size * 0.08)
-            } else if let state, filled {
-                corner(state, size)
-                    .offset(x: size * 0.08, y: size * 0.08)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if team != nil, let state, filled {
-                corner(state, size)
-                    .offset(x: size * 0.08, y: -size * 0.08)
-            }
-        }
-    }
-
-    /// The state's glyph at a corner of the circle.
-    private func corner(_ state: AgentState, _ size: CGFloat) -> some View {
-        StateGlyph(state: state, size: size * 0.32)
-            .padding(size * 0.05)
-            // A capsule: round behind a dot, and around the team glyph's width.
-            .background(Capsule().fill(Quiet.paper))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private func mark(_ size: CGFloat) -> some View {
         if let symbol {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.4, weight: .medium))
-                .foregroundStyle(tint ?? Quiet.ink2)
-        } else if let state {
-            StateGlyph(state: state, size: size * 0.35)
+            Image(systemName: symbol).font(.system(size: size * 0.4, weight: .medium)).foregroundStyle(Quiet.ink2)
         }
-    }
-}
-
-/// A mark VoiceOver reads by its label, or skips without one.
-private struct MarkLabel: ViewModifier {
-    var label: String?
-
-    func body(content: Content) -> some View {
-        if let label {
-            content.accessibilityElement(children: .ignore).accessibilityLabel(label)
-        } else {
-            content.accessibilityHidden(true)
-        }
-    }
-}
-
-/// An agent's avatar, the same in its row and its chat's header: its picture (the owner's,
-/// else the one Vendetta drew), else the Master's crown, else its state; a manager's on its
-/// colour's tile, with the team badge at the bottom corner, green while its team works.
-struct AgentMark: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    var state: AgentState?
-    var symbol: String? = nil
-    /// The picture to draw when its chat has none, such as its conversation's own.
-    var picture: ChatPicture? = nil
-    var size: CGFloat = Quiet.Metrics.mark
-    var dimmed = false
-    /// With nothing but its state to draw, that glyph alone, with no circle.
-    var bare = true
-
-    /// Whether it draws more than a bare state glyph: the header shows it only then.
-    static func drawn(_ topic: Topic, symbol: String?) -> Bool {
-        topic.manager || topic.picture != nil || symbol != nil
-    }
-
-    var body: some View {
-        let picture = topic.picture ?? picture
-        let manager = topic.manager
-        let teamWorking = manager && state == .teamWorking
-        let color = manager ? model.managerColor(topic) : nil
-        RowMark(
-            // The badge's green says its team works; a picture's corner says nothing more.
-            state: teamWorking && (picture != nil || symbol != nil) ? nil : state,
-            symbol: symbol, picture: picture, size: size, dimmed: dimmed, bare: bare,
-            tile: color.map(Quiet.tile),
-            team: manager ? (teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project) ?? Quiet.muted) : nil,
-            label: manager ? (teamWorking ? "Manager, team working" : "Manager") : nil)
     }
 }
 
@@ -1158,19 +905,6 @@ extension Quiet {
 
     static func project(_ index: UInt32) -> Color {
         Color(uiColor: projectUI(index))
-    }
-
-    /// The ground of a project's or manager's tile: its colour at 8% over the
-    /// page by day and 16% at night, the most that keeps every one of the 12
-    /// glyphs at 3:1 on it (`COLOR-DECISIONS.md`).
-    static func tile(_ index: UInt32) -> Color {
-        Color(UIColor { trait in
-            let dark = trait.userInterfaceStyle == .dark
-            let rgb = ProjectColor.rgb(index, dark: dark)
-            return UIColor(
-                red: CGFloat(rgb.r) / 255, green: CGFloat(rgb.g) / 255, blue: CGFloat(rgb.b) / 255,
-                alpha: dark ? 0.16 : 0.08)
-        })
     }
 }
 

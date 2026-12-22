@@ -149,7 +149,7 @@ struct AgentInfoSheet: View {
         let detail = away == nil ? start?.detail ?? feed.words.ask ?? (state == .running ? feed.strip?.text : nil) : nil
         let since = state == .running ? info.turnStartedMs ?? feed.strip?.sinceMs : feed.lines.sinceMs
         return HStack(alignment: .top, spacing: 12) {
-            if info.picture != nil { AgentMark(topic: info, state: state, symbol: nil, size: 44) }
+            if let picture = info.picture { OwnPicture(picture: picture, size: 44) }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     StateGlyph(state: state, size: 18).accessibilityHidden(true)

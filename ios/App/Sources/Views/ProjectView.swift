@@ -559,7 +559,7 @@ struct ProjectFileInfo: View {
                     .font(Quiet.Fonts.meta)
                     .foregroundStyle(Quiet.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, Quiet.Metrics.sectionAbove)
+                    .padding(.top, Quiet.Metrics.gutter)
             }
             .padding(.horizontal, Quiet.Metrics.side)
             .padding(.bottom, 24)

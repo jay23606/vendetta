@@ -88,7 +88,7 @@ final class DiffUITests: XCTestCase {
         XCTAssertEqual(rows.map { $0.right?.text }, ["a", "d", nil, "e", "f"])
     }
 
-    func testATreeFoldsFoldersAndReadsItsParts() throws {
+    func testATreeReadsItsFilesAndItsParts() throws {
         let page = try XCTUnwrap(
             UiPage.parse([
                 "root": "tree",
@@ -103,13 +103,10 @@ final class DiffUITests: XCTestCase {
                     "tree:1": ["kind": "file_tree", "entries": [["path": "README.md", "status": "untracked"], ["path": ""]]],
                 ],
             ]))
-        let rows = FileTree.rows(FileTree.entries(page, page.nodes["tree"]!))
-        XCTAssertEqual(rows.compactMap(\.file?.path), ["src/kit/a.rs", "src/kit/b.rs", "README.md"])
-        XCTAssertEqual(rows[2].file?.del, 0)
-        XCTAssertEqual(rows.map(\.name), ["src/kit", "a.rs", "b.rs", "README.md"], "src holds only kit: one folder")
-        XCTAssertEqual(rows.map(\.depth), [0, 1, 1, 0])
-        XCTAssertNil(rows[0].file)
-        XCTAssertEqual(rows[1].file?.node, "f:1")
+        let files = FileTree.files(FileTree.entries(page, page.nodes["tree"]!))
+        XCTAssertEqual(files.map(\.path), ["src/kit/a.rs", "src/kit/b.rs", "README.md"])
+        XCTAssertEqual(files[2].del, 0)
+        XCTAssertEqual(files[0].node, "f:1")
     }
 
     func testAMarkSaysItsLinesInTheNodesLabels() {

@@ -341,7 +341,7 @@ private struct PreviewIcon: View {
                 .clipShape(Circle())
                 .accessibilityHidden(true)
         } else {
-            RowMark(state: nil, symbol: icon.drawn.systemName, size: size)
+            RowMark(symbol: icon.drawn.systemName, size: size)
         }
     }
 }

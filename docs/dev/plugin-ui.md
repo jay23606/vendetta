@@ -60,7 +60,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 | `header` | `title`, `subtitle` (wide only), `search: true`, `search_label?`, `trailing` (keys); narrow with a `filter_bar`, a Filter button opens the bar in a sheet |
 | `text` | `text`, `style` (`title`, `body`, `caption`, `mono`, `kicker`), `tone` |
 | `badge` | `text` or `count`, `tone` |
-| `button` | `label`, `icon`, `style` (`primary`, `secondary`, `ghost`: with an `icon`, that alone, `label` its name), `on`, `confirm?`, `ask?` |
+| `button` | `label`, `icon`, `style` (`primary`, `secondary`, or `ghost`: its `icon` alone), `on`, `confirm?`, `ask?` |
 | `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (≤ 2 lines), `project?`, `tone?`, `on?`, `actions?: [{label, icon?, on, aria?}]`, `media?` (a `page_preview` key, drawn on the tile; not a child) |
 | `page_preview` | `page` (pages-folder name), `aspect?` (0.25–4; default 390/844), `label` |
 | `notice` | `kicker`, `text`, `tone`, `project?`, `on` |

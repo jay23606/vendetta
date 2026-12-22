@@ -273,56 +273,6 @@ extension RowWords.Tone {
     }
 }
 
-/// Where a chat's agent runs, as an icon at the end of its row and its chat's title: its host;
-/// out of reach, its worker, dimmed; a sandbox that is down, dimmed. The name is VoiceOver's.
-struct HostIcon: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-
-    /// What the row's host mark draws: an icon (a symbol or an emoji), how dim, and what VoiceOver reads.
-    private struct Mark {
-        var icon: String?
-        var symbol: String
-        var dim: Bool
-        var label: String
-        var id: String
-    }
-
-    private var mark: Mark? {
-        if let away = model.unreachableWorker(topic) {
-            return Mark(
-                icon: model.listedWorkerIcon(away.id), symbol: "server.rack", dim: true,
-                label: "On \(away.name), unreachable", id: "worker-mark-\(away.name)-unreachable")
-        }
-        if let sandbox = topic.sandbox, sandbox.dimmed {
-            return Mark(icon: nil, symbol: "shippingbox", dim: true, label: sandbox.accessibilityLabel, id: "sandbox-mark")
-        }
-        if let place = model.place(of: topic) {
-            return Mark(
-                icon: place.sandbox ? nil : place.icon, symbol: place.symbol, dim: false,
-                label: "On \(place.full)", id: "place-\(place.short)")
-        }
-        return nil
-    }
-
-    var body: some View {
-        if let mark {
-            Group {
-                if let icon = mark.icon { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: mark.symbol) }
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(Quiet.muted)
-            .opacity(mark.dim ? 0.8 : 1)
-            .frame(width: 16, height: 16)
-            .clipped()
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(mark.label)
-            .accessibilityIdentifier(mark.id)
-        }
-    }
-}
-
 extension FoldedTeams {
     /// Where this device keeps them, shared by the chat list and project screens.
     static let storageKey = "foldedTeams"
@@ -407,25 +357,6 @@ struct TeamTagMark: View {
             TeamTagLabel(words: model.listing.words(tag), size: size, color: model.managerColor(id: others.first?.id))
                 .modifier(OpensManagers(managers: opens ? others : []))
             if followed { Text("·").foregroundStyle(Quiet.faint) }
-        }
-    }
-}
-
-/// A chat header's member tag, which opens its manager's chat.
-struct ManagerLink: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    /// After other text on its line, behind a dot.
-    var separated = false
-    /// The glyph in the manager's colour; off, muted like the words.
-    var tinted = true
-
-    var body: some View {
-        if let tag = TeamTag.of(topic, in: model.listing.topics) {
-            let others = TeamTag.others(of: topic, in: model.listing.topics)
-            if separated { Text("·") }
-            TeamTagLabel(words: model.listing.words(tag), color: tinted ? model.managerColor(id: others.first?.id) : nil, faintGlyph: !tinted)
-                .modifier(OpensManagers(managers: others))
         }
     }
 }

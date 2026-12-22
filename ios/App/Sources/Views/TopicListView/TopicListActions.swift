@@ -544,10 +544,7 @@ struct ChatPictureSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    RowMark(
-                        state: nil, symbol: info?.master == true ? "crown" : info?.picture == nil ? "person" : nil,
-                        picture: info?.picture, size: 96
-                    )
+                    RowMark(symbol: info?.master == true ? "crown" : info?.picture == nil ? "person" : nil, picture: info?.picture, size: 96)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
                 }
