@@ -6,7 +6,8 @@ GitHub #809 (split from #41). A cluster is one more host a project's sandbox can
 (`crates/people/src/people/sandboxes/ssh_hosts.rs`) does the rest. Whole hosts (`host` calls)
 and people's sandboxes stay out, as the issue says.
 
-Status: decided 2026-12-22, after two adversarial critiques (the core; Kubernetes itself).
+Status: decided 2026-12-22, after two adversarial critiques (the core; Kubernetes itself), with
+the owner's answers in decision 13.
 
 ```toml
 [hosts.lab]
@@ -84,18 +85,20 @@ It passes the `restricted` Pod Security Standard, which the docs' namespace enfo
 
 - `Spec` gains `copied` (folders the core copies in, agents only read), `user`, `arch`.
 - `exec` as `root` means "as whoever may write `copied`". The copy script stages
-  inside the folder, which may be a mount, and renames into place, changing owners only as root.
-  It runs again when the
-  container's id or the files changed, not at every relink.
+  inside the folder, which may be a mount, and renames into place, changing owners only as root. It
+  runs again when the container's id or the files changed, not at every relink.
 - `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`. A new
   volume is always empty: the claim records a folder per creation, and the removed ones, which the
-  next init container deletes. One already recorded is refused, and the record is written only
-  against the version read. A group's disk goes with its last volume. The claim also records the
-  image's user: another one is refused before anything is taken down.
+  next init container makes writable and deletes; one it cannot delete never stops the start, and is
+  tried again at the next. A volume already recorded is refused, and the record is written only
+  against the version read. A group's disk goes with its last volume.
+- The claim also records the image's user, and `VolumeInfo` answers it: the core compares it with
+  the new image's before it takes anything down, and refuses another.
 - `volume_grow`: a volume's new size, where it can.
 - `RunOnce` gains `user` and `arch`; `ExecCommand` a mark for the long-lived stream (the link),
   which no wrapper stands in.
-- `Status` gains `Starting`; `Starting` and `Busy` carry a `reason` (decision 8).
+- `Status` gains `Starting`; `Starting` and `Busy` carry a `reason`, and `Starting` whether it is
+  progress or something failing that is `retried` (decision 8).
 - `Description.pulls`: images come from a registry. The core then pushes instead of `save`/`load`,
   and `status` says a stopped sandbox's branches were not read rather than start a pod for it.
 - `push_command`: the local runtimes push a reference with the owner's own login here.
@@ -147,18 +150,23 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 ### 8. States
 
 - **Starting:** on its way without anyone's help: the image is being pulled, the disk attached. A
-  sandbox state of its own in every client, not "unreachable" in the alarm colour. What the
-  cluster keeps retrying (no node with the memory, a failed pull) starts here too, its reason
-  shown, and turns busy after 5 minutes. Every call and start answers `sandbox_starting: REASON`,
-  the second as the first.
-- **Busy:** not usable until something changes: paused, no node with the memory or none that is
-  linux/ARCH, an image that cannot be pulled, out of memory, crashed (its last lines), its node
-  not answering. Calls and starts answer `sandbox_unreachable: REASON`. Both are typed, in place
-  of looking for "paused" in the text.
+  sandbox state of its own in every client, not "unreachable" in the alarm colour. Calls and starts
+  answer `sandbox_starting: REASON`, the second as the first.
+- **What the cluster retries by itself** is starting too, with its reason: no node with the memory
+  or none that is linux/ARCH (one condition to the cluster), a failed pull, a disk still held by
+  another node, a crash (its last lines), out of memory, a pod the namespace refuses (its quota or
+  Pod Security; only an event on the StatefulSet says so). It turns busy after 10 minutes, counted
+  by the worker from when it first saw that reason: the cluster itself waits 5 between pulls and 6
+  before it takes a disk from a node that is gone. Progress has no limit.
+- **Busy:** not usable until someone acts: paused, being removed, a lost node, or the 10 minutes
+  above. Calls and starts answer `sandbox_unreachable: REASON`. Both are typed, in place of looking
+  for "paused" in the text.
 - **Unavailable**, as today, when the cluster itself does not answer or its login expired.
-- **A lost node:** the sandbox is unreachable until the node is back. Vendetta never forces a
-  second pod. The reason says to turn the machine off first, then remove the node: removing the
-  node of a machine still running lets two pods write one shared disk.
+- **A lost node** shows about 50 s after it goes: the pod is not ready while its containers still
+  say they are. The sandbox is unreachable until the node is back, and never `lost`, the contract's
+  word for one that is gone. Vendetta never forces a second pod. The reason says to turn the
+  machine off first, then remove the node: removing the node of a machine still running lets two
+  pods write one shared disk.
 - Each runtime is polled on its own thread with its own heartbeat, and a start polls its sandbox
   alone, so a cluster that hangs delays nobody. A pass stays 2 s; only the status call of a host
   whose link is healthy slows to 15 s, and a link that ends asks at once.
@@ -192,8 +200,8 @@ stopped with it.
   cleaned up by the next call if the provisioner died. It mounts the whole claim: a missing
   `subPath` would be made as root.
 - `add` names the storage driver and warns when it keeps the disk on one node or ignores its size.
-- A sandbox its cluster replaced (a drain, a crash) has no agent running: OWNER DECIDES whether the
-  conversations that were open are resumed, as after an update.
+- A sandbox its cluster replaced (a drain, a crash) has no agent running: the conversations that
+  were open are resumed, as after an update. A turn that was cut off is not sent again.
 
 ### 11. Logins
 
@@ -201,8 +209,8 @@ Nothing of the owner's goes in. On a cluster every harness starts on a login ser
 or not at all, also when named: a launch without one is refused `login_missing`, naming the plugin
 or share that serves it, and so are `vendetta sandbox login` and a sandbox made to sign in to
 Claude inside. (`--claude-login own` is this worker's login through the proxy, and works.) A
-clone's `origin` is the URL without a password, and over http(s) without a user; `git@` is what
-the git proxy matches.
+clone's `origin` is the repository's URL without user info; `git@` stays, as the git proxy matches
+it.
 
 ### 12. Permissions
 
@@ -227,6 +235,17 @@ The docs give the certificate's lifetime and renewal, and that deleting the bind
 OpenShift's default policy refuses a fixed user; docs name the one that allows it. A host builds
 images for its own architecture, so the cluster needs nodes of it.
 
+### 13. Clients, as the owner answered
+
+Each goes to a design reviewer as real screens before it is built, and again after.
+
+- **New chat's place list** gets one more row per host, in the rows it has: it makes the project's
+  sandbox there. SSH hosts and clusters alike.
+- **A chat names both**, the computer whose Vendetta runs it and where its sandbox is: "desk ·
+  groceries on lab". On a narrow screen with long names, the part that tells places apart is not
+  the part cut first.
+- **Why a sandbox is not running** is one more sentence in the note that already says it is not.
+
 ## Changes, in order
 
 | | Change | Alone it gives |
@@ -239,7 +258,7 @@ images for its own architecture, so the cluster needs nodes of it.
 | 6 | Contract: no root, one disk, sizes (4) | any provisioner |
 | 7 | The provisioner and its call tests, not installed, refusing a call without its settings | nothing yet |
 | 8 | `[hosts.NAME.kubernetes]`, logins (11), docs, manifest, end-to-end tests; this plan | the feature |
-| 9 | Apps, as the owner answers: a host's row in New chat, a sandbox's real host, why it is not running | SSH hosts too |
+| 9 | Apps (13), and conversations resumed after a move (10) | SSH hosts too |
 
 1, 2 and 3 start together; 4 after 3; 5 and 6 after 2; 7 beside them once the types are in.
 
@@ -252,7 +271,10 @@ images for its own architecture, so the cluster needs nodes of it.
   by killing, freezing and half-closing `kubectl`, before, during and after a prompt is written,
   and under an agent in mid-turn; the agent gets each prompt once.
 - **A real cluster**, nightly on a runner's Docker, by hand in rootless Podman: two k3s nodes and
-  a registry, with their own kubeconfig, network and folder, all removed after. Volumes both
+  a registry, with their own kubeconfig, network and folder, all removed after. The documented
+  manifest is applied as it stands, and its NetworkPolicy tried from a sandbox: names and the
+  internet answer, another pod, a node and link-local do not, and the link holds. That k3s enforces
+  policies in a rootless container is proved first, with a pod the policy must stop. Volumes both
   nodes can mount for moves, a loop-mounted ext4 one for ownership, a driver that can grow for
   size. Add, launch, prompt, attach, stop, start, drain, kill a node, restart the API server and
   a kubelet under a prompt, fail a create, upgrade, run out of memory, purge. A bystander in the
