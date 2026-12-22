@@ -814,16 +814,16 @@ offer_worker_service() (
     printf 'Started vendetta-notify.service; it runs at each login.\n'
 )
 
-# Deletes each folder whole, the shared library's read-only ones in it too, which rm alone
+# Deletes the folders whole, the shared library's read-only ones in them too, which rm alone
 # can't empty. Files keep their modes: some are hard links to files elsewhere.
 remove_whole() {
     local folder
     for folder in "$@"; do
-        if [[ -d "$folder" && ! -L "$folder" ]]; then
-            find "$folder" -type d -exec chmod u+rwx {} + || true
-        fi
-        rm -rf -- "${folder:?}"
+        [[ -d "$folder" && ! -L "$folder" ]] || continue
+        find "$folder" -type d -exec chmod u+rwx {} + || true
     done
+    # One rm: a folder it can't delete doesn't keep the others.
+    rm -rf -- "$@"
 }
 
 # Takes out everything an install placed: the providers' integrations, the services, the

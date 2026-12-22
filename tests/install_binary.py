@@ -84,6 +84,14 @@ def purge():
         assert not state.exists(), "the purge left the state folder"
         assert (outside / "run.sh").stat().st_mode & 0o777 == 0o444, "a file outside lost its mode"
         assert outside.stat().st_mode & 0o777 == 0o555, "a folder outside lost its mode"
+        # A folder that can't go fails the purge, and the rest goes all the same.
+        outside.chmod(0o755)
+        (outside / "stuck").mkdir()
+        outside.chmod(0o555)
+        state.mkdir()
+        stuck = subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; remove_whole "$2" "$3"', "purge",
+                                str(ROOT / "install.sh"), str(outside / "stuck"), str(state)], capture_output=True)
+        assert stuck.returncode != 0 and not state.exists(), stuck
         outside.chmod(0o755)
     print("PASS: --purge deletes read-only folders, and touches nothing a link in them leads to")
 

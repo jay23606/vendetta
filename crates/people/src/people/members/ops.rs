@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::collections::HashSet;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
+use vendetta_library::store::remove_tree;
 
 /// Parameters for adding a person.
 pub(super) struct AddOptions<'a> {
@@ -434,23 +435,10 @@ pub(super) fn remove(
                 entry.state = State::Removing;
                 true
             }),
-            Internal::Targets => vendetta_library::store::remove_tree(&root.join("targets")),
+            Internal::Targets => remove_tree(&root.join("targets")),
             Internal::Folders => {
-                match &archive {
-                    Some(archive) => {
-                        std::fs::create_dir_all(archive.parent().context("No parent")?)?;
-                        std::fs::rename(&root, archive)
-                            .with_context(|| format!("Move {}", root.display()))?;
-                    }
-                    None => vendetta_library::store::remove_tree(&root)?,
-                }
                 let runtime = crate::people::person::admin_runtime()?;
-                vendetta_library::store::remove_tree(&crate::people::person::runtime(
-                    &runtime, name,
-                ))?;
-                vendetta_library::store::remove_tree(
-                    &crate::people::person::links_root(&runtime).join(name),
-                )
+                remove_folders(name, &root, archive.as_deref(), &runtime)
             }
             Internal::Forget => {
                 crate::people::sharing::store::change(
@@ -474,4 +462,22 @@ pub(super) fn remove(
         None => println!("Removed {name}."),
     }
     Ok(())
+}
+
+/// Deletes a person's folder, or moves it to `archive`, then their runtime folders.
+pub(super) fn remove_folders(
+    name: &str,
+    root: &Path,
+    archive: Option<&Path>,
+    runtime: &Path,
+) -> Result<()> {
+    match archive {
+        Some(archive) => {
+            std::fs::create_dir_all(archive.parent().context("No parent")?)?;
+            std::fs::rename(root, archive).with_context(|| format!("Move {}", root.display()))?;
+        }
+        None => remove_tree(root)?,
+    }
+    remove_tree(&crate::people::person::runtime(runtime, name))?;
+    remove_tree(&crate::people::person::links_root(runtime).join(name))
 }
