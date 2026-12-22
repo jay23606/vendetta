@@ -130,9 +130,9 @@ impl Router {
 
     pub(super) fn question_state(&mut self, agent: &Agent) -> Result<QuestionState> {
         // A harness with no native questions: only a dialog its screen shows,
-        // once its terminal held a message.
+        // which asks, or held a message.
         if !self.has(agent.provider.as_str(), Capability::NativeInteraction)
-            && self.screen_held.contains(&agent.conversation_key)
+            && (agent.question_pending || self.screen_held.contains(&agent.conversation_key))
         {
             let (question, unread) = self.dialog_question(agent)?;
             return Ok(QuestionState {
@@ -180,7 +180,10 @@ impl Router {
     ) -> Result<(Option<vendetta_protocol::Question>, bool)> {
         let key = &agent.conversation_key;
         let screen = self.screen_held.contains(key);
-        if (agent.state != AgentState::Input && !screen) || agent.question_pending {
+        // A question its bridge asks is the bridge's to show.
+        let native = agent.question_pending
+            && self.has(agent.provider.as_str(), Capability::NativeInteraction);
+        if (agent.state != AgentState::Input && !screen) || native {
             self.dialogs.remove(key);
             return Ok((None, false));
         }
@@ -608,11 +611,26 @@ impl Router {
                 .context("Unbound question topic")?;
             if self.questions.contains_key(key) {
                 self.show_question(key, &destination)?;
+            } else if self.not_drawn(agent) {
+                self.unannounced.insert(key.clone());
             } else {
                 self.status_notice(&destination, "Agent has a structured question. This provider/session has no active native question bridge; answer in its terminal. Ordinary messages and photos will not be typed into the dialog.")?;
             }
         }
         Ok(pending)
+    }
+
+    /// Whether the question `agent` asks may only not be drawn yet, as its
+    /// terminal, which alone shows it, is not known to for a moment.
+    fn not_drawn(&mut self, agent: &Agent) -> bool {
+        if agent.pane.is_empty() || self.has(agent.provider.as_str(), Capability::NativeInteraction)
+        {
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let young = self.young_dialogs.entry(agent.conversation_key.clone());
+        let (_, since) = young.or_insert_with(|| (String::new(), now));
+        since.elapsed() < self.dialog_drawn_wait
     }
 
     pub(super) fn request_reply(
@@ -793,7 +811,9 @@ impl Router {
     pub(super) fn sync_dialog(&mut self, index: usize, agent: &Agent) -> Result<()> {
         let key = agent.conversation_key.clone();
         if agent.state != AgentState::Input || agent.question_pending {
-            self.young_dialogs.remove(&key);
+            if !agent.question_pending {
+                self.young_dialogs.remove(&key);
+            }
             // A question, an approval or an unread session hides a dialog
             // that may still be open, and so may a terminal not known to be
             // free; any other state has none.
