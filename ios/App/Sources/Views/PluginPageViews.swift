@@ -137,7 +137,9 @@ struct PluginPageScreen: View {
     /// side, so turning the phone keeps the page and its place.
     private var barred: Bool {
         guard !wide, let data = held?.data, layout.lanes == nil else { return !wide }
-        let icons = (laid(layout.header).map { PhoneHeader.icons(data, $0.node).count } ?? 0) + (filters ? 1 : 0)
+        let header = laid(layout.header)?.node
+        // A short link takes two icons' room.
+        let icons = (header.map { PhoneHeader.icons(data, $0).count + (PhoneHeader.link(data, $0) == nil ? 0 : 2) } ?? 0) + (filters ? 1 : 0)
         let screen = UIScreen.main.bounds
         let narrow = min(screen.width, screen.height)
         return PhoneHeader.fits(title, icons: icons, width: width > 0 ? min(width, narrow) : narrow)
@@ -226,6 +228,11 @@ struct PluginPageScreen: View {
                 }
             }
         }
+        if !wide, let data, let header, let key = PhoneHeader.link(data, header.node) {
+            ToolbarItem(placement: .topBarTrailing) {
+                UiLink(label: data.nodes[key]?["label"].string ?? "", on: data.read(key).on, key: key, plugin: plugin)
+            }
+        }
         if filters, let bar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -246,8 +253,7 @@ struct PluginPageScreen: View {
     @ViewBuilder private func content(_ data: UiPage?) -> some View {
         if let data, held?.status == .open {
             if layout.needsUpdate {
-                ContentUnavailableView(
-                    "Update the app", systemImage: "arrow.down.app", description: Text("Update the app to see this page."))
+                EmptyState("Update the app", "Update the app to see this page.")
             } else {
                 // Times since each card's change, a minute at a time.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -265,9 +271,7 @@ struct PluginPageScreen: View {
                 }
             }
         } else if held?.status == .gone {
-            ContentUnavailableView(
-                "Page unavailable", systemImage: "square.dashed",
-                description: Text("The plugin that showed this page is off or no longer has it."))
+            EmptyState("Page unavailable", "The plugin that showed this page is off or no longer has it.")
         } else {
             ProgressView("Loading")
                 .accessibilityIdentifier("plugin-page-loading")
@@ -322,6 +326,13 @@ struct PhoneHeader: View {
         }
     }
 
+    /// The one short link out among them ("PR #41"), which the bar holds at its right.
+    static func link(_ data: UiPage, _ header: JSON) -> String? {
+        let links = buttons(data, header).filter { if case .url = data.read($0).on { true } else { false } }
+        guard links.count == 1, let label = data.nodes[links[0]]?["label"].string, label.count <= 12 else { return nil }
+        return links[0]
+    }
+
     /// Whether the bar shows `title` whole: centred, it has what the wider side leaves, the way back or the icons.
     static func fits(_ title: String, icons: Int, width: CGFloat) -> Bool {
         let needs = (title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold)]).width
@@ -332,7 +343,8 @@ struct PhoneHeader: View {
         let title = query == nil ? "" : (header["title"].string ?? data.title)
         let subtitle = header["subtitle"].string ?? ""
         let icons = query == nil ? Self.icons(data, header) : []
-        let buttons = Self.buttons(data, header).filter { !icons.contains($0) }
+        let link = Self.link(data, header)
+        let buttons = Self.buttons(data, header).filter { !icons.contains($0) && $0 != link }
         let search = header["search"] == true ? query : nil
         // One quiet button, as Refresh, ends the subtitle's line; others take a row of their own.
         let beside = !subtitle.isEmpty && buttons.count == 1 && data.nodes[buttons[0]]?["style"].string == "ghost"

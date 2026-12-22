@@ -554,8 +554,7 @@ struct VideoPage: View {
                 .ignoresSafeArea()
             switch playback.phase {
             case .gone(let message):
-                ContentUnavailableView(message, systemImage: "video.slash")
-                    .foregroundStyle(.white)
+                EmptyState(message).environment(\.colorScheme, .dark)
             case .failed(let message):
                 VStack(spacing: 12) {
                     Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.white)

@@ -73,11 +73,7 @@ struct UiEmpty: View {
     var node: JSON
 
     var body: some View {
-        ContentUnavailableView {
-            Text(node["title"].string ?? "")
-        } description: {
-            if let text = node["text"].string { Text(text) }
-        }
+        EmptyState(node["title"].string ?? "", node["text"].string, among: true)
     }
 }
 

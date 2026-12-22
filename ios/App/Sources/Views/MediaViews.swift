@@ -323,10 +323,7 @@ struct ChatPhotos: View {
         NavigationStack {
             ScrollView {
                 if items.isEmpty {
-                    ContentUnavailableView(
-                        "No media", systemImage: "photo.on.rectangle",
-                        description: Text("Photos and videos sent in this chat appear here."))
-                        .padding(.top, 80)
+                    EmptyState("No media", "Photos and videos sent in this chat appear here.").aloneInScroll()
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 2)], spacing: 2) {
                     ForEach(items.reversed()) { item in

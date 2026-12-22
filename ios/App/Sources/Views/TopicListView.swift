@@ -316,14 +316,11 @@ private struct ChatsTabView: View, Equatable {
                 // Before the first sync: placeholders, not a claim that nothing exists.
                 Section { ForEach(0..<4, id: \.self) { _ in SkeletonRow() } }
             } else {
-                ContentUnavailableView {
-                    Label("No agents yet", systemImage: "terminal")
-                } description: {
-                    Text("Start one, or resume one from History.")
-                } actions: {
+                EmptyState("No agents yet", "Start one, or resume one from History.") {
                     Button("New agent") { newAgent = .init() }.buttonStyle(QuietButtonStyle(primary: true))
                 }
-                .listRowBackground(Color.clear)
+                .aloneInScroll()
+                .quietListRows()
             }
         }
     }
