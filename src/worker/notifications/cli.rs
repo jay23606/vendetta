@@ -292,8 +292,14 @@ fn status(paths: &Paths) -> Result<()> {
         if let Some(installed) = replaced_binary(state.pid) {
             println!(
                 "It runs a vendetta that an install has since replaced at {}: restart it to \
-                 run the installed one ({RESTART_WORKER})",
-                installed.display()
+                 run the installed one ({RESTART_WORKER}{})",
+                installed.display(),
+                // launchd starts a stopped one again by itself.
+                if cfg!(target_os = "macos") {
+                    ""
+                } else {
+                    ", or vendetta notify stop, then start"
+                }
             );
         }
         let stale = vendetta_people::people::sandboxes::attach::stale_panes();
