@@ -11,6 +11,33 @@ use serde_json::{Value, json};
 /// unconfirmed exit; `VENDETTA_TEST_CLOSE_EXIT_MS` in a test.
 pub(super) const CLOSE_EXIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How many agents whose terminals could not be read are remembered.
+const MAX_UNREAD: usize = 256;
+
+vendetta_instance::instance_local! {
+    /// The agents, by PID and process start, whose terminals could not be
+    /// read before typing, and why: each is logged once until it is read.
+    static UNREAD: std::sync::Mutex<std::collections::HashMap<(u32, String), InputBlockReason>> =
+        std::sync::Mutex::new(std::collections::HashMap::new());
+}
+
+/// Notes what reading an agent's terminal came to; whether it is `unread` for
+/// a reason not noted before.
+fn newly_unread(pid: u32, start: &str, unread: Option<InputBlockReason>) -> bool {
+    let mut known = UNREAD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let agent = (pid, start.to_owned());
+    let Some(reason) = unread else {
+        known.remove(&agent);
+        return false;
+    };
+    if known.len() >= MAX_UNREAD && !known.contains_key(&agent) {
+        known.clear();
+    }
+    known.insert(agent, reason) != Some(reason)
+}
+
 impl Control {
     pub(super) fn controllable(&mut self, id: &str) -> Result<(Option<Pane>, Agent)> {
         self.controllable_scan(id)
@@ -157,12 +184,13 @@ impl Control {
         if agent.question_pending {
             return Err(InputBlockReason::QuestionPending);
         }
-        let start = &self
+        let start = self
             .agents
             .get(id)
             .ok_or(InputBlockReason::Unavailable)?
-            .start;
-        let inspection = vendetta_agents::agents::interactive::inspect(&agent, start)
+            .start
+            .clone();
+        let inspection = vendetta_agents::agents::interactive::inspect(&agent, &start)
             .map_err(|_| InputBlockReason::NativeInspection)?;
         if inspection
             .as_ref()
@@ -238,12 +266,21 @@ impl Control {
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree), and so may input
         // typed while what is open there is not known; native input goes.
+        let blocker = blocker.map_err(|error| {
+            let said = format!("{error:#}");
+            (InputBlockReason::from_error(error), said)
+        });
+        let unread = blocker.as_ref().err().map(|(why, _)| *why);
+        // Asked again on every look at a message that waits: said once.
+        let new = !native && newly_unread(agent.pid, &start, unread);
         match blocker {
             Ok(None) => {}
             Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
-            Err(error) => {
-                eprintln!("vendetta: reading the terminal of {id} before typing: {error:#}");
-                return Err(InputBlockReason::from_error(error));
+            Err((why, said)) => {
+                if new {
+                    eprintln!("vendetta: reading the terminal of {id} before typing: {said}");
+                }
+                return Err(why);
             }
         }
         let target = match &pane {
@@ -933,5 +970,25 @@ impl AgentProcess {
             "Agent exit was not confirmed before the deadline; outcome is uncertain, do not retry"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_that_stays_unread_is_noted_once_until_it_is_read() {
+        let _instance = vendetta_instance::Instance::new("unread-noted").enter();
+        let (screen, harness) = (
+            Some(InputBlockReason::ScreenUnread),
+            Some(InputBlockReason::HarnessUnavailable),
+        );
+        assert!(newly_unread(7, "1", screen));
+        assert!(!newly_unread(7, "1", screen));
+        assert!(newly_unread(8, "1", screen), "another agent's own");
+        assert!(newly_unread(7, "1", harness), "for another reason");
+        assert!(!newly_unread(7, "1", None));
+        assert!(newly_unread(7, "1", screen), "again, once it was read");
     }
 }
