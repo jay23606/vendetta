@@ -1168,6 +1168,7 @@ impl Router {
     }
 
     pub(super) fn sync_topic(&mut self, index: usize, agent: &Agent, master: bool) -> Result<()> {
+        self.absent.remove(&agent.conversation_key);
         ensure!(
             self.state.topics[index].provider == agent.provider,
             "Conversation provider changed; routing is blocked"
@@ -1418,6 +1419,8 @@ impl Router {
             crate::app_wire::Answerable::message(crate::app_wire::UnanswerableReason::Exited),
         )?;
         let key = self.state.topics[index].conversation_key.clone();
+        // Any other answer than that nothing has it starts the wait anew.
+        let absent = self.absent.remove(&key);
         let exited = self.exited_agent(index)?;
         // Elsewhere: in a sandbox, on another worker, or shared.
         let lost = exited.is_none()
@@ -1425,6 +1428,7 @@ impl Router {
                 || vendetta_protocol::worker_identity(&key).is_some()
                 || vendetta_protocol::peer_identity(&key).is_some());
         let agent = exited.or_else(|| self.handles.get(&key).cloned());
+        let mut nowhere = lost && agent.is_none() && self.state.topics[index].cursor.is_some();
         if let Some(agent) = agent {
             match self.drain_replies(index, &agent) {
                 Ok(Drained::All) => {}
@@ -1437,11 +1441,8 @@ impl Router {
                         && sandboxes::not_there(&error)
                         && self.state.topics[index].progress.is_empty() =>
                 {
-                    let since = *self.absent.entry(key.clone()).or_insert_with(Instant::now);
-                    if since.elapsed() < self.absent_wait {
-                        return Ok(false);
-                    }
                     self.unread.remove(&key);
+                    nowhere = true;
                 }
                 // A stopped or unreachable sandbox cannot hand over the rest of
                 // its transcript yet: the topic waits for it, untouched.
@@ -1454,10 +1455,16 @@ impl Router {
                 "Exited agent lacks a known handle for its partial final reply; topic remains open"
             );
         }
+        if nowhere {
+            let since = absent.unwrap_or_else(Instant::now);
+            if since.elapsed() < self.absent_wait {
+                self.absent.insert(key, since);
+                return Ok(false);
+            }
+        }
         self.state.topics[index].closing = true;
         self.state.topics[index].closed = true;
         self.save()?;
-        self.absent.remove(&key);
         self.handles.remove(&key);
         self.synced_titles.remove(&key);
         self.archived_names.remove(&key);
