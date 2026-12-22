@@ -1,5 +1,4 @@
-// Secrets: the worker's Secrets settings page, as crates/secrets/src/page.rs builds it
-// (docs/dev/plugin-ui-secrets.md), published as plugin `vendetta` in the
+// Secrets: the worker's Secrets settings page, published as plugin `vendetta` in the
 // `settings` slot from made-up secret_* data: a config change waiting for
 // Confirm, the providers, the vaults agents see, saves without asking, YOLO and
 // allow entries (config's read-only), grants with Revoke, the chat plugins that
@@ -8,7 +7,7 @@
 //   /secrets/pending[?off]       a config change waiting for Confirm, or none
 //   /secrets/provider?state=S    the provider's state: ready, locked, signed_out, error, none
 //   /secrets/other[?off]         another plugin's settings row ("Backups", plugin `backup`, its page an ask with a multi-line field)
-//   /secrets/shared[?off]        a joined worker's sources (docs/dev/plugin-ui-settings.md, "Where a value comes from"):
+//   /secrets/shared[?off]        a joined worker's sources:
 //                                Telegram from the coordinator (Override here), Discord set here over a shared value
 //                                (Reset to shared), YOLO the default
 //   /secrets-actions             the page actions taken, in order

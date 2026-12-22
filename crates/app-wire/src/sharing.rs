@@ -54,24 +54,6 @@ pub struct ShareTo {
     pub name: String,
 }
 
-/// Where a settings row's value comes from: a settings page's `toggle_row`
-/// bound to a config key carries it as `source` (docs/dev/plugin-ui-settings.md,
-/// "Where a value comes from"). `default`: neither layer sets it; `coordinator`:
-/// the coordinator's shared layer ("From coordinator"); `here`: this worker's
-/// config.toml ("Set here"). On the coordinator's own Settings, `coordinator`
-/// is the shared layer every worker takes.
-#[typeshare]
-#[derive(
-    Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum SettingSource {
-    #[default]
-    Default,
-    Coordinator,
-    Here,
-}
-
 /// Where a Claude login comes from: this worker's own, or the coordinator's.
 #[typeshare]
 #[derive(
