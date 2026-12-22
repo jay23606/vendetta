@@ -61,27 +61,22 @@ struct ApprovalCardView: View {
         }
     }
 
-    /// What the provider asked to run: its title, the call, and why.
+    /// What the provider asked to run: its title, then the call.
     @ViewBuilder private var call: some View {
         Text(card.title)
             .font(.callout.weight(.semibold))
             .foregroundStyle(Quiet.ink)
+            .unhyphenated()
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("approval-title")
         ApprovalCall(card: card)
-        if let reason = card.reason {
-            Text(reason)
-                .font(.footnote)
-                .foregroundStyle(Quiet.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("approval-reason")
-        }
     }
 
     private var header: some View {
         AskHeader {
             KindIcon(symbol: ToolIcon.symbol(card.kind), color: Color(uiColor: Quiet.kindUI(card.kind)))
-            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
+            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2).unhyphenated()
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -161,7 +156,7 @@ struct ApprovalCardView: View {
 }
 
 /// A call as every screen draws it, whole: its file, its command, an edit's lines, then its other arguments,
-/// each folded by itself.
+/// each folded by itself, and last why the provider asks.
 struct ApprovalCall: View {
     let card: ApprovalCard
 
@@ -183,7 +178,14 @@ struct ApprovalCall: View {
             }
             if let code = card.code { ApprovalCode(code: code, folded: card.codeFolded) }
             if !card.diff.isEmpty { ApprovalDiff(lines: card.diff, folded: Int(card.diffFolded)) }
-            if let args = card.args { ApprovalCode(code: args, folded: card.argsFolded, id: "approval-args") }
+            if let args = card.args { ApprovalCode(code: args, folded: card.argsFolded, arguments: true, id: "approval-args") }
+            if let reason = card.reason {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(Quiet.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("approval-reason")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -231,7 +233,7 @@ struct AskHeader<Asks: View>: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) { needs }
-                HStack(spacing: 6) { asks }
+                HStack(alignment: .firstTextBaseline, spacing: 6) { asks }
             }
         }
         .accessibilityElement(children: .combine)
@@ -270,13 +272,15 @@ struct ApprovalNote: View {
 struct ApprovalCode: View {
     let code: String
     let folded: String?
+    /// Whether it is `name: value` a line each, a row of its own for every one.
+    var arguments = false
     var id = "approval-code"
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(open || folded == nil ? code : folded!)
+            words(open ? code : folded ?? code)
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(Quiet.ink)
                 .unhyphenated()
@@ -296,7 +300,78 @@ struct ApprovalCode: View {
         .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule))
     }
 
+    @ViewBuilder private func words(_ text: String) -> some View {
+        if arguments {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(ApprovalArgument.all(text).enumerated()), id: \.offset) { ApprovalArgumentRow(argument: $1) }
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(text)
+        }
+    }
+
     static func lines(_ text: String) -> Int { text.split(separator: "\n", omittingEmptySubsequences: false).count }
+}
+
+/// One argument of a call: its name, and its value's lines.
+struct ApprovalArgument: Equatable {
+    var name: String
+    var value: [String]
+    /// A value of several lines stands beneath its name.
+    var beneath = false
+
+    /// Those of `text`: `name: value` a line, or `name:` over lines that begin with two spaces.
+    static func all(_ text: String) -> [Self] {
+        var all: [Self] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if !all.isEmpty, line.hasPrefix("  ") || line.isEmpty {
+                all[all.count - 1].value += pieces(line.dropFirst(2))
+                all[all.count - 1].beneath = true
+            } else if let colon = line.firstIndex(of: ":") {
+                let value = line[line.index(after: colon)...]
+                let lines = value.isEmpty ? [] : pieces(value.hasPrefix(" ") ? value.dropFirst() : value)
+                all.append(.init(name: String(line[...colon]), value: lines, beneath: lines.count > 1))
+            } else {
+                all.append(.init(name: "", value: pieces(line)))
+            }
+        }
+        return all
+    }
+
+    /// A value's own breaks, of any kind, each a line set in as the others.
+    private static func pieces(_ text: Substring) -> [String] {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+    }
+}
+
+/// An argument on one line where it fits, else its name with the value set in beneath, wrapped lines too: only a
+/// name stands at the edge.
+private struct ApprovalArgumentRow: View {
+    let argument: ApprovalArgument
+
+    var body: some View {
+        if argument.beneath || argument.value.isEmpty {
+            beneath
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(([argument.name].filter { !$0.isEmpty } + argument.value).joined(separator: " ")).lineLimit(1)
+                beneath
+            }
+        }
+    }
+
+    private var beneath: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !argument.name.isEmpty { Text(argument.name).fixedSize(horizontal: false, vertical: true) }
+            ForEach(Array(argument.value.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(verbatim: "  ").accessibilityHidden(true)
+                    Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
 }
 
 /// An edit's lines, taken out and put in, folded like a command.
@@ -361,7 +436,7 @@ private struct FoldToggle: View {
                 .foregroundStyle(Quiet.ink2)
                 .labelStyle(.titleAndIcon)
                 .frame(minHeight: 28)
-                .contentShape(Rectangle())
+                .tapArea(above: 6, below: 10)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("approval-fold")

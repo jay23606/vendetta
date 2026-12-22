@@ -788,7 +788,7 @@ struct UiTeamTree: View {
                 .foregroundStyle(Quiet.muted)
                 .monospacedDigit()
                 .padding(.horizontal, 12)
-                .frame(minHeight: 28)
+                .frame(minHeight: 32)
                 // The room between the cards above and below.
                 .tapArea(above: 6, below: 6)
             }

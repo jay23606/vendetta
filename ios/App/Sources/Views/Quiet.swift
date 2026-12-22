@@ -564,6 +564,16 @@ private struct RowRule: ViewModifier {
 }
 
 /// What takes a tap, larger than what is drawn.
+private struct TapHeight: Shape {
+    var below: CGFloat
+    var sides: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let above = max(0, 44 - rect.height - below)
+        return Path(CGRect(x: rect.minX - sides, y: rect.minY - above, width: rect.width + 2 * sides, height: rect.height + above + below))
+    }
+}
+
 private struct TapArea: Shape {
     var above: CGFloat
     var below: CGFloat
@@ -586,6 +596,11 @@ extension View {
     /// Takes a finger's taps this far past what is drawn; the layout around it leaves that room free.
     func tapArea(above: CGFloat = 0, below: CGFloat = 0, sides: CGFloat = 0) -> some View {
         contentShape(TapArea(above: above, below: below, sides: sides))
+    }
+
+    /// Takes a finger's taps on 44 pt: this far beneath what is drawn, and as far above as that still needs.
+    func tapHeight(below: CGFloat, sides: CGFloat = 0) -> some View {
+        contentShape(TapHeight(below: below, sides: sides))
     }
 
     /// A row's middle line, 14 pt: what it asks, its last words, a thing's detail.

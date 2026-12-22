@@ -382,7 +382,7 @@ private struct ChatsTabView: View, Equatable {
                         RouteLink(route: .project(section.title), button: true) {
                             Text("See all \(section.topics.count) agents")
                                 .secondLine(weight: .medium)
-                                .frame(minHeight: 40)
+                                .frame(minHeight: 44)
                                 .padding(.leading, Quiet.Metrics.icon + Quiet.Metrics.iconGap)
                         }
                         .listRowInsets(TopicRow.insets)

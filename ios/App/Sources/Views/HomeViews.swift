@@ -870,7 +870,7 @@ struct TeamChoicesSheet: View {
         switch result {
         case .success(let choices):
             editor.loaded(choices)
-            failure = model.launchOptions == nil ? "Vendetta did not list the providers." : nil
+            failure = model.launchOptions == nil ? "Vendetta did not list the harnesses." : nil
         case .failure(let error):
             failure = error.message
         }
@@ -914,6 +914,7 @@ struct ManagerPicker: View {
             .filter { candidate in !joining.contains(candidate.id) && !joining.contains { state.under(candidate.id, $0) } }
         let managers = candidates.filter(\.manager)
         let others = candidates.filter { !$0.manager }
+        let searched = !query.trimmingCharacters(in: .whitespaces).isEmpty
         NavigationStack {
             List {
                 Section(label: members.count == 1 ? "Joining" : "Joining · \(members.count)") {
@@ -934,8 +935,12 @@ struct ManagerPicker: View {
                     .quietFormRows()
                 }
                 if candidates.isEmpty {
-                    EmptyState("No agent can manage them", "The Master and agents in their teams can't manage them.", among: true)
-                        .quietFormRows()
+                    EmptyState(
+                        searched ? "No matches" : "No agent can manage them",
+                        searched ? "No agent that can manage them matches “\(query)”." : "The Master and agents in their teams can't manage them.",
+                        among: true
+                    )
+                    .quietFormRows()
                 }
             }
             .quietForm()
@@ -1024,19 +1029,29 @@ struct ManagersSheet: View {
         let theirs = current.compactMap { state.topics[$0] }
         let others = state.tree(filter: query).sections.flatMap(\.topics)
             .filter { $0.id != topic && !$0.master && !current.contains($0.id) && !state.under($0.id, topic) }
+        let searched = !query.trimmingCharacters(in: .whitespaces).isEmpty
         NavigationStack {
             List {
                 if !theirs.isEmpty {
                     Section(label: "Its managers") { ForEach(theirs) { row($0, picked: picked) } }.quietFormRows()
                 }
-                Section {
-                    ForEach(others) { row($0, picked: picked) }
-                } header: {
-                    ListLabel("Agents")
-                } footer: {
-                    Text("It shows beneath each of its managers, and each hears what it does. Vendetta tells the managers added and removed.")
+                if others.isEmpty {
+                    EmptyState(
+                        searched ? "No matches" : "No other agent can manage it",
+                        searched ? "No other agent that can manage it matches “\(query)”." : "The Master and agents in its team can't manage it.",
+                        among: true
+                    )
+                    .quietFormRows()
+                } else {
+                    Section {
+                        ForEach(others) { row($0, picked: picked) }
+                    } header: {
+                        ListLabel("Agents")
+                    } footer: {
+                        Text("It shows beneath each of its managers, and each hears what it does. Vendetta tells the managers added and removed.")
+                    }
+                    .quietFormRows()
                 }
-                .quietFormRows()
             }
             .quietForm()
             .searchable(text: $query, prompt: "Agents")
