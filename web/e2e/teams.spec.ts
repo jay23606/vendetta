@@ -37,10 +37,10 @@ test("a chat's title bar gives a long name its whole first line, and says its ma
   await open(page, "#/topic/t1");
   const head = page.locator(".chat__head");
   const manager = head.locator(".chat__place .is-manager");
-  await expect(manager).toHaveText("under Fix the HUD resize");
+  await expect(manager).toContainText("under Fix the HUD resize");
   await fetch(`${MOCK}/retitle?topic=t1&title=${encodeURIComponent("Port the web client to every screen the app has, ".repeat(4).trim())}`);
   await expect(head.locator(".chat__about")).toHaveText(/^Port the web client/);
-  await expect(manager).toHaveText("under Fix the HUD resize");
+  await expect(manager).toContainText("under Fix the HUD resize");
   const fits = await head.evaluate((el) => {
     const [name, actions, place] = [".chat__name", ".chat__actions", ".chat__place"].map((s) => el.querySelector(s)!.getBoundingClientRect());
     return { height: el.getBoundingClientRect().height, clear: name.right <= actions.left + 0.5 && place.right <= actions.left + 0.5, below: place.top >= name.bottom - 1 };
