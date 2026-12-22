@@ -182,6 +182,17 @@ struct UiSpanLine: View {
     var wraps = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    init(node: JSON, now: Date, wraps: Bool = false) {
+        self.node = node
+        self.now = now
+        self.wraps = wraps
+    }
+
+    /// Parts alone, as a picker's options have.
+    init(spans: [JSON], now: Date) {
+        self.init(node: ["spans": .array(spans)], now: now)
+    }
+
     static func draws(_ node: JSON) -> Bool {
         node["spans"].array?.isEmpty == false || named(node) != nil || (node["title"].string != nil && node["kicker"].string?.isEmpty == false)
     }
