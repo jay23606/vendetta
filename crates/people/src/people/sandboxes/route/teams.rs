@@ -1,11 +1,12 @@
 //! Team, mute, update-setting, and member deletion calls routed by agent key.
 
+use super::listings::sandbox_history;
 use super::{Handle, host_key, link, timeout, unwrap_key, wrap};
 use crate::people::sandboxes::link::Links;
 use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 use std::sync::Arc;
-use vendetta_protocol::sandbox_identity;
+use vendetta_protocol::{sandbox_identity, sandbox_key};
 
 /// Calls naming agents by key, in `fields`: all of one sandbox, or none.
 /// A host manager's team, which may hold sandbox agents, stays on the host:
@@ -169,7 +170,8 @@ pub(super) fn set_team_updates(
 
 /// `delete_agent` of a sandbox agent: a host manager may delete its own
 /// member, unless another manager leads it too, as on the host; once
-/// deleted, it leaves the host's teams and mutes.
+/// deleted, its topics and chats here go as the host's own agent's do, and it
+/// leaves the host's teams and mutes.
 fn delete_member(
     control: &mut dyn Handle,
     links: &Arc<Links>,
@@ -192,6 +194,7 @@ fn delete_member(
     } else {
         false
     };
+    let entry = exited_entry(links, &key);
     let result = match forward_keys(control, links, "delete_agent", args, fields, led) {
         // One its sandbox no longer knows, such as a Master that ended before
         // its first turn, whose chats remain here: the host deletes those.
@@ -201,6 +204,14 @@ fn delete_member(
     if let Some(deleted) = &result
         && deleted["deleted"] == true
     {
+        // The sandbox deleted it: what the host cannot settle never says otherwise.
+        let settled = entry.map(|entry| {
+            let plan = vendetta_agents::agents::deletion::exited(&control.server_key()?, entry)?;
+            control.carry_out_deletion(&plan)
+        });
+        if let Some(Err(error)) = settled {
+            eprintln!("Deleting the chats of {key}: {error:#}");
+        }
         let gone = |stored: &str| stored == key;
         let _ = vendetta_agents::agents::teams::update(|teams| Ok(teams.forget(gone)));
         let _ = vendetta_agents::agents::mutes::update(|mutes| {
@@ -210,6 +221,29 @@ fn delete_member(
         vendetta_agents::agents::relay::acted(None, std::slice::from_ref(&key));
     }
     Ok(result)
+}
+
+/// The entry the host's deletion of sandbox agent `key` takes, read before the
+/// sandbox forgets it: its conversation and last process, as it lists them.
+fn exited_entry(links: &Arc<Links>, key: &str) -> Option<vendetta_agents::agents::history::Entry> {
+    let (name, inner) = sandbox_identity(key)?;
+    let link = link(links, name).ok()?;
+    let find = || {
+        let (_, history) = sandbox_history(&link, usize::MAX);
+        let agents = link.snapshot().agents;
+        let known = agents
+            .iter()
+            .chain(&history)
+            .find(|one| one["conversation_key"] == inner || one["process_key"] == inner)?;
+        vendetta_agents::agents::lifecycle::exited_entry(
+            &sandbox_key(name, known["conversation_key"].as_str()?)?,
+            &sandbox_key(name, known["process_key"].as_str()?)?,
+        )
+    };
+    find().or_else(|| {
+        link.refresh_now(links);
+        find()
+    })
 }
 
 pub(super) fn is_unknown_agent(error: &anyhow::Error) -> bool {
