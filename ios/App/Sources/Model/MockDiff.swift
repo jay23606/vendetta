@@ -493,18 +493,19 @@ extension MockSocket {
         switch page {
         case "changes":
             let (add, del) = branchFiles.map(counts).reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
-            nodes["head"] = ["kind": "header", "title": "Changes", "subtitle": "2 changes · 1 with open comments", "search": true,
+            nodes["head"] = ["kind": "header", "title": "Changes", "subtitle": "1 open change · 1 with open comments", "search": true,
                              "search_label": "Search changes"]
             nodes["row:\(diffChange)"] = [
                 "kind": "row", "title": .string(title), "project": ["name": "vendetta"],
-                "spans": [["text": "link-backoff", "faint": true], ["text": "Open", "tone": "accent"], ["text": .string("+\(add) −\(del)"), "mono": true],
-                          ["text": "1 comment", "tone": "ask"], ["time": ago(12), "style": "age"]],
+                "spans": [["text": "Open", "tone": "accent"], ["text": "1 comment", "tone": "ask"], ["text": "Release lead", "faint": true],
+                          ["text": "link-backoff", "faint": true], ["text": .string("+\(add) −\(del)"), "mono": true],
+                          ["time": ago(12), "style": "age"]],
                 "facets": ["state": ["open"], "project": ["vendetta"], "agent": ["t2"]],
                 "search": [.string(title), "link-backoff"], "on": ["page": .string("change-\(diffChange)")],
             ]
             nodes["row:b21e0"] = [
                 "kind": "row", "title": "Checkout totals round per line", "project": ["name": "shop"],
-                "spans": [["text": "totals-per-line", "faint": true], ["text": "Merged", "tone": "ok"], ["text": "+18 −6", "mono": true],
+                "spans": [["text": "Merged", "tone": "ok"], ["text": "totals-per-line", "faint": true], ["text": "+18 −6", "mono": true],
                           ["time": ago(60 * 26), "style": "age"]],
                 "facets": ["state": ["merged"], "project": ["shop"], "agent": []],
                 "search": ["Checkout totals"], "on": ["page": "change-b21e0"],
@@ -577,7 +578,7 @@ extension MockSocket {
             nodes["top"] = root(["head", "back"] + keys)
             return (commit.subject, nodes)
         case "work-\(diffChange)":
-            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "Release lead · uncommitted in ~/projects/vendetta-wt/link-backoff"]
+            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "link-backoff → main · uncommitted"]
             nodes["views"] = views(2)
             nodes["uncommitted"] = [
                 "kind": "notice", "kicker": "Not committed yet", "tone": "ask",
@@ -590,11 +591,13 @@ extension MockSocket {
             nodes["top"] = root(["head", "views", "uncommitted", "read"] + keys)
             return ("Uncommitted · \(title)", nodes)
         case "turn-\(diffChange)":
-            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "Release lead · changed since this turn began"]
+            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "link-backoff → main · this turn"]
             nodes["views"] = views(3)
+            nodes["began"] = ["kind": "row", "kicker": "Turn began",
+                              "spans": [["time": ago(4), "style": "age"], ["text": "read again when you open this view or the agent's turn ends", "faint": true]]]
             let item = { (path: String) in "change \(diffChange) this turn · \(path)" }
             let keys = files(&nodes, page: page, Array(workFiles.prefix(1)), [], item: item)
-            nodes["top"] = root(["head", "views"] + keys)
+            nodes["top"] = root(["head", "views", "began"] + keys)
             return ("This turn · \(title)", nodes)
         default:
             return nil
