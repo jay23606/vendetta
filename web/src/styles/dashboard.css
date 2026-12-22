@@ -251,10 +251,10 @@
   -webkit-line-clamp: 4;
   color: var(--ink);
 }
-.dash-card__line.is-expanded {
-  display: block;
-  -webkit-line-clamp: unset;
-  white-space: pre-wrap;
+.dash-card__opened {
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
 }
 /* The rest of a reply, at the end of its second line. */
 .dash-card__reply {
@@ -275,7 +275,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.dash-card__line:not(.is-expanded) + .dash-card__reply-toggle {
+.dash-card__line + .dash-card__reply-toggle {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -370,7 +370,8 @@
   display: inline-flex;
   gap: 2px;
   padding-left: 6px;
-  background: var(--panel);
+  /* Over its own line only: the line above keeps the feet of its letters. */
+  background: linear-gradient(var(--panel), var(--panel)) 0 50% / 100% var(--row-line-2) no-repeat;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-short) var(--ease-out);

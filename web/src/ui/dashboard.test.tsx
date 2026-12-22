@@ -316,9 +316,9 @@ describe("desktop", () => {
     await mock(`/say?topic=t4&text=${encodeURIComponent(longReply)}`);
     await waitFor(() => expect(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" })).toBeInTheDocument());
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" }));
-    expect(cardEl("Checkout copy").querySelector(".dash-card__line")).toHaveClass("is-expanded");
+    expect(cardEl("Checkout copy").querySelector(".dash-card__opened")).toHaveTextContent(longReply);
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Show less" }));
-    expect(cardEl("Checkout copy").querySelector(".dash-card__line")).not.toHaveClass("is-expanded");
+    expect(cardEl("Checkout copy").querySelector(".dash-card__opened")).toBeNull();
 
     // Inline reply composer sends to that agent's topic without leaving Overview.
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Reply to Checkout copy" }));

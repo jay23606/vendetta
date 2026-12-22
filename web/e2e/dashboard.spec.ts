@@ -94,7 +94,7 @@ test.describe("desktop", () => {
     // Inline reply expand + inline composer on Product photos.
     const photos = lane(page, "Ready").getByRole("group", { name: "Product photos" });
     await photos.getByRole("button", { name: "Read more" }).click();
-    await expect(photos.locator(".dash-card__line")).toHaveClass(/is-expanded/);
+    await expect(photos.locator(".dash-card__opened")).toBeVisible();
     await photos.getByRole("button", { name: "Reply to Product photos" }).click();
     await photos.getByRole("textbox", { name: "Message to Product photos" }).fill("Looks great, wrap up");
     await photos.getByRole("button", { name: "Send" }).click();

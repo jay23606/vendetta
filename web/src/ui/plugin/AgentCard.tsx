@@ -15,6 +15,7 @@ import { store, useApp } from "../../model/store";
 import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
 import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, StateGlyph, UnreadBadge, colorStyle, colored, cx, entryPlace, separator, useMenu, usePlace, useProjectColor } from "../common";
 import { useStrip } from "../chat/strip";
+import { Markdown } from "../Markdown";
 import { useRowWords } from "../rowWords";
 import { Age } from "./motion";
 import { UiIcon } from "./icons";
@@ -98,6 +99,13 @@ function Todo({ done, total }: { done: number; total: number }) {
     </span>
   );
 }
+
+/** The whole reply, as its chat shows it. */
+const Opened = ({ text }: { text: string }) => (
+  <div className="dash-card__opened">
+    <Markdown text={text} />
+  </div>
+);
 
 /** Said at the line's end instead. */
 const UNDER = ["manager"] as const;
@@ -307,12 +315,12 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   } else if (!ended && activeReply) {
     line = (
       <div className="dash-card__reply">
-        <p className={cx("dash-card__line", replyExpanded && "is-expanded")}>{activeReply}</p>
+        {replyExpanded ? <Opened text={activeReply} /> : <p className="dash-card__line">{activeReply}</p>}
         {canExpandReply && more("Read more", "Show less")}
       </div>
     );
   } else if (ended && replyExpanded && fullReply.text) {
-    line = <p className="dash-card__line is-expanded">{fullReply.text}</p>;
+    line = <Opened text={fullReply.text} />;
   }
 
   const submitReply = (event: React.FormEvent) => {

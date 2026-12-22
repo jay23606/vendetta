@@ -204,6 +204,19 @@ function agentCommands(topic: string): J {
   return { live: list.live, commands: [...list.commands, ...vendettaCommands].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
 }
 
+/** Markdown as one plain paragraph, a table's cells apart, as the worker shortens a message. */
+function excerpt(text: string): string {
+  let row = false;
+  const lines = text.replace(/\*\*|`/g, "").split("\n").map((line) => {
+    const cells = line.trim().startsWith("|") ? line.split("|").map((cell) => cell.trim()).filter(Boolean) : undefined;
+    if (cells?.every((cell) => /^[-:]+$/.test(cell))) return "";
+    const said = cells ? `${row ? "· " : ""}${cells.join(" · ")}` : line.replace(/^#+ /, "");
+    row = !!cells;
+    return said;
+  });
+  return lines.join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
+}
+
 /** A live agent's newest prompts and replies, as one plain paragraph each. */
 export function peekOf(e: J): J[] {
   const said = messages
@@ -212,7 +225,7 @@ export function peekOf(e: J): J[] {
     // Never the agent's thinking.
     .map((m) => ({ ...m, text: m.responses ? (m.responses.filter((_: string, i: number) => !m.thinking?.includes(i)).at(-1) ?? "") : m.text }))
     .filter((m) => m.text)
-    .map((m) => ({ owner: m.from === "owner", response: false, text: String(m.text).replace(/[*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 400), ts_ms: m.ts }));
+    .map((m) => ({ owner: m.from === "owner", response: false, text: excerpt(String(m.text)), ts_ms: m.ts }));
   if (e.state === "running") said.push({ owner: false, response: true, text: custom.runningLine?.(e.topic) ?? "Wiring the ranking into the overview next.", ts_ms: Date.now() });
   return said.slice(-3);
 }
