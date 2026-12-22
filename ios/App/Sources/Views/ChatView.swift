@@ -172,10 +172,10 @@ struct ChatView: View {
                         done: { finding = nil })
                 }
                 ConnectionBanner()
-                // Its card in the chat says it, and answers it, where there is one. Out of reach, nobody knows
-                // what it waits on.
+                // Its card in the chat says it where there is one, and answers it or says that the terminal does.
+                // Out of reach, nobody knows what it waits on.
                 if let info, info.state == .approval, gone == nil,
-                    !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
+                    !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && ($0.approval?.terminal == true || drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true) }) {
                     ChatApprovalBanner(info: info)
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {

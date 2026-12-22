@@ -375,6 +375,18 @@ mod tests {
         );
         // Only its terminal answers: an approval's words are not the chat's last ones.
         assert_eq!(asking(vec![said("1")], Approval), Some((None, None)));
+        // One its card tells of is named, with nothing to press.
+        let told = |decision| {
+            let mut told = approval("1", "mkdir -p exp", decision);
+            told["approval"]["terminal"] = json!(true);
+            told["buttons"] = json!([]);
+            vec![told, said("2")]
+        };
+        assert_eq!(
+            asking(told(None), Approval),
+            Some((None, Some("Wants to run mkdir -p exp".into())))
+        );
+        assert_eq!(asking(told(Some("closed")), Approval), Some((None, None)));
         assert_eq!(
             asking(
                 vec![question("1", "Which port?", true), said("2")],

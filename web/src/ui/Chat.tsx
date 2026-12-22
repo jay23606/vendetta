@@ -441,7 +441,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {refreshPull.indicator}
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
-        <MessageBox topic={topic} info={info} away={unheard} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
+        <MessageBox topic={topic} info={info} away={unheard} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))} told={messages.some((m) => !!m.approval?.terminal && !m.approval.decision)}>
           {voiceHere ? (
             <VoicePanel />
           ) : topic && info?.ended && info.state === "exited" ? (
