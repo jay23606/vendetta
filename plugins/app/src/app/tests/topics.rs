@@ -386,6 +386,16 @@ fn a_shared_project_is_its_own_group_with_its_sharer_and_its_chats_say_who_share
         "sandbox": {"name": "groceries", "state": "running"}})),
         "{groups:?}"
     );
+    // Each is pinned by its own title.
+    for pinned in ["groceries · Georgi", "groceries"] {
+        state.set_owner_pins(vendetta_protocol::rpc::teams::Pins {
+            agents: Vec::new(),
+            projects: vec![pinned.to_owned()],
+        });
+        state.flush_list();
+        let list = state.snapshot_json()["list"].clone();
+        assert_eq!(list["sections"][1]["title"], pinned, "{list}");
+    }
 }
 
 /// A record's group titles its chats and notices by the record's name, never

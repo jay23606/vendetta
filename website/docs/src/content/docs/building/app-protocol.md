@@ -125,7 +125,7 @@ Events (`type`):
 - `list` `{master?, sections}`: the [chat list](#chat-list), whole, replacing the last; sent
   only when it changed.
 - `pinned` `{agents, projects}`: the owner's pins, both lists whole, replacing the last:
-  `agents` topic IDs in the order pinned, `projects` names in pin order. Clients read them
+  `agents` topic IDs in the order pinned, `projects` titles in pin order. Clients read them
   for Pin or Unpin and for moving a pinned project, never to sort: the `list` is in order.
 - `projects` `{}`: a project record changed (its name, colour, default place, or checkouts):
   read `agents projects` again.
@@ -438,8 +438,8 @@ Master's chats, one not exited first, then the newest created; the others are in
 `sections` are every project home lists, each once by `id`, chats or not, so clients add
 none, each `{id, title, rows}`: `id` the group's ID (`ungrouped` for chats in none, titled
 `Other`), else `project:NAME` for a project no group names; `title` the group's or project's
-name, shown as given. A project shared with this person is titled with its name too, so it
-and one of their own can share a title; clients mark its sharer beside it, from the group.
+name, shown as given. A project shared with this person is titled `NAME · SHARER`
+(`groceries · Ana`), which is its name among the pins too, apart from one of their own of that name.
 In this order:
 
 - Chats, always, with no rows when it has no chats (`id` its group's, else `chats`).
