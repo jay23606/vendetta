@@ -1,4 +1,4 @@
-/* MARK: Screens */
+/* MARK: Screens: a title bar, then one column of sections and rows, the same on every one. */
 
 .screen {
   display: flex;
@@ -6,20 +6,34 @@
   flex: 1;
   min-height: 0;
 }
+/* The title bar: what the screen is and how much is in it, then what can be done here. */
 .screen__head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  min-height: 52px;
-  padding: 0 var(--space-sm) 0 var(--space-md);
+  gap: 10px;
+  min-height: var(--bar);
+  padding: 0 12px 0 18px;
   border-bottom: 1px solid var(--line);
 }
 .screen__head h1 {
+  flex: none;
   font-size: var(--text-lg);
   line-height: 1.2;
 }
+.screen__sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .screen__spacer {
   flex: 1;
+}
+.screen__head .search {
+  width: min(240px, 34vw);
 }
 .screen__body {
   flex: 1;
@@ -30,8 +44,225 @@
   overflow: hidden;
   display: flex;
 }
+/* A list beside what is open from it. */
 .screen__body--split {
   display: grid;
   grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
   overflow: hidden;
+}
+/* What is read down one column: as wide as a chat's. */
+.screen__col {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: var(--space-lg) var(--space-lg) var(--space-2xl);
+}
+
+/* MARK: Sections: a name and its count over their rows */
+
+.q-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+  margin: 28px 0 6px;
+}
+:is(.screen__col, section):first-child > .q-section:first-child,
+.screen__col > .q-section:first-child {
+  margin-top: 0;
+}
+.q-section__title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.q-section__title .num {
+  margin-left: 4px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.q-section__end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin-left: auto;
+}
+
+/* MARK: Rows one under another: a hairline between each two, and the pointer's ground reaching past their words */
+
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+.rows > * {
+  position: relative;
+}
+.rows > * + *::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  inset-inline: 10px;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+/* A row: what leads it, its title with what stands at the line's end, then its facts in one grey. */
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+:is(a, button).item {
+  cursor: pointer;
+}
+:is(a, button).item:hover:not(:disabled) {
+  background: var(--hover);
+}
+.item.is-on {
+  background: var(--fill);
+}
+.item:focus-visible {
+  outline-offset: -2px;
+}
+.item__lead {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--glyph);
+  height: var(--row-line);
+  color: var(--ink-2);
+}
+.item__body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.item__line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.item__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-row);
+  font-weight: 500;
+  line-height: var(--row-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item__sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: var(--row-line-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A sentence about a setting wraps where a fact would be cut. */
+.item__sub.is-prose {
+  line-height: 1.45;
+  white-space: normal;
+}
+.item__end {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--row-line-2);
+  white-space: nowrap;
+}
+/* A switch, a menu, or a button at the end, in the middle of the row's height. */
+.item__control {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  align-self: center;
+}
+
+/* MARK: Cards: something the owner answers, or a block with an edge of its own */
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+.card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.card__title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-row);
+  font-weight: 600;
+  line-height: var(--row-line);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card__end {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* A command to allow, or code in passing. */
+.card__code {
+  display: block;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--code);
+  color: var(--ink);
+  font: 400 var(--text-xs) / 1.55 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 640px) {
+  .screen__col {
+    padding: var(--space-md) var(--space-md) var(--space-2xl);
+  }
+  .item {
+    min-height: 44px;
+  }
 }

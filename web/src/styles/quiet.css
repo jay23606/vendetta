@@ -10,32 +10,8 @@
 .state-dot.is-mono.tone-alarm {
   --tone: var(--tone-alarm);
 }
-/* MARK: Section label */
+/* MARK: Counts by state */
 
-.q-section {
-  margin-top: var(--section-above);
-  padding-bottom: var(--section-below);
-  border-bottom: 1px solid var(--line);
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-.q-section__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.q-section__end {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2xs);
-}
 .q-counts {
   display: inline-flex;
   align-items: center;
