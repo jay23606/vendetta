@@ -26,6 +26,7 @@ import owned_worker  # noqa: E402
 from fixtures import tmux_end  # noqa: E402
 import tmux_control  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
+from fixtures import claude_keys  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
@@ -206,6 +207,7 @@ def main():
         assert call('send_message', {'id': agent['id'], 'text': HELD_PROMPT}).get('submitted') is True
         wait(lambda: HELD_LAUNCHED in screen() and DIALOG in screen(), lambda: f'No dialog of the second subagent:\n{screen()}', timeout=60)
         wait(lambda: state('approval'), lambda: f'Its dialog did not read as an approval: {claude()}\n{screen()}')
+        claude_keys.taken(screen, lambda key: tmux('send-keys', '-t', 'permission', key), lambda: f'The dialog took no key:\n{screen()}')
         tmux('send-keys', '-t', 'permission', '1')
         wait(lambda: (project / 'owned-held.txt').exists(), lambda: f'The allowed call did not run:\n{screen()}', timeout=60)
         running = wait(lambda: state('running'), lambda: f'A call that runs still reads as asking: {claude()}\n{screen()}')
