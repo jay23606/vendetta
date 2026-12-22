@@ -93,7 +93,9 @@ struct Fleet {
     name: String,
     /// The last snapshot, or none when the plugin is off there.
     snapshot: Option<Snapshot>,
-    /// When it was last linked; set while it is not.
+    /// When it last answered.
+    heard_ms: i64,
+    /// When it first missed an answer; set until the next one.
     gone_since: Option<i64>,
 }
 
@@ -167,7 +169,11 @@ fn remote_loop(client: Client, remote: Arc<Mutex<Remote>>) {
         }
         match client.call_timeout("fleet_resources", json!({}), Duration::from_secs(30)) {
             Ok(answer) => fleet_answer(&mut remote.lock().unwrap().fleet, &answer, now_ms()),
-            Err(error) => eprintln!("vendetta-resources: fleet: {error:#}"),
+            Err(error) => {
+                eprintln!("vendetta-resources: fleet: {error:#}");
+                // Nobody answered: what is held ages like a late host's.
+                fleet_answer(&mut remote.lock().unwrap().fleet, &json!({}), now_ms());
+            }
         }
         if client.closed() {
             return;
@@ -193,6 +199,7 @@ fn fleet_answer(fleet: &mut BTreeMap<String, Fleet>, answer: &Value, now: i64) {
             let entry = fleet.entry(id.to_owned()).or_insert_with(|| Fleet {
                 name: name.to_owned(),
                 snapshot: None,
+                heard_ms: 0,
                 gone_since: None,
             });
             entry.name = name.to_owned();
@@ -213,6 +220,7 @@ fn fleet_answer(fleet: &mut BTreeMap<String, Fleet>, answer: &Value, now: i64) {
             Fleet {
                 name: name.to_owned(),
                 snapshot,
+                heard_ms: now,
                 gone_since: None,
             },
         );
@@ -224,14 +232,28 @@ fn fleet_answer(fleet: &mut BTreeMap<String, Fleet>, answer: &Value, now: i64) {
     }
 }
 
+/// How long a host that stopped answering keeps its last figures on the page: a busy one
+/// often answers too late, and is back within a pass or two.
+const HOLD_MS: i64 = 10 * 60_000;
+
 /// Every host as the page shows it: this one first, then the others by name.
-fn views(this: &Snapshot, remote: &Remote) -> Vec<HostView> {
+fn views(this: &Snapshot, remote: &Remote, now: i64) -> Vec<HostView> {
     let mut own = this.clone();
     own.sandboxes = remote.sandboxes.clone();
     let mut others: Vec<HostView> = remote
         .fleet
         .values()
         .map(|entry| match (&entry.snapshot, entry.gone_since) {
+            (Some(snapshot), Some(_))
+                if snapshot.cpu.is_some() && now - entry.heard_ms < HOLD_MS =>
+            {
+                HostView {
+                    snapshot: snapshot.clone(),
+                    state: State::Late {
+                        heard_ms: entry.heard_ms,
+                    },
+                }
+            }
             (_, Some(since_ms)) => HostView {
                 snapshot: Snapshot {
                     name: entry.name.clone(),
@@ -278,7 +300,7 @@ fn answer(call: &ServiceCall, this: &Snapshot, remote: &Remote) -> Result<Value>
             Ok(serde_json::to_value(own)?)
         }
         "summary" => Ok(
-            json!({"hosts": views(this, remote).iter().map(HostView::summary).collect::<Vec<_>>()}),
+            json!({"hosts": views(this, remote, now_ms()).iter().map(|v| v.summary(now_ms())).collect::<Vec<_>>()}),
         ),
         other => anyhow::bail!("resources has no method {other}"),
     }
@@ -356,7 +378,7 @@ fn publish(
     remote: &Mutex<Remote>,
     nav: &mut page::Nav,
 ) -> Result<()> {
-    let hosts = views(&host.snapshot, &remote.lock().unwrap());
+    let hosts = views(&host.snapshot, &remote.lock().unwrap(), now_ms());
     client.call_timeout("ui_set_page", page::build(&hosts, now_ms()), CALL_TIME)?;
     if let Some(entry) = nav.next(&hosts, Instant::now()) {
         client.call_timeout(
@@ -395,7 +417,7 @@ mod tests {
             name: "arch".into(),
             ..Snapshot::default()
         };
-        let names: Vec<(String, State)> = views(&this, &remote)
+        let names: Vec<(String, State)> = views(&this, &remote, 1000)
             .into_iter()
             .map(|v| (v.snapshot.name, v.state))
             .collect();
@@ -414,6 +436,31 @@ mod tests {
     }
 
     #[test]
+    fn a_host_that_misses_an_answer_keeps_its_figures_with_their_time_for_a_while() {
+        let mut remote = Remote::default();
+        let heard =
+            json!({"workers": [{"id": "w1", "name": "mac", "result": {"cores": 8, "cpu": 0.9}}]});
+        let missed = json!({"workers": [{"id": "w1", "name": "mac", "unreachable": true}]});
+        let mac = |remote: &Remote, now: i64| {
+            let view = views(&Snapshot::default(), remote, now).remove(1);
+            (view.snapshot.cpu, view.state)
+        };
+        fleet_answer(&mut remote.fleet, &heard, 1000);
+        fleet_answer(&mut remote.fleet, &missed, 11_000);
+        let late = State::Late { heard_ms: 1000 };
+        assert_eq!(mac(&remote, 11_000), (Some(0.9), late.clone()));
+        // No answer from the fleet at all ages it the same.
+        fleet_answer(&mut remote.fleet, &json!({}), 21_000);
+        assert_eq!(mac(&remote, 1000 + HOLD_MS - 1), (Some(0.9), late));
+        assert_eq!(
+            mac(&remote, 1000 + HOLD_MS),
+            (None, State::Unreachable { since_ms: 11_000 })
+        );
+        fleet_answer(&mut remote.fleet, &heard, 700_000);
+        assert_eq!(mac(&remote, 700_000), (Some(0.9), State::Live));
+    }
+
+    #[test]
     fn an_enrolled_worker_never_heard_is_listed_unreachable_until_it_answers() {
         let mut fleet = BTreeMap::new();
         let unheard = json!({"workers": [{"id": "w3", "name": "mac", "unreachable": true}]});
@@ -427,7 +474,7 @@ mod tests {
             fleet,
             ..Remote::default()
         };
-        let state = views(&Snapshot::default(), &remote)
+        let state = views(&Snapshot::default(), &remote, 2000)
             .into_iter()
             .find(|v| v.snapshot.name == "mac")
             .map(|v| v.state);

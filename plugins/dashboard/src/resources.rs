@@ -27,6 +27,8 @@ fn spans(host: &Value) -> Vec<Value> {
         "live" => [("CPU", "cpu"), ("RAM", "memory"), ("Disk", "disk")]
             .iter()
             .filter_map(|(label, field)| Some(format!("{label} {}", percent(&host[*field])?)))
+            // Figures of a host that answers late.
+            .chain(host["as_of"].as_str().map(|at| format!("as of {at}")))
             .collect::<Vec<_>>()
             .join(" · "),
         "measuring" => "Measuring…".into(),
@@ -108,6 +110,7 @@ mod tests {
              "warnings": [{"kind": "disk", "text": "27.2 GiB free on /"}]},
             {"name": "edge", "state": "live", "cpu": 0.08, "memory": 0.42, "disk": 0.25, "warnings": []},
             {"name": "studio", "state": "unreachable"},
+            {"name": "mac", "state": "live", "cpu": 0.9, "as_of": "14:02"},
         ]});
         add(&mut page, &summary);
         let nodes = &page["nodes"];
@@ -122,6 +125,7 @@ mod tests {
         assert_eq!(row["spans"][1]["text"], "CPU 34% · RAM 61% · Disk 97%");
         assert_eq!(row["spans"][3]["faint"], true);
         assert_eq!(row["spans"][5]["text"], "Unreachable");
+        assert_eq!(row["spans"][7]["text"], "CPU 90% · as of 14:02");
         assert_eq!(
             nodes["notices"]["children"],
             json!(["notice:resources:arch:disk", "notice:file:/p"])
