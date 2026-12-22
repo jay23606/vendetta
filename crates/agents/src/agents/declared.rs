@@ -129,11 +129,13 @@ mod tests {
         let listed = list();
         let ids: Vec<_> = listed.iter().map(|harness| harness.id.as_str()).collect();
         use vendetta_base::harnesses::PROGRAM;
-        use vendetta_layers_testing::{BRIDGED, RECORDED, STORED, STRICT, TITLED, WATCHED};
+        use vendetta_layers_testing::{
+            BRIDGED, RECORDED, SCREENED, STORED, STRICT, TITLED, WATCHED,
+        };
         assert_eq!(
             ids,
             [
-                "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, PROGRAM
+                "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, PROGRAM
             ]
         );
         for harness in &listed {
@@ -144,8 +146,10 @@ mod tests {
                     && crate::agents::harnesses::resolves(harness.id.as_str())
             );
             assert!(harness.running);
-            if [BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, PROGRAM]
-                .contains(&harness.id.as_str())
+            if [
+                BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, PROGRAM,
+            ]
+            .contains(&harness.id.as_str())
             {
                 assert!(harness.icon.logo.is_none(), "the fixtures declare none");
                 continue;
