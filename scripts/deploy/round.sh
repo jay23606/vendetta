@@ -314,7 +314,8 @@ step_stage_rollback() {
     fi
     local rel="$WORKTREE/target/release"
     local b
-    mapfile -t names < <(binary_names)
+    # The ones this commit's install removes too: the version before it runs them.
+    mapfile -t names < <(binary_names; awk '$1 == "gone" {print $2}' "$WORKTREE/integrations/binaries.txt")
     for b in "${names[@]}"; do
         [ -f "$BIN_DIR/$b" ] && cp -f "$BIN_DIR/$b" "$ROLLBACK_DIR/bin/$b"
     done

@@ -223,9 +223,13 @@ def gone_binaries():
 def web_target():
     """The wasm32 target is looked for in the compiler that builds, whichever rustup is around."""
     with tempfile.TemporaryDirectory(prefix="vendetta-install-wasm-") as temporary:
-        root = Path(temporary)
-        for name in ("system", "toolchain", "bin", "crates/kit", "web"):
+        root = Path(temporary).resolve()
+        toolchain = "disk/rustup/toolchains/stable"
+        for name in ("system", "linked", toolchain, "bin", "crates/kit", "web"):
             (root / name).mkdir(parents=True)
+        # Its folder is on another disk, and one toolchain is only linked into it.
+        (root / ".rustup").symlink_to(root / "disk/rustup")
+        (root / "disk/rustup/toolchains/own").symlink_to(root / "linked")
 
         def stand_in(name, body):
             (root / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
@@ -238,12 +242,12 @@ def web_target():
                                     check=True, env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root)})
             return [line for line in result.stdout.splitlines() if "wasm32" in line]
 
-        # A rustup whose toolchain lacks the target, as it says when asked.
-        stand_in("rustup", f'[ "$1" = which ] && echo {root / "toolchain/bin/rustc"}')
-        assert missing("toolchain") == ["the wasm32 target: rustup target add wasm32-unknown-unknown"]
-        lines = missing("system")
-        assert len(lines) == 1 and str(root / "bin/rustc") in lines[0] and "target add" not in lines[0], lines
-        for name in ("system", "toolchain"):
+        stand_in("rustup", "exit 1")
+        assert missing(toolchain) == ["the wasm32 target: rustup target add --toolchain stable wasm32-unknown-unknown"]
+        for name in ("system", "linked"):
+            lines = missing(name)
+            assert len(lines) == 1 and str(root / "bin/rustc") in lines[0] and "target add" not in lines[0], lines
+        for name in ("system", toolchain):
             (root / name / "lib/rustlib/wasm32-unknown-unknown").mkdir(parents=True)
             assert missing(name) == [], name
     print("PASS: the web client's wasm32 target is the building compiler's")

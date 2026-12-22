@@ -277,11 +277,14 @@ web_missing() (
         printf 'wasm-bindgen %s: cargo install wasm-bindgen-cli --version %s --locked\n' "${want:-}" "${want:-}"
     fi
     # The compiler that builds says so, a rustup's or the system's: both may be here.
-    local rustc="${RUSTC:-rustc}" sysroot
+    local rustc="${RUSTC:-rustc}" sysroot toolchains
     sysroot="$("$rustc" --print sysroot 2>/dev/null)" || sysroot=""
     if [[ ! -d "$sysroot/lib/rustlib/wasm32-unknown-unknown" ]]; then
-        if [[ "$(rustup which rustc 2>/dev/null)" == "$sysroot/bin/rustc" ]]; then
-            printf 'the wasm32 target: rustup target add wasm32-unknown-unknown\n'
+        # Both resolved, as rustc gives it: ~/.rustup may be a link. A toolchain linked into
+        # rustup resolves elsewhere, and takes no targets from it.
+        toolchains="$(cd -P "${RUSTUP_HOME:-$HOME/.rustup}/toolchains" 2>/dev/null && pwd)" || toolchains=""
+        if [[ -n "$toolchains" && "$sysroot" == "$toolchains"/* ]] && command -v rustup >/dev/null; then
+            printf 'the wasm32 target: rustup target add --toolchain %s wasm32-unknown-unknown\n' "${sysroot##*/}"
         else
             printf 'the wasm32-unknown-unknown target of %s: from where that Rust came, or use one from https://rustup.rs\n' \
                 "$(command -v "$rustc" || printf rustc)"

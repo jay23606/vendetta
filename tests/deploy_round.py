@@ -299,7 +299,7 @@ class Remote:
         parts = re.findall(r"^\w+\(\) \{\n(?:.*\n)*?\}\n|^.*DEPLOY_AGENT=\"\$\{DEPLOY_AGENT:-.*\n", text, re.M)
         rel = self.base / "wt" / "integrations"
         rel.mkdir(parents=True, exist_ok=True)
-        (rel / "binaries.txt").write_text("bin vendetta -\n")
+        (rel / "binaries.txt").write_text("bin vendetta -\ngone vendetta-old\n")
         env = {k: v for k, v in self.env.items() if k != "DEPLOY_AGENT"}
         env |= {"cfg_json": json.dumps(cfg), "SCRIPT_DIR": str(SCRIPTS), "STATE_DIR": str(self.state), "tag": "t1",
                 "LOG_DIR": str(self.state / "logs"), "COMMIT": self.second, "LAST": self.first, "dry_run": "0",
@@ -568,6 +568,16 @@ def the_round_verifies_every_host(r: Remote) -> None:
     assert not verify()
 
 
+def a_rollback_brings_back_what_the_install_removed(r: Remote) -> None:
+    r.write("bin/vendetta-old", "old")
+    res = r.round_step("step_stage_rollback", {"hosts": {}})
+    assert res.returncode == 0, res.stdout + res.stderr
+    # The round's install.sh removes a binary the new version no longer has.
+    r.clear("bin/vendetta-old")
+    res = r.round_step("step_rollback t1", {"hosts": {}})
+    assert "rollback-done" in res.stdout and r.read("bin/vendetta-old") == "old", res.stdout + res.stderr
+
+
 def a_rollback_names_what_failed(r: Remote) -> None:
     cfg = {"hosts": {"one": {"role": "ssh", "ssh": "one"}}}
     for folder in (r.state / "rollback-t1" / "bin", r.mac / ".cache" / "vendetta-deploy" / "rollback-t1"):
@@ -812,6 +822,7 @@ REMOTE_TESTS = [
     every_connection_has_the_shared_options,
     a_host_without_a_target_builds_there,
     the_round_verifies_every_host,
+    a_rollback_brings_back_what_the_install_removed,
     a_rollback_names_what_failed,
     a_check_that_reads_nothing_fails,
     an_unreadable_proxy_is_not_quiet,

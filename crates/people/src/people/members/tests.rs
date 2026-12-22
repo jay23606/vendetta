@@ -284,6 +284,8 @@ fn names_are_peoples() {
     assert!(!valid_name("root") && !valid_name("Ana") && !valid_name("a.b"));
 }
 
+/// Linux: a replaced program's path reads "(deleted)" there alone.
+#[cfg(target_os = "linux")]
 #[test]
 fn once_an_install_replaced_this_program_people_get_the_installed_one() {
     let running = std::env::current_exe().unwrap();
@@ -310,6 +312,7 @@ fn once_an_install_replaced_this_program_people_get_the_installed_one() {
 }
 
 /// The test above's process, whose program is replaced while it runs.
+#[cfg(target_os = "linux")]
 #[test]
 fn child_replaced() {
     use std::os::unix::fs::PermissionsExt;
@@ -322,11 +325,11 @@ fn child_replaced() {
     std::fs::write(&new, format!("#!/bin/sh\n: > {}/ran\n", dir.display())).unwrap();
     std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::rename(&new, &program).unwrap();
-    for (name, unit) in unit_texts().unwrap() {
-        if unit.contains("ExecStart=") {
-            let start = format!("ExecStart={} person", program.display());
-            assert!(unit.contains(&start), "{name}: {unit}");
-        }
+    let start = format!("ExecStart={} person", program.display());
+    let units = unit_texts().unwrap();
+    assert!(units.iter().any(|(_, unit)| unit.contains(&start)));
+    for (name, unit) in units {
+        assert!(!unit.contains("(deleted)"), "{name}: {unit}");
     }
     super::system::System::from_environment()
         .unwrap()

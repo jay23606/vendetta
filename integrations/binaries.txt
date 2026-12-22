@@ -68,6 +68,7 @@ unit vendetta-notify.service
 unit vendetta-coordinator.service
 unit dev.vendetta.coordinator.plist
 unit dev.vendetta.auth-broker.plist
+gone vendetta-aider
 gone vendetta-harness-aider
 gone vendetta-harness-gemini
 gone vendetta-host-kitty
