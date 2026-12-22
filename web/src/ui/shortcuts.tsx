@@ -409,7 +409,7 @@ export function KeyboardHost() {
           return;
         }
         // An empty message box gives its digits to the question waiting beneath the chat.
-        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && answerByDigit(pressed, event.repeat)) {
+        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && !covered() && answerByDigit(pressed, event.repeat)) {
           event.preventDefault();
           return;
         }

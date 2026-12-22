@@ -72,8 +72,15 @@ export function LineBar({ strip }: { strip: boolean }) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (covered()) return;
       const target = event.target instanceof Element ? event.target : null;
+      const letter = event.key.toLowerCase();
+      // Whatever stands over the line, M still mutes it.
+      if (letter === "m" && !event.defaultPrevented && !(target && isTextField(target))) {
+        event.preventDefault();
+        store.voiceMode?.setMuted(store.voiceMode.phase !== "muted");
+        return;
+      }
+      if (covered()) return;
       if (event.defaultPrevented) {
         // Escape left the agent's message box, which had no use for it: the column closes too.
         if (event.key === "Escape" && target?.closest(".command-column .composer") && document.activeElement !== target) store.lookAt(undefined);
@@ -88,11 +95,7 @@ export function LineBar({ strip }: { strip: boolean }) {
         return;
       }
       if (target && isTextField(target)) return;
-      const letter = event.key.toLowerCase();
-      if (letter === "m") {
-        event.preventDefault();
-        store.voiceMode?.setMuted(store.voiceMode.phase !== "muted");
-      } else if (letter === "r") {
+      if (letter === "r") {
         event.preventDefault();
         store.voiceMode?.repeat();
       } else if (letter === "a" || letter === "d") {

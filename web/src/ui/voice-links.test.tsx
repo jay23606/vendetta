@@ -2,7 +2,7 @@
 // it starts once Vendetta has answered and the page is in sight, or not at all.
 import { act } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { type Opened, go, openApp, screen, waitFor } from "../test/app";
+import { type Opened, go, openApp, openPhoto, screen, waitFor } from "../test/app";
 
 const page = globalThis as { VENDETTA_TEST?: Record<string, unknown> };
 /** How long what was asked for waits to start. */
@@ -183,25 +183,44 @@ test("what listens ends as command mode or another talk is asked for, though Ven
   }
 });
 
-test("a page beneath a dialog listens once it closes, or not at all when that takes too long", async () => {
-  const { store, user } = await openApp("#/tasks");
+/** What can hide the page, opened; each returns what closes it. */
+const covers: [string, () => Promise<() => void>][] = [
+  [
+    "a dialog",
+    async () => {
+      const dialog = document.body.appendChild(document.createElement("dialog"));
+      dialog.showModal();
+      return () => dialog.remove();
+    },
+  ],
+  [
+    "a photo",
+    async () => {
+      const { openMedia, closeMedia } = await import("../model/viewer");
+      act(() => openPhoto(openMedia));
+      await screen.findByRole("dialog", { name: "Photos and videos" });
+      return () => act(closeMedia);
+    },
+  ],
+];
+
+test.each(covers)("a page beneath %s listens once it closes, or not at all when that takes too long", async (_, cover) => {
+  const { store } = await openApp("#/tasks");
   for (const inTime of [true, false]) {
     waits(inTime ? 30_000 : 250);
-    const dialog = document.body.appendChild(document.createElement("dialog"));
-    dialog.showModal();
+    const close = await cover();
     go("#/voice");
     await waitFor(() => expect(store.asked).toBeDefined());
     if (!inTime) await waitFor(() => expect(store.asked).toBeUndefined());
     expect(store.voiceMode).toBeUndefined();
-    dialog.remove();
+    expect(toast()).toBeNull();
+    close();
     if (inTime) {
       await waitFor(() => expect(store.voiceMode).toBeDefined());
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(store.voiceMode).toBeUndefined());
+      act(() => store.endVoiceMode());
       // This page has no microphone.
       act(() => store.dismissToast());
     }
-    expect(toast()).toBeNull();
   }
   silent(store);
 });

@@ -2,6 +2,7 @@
 // covers the bottom of the layout viewport without resizing it, so sheets sit
 // above it through `--keyboard` and fit in `--visible-height`.
 import { useEffect, useState } from "react";
+import { pageCovered } from "../model/store/types";
 
 /** Whether the pointer is a mouse or trackpad: there, a dialog may put the caret in its field at once. */
 export function finePointer(): boolean {
@@ -20,8 +21,8 @@ export function isTextField(el: Element | null): boolean {
   return el instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image"].includes(el.type);
 }
 
-/** Whether something stands over the page and has the keyboard: a dialog, a menu, an agent's info window. */
-export const covered = (): boolean => !!document.querySelector("dialog[open], .menu-layer, .about");
+/** Whether something stands over the page and has the keyboard: what hides it, a menu, an agent's info window. */
+export const covered = (): boolean => pageCovered() || !!document.querySelector(".menu-layer, .about");
 
 /**
  * Whether opening a chat may put the caret in its message box: only with a keyboard at hand,

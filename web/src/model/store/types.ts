@@ -267,8 +267,8 @@ export function pagesOpen(): Element[] {
   return typeof document.querySelectorAll === "function" ? [...document.querySelectorAll("dialog.dialog--page[open]")] : [];
 }
 
-/** Whether something hides the page: a dialog, or an agent's info, a sheet on a phone. */
-export const pageCovered = (): boolean => !!document.querySelector("dialog[open], .about");
+/** Whether something hides the page: a dialog, a photo or its editor. */
+export const pageCovered = (): boolean => !!document.querySelector("dialog[open], [aria-modal='true']");
 
 /** How long the alert banner shows, as iOS shows it. */
 export const ALERT_NOTICE_MS = 8000;

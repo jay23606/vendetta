@@ -2,7 +2,7 @@
 // what stood there before. A key held down answers nothing, and a key or a word nothing that can't be seen.
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type OpenOptions, all, mock, openApp, poll, screen, sentFrames, waitFor, within } from "../test/app";
+import { type OpenOptions, all, mock, openApp, openPhoto, poll, screen, sentFrames, waitFor, within } from "../test/app";
 
 /** How long the answers hold still here: until `settle`, however slow the machine. */
 const HOLD = 61_234;
@@ -317,4 +317,39 @@ test("Chat: a digit or Ctrl+Enter answers no question it was held down for, nor 
   expect(presses).toHaveLength(0);
   fireEvent.keyDown(document.body, { key: "Enter", code: "Enter", ctrlKey: true });
   await poll(() => presses.length, (n) => expect(n).toBe(1));
+});
+
+test("Chat: no digit or Ctrl+Enter answers a question behind a photo", async () => {
+  const { user, presses } = await open("#/topic/t2");
+  await waitFor(() => expect(all(".question .option__number")).not.toHaveLength(0));
+  settle();
+  const { openMedia, closeMedia } = await import("../model/viewer");
+  act(() => openPhoto(openMedia));
+  await screen.findByRole("dialog", { name: "Photos and videos" });
+  // The caret still in the empty message box behind it, or nowhere.
+  for (const focus of [() => screen.getByRole("textbox", { name: "Message" }).focus(), () => (document.activeElement as HTMLElement).blur()]) {
+    act(focus);
+    await user.keyboard("1");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+  }
+  expect(presses).toHaveLength(0);
+  act(closeMedia);
+  await user.keyboard("1");
+  await poll(() => presses.length, (n) => expect(n).toBe(1));
+});
+
+test("Command mode: a photo over it takes Escape alone, and M still mutes", async () => {
+  const { store, user } = await open("#/");
+  act(() => store.enterCommand());
+  await waitFor(() => expect(store.voiceMode).toBeDefined());
+  const { openMedia } = await import("../model/viewer");
+  act(() => openPhoto(openMedia));
+  await screen.findByRole("dialog", { name: "Photos and videos" });
+  await user.keyboard("m");
+  expect(store.voiceMode!.phase).toBe("muted");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Photos and videos" })).toBeNull());
+  expect(store.command).toBeDefined();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(store.command).toBeUndefined());
 });

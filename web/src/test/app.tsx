@@ -124,6 +124,10 @@ export function row(title: string | RegExp): HTMLElement {
   return rows[0];
 }
 
+/** Opens a photo over the page: `openMedia` is the open page's own, from "../model/viewer". */
+export const openPhoto = (openMedia: typeof import("../model/viewer").openMedia) =>
+  openMedia({ items: [{ id: "p1", blob: { id: "p1", mime: "image/png", size: 1, width: 40, height: 30 } }], start: "p1" });
+
 /** Every element matching `selector`, in document order. */
 export const all = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) => [...root.querySelectorAll<T>(selector)];
 
