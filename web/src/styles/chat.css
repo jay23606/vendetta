@@ -617,7 +617,7 @@ button.thinking__label {
   grid-template-columns: minmax(0, 1fr);
 }
 .live-edit__hunk .ui-line__code {
-  padding: 0 var(--space-sm);
+  --from: var(--space-sm);
 }
 .live-edit__sep {
   height: 1px;

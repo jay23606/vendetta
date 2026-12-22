@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, File, Info } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
-import { cx } from "./common";
+import { CodeText, cx } from "./common";
 
 /** Its file, command, changed lines and other arguments, each a part of its own, then why the provider asks. `under`: the title over them, which a path doesn't repeat. */
 export function ApprovalCall({ call, under }: { call: Card; under?: string }) {
@@ -59,7 +59,7 @@ export function CodeLines({ text, of = lineCount(text), named, className, testid
       {named || numbered
         ? text.split("\n").map((line, i, all) => (
             <span key={i} className="code-lines__line">
-              {line}
+              <CodeText text={line} />
               {i < all.length - 1 && "\n"}
             </span>
           ))
@@ -87,10 +87,14 @@ function Diff({ lines, folded }: { lines: DiffLine[]; folded: number }) {
       <pre>
         {shown.map((line, i) => (
           <span key={i} className={cx("approval-card__diff-line", line.sign === "+" ? "is-added" : line.sign === "-" ? "is-removed" : "is-kept")}>
-            <span className="approval-card__sign" aria-label={line.sign === "+" ? "added" : line.sign === "-" ? "removed" : undefined}>
-              {line.sign}
-            </span>
-            {line.text || " "}
+            <CodeText
+              text={line.text || " "}
+              sign={
+                <span className="approval-card__sign" aria-label={line.sign === "+" ? "added" : line.sign === "-" ? "removed" : undefined}>
+                  {line.sign}
+                </span>
+              }
+            />
             {"\n"}
           </span>
         ))}

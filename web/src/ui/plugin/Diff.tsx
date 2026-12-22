@@ -36,7 +36,7 @@ import {
 } from "../../kit/ui";
 import { readLocal, writeLocal } from "../../model/storage";
 import { store } from "../../model/store";
-import { Button, FilePath, cx } from "../common";
+import { Button, CodeLine, FilePath, cx } from "../common";
 import { Age } from "./motion";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -812,17 +812,6 @@ const HUNK_HEAD_PX = 27;
 const FILE_HEAD_PX = 40;
 const THREAD_PX = 96;
 
-/** How far a line is indented, in characters: what it wraps onto lines up beneath its first word. */
-function indentOf(line: string): number {
-  let at = 0;
-  for (let i = 0; i < line.length && at < 40; i++) {
-    if (line[i] === " ") at++;
-    else if (line[i] === "\t") at += 4 - (at % 4);
-    else break;
-  }
-  return at;
-}
-
 const Hunk = memo(function Hunk({ k, node, read, first, split, eager, markable, editing, pins, threads, actions }: HunkProps) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box, !eager);
@@ -896,12 +885,7 @@ const Hunk = memo(function Hunk({ k, node, read, first, split, eager, markable, 
   };
   const cell = (line: DiffLine | undefined) =>
     line ? (
-      <span className="ui-line__code" style={{ "--in": indentOf(line.text) } as React.CSSProperties}>
-        <span className="ui-line__sign" aria-hidden>
-          {line.op === " " ? " " : line.op === "-" ? "−" : "+"}
-        </span>
-        {line.text}
-      </span>
+      <CodeLine op={line.op} text={line.text} />
     ) : (
       <span className="ui-line__code is-empty" />
     );

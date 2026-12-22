@@ -426,7 +426,7 @@ button.ui-line__nums:focus-visible {
 .ui-line__code {
   --hang: calc(var(--in, 0) * 1ch + 4ch);
   min-width: 0;
-  padding: 0 var(--side) 0 var(--hang);
+  padding: 0 var(--side) 0 calc(var(--from, 0px) + var(--hang));
   overflow-wrap: anywhere;
   tab-size: 4;
   text-indent: calc(-1 * var(--hang));
@@ -439,10 +439,10 @@ button.ui-line__nums:focus-visible {
   text-indent: 0;
   user-select: none;
 }
-.is-add > .ui-line__code > .ui-line__sign {
+.is-add > .ui-line__code .ui-line__sign {
   color: var(--add);
 }
-.is-del > .ui-line__code > .ui-line__sign {
+.is-del > .ui-line__code .ui-line__sign {
   color: var(--del);
 }
 

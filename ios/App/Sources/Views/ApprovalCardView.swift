@@ -362,6 +362,24 @@ private struct ApprovalCodeRow: View {
                 // The largest letters leave their room to the words.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.trailing, min(gap, 16))
+            ApprovalLine(line: line)
+        }
+    }
+}
+
+/// A line of a command or an edit. A long word right after its indentation stands beside it: in one text with it, the
+/// word would go to a line of its own and leave an empty one.
+private struct ApprovalLine: View {
+    let line: String
+
+    var body: some View {
+        let start = line.prefix { $0 == " " || $0 == "\t" }, rest = line.dropFirst(start.count)
+        if (1...16).contains(start.count), rest.prefix(while: { $0 != " " }).count > 24 {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(String(start)).fixedSize()
+                Text(String(rest)).fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
             Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -435,7 +453,7 @@ private struct ApprovalArgumentRow: View {
             ForEach(Array(argument.value.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(verbatim: "  ").accessibilityHidden(true)
-                    Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
+                    ApprovalLine(line: line)
                 }
             }
         }
@@ -457,9 +475,8 @@ struct ApprovalDiff: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(line.sign == " " ? " " : line.sign)
                         .foregroundStyle(line.sign == "+" ? Quiet.add : line.sign == "-" ? Quiet.remove : Quiet.faint)
-                    Text(line.text.isEmpty ? " " : line.text)
+                    ApprovalLine(line: line.text)
                         .foregroundStyle(line.sign == " " ? Quiet.muted : Quiet.ink)
-                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.system(.footnote, design: .monospaced))

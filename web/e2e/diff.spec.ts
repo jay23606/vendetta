@@ -118,7 +118,28 @@ test("hunks are side by side when wide, unified when narrow, numbered from their
   await expect(link.locator(".ui-hunk.is-unified").first()).toBeVisible();
   await expect(link.locator(".ui-hunk.is-split")).toHaveCount(0);
   // No highlighting: the text is the line as given.
-  await expect(link.locator(".ui-hunk").first().locator(".ui-line__code span:not(.ui-line__sign)")).toHaveCount(0);
+  await expect(link.locator(".ui-hunk").first().locator(".ui-line__code span:not(.code-lead, .ui-line__sign)")).toHaveCount(0);
+});
+
+test("on a phone a line starts beside its sign, even when its first word takes two rows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "#/p/diff/change-c7f3a");
+  const code = file(page, "plugins/messaging/src/link.rs").locator(".ui-hunk.is-unified .ui-line__code");
+  await expect(code.first()).toBeVisible();
+  const lines = await code.evaluateAll((all) =>
+    all.flatMap((line) => {
+      const lead = line.querySelector(".code-lead")!;
+      const text = lead.nextSibling;
+      if (!text?.textContent) return [];
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, /^\S+/.exec(text.textContent)![0].length);
+      const word = [...range.getClientRects()].filter((rect) => rect.width > 0);
+      return [{ text: text.textContent, rows: word.length, below: Math.round(word[0].top - lead.getBoundingClientRect().top) }];
+    }),
+  );
+  expect(lines.some((line) => line.rows > 1), "a first word that takes two rows").toBe(true);
+  expect(lines.filter((line) => line.below !== 0)).toEqual([]);
 });
 
 test("a collapsed lockfile shows its stats until expanded, and the file tree scrolls to a file", async ({ page }) => {

@@ -98,6 +98,13 @@ kbd,
   font-variant-ligatures: none;
   letter-spacing: 0;
 }
+/* What a line of code starts with may not wrap, and a word joiner holds its first word to it (`CodeText`). */
+.code-lead {
+  white-space: pre;
+}
+.code-lead::after {
+  content: "\2060";
+}
 /* Times, counts and percentages keep their width, so they line up and never shift as they tick. */
 .num,
 time {

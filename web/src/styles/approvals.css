@@ -105,10 +105,10 @@
   color: var(--ink-3);
   user-select: none;
 }
-.is-added > .approval-card__sign {
+.is-added .approval-card__sign {
   color: var(--add);
 }
-.is-removed > .approval-card__sign {
+.is-removed .approval-card__sign {
   color: var(--del);
 }
 .approval-card__diff .approval-card__fold {

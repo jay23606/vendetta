@@ -48,6 +48,7 @@ test("renders live edit cards from the fixture, expands/collapses diffs, and app
   expect(within(parseCard()!).getByRole("button", { name: "Collapse src/parse.rs" })).toHaveAttribute("aria-expanded", "true");
   expect(parseCard()!.querySelector(".ui-line.is-del")).toHaveTextContent("let n = 1;");
   expect(parseCard()!.querySelector(".ui-line.is-add")).toHaveTextContent("let n = 2;");
+  expect(["is-del", "is-add"].map((side) => parseCard()!.querySelector(`.ui-line.${side} .ui-line__sign`)?.textContent)).toEqual(["−", "+"]);
 
   // Clicking again collapses it.
   await user.click(within(parseCard()!).getByRole("button", { name: "Collapse src/parse.rs" }));
