@@ -1,7 +1,7 @@
 #!/bin/bash
 # The diff plugin's pages in isim, on the app's own mock (-UITestScenario paired):
 # the Changes list opens; deleted chats' open changes are listed and closed; Branch vs main, Commits, and Uncommitted each show, and
-# the segmented control moves between them; a commit opens from Commits; a lazy
+# the tabs move between them; a commit opens from Commits; a lazy
 # lockfile loads its hunks by patch; a line and a file marked and sent reach the
 # chat with their page marks; a thread shows under its line. One isim process per
 # case, all at once, each capped at 8 GB, driven from here and waiting on the screen. With SHOTS set, the cases' screenshots are copied there.
@@ -19,9 +19,8 @@ says() { grep -q "text=.*$2" "$out/$1.txt"; }
 goes_on() { grep -q "^[^=]*$2" "$out/$1.txt"; }
 
 change=vendetta://page/diff/change-c7f3a
-# Nothing is touched by its place on the screen: a control by its identifier (the views'
-# segments by the markers over them), the first row by its title, as isim gives the first
-# control the page's identifier.
+# Nothing is touched by its place on the screen: a control by its identifier, the first row by
+# its title, as isim gives the first control the page's identifier.
 # Each step waits for what it needs on the screen, as isim's frames and the in-app mock
 # share the main thread and take longer the busier the host is.
 open() { until_says Master; to "openurl $1"; until_has "$2"; }
@@ -53,7 +52,7 @@ picker() {
 }
 branch() {
   open $change diff-thread-t:1
-  look branch; to "shot $out/branch.png; tapid ui-segment-1"
+  look branch; to "shot $out/branch.png; tapid ui-segment-3"
   until_has ui-row-commit:8e1d4c0b7a6f
   look commits; to "shot $out/commits.png; tapid ui-row-commit:3b9c2f71a0d4"
   until_has plugin-page-diff-commit-c7f3a-3b9c2f71a0d4
@@ -61,8 +60,8 @@ branch() {
   look commit; to "shot $out/commit.png"
 }
 work() {
-  open $change diff-views
-  to "tapid ui-segment-2"
+  open $change ui-segment-1
+  to "tapid ui-segment-1"
   until_says "Not committed yet"
   until_has diff-file-f:0
   look work; to "shot $out/work.png"
@@ -124,7 +123,8 @@ check says picker-open "Revision 1"
 check has picker-r2 plugin-page-diff-change-c7f3a-r2
 check says picker-r2 "r3 is newer"
 
-check has branch diff-views
+# This turn, Uncommitted, Branch, Commits.
+for view in 0 1 2 3; do check has branch ui-segment-$view; done
 check has branch diff-file-f:0
 check has branch diff-line-h:0:0-0
 # The headerless part goes on from the hunk before it: its first line is old 52, new 55 (the

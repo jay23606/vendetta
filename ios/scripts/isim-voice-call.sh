@@ -43,7 +43,7 @@ relay() {
   until_says "It's done"
   snap reply
   to "tapid voice-call-mute"
-  until_says "It doesn’t hear you"
+  until_says "It doesn't hear you"
   snap muted
   to "tapid voice-call-end"
   until_has composer
@@ -56,7 +56,7 @@ barge() {
   until_says "Speaking"
   snap speaking
   to "openurl vendetta://mock-hold"
-  seen cut "Pause when you’re done"
+  seen cut "Pause when you're done"
   say "stop"
   until_says "Okay, I stopped it"
   snap stopped
