@@ -341,6 +341,19 @@ final class CoversTests: XCTestCase {
         XCTAssertTrue(back)
     }
 
+    /// A form a link left standing holds its words itself: none come back to another.
+    func testAFormThatStaysGivesNothingBack() {
+        let forms = FormDrafts()
+        let (stays, went) = (UUID(), UUID())
+        forms.opened(stays, "note") { "half" }
+        forms.opened(went, "task") { "Buy milk" }
+        forms.keep()
+        forms.closed(went)
+        forms.letStanding()
+        XCTAssertNil(forms.take("note", as: String.self))
+        XCTAssertEqual(forms.take("task"), "Buy milk")
+    }
+
     /// A form opened anew while the first is still being sent is a form of its own.
     func testAFormOpenedWhileAnotherIsSentKeepsItsOwn() {
         let forms = FormDrafts()

@@ -505,6 +505,32 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "link-voice-note-back")
     }
 
+    /// A note half written on a change's line is there when the change is opened again after a link.
+    func testALinkKeepsANoteOnAChange() {
+        let app = launch()
+        func open(_ link: String) {
+            XCUIDevice.shared.system.open(URL(string: link)!)
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+        }
+        open("vendetta://page/diff/change-c7f3a")
+        let line = app.buttons["diff-line-h:0:0-4"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
+        line.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "page-note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("Why twice?")
+        open("vendetta://topic/t-coach")
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
+        open("vendetta://page/diff/change-c7f3a")
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !note.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertEqual(note.value as? String, "Why twice?")
+        screenshot(app, "link-note-back")
+    }
+
     /// A link opened from outside closes what stands over the chats; the form it closed has its words again.
     func testALinkClosesWhatStandsOverTheChatsAndKeepsADraft() {
         let app = launch()

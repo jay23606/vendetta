@@ -48,6 +48,9 @@ final class FormDrafts {
         }
     }
 
+    /// Forgets what it kept of the forms still on screen, which hold it themselves.
+    func letStanding() { kept.removeAll { open[$0.id]?.closing() == false } }
+
     func keep(_ draft: Any, for form: String) { kept.append(Kept(form: form, draft: draft)) }
 
     /// What `form` kept last, given once.
@@ -203,11 +206,13 @@ extension AppModel {
         coverings += 1
         let turn = coverings
         let covers = UIApplication.shared.coveredRoots.compactMap(\.presentedViewController)
+        // A page of the chats' own stack may go too, as the link shows another.
+        forms.keep()
         guard !covers.isEmpty else {
             run?()
+            letStandingForms()
             return
         }
-        forms.keep()
         searchOpen = false
         inspection = nil
         newAgentAsk = nil
@@ -225,6 +230,15 @@ extension AppModel {
                 try? await Task.sleep(for: .milliseconds(50))
             }
             if turn == coverings { run?() }
+            letStandingForms()
+        }
+    }
+
+    /// Once a link's screens have moved.
+    private func letStandingForms() {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            forms.letStanding()
         }
     }
 
