@@ -1345,14 +1345,20 @@ for (const behind of [false, true]) {
       c.runs[0].resolve({ text: '' });
       while (c.bridge.command) await settle();
       assert.deepEqual(c.bridge.snapshot().switch, { id, running: false, took });
-      // One refused after it leaves what took; Claude moved elsewhere since, nothing.
-      const next = async key => {
+      // One refused after it leaves what took, told while that one runs too; Claude moved elsewhere since, nothing.
+      const next = async (key, on) => {
+        const read = deferred(), model = c.$.session.model;
+        c.$.session.model = async () => { await read.promise; return model(); };
         const sent = c.send('/model fable', key);
         while (!c.bridge.command) await settle();
+        assert.equal(c.bridge.snapshot().switch.took, undefined, 'told before Claude was seen to run on it');
+        read.resolve();
+        for (let i = 0; i < 3; i++) await settle();
+        assert.deepEqual(c.bridge.snapshot().switch, { id: key, running: true, took: on });
         c.runs.at(-1).resolve({ text: '' });
         await sent;
       };
-      await next('e'.repeat(32));
+      await next('e'.repeat(32), took);
       assert.deepEqual(c.bridge.snapshot().switch, { id: 'e'.repeat(32), running: false, took });
       c.$.session.model = async () => 'Sonnet';
       await next('f'.repeat(32));

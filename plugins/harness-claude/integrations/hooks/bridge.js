@@ -1376,7 +1376,16 @@ export class NativeBridge {
     command.told = new Promise(resolve => { command.tell = () => resolve('terminal'); });
     const model = async () => { try { return await api.session.model(); } catch { return null; } };
     const before = command.model === null ? null : model();
-    if (before) this.switched = { ...this.switched, id, running: true };
+    // What took before is told on only once Claude is seen still to run on it.
+    const earlier = this.switched?.last;
+    if (before) {
+      this.switched = { id, running: true };
+      void before.then(was => {
+        if (!earlier || earlier.on !== was || this.switched?.id !== id || !this.switched.running) return;
+        this.switched = { ...this.switched, last: earlier };
+        void this.publish(api);
+      });
+    }
     let run;
     try { run = Promise.resolve(api.command.run({ command: name, args })); } catch (error) { run = Promise.reject(error); }
     command.ran = run.then(result => result && typeof result === 'object' ? 'read' : null, () => 'dropped');
@@ -1385,7 +1394,7 @@ export class NativeBridge {
     if (before) command.ran = command.ran.then(async state => {
       const [was, now] = [await before, await model()];
       if (this.switched?.id === id) {
-        const last = now !== null && now !== was && was !== null ? { name: args.trim(), on: now } : this.switched.last;
+        const last = now !== null && now !== was && was !== null ? { name: args.trim(), on: now } : earlier;
         this.switched = { id, running: false, ...(last && last.on === now ? { last } : {}) };
       }
       return state;

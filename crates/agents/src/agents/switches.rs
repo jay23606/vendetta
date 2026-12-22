@@ -89,12 +89,12 @@ pub fn refresh() {
     }
 }
 
-/// What the bridge's newest switch says took, and whether `command` is over.
-/// None while one runs: what took may be on its way out.
+/// What the bridge's newest switch says took, even while that one runs or
+/// asks, and whether `command` is over.
 fn look(newest: Option<ModelSwitch>, command: &str) -> (Option<String>, bool) {
     match newest {
-        Some(switch) if !switch.running => (switch.took, switch.id == command),
-        _ => (None, false),
+        Some(switch) => (switch.took, !switch.running && switch.id == command),
+        None => (None, false),
     }
 }
 
@@ -119,7 +119,8 @@ mod tests {
         assert_eq!(look("opus's", true, None), (None, false));
         // It took, and the one sent meanwhile is still held.
         assert_eq!(look("opus's", false, Some("opus")), (opus(), false));
-        assert_eq!(look("haiku's", true, Some("opus")), (None, false));
+        // That one runs, or waits for an answer: a restore meanwhile needs it.
+        assert_eq!(look("haiku's", true, Some("opus")), (opus(), false));
         // Refused, that one leaves it.
         assert_eq!(look("haiku's", false, Some("opus")), (opus(), true));
         assert_eq!(look("haiku's", false, None), (None, true));
