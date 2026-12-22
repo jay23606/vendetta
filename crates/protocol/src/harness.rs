@@ -220,6 +220,8 @@ pub enum Capability {
     /// Its first status record comes with its first prompt: until one, its
     /// process reads idle, ready for a prompt.
     IdleUntilRecorded,
+    /// It reads off its terminal's cells what has the keys there.
+    TerminalHolds,
     /// One this build does not know.
     #[serde(other)]
     Other,

@@ -1,0 +1,256 @@
+//! What is open on real screens of 0.179 and 0.153.4, as a terminal showed them.
+
+use super::*;
+use crate::composer::holds;
+use crate::composer::tests::{FORMS, Form, drawn};
+
+const SCREENS: &str = include_str!("screens.txt");
+
+fn screen(name: &str) -> &'static str {
+    let at = SCREENS.find(&format!("=== {name}\n")).expect(name);
+    let screen = SCREENS[at..].split_once('\n').unwrap().1;
+    screen.split("\n=== ").next().unwrap()
+}
+
+/// What has the keys on `screen`, whatever the terminal's colours.
+fn read(screen: &str) -> Option<Holds> {
+    let read = |form| holds(&drawn(form, screen), "hello");
+    let first = read(Form::Bare);
+    assert!(FORMS.iter().all(|form| read(*form) == first), "{screen}");
+    first
+}
+
+fn picks(screen: &str) -> (String, Vec<DialogOption>) {
+    match read(screen) {
+        Some(Holds::View(Blocker::Choice { question, options })) => {
+            (question.unwrap_or_default(), options)
+        }
+        other => panic!("no choice but {other:?} on\n{screen}"),
+    }
+}
+
+fn shows(screen: &str) -> String {
+    match read(screen) {
+        Some(Holds::View(Blocker::Unknown { text })) => text,
+        other => panic!("no text but {other:?} on\n{screen}"),
+    }
+}
+
+#[test]
+fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
+    for (name, asks, first, last) in [
+        (
+            "179 permissions",
+            "Update Model Permissions",
+            "Ask for approval",
+            "Read Only (current)",
+        ),
+        (
+            "179 memories",
+            "Enable memories?\nMemories are disabled in this TUI session.",
+            "Yes, enable",
+            "Not now",
+        ),
+        ("179 feedback", "How was this?", "bug", "other"),
+        (
+            "179 question",
+            "Question 1/1 (1 unanswered)\nWhich colour should it be?",
+            "Red (Recommended)",
+            "None of the above",
+        ),
+        (
+            "179 mcp",
+            "Field 1/1 (1 required unanswered)\nServer: asker\nAllow the asker to go on?\nWay",
+            "north",
+            "south",
+        ),
+        (
+            "179 trust",
+            "Folder access\n/home/me/app\nTrust this folder?",
+            "Trust and continue",
+            "Back to Agent Command Center",
+        ),
+        (
+            "153 model",
+            "Select Model and Effort\nAccess legacy models by running codex -m <model_name> or in your config.toml",
+            "gpt-6-astra (default)",
+            "gpt-5.2",
+        ),
+        (
+            "153 permissions",
+            "Update Model Permissions",
+            "Ask for approval",
+            "Full Access",
+        ),
+        (
+            "153 memories",
+            "Enable memories?\nMemories are currently disabled in your config.",
+            "Yes, enable",
+            "Not now",
+        ),
+        ("153 feedback", "How was this?", "bug", "other"),
+        (
+            "153 question",
+            "Question 1/1 (1 unanswered)\nWhich colour should it be?",
+            "Red (Recommended)",
+            "None of the above",
+        ),
+        (
+            "153 trust",
+            "> You are in /workspace/project\nDo you trust the contents of this directory?",
+            "Yes, continue",
+            "No, quit",
+        ),
+    ] {
+        let (question, options) = picks(screen(name));
+        assert!(question.starts_with(asks), "{name}: {question}");
+        assert_eq!(options.first().unwrap().label, first, "{name}");
+        assert_eq!(options.last().unwrap().label, last, "{name}");
+    }
+    let (_, options) = picks(screen("153 permissions"));
+    assert_eq!(
+        options[0].description.as_deref(),
+        Some(
+            "Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files."
+        )
+    );
+}
+
+/// More options than a chat offers, a field that takes the digits, and one a
+/// digit only points at: the owner reads it, and answers there.
+#[test]
+fn any_other_view_is_its_text() {
+    for (name, first, last) in [
+        (
+            "179 model",
+            "Select Model and Effort",
+            "enter select · esc back",
+        ),
+        (
+            "179 resume",
+            "Resume a previous session",
+            "^o comfortable view ^t transcript ^e expand ↑/↓ browse",
+        ),
+        (
+            "179 question notes",
+            "Question 1/1 (1 unanswered)",
+            "tab or esc to clear notes | enter to submit answer",
+        ),
+        (
+            "179 hooks review",
+            "Hooks need review",
+            "enter confirm · esc skip",
+        ),
+        (
+            "179 agents",
+            "Command Center by Project ^g",
+            "? help · esc back · ↑/↓ move …",
+        ),
+        (
+            "179 warnings",
+            "Warnings",
+            "k keep & next · esc dismiss & close · ^o copy",
+        ),
+        (
+            "153 resume",
+            "Resume a previous session",
+            "ctrl+o comfortable view ctrl+t transcript ctrl+e expand ↑/↓ browse",
+        ),
+        (
+            "153 question notes",
+            "Question 1/1 (1 unanswered)",
+            "tab or esc to clear notes | enter to submit answer",
+        ),
+    ] {
+        let text = shows(screen(name));
+        assert!(text.contains(first), "{name}: {text}");
+        assert!(text.ends_with(last), "{name}: {text}");
+        assert!(!text.contains("OpenAI Codex"), "{name}: {text}");
+    }
+}
+
+#[test]
+fn an_approval_is_no_question() {
+    for name in ["179 approval", "153 approval"] {
+        assert_eq!(read(screen(name)), Some(Holds::Approval), "{name}");
+    }
+}
+
+/// Nothing is typed there either, and nothing is put to the owner.
+#[test]
+fn a_screen_that_shows_nothing_known_is_not_known() {
+    for screen in [
+        "",
+        "$ codex\n",
+        "RAW FIXTURE READY\n$ \n",
+        "Steps:\n1. Build it\n2. Ship it\n",
+        "  >_ OpenAI Codex (v0.179.0)\n     /home/me/app\n",
+        "• It says\n\n  Working (3s • esc to interrupt)\n",
+    ] {
+        assert_eq!(read(screen), None, "{screen}");
+    }
+}
+
+/// Codex 0.179's agents overview where it covers the conversation, or stands
+/// beside it with the keys elsewhere.
+#[test]
+fn the_agents_overview_holds_the_terminal_while_it_has_the_keys() {
+    let alone = "  Agent command center  Group: Project  ⌃g\n   All 2   Needs you 1   Working 1   Ready 0   Inactive 0\n  ──────────────────────────────\n      Tasks                │ Task details\n  /tmp/project  2          │\n  › ● Build the dashboard  │ Build the dashboard\n    ● Repair               │ ● Needs input\n\n  ? help · esc back · ↑/↓ move · enter open · n new\n";
+    assert!(shows(alone).starts_with("Agent command center Group: Project"));
+    let beside = "  Command Center  by Project  ^g    │\n   All 1   Needs you 0           ›  │ • reply to hello\n  ────────────────────────────────  │\n  /tmp/projA  1                     │ ≡\n  › ○ hello                         │ ≡› \0~Ask Codex to do anything~\n      Ready                         │ ≡\n                                    │   mock-model default · /tmp/projA\n  ^x a focus Command Center         │   ← for agents";
+    for form in FORMS {
+        assert_eq!(
+            holds(&drawn(form, beside), "hello"),
+            Some(Holds::Empty),
+            "{form:?}"
+        );
+    }
+}
+
+/// The screens a chat meets, each read as the owner answers it, and each
+/// answer's keys.
+#[test]
+fn the_owner_answers_a_menu_by_digit_and_a_list_with_esc() {
+    use vendetta_harness::native::{Dialog, DialogAnswer, DialogChoice, DialogKey};
+    let open = |name: &str| {
+        let Some(Holds::View(blocker)) = read(screen(name)) else {
+            panic!("{name} is no view");
+        };
+        let shown = blocker.fill(Dialog {
+            id: "0".repeat(32),
+            header: None,
+            question: None,
+            options: Vec::new(),
+            answer: None,
+            asks: false,
+        });
+        shown.validate().unwrap();
+        shown
+    };
+    let keys = |dialog: &Dialog, at| dialog.keys(&DialogChoice::Option(at)).unwrap();
+    let asks = open("179 question");
+    let labels: Vec<_> = asks.options.iter().map(|one| one.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Red (Recommended)",
+            "Blue",
+            "None of the above",
+            "Cancel (Esc)",
+            "Leave it"
+        ]
+    );
+    assert_eq!(
+        asks.answer,
+        Some(DialogAnswer::Screen {
+            picks: 3,
+            panel: false
+        })
+    );
+    assert_eq!(keys(&asks, 1), [DialogKey::Char('2')]);
+    assert_eq!(keys(&asks, 3), [DialogKey::Escape]);
+    assert!(asks.leaves(&DialogChoice::Option(4)) && keys(&asks, 4).is_empty());
+    let list = open("179 resume");
+    assert_eq!(keys(&list, 0), [DialogKey::Escape]);
+    assert!(list.leaves(&DialogChoice::Option(1)));
+}

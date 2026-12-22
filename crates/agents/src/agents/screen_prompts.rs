@@ -9,7 +9,11 @@
 //! background task its screen shows makes it running. An agent whose Mod says
 //! its command may open a dialog the Mod cannot see (`unseen`: Claude's model
 //! switch) is read once a second while that command runs, and is input while
-//! the dialog shows. A pane that cannot be read keeps what it last showed, and
+//! the dialog shows. One whose harness tells what has its terminal's keys
+//! (`terminal_holds`, Codex) is read once a second while its pane's title asks
+//! for the owner, as not every question or approval has an event: it asks what
+//! the screen does. One that never reported is read every 10 s, as it may ask
+//! whether to trust its folder first. A pane that cannot be read keeps what it last showed, and
 //! is read again after 10 s. Reading types nothing.
 
 use crate::agents::discovery::Agent;
@@ -20,7 +24,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use vendetta_harness::native::{self, Blocker, Dialog};
+use vendetta_harness::native::{self, Blocker, Dialog, Holds};
 use vendetta_protocol::State;
 
 /// How long a running agent's status stays unchanged before its pane is read.
@@ -40,6 +44,8 @@ pub(crate) const DETAIL: &str = "Permission needed";
 #[derive(Clone, Debug, PartialEq)]
 enum Shown {
     Prompt,
+    Question,
+    Approval,
     Idle(String),
     Running(String),
     Neither,
@@ -80,7 +86,19 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal, unseen: &HashMap<u32, Dialog>
             }
             continue;
         }
-        if !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts {
+        let its = crate::agents::harness::capabilities(agent.provider.as_str());
+        if its.terminal_holds {
+            if let Some(every) = may_ask(agent, &pane.title) {
+                let read = || asked(pane, agent, host);
+                match shown(&pane.id, agent, "", every, read) {
+                    Shown::Question => asks(&mut pane.agents[index], State::Input),
+                    Shown::Approval => asks(&mut pane.agents[index], State::Approval),
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        if !its.screen_prompts {
             continue;
         }
         if candidate(agent, now) {
@@ -88,7 +106,7 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal, unseen: &HashMap<u32, Dialog>
                 Shown::Prompt => prompted(&mut pane.agents[index], DETAIL.into()),
                 Shown::Idle(detail) => idled(&mut pane.agents[index], detail),
                 Shown::Running(detail) => pane.agents[index].detail = detail,
-                Shown::Neither => {}
+                Shown::Question | Shown::Approval | Shown::Neither => {}
             }
         } else if waiting(agent, now)
             && let Shown::Running(detail) =
@@ -149,6 +167,51 @@ pub(crate) fn expire() {
     for reading in known.iter_mut().flat_map(|known| known.values_mut()) {
         reading.at -= EVERY_IDLE;
     }
+}
+
+/// How often `agent`, whose harness tells what has its terminal's keys, is
+/// read for a question or an approval it reported nowhere: none while nothing
+/// says that it may ask one.
+fn may_ask(agent: &Agent, title: &str) -> Option<Duration> {
+    let told = agent.question_pending
+        || !matches!(
+            agent.state,
+            State::Idle | State::Input | State::Running | State::Limited
+        );
+    if told {
+        return None;
+    }
+    let harness = vendetta_base::harnesses::get(agent.provider.as_str())?;
+    let asks = &harness.declaration.pane_title;
+    if asks.asks(crate::agents::titles::terminal(title)) {
+        return Some(EVERY);
+    }
+    (agent.session_id.is_empty() && agent.state == State::Idle).then_some(EVERY_IDLE)
+}
+
+fn asked(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {
+    if pane.dead {
+        return Ok(Shown::Neither);
+    }
+    Ok(
+        match crate::agents::screen_input::holds(agent, Some(pane), host, "")? {
+            Some(Holds::Approval) => Shown::Approval,
+            Some(Holds::View(_)) => Shown::Question,
+            _ => Shown::Neither,
+        },
+    )
+}
+
+/// It waits for the owner in its terminal, by its harness's words for it.
+fn asks(agent: &mut Agent, state: State) {
+    agent.state = state;
+    agent.question_pending = state == State::Input;
+    agent.detail = if state == State::Input {
+        "Question needs an answer"
+    } else {
+        "Permission needed"
+    }
+    .into();
 }
 
 fn read(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {

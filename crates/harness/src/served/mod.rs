@@ -336,7 +336,7 @@ impl Harness for Served {
         &self,
         screen: &crate::native::Drawn,
         text: &str,
-    ) -> Result<Option<crate::native::Typed>> {
+    ) -> Result<Option<crate::native::Holds>> {
         Ok(self.kit.holds(screen, text))
     }
 

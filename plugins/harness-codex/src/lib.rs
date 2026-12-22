@@ -1,7 +1,6 @@
 //! Codex: session roots and headers, resume arguments, transcript records,
 //! progress, models, and slash commands.
 
-mod blocker;
 mod commands;
 mod composer;
 mod hooks;
@@ -12,6 +11,7 @@ mod status;
 mod subagents;
 mod tools;
 mod usage;
+mod view;
 
 use anyhow::Result;
 use serde_json::Value;
@@ -65,16 +65,12 @@ impl Plugin for Codex {
         Some(hooks::SETTINGS)
     }
 
-    fn blocker(&self, screen: &str) -> Option<vendetta_harness::native::Blocker> {
-        blocker::blocker(screen)
-    }
-
     fn holds(
         &self,
         screen: &vendetta_harness::native::Drawn,
         text: &str,
-    ) -> Option<vendetta_harness::native::Typed> {
-        composer::typed(screen, text)
+    ) -> Option<vendetta_harness::native::Holds> {
+        composer::holds(screen, text)
     }
 
     fn hook_status(&self, event: &str, value: &Value) -> Option<HookStatus> {
@@ -128,6 +124,7 @@ impl Plugin for Codex {
                 LaunchInstructions,
                 // Its SessionStart hook runs with its first prompt.
                 IdleUntilRecorded,
+                TerminalHolds,
             ],
             detect: Detect {
                 names: vendetta_harness::owned(&["codex"]),

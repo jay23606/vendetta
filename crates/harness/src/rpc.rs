@@ -717,7 +717,7 @@ macro_rules! by_requests {
                 text: text.to_owned(),
             })
         }
-        fn holds(&self, screen: &Drawn, text: &str) -> Result<Option<crate::native::Typed>> {
+        fn holds(&self, screen: &Drawn, text: &str) -> Result<Option<crate::native::Holds>> {
             self.call(&Request::Holds {
                 screen: screen.clone(),
                 text: text.to_owned(),

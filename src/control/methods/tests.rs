@@ -2092,6 +2092,12 @@ struct Prompting {
     did: Vec<String>,
 }
 
+fn menu() -> vendetta_harness::native::Blocker {
+    vendetta_harness::native::Blocker::Unknown {
+        text: "Select Model".into(),
+    }
+}
+
 impl Asking {
     fn new(opens: usize, prompt: &str) -> Self {
         Self(std::sync::Arc::new(std::sync::Mutex::new(Prompting {
@@ -2108,20 +2114,24 @@ impl Asking {
         self
     }
 
-    fn holds(&self, text: &str) -> Result<Option<vendetta_harness::native::Typed>> {
-        use vendetta_harness::native::Typed;
+    fn holds(&self, text: &str) -> Result<Option<vendetta_harness::native::Holds>> {
+        use vendetta_harness::native::Holds;
         let mut its = self.0.lock().unwrap();
         its.looks += 1;
         if its.unread.contains(&its.looks) {
             return Err(anyhow::anyhow!("cannot be read").context(InputBlockReason::ScreenUnread));
         }
         if its.looks >= its.opens {
-            return Ok(None);
+            return Ok(Some(Holds::View(menu())));
         }
         if its.prompt.is_empty() {
-            return Ok(Some(Typed::Absent));
+            return Ok(Some(Holds::Empty));
         }
-        Ok((its.prompt == text).then_some(Typed::InPrompt))
+        Ok(Some(if its.prompt == text {
+            Holds::Text
+        } else {
+            Holds::Draft { command: false }
+        }))
     }
 
     /// What typing `text` there answers, and all that was typed.

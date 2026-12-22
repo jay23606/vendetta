@@ -48,6 +48,12 @@ pub const TITLED: &str = "titled";
 /// a dialog, `panel NAME` is a view that only shows, `> text` is a taken prompt, and `working` a turn Esc ends.
 pub const SCREENED: &str = "screened";
 
+/// The harness the tests of what the worker does for a harness that reads what
+/// has its terminal's keys (`terminal_holds`, as Codex) reach: `> ` is its
+/// prompt and what is in it, numbered options are a question, `approve` is an
+/// approval, and a title with `ASKS` asks for the owner.
+pub const KEYED: &str = "keyed";
+
 /// The conversations whose titles were read of [`TITLED`], in order.
 pub static TITLES_ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -92,6 +98,7 @@ pub fn serve() {
             &Stored,
             &Titled,
             &Screened,
+            &Keyed,
             &Shared,
         ])
     });
@@ -286,6 +293,47 @@ impl Plugin for Screened {
             Typed::Submitted
         } else {
             Typed::Absent
+        })
+    }
+}
+
+struct Keyed;
+
+impl Plugin for Keyed {
+    fn id(&self) -> &'static str {
+        KEYED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": KEYED,
+            "name": "Keyed",
+            "icon": {"glyph": "K", "fallback": "Keyed", "color": "#789abc"},
+            "capabilities": ["terminal_holds"],
+            "detect": {"names": ["keyed-agent"]},
+            "pane_title": {"steps": [], "asking": ["ASKS"]},
+        }))
+        .unwrap()
+    }
+    fn holds(
+        &self,
+        screen: &vendetta_harness::native::Drawn,
+        text: &str,
+    ) -> Option<vendetta_harness::native::Holds> {
+        use vendetta_harness::native::Holds;
+        let line = |row: &Vec<vendetta_harness::native::Run>| {
+            let runs = row.iter().map(|run| run.text.as_str());
+            runs.collect::<String>().trim_end().to_owned()
+        };
+        let lines: Vec<String> = screen.rows.iter().map(line).collect();
+        let shown = lines.join("\n");
+        Some(match shown.strip_prefix('>').map(str::trim) {
+            Some("") => Holds::Empty,
+            Some(own) if own == text => Holds::Text,
+            Some(own) => Holds::Draft {
+                command: own.starts_with('/'),
+            },
+            None if shown.starts_with("approve") => Holds::Approval,
+            None => Holds::View(Screened.blocker(&shown)?),
         })
     }
 }

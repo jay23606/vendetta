@@ -284,11 +284,11 @@ const ENTERED: Duration = Duration::from_millis(900);
 
 /// Types `text` into the agent's terminal, whose conversation `runs` there, and
 /// which `switches` to another when `text` tells it to. Refuses without typing
-/// while something else holds the terminal. For a conversation a server runs,
-/// see [`submit_seen`]. For another, captures `before`, refuses `Busy` without
-/// typing if `typing_lock` was preempted by an owner Stop right before
-/// `target.submit`, marks the active paste across `target.submit`, and
-/// confirms the typed input.
+/// while something else holds the terminal. For a harness that tells what has
+/// its terminal's keys, see [`submit_seen`]. For another, captures `before`,
+/// refuses `Busy` without typing if `typing_lock` was preempted by an owner
+/// Stop right before `target.submit`, marks the active paste across
+/// `target.submit`, and confirms the typed input.
 pub(in crate::control::methods) fn submit_guarded(
     agent: &Agent,
     pane: Option<&vendetta_agents::terminals::terminal::Pane>,
@@ -299,16 +299,21 @@ pub(in crate::control::methods) fn submit_guarded(
     (runs, switches): (&discovery::Runs, bool),
 ) -> std::result::Result<Result<()>, InputBlockReason> {
     use vendetta_agents::agents::{dialogs, screen_input};
-    if matches!(runs, discovery::Runs::Shared { .. }) {
+    let capabilities = vendetta_agents::agents::harness::capabilities(agent.provider.as_str());
+    if capabilities.terminal_holds {
+        let holds = |text: &str| screen_input::holds(agent, pane, host, text);
+        if matches!(runs, discovery::Runs::Itself) {
+            return submit_seen(target, text, typing_lock, holds, || true, true);
+        }
         std::thread::sleep(discovery::switching());
         let shows = || still_shown(agent, host).as_ref() == Some(runs);
-        let holds = |text: &str| screen_input::holds(agent, pane, host, text);
         return submit_seen(target, text, typing_lock, holds, shows, switches);
     }
     // One may have opened since the checks before.
-    let blocker = dialogs::settled_blocker(agent, pane, host);
-    if (blocker.map_err(InputBlockReason::from_error)?).is_some() {
-        return Err(InputBlockReason::TerminalPrompt);
+    if let Some(held) =
+        dialogs::settled_hold(agent, pane, host).map_err(InputBlockReason::from_error)?
+    {
+        return Err(held);
     }
     submit_guarded_with(
         || screen_input::before(agent, pane, host, text),
@@ -320,7 +325,7 @@ pub(in crate::control::methods) fn submit_guarded(
 }
 
 /// Types `text` into a terminal that `shows` the conversation it is for, as
-/// long as it does, by what its prompt `holds`: pastes it into an empty prompt
+/// long as it does, by what `holds` its keys: pastes it into an empty prompt
 /// alone, and presses Enter once it stands there and nowhere else, so that
 /// Enter never picks from a question, a menu, or another conversation. Refuses
 /// with nothing typed, by its reason when what the prompt holds cannot be read;
@@ -329,12 +334,12 @@ pub(in crate::control::methods) fn submit_seen(
     target: &dyn vendetta_agents::terminals::terminal::Input,
     text: &str,
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
-    holds: impl Fn(&str) -> Result<Option<vendetta_harness::native::Typed>>,
+    holds: impl Fn(&str) -> Result<Option<vendetta_harness::native::Holds>>,
     shows: impl Fn() -> bool,
     switches: bool,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
     use vendetta_agents::{agents::screen_input::TypingLock, terminals::terminal::KeyPress};
-    use vendetta_harness::native::Typed;
+    use vendetta_harness::native::Holds;
     let mut text = text.trim().to_owned();
     // A space ends what a list under the prompt completes, which Enter would
     // pick from, and keeps a last backslash from continuing the line.
@@ -346,9 +351,12 @@ pub(in crate::control::methods) fn submit_seen(
     }
     let held = Cell::new(None);
     let empty = || match holds(&text) {
-        Ok(Some(Typed::Absent)) => true,
-        Ok(_) => {
-            held.set(Some(InputBlockReason::TerminalPrompt));
+        Ok(Some(Holds::Empty)) => true,
+        Ok(other) => {
+            held.set(Some(match other {
+                Some(Holds::Approval) => InputBlockReason::Approval,
+                _ => InputBlockReason::TerminalPrompt,
+            }));
             false
         }
         Err(error) => {
@@ -364,7 +372,7 @@ pub(in crate::control::methods) fn submit_seen(
     }
     let typing = typing_lock.map(TypingLock::typing);
     // None while that cannot be read: neither there nor taken.
-    let stands = || Some(holds(&text).ok()? == Some(Typed::InPrompt));
+    let stands = || Some(holds(&text).ok()? == Some(Holds::Text));
     let there = || stands() == Some(true);
     let gone = || stands() == Some(false);
     let entered = vendetta_protocol::deadline("ENTERED", ENTERED);
@@ -897,7 +905,10 @@ fn type_stop(
                 let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
                     return Ok(Some(InputBlockReason::Busy));
                 };
-                pin()?.key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+                match screen_input::stop_key(agent, &pane, &*control.terminals) {
+                    Ok(key) => pin()?.key(key)?,
+                    Err(reason) => return Ok(Some(reason)),
+                }
                 None
             }
         },

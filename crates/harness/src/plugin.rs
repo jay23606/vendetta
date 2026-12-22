@@ -80,6 +80,9 @@ pub struct Capabilities {
     pub screen_prompts: bool,
     /// Until its first status record, its process reads idle.
     pub idle_until_recorded: bool,
+    /// It reads off its terminal's cells what has the keys there (`holds`),
+    /// which stands in for `blocker` and says where typed text goes.
+    pub terminal_holds: bool,
 }
 
 /// The arguments and environment that start an agent without approval prompts.
@@ -124,6 +127,7 @@ impl Capabilities {
             launch_instructions: has(Capability::LaunchInstructions),
             screen_prompts: has(Capability::ScreenPrompts),
             idle_until_recorded: has(Capability::IdleUntilRecorded),
+            terminal_holds: has(Capability::TerminalHolds),
         }
     }
 }
@@ -312,12 +316,11 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// What the prompt on `screen`, a shared server's terminal, holds of
-    /// `text`: `Absent` for an empty one that would take a paste, where
-    /// `text` is then pasted; `InPrompt` for one that has the keys and holds
-    /// `text` alone, where Enter is then pressed. `None` for anything else,
-    /// and nothing is typed.
-    fn holds(&self, _screen: &crate::native::Drawn, _text: &str) -> Option<crate::native::Typed> {
+    /// What has the keys on `screen`, for a harness that declares
+    /// `terminal_holds`: text goes into an `Empty` prompt alone, and Enter is
+    /// pressed on one that holds `Text`, all of `text`. `None` when it cannot
+    /// tell, and nothing is typed. It stands in for `blocker` too.
+    fn holds(&self, _screen: &crate::native::Drawn, _text: &str) -> Option<crate::native::Holds> {
         None
     }
 

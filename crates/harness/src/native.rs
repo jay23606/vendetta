@@ -136,6 +136,24 @@ pub enum Typed {
     /// A command it took and refused, as it says why.
     Rejected(String),
 }
+
+/// What has the keys of an agent's terminal, read off its cells.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Holds {
+    /// Its prompt, with nothing in it: a paste goes there.
+    Empty,
+    /// Its prompt, with all of the text asked about in it, unsent, and nothing
+    /// else.
+    Text,
+    /// Its prompt, with something else in it; a `command`'s list takes Esc.
+    Draft { command: bool },
+    /// A permission prompt, which only the terminal answers.
+    Approval,
+    /// Anything else it shows: a menu, a question, a list.
+    View(Blocker),
+}
+
 /// The account's rate-limit windows as Claude's responses reported them, each
 /// as of when its value last changed, and what the session has cost so far.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

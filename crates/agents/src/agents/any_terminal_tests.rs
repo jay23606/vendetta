@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use vendetta_harness::native::{Blocker, Dialog, DialogChoice, Typed};
+use vendetta_harness::native::{Dialog, DialogChoice, Typed};
 use vendetta_protocol::{InputBlockReason, State};
 
 const DIALOG: &str = "Trust this folder?\n1. Yes\n2. No\n";
@@ -116,9 +116,13 @@ impl Terminal for Stub {
 /// An agent of the harness that reads its screen, in pane `id` of a terminal
 /// that is not tmux.
 fn shown_in(id: &str, state: &str) -> Pane {
+    shown_of(vendetta_layers_testing::SCREENED, id, state)
+}
+
+fn shown_of(harness: &str, id: &str, state: &str) -> Pane {
     vendetta_layers_testing::serve();
     let agent: Agent = serde_json::from_value(serde_json::json!({
-        "provider": vendetta_layers_testing::SCREENED, "title": "", "pid": 1, "session_id": "",
+        "provider": harness, "title": "", "pid": 1, "session_id": "",
         "state": state, "question_pending": false, "detail": "", "updated_ms": 1,
         "source": "hook", "cwd": "/w",
     }))
@@ -134,12 +138,9 @@ fn shown_in(id: &str, state: &str) -> Pane {
 fn a_dialog_holds_typed_input_and_an_unread_screen_is_no_clear_one() {
     let pane = shown_in("held", "idle");
     let agent = &pane.agents[0];
-    for check in [
-        dialogs::settled_blocker,
-        dialogs::settled_undismissible_blocker,
-    ] {
+    for check in [dialogs::settled_hold, dialogs::settled_undismissible_hold] {
         let held = check(agent, Some(&pane), &Stub::new(Some(DIALOG))).unwrap();
-        assert!(matches!(held, Some(Blocker::Choice { .. })), "{held:?}");
+        assert_eq!(held, Some(InputBlockReason::TerminalPrompt));
         let clear = check(agent, Some(&pane), &Stub::new(Some(PROMPT))).unwrap();
         assert_eq!(clear, None);
         let unread = check(agent, Some(&pane), &Stub::new(None)).unwrap_err();
@@ -228,11 +229,106 @@ fn a_harness_that_cannot_be_asked_is_told_apart_from_an_unread_screen() {
     let mut pane = shown_in("harnessless", "idle");
     pane.agents[0].provider = "nobody".parse().unwrap();
     let host = Stub::new(Some(PROMPT));
-    let unknown = dialogs::settled_blocker(&pane.agents[0], Some(&pane), &host).unwrap_err();
+    let unknown = dialogs::settled_hold(&pane.agents[0], Some(&pane), &host).unwrap_err();
     assert_eq!(
         InputBlockReason::from_error(unknown),
         InputBlockReason::HarnessUnavailable
     );
+}
+
+/// One whose harness reads what has its terminal's keys: a prompt that may not
+/// be there, or has something in it, takes nothing.
+#[test]
+fn only_an_empty_prompt_takes_input_where_its_harness_can_tell() {
+    let pane = shown_of(vendetta_layers_testing::KEYED, "keys", "idle");
+    let agent = &pane.agents[0];
+    let held = Some(InputBlockReason::TerminalPrompt);
+    for (screen, holds) in [
+        (">\n", None),
+        ("> half a message\n", held),
+        (DIALOG, held),
+        ("approve\n", Some(InputBlockReason::Approval)),
+        ("\n", held),
+    ] {
+        let host = Stub::new(Some(screen));
+        let read = dialogs::held(agent, Some(&pane), &host).unwrap();
+        assert_eq!(read, holds, "{screen}");
+        let put = dialogs::pane_blocker(agent, Some(&pane), &host).unwrap();
+        assert_eq!(put.is_some(), screen == DIALOG, "{screen}: {put:?}");
+    }
+    let unread = dialogs::held(agent, Some(&pane), &Stub::new(None)).unwrap_err();
+    assert_eq!(
+        InputBlockReason::from_error(unread),
+        InputBlockReason::ScreenUnread
+    );
+}
+
+/// Ctrl+C would close a menu and leave the turn running, and clear a draft.
+#[test]
+fn a_stop_is_typed_only_where_it_stops_the_turn() {
+    let pane = shown_of(vendetta_layers_testing::KEYED, "stop", "running");
+    let key = |screen| {
+        let stop = screen_input::stop_key(&pane.agents[0], &pane, &Stub::new(screen));
+        stop.map(|key| (key.key, key.ctrl))
+    };
+    assert_eq!(key(Some(">\n")), Ok(("c".into(), true)));
+    assert_eq!(key(Some("> half\n")), Ok(("escape".into(), false)));
+    let held = Err(InputBlockReason::TerminalPrompt);
+    for screen in [DIALOG, "> /mod\n", "\n"] {
+        assert_eq!(key(Some(screen)), held, "{screen}");
+    }
+    assert_eq!(key(Some("approve\n")), Err(InputBlockReason::Approval));
+    assert_eq!(key(None), Err(InputBlockReason::ScreenUnread));
+}
+
+/// A question with no event of its own shows by the pane's title, which alone
+/// proves none, and is answered off the screen.
+#[test]
+fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
+    let keyed = |id: &str, state: &str, title: &str| {
+        let mut pane = shown_of(vendetta_layers_testing::KEYED, id, state);
+        pane.title = title.into();
+        pane.agents[0].session_id = "s1".into();
+        pane
+    };
+    let read = |pane: &mut Pane, host: &Stub| {
+        screen_prompts::apply(pane, host, &HashMap::new());
+        let agent = &pane.agents[0];
+        (agent.state, agent.question_pending)
+    };
+    let host = Stub::new(Some(DIALOG));
+    let mut pane = keyed("asks", "running", "ASKS | app");
+    assert_eq!(read(&mut pane, &host), (State::Input, true));
+    let agent = &pane.agents[0];
+    let shown = asked(agent, "1", &pane, &host);
+    let pick = DialogChoice::Option(0);
+    let outcome = dialogs::answer(agent, "1", Some(&pane), &host, &shown.id, &pick).unwrap();
+    assert_eq!(outcome, dialogs::Outcome::Answered);
+    assert_eq!(host.typed(), ["1"]);
+
+    let approval = Stub::new(Some("approve\n"));
+    let mut pane = keyed("approves", "running", "ASKS");
+    assert_eq!(read(&mut pane, &approval), (State::Approval, false));
+    // Its prompt has the keys: whatever its title asks can wait.
+    let mut pane = keyed("later", "running", "ASKS");
+    let prompt = Stub::new(Some(">\n"));
+    assert_eq!(read(&mut pane, &prompt), (State::Running, false));
+    // Told by its harness already, or not asking: never read.
+    let quiet = Stub::new(Some(DIALOG));
+    for (id, state, title) in [
+        ("told", "approval", "ASKS"),
+        ("works", "running", "app"),
+        ("idles", "idle", "app"),
+    ] {
+        let mut pane = keyed(id, state, title);
+        let state = pane.agents[0].state;
+        assert_eq!(read(&mut pane, &quiet), (state, false), "{id}");
+    }
+    assert_eq!(quiet.captures(), 0);
+    // One that never reported may ask before it does.
+    let mut starts = keyed("starts", "idle", "app");
+    starts.agents[0].session_id.clear();
+    assert_eq!(read(&mut starts, &quiet), (State::Input, true));
 }
 
 #[test]

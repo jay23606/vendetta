@@ -17,7 +17,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use vendetta_harness::native::{InterruptStep, Typed};
+use vendetta_harness::native::{Holds, InterruptStep, Typed};
 use vendetta_protocol::InputBlockReason;
 use vendetta_terminal::KeyPress;
 
@@ -541,15 +541,14 @@ fn queued_now(typed: &Typed, was: &Typed) -> bool {
     rows(typed) > rows(was)
 }
 
-/// What the prompt of `agent`'s terminal holds of `text`, as its harness reads
-/// the screen now; none when the prompt does not show or holds anything else.
-/// An error, with its `InputBlockReason`, when that is not known.
+/// What has the keys of `agent`'s terminal now, and whether its prompt holds
+/// `text`, as its harness reads the screen; none when it cannot tell. An error, with its `InputBlockReason`, when that is not known.
 pub fn holds(
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
     text: &str,
-) -> Result<Option<Typed>> {
+) -> Result<Option<Holds>> {
     let pane = crate::agents::dialogs::live(pane).context(InputBlockReason::NoTerminal)?;
     let screen = host.screen(pane).context(InputBlockReason::ScreenUnread)?;
     crate::agents::harness_link::link(agent.provider.as_str())
@@ -558,6 +557,25 @@ pub fn holds(
             link.get().holds(&screen, text)
         })
         .context(InputBlockReason::HarnessUnavailable)
+}
+
+/// The key that stops the turn in `agent`'s pane where its harness names no
+/// step of its own, or why none does: with something open there it would only
+/// close that, and Ctrl+C would only clear a draft in its prompt.
+pub fn stop_key(
+    agent: &Agent,
+    pane: &Pane,
+    host: &dyn Terminal,
+) -> std::result::Result<KeyPress, InputBlockReason> {
+    if !crate::agents::harness::capabilities(agent.provider.as_str()).terminal_holds {
+        return Ok(KeyPress::ctrl('c'));
+    }
+    match holds(agent, Some(pane), host, "").map_err(InputBlockReason::from_error)? {
+        Some(Holds::Empty) => Ok(KeyPress::ctrl('c')),
+        Some(Holds::Draft { command: false }) => Ok(KeyPress::plain("escape")),
+        Some(Holds::Approval) => Err(InputBlockReason::Approval),
+        _ => Err(InputBlockReason::TerminalPrompt),
+    }
 }
 
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell

@@ -308,11 +308,11 @@ impl Harness for Echo {
         &self,
         screen: &crate::native::Drawn,
         text: &str,
-    ) -> Result<Option<crate::native::Typed>> {
+    ) -> Result<Option<crate::native::Holds>> {
         let (column, row) = screen.cursor.context("No cursor")?;
         let run = &screen.rows[usize::from(row)][0];
         let holds = column == 2 && run.dim && run.background.is_some() && run.text == text;
-        Ok(holds.then_some(crate::native::Typed::InPrompt))
+        Ok(holds.then_some(crate::native::Holds::Text))
     }
     fn commands(&self, request: &CommandsRequest) -> Result<CommandList> {
         Ok(CommandList {
@@ -516,8 +516,8 @@ fn every_call_answers_over_the_socket_as_in_process() {
             rows: vec![Vec::new(), vec![run]],
             cursor: Some((2, 1)),
         };
-        use crate::native::Typed;
-        for (text, holds) in [("› s1", Some(Typed::InPrompt)), ("s2", None)] {
+        use crate::native::Holds;
+        for (text, holds) in [("› s1", Some(Holds::Text)), ("s2", None)] {
             assert_eq!(harness.holds(&screen, text).unwrap(), holds);
         }
         let viewer = |pid, title: Option<&str>| crate::wire::Viewer {

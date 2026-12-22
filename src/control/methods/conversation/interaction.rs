@@ -1,6 +1,7 @@
 //! Reading and answering agent questions, permission approvals, and terminal dialogs.
 
 use super::super::*;
+use vendetta_agents::agents::dialogs::asks_natively;
 use vendetta_protocol::rpc::conversation::{
     AgentApproval, AgentDialog, AgentQuestion, AnswerAgentApproval, AnswerAgentDialog,
     AnswerAgentQuestion, ApprovalAnswered, DialogAnswered, QuestionAnswered, ReadAgentApproval,
@@ -91,7 +92,7 @@ pub(super) fn read_agent_dialog(
     } else {
         agent.state != State::Approval && typed
     };
-    let (dialog, unread) = if open && !agent.question_pending {
+    let (dialog, unread) = if open && !asks_natively(&agent) {
         vendetta_agents::agents::dialogs::shown(&agent, &start, pane.as_ref(), &*control.terminals)?
     } else {
         (None, false)
@@ -155,7 +156,7 @@ pub(super) fn answer_agent_dialog(
         .clone();
     if (bridged && !may_ask(&agent, &start))
         || (!bridged && agent.state == State::Approval)
-        || agent.question_pending
+        || asks_natively(&agent)
     {
         return refused("closed");
     }

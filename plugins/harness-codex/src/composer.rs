@@ -1,11 +1,12 @@
-//! What Codex's composer holds, read off its terminal's cells. How 0.179 draws
+//! What has the keys of Codex's terminal, read off its cells: its composer, by
+//! what is in it, or else what `view.rs` makes of the screen. How 0.179 draws
 //! one turns on what it knows of the terminal: between two rules, on a shade,
 //! or on nothing at all. Always its text starts by a `›` at the edge of its
 //! pane, and the cursor shows there while it has the keys; no menu, question or
 //! approval shows the cursor at such a place.
 
 use unicode_width::UnicodeWidthChar;
-use vendetta_harness::native::{Drawn, Typed};
+use vendetta_harness::native::{Drawn, Holds};
 
 /// What stands between a conversation and what is open beside it: the agents
 /// overview, a diff, a side chat.
@@ -13,6 +14,9 @@ const DIVIDER: &str = "\u{2502}";
 const RULE: &str = "\u{2500}";
 /// What marks the composer, the second at the highest effort.
 const MARKS: &[&str] = &["\u{203a}", "\u{bb}"];
+/// What marks it instead while what is typed there runs in the shell: the
+/// first character of its text.
+const SHELL: &str = "!";
 /// The columns from there to its text.
 const INDENT: usize = 2;
 /// What an empty composer says, dim: no text in it is dim.
@@ -35,6 +39,7 @@ pub(crate) struct Composer {
     /// The cursor is in it, not hidden.
     keyed: bool,
     empty: bool,
+    shell: bool,
 }
 
 impl Composer {
@@ -67,10 +72,10 @@ struct Pane {
     right: usize,
 }
 
-struct Screen<'a>(Vec<Vec<Cell<'a>>>);
+pub(crate) struct Screen<'a>(Vec<Vec<Cell<'a>>>);
 
 impl<'a> Screen<'a> {
-    fn of(drawn: &'a Drawn) -> Self {
+    pub(crate) fn of(drawn: &'a Drawn) -> Self {
         let row = |runs: &'a Vec<vendetta_harness::native::Run>| {
             let mut cells: Vec<Cell> = Vec::new();
             for run in runs {
@@ -90,6 +95,12 @@ impl<'a> Screen<'a> {
             cells
         };
         Self(drawn.rows.iter().map(row).collect())
+    }
+
+    /// The text of each cell, by row.
+    pub(crate) fn texts(&self) -> Vec<Vec<&'a str>> {
+        let texts = |row: &Vec<Cell<'a>>| row.iter().map(|cell| cell.text).collect();
+        self.0.iter().map(texts).collect()
     }
 
     /// The columns of the dividers in `row`.
@@ -123,7 +134,8 @@ impl<'a> Screen<'a> {
         // The overview's divider has a column after it, a side chat's none.
         let edge = usize::from(left > 0 && blank(marked.first()));
         let mark = marked.get(edge)?;
-        if !MARKS.contains(&mark.text) || !blank(marked.get(edge + 1)) {
+        let shell = mark.text == SHELL && cursor.is_some();
+        if !(shell || MARKS.contains(&mark.text)) || !blank(marked.get(edge + 1)) {
             return None;
         }
         // Over it is its rule or a blank row, and so only the dividers.
@@ -178,7 +190,8 @@ impl<'a> Screen<'a> {
             rows,
             under,
             keyed: cursor.is_some(),
-            empty,
+            empty: empty && !shell,
+            shell,
         })
     }
 }
@@ -207,13 +220,14 @@ pub(crate) fn composer(drawn: &Drawn) -> Option<Composer> {
     (!left_it).then_some(composer)
 }
 
-/// Whether `text` is all that the composer that has the keys on `drawn` holds,
-/// unsent, or the one that takes what is pasted holds nothing; none for
-/// anything else.
-pub(crate) fn typed(drawn: &Drawn, text: &str) -> Option<Typed> {
-    let composer = composer(drawn)?;
+/// What has the keys on `drawn`, and for the composer whether `text` is all it
+/// holds, unsent; none for a screen that shows neither it nor a view.
+pub(crate) fn holds(drawn: &Drawn, text: &str) -> Option<Holds> {
+    let Some(composer) = composer(drawn).filter(Composer::takes) else {
+        return crate::view::view(drawn);
+    };
     if composer.empty {
-        return composer.takes().then_some(Typed::Absent);
+        return Some(Holds::Empty);
     }
     let (text, length) = (solid(text), text.chars().count());
     // Its arrows say it is scrolled.
@@ -228,8 +242,15 @@ pub(crate) fn typed(drawn: &Drawn, text: &str) -> Option<Typed> {
             || long == Some(length)
     };
     let rows = &composer.rows;
-    let holds = whole(solid(&rows.concat())) || whole(rows.iter().map(scrolled).collect());
-    (composer.keyed && holds).then_some(Typed::InPrompt)
+    let mark = if composer.shell { SHELL } else { "" };
+    let own = mark.to_owned() + &solid(&rows.concat());
+    let scrolled = mark.to_owned() + &rows.iter().map(scrolled).collect::<String>();
+    let command = own.starts_with('/');
+    Some(if whole(own) || whole(scrolled) {
+        Holds::Text
+    } else {
+        Holds::Draft { command }
+    })
 }
 
 fn text(cells: &[Cell]) -> String {

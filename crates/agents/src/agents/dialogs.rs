@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use vendetta_harness::native::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey};
+use vendetta_harness::native::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, Holds};
 use vendetta_protocol::InputBlockReason;
 
 /// How long a dialog may take to close once its answer is typed: its Mod
@@ -87,9 +87,16 @@ fn clear_key_of(provider: &str, screen: &str) -> Option<String> {
         .flatten()
 }
 
-/// What holds the agent's pane now, read off its screen: the same check in
-/// every terminal. An error is "not known", with its `InputBlockReason`: it
-/// says nothing of what is open there, so no caller takes it for nothing.
+/// Whether the agent's harness reads what has its terminal's keys off the
+/// screen's cells, and so says for certain when its prompt has them (Codex).
+fn reads_holds(agent: &Agent) -> bool {
+    crate::agents::harness::capabilities(agent.provider.as_str()).terminal_holds
+}
+
+/// What the owner can answer of what holds the agent's pane now, read off its
+/// screen: the same check in every terminal. An error is "not known", with its
+/// `InputBlockReason`: it says nothing of what is open there, so no caller
+/// takes it for nothing.
 pub fn pane_blocker(
     agent: &Agent,
     pane: Option<&Pane>,
@@ -98,30 +105,63 @@ pub fn pane_blocker(
     let Some(pane) = live(pane) else {
         return Ok(None);
     };
-    blocker(agent.provider.as_str(), &screen_of(pane, host)?)
+    if !reads_holds(agent) {
+        return blocker(agent.provider.as_str(), &screen_of(pane, host)?);
+    }
+    Ok(
+        match crate::agents::screen_input::holds(agent, Some(pane), host, "")? {
+            Some(Holds::View(blocker)) => Some(blocker),
+            _ => None,
+        },
+    )
 }
 
-/// What holds the agent's terminal once its screen has settled: a screen read
-/// mid-redraw (agy repaints whole after a resize) can lack its prompt for a
-/// moment, so a blocker counts only once it stays across a second of reads.
-/// An error when a read failed: nothing may be typed.
-pub fn settled_blocker(
+/// Why nothing may be typed into the agent's pane now; an error when that is
+/// not known.
+pub fn held(
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
-) -> Result<Option<Blocker>> {
-    settled_blocker_with(|| pane_blocker(agent, pane, host), std::thread::sleep)
+) -> Result<Option<InputBlockReason>> {
+    if live(pane).is_none() || !reads_holds(agent) {
+        let blocker = pane_blocker(agent, pane, host)?;
+        return Ok(blocker.map(|_| InputBlockReason::TerminalPrompt));
+    }
+    Ok(
+        match crate::agents::screen_input::holds(agent, pane, host, "")? {
+            Some(Holds::Empty) => None,
+            Some(Holds::Approval) => Some(InputBlockReason::Approval),
+            // A prompt that may not be there yet, or has a draft in it, takes
+            // no text either.
+            _ => Some(InputBlockReason::TerminalPrompt),
+        },
+    )
 }
 
-/// Like [`settled_blocker`], for read-only checks that must not press keys:
+/// Why nothing may be typed into the agent's terminal once its screen has
+/// settled: one read mid-redraw (agy repaints whole after a resize) can lack
+/// its prompt for a moment, so a reason counts only once it stays across a
+/// second of reads. An error when a read failed: nothing may be typed.
+pub fn settled_hold(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Result<Option<InputBlockReason>> {
+    settled(|| held(agent, pane, host), std::thread::sleep)
+}
+
+/// Like [`settled_hold`], for read-only checks that must not press keys:
 /// treats a dismissible idle prompt (agy's feedback survey that `clear_key`
 /// dismisses) as ready rather than blocking sends and readiness checks.
-pub fn settled_undismissible_blocker(
+pub fn settled_undismissible_hold(
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
-) -> Result<Option<Blocker>> {
-    settled_blocker_with(
+) -> Result<Option<InputBlockReason>> {
+    if reads_holds(agent) {
+        return settled_hold(agent, pane, host);
+    }
+    let blocker = settled(
         || {
             let Some(pane) = live(pane) else {
                 return Ok(None);
@@ -134,7 +174,8 @@ pub fn settled_undismissible_blocker(
             )
         },
         std::thread::sleep,
-    )
+    )?;
+    Ok(blocker.map(|_| InputBlockReason::TerminalPrompt))
 }
 
 fn blocker_ignoring_clearable(
@@ -146,19 +187,19 @@ fn blocker_ignoring_clearable(
     Ok(blocker.filter(|_| clear_key(screen).is_none()))
 }
 
-fn settled_blocker_with(
-    mut read: impl FnMut() -> Result<Option<Blocker>>,
+fn settled<T>(
+    mut read: impl FnMut() -> Result<Option<T>>,
     sleep: impl Fn(Duration),
-) -> Result<Option<Blocker>> {
-    let mut blocker = read()?;
+) -> Result<Option<T>> {
+    let mut held = read()?;
     for _ in 0..4 {
-        if blocker.is_none() {
+        if held.is_none() {
             break;
         }
         sleep(SETTLE);
-        blocker = read()?;
+        held = read()?;
     }
-    Ok(blocker)
+    Ok(held)
 }
 
 /// Clears what holds the agent's idle prompt before input is typed, by the
@@ -236,6 +277,13 @@ fn bridged(agent: &Agent) -> bool {
     crate::agents::harness::capabilities(agent.provider.as_str()).has_mod
 }
 
+/// Whether the question the agent asks, if it asks one, is its bridge's to put
+/// to the owner; one of a harness with none is a dialog of its terminal's.
+pub fn asks_natively(agent: &Agent) -> bool {
+    let its = crate::agents::harness::capabilities(agent.provider.as_str());
+    agent.question_pending && (its.has_mod || its.native_interaction)
+}
+
 /// Whether the agent's pane shows that `unseen` asks, which its bridge cannot
 /// tell from the progress of the command that may open it: progress is never
 /// a choice under that question. An error when that is not known.
@@ -279,7 +327,7 @@ pub fn open_dialog(
             None => Ok(None),
         };
     }
-    if agent.question_pending || pane_blocker(agent, pane, host)?.is_none() {
+    if asks_natively(agent) || pane_blocker(agent, pane, host)?.is_none() {
         return Ok(None);
     }
     let base = Dialog {
@@ -400,20 +448,22 @@ fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether what the screen shows now, `read`, still offers what the owner saw
+/// as `dialog`: the same numbered options, or none, a view whose text may have
+/// moved on.
+fn offered(dialog: &Dialog, choice: &DialogChoice, read: Option<&Blocker>) -> bool {
+    read.is_some_and(|read| {
+        let now = read.fill(Dialog {
+            answer: None,
+            ..dialog.clone()
+        });
+        now.options == dialog.options
+    }) && matches!(choice, DialogChoice::Option(index) if *index < dialog.options.len())
+}
+
 /// Whether `screen` shows `dialog` as Claude Code draws it, so the keys reach
 /// it and nothing else: a confirmation's numbered option, or an MCP form.
-fn on_screen(dialog: &Dialog, choice: &DialogChoice, screen: &str, read: Option<&Blocker>) -> bool {
-    if let Some(DialogAnswer::Screen { .. }) = dialog.answer {
-        // The screen offers what the owner saw: the same numbered options,
-        // or none, a view whose text may have moved on.
-        return read.is_some_and(|read| {
-            let now = read.fill(Dialog {
-                answer: None,
-                ..dialog.clone()
-            });
-            now.options == dialog.options
-        }) && matches!(choice, DialogChoice::Option(index) if *index < dialog.options.len());
-    }
+fn on_screen(dialog: &Dialog, choice: &DialogChoice, screen: &str) -> bool {
     let ticked_on_screen = |ticked: bool| {
         // The field's line as Claude draws it below the title: "Label: Yes",
         // "No", or "not set" (no default).
@@ -518,9 +568,11 @@ pub fn answer(
         return Ok(Outcome::Refused("no_terminal"));
     };
     let shown = || {
-        let screen = screen_of(pane, host)?;
-        let read = blocker(agent.provider.as_str(), &screen)?;
-        Ok(on_screen(&dialog, choice, &screen, read.as_ref()))
+        if matches!(dialog.answer, Some(DialogAnswer::Screen { .. })) {
+            let read = pane_blocker(agent, Some(pane), host)?;
+            return Ok(offered(&dialog, choice, read.as_ref()));
+        }
+        Ok(on_screen(&dialog, choice, &screen_of(pane, host)?))
     };
     match drawn_past_grace(shown, std::thread::sleep) {
         Ok(true) => {}
@@ -650,10 +702,6 @@ mod tests {
     use super::*;
     use vendetta_harness::native::DialogOption;
 
-    fn plain_on_screen(dialog: &Dialog, choice: &DialogChoice, screen: &str) -> bool {
-        on_screen(dialog, choice, screen, None)
-    }
-
     /// What a bridge names for the screen to show is open while the screen asks
     /// it, and never under its command's progress or a screen not read.
     #[test]
@@ -726,22 +774,9 @@ mod tests {
         };
         let shown = opus(&["Opus", "Haiku"]).fill(base.clone());
         let pick = DialogChoice::Option(1);
-        assert!(on_screen(
-            &shown,
-            &pick,
-            "",
-            Some(&opus(&["Opus", "Haiku"]))
-        ));
-        assert!(!on_screen(
-            &shown,
-            &pick,
-            "",
-            Some(&opus(&["Opus", "Sonnet"]))
-        ));
-        assert!(
-            !on_screen(&shown, &pick, "", None),
-            "the prompt shows again"
-        );
+        assert!(offered(&shown, &pick, Some(&opus(&["Opus", "Haiku"]))));
+        assert!(!offered(&shown, &pick, Some(&opus(&["Opus", "Sonnet"]))));
+        assert!(!offered(&shown, &pick, None), "the prompt shows again");
         let view = Blocker::Unknown {
             text: "Resume session".into(),
         }
@@ -749,11 +784,10 @@ mod tests {
         let moved = Blocker::Unknown {
             text: "Resume session\n1 match".into(),
         };
-        assert!(on_screen(&view, &DialogChoice::Option(0), "", Some(&moved)));
-        assert!(!on_screen(
+        assert!(offered(&view, &DialogChoice::Option(0), Some(&moved)));
+        assert!(!offered(
             &view,
             &DialogChoice::Option(0),
-            "",
             Some(&opus(&["Opus", "Haiku"]))
         ));
     }
@@ -784,10 +818,10 @@ mod tests {
         let screen = " ☐ Mods\n│ Turn on the mods Claude writes in this session?\n\
             ❯ 1. How does this work?\n  2. Turn them on\n  3. Not now\n     New and changed mods load.\n\
             ───\n  4. Chat about this\nEnter to select · ↑/↓ to navigate · Esc to cancel";
-        assert!(plain_on_screen(&mods, &DialogChoice::Option(2), screen));
-        assert!(!plain_on_screen(&mods, &DialogChoice::Option(3), screen));
+        assert!(on_screen(&mods, &DialogChoice::Option(2), screen));
+        assert!(!on_screen(&mods, &DialogChoice::Option(3), screen));
         // Closed, or another dialog: the prompt would take the digit.
-        assert!(!plain_on_screen(
+        assert!(!on_screen(
             &mods,
             &DialogChoice::Option(2),
             "❯ \n  ⏸ manual mode on"
@@ -796,18 +830,18 @@ mod tests {
             DialogAnswer::Pick,
             &["Switch automatically", "Stay on Fable 5.2"],
         );
-        assert!(!plain_on_screen(&other, &DialogChoice::Option(0), screen));
+        assert!(!on_screen(&other, &DialogChoice::Option(0), screen));
 
         let form = dialog(DialogAnswer::Confirm, &["Accept", "Decline"]);
         let shown =
             "  MCP server “elicit” requests your input\n  Fixture asks\n  ❯ Accept    Decline";
-        assert!(plain_on_screen(&form, &DialogChoice::Option(1), shown));
-        assert!(!plain_on_screen(
+        assert!(on_screen(&form, &DialogChoice::Option(1), shown));
+        assert!(!on_screen(
             &form,
             &DialogChoice::Option(1),
             &shown.replace("elicit", "other")
         ));
-        assert!(!plain_on_screen(&form, &DialogChoice::Option(0), "❯ "));
+        assert!(!on_screen(&form, &DialogChoice::Option(0), "❯ "));
 
         // A checkbox only as the Mod read it: one ticked in the terminal
         // meanwhile would be unticked by the keys.
@@ -816,28 +850,24 @@ mod tests {
             &["Accept", "Decline"],
         );
         let unticked = "  MCP server “elicit” requests your input\n  Asks\n\n  ❯ I checked it:  No\n\n    Accept    Decline\n\n  Esc to cancel · ↑/↓ to navigate · Backspace to unset · Space to toggle";
-        assert!(plain_on_screen(&check, &DialogChoice::Option(0), unticked));
-        assert!(plain_on_screen(
+        assert!(on_screen(&check, &DialogChoice::Option(0), unticked));
+        assert!(on_screen(
             &check,
             &DialogChoice::Option(0),
             &unticked.replace(":  No", ":  not set")
         ));
-        assert!(!plain_on_screen(
+        assert!(!on_screen(
             &check,
             &DialogChoice::Option(0),
             &unticked.replace(":  No", ":  Yes")
         ));
         let ticked = dialog(DialogAnswer::Check { ticked: true }, &["Accept", "Decline"]);
-        assert!(plain_on_screen(
+        assert!(on_screen(
             &ticked,
             &DialogChoice::Option(0),
             &unticked.replace(":  No", ":  Yes")
         ));
-        assert!(!plain_on_screen(
-            &ticked,
-            &DialogChoice::Option(0),
-            unticked
-        ));
+        assert!(!on_screen(&ticked, &DialogChoice::Option(0), unticked));
     }
 
     #[test]
