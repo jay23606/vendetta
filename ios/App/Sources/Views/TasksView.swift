@@ -217,9 +217,10 @@ struct TasksView: View {
         }
         if tasks.pending > 0 {
             Section {
-                Label(
-                    tasks.pending == 1 ? "1 capture is waiting for Master." : "\(tasks.pending) captures are waiting for Master.",
-                    systemImage: "tray")
+                HStack(spacing: Quiet.Metrics.iconGap) {
+                    Image(systemName: "tray").frame(width: Quiet.Metrics.icon).accessibilityHidden(true)
+                    Text(tasks.pending == 1 ? "1 capture is waiting for Master." : "\(tasks.pending) captures are waiting for Master.")
+                }
                     .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
                     .padding(.top, Quiet.Metrics.labelAbove)
                     .quietLabelRow()
