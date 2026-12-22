@@ -762,7 +762,7 @@ fn app_links_name_the_conversation_by_hash_alone() {
     );
     assert_eq!(
         chat,
-        router::chat_link("vendetta:conversation:v1/7:fixture/12:019a-session")
+        chat_place("vendetta:conversation:v1/7:fixture/12:019a-session")
     );
     event.pid += 1;
     assert_eq!(

@@ -93,7 +93,7 @@ impl Message {
         Some(Self {
             title: heading,
             body,
-            chat: Some(chat_link(key)),
+            chat: Some(chat_place(key)),
         })
     }
 }
@@ -448,7 +448,7 @@ fn manager_left(happened: &Happened, left: usize, settings: &Settings) -> Alert 
         message: Arc::new(Message {
             title: format!("{name} · exited with {members} left"),
             body,
-            chat: Some(chat_link(&happened.key)),
+            chat: Some(chat_place(&happened.key)),
         }),
         hud: None,
         expiry: happened.expiry,
@@ -871,13 +871,9 @@ pub(crate) fn excerpt(text: &str) -> String {
     excerpt
 }
 
-/// A conversation's hash, as reference links name it: what an alert opens.
-pub(super) fn chat_link(key: &str) -> String {
-    vendetta_protocol::reference::conversation_hash(key)
-}
-
-/// The conversation in its own place, for what holds back its next alert:
-/// never a copy of its session elsewhere, which links name alike.
+/// The hash of a conversation in its own place: what an alert opens, and what
+/// holds back its next one, is never a copy of its session elsewhere, which
+/// the links agents write name alike.
 pub(super) fn chat_place(key: &str) -> String {
     vendetta_protocol::reference::key_hash(key)
 }
