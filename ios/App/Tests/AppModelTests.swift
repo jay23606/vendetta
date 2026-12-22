@@ -2419,6 +2419,20 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(shown)
     }
 
+    /// A form takes what one message has room for; the rest waits for the next.
+    func testWhatAMessageHasNoRoomForWaits() {
+        let model = model()
+        func file(_ index: Int) -> OutgoingAttachment {
+            OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("x".utf8), fileName: "\(index).txt")
+        }
+        model.shared = (0..<12).map(file)
+        XCTAssertEqual(model.takeShared(room: 9, bytes: 0).map(\.fileName), (0..<9).map { "\($0).txt" })
+        XCTAssertEqual(model.shared?.count, 3)
+        XCTAssertEqual(model.takeShared(room: 0, bytes: 0), [])
+        XCTAssertEqual(model.takeShared(room: 10, bytes: 0).count, 3)
+        XCTAssertNil(model.shared)
+    }
+
     /// What another app shares opens the new agent form, unless one is being filled in: that takes it.
     func testWhatIsSharedOpensAFormUnlessOneStands() async throws {
         let model = model()

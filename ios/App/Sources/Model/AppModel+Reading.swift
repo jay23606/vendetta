@@ -53,7 +53,7 @@ extension AppModel {
             }
             do {
                 let attachment = try await FilePreparation.attachment(at: url)
-                shared = (shared ?? []).prefix(9) + [attachment]
+                shared = (shared ?? []) + [attachment]
             } catch {
                 toast = Toast(text: "\(url.lastPathComponent): \(error.localizedDescription)", isError: true)
             }

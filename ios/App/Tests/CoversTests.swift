@@ -354,6 +354,40 @@ final class CoversTests: XCTestCase {
         XCTAssertEqual(forms.take("task"), "Buy milk")
     }
 
+    /// A form its owner closed while it was sent has it all again when that is refused, once.
+    func testAFormClosedWhileItIsSentIsBackAfterARefusal() {
+        for link in [false, true] {
+            let forms = FormDrafts()
+            let first = UUID()
+            var closing = false
+            forms.opened(first, "new agent", closing: { closing }) { "one" }
+            let going = forms.send("new agent")
+            if link { forms.keep() }
+            closing = true
+            XCTAssertFalse(forms.stands(going))
+            forms.closed(first)
+            forms.giveBack("one", of: going, for: "new agent")
+            forms.settle(going, taken: false)
+            XCTAssertEqual(forms.take("new agent"), "one")
+            XCTAssertNil(forms.take("new agent", as: String.self))
+        }
+    }
+
+    /// What another app shared opens its form though a link came while one was closing.
+    func testWhatWasSharedOpensAfterALinkThatCameMeanwhile() async throws {
+        let model = await synced()
+        try show(RootView(), model)
+        model.openSearch()
+        let up = await wait { self.cover?.isBeingPresented == false }
+        XCTAssertTrue(up)
+        model.shared = [OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: "plan.txt")]
+        model.openShared()
+        model.show(.topic("t-coach"))
+        let taken = await wait { model.newAgentAsk != nil && model.shared == nil }
+        XCTAssertTrue(taken)
+        XCTAssertEqual(model.path, [.topic("t-coach")])
+    }
+
     /// A form opened anew while the first is still being sent is a form of its own.
     func testAFormOpenedWhileAnotherIsSentKeepsItsOwn() {
         let forms = FormDrafts()

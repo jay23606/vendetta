@@ -1,5 +1,6 @@
 import Foundation
 import LiveActivity
+import ShareQueue
 import VendettaKit
 import Network
 import Observation
@@ -364,6 +365,10 @@ final class AppModel {
     /// The caption and project a share for a new chat came with, for the new chat screen.
     var sharedCaption: String?
     var sharedProject: String?
+    /// The shares it came in, whole on disk until the form that takes them is done with them.
+    @ObservationIgnored var sharedTaken: [TakenShare] = []
+    /// What an earlier run of the app left unsent was put back.
+    @ObservationIgnored var sharesRestored = false
     var tasks: TaskList? {
         didSet { if tasks != oldValue { tasksOrdered = tasks?.ordered(at: Date()) ?? [] } }
     }

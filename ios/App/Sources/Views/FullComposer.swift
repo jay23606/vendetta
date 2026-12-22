@@ -201,6 +201,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     var voiceWaits: String? = nil
     /// Takes the voice note still being recorded as a link closes it; nil drops it.
     var keptVoice: ((OutgoingAttachment) -> Void)? = nil
+    /// It is being sent: nothing more joins it.
+    var sending = false
     /// Shown before voice or the actions whether or not there is anything to
     /// send, as a new agent's To Master.
     var beside: ((_ canSend: Bool) -> AnyView)? = nil
@@ -239,6 +241,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
             ComposerField(
                 text: $text, focused: $focused, placeholder: placeholder, fills: true, textStyle: .body, editor: editor
             ) { pasted in
+                guard !sending else { return }
                 AttachButton.attach(pasted, to: $attachments, counting: preparing, model: model)
             }
             .padding(.horizontal, 16)
@@ -251,6 +254,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     let rewritten = Mention.photoRemoved(text, removed: index + 1)
                     if rewritten != text { text = rewritten }
                 }
+                    .disabled(sending)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -275,7 +279,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     }
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
-                    AttachButton(attachments: $attachments, preparing: preparing)
+                    AttachButton(attachments: $attachments, preparing: preparing).disabled(sending)
                     Spacer(minLength: 0)
                     beside?(canSend)
                 }

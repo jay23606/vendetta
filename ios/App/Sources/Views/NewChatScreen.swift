@@ -1,3 +1,4 @@
+import ShareQueue
 import VendettaKit
 import SwiftUI
 
@@ -64,6 +65,13 @@ struct NewChatScreen: View {
         /// How many more are being prepared.
         var preparing = 0
         var isEmpty: Bool { attachments.isEmpty && preparing == 0 }
+        /// The shares its files came in, kept on disk until it is done with them.
+        var taken: [TakenShare] = []
+
+        func finishShares() {
+            taken.forEach { ShareQueue.shared()?.finish($0) }
+            taken = []
+        }
     }
 
     private var attachments: [OutgoingAttachment] {
@@ -99,6 +107,7 @@ struct NewChatScreen: View {
             },
             voiceWaits: voiceWaits,
             keptVoice: { model.forms.keep($0, for: Draft.spoken) },
+            sending: starting,
             beside: { canSend in AnyView(toMasterButton((canSend || note != nil) && !both)) },
             actionsStay: true
         ) {
@@ -209,12 +218,12 @@ struct NewChatScreen: View {
             load()
             takeShared()
         }
-        .keepsDraft(Draft.form) {
-            // What a page wrote is not the owner's until they change it.
-            let words = text != draft && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            return words || note != nil || !carried.isEmpty
-                ? Draft(
-                    text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
+        .keepsDraft(Draft.form) { held }
+        .onDisappear {
+            // Being sent, it is done with them once that went.
+            if !starting, !model.forms.moving || carried.isEmpty { carried.finishShares() }
+            // What didn't fit here opens a form of its own.
+            if !model.forms.moving { model.openShared() }
         }
         .onChange(of: model.shared != nil) { if model.forms.takes(Draft.form) { takeShared() } }
         .task {
@@ -239,6 +248,14 @@ struct NewChatScreen: View {
         var opened: [String?]
     }
 
+    /// What it holds now; nil with nothing typed.
+    private var held: Draft? {
+        // What a page wrote is not the owner's until they change it.
+        let words = text != draft && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard words || note != nil || !carried.isEmpty else { return nil }
+        return Draft(text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened)
+    }
+
     private func load() {
         guard text.isEmpty, attachments.isEmpty, note == nil else { return }
         note = model.forms.take(Draft.spoken)
@@ -254,15 +271,24 @@ struct NewChatScreen: View {
         form.know(model.newAgentKnown)
     }
 
-    /// Files shared from another app join the first message, with their caption, in the project they came for.
+    /// Files shared from another app join the first message, with their caption, in the project they came for;
+    /// what it has no room for waits for a form of its own.
     private func takeShared() {
-        guard !starting, let files = model.shared else { return }
+        guard !starting, model.shared != nil else { return }
         if let caption = model.sharedCaption { text = text.isEmpty ? caption : text + "\n" + caption }
         if let project = model.sharedProject { form.open(from: project) }
-        (model.shared, model.sharedCaption, model.sharedProject) = (nil, nil, nil)
-        let room = max(0, 10 - attachments.count - carried.preparing)
-        attachments += files.prefix(room)
-        if files.count > room { model.toast = AttachButton.tooMany }
+        (model.sharedCaption, model.sharedProject) = (nil, nil)
+        attachments += model.takeShared(
+            room: ShareQueue.maxFiles - attachments.count - carried.preparing,
+            bytes: OutgoingAttachment.maxUploadBytes - OutgoingAttachment.uploadBytes(attachments))
+        if let left = model.shared {
+            model.toast = .init(
+                text: "One message has no room for \(left.count == 1 ? "1 more file" : "\(left.count) more files"). A new form opens for \(left.count == 1 ? "it" : "them") after this one.",
+                isWarning: true)
+        } else {
+            carried.taken += model.sharedTaken
+            model.sharedTaken = []
+        }
     }
 
     /// The first message a page's `draft` opens it with: the draft, then what was typed before,
@@ -525,13 +551,14 @@ struct NewChatScreen: View {
         let launch = form.create
         let manager = managing
         let files = sent.filter(\.uploads)
-        let (from, going) = (model.here(), model.forms.send(Draft.form))
-        // Said in a toast where a link closed the form meanwhile.
+        let (from, going, draft) = (model.here(), model.forms.send(Draft.form), held)
+        // Closed meanwhile, it says so in a toast and is back as it opens next.
         func refused(_ why: String?) {
             starting = false
             failure = why
-            model.forms.settle(going, taken: false)
+            if let draft { model.forms.giveBack(draft, of: going, for: Draft.form) }
             if let why, !model.forms.stands(going) { model.toast = .init(text: why, isError: true) }
+            model.forms.settle(going, taken: false)
             // Shared while it was being sent.
             if model.forms.takes(Draft.form) { takeShared() } else { model.openShared() }
         }
@@ -554,9 +581,9 @@ struct NewChatScreen: View {
                 // Vendetta holds what it was given now.
                 model.cancelUploads(files.compactMap(\.upload))
                 files.forEach { Staging.remove($0.file) }
+                carried.finishShares()
                 started()
                 dismiss()
-                model.openShared()
             } else {
                 refused(model.toast.flatMap { $0.isError ? $0.text : nil })
             }
@@ -599,6 +626,7 @@ struct NewChatScreen: View {
     private func toMaster(_ master: Topic) {
         model.send(text: text, topic: master.id, attachments: attachments + (note.map { [$0] } ?? []))
         model.forms.settle(model.forms.send(Draft.form), taken: true)
+        carried.finishShares()
         dismiss()
         model.push(.topic(master.id))
     }
