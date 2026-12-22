@@ -7,7 +7,6 @@ import UIKit
 /// live progress the end) with a control that opens the whole message.
 struct MarkdownView: View {
     let text: String
-    var dimQuotes = false
     /// Where it cuts collapsed (`MessageLook`): from the start, or for live
     /// progress from the end; nil, or text too short, never collapses.
     var cut: Collapse? = nil
@@ -23,7 +22,7 @@ struct MarkdownView: View {
         let collapsible = range != nil
         let tail = cut == .end
         let shown = collapsed ? range.map { rendered.blocks[$0] } ?? rendered.blocks[...] : rendered.blocks[...]
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ChatBubble.gap) {
             if collapsible && collapsed && tail { MoreButton(title: "Earlier updates", expand: true, action: toggle) }
             ForEach(Self.runs(shown, hidingTools: hidesToolCalls), id: \.first!.id) { run in
                 if run.count == 1, !run[0].isTool {
@@ -60,9 +59,7 @@ struct MarkdownView: View {
         case .heading(let level, let text):
             RichText(
                 text,
-                font: level == 1
-                    ? TextFont(style: .title3, bold: true)
-                    : level == 2 ? TextFont(style: .headline) : TextFont(style: .subheadline, bold: true)
+                font: level <= 2 ? TextFont(style: .headline) : TextFont(bold: true)
             )
             .padding(.top, 2)
         case .paragraph(let text):
@@ -70,9 +67,9 @@ struct MarkdownView: View {
         case .code(let language, let code, let highlighted):
             CodeBlock(language: language, code: code, highlighted: highlighted)
         case .quote(let text):
-            HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5).fill(Color.secondary.opacity(0.5)).frame(width: 3)
-                RichText(text, font: dimQuotes ? TextFont(style: .callout, italic: true) : .body, secondary: true)
+            HStack(alignment: .top, spacing: 10) {
+                RoundedRectangle(cornerRadius: 1).fill(Quiet.rule2).frame(width: 2)
+                RichText(text, secondary: true)
             }
         case .list(let items):
             VStack(alignment: .leading, spacing: 4) {
@@ -80,11 +77,11 @@ struct MarkdownView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let checked = item.checked {
                             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(checked ? Color.green : Color.secondary)
+                                .foregroundStyle(checked ? Quiet.live : Quiet.muted)
                         } else {
-                            Text(item.marker).monospacedDigit().foregroundStyle(.secondary)
+                            Text(item.marker).font(.callout).monospacedDigit().foregroundStyle(Quiet.ink2)
                         }
-                        RichText(item.text)
+                        RichText(item.text, secondary: item.checked == true)
                     }
                     .padding(.leading, CGFloat(item.depth) * 16)
                 }
@@ -92,7 +89,7 @@ struct MarkdownView: View {
         case .table(let header, let rows):
             TableBlock(header: header, rows: rows)
         case .rule:
-            Divider()
+            Hairline(color: Quiet.rule2)
         case .tool:
             ToolCallRun(calls: [block])
         }
@@ -124,9 +121,10 @@ struct MoreButton: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(title)
-                    Image(systemName: expand ? "chevron.down" : "chevron.up").font(.caption.weight(.semibold))
+                    Image(systemName: expand ? "chevron.down" : "chevron.up").font(.caption2.weight(.semibold))
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Quiet.ink2)
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("show-more")
@@ -230,8 +228,9 @@ final class RenderedMarkdown: @unchecked Sendable {
             return AttributedString(text)
         }
         for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            value[run.range].font = .system(.callout, design: .monospaced)
-            value[run.range].backgroundColor = Color(uiColor: .tertiarySystemFill)
+            value[run.range].font = .system(.subheadline, design: .monospaced)
+            value[run.range].foregroundColor = Quiet.codeInk
+            value[run.range].backgroundColor = Quiet.paper3
         }
         Linkify.apply(&value)
         return value
@@ -307,32 +306,31 @@ struct CodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language ?? "code").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(language ?? "code").font(.caption).foregroundStyle(Quiet.muted)
                 Spacer()
                 SwiftUI.Button {
                     UIPasteboard.general.string = code
                     copied = true
                     Haptics.success()
                 } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.footnote).foregroundStyle(Quiet.ink2)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Copy code")
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color(uiColor: .tertiarySystemFill))
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
             Scrolling(horizontal: !staticMessages) {
                 Text(highlighted)
                     .font(.system(.footnote, design: .monospaced))
-                    .padding(10)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .background(Color(uiColor: .systemBackground).opacity(0.6))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.secondary.opacity(0.2)))
+        .chatCard(Quiet.codeGround)
         .task(id: copied) {
             if copied {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -351,11 +349,11 @@ enum Highlighter {
             var value = AttributedString(token.text)
             switch token.kind {
             case .plain: break
-            case .keyword: value.foregroundColor = .pink
-            case .string: value.foregroundColor = .green
-            case .number: value.foregroundColor = .orange
-            case .type: value.foregroundColor = .teal
-            case .comment: value.foregroundColor = .gray
+            case .keyword: value.foregroundColor = Quiet.codeKeyword
+            case .string: value.foregroundColor = Quiet.codeString
+            case .number: value.foregroundColor = Quiet.codeNumber
+            case .type: value.foregroundColor = Quiet.codeType
+            case .comment: value.foregroundColor = Quiet.muted
             }
             result.append(value)
         }
@@ -387,10 +385,10 @@ struct TableBlock: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        Text(cell).font(.footnote.bold())
+                        Text(cell).font(.footnote.weight(.semibold)).foregroundStyle(Quiet.ink2)
                     }
                 }
-                Divider()
+                Hairline(color: Quiet.rule2)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
@@ -399,30 +397,41 @@ struct TableBlock: View {
                     }
                 }
             }
-            .padding(10)
+            .padding(12)
         }
         // As tall as the table, not as tall as the space offered.
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+        .chatCard(Quiet.paper)
     }
 }
 
-/// A tool call line: the tool, and what it was given.
 /// A tool call's icon, by what its tool does as the shared kit tells: a
 /// terminal for commands, a page for reading, a pencil for edits, a
-/// magnifier for searches, a globe for the web. A past call's is muted; the
-/// one in flight takes the running tone.
+/// magnifier for searches, a globe for the web. A thin outline in the colour
+/// of its kind of work, never the filled disc of a state.
 struct ToolIcon: View {
     let name: String
-    var done = true
-    var live = false
-    static let side: CGFloat = 14
+    static let side: CGFloat = 16
+
+    static func symbol(_ kind: WireWorkKind) -> String {
+        switch kind {
+        case .read: "doc.text"
+        case .edit: "pencil"
+        case .run: "terminal"
+        case .web: "globe"
+        case .agent: "person.2"
+        case .other: "wrench.and.screwdriver"
+        case .think: thinking
+        }
+    }
+
+    static let thinking = "brain"
 
     static func symbol(_ kind: ToolKind) -> String {
         switch kind {
         case .terminal: "terminal"
         case .read: "doc.text"
-        case .edit: "square.and.pencil"
+        case .edit: "pencil"
         case .search: "magnifyingglass"
         case .web: "globe"
         case .agent: "person.2"
@@ -432,21 +441,21 @@ struct ToolIcon: View {
     }
 
     var body: some View {
-        Image(systemName: Self.symbol(ToolCalls.kind(name)))
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(live && !done ? Quiet.live : Quiet.muted)
+        let kind = ToolCalls.kind(name)
+        Image(systemName: Self.symbol(kind))
+            .font(.system(size: 13))
+            .foregroundStyle(Color(uiColor: Quiet.kindUI(kind)))
             .frame(width: Self.side, height: Self.side)
             .accessibilityHidden(true)
     }
 }
 
-/// A run of tool calls in a reply, one compact line each under a hairline
-/// rule, as the web shows them.
+/// A run of tool calls in a reply, one compact line each.
 struct ToolCallRun: View {
     let calls: [RenderedMarkdown.Block]
 
     var body: some View {
-        ToolRail {
+        VStack(alignment: .leading, spacing: ToolCallLine.gap) {
             ForEach(calls) { block in
                 if case .tool(let name, let detail) = block.kind {
                     ToolCallLine(name: name, detail: detail)
@@ -456,32 +465,27 @@ struct ToolCallRun: View {
     }
 }
 
-/// Tool lines together under a rule.
-struct ToolRail<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) { content }
-            .padding(.vertical, 3)
-            .padding(.leading, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(Quiet.rule2).frame(width: Quiet.Metrics.hairline)
-            }
+extension View {
+    /// A block set apart in a chat: its ground, a hairline edge, and the corners every card has.
+    func chatCard(_ ground: Color = Quiet.paper2, edge: Color = Quiet.rule) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous)
+        return background(ground, in: shape).clipShape(shape).overlay(shape.strokeBorder(edge, lineWidth: 1))
     }
 }
 
 struct ToolCallLine: View {
+    /// Between one line and the next.
+    static let gap: CGFloat = 6
     let name: String
     let detail: String?
 
     var body: some View {
-        // What the tool does as its icon, the verb in ink, what it was given in mono.
-        HStack(alignment: .center, spacing: 6) {
+        // What the tool does as its icon, its name in ink, what it was given in the code font.
+        HStack(alignment: .center, spacing: 8) {
             ToolIcon(name: name)
-            (Text(name).font(.callout.weight(.medium)).foregroundColor(Quiet.ink)
-                + Text(detail.map { "(\($0))" } ?? "").font(.system(.footnote, design: .monospaced))
-                .foregroundColor(Quiet.muted))
+            (Text(name).font(.subheadline).foregroundColor(Quiet.ink)
+                + Text(detail.map { "  \($0)" } ?? "").font(.system(.footnote, design: .monospaced))
+                .foregroundColor(Quiet.ink2))
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

@@ -53,8 +53,7 @@ struct MessageRow: View, Equatable {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
-            if owner { Spacer(minLength: 48) }
-            VStack(alignment: owner ? .trailing : .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
                 if owner, let page = message.page {
                     PageOrigin(title: page)
                 }
@@ -78,8 +77,8 @@ struct MessageRow: View, Equatable {
                         thread: thread
                             ?? QuestionThread(
                                 menus: [message], ending: .resolved, titles: look.asked.map { [$0] } ?? [], note: look.askedNote))
-                case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress).turnRule() }
-                case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update).turnRule() }
+                case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress) }
+                case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update) }
                 case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
                 case .approval:
                     if let card = look.approval {
@@ -100,10 +99,9 @@ struct MessageRow: View, Equatable {
                     Button {
                         reply(message)
                     } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
-                            .font(.subheadline.weight(.semibold))
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(ChatButtonStyle(fills: false))
                     .accessibilityIdentifier("reply-prompt")
                 }
                 // A prompt that needs the owner, or that the owner took back, shows its mark wherever it is in a run.
@@ -118,7 +116,7 @@ struct MessageRow: View, Equatable {
                             ProgressView().controlSize(.small)
                         } else {
                             Image(systemName: "waveform")
-                                .foregroundStyle(.tint)
+                                .foregroundStyle(Quiet.mine)
                                 .symbolEffect(.variableColor.iterative, isActive: !model.speaker.paused)
                         }
                     }
@@ -186,21 +184,18 @@ struct MessageRow: View, Equatable {
             cut: look.collapse, short: look.short, sizes: look.sizes, toggle: toggle ?? { model.toggleCollapsed(message.id) })
         if message.kind == .image || message.kind == .video || message.kind == .album, message.text.isEmpty {
             content
-        } else if message.format == .progress || (!owner && message.step == true) {
-            // A turn's working lines sit under a thin rule, quieter than its answer.
-            content.turnRule()
         } else if owner {
-            // Only the owner's prompts sit on a surface, a neutral one.
+            // What the owner wrote: a card in their blue, the width of the chat, on every project.
             content
+                .foregroundStyle(Quiet.ink)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-                .foregroundStyle(Quiet.ink)
+                .padding(.vertical, 10)
+                .frame(maxWidth: 680, alignment: .leading)
+                .chatCard(Quiet.owner, edge: Quiet.ownerEdge)
         } else {
-            // Answers sit on the page at reading width.
+            // What the agent says sits on the page at reading width, in full ink.
             content
                 .foregroundStyle(Quiet.ink)
-                .padding(.horizontal, 2)
                 .frame(maxWidth: 680, alignment: .leading)
         }
     }
@@ -221,8 +216,7 @@ struct MessageRow: View, Equatable {
         }
         .font(Quiet.Fonts.time)
         .monospacedDigit()
-        .foregroundStyle(Quiet.faint)
-        .padding(.horizontal, 2)
+        .foregroundStyle(Quiet.muted)
     }
 }
 
@@ -348,10 +342,8 @@ struct RefusalSheet: View {
                     model.resend(message)
                 } label: {
                     Label("Send again", systemImage: "arrow.clockwise")
-                        .font(Quiet.Fonts.label.weight(.semibold))
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(ChatButtonStyle(primary: true))
                 .accessibilityIdentifier("refusal-send-again")
             }
         }
@@ -394,8 +386,8 @@ struct ReceiptMark: View {
                 Button { model.resendDropped(message) } label: {
                     Text("Resend")
                         .fixedSize()
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(enabled ? Quiet.mine : Quiet.faint)
                         .padding(.vertical, 6)
                         .contentShape(Rectangle())
                 }
@@ -459,7 +451,7 @@ struct OriginCard: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(origin.title)
         .accessibilityIdentifier("origin-\(message.id)")
@@ -485,7 +477,7 @@ struct OriginCard: View {
                         Haptics.select()
                         model.push(.topic(topic))
                     } label: {
-                        Text(name).fontWeight(.semibold).foregroundStyle(Color.app)
+                        Text(name).fontWeight(.semibold).foregroundStyle(Quiet.mine)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens its chat")
@@ -534,11 +526,11 @@ struct NoteCard: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
         .frame(maxWidth: 520, alignment: .leading)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .overlay(alignment: .leading) {
             if message.mentionsMe {
                 // Written to this person: a quiet mark down its edge.
-                RoundedRectangle(cornerRadius: 1).fill(Color.app).frame(width: 2).padding(.vertical, 8)
+                RoundedRectangle(cornerRadius: 1).fill(Quiet.mine).frame(width: 2).padding(.vertical, 8)
             }
         }
         .accessibilityElement(children: .combine)
@@ -558,9 +550,8 @@ struct PageOrigin: View {
             Image(systemName: "doc.richtext")
         }
         .labelStyle(.titleAndIcon)
-        .font(.caption2.weight(.medium))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
+        .font(.footnote)
+        .foregroundStyle(Quiet.ink2)
         .accessibilityLabel("Sent from the page \(title)")
         .accessibilityIdentifier("page-origin")
     }
@@ -574,19 +565,18 @@ struct ReplyQuote: View {
     private var line: AttributedString {
         guard let from else { return AttributedString(text) }
         var name = AttributedString(from + " ")
-        name.font = .caption.bold()
+        name.font = .footnote.weight(.semibold)
         return name + AttributedString(text)
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Rectangle().fill(Quiet.rule2).frame(width: 1)
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 1).fill(Quiet.rule2).frame(width: 2)
             Text(line)
-                .font(.caption)
-                .foregroundStyle(Quiet.muted)
+                .font(.footnote)
+                .foregroundStyle(Quiet.ink2)
                 .lineLimit(2)
         }
-        .padding(.horizontal, 2)
         .padding(.vertical, 2)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -664,7 +654,7 @@ struct MessageContent: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ChatBubble.gap) {
             messageBody
             // The owner's files on their way up, in pieces.
             if message.delivery == .sending, let client = message.clientId,
@@ -763,14 +753,14 @@ struct VoiceTranscript: View {
         let long = toggle != nil && short != nil
         VStack(alignment: .leading, spacing: 4) {
             Text(long && collapsed ? short ?? text : text)
-                .font(.subheadline)
-                .opacity(0.9)
+                .font(.callout)
+                .foregroundStyle(Quiet.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if long {
                 MoreButton(title: collapsed ? "Show more" : "Show less", expand: collapsed, action: toggle)
             }
         }
-        .frame(maxWidth: 260, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Transcription: \(text)")
     }
 }
@@ -781,7 +771,7 @@ func styled(_ text: String, bold: [[Int]]) -> AttributedString {
     let length = (text as NSString).length
     for range in bold where range.count == 2 && range[0] < range[1] && range[1] <= length {
         value.addAttribute(
-            .font, value: UIFont.preferredFont(forTextStyle: .body).withTraits(.traitBold),
+            .font, value: UIFont.preferredFont(forTextStyle: .callout).withTraits(.traitBold),
             range: NSRange(location: range[0], length: range[1] - range[0]))
     }
     var result = (try? AttributedString(value, including: \.uiKit)) ?? AttributedString(text)
@@ -818,7 +808,7 @@ struct ProgressContent: View {
             .foregroundStyle(Quiet.muted)
             if !message.text.isEmpty {
                 MarkdownView(
-                    text: message.text, dimQuotes: true, cut: cut, collapsed: collapsed, toggle: toggle)
+                    text: message.text, cut: cut, collapsed: collapsed, toggle: toggle)
             }
         }
     }
@@ -855,7 +845,7 @@ struct MessageReader: View {
                 Group {
                     switch message.format {
                     case .markdown, .progress:
-                        MarkdownView(text: message.text, dimQuotes: message.format == .progress)
+                        MarkdownView(text: message.text)
                     case .styled:
                         RichText(styled(message.text, bold: message.bold))
                     case .plain, .question, .progressCard, .progressUpdate:
@@ -898,10 +888,9 @@ struct ChoiceButtons: View {
                             pressed = button.data
                             model.press(button, on: message)
                         } label: {
-                            Text(button.text).frame(maxWidth: .infinity)
+                            Text(button.text)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .buttonStyle(ChatButtonStyle())
                         .disabled(pressed != nil)
                         .accessibilityIdentifier("choice-\(button.text)")
                     }
@@ -913,8 +902,8 @@ struct ChoiceButtons: View {
     }
 }
 
-/// The agent's thinking: dimmed, under its own label beside a thin rule, and
-/// folded to a few lines until tapped, so it never reads as a reply.
+/// The agent's thinking in the second grey under its own mark, folded to a
+/// few lines until tapped, so it never reads as a reply.
 struct ThinkingNote: View {
     let text: String
     @State private var open = false
@@ -922,18 +911,16 @@ struct ThinkingNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // A faint label, then muted italic text: no colour, no rule of its own.
-            Text("Thinking")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.faint)
-            Text(RenderedMarkdown.inline(text))
-                .font(.callout.italic())
-                .foregroundStyle(Quiet.muted)
+            HStack(spacing: 8) {
+                Image(systemName: ToolIcon.thinking).font(.system(size: 13)).foregroundStyle(Quiet.thinking)
+                    .frame(width: ToolIcon.side, height: ToolIcon.side)
+                Text("Thinking").font(.subheadline).foregroundStyle(Quiet.ink2)
+            }
+            RichText(RenderedMarkdown.inline(text), font: TextFont(style: .subheadline), secondary: true)
                 .lineLimit(open ? nil : 3)
         }
-        .turnRule()
+        .frame(maxWidth: 680, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 2)
         // A tap anywhere on it opens or closes it.
         .contentShape(Rectangle())
         .onTapGesture {
@@ -945,19 +932,6 @@ struct ThinkingNote: View {
             scroll?.holdPlace()
             open.toggle()
         }
-    }
-}
-
-extension View {
-    /// A turn's working lines: thinking, tool calls, and what it said on the
-    /// way, under a one-point rule at the leading edge, in a quieter ink.
-    func turnRule(_ rule: Color = Quiet.rule2, width: CGFloat = 1) -> some View {
-        padding(.leading, 12)
-            .padding(.vertical, 2)
-            .overlay(alignment: .leading) { Rectangle().fill(rule).frame(width: width) }
-            .environment(\.messageInk, MessageInk(text: Quiet.ink2UI))
-            .foregroundStyle(Quiet.ink2)
-            .frame(maxWidth: 680, alignment: .leading)
     }
 }
 
@@ -977,7 +951,7 @@ struct UploadBar: View {
                         .foregroundStyle(Quiet.muted)
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
-                        .tint(Color.app)
+                        .tint(Quiet.mine)
                 }
                 Button {
                     model.cancelUpload(message)

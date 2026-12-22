@@ -13,10 +13,8 @@ extension ChatBubble {
         var day: CGRect?
         var quote: CGRect?
         var quoteRule: CGRect?
-        /// The owner's surface or a card's.
+        /// The owner's card, a plan's, or one sent in the owner's place.
         var surface: CGRect?
-        /// A working line's rule, and its width.
-        var rule: CGRect?
         var label: CGRect?
         /// The content, its parts placed within it; clipped to its frame and faded at its foot when `clamped`.
         var body: CGRect = .zero
@@ -31,7 +29,7 @@ extension ChatBubble {
 
         struct Placed {
             var frame: CGRect
-            /// A quote's bar, a tool run's rule, a code block's or table's header.
+            /// A quote's bar, a code block's header.
             var bar: CGRect?
             /// A list's markers, a table's cells' frames, changes' marks.
             var markers: [CGRect] = []
@@ -49,37 +47,33 @@ extension ChatBubble {
         init(_ row: Row, _ content: Content, width: CGFloat) {
             let scale = UIScreen.main.scale
             func px(_ value: CGFloat) -> CGFloat { (value * scale).rounded(.up) / scale }
-            let room = max(width - 24, 1)
+            let edge = Quiet.Metrics.chatEdge
+            let room = max(width - 2 * edge, 1)
             var y: CGFloat = 0
             if let date = row.day {
                 let h = px(TextMeasure.size(dayText(date), width: room).height)
-                day = CGRect(x: 12, y: y + 16, width: room, height: h)
+                day = CGRect(x: edge, y: y + 16, width: room, height: h)
                 y += 16 + h + 6 + 2
             }
-            if row.first { y += 8 }
+            y += ChatBubble.above(first: row.first)
             // How wide its text may be, and where its column sits.
             let card = row.origin != nil
             let textWidth: CGFloat
-            if row.owner {
-                textWidth = room - 48 - 24
+            if row.owner || row.plan {
+                textWidth = min(room, 680) - 24
             } else if card {
                 textWidth = room - 26
-            } else if row.ruled {
-                textWidth = min(room, 680) - 12
             } else {
-                textWidth = min(room, 680) - 4
+                textWidth = min(room, 680)
             }
             // The quote it replies to, above it, at its column's edge.
             if let text = content.quote {
-                // `ReplyQuote`: a rule and two lines, padded by 2, at its column's edge.
-                let column = row.owner ? room - 48 : room
-                quoteWidth = column - 11
+                // `ReplyQuote`: a rule and two lines, padded by 2 above and below.
+                quoteWidth = room - 12
                 let size = TextMeasure.size(text, width: quoteWidth, lines: 2)
-                let w = size.width + 11
                 let h = px(size.height)
-                let x = row.owner ? 12 + room - w : 12
-                quoteRule = CGRect(x: x + 2, y: y + 2, width: 1, height: h)
-                quote = CGRect(x: x + 9, y: y + 2, width: size.width, height: h)
+                quoteRule = CGRect(x: edge, y: y + 2, width: 2, height: h)
+                quote = CGRect(x: edge + 12, y: y + 2, width: size.width, height: h)
                 y += h + 4 + 4
             }
             // The content, top to bottom, from 0 at its own left.
@@ -94,7 +88,7 @@ extension ChatBubble {
                         default: top += 10
                         }
                     } else {
-                        top += 8
+                        top += ChatBubble.gap
                     }
                 }
                 switch part {
@@ -111,11 +105,11 @@ extension ChatBubble {
                     top += px(size.height)
                     used = max(used, size.width)
                 case .quote(let text):
-                    let size = TextMeasure.size(text, width: textWidth - 11)
+                    let size = TextMeasure.size(text, width: textWidth - 12)
                     let h = px(size.height)
-                    placed.append(Placed(frame: CGRect(x: 11, y: top, width: textWidth - 11, height: h), bar: CGRect(x: 0, y: top, width: 3, height: h)))
+                    placed.append(Placed(frame: CGRect(x: 12, y: top, width: textWidth - 12, height: h), bar: CGRect(x: 0, y: top, width: 2, height: h)))
                     top += h
-                    used = max(used, size.width + 11)
+                    used = max(used, size.width + 12)
                 case .list(let items):
                     var entry = Placed(frame: .zero)
                     let start = top
@@ -189,26 +183,23 @@ extension ChatBubble {
                 case .tools(let lines):
                     var entry = Placed(frame: .zero)
                     let start = top
-                    top += 3
                     for n in lines.indices {
-                        if n > 0 { top += 2 }
-                        // `ToolCallRun`'s line: as tall as its name's callout line, whatever its icon and detail.
-                        let h = px(UIFont.preferredFont(forTextStyle: .callout).lineHeight)
-                        entry.items.append(CGRect(x: 10, y: top, width: textWidth - 10, height: h))
+                        if n > 0 { top += ToolCallLine.gap }
+                        // `ToolCallRun`'s line: as tall as its name's line, whatever its icon and detail.
+                        let h = px(UIFont.preferredFont(forTextStyle: .subheadline).lineHeight)
+                        entry.items.append(CGRect(x: 0, y: top, width: textWidth, height: h))
                         top += h
                     }
-                    top += 3
                     entry.frame = CGRect(x: 0, y: start, width: textWidth, height: top - start)
-                    entry.bar = CGRect(x: 0, y: start, width: 1, height: top - start)
                     used = textWidth
                     placed.append(entry)
                 case .code(let language, let code, _):
-                    let header = px(TextMeasure.size(language, width: textWidth - 64, lines: 1).height) + 12
+                    let header = px(TextMeasure.size(language, width: textWidth - 64, lines: 1).height) + 8
                     let body = TextMeasure.size(code, width: 100_000)
-                    let h = header + px(body.height) + 20
+                    let h = header + px(body.height) + 18
                     var entry = Placed(frame: CGRect(x: 0, y: top, width: textWidth, height: h))
                     entry.bar = CGRect(x: 0, y: 0, width: textWidth, height: header)
-                    entry.inner = CGSize(width: ceil(body.width) + 20, height: px(body.height) + 20)
+                    entry.inner = CGSize(width: ceil(body.width) + 24, height: px(body.height) + 18)
                     placed.append(entry)
                     top += h
                     used = textWidth
@@ -226,29 +217,29 @@ extension ChatBubble {
                         heights.append(h)
                     }
                     var entry = Placed(frame: .zero)
-                    var cy: CGFloat = 10
+                    var cy: CGFloat = 12
                     for (r, cells) in rows.enumerated() {
                         if r > 0 { cy += 6 }
                         if r == 1 {
-                            entry.markers.append(CGRect(x: 10, y: cy, width: widths.reduce(0, +) + CGFloat(max(columns - 1, 0)) * 12, height: 1 / scale))
-                            cy += 1 / scale + 6
+                            entry.markers.append(CGRect(x: 12, y: cy, width: widths.reduce(0, +) + CGFloat(max(columns - 1, 0)) * 12, height: 1))
+                            cy += 1 + 6
                         }
-                        var cx: CGFloat = 10
+                        var cx: CGFloat = 12
                         for c in 0..<cells.count {
                             entry.items.append(CGRect(x: cx, y: cy, width: widths[c], height: heights[r]))
                             cx += widths[c] + 12
                         }
                         cy += heights[r]
                     }
-                    cy += 10
-                    entry.inner = CGSize(width: widths.reduce(0, +) + CGFloat(max(columns - 1, 0)) * 12 + 20, height: cy)
+                    cy += 12
+                    entry.inner = CGSize(width: widths.reduce(0, +) + CGFloat(max(columns - 1, 0)) * 12 + 24, height: cy)
                     entry.frame = CGRect(x: 0, y: top, width: textWidth, height: cy)
                     placed.append(entry)
                     top += cy
                     used = textWidth
                 case .rule:
-                    placed.append(Placed(frame: CGRect(x: 0, y: top, width: textWidth, height: 1 / scale)))
-                    top += 1 / scale
+                    placed.append(Placed(frame: CGRect(x: 0, y: top, width: textWidth, height: 1)))
+                    top += 1
                 case .more(let title, let expand):
                     let size = TextMeasure.size(moreTitle(title, expand: expand, dark: row.dark), width: textWidth)
                     placed.append(Placed(frame: CGRect(x: 0, y: top, width: size.width, height: px(size.height))))
@@ -259,44 +250,37 @@ extension ChatBubble {
             parts = placed
             columnWidth = textWidth
             var contentHeight = top
-            if row.owner {
-                let bubble = CGSize(width: min(ceil(used), textWidth) + 24, height: contentHeight + 18)
-                let origin = CGPoint(x: 12 + room - bubble.width, y: y)
-                surface = CGRect(origin: origin, size: bubble)
-                body = CGRect(x: origin.x + 12, y: y + 9, width: bubble.width - 24, height: contentHeight)
-                y += bubble.height
+            if row.owner || row.plan {
+                let pad: CGFloat = row.owner ? 10 : 12
+                surface = CGRect(x: edge, y: y, width: textWidth + 24, height: contentHeight + 2 * pad)
+                body = CGRect(x: edge + 12, y: y + pad, width: textWidth, height: contentHeight)
+                y += contentHeight + 2 * pad
             } else if card, let text = content.label {
                 // A card: its label, its text clamped until opened, and Show more or less.
                 var cy = y + 10
                 let size = TextMeasure.size(text, width: textWidth, lines: 1)
-                label = CGRect(x: 12 + 13, y: cy, width: textWidth, height: px(size.height))
+                label = CGRect(x: edge + 13, y: cy, width: textWidth, height: px(size.height))
                 cy += px(size.height) + 6
                 used = max(used, size.width)
                 let clamp = UIFontMetrics(forTextStyle: .body).scaledValue(for: 92)
                 let long = contentHeight > clamp + 4
                 clamped = long && !row.collapsed
                 if clamped { contentHeight = clamp }
-                body = CGRect(x: 12 + 13, y: cy, width: textWidth, height: contentHeight)
+                body = CGRect(x: edge + 13, y: cy, width: textWidth, height: contentHeight)
                 cy += contentHeight
                 if long {
                     let title = moreTitle(row.collapsed ? "Show less" : "Show more", expand: !row.collapsed, dark: row.dark)
                     let size = TextMeasure.size(title, width: textWidth)
                     cy += 6
-                    more = CGRect(x: 12 + 13, y: cy, width: size.width, height: px(size.height))
+                    more = CGRect(x: edge + 13, y: cy, width: size.width, height: px(size.height))
                     cy += px(size.height)
                     used = max(used, size.width)
                 }
                 cy += 10
-                surface = CGRect(x: 12, y: y, width: min(ceil(used), textWidth) + 26, height: cy - y)
+                surface = CGRect(x: edge, y: y, width: min(ceil(used), textWidth) + 26, height: cy - y)
                 y = cy
-            } else if row.ruled {
-                // Thinking pads its rule by 2 more.
-                let pad: CGFloat = row.thinking ? 2 : 0
-                rule = CGRect(x: 12, y: y + pad, width: 1, height: contentHeight + 4)
-                body = CGRect(x: 12 + 12, y: y + pad + 2, width: textWidth, height: contentHeight)
-                y += contentHeight + 4 + 2 * pad
             } else {
-                body = CGRect(x: 12 + 2, y: y, width: textWidth, height: contentHeight)
+                body = CGRect(x: edge, y: y, width: textWidth, height: contentHeight)
                 y += contentHeight
             }
             if let text = content.footer {
@@ -305,7 +289,7 @@ extension ChatBubble {
                 let h = px(size.height)
                 y += 4
                 let w = ceil(size.width)
-                footer = CGRect(x: row.owner ? 12 + room - 2 - w : 12 + 2, y: y, width: w, height: h)
+                footer = CGRect(x: edge, y: y, width: w, height: h)
                 y += h
             }
             height = px(y)

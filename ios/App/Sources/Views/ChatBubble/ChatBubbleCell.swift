@@ -11,7 +11,6 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
     private var actions: ChatBubble.Actions?
     private let holder = UIView()
     private let surface = UIView()
-    private let rule = UIView()
     private let quoteRule = UIView()
     /// The day, the quote, a card's label, the footer: one text each.
     private let day = TextTiles()
@@ -43,11 +42,11 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.addSubview(holder)
-        surface.backgroundColor = Quiet.paper2UI
-        surface.layer.cornerRadius = Quiet.Metrics.insetRadius
+        surface.layer.cornerRadius = Quiet.Metrics.cardRadius
+        surface.layer.borderWidth = 1
         surface.layer.cornerCurve = .continuous
-        rule.backgroundColor = Quiet.rule2UI
         quoteRule.backgroundColor = Quiet.rule2UI
+        quoteRule.layer.cornerRadius = 1
         fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
         fade.locations = [0, 0.62, 1]
         body.clipsToBounds = true
@@ -55,7 +54,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
         more.contentHorizontalAlignment = .leading
         more.accessibilityIdentifier = "show-more"
         more.addTarget(self, action: #selector(toggle), for: .touchUpInside)
-        for view in [surface, rule, quoteRule, day, quote, label, body, more, footer] { holder.addSubview(view) }
+        for view in [surface, quoteRule, day, quote, label, body, more, footer] { holder.addSubview(view) }
         holder.addInteraction(UIContextMenuInteraction(delegate: self))
         holder.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         holder.isAccessibilityElement = false
@@ -135,11 +134,10 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
         quoteRule.isHidden = layout.quoteRule == nil
         if let frame = layout.quoteRule { quoteRule.frame = frame }
         surface.isHidden = layout.surface == nil
-        if let frame = layout.surface { surface.frame = frame }
-        rule.isHidden = layout.rule == nil
-        if let frame = layout.rule {
-            rule.frame = frame
-            rule.backgroundColor = Quiet.rule2UI
+        if let frame = layout.surface {
+            surface.frame = frame
+            surface.backgroundColor = row.owner ? Quiet.ownerUI : Quiet.paper2UI
+            surface.layer.borderColor = (row.owner ? Quiet.ownerEdgeUI : Quiet.ruleUI).resolvedColor(with: traitCollection).cgColor
         }
         more.isHidden = layout.more == nil
         if let frame = layout.more {
@@ -258,7 +256,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
             case .lines(let value, let lines):
                 texts.append(.init(text: value, frame: placed.frame, lines: lines))
             case .quote(let value):
-                if let frame = placed.bar { shape(frame, UIColor.secondaryLabel.withAlphaComponent(0.5), radius: 1.5) }
+                if let frame = placed.bar { shape(frame, Quiet.rule2UI, radius: 1) }
                 texts.append(.init(text: value, frame: placed.frame))
             case .list(let items):
                 for (item, (marker, frame)) in zip(items, zip(placed.markers, placed.items)) {
@@ -328,19 +326,13 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                     }
                 }
             case .tools(let lines):
-                if let frame = placed.bar { shape(frame, Quiet.rule2UI) }
                 for (line, frame) in zip(lines, placed.items) { texts.append(.init(text: line, frame: frame, lines: 1)) }
             case .code(let language, let code, let raw):
-                // A card: its language and Copy on a tinted header, the code under it scrolling sideways.
+                // A card: its language and Copy, the code under them scrolling sideways.
                 let header = placed.bar ?? .zero
-                shape(
-                    placed.frame, UIColor.systemBackground.withAlphaComponent(0.6), radius: 10,
-                    stroke: UIColor.secondaryLabel.withAlphaComponent(0.2))
-                let card = shapes[shapeCount - 1]
-                card.clipsToBounds = true
-                shape(CGRect(origin: .zero, size: header.size), .tertiarySystemFill, in: card)
+                shape(placed.frame, Quiet.codeGroundUI, radius: Quiet.Metrics.cardRadius, stroke: Quiet.ruleUI)
                 texts.append(.init(
-                    text: language, frame: CGRect(x: placed.frame.minX + 10, y: placed.frame.minY + 6, width: header.width - 64, height: header.height - 12),
+                    text: language, frame: CGRect(x: placed.frame.minX + 12, y: placed.frame.minY + 8, width: header.width - 64, height: header.height - 8),
                     lines: 1))
                 if copyCount == copies.count {
                     let button = UIButton(type: .system)
@@ -351,22 +343,22 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                 }
                 let button = copies[copyCount]
                 button.isHidden = false
-                button.tintColor = row?.ink
+                button.tintColor = Quiet.ink2UI
                 button.setImage(ChatBubble.copyIcon(false), for: .normal)
                 button.accessibilityValue = raw
-                button.frame = CGRect(x: placed.frame.maxX - 44, y: placed.frame.minY, width: 44, height: header.height)
+                button.frame = CGRect(x: placed.frame.maxX - 44, y: placed.frame.minY, width: 44, height: header.height + 6)
                 copyCount += 1
                 _ = scroll(placed.frame, inner: placed.inner, top: header.height, texts: [
-                    .init(text: code, frame: CGRect(x: 10, y: 10, width: placed.inner.width - 20, height: placed.inner.height - 20), width: 100_000),
+                    .init(text: code, frame: CGRect(x: 12, y: 6, width: placed.inner.width - 24, height: placed.inner.height - 18), width: 100_000),
                 ])
             case .table(let rows):
-                shape(placed.frame, .tertiarySystemFill, radius: 10)
+                shape(placed.frame, Quiet.paperUI, radius: Quiet.Metrics.cardRadius, stroke: Quiet.ruleUI)
                 let view = scroll(
                     placed.frame, inner: placed.inner, top: 0,
                     texts: zip(rows.flatMap { $0 }, placed.items).map { .init(text: $0, frame: $1, width: 100_000) })
-                for frame in placed.markers { shape(frame, .separator, in: view) }
+                for frame in placed.markers { shape(frame, Quiet.rule2UI, in: view) }
             case .rule:
-                shape(placed.frame, .separator)
+                shape(placed.frame, Quiet.rule2UI)
             case .more(let title, let expand):
                 if buttonCount == buttons.count {
                     let button = UIButton(type: .system)
@@ -379,7 +371,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                 let button = buttons[buttonCount]
                 button.isHidden = false
                 UIView.performWithoutAnimation {
-                    button.setAttributedTitle(ChatBubble.moreTitle(title, expand: expand, color: row?.ink ?? Quiet.inkUI, dark: row?.dark ?? false), for: .normal)
+                    button.setAttributedTitle(ChatBubble.moreTitle(title, expand: expand, dark: row?.dark ?? false), for: .normal)
                     button.layoutIfNeeded()
                 }
                 button.frame = placed.frame
@@ -601,14 +593,5 @@ final class StepMark: UIView {
             bar.backgroundColor = Quiet.mutedUI
             bar.frame = CGRect(x: (size - size * 0.4) / 2, y: (size - 1.5) / 2, width: size * 0.4, height: 1.5)
         }
-    }
-}
-
-extension UIColor {
-    /// The color as a key, for content drawn in it.
-    var hexKey: String {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        getRed(&r, green: &g, blue: &b, alpha: &a)
-        return "\(Int(r * 255))-\(Int(g * 255))-\(Int(b * 255))"
     }
 }

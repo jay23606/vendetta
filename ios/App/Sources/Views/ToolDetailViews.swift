@@ -15,12 +15,12 @@ struct MessageParts: View {
     private enum Group: Identifiable {
         case text(Int, String)
         case tools(Int, [WirePart])
-        case edit(Int, WireLiveEdit)
+        case edits(Int, [WireLiveEdit])
         case run(Int, WireToolRun)
 
         var id: Int {
             switch self {
-            case .text(let id, _), .tools(let id, _), .edit(let id, _), .run(let id, _): id
+            case .text(let id, _), .tools(let id, _), .edits(let id, _), .run(let id, _): id
             }
         }
     }
@@ -36,7 +36,13 @@ struct MessageParts: View {
                 } else {
                     groups.append(.tools(index, [part]))
                 }
-            case .edit: if let edit = part.edit { groups.append(.edit(index, edit)) }
+            case .edit:
+                guard let edit = part.edit else { continue }
+                if case .edits(let id, let edits)? = groups.last {
+                    groups[groups.count - 1] = .edits(id, edits + [edit])
+                } else {
+                    groups.append(.edits(index, [edit]))
+                }
             case .run: if let run = part.run { groups.append(.run(index, run)) }
             }
         }
@@ -44,12 +50,12 @@ struct MessageParts: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ChatBubble.gap) {
             ForEach(groups) { group in
                 switch group {
                 case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
                 case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
-                case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
+                case .edits(_, let edits): LiveEditCards(edits: edits, link: nil)
                 case .run(let index, let run): ToolRunLine(topic: message.topic, run: run, slot: "run:\(message.id):\(index)")
                 }
             }
@@ -60,21 +66,38 @@ struct MessageParts: View {
     }
 }
 
-/// Consecutive tool lines under their rail, as `ToolCallRun` draws a run.
+/// Consecutive tool lines and thoughts, as `ToolCallRun` draws a run.
 struct ToolPartRun: View {
     let topic: String?
     let parts: [WirePart]
 
     var body: some View {
-        ToolRail {
+        VStack(alignment: .leading, spacing: ToolCallLine.gap) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                if let key = part.key, case .tool(let name, let detail)? = RenderedMarkdown.of(part.text).blocks.first?.kind {
+                if part.kind == .thinking {
+                    ThoughtLine(text: part.text)
+                } else if let key = part.key, case .tool(let name, let detail)? = RenderedMarkdown.of(part.text).blocks.first?.kind {
                     ToolPartLine(topic: topic, key: key, name: name, detail: detail)
                 } else {
                     MarkdownView(text: part.text)
                 }
             }
         }
+    }
+}
+
+/// A thought among tool lines: thinking's mark, then its words.
+struct ThoughtLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: ToolIcon.thinking).font(.system(size: 13)).foregroundStyle(Quiet.thinking)
+                .frame(width: ToolIcon.side)
+            RichText(RenderedMarkdown.inline(text), font: TextFont(style: .subheadline), secondary: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Thought: \(text)")
     }
 }
 
@@ -131,9 +154,7 @@ struct ToolPartLine: View {
             }
             if open {
                 ToolDetailCard(entry: model.toolDetails.entry(id) ?? .loading)
-                    .padding(.trailing, 4)
-                    .padding(.bottom, 2)
-
+                    .padding(.leading, ToolIcon.side + 8)
             }
         }
     }
@@ -164,8 +185,7 @@ struct ToolDetailCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Quiet.paper2.opacity(0.5)))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .chatCard(Quiet.paper2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tool-detail")
     }
@@ -174,14 +194,14 @@ struct ToolDetailCard: View {
         HStack(spacing: 6) {
             switch detail.status {
             case .running:
-                Circle().fill(Quiet.live).frame(width: 5, height: 5)
-                Text("Running").foregroundStyle(Quiet.muted)
+                Spinner(color: Quiet.live, lineWidth: 1.5).frame(width: 11, height: 11)
+                Text("Running").foregroundStyle(Quiet.ink2)
             case .ok:
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Quiet.muted)
-                Text("OK").foregroundStyle(Quiet.muted)
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.live)
+                Text("Done").foregroundStyle(Quiet.ink2)
             case .failed:
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Quiet.alarm)
-                Text("Failed").foregroundStyle(Quiet.alarm)
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.alarm)
+                Text("Failed").foregroundStyle(Quiet.alarmInk)
             }
             Spacer(minLength: 0)
         }
@@ -207,7 +227,7 @@ struct ToolDetailCard: View {
                 Text(cut).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).accessibilityIdentifier("tool-detail-truncated-output")
             }
             let body = Text(text)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(Quiet.ink)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,7 +245,8 @@ struct ToolDetailCard: View {
     }
 }
 
-/// Tool calls folded into one line, "Worked 9m · 17 tools · +14 −2"; a tap opens the calls.
+/// The work between two replies as one line: "Worked 9m", each kind's icon with its count, then the
+/// lines added and removed. A tap opens the calls and thoughts under it.
 struct ToolRunLine: View {
     @Environment(AppModel.self) private var model
     @Environment(\.chatScroll) private var scroll
@@ -244,21 +265,68 @@ struct ToolRunLine: View {
                 scroll?.holdPlace()
                 withAnimation(.quietMotion) { _ = model.toolDetails.toggle(id) }
             } label: {
-                HStack(spacing: 6) {
-                    Text(run.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                    Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    // One line where it fits; a run of every kind puts its counts under its words.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { words; counts; lines }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 12) { words; lines }
+                            HStack(spacing: 12) { counts }
+                        }
+                    }
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .frame(minHeight: 28)
+                .font(.footnote)
+                .monospacedDigit()
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(run.spoken)
+            .accessibilityAddTraits(.isButton)
             .accessibilityHint(open ? "Folds the calls" : "Shows the calls")
             .accessibilityIdentifier("tool-run-\(run.parts.first?.key ?? "0")")
-            if open { ToolPartRun(topic: topic, parts: run.parts) }
+            if open { ToolPartRun(topic: topic, parts: run.parts).padding(.bottom, 4) }
         }
+    }
+
+    private var words: some View {
+        Text(run.label).foregroundStyle(Quiet.ink2).fixedSize()
+    }
+
+    private var counts: some View {
+        ForEach(run.work, id: \.kind) { work in
+            HStack(spacing: 4) {
+                Image(systemName: ToolIcon.symbol(work.kind)).font(.system(size: 13))
+                    .foregroundStyle(Color(uiColor: Quiet.kindUI(work.kind)))
+                Text("\(work.count)").foregroundStyle(Quiet.ink2)
+            }
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var lines: some View {
+        if run.added > 0 || run.removed > 0 { LinesChanged(added: run.added, removed: run.removed) }
+    }
+}
+
+/// Lines added in green and removed in red.
+struct LinesChanged: View {
+    let added: UInt32
+    let removed: UInt32
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("+\(added)").foregroundStyle(Quiet.add)
+            Text("−\(removed)").foregroundStyle(Quiet.remove)
+        }
+        .monospacedDigit()
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(added) added, \(removed) removed")
     }
 }
 
@@ -278,13 +346,12 @@ struct RoutineRunRow: View {
                 toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Text(run.title).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                    Spacer(minLength: 0)
+                    Text(run.title).font(.footnote).foregroundStyle(Quiet.ink2)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .frame(minHeight: 28)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
