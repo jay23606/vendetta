@@ -106,15 +106,16 @@ kbd,
   min-height: 1lh;
   padding-inline-start: calc(var(--before, 0ch) + var(--deeper, 0ch) + min(var(--in, 0) * 1ch, 50%));
   overflow-wrap: anywhere;
-  overflow-x: clip;
   tab-size: 4;
   text-indent: calc(-1 * var(--deeper, 0ch));
   white-space: pre-wrap;
 }
-/* The blanks themselves stand in that room, cut where they are more. A word joiner holds the first word to them: a long
-   one breaks inside, and leaves no empty row above it. */
+/* The blanks themselves are there to be copied and take no width: `--in` says how far in a tab reaches, wherever the row's
+   own tab stops are. A word joiner holds the first word to them: a long one breaks inside, and leaves no empty row above. */
 .code-line__blanks {
-  margin-inline-start: calc(var(--in) * -1ch);
+  font-size: 0;
+  line-height: 0;
+  tab-size: 0;
   white-space: pre;
 }
 .code-line__blanks::after {

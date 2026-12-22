@@ -131,6 +131,40 @@ test("on a phone a line starts beside its number, even when its first word takes
   expect(lines.filter((line) => line.below > 0)).toEqual([]);
 });
 
+test("tabs in the place of blanks move no word", async ({ page }) => {
+  await open(page, "#/p/diff/change-cb812");
+  const go = page.getByRole("main", { name: "Invoice totals in minor units" }).getByRole("region", { name: "cmd/migrate/main.go", exact: true });
+  /** The words on the first row of each line with that sign, and how far from the line's edge each starts. */
+  const words = (sign: string) =>
+    go.locator(`.ui-line__code:has(> .is-${sign})`).evaluateAll((lines) =>
+      lines.map((line) => {
+        const text = line.lastChild as Text;
+        const edge = line.getBoundingClientRect();
+        const range = document.createRange();
+        const starts = [...text.data.matchAll(/\S+/g)].map((word) => {
+          range.setStart(text, word.index);
+          range.setEnd(text, word.index + 1);
+          return { word: word[0], at: range.getBoundingClientRect() };
+        });
+        return starts.filter(({ at }) => at.top < starts[0].at.bottom).map(({ word, at }) => `${word} ${Math.round(at.left - edge.left)}`);
+      }),
+    );
+  const same = async () => {
+    const before = await words("del");
+    expect(before).toHaveLength(6);
+    expect(before[0], "one after a tab in the middle too").toHaveLength(5);
+    expect(await words("add")).toEqual(before);
+  };
+  await expect(go.locator(".ui-hunk.is-split")).toBeVisible();
+  await same();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(go.locator(".ui-hunk.is-unified")).toBeVisible();
+  await same();
+  await page.getByRole("button", { name: "Wrap long lines" }).click();
+  await expect(page.locator(".ui-file.is-unwrapped").first()).toBeVisible();
+  await same();
+});
+
 test("copied lines keep the blanks they start with", async ({ page }) => {
   await open(page, "#/p/diff/change-c7f3a");
   const hunk = file(page, "plugins/messaging/src/link.rs").locator(".ui-hunk").first();

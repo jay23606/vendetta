@@ -424,7 +424,7 @@ button.ui-line__nums:focus-visible {
 }
 .ui-line__code {
   --before: calc(var(--from, 0px) + 2ch);
-  --deeper: 2ch;
+  --deeper: 4ch;
   min-width: 0;
   padding-inline-end: var(--side);
 }
@@ -444,8 +444,8 @@ button.ui-line__nums:focus-visible {
   grid-template-columns: var(--numbers) max-content;
 }
 .ui-file.is-unwrapped .ui-line__code {
-  padding-inline-start: calc(var(--before) + var(--in, 0) * 1ch);
-  text-indent: 0;
+  padding-inline-start: var(--before);
+  text-indent: calc(var(--in, 0) * 1ch);
   white-space: pre;
 }
 .ui-file.is-unwrapped .ui-line__nums {
