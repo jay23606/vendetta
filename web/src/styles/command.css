@@ -104,18 +104,9 @@
   background: var(--fill);
   transition: transform var(--dur-micro) var(--ease-out);
 }
-.line-bar.tone-accent .line-bar__orb,
-.line-bar.tone-alarm .line-bar__orb {
-  color: var(--ground);
-  background: var(--tone-live);
-}
-.line-bar.tone-live .line-bar__orb {
-  color: var(--ground);
-  background: var(--tone-ready);
-}
-.line-bar.tone-ask .line-bar__orb {
-  color: var(--ground);
-  background: var(--tone-ask);
+.line-bar:not(.tone-quiet) .line-bar__orb {
+  color: var(--on-tone);
+  background: var(--tone);
 }
 .line-bar__state {
   flex: none;

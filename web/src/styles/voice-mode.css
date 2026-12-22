@@ -1,82 +1,119 @@
-/* Voice mode */
+/* Voice mode and calls: one card, where the message box stands or floating over another screen. */
 .voice-panel {
   position: relative;
-  display: grid;
-  justify-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-lg) var(--space-lg);
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: 84px;
+  padding: 14px 16px;
   touch-action: none;
   user-select: none;
   transition: opacity var(--dur-short) var(--ease-out);
 }
 .voice-panel--floating {
-  color: var(--ink);
-  width: min(440px, calc(100% - 32px));
-  border-radius: var(--radius-card);
-  background: var(--rise);
+  width: min(520px, calc(100% - 32px));
   border: 1px solid var(--line);
+  border-radius: var(--radius-float);
+  background: var(--float);
+  color: var(--ink);
   box-shadow: var(--shadow-card);
   animation: rise var(--dur-short) var(--ease-out);
 }
+/* A finger drags it down to end; a pointer has the button. */
 .voice-panel__grabber {
-  color: var(--ink);
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line);
-  cursor: grab;
+  display: none;
 }
-.voice-panel__close {
-  position: absolute;
-  top: var(--space-xs);
-  right: var(--space-xs);
+@media (pointer: coarse) {
+  .voice-panel__grabber {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    display: block;
+    width: 32px;
+    height: 4px;
+    margin-left: -16px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+}
+.voice-panel__text {
+  flex: 1;
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  min-width: 0;
 }
 .voice-panel__who {
+  max-width: 100%;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink-2);
   font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.5;
+  text-align: left;
   cursor: pointer;
 }
 .voice-panel__who:hover {
   color: var(--ink);
 }
 .voice-panel__status {
+  margin: 0;
+  font-size: var(--text-row);
   font-weight: 600;
+  line-height: var(--row-line);
 }
 .voice-panel__hint {
-  font-size: var(--text-sm);
+  margin: 0;
   color: var(--ink-2);
-  text-align: center;
-  margin-bottom: var(--space-xs);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.voice-panel__caption {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.voice-panel__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
 }
 .orb {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
-  width: 88px;
-  height: 88px;
-  margin: var(--space-xs) 0;
+  width: 52px;
+  height: 52px;
   pointer-events: none;
 }
 .orb__halo {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: color-mix(in oklab, var(--tone, var(--ink-2)) 18%, transparent);
+  background: color-mix(in oklab, var(--tone) 20%, transparent);
   transition: transform 120ms ease-out;
 }
 .orb__core {
   position: relative;
   display: grid;
   place-items: center;
-  width: 60px;
-  height: 60px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: var(--tone, var(--ink-2));
-  color: var(--ground);
+  background: var(--tone);
+  color: var(--on-tone);
+}
+.orb.tone-quiet .orb__core {
+  background: var(--fill);
+  color: var(--ink);
 }
 .voice-dock {
   position: absolute;
@@ -94,20 +131,19 @@
 .voice-pill {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 10px;
   margin: var(--space-xs) auto;
-  padding: 5px 5px 5px var(--space-xs);
-  border-radius: var(--radius-card);
-  background: var(--rise);
+  padding: 7px 8px 7px 12px;
   border: 1px solid var(--line);
+  border-radius: var(--radius-float);
+  background: var(--float);
+  box-shadow: var(--shadow-float);
   width: auto !important;
   max-width: 420px !important;
 }
 .voice-pill__icon {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
   color: var(--tone);
 }
 .voice-pill__icon svg {
@@ -116,25 +152,21 @@
 }
 .voice-pill__text {
   display: grid;
+  min-width: 0;
+  padding: 0 6px 0 0;
   border: 0;
   background: transparent;
   text-align: left;
   font-size: var(--text-xs);
+  line-height: 1.4;
   color: var(--ink-2);
   cursor: pointer;
 }
 .voice-pill__text strong {
-  color: var(--ink);
-  font-size: var(--text-sm);
-}
-.voice-panel__caption {
-  max-width: 34ch;
-  font-size: var(--text-sm);
-  color: var(--ink);
-  text-align: center;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
   overflow: hidden;
-  margin-bottom: var(--space-xs);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
