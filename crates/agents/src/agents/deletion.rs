@@ -2,8 +2,9 @@
 //! building a plan ([`Deletion`]) from the worker's own state and carrying out
 //! one the owner confirmed.
 use crate::{
-    agents::discovery::Monitor,
+    agents::discovery::{Monitor, State},
     agents::history::Recorded as _,
+    agents::stopping,
     terminals::terminal::{Terminal, Terminals},
 };
 use anyhow::Result;
@@ -11,6 +12,7 @@ use std::{
     collections::HashSet,
     time::{Duration, Instant},
 };
+use vendetta_harness::wire::Process;
 pub use vendetta_protocol::deletion::{Deletion, Kind};
 
 /// What the worker does once conversations are deleted, past their own
@@ -309,18 +311,36 @@ pub fn carry_out(
         "Selected panes changed; review a fresh confirmation"
     );
     vendetta_protocol_rt::deletion::validate_members(&fresh, &panes)?;
-    let mut continues = None;
-    for (entry, _) in &fresh.entries {
-        let start = vendetta_protocol_rt::process::process_start(entry.pid);
-        if !entry.exited && !start.is_empty() && start == entry.process_start {
-            let ended = crate::agents::discovery::end_conversation(&entry.provider, entry.pid);
-            use crate::agents::discovery::State;
-            let idle = matches!(entry.state, State::Idle | State::Input | State::Limited);
-            let its = ended.and_then(|ended| ended.continues(idle));
-            continues = continues.or(its.map(str::to_owned));
-        }
+    // Before anything ends: one refused leaves every agent at its work.
+    fresh.validate(terminals, chooser)?;
+    let stopped: Vec<(String, Process, &crate::agents::history::Entry)> = fresh
+        .entries
+        .iter()
+        .filter(|(entry, _)| !entry.exited && !entry.process_exited())
+        .map(|(entry, _)| {
+            let process = Process {
+                pid: entry.pid,
+                start: entry.process_start.clone(),
+            };
+            (crate::agents::lifecycle::process(entry), process, entry)
+        })
+        .collect();
+    // All of them first: work goes on in none of the others deleted with it.
+    for (key, process, _) in &stopped {
+        stopping::record(key, process.pid, &process.start);
     }
-    fresh.execute(terminals, chooser)?;
+    let mut continues = None;
+    for (key, process, entry) in &stopped {
+        let ended = stopping::begin(key, &entry.provider, process);
+        let idle = matches!(entry.state, State::Idle | State::Input | State::Limited);
+        let its = ended.and_then(|ended| ended.continues(idle));
+        continues = continues.or(its.map(str::to_owned));
+    }
+    fresh.execute(terminals, chooser).inspect_err(|_| {
+        for (key, ..) in &stopped {
+            stopping::forget(key);
+        }
+    })?;
     let gone: Vec<String> = fresh
         .entries
         .iter()

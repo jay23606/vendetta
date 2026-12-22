@@ -1,8 +1,12 @@
-//! Stops a SIGTERM has not ended yet: by process key, when the Stop reached the
-//! process. Listings show it as `stopping_ms`; `kill_agent` takes only a
-//! process that has one, so a Force stop never reaches another run.
+//! Stops a SIGTERM has not ended yet: by process key, since when. Listings
+//! show it as `stopping_ms`; `kill_agent` takes only a process that has one,
+//! so a Force stop never reaches another run. What a stopped agent's
+//! conversation leaves running is ended here too.
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vendetta_harness::wire::Process;
+
+pub use super::discovery::Ended;
 
 /// The most pending stops kept; the oldest go first.
 const MOST: usize = 256;
@@ -19,9 +23,38 @@ vendetta_instance::instance_local! {
 
 use vendetta_protocol::now_ms_i64 as now_ms;
 
-/// A Stop's SIGTERM reached process `key` (`pid`, started at `start`). A
-/// second Stop keeps the first one's time.
-pub fn record(key: &str, pid: u32, start: &str) {
+/// Agent `process` of harness `provider`, by `key`, is about to be stopped.
+/// What its conversation runs in its harness's shared server ends with it,
+/// unless it [`goes_on`] elsewhere; None for an agent that runs its own. Best
+/// effort: a server that does not answer never keeps an agent from being
+/// stopped. [`forget`] it if the process is not stopped after all.
+pub fn begin(key: &str, provider: &str, process: &Process) -> Option<Ended> {
+    // Before looking for others: of two stopped at once, the later sees the earlier.
+    record(key, process.pid, &process.start);
+    super::discovery::end_conversation(provider, process)
+}
+
+/// Whether the work of the conversation that `stopped` shows goes on without
+/// it: another of the terminals `showing` it runs, and is not being stopped too.
+pub fn goes_on(stopped: &Process, showing: &[Process]) -> bool {
+    showing
+        .iter()
+        .any(|other| other != stopped && other.alive() && !stops(other))
+}
+
+/// Whether `process` is being stopped.
+fn stops(process: &Process) -> bool {
+    PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .flat_map(HashMap::values)
+        .any(|entry| entry.pid == process.pid && entry.start == process.start)
+}
+
+/// A Stop of process `key` (`pid`, started at `start`) begins. A second Stop
+/// keeps the first one's time.
+pub(super) fn record(key: &str, pid: u32, start: &str) {
     let mut pending = PENDING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -42,7 +75,7 @@ pub fn record(key: &str, pid: u32, start: &str) {
     });
 }
 
-/// When a Stop reached process `key`, while that process still runs.
+/// Since when a Stop is under way of process `key`, while that process still runs.
 pub fn since(key: &str) -> Option<i64> {
     let mut pending = PENDING
         .lock()
@@ -95,5 +128,51 @@ mod tests {
         assert_eq!(since("never-stopped"), None);
         forget("own-process");
         assert_eq!(since("own-process"), None);
+    }
+
+    /// A process of its own, ended with the test.
+    struct Terminal(std::process::Child, Process);
+
+    impl Terminal {
+        fn start() -> Self {
+            let child = std::process::Command::new("sleep")
+                .arg("600")
+                .spawn()
+                .unwrap();
+            let start = vendetta_protocol_rt::process::process_start(child.id());
+            let process = Process {
+                pid: child.id(),
+                start,
+            };
+            Self(child, process)
+        }
+    }
+
+    impl Drop for Terminal {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn work_goes_on_only_where_a_terminal_not_stopped_too_shows_it() {
+        let (first, second) = (Terminal::start(), Terminal::start());
+        let showing = [first.1.clone(), second.1.clone()];
+        assert!(!goes_on(&first.1, &showing[..1]), "itself alone");
+        assert!(goes_on(&first.1, &showing));
+        // Both stopped at once: whichever is recorded last ends it.
+        record("first", first.1.pid, &first.1.start);
+        assert!(goes_on(&first.1, &showing));
+        assert!(!goes_on(&second.1, &showing));
+        record("second", second.1.pid, &second.1.start);
+        assert!(!goes_on(&first.1, &showing));
+        // One not stopped after all goes on showing it.
+        forget("second");
+        assert!(goes_on(&first.1, &showing));
+        let ended = second.1.clone();
+        drop(second);
+        assert!(!goes_on(&first.1, &[ended]));
+        forget("first");
     }
 }

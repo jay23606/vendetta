@@ -3,7 +3,7 @@
 //! a thread of its own, never by the scan, which uses the last answer; a
 //! client not known for certain is shown with no conversation.
 
-use crate::agents::{harness::detect, harness_link, harness_plugins};
+use crate::agents::{harness::detect, harness_link, harness_plugins, hooks, stopping};
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -238,27 +238,43 @@ pub fn above_server(pid: u32, name: &str, below: &[u32]) -> Option<u32> {
             .map(str::to_owned)
     });
     let client = session.and_then(|session| {
-        let shown_by = clients_of(harness.id().as_str(), &session);
-        shown_by.into_iter().map(|client| client.pid).min()
+        let showing = showing(harness.id().as_str(), &session);
+        showing.first().map(|client| client.pid)
     });
     Some(client.unwrap_or(1))
 }
 
-/// The clients of harness `id` that show conversation `session_id`.
-fn clients_of(id: &str, session_id: &str) -> Vec<Process> {
+/// The live clients that show conversation `session_id` of harness `id`,
+/// listed or not (one in another tmux server is not): those its harness last
+/// named, then those not asked about yet whose own hooks recorded it, the
+/// newest first.
+pub(super) fn showing(id: &str, session_id: &str) -> Vec<Process> {
     let shows = |(_, shown): &(Title, Option<Shown>)| {
         shown
             .as_ref()
             .is_some_and(|shown| shown.session_id == session_id)
     };
-    known(|known| {
+    let mut showing: Vec<Process> = known(|known| {
         known
             .of(id)
             .flat_map(|(_, server)| &server.shows)
             .filter(|(client, shown)| shows(shown) && client.alive())
             .map(|(client, _)| client.clone())
             .collect()
-    })
+    });
+    showing.sort();
+    let mut records = hooks::of_conversation(session_id);
+    records.sort_by_key(|hook| std::cmp::Reverse(hook.updated_ms));
+    for hook in records {
+        let client = Process {
+            pid: hook.pid,
+            start: hook.process_start.clone(),
+        };
+        if hook.provider == id && !showing.contains(&client) && tie(id, &client) == Tie::Unasked {
+            showing.push(client);
+        }
+    }
+    showing
 }
 
 /// Agent `pid`, running now.
@@ -376,42 +392,38 @@ impl Ended {
     }
 }
 
-/// Ends what the conversation agent `pid` of harness `id` shows runs in the
-/// server it shares, before the agent is stopped, unless another client shows
-/// it. None for an agent that runs its own.
-pub fn end_conversation(id: &str, pid: u32) -> Option<Ended> {
+/// Ends what the conversation that `client` of harness `id` shows runs in the
+/// server it shares, before `client` is stopped, unless it goes on elsewhere
+/// ([`stopping::goes_on`]). None for an agent that runs its own.
+pub(crate) fn end_conversation(id: &str, client: &Process) -> Option<Ended> {
     if !shares(id) {
         return None;
     }
-    let client = running(pid);
-    let (server, shown) = match tie(id, &client) {
+    let (server, shown) = match tie(id, client) {
         Tie::Own => return None,
         Tie::Unasked => return known(|known| known.of(id).next().map(|_| Ended::Unknown)),
         Tie::Unsure => return Some(Ended::Unknown),
         Tie::Shows(server, shown) => (server, shown),
     };
-    let others = |shown: &dyn Fn(&Option<Shown>) -> bool| {
-        known(|known| {
-            known
-                .of(id)
-                .filter(|(of, _)| **of == server)
-                .flat_map(|(_, one)| &one.shows)
-                .any(|(other, (_, shows))| *other != client && shown(shows) && other.alive())
-        })
-    };
-    let same = |shows: &Option<Shown>| {
-        shows
-            .as_ref()
-            .is_none_or(|other| other.session_id == shown.session_id)
-    };
+    let mut showing = showing(id, &shown.session_id);
     // One not known may show it too.
-    if others(&same) {
+    showing.extend(known(|known| {
+        let unknown = |(_, shows): &(&Process, &(Title, Option<Shown>))| shows.1.is_none();
+        let its = known.of(id).filter(|(of, _)| **of == server);
+        its.flat_map(|(_, one)| one.shows.iter().filter(unknown))
+            .map(|(other, _)| other.clone())
+            .collect::<Vec<_>>()
+    }));
+    if stopping::goes_on(client, &showing) {
         return Some(Ended::ShownElsewhere);
     }
     Some(match end(id, server, shown.session_id, true) {
         Ok(()) => Ended::Yes,
         Err(error) => {
-            eprintln!("vendetta: ending a turn of {id} {pid} failed: {error:#}");
+            eprintln!(
+                "vendetta: ending a turn of {id} {} failed: {error:#}",
+                client.pid
+            );
             Ended::Refused
         }
     })

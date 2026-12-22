@@ -459,6 +459,42 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             wait_for(lambda: agent('fourth')['state'] in ('idle', 'input'), lambda: f'still working: {shown()}')
             print("PASS a conversation whose terminal quit shows where it is resumed, and its turn ends there")
 
+            start('one')
+            mark = project / 'both'
+            work('one', 'ZETA', mark)
+            start('two')
+            say('two', '/resume ZETA')
+            reads('two', 'running', 'ZETA')
+            reads('one', 'running', 'ZETA')
+            def started(pid):
+                return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+            served = tmux('display-message', '-p', '#{pid}')
+            boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            server = f'{tmux_socket},{served},{started(served)},{boot}'
+            targets, entries = [], []
+            for name in ('one', 'two'):
+                session, pane = tmux('display-message', '-p', '-t', name, '#{session_id} #{pane_id}').split()
+                targets.append(('session', {'server': server, 'target': session}))
+                entries.append({
+                    'boot': boot, 'server': server, 'pane': pane, 'tmux_session': session, 'provider': 'codex',
+                    'pid': pids[name], 'process_start': started(pids[name]), 'session_id': agent(name)['session_id'],
+                    'state': 'running', 'updated_ms': 1, 'title': 'ZETA', 'project': 'project', 'tab': name})
+            plan = control.call('plan_selection', {'targets': targets, 'entries': entries})['plan']
+            try:
+                gone = [('session', {'server': 'gone', 'target': '$0'})]
+                control.call('delete_selection', {'plan': {**plan, 'targets': targets + gone}})
+            except AssertionError as refused:
+                assert 'Terminal changed' in str(refused), refused
+            else:
+                raise AssertionError('a selection that changed was deleted')
+            was = ticks(mark)
+            wait_for(lambda: ticks(mark) > was + 2, 'a deletion that was refused ended the turn')
+            deleted = control.call('delete_selection', {'plan': plan})
+            assert 'continues' not in deleted, deleted
+            wait_for(lambda: not agent('one') and not agent('two'), lambda: f'deleted, still listed: {shown()}')
+            stopped(mark)
+            print('PASS two terminals of one conversation deleted at once end its turn')
+
             start('elsewhere', other)
             hung = int((other / 'ready').read_text())
             os.kill(hung, signal.SIGSTOP)

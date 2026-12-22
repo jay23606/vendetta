@@ -1,6 +1,7 @@
 //! Tests for agent process discovery across `/proc` and tmux panes.
 
 use super::*;
+use crate::agents::stopping;
 use std::fs;
 
 /// Not a test: what [`idler`] runs on macOS, idling until killed.
@@ -1074,12 +1075,22 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
     use vendetta_layers_testing::{ENDED, ENDLESS, SHARED};
     let mut sharing = Sharing::with(2);
     let (first, second) = (sharing.client(0), sharing.client(1));
+    let process = |pid: u32| Process {
+        pid,
+        start: process_start(pid),
+    };
+    // Each stop fails, so the next one starts from two running clients.
+    let stop = |pid: u32| {
+        let ended = stopping::begin("stop", SHARED, &process(pid));
+        stopping::forget("stop");
+        ended
+    };
     sharing.show(0, Some("ended"), Some("running"));
     sharing.show(1, Some(ENDLESS), Some("running"));
     let each = [("ended", State::Running), (ENDLESS, State::Running)];
     sharing.until("each its own", &each);
-    assert_eq!(end_conversation(SHARED, first), Some(Ended::Yes));
-    assert_eq!(end_conversation(SHARED, second), Some(Ended::Refused));
+    assert_eq!(stop(first), Some(Ended::Yes));
+    assert_eq!(stop(second), Some(Ended::Refused));
     assert!(end_turn(SHARED, first).unwrap());
     let ended: Vec<_> = ENDED
         .lock()
@@ -1093,13 +1104,21 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
 
     sharing.show(1, Some("ended"), Some("running"));
     sharing.until("both", &[("ended", State::Running); 2]);
-    assert_eq!(end_conversation(SHARED, first), Some(Ended::ShownElsewhere));
+    assert_eq!(stop(first), Some(Ended::ShownElsewhere));
+    // Both stopped at once: the later one ends it.
+    let two = [("first", first), ("second", second)];
+    let ended = two.map(|(key, pid)| stopping::begin(key, SHARED, &process(pid)));
+    assert_eq!(ended, [Some(Ended::ShownElsewhere), Some(Ended::Yes)]);
+    for (key, _) in two {
+        stopping::forget(key);
+    }
+
     sharing.show(1, None, None);
     let unsure = [("ended", State::Running), ("", State::Unknown)];
     sharing.until("one may", &unsure);
-    assert_eq!(end_conversation(SHARED, first), Some(Ended::ShownElsewhere));
-    assert_eq!(end_conversation(SHARED, second), Some(Ended::Unknown));
-    assert_eq!(end_conversation("fixture", first), None);
+    assert_eq!(stop(first), Some(Ended::ShownElsewhere));
+    assert_eq!(stop(second), Some(Ended::Unknown));
+    assert_eq!(stopping::begin("fixture", "fixture", &process(first)), None);
 }
 
 /// A harness whose title spins only while a turn works: the permission it was
@@ -1158,6 +1177,14 @@ fn above_a_shared_server_stands_the_client_whose_conversation_asks() {
     sharing.record(sharing.client(1), false, "b", "running");
     assert_eq!(above(&[other.id()]), Some(1));
     assert_eq!(above(&[]), Some(1));
+    // One not asked about yet, whose own hooks say it shows it.
+    let mut fresh = shared_agent(sharing.dir.path(), false);
+    sharing.record(fresh.id(), false, "b", "running");
+    sharing.record(server, true, "b", "running");
+    assert_eq!(above(&[other.id()]), Some(fresh.id()));
+    fresh.kill().unwrap();
+    fresh.wait().unwrap();
+    assert_eq!(above(&[other.id()]), Some(1), "it ended");
     // Any other process keeps its own parent.
     assert_eq!(above_server(client, "shared-agent", &[asks.id()]), None);
     // What runs under the server is an agent's, not the owner's.
