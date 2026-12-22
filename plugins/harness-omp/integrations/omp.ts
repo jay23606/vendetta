@@ -33,6 +33,37 @@ export function outOfCredit(message: { stopReason?: string; errorMessage?: strin
   return message?.stopReason === "error" && typeof message.errorMessage === "string"
     && !usageLimited(message) && NO_CREDIT.test(message.errorMessage);
 }
+// A resumed session omp moved to another provider's model by itself, as it does
+// when it cannot restore the session's own. Models are `provider/id`.
+export type ModelMoved = { from: string; to: string };
+/** The move `branch` shows against the model now `current`: no last reply, the
+ * same provider, or the owner's own pick (the session's recorded model) is none. */
+export function modelMoved(branch: readonly unknown[], current: { provider?: string; id?: string } | undefined): ModelMoved | undefined {
+  if (!current?.provider || !current.id) return;
+  let last: { provider: string; model: string } | undefined;
+  let chosen: string | undefined;
+  for (let index = branch.length - 1; index >= 0 && !(last && chosen); index--) {
+    const entry = branch[index] as { type?: string; model?: unknown; role?: unknown;
+      message?: { role?: string; provider?: unknown; model?: unknown } } | undefined;
+    if (!last && entry?.type === "message" && entry.message?.role === "assistant"
+      && typeof entry.message.provider === "string" && typeof entry.message.model === "string")
+      last = { provider: entry.message.provider, model: entry.message.model };
+    // Other roles (smol, omp's own retry fallback) are not the session's model.
+    if (!chosen && entry?.type === "model_change" && typeof entry.model === "string"
+      && (entry.role === undefined || entry.role === "default")) chosen = entry.model;
+  }
+  if (!last || last.provider === current.provider || chosen?.startsWith(`${current.provider}/`)) return;
+  return { from: `${last.provider}/${last.model}`, to: `${current.provider}/${current.id}` };
+}
+/** Whether a login's stored sign-out cause is omp's own, for a refused or expired
+ * token, and not the owner's. The cause itself is provider text: never kept. */
+export function loginExpired(cause: unknown): boolean {
+  return typeof cause === "string" && /^oauth refresh failed|expired|revoked|invalidated|invalid_grant/i.test(cause);
+}
+/** Whether omp was started with a model on its command line: the owner's pick. */
+export function modelFlag(argv: readonly string[]): boolean {
+  return argv.some((arg) => /^--(?:model|models|provider)(?:=|$)/.test(arg));
+}
 type Signal = {
   provider: string; pid: number; process_start: string; session_id: string;
   state: string; activity: Activity; detail: string; updated_ms: number;
@@ -888,6 +919,9 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   let refused = false;
   // While its last turn ended on a usage limit: when that limit resets.
   let resets: number | undefined;
+  // The move to another provider's model this session resumed with, and whether it was looked for.
+  let moved: (ModelMoved & { login_expired: boolean; at_ms: number }) | undefined;
+  let moveChecked = false;
   let historyLast = "";
   const questions = new Set<string>();
   const approvals = new Set<string>();
@@ -1363,6 +1397,7 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
       session_id: session, state, activity, question_pending: asking, detail: message, updated_ms: Date.now(),
       ...(turn ? { turn } : {}),
       ...(work.length ? { background: work } : {}),
+      ...(moved ? { model_moved: moved } : {}),
       ...(state === "limited" && resets ? { limit_resets_ms: resets } : {}),
       // omp reads its stored login again for each request: signing in again
       // needs no new process, so the login never reads renewed.
@@ -1372,6 +1407,36 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
       journal(signal);
       watchBackground();
     } catch { /* Observability must never interrupt the agent. */ }
+  }
+
+  // Once per session shown. A session's model is settled when omp starts, but
+  // only after its `session_switch`: that one is checked at its first prompt.
+  function checkMove(ctx: ExtensionContext) {
+    if (moveChecked) return;
+    moveChecked = true;
+    let found: ModelMoved | undefined;
+    try { found = modelMoved(ctx.sessionManager.getBranch?.() ?? [], ctx.model); } catch { return; }
+    if (!found) return;
+    const of = session;
+    const move = { ...found, at_ms: Date.now() };
+    void signedOut(ctx, found.from.slice(0, found.from.indexOf("/"))).then((login_expired) => {
+      if (session !== of) return;
+      moved = { ...move, login_expired };
+      publish();
+    });
+  }
+  /** Whether omp has no login left for `provider` and signed the last one out itself. */
+  async function signedOut(ctx: ExtensionContext, provider: string): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const credentials = ctx.modelRegistry?.authStorage?.credentials;
+      if (!credentials?.listDisabled || credentials.get?.(provider)) return false;
+      const late = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 1000); timer.unref?.(); });
+      const rows = await Promise.race([credentials.listDisabled(provider), late]) ?? [];
+      const latest = rows.toSorted((a, b) => (b.disabledAtMs ?? 0) - (a.disabledAtMs ?? 0))[0];
+      return loginExpired(latest?.cause);
+    } catch { return false; }
+    finally { clearTimeout(timer); }
   }
 
   function start(ctx: ExtensionContext) {
@@ -1389,8 +1454,9 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     cwd = ctx.cwd;
     sessionFile = ctx.sessionManager.getSessionFile() ?? "";
     active = !ctx.isIdle();
-    // Another session's turn is no turn of this one.
+    // Another session's turn is no turn of this one, nor its model's move.
     turn = "";
+    moved = undefined;
     phase = "started";
     refused = false;
     resets = undefined;
@@ -1462,7 +1528,11 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   let named = false;
   pi.on("session_start", async (_event, ctx) => {
     const first = !session;
-    if (first) start(ctx);
+    if (first) {
+      start(ctx);
+      moveChecked = modelFlag(process.argv);
+      if (root(ctx)) checkMove(ctx);
+    }
     if (!first || named) return;
     named = true;
     try {
@@ -1470,7 +1540,7 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
       if (root(ctx) && typeof name === "string" && launchName(name) && !pi.getSessionName()) await pi.setSessionName(name);
     } catch { /* Unnamed: its own title follows. */ }
   });
-  pi.on("session_switch", (_event, ctx) => start(ctx));
+  pi.on("session_switch", (_event, ctx) => { start(ctx); if (root(ctx)) moveChecked = false; });
   pi.on("session_branch", (_event, ctx) => { if (host[ownerKey] === owner) start(ctx); });
   pi.on("session_tree", (_event, ctx) => { if (root(ctx)) invalidate(); });
   // Task agents answer the root session, not the owner. The owner's
@@ -1479,6 +1549,7 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   pi.on("before_agent_start", async (event, ctx) => {
     if (!root(ctx)) return;
     nextTurn();
+    checkMove(ctx);
     if (!Array.isArray(event.systemPrompt)) return;
     const text = await workflows();
     const wanted = [ownerNote, ...(text ? [text] : [])].filter((part) => !event.systemPrompt.includes(part));

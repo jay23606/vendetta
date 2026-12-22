@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AskToolInput, ExtensionAPI, ExtensionContext, ToolDefinition } from "@oh-my-pi/pi-coding-agent";
 import { createInteractiveBridge, kernel, type Identity, type Question, type Request } from "../crates/harness/integrations/interactive";
-import extension, { accountReport, limitResets, planLimits, integrationReplaced, launchName, offeredModels, sourceDigest, claudeModelsPath, claudeOrigin, claudePlaceholder, claudeUsageAccount, claudeUsagePath, codexBase, codexModelsPath, codexOrigin, codexPlaceholder, codexUsageAccount, codexUsagePath, sharedClaudeLogin, sharedCodexLogin, workflowReader, googleKey, googleLoadPath, googleOrigin, googlePlaceholder, googleUsageAccount, loginOf, mergeModels, modelsByLogin, sharedGoogleLogin, sourceOf, writeModels } from "../plugins/harness-omp/integrations/omp";
+import extension, { accountReport, loginExpired, modelFlag, modelMoved, limitResets, planLimits, integrationReplaced, launchName, offeredModels, sourceDigest, claudeModelsPath, claudeOrigin, claudePlaceholder, claudeUsageAccount, claudeUsagePath, codexBase, codexModelsPath, codexOrigin, codexPlaceholder, codexUsageAccount, codexUsagePath, sharedClaudeLogin, sharedCodexLogin, workflowReader, googleKey, googleLoadPath, googleOrigin, googlePlaceholder, googleUsageAccount, loginOf, mergeModels, modelsByLogin, sharedGoogleLogin, sourceOf, writeModels } from "../plugins/harness-omp/integrations/omp";
 import { createServer } from "node:net";
 
 test.each([true, false])("omp tracks root lifecycle without child interference (hasUI=%s)", async (hasUI) => {
@@ -310,7 +310,8 @@ function rpc(path: string, request: Request): Promise<Reply> {
   });
 }
 
-async function interactiveFixture(extra: Record<string, unknown> = {}) {
+async function interactiveFixture(extra: Record<string, unknown> = {},
+  resumed: { branch?: unknown[]; model?: { id: string; provider: string }; authStorage?: unknown } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "vendetta-omp-interactive-"));
   const previous = process.env.XDG_STATE_HOME;
   process.env.XDG_STATE_HOME = dir;
@@ -322,11 +323,12 @@ async function interactiveFixture(extra: Record<string, unknown> = {}) {
   let sessionId = "root";
   let idle = true;
   let aborted = 0;
-  let branch: unknown[] = [];
+  let branch: unknown[] = resumed.branch ?? [];
   const ctx = {
     hasUI: true, cwd: dir, isIdle: () => idle, hasPendingMessages: () => false,
-    model: { id: "fixture-model", provider: "fixture" } as { id: string; provider: string } | undefined,
-    modelRegistry: { getApiKey: async (_model: unknown, _session: string): Promise<string | undefined> => "fixture-key" },
+    model: (resumed.model ?? { id: "fixture-model", provider: "fixture" }) as { id: string; provider: string } | undefined,
+    modelRegistry: { getApiKey: async (_model: unknown, _session: string): Promise<string | undefined> => "fixture-key",
+      ...(resumed.authStorage ? { authStorage: resumed.authStorage } : {}) },
     abort: () => { aborted++; },
     sessionManager: { getSessionId: () => sessionId, getSessionFile: () => join(dir, "root.jsonl"), getBranch: () => branch },
     invokeTool: (params: unknown, options?: { signal?: AbortSignal }) => new Promise<NativeResult>((resolve, reject) => {
@@ -1899,5 +1901,79 @@ test("omp says a deploy replaced its extension only when nothing is typed", asyn
   const f = await interactiveFixture();
   try {
     expect((await f.request({ op: "inspect" })) as Record<string, unknown>).not.toHaveProperty("replaced");
+  } finally { await f.close(); global[ownerKey] = owner; }
+});
+
+const replied = (provider: string, model: string, stopReason = "stop") =>
+  ({ type: "message", message: { role: "assistant", provider, model, stopReason, content: [] } });
+const picked = (model: string, role?: string) => ({ type: "model_change", model, ...(role ? { role } : {}) });
+const claudeChat = [picked("anthropic/claude-a"), replied("anthropic", "claude-a")];
+const gemini = { provider: "google", id: "gemini-b" };
+
+test("omp: a resumed session's model on another provider is a move only when nobody picked it", () => {
+  const move = { from: "anthropic/claude-a", to: "google/gemini-b" };
+  expect(modelMoved(claudeChat, gemini)).toEqual(move);
+  // omp's retry fallback and other roles are no pick of the session's model.
+  expect(modelMoved([...claudeChat, picked("google/gemini-b", "fallback"), picked("google/gemini-b", "smol")], gemini)).toEqual(move);
+  expect(modelMoved(claudeChat, { provider: "anthropic", id: "claude-z" })).toBeUndefined();
+  expect(modelMoved([...claudeChat, picked("google/gemini-b")], gemini)).toBeUndefined();
+  expect(modelMoved([...claudeChat, picked("google/gemini-c", "default")], gemini)).toBeUndefined();
+  // Told already: a turn, even a failed one, ran there since. Back on the pick: no move.
+  const since = [...claudeChat, replied("google", "gemini-b", "error")];
+  expect(modelMoved(since, gemini)).toBeUndefined();
+  expect(modelMoved(since, { provider: "anthropic", id: "claude-a" })).toBeUndefined();
+  expect(modelMoved([picked("anthropic/claude-a")], gemini)).toBeUndefined();
+  expect(modelMoved(claudeChat, undefined)).toBeUndefined();
+  expect(modelMoved([null, 3, {}], gemini)).toBeUndefined();
+
+  expect(loginExpired('oauth refresh failed: OAuthError: 400 {"error": "invalid_grant"}')).toBe(true);
+  expect(loginExpired("deleted by user")).toBe(false);
+  expect(loginExpired("deduplicated duplicate credential")).toBe(false);
+  expect(loginExpired(undefined)).toBe(false);
+  expect(modelFlag(["omp", "--resume", "id", "--model", "google/gemini-b"])).toBe(true);
+  expect(modelFlag(["omp", "--model=google/gemini-b"])).toBe(true);
+  expect(modelFlag(["omp", "--resume", "id"])).toBe(false);
+});
+
+test("omp: a session resumed on another provider says so before its first turn, once", async () => {
+  const ownerKey = Symbol.for("vendetta.omp.observer");
+  const global = globalThis as Record<symbol, unknown>;
+  const owner = global[ownerKey];
+  delete global[ownerKey];
+  let live: unknown;
+  const causes = [{ cause: "deleted by user", disabledAtMs: 1 }, { cause: "oauth refresh failed: PRIVATE invalid_grant", disabledAtMs: 2 }];
+  const f = await interactiveFixture({}, { branch: claudeChat, model: gemini,
+    authStorage: { credentials: { get: () => live, listDisabled: async () => causes } } });
+  const state = () => JSON.parse(readFileSync(f.stateFile, "utf8"));
+  const settled = () => delay(20);
+  try {
+    await settled();
+    const first = state().model_moved;
+    expect(first).toEqual({ from: "anthropic/claude-a", to: "google/gemini-b", login_expired: true, at_ms: expect.any(Number) });
+    expect(readFileSync(f.stateFile, "utf8")).not.toContain("PRIVATE");
+    // Turns keep the same move: the worker tells one once.
+    for (let turn = 0; turn < 2; turn++) {
+      await f.emit("before_agent_start", { systemPrompt: [] });
+      await f.emit("agent_start");
+      await f.emit("agent_end", { messages: [] });
+      await settled();
+      expect(state().model_moved).toEqual(first);
+    }
+    // Another session, whose model omp sets only after the switch: nothing yet,
+    // then what its first prompt runs on.
+    await f.switchSession("other");
+    await settled();
+    expect(state().model_moved).toBeUndefined();
+    f.ctx.model = { provider: "anthropic", id: "claude-a" };
+    await f.emit("before_agent_start", { systemPrompt: [] });
+    await settled();
+    expect(state().model_moved).toBeUndefined();
+    // Switched to and moved, a login still there: it says nothing of a login.
+    live = {};
+    await f.switchSession("third");
+    f.ctx.model = gemini;
+    await f.emit("before_agent_start", { systemPrompt: [] });
+    await settled();
+    expect(state().model_moved).toMatchObject({ to: "google/gemini-b", login_expired: false });
   } finally { await f.close(); global[ownerKey] = owner; }
 });

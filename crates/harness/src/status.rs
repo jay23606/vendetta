@@ -67,6 +67,23 @@ pub struct HookRecord {
     /// that command's progress: open once its screen asks this `question`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen: Option<vendetta_protocol::Dialog>,
+    /// Its harness resumed the conversation on another provider's model than
+    /// its last turn ran on, by no choice of the owner's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_moved: Option<ModelMoved>,
+}
+
+/// A resumed conversation's move to another provider's model. Models are
+/// `provider/id`; never the provider's text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelMoved {
+    pub from: String,
+    pub to: String,
+    /// The harness signed the earlier provider's login out itself.
+    #[serde(default)]
+    pub login_expired: bool,
+    /// When it moved: which move this is.
+    pub at_ms: i64,
 }
 
 /// The most background items a record carries.
@@ -278,6 +295,7 @@ mod tests {
             permission_mode: None,
             turn: None,
             unseen: None,
+            model_moved: None,
         };
         let shown = record("Turn complete · ready for you").background_shown();
         assert_eq!(
@@ -319,6 +337,7 @@ mod tests {
             permission_mode: mode.map(str::to_owned),
             turn: None,
             unseen: None,
+            model_moved: None,
         };
         let read = || -> HookRecord {
             serde_json::from_slice(&fs::read(dir.path().join("7-s.json")).unwrap()).unwrap()
