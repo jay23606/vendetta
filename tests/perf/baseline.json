@@ -82,7 +82,7 @@
       "value": 0.0
     },
     "count.list_agents.getdents": {
-      "value": 5.0
+      "value": 7.0
     },
     "count.list_agents.history_stat": {
       "value": 0.0
@@ -104,7 +104,7 @@
       "value": 0.0
     },
     "count.list_history.getdents": {
-      "value": 5.0
+      "value": 7.0
     },
     "count.list_history.history_stat": {
       "value": 256.0
@@ -262,9 +262,6 @@
     "kit.chatsummary_for_one_chat": {
       "value": 0.002
     },
-    "kit.displaynameproblem_x10000": {
-      "value": 6.467
-    },
     "kit.engine_launch_decode_30_000_saved": {
       "value": 319.367
     },
@@ -298,26 +295,20 @@
     "kit.engine_topic_event_tools_50_events": {
       "value": 1.13
     },
-    "kit.kit_call_foldmatches_16_b_text_x100000": {
-      "value": 40.459
-    },
-    "kit.kit_call_foldmatches_512_b_text_x100000": {
-      "value": 103.068
-    },
-    "kit.kit_call_foldmatches_5500_b_text_x10000": {
+    "kit.kit_call_foldmatches_text_x10000": {
       "value": 71.148
+    },
+    "kit.kit_call_foldmatches_text_x100000": {
+      "value": 103.068
     },
     "kit.kit_call_kitversion_string_out_x100000": {
       "value": 17.154
     },
-    "kit.kit_call_marknotelength_16_b_string_in_u32_out_x100000": {
-      "value": 20.227
-    },
-    "kit.kit_call_marknotelength_512_b_string_in_u32_out_x100000": {
-      "value": 23.119
-    },
-    "kit.kit_call_marknotelength_5500_b_string_in_u32_out_x10000": {
+    "kit.kit_call_marknotelength_string_in_u32_out_x10000": {
       "value": 5.372
+    },
+    "kit.kit_call_marknotelength_string_in_u32_out_x100000": {
+      "value": 23.119
     },
     "kit.kit_call_mentionmatches_2_strings_in_x100000": {
       "value": 102.662
@@ -377,13 +368,13 @@
       "value": 10.623
     },
     "kit.messages_after_caf": {
-      "value": 605.73
+      "value": 152.0044
     },
     "kit.messages_after_checkout": {
-      "value": 457.32
+      "value": 206.53
     },
     "kit.messages_after_no_match": {
-      "value": 690.38
+      "value": 123.4466
     },
     "kit.messages_before_caf": {
       "value": 1237.3
@@ -402,15 +393,6 @@
     },
     "kit.per_frame_inflate_3_busy_minutes": {
       "value": 1.45
-    },
-    "kit.provider_items_200_rows_grouped_per_keystroke_of_deploy": {
-      "value": 1.782
-    },
-    "kit.provider_items_200_rows_statuslabel_detailline": {
-      "value": 0.158
-    },
-    "kit.providers_30_elements_statusline_and_buttons": {
-      "value": 0.087
     },
     "kit.sharedwith_150_chat_headers": {
       "value": 0.377
@@ -432,9 +414,6 @@
     },
     "kit.snapshot_apply_message_json": {
       "value": 148.5309
-    },
-    "kit.snapshot_apply_message_wire": {
-      "value": 14.524
     },
     "kit.snapshot_apply_reconnect_over_held_state": {
       "value": 195.436
@@ -460,47 +439,41 @@
     "kit.stream_inflate_3_busy_minutes": {
       "value": 0.599
     },
-    "kit.streaming_edit_10_responses_4016_b_parse_apply_50_edits": {
+    "kit.streaming_edit_10_responses_parse_apply_50_edits": {
       "value": 4.5999
     },
-    "kit.streaming_edit_10_responses_4040_b_parse_apply_50_edits": {
-      "value": 4.844
-    },
-    "kit.streaming_edit_1_responses_711_b_parse_apply_50_edits": {
+    "kit.streaming_edit_1_responses_parse_apply_50_edits": {
       "value": 3.019
     },
-    "kit.streaming_edit_30_responses_11395_b_parse_apply_50_edits": {
+    "kit.streaming_edit_30_responses_parse_apply_50_edits": {
       "value": 8.1982
     },
-    "kit.streaming_edit_30_responses_11501_b_parse_apply_50_edits": {
-      "value": 8.584
-    },
     "kit.titles_each_keystroke_of_checkout": {
-      "value": 575.5
+      "value": 13.2579
     },
     "kit.titles_one_keystroke": {
-      "value": 83.01
+      "value": 1.8233
     },
     "kit.topic_event_tools_50_events": {
       "value": 2.662
     },
     "kit.totalunread": {
-      "value": 2.584
+      "value": 0.0621
     },
     "kit.totalunread_nothing_read": {
-      "value": 30.333
+      "value": 1.3881
     },
     "kit.tree": {
-      "value": 3.36
+      "value": 1.126
     },
     "kit.tree_tree_animation_value": {
-      "value": 3.42
+      "value": 1.2375
     },
     "kit.tree_x3_one_home_redraw": {
-      "value": 9.966
+      "value": 3.3382
     },
     "kit.unread_latest_for_150_rows": {
-      "value": 11.313
+      "value": 1.0348
     },
     "kit.wiremessage_from_data_x1000": {
       "value": 11.602
