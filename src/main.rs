@@ -70,6 +70,13 @@ enum ApiCommand {
 
 #[derive(Subcommand)]
 enum Action {
+    /// This host at a glance: the worker, config, plugins, agents, and coordinator, and
+    /// what to run for each thing wrong. Exits 1 when something is.
+    Status {
+        /// Print it as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Print a live snapshot as JSON.
     Snapshot,
     #[command(about = vendetta_agents::agents::agent_cli::ABOUT, long_about = vendetta_agents::agents::agent_cli::LONG_ABOUT)]
@@ -298,8 +305,8 @@ enum Action {
         #[command(subcommand)]
         command: ApiCommand,
     },
-    /// Plugins from a Git repository: install, list, update, remove, turn
-    /// on or off, and search the public index.
+    /// Plugins: which are on, turning one on or off, and installing, updating,
+    /// and removing them.
     #[command(name = "plugin")]
     PluginInstall {
         #[command(subcommand)]
@@ -700,6 +707,9 @@ fn main() -> Result<()> {
     }
     if let Some(Action::Update { command }) = cli.command {
         return vendetta_coordinator::update::update(cli.config, command);
+    }
+    if let Some(Action::Status { json }) = cli.command {
+        return worker::status::command(cli.config, json);
     }
     if let Some(Action::Config { command }) = cli.command {
         return worker::config_reload::command(cli.config, command);

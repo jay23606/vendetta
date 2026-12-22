@@ -81,10 +81,14 @@ def main():
         def table():
             return tomllib.loads(config.read_text()).get('plugins', {}).get('alert-log')
 
+        def listed():
+            entries = json.loads(vendetta('plugin', 'list', '--json').stdout)
+            return next(entry for entry in entries if entry['name'] == 'alert-log')
+
         vendetta('plugin', 'install', source, '--yes')
-        first = json.loads(vendetta('plugin', 'list', '--json').stdout)
-        assert [entry['name'] for entry in first] == ['alert-log'] and first[0]['enabled'] is False, first
-        commit = first[0]['commit']
+        first = listed()
+        assert first['enabled'] is False and first['shipped'] is False, first
+        commit = first['commit']
         checkout = data / 'alert-log' / commit[:12]
         # The owner's own setting, then on.
         log_file = root / 'alerts.log'
@@ -112,7 +116,7 @@ def main():
             assert 'alert-log: 0.1.0 → 0.2.0' in checked, checked
             updating = vendetta('plugin', 'update', 'alert-log', '--yes')
             assert 'New: Serves: alert-log' in updating.stderr, updating.stderr
-            second = json.loads(vendetta('plugin', 'list', '--json').stdout)[0]
+            second = listed()
             assert second['commit'] != commit and second['version'] == '0.2.0', second
             assert not checkout.exists(), 'the old folder stays'
             settings = table()

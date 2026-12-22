@@ -302,24 +302,6 @@ pub fn remove(name: &str, config_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Turns installed plugin `name` on or off.
-pub fn enable(name: &str, on: bool, config_path: &Path) -> Result<()> {
-    ensure!(
-        record(name)?.is_some(),
-        "{name} was not installed with `vendetta plugin install`"
-    );
-    config::edit(config_path, |text| config::enable_text(text, name, on))
-}
-
-/// Whether plugin `name` is on, the shared layer counted.
-pub fn enabled(name: &str, config_path: &Path) -> bool {
-    vendetta_base::settings::shared::Layers::read(config_path)
-        .ok()
-        .map(|layers| layers.effective())
-        .and_then(|table| table.get("plugins")?.get(name)?.as_table().cloned())
-        .is_some_and(|table| table.get("enabled").and_then(toml::Value::as_bool) != Some(false))
-}
-
 /// Whether `table`, plugin `name`'s, runs a program of the owner's own: its
 /// `command` names nothing in the plugin's install folder.
 pub fn owners_command(name: &str, table: &toml::Table) -> bool {
