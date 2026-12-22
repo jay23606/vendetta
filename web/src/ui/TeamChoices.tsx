@@ -42,21 +42,23 @@ export function ChoicePicker({
   disabled?: boolean;
   quiet?: boolean;
 }) {
-  // A model it does not suggest was typed.
-  const [typing, setTyping] = useState(() => !!choice.model && !suggests(provider, choice.model));
+  /** Other… is picked, whatever its field holds. */
+  const [other, setOther] = useState(false);
+  // So is a model it does not suggest: typed before, or picked before a newer list dropped it.
+  const typing = other || (!!choice.model && !suggests(provider, choice.model));
   /** Other… was just picked: its field takes the focus. */
   const [asked, setAsked] = useState(false);
   const problem = typing ? modelProblem(choice.model) : undefined;
   const fallback = (part: "model" | "effort") => (quiet && !defaults?.[part] ? `Default ${part}` : defaultLabel(defaults?.[part]));
-  const pickModel = (value: string, other = false) => {
-    setTyping(other);
-    setAsked(other);
-    onChange({ ...choice, model: value }, other ? "type" : "pick");
+  const pickModel = (value: string, typed = false) => {
+    setOther(typed);
+    setAsked(typed);
+    onChange({ ...choice, model: value }, typed ? "type" : "pick");
   };
   const model = (
     <MenuButton
       label={names.model}
-      value={typing ? choice.model.trim() || "Other model" : choice.model ? modelName(provider, choice.model) : fallback("model")}
+      value={choice.model.trim() ? modelName(provider, choice.model.trim()) : typing ? "Other model" : fallback("model")}
       field={!quiet}
       disabled={disabled}
       wrong={!!problem}
@@ -85,7 +87,10 @@ export function ChoicePicker({
           <input
             className="mono"
             value={choice.model}
-            onChange={(e) => onChange({ ...choice, model: e.target.value }, "type")}
+            onChange={(e) => {
+              setOther(true);
+              onChange({ ...choice, model: e.target.value }, "type");
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();

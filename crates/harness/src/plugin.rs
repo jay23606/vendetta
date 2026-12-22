@@ -317,8 +317,9 @@ pub trait Plugin: Send + Sync {
         Unattended::default()
     }
 
-    /// What its own model picker offers, given a launch's environment assignments.
-    fn models(&self, _environment: &[String]) -> Vec<crate::wire::OfferedModel> {
+    /// What its own model picker offers an agent started as `_request` says: at
+    /// once, or renewed first when stale (`listing::Keeper`) if it says so.
+    fn models(&self, _request: &crate::wire::ModelsRequest) -> Vec<crate::wire::OfferedModel> {
         Vec::new()
     }
 

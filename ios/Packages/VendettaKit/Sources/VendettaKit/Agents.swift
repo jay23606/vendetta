@@ -317,6 +317,8 @@ public struct LaunchChoices: Equatable, Sendable {
     public var provider: String
     /// Each by the id a launch takes and the name its picker shows.
     public var models: [WireLaunchModel]
+    /// Models an earlier list named and this one leaves out, for a pick made before.
+    var dropped: [WireLaunchModel] = []
     public var efforts: [String]
     public var live: Bool
     public var team: WireLaunchChoice
@@ -331,8 +333,8 @@ public struct LaunchChoices: Equatable, Sendable {
     /// Whether it suggests model `id`.
     public func suggests(_ id: String) -> Bool { models.contains { $0.id == id } }
 
-    /// How its picker names model `id`; one it does not suggest, as typed.
-    public func name(_ id: String) -> String { models.first { $0.id == id }?.name ?? id }
+    /// How its picker names model `id`, one an earlier list named by that name; any other, as typed.
+    public func name(_ id: String) -> String { (models + dropped).first { $0.id == id }?.name ?? id }
 
     /// As `harnesses` say of it; a provider no harness has takes no effort.
     public func with(harnesses: [WireHarness]) -> LaunchChoices {
@@ -452,6 +454,18 @@ public struct LaunchOptions: Equatable, Sendable {
     public func with(harnesses: [WireHarness]) -> LaunchOptions {
         var options = self
         options.providers = providers.map { $0.with(harnesses: harnesses) }
+        return options
+    }
+
+    /// These options, still naming the models `before` named that they leave out.
+    public func naming(from before: LaunchOptions?) -> LaunchOptions {
+        var options = self
+        options.providers = providers.map { choices in
+            guard let old = before?.providers.first(where: { $0.provider == choices.provider }) else { return choices }
+            var choices = choices
+            choices.dropped = (old.models + old.dropped).filter { !choices.suggests($0.id) }
+            return choices
+        }
         return options
     }
 

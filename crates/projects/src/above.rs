@@ -65,6 +65,14 @@ impl vendetta_agents::agents::above::Above for Areas {
         vendetta_people::proxies::launch_environment(provider, logins)
     }
 
+    fn models_environment(
+        &self,
+        provider: &str,
+        logins: &vendetta_base::logins::Logins,
+    ) -> Vec<String> {
+        vendetta_people::proxies::models_environment(provider, logins)
+    }
+
     fn host_login(&self) -> vendetta_base::logins::Login {
         vendetta_people::proxies::host_login()
     }

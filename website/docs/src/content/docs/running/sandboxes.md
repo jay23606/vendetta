@@ -1,7 +1,7 @@
 ---
 title: "Sandboxes"
 description: "A project can run its agents in a sandbox: one container per project, on a private clone of the project, never your checkout."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -272,6 +272,7 @@ so a sandbox's Claude starts without waiting on it. Everything else is refused.
 - Only Claude refreshes your login. When it is about to expire and no Claude of yours is
   running, the proxy sends one short `claude -p` request as you, which refreshes it. If that fails,
   sandboxes' Claude says your login is unavailable: run `/login` in your own Claude.
+  Vendetta's own read of the login's models never causes that request.
 - `vendetta claude-proxy status` shows the login's expiry and each sandbox's state, last
   use, requests, tokens, and whose login it takes (this worker's or, joined, the
   [coordinator's](/running/coordinator/#where-each-claude-login-comes-from)). The apps show the
@@ -294,7 +295,7 @@ so a sandbox's Claude starts without waiting on it. Everything else is refused.
   `[sandboxes] claude_proxy = "token"`, where Claude sends a fixed dummy token to a
   forwarder inside the sandbox, which relays it to the same socket. In token mode
   Claude does not fetch your account's policy.
-- Unix socket paths are at most 107 bytes: keep `XDG_STATE_HOME` short.
+- Unix socket paths are at most 107 bytes, 103 on macOS: keep `XDG_STATE_HOME` short.
 
 ## Your git login
 

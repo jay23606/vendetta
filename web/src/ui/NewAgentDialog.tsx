@@ -84,8 +84,9 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
     // keyboard would cover the choices, so the field waits for a tap, as on iOS.
     if (finePointer()) projectField.current?.focus();
   }, []);
+  // Asked on every opening, as on iOS: a new model may have come since.
   useEffect(() => {
-    if (online && !store.launchOptions) void store.refreshLaunchOptions();
+    if (online) void store.refreshLaunchOptions();
   }, [online]);
   const counts = useMemo(() => liveIn(live), [live]);
   const searching = query.trim() !== "";
