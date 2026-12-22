@@ -28,7 +28,8 @@ export ISIM_TIMEOUT=${ISIM_TIMEOUT:-480}
 # CASES picks some by name; the checks run only when every case did.
 want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
 # Every case at once, each its own isim process with its own device data; then the checks.
-want ask && run ask "wait 8; openurl $chat; wait 10; dump views $out/ask.txt; shot $out/ask.png; tap 200 604; wait 2; type 246810; wait 2; dump views $out/ask-typed.txt; shot $out/ask-typed.png; quit" MUX_SECRETS=ask
+# The tap lands in the field's box, above its line of text: all of the box writes.
+want ask && run ask "wait 8; openurl $chat; wait 10; dump views $out/ask.txt; shot $out/ask.png; tap 200 609; wait 2; type 246810; wait 2; dump views $out/ask-typed.txt; shot $out/ask-typed.png; quit" MUX_SECRETS=ask
 want sent && run sent "wait 8; openurl $chat; wait 10; dump views $out/sent.txt; shot $out/sent.png; taptext Sent; wait 6; dump views $out/sent-open.txt; shot $out/sent-open.png; quit" MUX_SECRETS=sent
 want confirm && run confirm "wait 8; openurl $chat; wait 10; dump views $out/confirm.txt; shot $out/confirm.png; quit" MUX_SECRETS=confirm
 want command && run command "wait 8; openurl $chat; wait 10; dump views $out/command.txt; shot $out/command.png; quit" MUX_SECRETS=command

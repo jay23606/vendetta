@@ -460,12 +460,14 @@ struct SearchField: View {
     @Binding var query: String
     /// A phone's field takes the width it is given, as tall as a tap needs.
     var fill = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(Quiet.muted)
             TextField(prompt, text: $query)
                 .textFieldStyle(.plain)
+                .focused($typing)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("ui-search")
@@ -479,6 +481,9 @@ struct SearchField: View {
         .padding(.horizontal, 10)
         .frame(width: fill ? nil : 240)
         .frame(maxWidth: fill ? .infinity : nil, minHeight: fill ? 40 : 32)
+        // The room around the text writes too.
+        .contentShape(Rectangle())
+        .onTapGesture { typing = true }
         .background(fill ? Quiet.paper2 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous).strokeBorder(fill ? .clear : Quiet.rule2))
     }

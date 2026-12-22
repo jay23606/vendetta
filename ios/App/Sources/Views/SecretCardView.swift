@@ -23,6 +23,7 @@ struct SecretCardView: View {
     /// What the owner types for an ask: kept nowhere else, cleared once sent,
     /// settled, or gone from the screen.
     @State private var typed = ""
+    @FocusState private var typing: Bool
 
     private var open: Bool { card.decision == nil }
     /// Asked of the kit as the card changed (`Message.secretWords`); none for a message read back without them.
@@ -213,9 +214,13 @@ struct SecretCardView: View {
             .autocorrectionDisabled()
             .submitLabel(.send)
             .onSubmit { if let send = sendButton { press(send) } }
+            .focused($typing)
             .font(.body)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
+            // The room around the text writes too.
+            .contentShape(Rectangle())
+            .onTapGesture { typing = true }
             .background(Quiet.paper, in: RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous).strokeBorder(Quiet.rule2))
             .disabled(pressed != nil)

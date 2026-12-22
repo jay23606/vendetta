@@ -110,6 +110,9 @@ struct UiAskSheet: View {
                                     .focused($focused, equals: field.id)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 44)
+                                    // The room around the text writes too.
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { focused = field.id }
                                     .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
                                     .accessibilityLabel(field.label)
                                     .accessibilityIdentifier("ui-ask-field-\(field.id)")

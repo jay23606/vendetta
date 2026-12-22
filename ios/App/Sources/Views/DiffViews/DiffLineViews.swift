@@ -427,10 +427,13 @@ struct NoteComposer: View {
                     TextField("Note for the agent", text: $doc.note, axis: .vertical)
                         .lineLimit(1...6)
                         .secondFont()
+                        .focused($focused)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
+                        // The room around the text writes too.
+                        .contentShape(Rectangle())
+                        .onTapGesture { focused = true }
                         .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-                        .focused($focused)
                         // Return adds the mark, as the button does; a note is one paragraph.
                         .submitLabel(.done)
                         .onChange(of: doc.note) { _, note in

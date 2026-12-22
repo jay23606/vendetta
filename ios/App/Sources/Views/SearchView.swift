@@ -213,6 +213,9 @@ struct SearchSheet: View {
         .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .padding(.horizontal, Quiet.Metrics.side)
         .padding(.vertical, 8)
+        // The room around the text writes too.
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
         .background(Quiet.paper)
     }
 

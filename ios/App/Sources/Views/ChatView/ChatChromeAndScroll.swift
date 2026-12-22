@@ -491,6 +491,9 @@ struct FindBar: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            // The room around the text writes too.
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
             .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous))
             Button { move(-1) } label: { Image(systemName: "chevron.up").frame(minWidth: 32, minHeight: 44).contentShape(Rectangle()) }
                 .disabled(count == 0)
