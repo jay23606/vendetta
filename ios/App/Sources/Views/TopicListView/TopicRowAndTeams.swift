@@ -117,7 +117,7 @@ struct TopicRow: View, Equatable {
         Group {
             if typeSize.isAccessibilitySize {
                 place
-                if !alone || folded != nil || feed.right.git != nil { ends(feed) }
+                if feed.words.team != nil || feed.words.subagents != nil || folded != nil || feed.right.git != nil { ends(feed) }
             } else {
                 HStack(spacing: 8) {
                     place.layoutPriority(1)

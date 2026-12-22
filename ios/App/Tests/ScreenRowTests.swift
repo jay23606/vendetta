@@ -248,8 +248,11 @@ final class ScreenRowTests: XCTestCase {
         let history = HistoryRow(entry: try entry(deletes: 2 * 86_400_000))
         XCTAssertGreaterThan(lines(history, .accessibility3), lines(history, .large) + 0.3)
         let topic = try XCTUnwrap(model.listing.topics["t-running"])
-        let row = TopicRow(topic: topic, title: topic.title)
-        XCTAssertGreaterThan(lines(row, .accessibility3), lines(row, .large) + 0.3)
+        func fold(_ size: DynamicTypeSize) -> CGFloat {
+            lines(TopicRow(topic: topic, title: topic.title, folded: false), size) - lines(TopicRow(topic: topic, title: topic.title), size)
+        }
+        XCTAssertLessThan(fold(.large), 0.3, "beside where it runs")
+        XCTAssertGreaterThan(fold(.accessibility3), 0.4, "beneath it")
     }
 
     /// Schedules with no time ahead: those run on demand apart from those whose hours never come.

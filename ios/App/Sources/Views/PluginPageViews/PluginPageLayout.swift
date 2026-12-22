@@ -262,6 +262,7 @@ struct LaneTabs: View {
     private var tabs: some View {
         HStack(spacing: 0) {
             ForEach(lanes, id: \.self) { tab in
+                if tab != lanes.first { Spacer(minLength: 0) }
                 let node = scope.node(tab)
                 let count = scope.count(tab, node, answered: model.answered)
                 // A lane whose tab shows no count still says when it has any.
@@ -277,7 +278,7 @@ struct LaneTabs: View {
                                 .lineLimit(1).fixedSize()
                             if counted {
                                 Text("\(count)")
-                                    .font(Quiet.Fonts.count).monospacedDigit()
+                                    .font(Quiet.Fonts.count).monospacedDigit().fixedSize()
                                     .foregroundStyle(count > 0 ? (UiTone.color(node["tone"].string) ?? Quiet.muted) : Quiet.muted)
                                     .contentTransition(.numericText())
                                     .animation(.dashboardMove, value: count)
@@ -294,15 +295,17 @@ struct LaneTabs: View {
                     }
                     .padding(.top, 8)
                     .padding(.horizontal, 4)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottom)
+                    .frame(minHeight: 44, alignment: .bottom)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tab == lane ? .isSelected : [])
+                .id(tab)
                 .accessibilityIdentifier("lane-tab-\(node["id"].string ?? tab)")
             }
         }
-        .padding(.horizontal, 8)
+        // The first name on the page's margin.
+        .padding(.horizontal, Quiet.Metrics.side - 4)
     }
 }
 
