@@ -77,7 +77,6 @@ import { persistence, writeLocal } from "./storage";
 import { AppStore, UNCONFIRMED, appLink, parseRoute, routePath } from "./store";
 import { uiBusyKey } from "./slices/ui";
 
-/** A store whose frames go to `sent` instead of a connection, and which takes frames as if from the server. */
 const made: AppStore[] = [];
 // A save a finished test still had due would count in a later test's.
 afterEach(() => {
@@ -90,6 +89,7 @@ function newStore() {
   return store;
 }
 
+/** A store whose frames go to `sent` instead of a connection, and which takes frames as if from the server. */
 function connected() {
   const store = newStore();
   const sent: Record<string, unknown>[] = [];
