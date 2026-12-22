@@ -117,6 +117,33 @@ impl State {
         self.declared.lock().unwrap().keys().cloned().collect()
     }
 
+    /// Keeps what `plugin` declared it reads, on disk too; none forgets the
+    /// plugin. Whether that changed anything.
+    fn set_declared(&self, plugin: &str, references: Vec<PluginReference>) -> Result<bool> {
+        let mut declared = self.declared.lock().unwrap();
+        if declared.get(plugin) == Some(&references) {
+            return Ok(false);
+        }
+        if references.is_empty() {
+            declared.remove(plugin);
+        } else {
+            declared.insert(plugin.to_owned(), references);
+        }
+        vendetta_protocol_rt::write_private(&self.declared_file, &serde_json::to_vec(&*declared)?)?;
+        Ok(true)
+    }
+
+    /// Remembers a confirmation's hash ([`hash`]), on disk too, in `confirmed`,
+    /// this state's own set its caller holds.
+    fn remember(&self, confirmed: &mut BTreeSet<String>, known: String) -> Result<()> {
+        confirmed.insert(known);
+        vendetta_protocol_rt::write_private(
+            &self.confirmed_file,
+            &serde_json::to_vec(&*confirmed)?,
+        )?;
+        Ok(())
+    }
+
     /// Forgets every confirmation `all` no longer names as it was confirmed.
     fn prune(
         &self,
@@ -232,20 +259,8 @@ impl Provide for Host<'_> {
 impl Declared for Host<'_> {
     fn declare(&self, plugin: &str, references: Vec<PluginReference>) -> Result<()> {
         let state = &self.coordinator.plugin_secrets;
-        {
-            let mut declared = state.declared.lock().unwrap();
-            if declared.get(plugin) == Some(&references) {
-                return Ok(());
-            }
-            if references.is_empty() {
-                declared.remove(plugin);
-            } else {
-                declared.insert(plugin.to_owned(), references);
-            }
-            vendetta_protocol_rt::write_private(
-                &state.declared_file,
-                &serde_json::to_vec(&*declared)?,
-            )?;
+        if !state.set_declared(plugin, references)? {
+            return Ok(());
         }
         // A reference no plugin names any more, or names otherwise, is no
         // longer confirmed: naming it again asks the owner again.
@@ -394,9 +409,7 @@ fn confirmed(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> 
             "the plugin's references changed while the owner's confirmation was checked; ask again",
         ));
     }
-    confirmed.insert(known);
-    vendetta_protocol_rt::write_private(&state.confirmed_file, &serde_json::to_vec(&*confirmed)?)?;
-    Ok(())
+    state.remember(&mut confirmed, known)
 }
 
 /// One `plugin_secret_*` call of coordinator plugin `plugin`.
@@ -628,37 +641,28 @@ mod tests {
         );
     }
 
-    /// Rule 7: what the owner confirmed outlives a restart with no worker up, and
-    /// the file keeps hashes alone, never a reference or a value.
+    /// What the owner confirmed outlives a restart with no worker up, and the
+    /// file keeps its hash alone, never the reference or its value.
     #[test]
-    fn a_confirmation_still_named_so_outlives_a_restart_as_a_hash_alone() {
+    fn a_confirmation_outlives_a_restart_as_a_hash() {
         let dir = tempfile::tempdir().unwrap();
         let state = State::open(dir.path()).unwrap();
         let reference = SecretRef::parse("local://MCP/brave").unwrap();
-        state.declared.lock().unwrap().insert(
-            "tools".into(),
-            vec![PluginReference {
-                reference: reference.clone(),
-                owner: "mcp:brave".into(),
-            }],
-        );
+        let declared = vec![PluginReference {
+            reference: reference.clone(),
+            owner: "mcp:brave".into(),
+        }];
+        assert!(state.set_declared("tools", declared.clone()).unwrap());
+        assert!(!state.set_declared("tools", declared).unwrap());
         let commands: BTreeMap<String, Vec<String>> = [(
             "coordinator-tools".to_owned(),
             vec!["/opt/tools".to_owned()],
         )]
         .into();
         let known = hash(&state.references(&commands), &commands, "tools", &reference);
-        state.confirmed.lock().unwrap().insert(known.clone());
-        vendetta_protocol_rt::write_private(
-            &state.declared_file,
-            &serde_json::to_vec(&*state.declared.lock().unwrap()).unwrap(),
-        )
-        .unwrap();
-        vendetta_protocol_rt::write_private(
-            &state.confirmed_file,
-            &serde_json::to_vec(&*state.confirmed.lock().unwrap()).unwrap(),
-        )
-        .unwrap();
+        state
+            .remember(&mut state.confirmed.lock().unwrap(), known.clone())
+            .unwrap();
         drop(state);
 
         let again = State::open(dir.path()).unwrap();
@@ -668,9 +672,10 @@ mod tests {
         // The key a lookup makes from what the restarted state declares.
         let key = hash(&again.references(&commands), &commands, "tools", &reference);
         assert!(again.confirmed.lock().unwrap().contains(&key));
-        let kept: Vec<String> =
-            serde_json::from_slice(&std::fs::read(&again.confirmed_file).unwrap()).unwrap();
-        assert_eq!(kept, vec![known.clone()]);
+        let file = std::fs::read_to_string(&again.confirmed_file).unwrap();
+        assert!(!file.contains("MCP") && !file.contains("brave"), "{file}");
+        let kept: Vec<String> = serde_json::from_str(&file).unwrap();
+        assert_eq!(kept, vec![known]);
         assert!(
             kept.iter()
                 .all(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())),

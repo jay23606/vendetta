@@ -190,20 +190,41 @@ fn on_disk(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u64, i64, i
     seen
 }
 
-/// Rule 19: `~/.agents/skills` is read only by the library's `agents` import
-/// source, never by a harness plugin: harness `id`'s code (comments aside)
-/// never names it. A harness built outside this repository is not looked at.
+/// Whether `line` of code (not a comment) names a `.agents` path: a string
+/// such as `".agents"` or `"~/.agents/skills"`, never a field (`self.agents`).
+fn names_agents_path(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//") || trimmed.starts_with('*') || trimmed.starts_with("/*") {
+        return false;
+    }
+    // A trailing comment, never a URL's `://`.
+    let code = line.split(" //").next().unwrap_or_default();
+    code.match_indices(".agents").any(|(at, _)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + ".agents".len()..].chars().next();
+        matches!(before, Some('"' | '/' | '\'')) && matches!(after, None | Some('"' | '/' | '\''))
+    })
+}
+
+/// `~/.agents/skills` is read only by the library's `agents` import source,
+/// never by a harness: harness `id`'s code (its `src/` and `integrations/`)
+/// names no `.agents` path. Run from the harness's own tests, whose package
+/// folder is `plugins/harness-ID`; the contract's own stand-ins are not looked at.
 fn names_no_agents_folder(id: &str) {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../plugins")
-        .join(format!("harness-{id}"))
-        .join("src");
-    // A stand-in harness of a test has no source of its own.
-    if !src.is_dir() {
+    let package = std::path::PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("run under cargo, which names the package"),
+    );
+    let folder = package.file_name().unwrap_or_default().to_string_lossy();
+    if folder == "harness" {
         return;
     }
+    assert_eq!(
+        folder,
+        format!("harness-{id}"),
+        "{id}'s tests run in another package"
+    );
     let mut found = Vec::new();
-    let mut stack = vec![src];
+    let mut stack = vec![package.join("src"), package.join("integrations")];
     while let Some(path) = stack.pop() {
         if path.is_dir() {
             stack.extend(
@@ -212,15 +233,15 @@ fn names_no_agents_folder(id: &str) {
                     .flatten()
                     .map(|entry| entry.path()),
             );
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            let text = std::fs::read_to_string(&path).unwrap();
+        } else if path
+            .extension()
+            .is_some_and(|ext| ["rs", "js", "mjs", "ts"].iter().any(|known| ext == *known))
+        {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             for (number, line) in text.lines().enumerate() {
-                if line
-                    .split("//")
-                    .next()
-                    .unwrap_or_default()
-                    .contains(".agents")
-                {
+                if names_agents_path(line) {
                     found.push(format!("{}:{}", path.display(), number + 1));
                 }
             }
@@ -543,6 +564,26 @@ mod tests {
                     Imported::Done(done)
                 }
             })
+        }
+    }
+
+    #[test]
+    fn an_agents_path_is_named_and_a_field_or_comment_is_not() {
+        for named in [
+            r#"let skills = home.join(".agents").join("skills");"#,
+            r#"const SHARED: &str = "~/.agents/skills";"#,
+            r#"let url = "https://x.example"; home.join(".agents")"#,
+            r#"join(home, '.agents', 'skills')"#,
+        ] {
+            assert!(names_agents_path(named), "{named}");
+        }
+        for not in [
+            "let n = self.agents.len();",
+            "/// read from `~/.agents/skills` by the library",
+            "foo(); // not ~/.agents here",
+            "const defined = (await breakdown(api))?.agents ?? [];",
+        ] {
+            assert!(!names_agents_path(not), "{not}");
         }
     }
 
