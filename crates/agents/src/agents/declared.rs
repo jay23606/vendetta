@@ -130,12 +130,13 @@ mod tests {
         let ids: Vec<_> = listed.iter().map(|harness| harness.id.as_str()).collect();
         use vendetta_base::harnesses::PROGRAM;
         use vendetta_layers_testing::{
-            BRIDGED, RECORDED, SCREENED, STORED, STRICT, TITLED, WATCHED,
+            BRIDGED, RECORDED, SCREENED, SHARED, STORED, STRICT, TITLED, WATCHED,
         };
         assert_eq!(
             ids,
             [
-                "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, PROGRAM
+                "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, SHARED,
+                PROGRAM
             ]
         );
         for harness in &listed {
@@ -147,7 +148,7 @@ mod tests {
             );
             assert!(harness.running);
             if [
-                BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, PROGRAM,
+                BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, SHARED, PROGRAM,
             ]
             .contains(&harness.id.as_str())
             {

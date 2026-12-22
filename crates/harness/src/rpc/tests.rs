@@ -483,15 +483,13 @@ fn every_call_answers_over_the_socket_as_in_process() {
             pid,
             start: format!("{pid}00"),
         };
-        let mut clients = crate::wire::ClientsQuery {
+        let clients = crate::wire::ClientsQuery {
             servers: vec![process(1)],
             clients: vec![process(2), process(3)],
         };
         let shown = harness.clients(&clients).unwrap();
         assert_eq!(shown, local.clients(&clients).unwrap());
         assert!(shown[0].shows.is_some() && shown[1].shows.is_none());
-        clients.clients = vec![process(2); MAX_WATCHED];
-        assert!(harness.clients(&clients).is_err(), "one too many");
         assert_eq!(
             harness.launch(&launch).unwrap(),
             local.launch(&launch).unwrap()
@@ -625,6 +623,18 @@ fn requests_past_their_caps_are_refused_on_both_sides() {
     ];
     let error = remote.titles(&many).unwrap_err();
     assert!(error_text(error).starts_with("invalid: more than 512 titles"));
+
+    let process = crate::wire::Process {
+        pid: 1,
+        start: "100".into(),
+    };
+    let error = remote
+        .clients(&crate::wire::ClientsQuery {
+            servers: vec![process.clone()],
+            clients: vec![process; MAX_WATCHED],
+        })
+        .unwrap_err();
+    assert!(error_text(error).starts_with("invalid: more than 256 servers and clients"));
 
     let long_hint = format!(
         "{{\"method\":\"locate\",\"params\":{{\"session_id\":\"s\",\"hint\":\"/{}\"}}}}\n",
