@@ -710,7 +710,7 @@ final class AppModelTests: XCTestCase {
         let running = try XCTUnwrap(model.history.first { $0.topic == "t-running" })
         XCTAssertTrue(running.muted, "Fix flaky tests starts muted")
         XCTAssertFalse(try XCTUnwrap(model.history.first { $0.topic == "t-lead" }).muted)
-        let sections = HistoryEntry.sections(model.history.map(model.shown))
+        let sections = model.historySections("")
         XCTAssertTrue(sections.muted.contains { $0.topic == "t-running" })
         XCTAssertFalse(sections.live.contains { $0.topic == "t-running" })
         XCTAssertTrue(sections.live.contains { $0.topic == "t-lead" })
@@ -718,7 +718,10 @@ final class AppModelTests: XCTestCase {
         await model.setMuted(topic: "t-running", false)
         let unmuted = await wait { model.listing.topics["t-running"]?.muted == false }
         XCTAssertTrue(unmuted)
-        let moved = HistoryEntry.sections(model.history.map(model.shown))
+        for part in [sections.live, sections.ended, sections.muted] {
+            XCTAssertEqual(part.map(model.active), part.map(model.active).sorted(by: >), "each newest first by the time its rows show")
+        }
+        let moved = model.historySections("")
         XCTAssertTrue(moved.live.contains { $0.topic == "t-running" })
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
     }
@@ -3779,7 +3782,7 @@ extension AppModelTests {
         XCTAssertEqual(shop.view(sandbox).note, "Makes a sandbox for shop first")
     }
 
-    func testHomeListingAndHomeLanesFreezeWhileCoveredWithoutExtraRedraws() async throws {
+    func testHomeListingFreezesWhileCoveredWithoutExtraRedraws() async throws {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -3788,31 +3791,22 @@ extension AppModelTests {
             return XCTFail("no running chat")
         }
         let initialListing = model.homeListing
-        let initialLanes = model.homeLanes
         model.homeCovered = true
         let homeReads = Redraws {
             _ = model.homeListing
-            _ = model.homeLanes
         }
 
         running["title"] = "Covered Update"
         socket.event(["type": "topic", "topic": .object(running)])
-        socket.event(["type": "lanes", "asking": 9, "approvals": 4, "working": 7])
 
-        let liveUpdated = await wait {
-            model.listing.topics["t-running"]?.title == "Covered Update"
-                && model.lanes == HomeStatus.Lanes(asking: 9, approvals: 4, working: 7)
-        }
+        let liveUpdated = await wait { model.listing.topics["t-running"]?.title == "Covered Update" }
         XCTAssertTrue(liveUpdated)
         try? await Task.sleep(nanoseconds: 250_000_000)
         XCTAssertEqual(model.homeListing, initialListing)
-        XCTAssertEqual(model.homeLanes, initialLanes)
         XCTAssertEqual(homeReads.count, 0)
 
         model.homeCovered = false
-        let caughtUp = await wait {
-            model.homeListing == model.listing && model.homeLanes == model.lanes && homeReads.count > 0
-        }
+        let caughtUp = await wait { model.homeListing == model.listing && homeReads.count > 0 }
         XCTAssertTrue(caughtUp)
     }
 
@@ -3896,6 +3890,11 @@ extension AppModelTests {
         XCTAssertTrue(ready)
         XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
         let grouped = await wait { model.stateGroups.first?.id == "needs_you" }
+        // A project's screen counts by those sections, of its own chats.
+        XCTAssertEqual(model.standing(["t-question", "t-lead"]), "1 needs you · 1 working")
+        XCTAssertEqual(model.standing(["t-running"]), "", "a muted one is in no section")
+        XCTAssertEqual(model.standing(["t-question", "t-approval"]), "2 need you")
+        XCTAssertEqual(model.standing([]), "")
         XCTAssertTrue(grouped)
         let needs = try XCTUnwrap(model.stateGroups.first)
         XCTAssertTrue(needs.topics.contains("t-question") && needs.topics.contains("t-approval"))

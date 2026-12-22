@@ -198,7 +198,7 @@ struct ScheduleRow: View {
     }
 
     private var facts: [String?] {
-        [ScheduleText.timing(schedule), schedule.target == .reuse ? "Same agent" : nil, schedule.tmuxSession,
+        [ScheduleText.rule(schedule), schedule.target == .reuse ? "Same agent" : nil, schedule.tmuxSession,
          schedule.file == nil ? nil : "vendetta.toml"]
     }
 }
@@ -241,6 +241,18 @@ enum ScheduleText {
     /// The zone a repeating schedule's hours are in.
     static func zone(_ schedule: Schedule) -> String? {
         schedule.cron == nil ? nil : schedule.timezone ?? "UTC"
+    }
+
+    /// When it runs, as its row says it: beside a time on the viewer's clock, hours on another one say whose.
+    static func rule(_ schedule: Schedule, now: Date = .now, viewer: TimeZone = .current) -> String {
+        guard let zone = zone(schedule), otherClock(zone, now: now, viewer: viewer) else { return timing(schedule) }
+        return "\(timing(schedule)), \(zone)"
+    }
+
+    /// Whether clocks in this zone read otherwise than the viewer's now.
+    static func otherClock(_ zone: String, now: Date = .now, viewer: TimeZone = .current) -> Bool {
+        guard let there = TimeZone(identifier: zone) else { return true }
+        return there.secondsFromGMT(for: now) != viewer.secondsFromGMT(for: now)
     }
 
     /// A day's heading: "Today · Tue, 22 Dec".

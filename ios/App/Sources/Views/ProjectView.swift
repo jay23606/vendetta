@@ -13,14 +13,23 @@ struct ProjectView: View {
     @State private var settings = false
     /// Filters the project's agents by name.
     @State private var query = ""
+    /// How its agents stand, whatever is searched for: worked out as chats change, never while drawing.
+    @State private var standing = ""
+
+    private struct Standing: Equatable {
+        var listing: Listing, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
+    }
+
+    /// Declared agents with no chat yet show from the project's file, in their teams.
+    private var whole: TreeSection? {
+        model.placed[project]
+            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project }
+    }
     /// Managers whose teams are folded, as the chat list keeps them.
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
-        // Declared agents with no chat yet show from the project's file, in their teams.
-        let section = (model.placed[project]
-            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project })
-            .map { $0.matching(query) }
+        let section = whole.map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
         let allRows = section?.rows ?? []
@@ -65,7 +74,10 @@ struct ProjectView: View {
                             } : nil)
                         }
                     } header: {
-                        ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count)
+                        ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count) {
+                            Text(standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                                .accessibilityIdentifier("project-standing")
+                        }
                             .modifier(QuietHeader())
                             .accessibilityIdentifier("project-agents")
                     }
@@ -177,6 +189,11 @@ struct ProjectView: View {
             }
         } message: {
             Text(model.resumeWording(project))
+        }
+        .onChange(
+            of: Standing(listing: model.listing, groups: model.stateGroups, resuming: model.resumingTopics, placed: model.placed[project]), initial: true
+        ) {
+            standing = model.standing(Set((whole?.rows ?? []).flatMap { [$0.topic.id] + $0.members.map(\.id) }))
         }
         .refreshable { await model.refreshHistory() }
         .task { await model.refreshHistory() }

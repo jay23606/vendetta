@@ -7,6 +7,11 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
     public struct Count: Equatable, Sendable {
         public var state: AgentState
         public var count: Int
+
+        public init(state: AgentState, count: Int) {
+            self.state = state
+            self.count = count
+        }
     }
 
     public var name: String
@@ -22,12 +27,15 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
     public var spoken: String
     public var id: String { name }
 
-    /// The counts of what waits on the owner alone, for where the rest has no room.
+    /// The counts of what waits on the owner alone, one out of usage too, for where the rest has no room.
     public var waiting: ProjectSummary {
         var summary = self
-        summary.counts = counts.filter { $0.state.needsAttention }
+        summary.counts = counts.filter { $0.state.needsAttention || $0.state == .limited }
         return summary
     }
+
+    /// How many work here.
+    public var working: Int { counts.reduce(0) { $0 + ($1.state.working ? $1.count : 0) } }
 
     /// How many agents run here, exited ones left out.
     public var live: Int { counts.reduce(0) { $0 + $1.count } }

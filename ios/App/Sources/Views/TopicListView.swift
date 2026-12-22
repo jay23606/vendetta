@@ -12,16 +12,24 @@ struct TopicListView: View {
     @State private var stopping: Topic?
     @State private var resuming: HistoryEntry?
     /// Choosing agents for a team, and the ones chosen, in the order chosen.
-    @State private var selecting = false
+    @State private var selecting = !Self.preselected.isEmpty
     /// The chosen chats, to delete once confirmed.
     @State private var deletingChosen: [AgentDeletion]?
-    @State private var selected: [String] = []
+    @State private var selected = Self.preselected
     @State private var choosingManager = false
     /// Chats to take out of their teams, waiting for the owner to confirm ending a team.
     @State private var releasing: [String]?
     @State private var more = false
     /// What the More sheet picked, run once it has closed.
     @State private var afterMore: (() -> Void)?
+    /// `MUX_SELECT=t-a,t-b` starts choosing agents with those chosen.
+    private static var preselected: [String] {
+        #if DEBUG
+            return (ProcessInfo.processInfo.environment["MUX_SELECT"] ?? "").split(separator: ",").map(String.init)
+        #else
+            return []
+        #endif
+    }
     static let projectLimitKey = "projectLimit"
     static let projectLimits = [1, 2, 3, 5, 8, 10, 15, 20, 0]
 
@@ -394,7 +402,7 @@ private struct ChatsTabView: View, Equatable {
                     } label: {
                         ProjectHeader(
                             section: section, summary: summaries[section.title],
-                            pinned: model.pins.pinned(project: section.title), need: model.projectFiles.need(project: section.title))
+                            pinned: model.pins.pinned(project: section.title), folded: folded, need: model.projectFiles.need(project: section.title))
                     }
                     .buttonStyle(.plain)
                     .layoutPriority(1)

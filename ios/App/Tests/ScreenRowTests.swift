@@ -107,6 +107,34 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertGreaterThan(height(280, .accessibility3, need: .invalid), bare * 1.5, "the largest text")
     }
 
+    /// Folded, a heading also says how many work, the number only above one.
+    func testAFoldedProjectSaysHowManyWork() async throws {
+        let model = await synced()
+        let section = TreeSection(id: "g", title: "vendetta", topics: [Topic(id: "t", title: "t", state: .running, group: "g")])
+        func width(_ working: Int, folded: Bool) -> CGFloat {
+            let summary = ProjectSummary(name: "vendetta", counts: [.init(state: .running, count: working)], exited: 0, chats: [])
+            let host = UIHostingController(rootView: ProjectHeader(section: section, summary: summary, folded: folded).fixedSize().environment(model))
+            return host.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
+        }
+        XCTAssertEqual(width(3, folded: false), width(1, folded: false))
+        XCTAssertGreaterThan(width(1, folded: true), width(1, folded: false) + 14)
+        XCTAssertGreaterThan(width(3, folded: true), width(1, folded: true) + 3)
+    }
+
+    /// A schedule's row says its zone only where that zone's clock reads otherwise than the viewer's now.
+    func testAScheduleOnAnotherClockSaysItsZone() throws {
+        let zone = { TimeZone(identifier: $0)! }
+        let winter = Date(timeIntervalSince1970: 1_798_000_000), summer = Date(timeIntervalSince1970: 1_782_000_000)
+        XCTAssertFalse(ScheduleText.otherClock("Europe/Athens", now: winter, viewer: zone("Europe/Helsinki")))
+        XCTAssertFalse(ScheduleText.otherClock("UTC", now: winter, viewer: zone("Europe/London")))
+        XCTAssertTrue(ScheduleText.otherClock("UTC", now: summer, viewer: zone("Europe/London")))
+        XCTAssertTrue(ScheduleText.otherClock("Nowhere/None", now: winter, viewer: zone("UTC")))
+        var nightly = Schedule(id: "n", cron: "30 7 * * *", timezone: "Europe/Athens")
+        nightly.description = "Daily at 07:30"
+        XCTAssertEqual(ScheduleText.rule(nightly, now: winter, viewer: zone("Europe/Helsinki")), "Daily at 07:30")
+        XCTAssertEqual(ScheduleText.rule(nightly, now: winter, viewer: zone("Europe/London")), "Daily at 07:30, Europe/Athens")
+    }
+
     func testTheTabBarHasNoRuleAndNumbersThatRead() {
         let bar = Quiet.tabBar()
         XCTAssertEqual(bar.shadowColor ?? .clear, .clear)

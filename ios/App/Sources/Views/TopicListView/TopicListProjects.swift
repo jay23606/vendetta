@@ -169,6 +169,8 @@ struct ProjectHeader: View {
     /// Its agents by state.
     var summary: ProjectSummary?
     var pinned = false
+    /// Its rows are hidden: it says how many work, too.
+    var folded = false
     /// What its vendetta.toml needs from the owner.
     var need: FileNeed? = nil
     /// The least of a name that shares its line with its marks.
@@ -215,18 +217,20 @@ struct ProjectHeader: View {
 
     private var marks: some View { HStack(spacing: 6) { eachMark } }
 
+    /// A state's icon, with how many it holds above one.
+    private func mark(_ state: AgentState, _ count: Int) -> some View {
+        HStack(spacing: 3) {
+            StateGlyph(state: state, size: 14)
+            if count > 1 { Text("\(count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(state)) }
+        }
+    }
+
     @ViewBuilder private var eachMark: some View {
         if !section.topics.isEmpty {
             HStack(spacing: 6) {
                 Text("\(section.topics.count { $0.state != .exited })").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
-                ForEach(summary?.waiting.counts ?? [], id: \.state) { count in
-                    HStack(spacing: 3) {
-                        StateGlyph(state: count.state, size: 14)
-                        if count.count > 1 {
-                            Text("\(count.count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(count.state))
-                        }
-                    }
-                }
+                ForEach(summary?.waiting.counts ?? [], id: \.state) { mark($0.state, $0.count) }
+                if folded, let working = summary?.working, working > 0 { mark(.running, working) }
             }
             .fixedSize()
             .accessibilityElement(children: .ignore)

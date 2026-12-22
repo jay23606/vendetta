@@ -102,6 +102,15 @@ enum HomeGroups {
 }
 
 extension AppModel {
+    /// How the agents of `chats` stand, counted by the By state sections: "2 need you · 3 working"; empty when none does.
+    func standing(_ chats: Set<String>) -> String {
+        let groups = HomeGroups.byState(listing, model: self)
+        func count(_ id: String) -> Int { groups.first { $0.id == id }?.topics.count { chats.contains($0) } ?? 0 }
+        let asking = count("needs_you"), working = count("working")
+        return [asking > 0 ? "\(asking) \(asking == 1 ? "needs" : "need") you" : nil, working > 0 ? "\(working) working" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// How many chats the Needs you section holds: the number on the Inbox tab, and the same everywhere.
     var needsYou: Int { stateGroups.first { $0.id == "needs_you" }?.topics.count ?? 0 }
 
