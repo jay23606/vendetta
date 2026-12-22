@@ -25,6 +25,9 @@ const CONVERSATION_KEY: usize = 8192;
 const NOTES: usize = 64;
 /// The most of [`NOTES`] one sandbox's notes hold.
 const SANDBOX_NOTES: usize = 8;
+/// The most notes another worker keeps in the ring, its sandboxes' included:
+/// a failure of many of its agents at once is told in each chat.
+const WORKER_NOTES: usize = 32;
 /// A note's most characters.
 pub const NOTE: usize = 200;
 
@@ -240,16 +243,24 @@ pub fn worker_note(conversation_key: &str, text: &str) {
 /// worker's own.
 pub fn note(plugin: Option<&str>, conversation_key: &str, text: &str) {
     let mut ring = NOTES_RING.lock().unwrap();
-    // A sandbox's notes take a share of the ring at most, its oldest giving
-    // way to its newest: however many it writes, the host's and other
-    // sandboxes' stay.
-    if let Some((sandbox, _)) = vendetta_protocol::sandbox_identity(conversation_key) {
-        let of_sandbox = |note: &Note| {
-            vendetta_protocol::sandbox_identity(&note.conversation_key)
-                .is_some_and(|(name, _)| name == sandbox)
+    // A sandbox's notes, or another worker's, take a share of the ring at
+    // most, its oldest giving way to its newest: however many it writes, the
+    // host's and the others' stay.
+    let place = |key: &str| {
+        vendetta_protocol::sandbox_identity(key)
+            .or_else(|| vendetta_protocol::worker_identity(key))
+            .map(|(name, _)| name.to_owned())
+    };
+    if let Some(name) = place(conversation_key) {
+        let of_place =
+            |note: &Note| place(&note.conversation_key).is_some_and(|other| other == name);
+        let share = if vendetta_protocol::worker_identity(conversation_key).is_some() {
+            WORKER_NOTES
+        } else {
+            SANDBOX_NOTES
         };
-        if ring.notes.iter().filter(|note| of_sandbox(note)).count() >= SANDBOX_NOTES
-            && let Some(oldest) = ring.notes.iter().position(of_sandbox)
+        if ring.notes.iter().filter(|note| of_place(note)).count() >= share
+            && let Some(oldest) = ring.notes.iter().position(of_place)
         {
             ring.notes.remove(oldest);
         }

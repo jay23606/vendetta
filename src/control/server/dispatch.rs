@@ -796,9 +796,18 @@ pub(super) fn try_handle(
         // One-line notes for agents' chats, such as a reload for new tools.
         "agent_notes" => (|| -> Result<Value> {
             let _: vendetta_protocol::rpc::ui::AgentNotes = serde_json::from_value(params)?;
-            Ok(serde_json::to_value(
-                vendetta_agents::agents::annotations::notes(),
-            )?)
+            // The fleet is answered with this worker's own; it asks the others itself.
+            let linked = control.is_coordinator_link();
+            if !linked {
+                crate::worker::fleet::take_notes();
+            }
+            let mut listed = vendetta_agents::agents::annotations::notes();
+            if linked {
+                listed.notes.retain(|note| {
+                    vendetta_protocol::worker_identity(&note.conversation_key).is_none()
+                });
+            }
+            Ok(serde_json::to_value(listed)?)
         })(),
         "agent_note" => (|| -> Result<Value> {
             let plugin = supervised("agent_note")?;
