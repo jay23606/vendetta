@@ -22,20 +22,7 @@ pub(super) fn strict_agent(world: &World, cwd: &Path, script: &str) -> Agent {
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
     )
     .unwrap();
-    let (mut master, mut slave) = (0, 0);
-    // SAFETY: openpty writes the two descriptors it opens.
-    let opened = unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    assert_eq!(opened, 0, "openpty");
-    // SAFETY: both were just opened and are owned here alone.
-    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    let (master, slave) = pty();
     // Its environment names the worker's state, as an agent of this worker's does.
     let state = vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap();
     let pid = detached(&program, cwd, &[("XDG_STATE_HOME", &state)], slave);
@@ -65,6 +52,10 @@ pub(super) fn strict_agent(world: &World, cwd: &Path, script: &str) -> Agent {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS names a script's process after its shell, so no harness detects it"
+)]
 fn an_agent_outside_every_terminal_is_listed_named_refused_input_and_closed() {
     let world = World::new();
     let project = world.project("plain-project");

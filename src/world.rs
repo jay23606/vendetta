@@ -63,6 +63,18 @@ pub(crate) fn own_program() -> PathBuf {
     PathBuf::from(format!("/proc/{}/exe", std::process::id()))
 }
 
+/// Puts this test binary at `program`, whose name its process then has. macOS
+/// names a process after what a link points to, so there it is the file itself.
+pub(crate) fn place_own_program(program: &Path) {
+    if cfg!(target_os = "macos") {
+        std::fs::hard_link(own_program(), program)
+            .or_else(|_| std::fs::copy(own_program(), program).map(drop))
+            .unwrap();
+    } else {
+        std::os::unix::fs::symlink(own_program(), program).unwrap();
+    }
+}
+
 /// Writes `dir/launch-fixture`, the fixture harness's program for the calling
 /// thread's instance's worker, and gives its path.
 pub(crate) fn fixture_launcher(dir: &Path) -> PathBuf {
@@ -72,7 +84,7 @@ pub(crate) fn fixture_launcher(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(&agent).unwrap();
     let program = agent.join(vendetta_layers_testing::fixture::ID);
     let _ = std::fs::remove_file(&program);
-    std::os::unix::fs::symlink(own_program(), &program).unwrap();
+    place_own_program(&program);
     let launcher = dir.join("launch-fixture");
     let state = PathBuf::from(vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap());
     let quote = |path: &Path| format!("'{}'", path.display());
@@ -663,7 +675,14 @@ fn pty() -> (OwnedFd, OwnedFd) {
     };
     assert_eq!(opened, 0, "openpty");
     // SAFETY: both were just opened and are owned here alone.
-    unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) }
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    // macOS holds an ending process until its terminal's output is read, as every
+    // terminal does. The read ends once the program's end of it closes.
+    if cfg!(target_os = "macos") {
+        let mut shown = std::fs::File::from(master.try_clone().unwrap());
+        std::thread::spawn(move || std::io::copy(&mut shown, &mut std::io::sink()));
+    }
+    (master, slave)
 }
 
 /// Starts `program` in `cwd` on terminal `slave`, in a session of its own,
