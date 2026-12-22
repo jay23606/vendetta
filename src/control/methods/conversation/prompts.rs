@@ -491,12 +491,12 @@ fn running_switch(inspection: &vendetta_agents::agents::interactive::Inspection)
     inspection
         .switch
         .as_ref()
-        .filter(|switch| switch.state == vendetta_harness::native::SwitchState::Running)
+        .filter(|switch| switch.running)
         .map(|switch| switch.id.clone())
 }
 
-/// Has the saved launch take `choice`'s model once `command`, its switch and
-/// the `first` of its commands, has changed the agent's.
+/// Has the saved launch take the model the agent runs on until `command`, the
+/// switch and `first` of `choice`'s commands, is over.
 fn follow_switch(
     control: &Control,
     id: &str,
@@ -505,14 +505,14 @@ fn follow_switch(
     first: bool,
     command: String,
 ) {
-    let (Some(identity), Some(model), true) = (control.agents.get(id), &choice.model, first) else {
+    let (Some(identity), Some(_), true) = (control.agents.get(id), &choice.model, first) else {
         return;
     };
     vendetta_agents::agents::switches::follow(vendetta_agents::agents::switches::Switch {
         agent: agent.clone(),
         start: identity.start.clone(),
         command,
-        model: model.clone(),
+        saved: None,
         server: identity.server.clone(),
         pane_pid: identity.pane_pid,
         pane_start: identity.pane_start.clone(),

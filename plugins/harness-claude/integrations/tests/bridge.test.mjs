@@ -1335,18 +1335,28 @@ for (const behind of [false, true]) {
     }
   });
 
-  test(`a model switch ${how} is told running, then by the model Claude runs on whether it took`, { timeout: 4000 }, async () => {
-    for (const [now, state] of [['Haiku', 'changed'], ['Opus', 'kept'], [null, 'kept']]) {
+  test(`a model switch ${how} is told running, then by the model Claude runs on what took`, { timeout: 4000 }, async () => {
+    for (const [now, took] of [['Haiku', 'haiku'], ['Opus', undefined], [null, undefined]]) {
       const c = await commanded('/model haiku', { behind, model: 'Opus' });
-      const { id: ran } = c.bridge.snapshot().switch;
-      assert.deepEqual(c.bridge.snapshot().switch, { id, state: 'running' });
-      assert.equal(ran, id);
+      assert.deepEqual(c.bridge.snapshot().switch, { id, running: true, took: undefined });
       c.says('busy');
       if (!behind) await c.elapse();
       c.$.session.model = async () => { if (now === null) throw new Error('unknown'); return now; };
       c.runs[0].resolve({ text: '' });
       while (c.bridge.command) await settle();
-      assert.deepEqual(c.bridge.snapshot().switch, { id, state });
+      assert.deepEqual(c.bridge.snapshot().switch, { id, running: false, took });
+      // One refused after it leaves what took; Claude moved elsewhere since, nothing.
+      const next = async key => {
+        const sent = c.send('/model fable', key);
+        while (!c.bridge.command) await settle();
+        c.runs.at(-1).resolve({ text: '' });
+        await sent;
+      };
+      await next('e'.repeat(32));
+      assert.deepEqual(c.bridge.snapshot().switch, { id: 'e'.repeat(32), running: false, took });
+      c.$.session.model = async () => 'Sonnet';
+      await next('f'.repeat(32));
+      assert.equal(c.bridge.snapshot().switch.took, undefined);
     }
     const other = await commanded('/compact', { behind, model: 'Opus' });
     assert.equal(other.bridge.snapshot().switch, undefined);

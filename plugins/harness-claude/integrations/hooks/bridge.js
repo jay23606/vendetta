@@ -452,8 +452,9 @@ export class NativeBridge {
     this.approved = null;
     // The one command of Vendetta's that Claude has now (startCommand).
     this.command = null;
-    // The newest model switch it was, by its command id: running, then whether
-    // it changed the model or kept it. The worker saves one that changed it.
+    // The newest model switch it was, by its command id, whether it runs, and
+    // the last one that took, by the name chosen, while Claude runs on its
+    // model: what the worker saves, whatever was refused since.
     this.switched = null;
     // Held prompts given to Claude with a command held behind them, until
     // their turn starts, and whether Claude read them yet (flushPrompts).
@@ -881,7 +882,7 @@ export class NativeBridge {
       // It opens none while a turn runs.
       ...(this.command && this.command.model !== null && !this.dialog && !this.suspended && this.currentTurn === null
         ? { unseen: { ...commandDialog(this.command), id: this.command.dialog, question: SWITCH_QUESTION } } : {}),
-      ...(this.switched && !this.suspended ? { switch: this.switched } : {}),
+      ...(this.switched && !this.suspended ? { switch: { id: this.switched.id, running: this.switched.running, took: this.switched.last?.name } } : {}),
       background: this.suspended ? [] : this.background(),
       ...(this.limit && !this.suspended ? { limit: this.limit } : {}),
       ...(this.authFailed && !this.suspended ? { auth_failed: true } : {}),
@@ -1375,15 +1376,18 @@ export class NativeBridge {
     command.told = new Promise(resolve => { command.tell = () => resolve('terminal'); });
     const model = async () => { try { return await api.session.model(); } catch { return null; } };
     const before = command.model === null ? null : model();
-    if (before) this.switched = { id, state: 'running' };
+    if (before) this.switched = { ...this.switched, id, running: true };
     let run;
     try { run = Promise.resolve(api.command.run({ command: name, args })); } catch (error) { run = Promise.reject(error); }
     command.ran = run.then(result => result && typeof result === 'object' ? 'read' : null, () => 'dropped');
     // Refused by a hook or the person, a switch settles as one that took does:
-    // the model Claude runs on tells which. Unknown is kept.
+    // the model Claude runs on tells which. Unknown took nothing.
     if (before) command.ran = command.ran.then(async state => {
       const [was, now] = [await before, await model()];
-      if (this.switched?.id === id) this.switched = { id, state: was !== null && now !== null && now !== was ? 'changed' : 'kept' };
+      if (this.switched?.id === id) {
+        const last = now !== null && now !== was && was !== null ? { name: args.trim(), on: now } : this.switched.last;
+        this.switched = { id, running: false, ...(last && last.on === now ? { last } : {}) };
+      }
       return state;
     });
     void command.ran.then(() => {
