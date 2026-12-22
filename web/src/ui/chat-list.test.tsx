@@ -209,6 +209,8 @@ const rightClick = (user: Opened["user"], target: Element) => user.pointer({ key
 
 test("starts a new agent in a project without agents, its chat open and its row there at once", async () => {
   const { user } = await openApp();
+  // Its start holds until the row was seen, however slow the machine.
+  await mock("/start?step=200&hold=launching");
   await newAgent(user);
   await startNewChat(user, { provider: "Codex", project: "dot" });
   await screen.findByRole("main", { name: "New codex" });
@@ -218,6 +220,7 @@ test("starts a new agent in a project without agents, its chat open and its row 
   await waitFor(() => expect(rows()).toHaveLength(1));
   const starting = () => rows()[0].querySelector(".start-icon");
   expect(starting()).not.toBeNull();
+  await mock("/start?step=200&go=1");
   await waitFor(() => expect(starting()).toBeNull(), { timeout: 10_000 });
   expect(rows()).toHaveLength(1);
 });
