@@ -94,7 +94,9 @@ import os, shutil, subprocess, sys
 state = "/tmp/" + "s" * (int(sys.argv[1]) - 5)
 core, argv = os.path.join(sys.argv[2], sys.argv[1], "vendetta"), ["vendetta", "60"]
 if sys.platform == "darwin":
-    core, argv = sys.executable, ["vendetta", "-c", os.environ["STAY"]]
+    # The program a framework's `python3` starts, under a name of its own.
+    core, argv = os.path.join(sys.base_prefix, "Resources/Python.app/Contents/MacOS/Python"), ["vendetta", "-c", os.environ["STAY"]]
+    core = core if os.path.exists(core) else sys.executable
 else:
     os.mkdir(os.path.dirname(core))
     shutil.copy(shutil.which("sleep"), core)
