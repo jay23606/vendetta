@@ -800,9 +800,11 @@ impl App {
                     .received
                     .iter()
                     .find(|share| share.person == person && share.project == project);
-                if let Some(share) = share {
-                    let gone = share.state == vendetta_protocol::SharedState::Unreachable;
-                    dialog.sharer_gone(gone);
+                // One no longer shared starts nothing either.
+                if share.is_some() || teams.shares_read {
+                    dialog.sharer_gone(share.is_none_or(|share| {
+                        share.state == vendetta_protocol::SharedState::Unreachable
+                    }));
                 }
             } else {
                 let gone = states.all(|unreachable| unreachable);

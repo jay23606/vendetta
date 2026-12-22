@@ -689,7 +689,7 @@ impl ChatView {
         let group = topic
             .as_ref()
             .and_then(|t| t.group.clone())
-            .or(section)
+            .or_else(|| section.clone())
             .and_then(|id| self.model.chat.state.groups.get(&id));
         if let Some((name, by)) = group.and_then(|g| Some((&g.name, g.shared_by.as_ref()?))) {
             return Outcome::NewSharedAgent {
@@ -697,7 +697,15 @@ impl ChatView {
                 by: by.clone(),
             };
         }
-        let project = group.map(|g| g.name.clone()).unwrap_or_default();
+        // A project with no chats yet has no group: its section's id names it.
+        let empty = section.as_deref().filter(|_| topic.is_none());
+        let project = match group {
+            Some(group) => &group.name,
+            None => empty
+                .and_then(|id| id.strip_prefix("project:"))
+                .unwrap_or_default(),
+        }
+        .to_owned();
         let cwd = topic
             .and_then(|t| t.checkout)
             .map(|c| c.path)

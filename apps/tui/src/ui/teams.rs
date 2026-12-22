@@ -55,6 +55,8 @@ pub(in crate::ui) struct Teams {
     pub(super) sandboxes_read: bool,
     /// The projects other people share with this one, agents or none.
     pub(super) received: Vec<vendetta_protocol::rpc::people::ReceivedShare>,
+    /// The worker said which they are.
+    pub(super) shares_read: bool,
     /// Conversations a project file declares, by conversation.
     pub(super) declared: HashMap<String, crate::project_file_ui::Mark>,
     /// Every project file and its declared agents, as `project_files` lists them.
@@ -85,6 +87,17 @@ pub(in crate::ui) struct Teams {
 }
 
 impl Teams {
+    /// Whether a project of one's own, a sandbox's included, goes by `name`.
+    pub(super) fn has_project(&self, name: &str) -> bool {
+        self.projects
+            .iter()
+            .any(|listed| listed.record.name == name)
+            || self
+                .sandbox_projects
+                .iter()
+                .any(|project| project.name == name)
+    }
+
     /// The project another person shares that lists call `title`.
     pub(super) fn shared_project(&self, title: &str) -> Option<crate::launch_ui::SharedProject> {
         let share = self.received.iter().find(|share| {

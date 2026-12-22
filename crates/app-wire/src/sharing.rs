@@ -33,11 +33,14 @@ impl Group {
     }
 }
 
+/// What stands between a shared project's name and its sharer's.
+pub const SHARED_BY: &str = " · ";
+
 /// What lists and pins call a project: its name, and for one another person
 /// shares also whose it is, as this person may have one of that name.
 pub fn project_title(name: &str, shared_by: Option<&str>) -> String {
     match shared_by {
-        Some(by) => format!("{name} · {by}"),
+        Some(by) => format!("{name}{SHARED_BY}{by}"),
         None => name.to_owned(),
     }
 }

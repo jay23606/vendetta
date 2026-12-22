@@ -399,6 +399,7 @@ impl WorkerRead {
             .as_ref()
             .map(crate::sandboxes_ui::projects)
             .unwrap_or_default();
+        teams.shares_read = shares.is_some();
         teams.received = shares
             .map(|shares| serde_json::from_value(shares["received"].clone()).unwrap_or_default())
             .unwrap_or_default();

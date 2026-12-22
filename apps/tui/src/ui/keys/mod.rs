@@ -461,8 +461,6 @@ fn handle(
     Ok(Flow::Stay)
 }
 
-/// The launch dialog: for the tagged agents' new manager, where the first
-/// runs, else where the selection is. A page's `draft` starts its first message.
 /// A new agent in a project another person shares, in its sharer's sandbox.
 pub(super) fn new_shared_agent(
     app: &mut App,
@@ -478,6 +476,34 @@ pub(super) fn new_shared_agent(
     app.launch_dialog = Some(dialog);
 }
 
+/// The launch dialog in the project a page names by its title.
+pub(super) fn new_agent_in(
+    app: &mut App,
+    launch_terminal: &Option<String>,
+    project: String,
+    draft: Option<String>,
+) -> Result<()> {
+    let own = app.teams.has_project(&project);
+    if !own && let Some(shared) = app.teams.shared_project(&project) {
+        new_shared_agent(app, shared, draft);
+        return Ok(());
+    }
+    if app.select_session(&project) {
+        return new_agent(app, launch_terminal, draft);
+    }
+    if !own {
+        app.error = format!("{project} is no longer listed.");
+        return Ok(());
+    }
+    // Listed, with no row in the tree as it is filtered.
+    app.chat_place = Some((project, String::new()));
+    let opened = new_agent(app, launch_terminal, draft);
+    app.chat_place = None;
+    opened
+}
+
+/// The launch dialog: for the tagged agents' new manager, where the first
+/// runs, else where the selection is. A page's `draft` starts its first message.
 pub(super) fn new_agent(
     app: &mut App,
     launch_terminal: &Option<String>,
