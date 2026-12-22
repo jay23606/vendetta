@@ -329,7 +329,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     /// What new agents can run with, as `agents options` lists it: each
     /// harness's logins, and placement rules: gpu-box keeps Codex off and
     /// omp off this worker's Claude login; the fleet's mac keeps Claude off.
-    static let launchOptions: JSON = [
+    nonisolated(unsafe) static var launchOptions: JSON = [
         "default_provider": "claude",
         "ephemeral_after_ms": 1_800_000,
         "providers": [

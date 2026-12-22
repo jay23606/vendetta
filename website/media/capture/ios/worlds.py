@@ -73,6 +73,18 @@ COMMON_RENAME = [
     ["desk.tail1234.ts.net", "workstation.example.ts.net"],
 ]
 
+
+def runs(provider, *models):
+    """A harness on its one login, with its models."""
+    login = {"provider": provider if provider in ("claude", "codex") else "native", "source": "own"}
+    return {"provider": provider, "team": {}, "logins": [dict(login, label=provider)], "default_login": login,
+            "models": [{"id": id, "name": name, "login": login["provider"]} for id, name in models]}
+
+
+LAUNCH = {"default_provider": "claude", "ephemeral_after_ms": 1_800_000, "placement": {}, "providers": [
+    runs("claude", ("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"), ("claude-haiku-5-5", "Haiku 5.5")),
+    runs("codex"), runs("omp"), runs("opencode")]}
+
 # ---------------------------------------------------------------------------------
 # Developer: Mara, backend developer; hub, atlas-api, atlas-web, infra.
 # ---------------------------------------------------------------------------------
@@ -193,11 +205,15 @@ def sandbox(name):
 # Family: Peter hosts, Ani joins; the grocery list.
 # ---------------------------------------------------------------------------------
 family = {
-    "groups": [{"id": "g-hub", "name": "Chats"}, {"id": "g-groceries", "name": "groceries", "sandbox": sandbox("groceries")}],
+    "groups": [{"id": "g-hub", "name": "Chats"}, {"id": "g-groceries", "name": "groceries", "sandbox": sandbox("groceries")},
+               {"id": "g-home", "name": "home"}],
     "topics": [
         topic("t-master", "Master", "idle", "g-hub", master=True),
         topic("t-grocery", "Grocery list", "idle", "g-groceries", sandbox=sandbox("groceries"), shares=[{"id": "s-groceries", "name": "Ani"}]),
         topic("t-dinner", "Saturday dinner", "idle", "g-groceries", sandbox=sandbox("groceries"), shares=[{"id": "s-groceries", "name": "Ani"}]),
+        topic("t-holiday", "Summer holiday", "question", "g-home", read=False),
+        topic("t-school", "School calendar", "idle", "g-home"),
+        topic("t-boiler", "Boiler service", "running", "g-home"),
     ],
     "teams": {}, "muted": [], "tools": {}, "queues": {},
     "sessions": [{"name": "groceries", "cwd": "/home/peter/projects/groceries"}],
@@ -210,7 +226,7 @@ family = {
         "b-recipe": {"file": "assets/recipe.jpg", "mime": "image/jpeg"},
     },
     "messages": [
-        msg(1, "t-master", "agent", 1, "Good evening. Nothing needs you."),
+        msg(1, "t-master", "agent", 1, "Good evening. **Summer holiday** asks which week suits you both."),
         voice(2, "t-grocery", -200, "b-voice-ani", 4, "We're out of olive oil, and I need lemons for Saturday.", origin=person("Ani")),
         msg(3, "t-grocery", "agent", -199, "Added **olive oil** and **lemons**. The list has 10 items; it's pinned at the top.",
             blobs=[{"id": "page-list", "mime": "text/html", "size": 3100, "file_name": "2026-11-17-groceries.html"}]),
@@ -226,6 +242,13 @@ family = {
         msg(12, "t-dinner", "agent", 2.2, "Baste the chicken", format="plain", timer={"id": "timer-baste", "ends_in": 1127, "state": "running"}),
         msg(13, "t-dinner", "agent", -58, "Preheat to 200 °C", format="plain", timer={"id": "timer-preheat", "ends_in": -3000, "state": "done"}, alert="chime"),
         msg(14, "t-dinner", "agent", -45, "The oven is hot: the chicken can go in.", format="plain", alert="alarm"),
+        msg(15, "t-holiday", "owner", -65, "Find a house by the sea for a week in July, four beds, under 900 euro."),
+        question(16, "t-holiday", -50, "week", "Holiday", "Which week suits you both?",
+                 [("5 to 12 July", "Two houses are free"), ("19 to 26 July", "One house, nearer the beach")]),
+        msg(17, "t-school", "owner", -95, "Put the school's days off in our calendar."),
+        msg(18, "t-school", "agent", -93, "All nine are in, each with a reminder the evening before."),
+        msg(19, "t-boiler", "owner", 4, "Find out when the boiler was last serviced and what a visit costs."),
+        progress(20, "t-boiler", 5, ["The last visit was in October 2025. I'm asking two companies for a price."]),
     ],
     "rename": COMMON_RENAME + [['"mock-device"', '"Peter’s iPhone"']],
 }
@@ -317,7 +340,7 @@ video = {
 # ---------------------------------------------------------------------------------
 PRICING = {"page": "2026-11-16-pricing-options", "title": "Pricing options", "blob": "page-pricing"}
 company = {
-    "groups": [{"id": "g-hub", "name": "Chats"}, {"id": "g-nw", "name": "northwind"}],
+    "groups": [{"id": "g-nw", "name": "northwind"}],
     "topics": [
         topic("t-master", "Master", "idle", "g-hub", master=True),
         topic("t-chief", "Chief of staff", "idle", "g-nw", read=False),
@@ -423,6 +446,7 @@ WORLDS = {"dev": dev, "dev-ask": dev_ask, "dev-voice": dev_voice, "dev-hero": de
 if __name__ == "__main__":
     os.makedirs(os.path.join(HERE, "worlds"), exist_ok=True)
     for name, world in WORLDS.items():
+        world = dict(world, launch=LAUNCH)
         with open(os.path.join(HERE, "worlds", name + ".json"), "w") as f:
             json.dump(world, f, indent=1, ensure_ascii=False)
             f.write("\n")

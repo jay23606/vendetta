@@ -3,6 +3,7 @@
 # The hero film's take: the agent works, asks, Redis is tapped, it works on.
 ASK = """
 until Master
+wait 10
 openurl vendetta://topic/t-question
 until {said}
 wait 1
@@ -26,6 +27,7 @@ clip("question-buttons", "dev-ask", ASK.format(before=2.0, asked=3.8, after=3.6,
 
 clip("approval", "dev", """
 until Master
+wait 10
 openurl vendetta://topic/t-approval
 until approval-Deny
 wait 2
@@ -40,6 +42,7 @@ state 4.0
 """)
 clip("listen", "dev", """
 until Master
+wait 10
 openurl vendetta://topic/t-review
 until Webhook retries
 wait 2
@@ -48,8 +51,9 @@ holdid message-{id 9 2.5} 1
 until Listen
 wait 1
 state 1.5
-taptext Listen
+tapat Listen
 until listen-bar
+gone Preparing the voice
 wait 3
 state 2.5
 wait 3
@@ -57,6 +61,7 @@ state 2.5
 """, env={"MUX_NARRATION": os.path.join(ASSETS, "listen.mp3")}, poster=2)
 clip("marks-video", "video-review", """
 until Teaser cut
+wait 10
 openurl vendetta://topic/t-media
 until video-expand
 wait 1
@@ -66,7 +71,7 @@ wait 3
 state 1.8
 tapid viewer-mark
 until marks-cues-toggle
-wait 3
+wait 12
 tapid marks-cues-toggle
 wait 3
 state 1.2
@@ -101,6 +106,7 @@ state 5.5
 # A real recording: the mic is held with a spoken file as the microphone (ISIM_AUDIO_INPUT).
 clip("voice-note", "dev-voice", """
 until Master
+wait 10
 openurl vendetta://topic/t-checkout
 until reaches production
 wait 2
@@ -117,6 +123,7 @@ state 5.5
 """, env={"ISIM_AUDIO_INPUT": os.path.join(ASSETS, "voice-mara-flag.wav")}, poster=1)
 clip("cue-sheet", "video-review", """
 until Teaser cut
+wait 10
 openurl vendetta://topic/t-media
 until video-expand
 wait 1
@@ -125,7 +132,7 @@ until viewer-mark
 wait 2
 tapid viewer-mark
 until cue-menu-1
-wait 3
+wait 12
 state 4.0
 tapid cue-menu-1
 until Add at play head

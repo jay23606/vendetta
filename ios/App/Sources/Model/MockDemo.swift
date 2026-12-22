@@ -9,7 +9,7 @@ import VendettaKit
 /// `website/media/capture/ios/worlds.py`): its `groups`, `topics`, and `messages` replace the
 /// mock's, and its other keys set the mock's state: `teams`, `muted`, `tools`, `queues`, `pins`,
 /// `plans`, `pages`, `page_state`, `blobs`, `videos`, `media`, `approvals`, `sessions`, `details`,
-/// `overview`. `rename` is pairs of text replaced in every frame the mock sends. `on` holds timed
+/// `overview`, `launch`. `rename` is pairs of text replaced in every frame the mock sends. `on` holds timed
 /// steps, run at `connect` or on a button's `press:DATA`.
 enum MockDemo {
     static let path = ProcessInfo.processInfo.environment["MUX_WORLD"]
@@ -49,6 +49,7 @@ enum MockDemo {
         MockSocket.videoFiles = objects(world["videos"]).compactMapValues(\.string)
         MockSocket.mediaRefs.merge(objects(world["media"])) { $1 }
         MockSocket.sessions = (world["sessions"].array ?? []).map { ($0["name"].string ?? "", $0["cwd"].string ?? "") }
+        if let launch = world["launch"].object { MockSocket.launchOptions = .object(launch) }
         MockSocket.projectFiles = []
         MockSocket.approvalDecisions = [:]
         MockSocket.approvals = (world["approvals"].array ?? []).map { item in

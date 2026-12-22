@@ -33,7 +33,7 @@ def find(views, what):
             frame = (x, y, w, h)
         if hidden or not (w and h) or not (0 <= frame[1] + h / 2 <= 900 and 0 <= frame[0] + w / 2 <= 1400):
             continue
-        if re.search(rf"\bid={re.escape(what)}(?!\S)", rest):
+        if re.search(rf"\bid=(menu-)?{re.escape(what)}(?!\S)", rest):
             named = named or frame
         if what in rest.partition("text=")[2]:
             texts = frame
@@ -70,6 +70,7 @@ def play(lines, env, dark=False):
         ctl.write(f"dump views {dump}\n")
         return open(dump, errors="replace").read() if saved(dump) else ""
 
+    # A touch right after a dump gets lost: each waits half a second.
     def until(what, there=True):
         end = time.time() + LIMIT
         while time.time() < end and app.poll() is None:
@@ -90,13 +91,14 @@ def play(lines, env, dark=False):
                 until(rest, False)
             elif word == "tapat":
                 x, y, w, h = until(rest)
-                ctl.write(f"tap {x + w / 2:.0f} {y + h / 2:.0f}\n")
+                ctl.write(f"wait 0.5\ntap {x + w / 2:.0f} {y + h / 2:.0f}\n")
             elif word == "wait":
                 ctl.write(line + "\n")
                 time.sleep(float(rest))
             else:
                 if word in ("tapid", "holdid") and not rest.startswith("alert-"):
                     until(rest.split()[0])
+                    ctl.write("wait 0.5\n")
                 if word == "shot" and os.path.exists(rest):
                     os.remove(rest)
                 ctl.write(line + "\n")

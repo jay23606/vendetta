@@ -66,9 +66,10 @@ shot screen-iphone
 """)
 shot("dev-chats", "dev", """
 until Master
+wait 10
 openurl vendetta://topic/t-running
 until chat-strip
-wait 2
+wait 3
 shot still-ios-chat
 tapid chat-strip
 until Run the auth suite 200 times
@@ -102,13 +103,15 @@ shot voice-mode
 """)
 shot("listen", "dev", """
 until Master
+wait 10
 openurl vendetta://topic/t-review
 until Webhook retries
 wait 1
 holdid message-{id 9 2.5} 1
 until Listen
-taptext Listen
+tapat Listen
 until listen-bar
+gone Preparing the voice
 wait 4
 shot listen
 """, env={"MUX_NARRATION": os.path.join(ASSETS, "listen.mp3")})
@@ -122,31 +125,29 @@ shot dashboard
 """)
 shot("alert-timer", "dev", """
 until Master
+wait 10
 openurl vendetta://topic/t-postgres
 until Look at the upgrade check
 wait 2
 shot alert-timer
 """)
 # --- Starting agents ---------------------------------------------------------------
+START = {"CAPTURE_NO_KEYBOARD": "1", "MUX_NEW_AGENT": "atlas-api"}
 shot("new-agent", "dev", """
-until new-agent
-tapid new-agent
-until new-chat-project
-until atlas-api
-wait 2
+until new-chat-provider
+until Default model
+wait 6
 shot new-agent
-""", env={"CAPTURE_NO_KEYBOARD": "1"})
+""", env=dict(START, MUX_NEW_AGENT_DRAFT="Add_pagination_to_/v2/invoices,_50_a_page,_newest_first."))
 shot("new-manager", "dev", """
-until new-agent
-tapid new-agent
 until new-chat-kind
+until Default model
 tapid new-chat-kind
-until Manager
-taptext Manager
+tapat Manager
 until Its team runs on
-wait 2
+wait 5
 shot new-manager
-""", env={"CAPTURE_NO_KEYBOARD": "1"})
+""", env=dict(START, MUX_NEW_AGENT_DRAFT="Ship_v2_invoices:_the_API,_the_web_page_and_the_docs."))
 
 # --- Family world ------------------------------------------------------------------
 shot("family", "family", """
@@ -162,14 +163,14 @@ wait 8
 shot company-list
 openurl vendetta://topic/t-chief
 until Two things need you
-wait 2
+wait 4
 shot company-report
-""")
+""", env={"MUX_GROUPING": "projects"})
 
 # --- Friends world -----------------------------------------------------------------
 shot("friends", "friends", """
 until Offline map tiles
-wait 2
+wait 10
 openurl vendetta://topic/t-routes
 until Sign at the fork
 wait 2
@@ -177,15 +178,16 @@ shot friends-chat
 """)
 shot("marks-photo", "friends", """
 until Master
+wait 10
 openurl vendetta://topic/t-routes
-until photo-b-sign
-wait 1
-tapid photo-b-sign
+until message-{id 6 -6}
+wait 5
+tapat message-{id 6 -6}
 until viewer-mark
 tapid viewer-mark
 until marks-send
 wait 2
-drag 105 328 396 388 1
+drag 100 324 300 430 1
 until Is this the fork
 wait 2
 shot marks-photo-ios
@@ -195,6 +197,7 @@ shot marks-photo-ios
 # The viewer on Lena's first cut. Taps on the filmstrip seek; the drag draws the box.
 shot("marks-video", "video-review", """
 until Teaser cut
+wait 10
 openurl vendetta://topic/t-media
 until video-expand
 wait 1
@@ -202,8 +205,8 @@ tapid video-expand
 until viewer-mark
 wait 2
 tapid viewer-mark
-until marks-cues-toggle
-wait 3
+until cue-menu-1
+wait 12
 shot cue-sheet
 tapid marks-cues-toggle
 wait 3
