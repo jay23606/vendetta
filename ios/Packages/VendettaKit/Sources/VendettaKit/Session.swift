@@ -71,8 +71,8 @@ public actor Session {
     var trial: SocketConnection?
     var socket: SocketConnection?
     var task: Task<Void, Never>?
-    /// The connection's newest write, which the next one follows.
-    private var writing: Task<Void, Error>?
+    /// The frame sent last, written or given up: the next one is written after it.
+    private var last: Task<SendDelivery, Never>?
     /// The closed link is being replaced on purpose: connect again without waiting.
     var replacing = false
     var wake: CheckedContinuation<Void, Never>?
@@ -168,29 +168,34 @@ public actor Session {
     }
 
     /// Writes a frame after those sent before it, as a later one may take back an earlier: command mode
-    /// off after on. A socket's own sends leave this actor, so two at once could pass each other.
-    private func write(_ frame: JSON, to socket: SocketConnection) async throws {
-        let before = writing
+    /// off after on. It takes its place now, while it or one before may still wait for `ready`, the link
+    /// checked, and all check at the same time. With `own`, it goes on that connection or not at all.
+    private func write(
+        _ frame: JSON, on own: SocketConnection? = nil, once ready: @escaping () async -> Bool = { true }
+    ) async -> SendDelivery {
+        let before = last
         let text = frame.serialized()
-        let write = Task {
-            _ = await before?.result
-            try await socket.send(text)
+        let write = Task { () -> SendDelivery in
+            let live = await ready()
+            _ = await before?.value
+            guard live, state == .online, let socket, own == nil || own === socket else { return .notSent }
+            do {
+                try await socket.send(text)
+                return .written
+            } catch {
+                socket.close()
+                return .unconfirmed
+            }
         }
-        writing = write
-        try await write.value
+        last = write
+        return await write.value
     }
 
     /// Send a request on the live connection; false when offline.
     @discardableResult
     public func send(_ frame: JSON) async -> Bool {
         guard state == .online, let socket else { return false }
-        do {
-            try await write(frame, to: socket)
-            return true
-        } catch {
-            socket.close()
-            return false
-        }
+        return await write(frame, on: socket) == .written
     }
 
     /// Sends a message the owner wrote, checking the link first when it has
@@ -201,15 +206,8 @@ public actor Session {
         _ frame: JSON, staleAfter: Double = LinkHealth.checkAfter, pingWait: Double = LinkHealth.pingWait,
         reconnectWait: Double = LinkHealth.reconnectWait
     ) async -> SendDelivery {
-        guard await live(staleAfter: staleAfter, pingWait: pingWait, reconnectWait: reconnectWait),
-            state == .online, let socket
-        else { return .notSent }
-        do {
-            try await write(frame, to: socket)
-            return .written
-        } catch {
-            socket.close()
-            return .unconfirmed
+        await write(frame) {
+            await self.live(staleAfter: staleAfter, pingWait: pingWait, reconnectWait: reconnectWait)
         }
     }
 
@@ -221,8 +219,8 @@ public actor Session {
             let heard = lastFrame
             try? await socket.send(#"{"type":"ping"}"#)
             if await wait(pingWait, until: { $0.lastFrame > heard && $0.state == .online }) { return true }
-            // Silent: the link is dead without knowing it. Replace it.
-            reconnect()
+            // Silent: the link is dead without knowing it. Replace it, unless another send already did.
+            if self.socket == nil || self.socket === socket { reconnect() }
         } else {
             nudge()
         }
@@ -291,8 +289,6 @@ public actor Session {
         link.connecting()
         let socket = try await factory.connect(await target())
         self.socket = socket
-        // What still waits on the connection before holds nothing up here.
-        writing = nil
         let hello = link.token() != nil
         let point = hello && !link.fresh() ? await resume() : (epoch: "", seq: UInt64(0))
         let known = hello ? await self.known() : []

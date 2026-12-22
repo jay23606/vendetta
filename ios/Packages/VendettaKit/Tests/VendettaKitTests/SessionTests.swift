@@ -307,6 +307,34 @@ final class SessionTests: XCTestCase {
         await session.stop()
     }
 
+    /// A frame that first checks a silent link keeps its place: a message sent after it, and command mode's
+    /// off, wait for it.
+    func testNothingPassesAFrameThatChecksTheLinkFirst() async throws {
+        let factory = ScriptedFactory([[#"{"type":"welcome","epoch":"e","seq":0}"#]])
+        let session = await online(factory)
+        let pings = { (count: Int) in
+            await eventually { factory.sent[0].filter { $0 == #"{"type":"ping"}"# }.count == count }
+        }
+        let first = Task { await session.sendChecked(["type": "first"], staleAfter: 0, pingWait: 60) }
+        let firstWaits = await pings(1)
+        XCTAssertTrue(firstWaits)
+        let second = Task { await session.sendChecked(["type": "second"], staleAfter: 0, pingWait: 60) }
+        let secondWaits = await pings(2)
+        XCTAssertTrue(secondWaits, "each checks the link at once, not after the one before")
+        // On a link that spoke lately, a message checks nothing.
+        let third = Task { await session.sendChecked(["type": "third"], staleAfter: 60) }
+        let off = Task { await session.send(["type": "off"]) }
+        let passed = await eventually(0.5) { factory.sent[0].count > 3 }
+        XCTAssertFalse(passed, "\(factory.sent[0])")
+        factory.connections[0].reply(#"{"type":"pong"}"#)
+        let written = await (first.value, second.value, third.value, off.value)
+        XCTAssertTrue(written == (.written, .written, .written, true), "\(written)")
+        let types = try factory.sent[0].map { try JSON.parse($0)["type"].string }
+        XCTAssertEqual(types.prefix(5), ["hello", "ping", "ping", "first", "second"])
+        XCTAssertEqual(Set(types.dropFirst(5)), ["third", "off"])
+        await session.stop()
+    }
+
     /// A silent link is pinged first; a pong means it lives, and the send goes on it.
     func testASilentLinkThatAnswersItsPingTakesTheSend() async throws {
         let factory = ScriptedFactory([[#"{"type":"welcome","epoch":"e","seq":0}"#]])
