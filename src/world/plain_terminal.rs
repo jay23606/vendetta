@@ -208,8 +208,5 @@ fn an_agent_outside_every_terminal_is_listed_named_refused_input_and_closed() {
         .call("close_agent", json!({"id": id, "guard_state": true}))
         .unwrap();
     assert_eq!(closed["terminated"], true, "{closed}");
-    wait("the agent ended", || {
-        vendetta_protocol_rt::process::process_start(agent.pid) != agent.start
-            || vendetta_protocol_rt::process::zombie(agent.pid)
-    });
+    wait("the agent ended", || !agent.alive_as_started());
 }

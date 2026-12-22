@@ -1103,8 +1103,8 @@ mod tests {
 
         let gone_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < gone_deadline {
-            let alive = vendetta_protocol_rt::process::process_start(pid) == start
-                && !vendetta_protocol_rt::process::zombie(pid);
+            let alive =
+                vendetta_protocol_rt::process::running_start(pid).as_deref() == Some(&start);
             if !alive && UnixStream::connect(&socket).is_err() {
                 return;
             }

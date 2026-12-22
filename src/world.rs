@@ -160,8 +160,7 @@ impl Agent {
 
     /// It still runs the process it started as, whatever its name.
     pub(crate) fn alive_as_started(&self) -> bool {
-        vendetta_protocol_rt::process::process_start(self.pid) == self.start
-            && !vendetta_protocol_rt::process::zombie(self.pid)
+        vendetta_protocol_rt::process::running_start(self.pid).as_deref() == Some(&self.start)
     }
 
     /// The arguments it was started with.

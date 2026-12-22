@@ -187,18 +187,24 @@ const EXITING: u32 = 4;
 /// Whether a process has ended, or is past running any more; none when there
 /// is none. Its short info answers for another user's, a setuid `ps` included.
 fn ended(pid: u32) -> Option<bool> {
-    let (status, flags) = match bsd(pid) {
-        Some(info) => (info.pbi_status, info.pbi_flags),
-        None => short(pid).map(|info| (info.pbsi_status, info.pbsi_flags))?,
-    };
-    Some(status == ZOMBIE || flags & EXITING != 0)
+    bsd(pid).map(|info| past_running(&info)).or_else(|| {
+        short(pid).map(|info| info.pbsi_status == ZOMBIE || info.pbsi_flags & EXITING != 0)
+    })
+}
+
+fn past_running(info: &libc::proc_bsdinfo) -> bool {
+    info.pbi_status == ZOMBIE || info.pbi_flags & EXITING != 0
 }
 
 pub fn running_start(pid: u32) -> Option<String> {
-    if ended(pid)? {
+    // One read: a pid reused between two would mix two processes.
+    let Some(info) = bsd(pid) else {
+        return ended(pid)?.then(String::new);
+    };
+    if past_running(&info) {
         return Some(String::new());
     }
-    let micros = start_micros(&bsd(pid)?)?;
+    let micros = start_micros(&info)?;
     Some(if micros > 0 {
         micros.to_string()
     } else {
