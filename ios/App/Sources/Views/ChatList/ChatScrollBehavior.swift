@@ -192,7 +192,10 @@ extension ChatScroll {
         return Date.now >= heldUntil && !view.isDragging && !view.isDecelerating && !animatingToEnd
     }
 
-    func pin() { set(end) }
+    func pin() { set(rest) }
+
+    /// Where a chat that follows rests: its end, short of what grew below a request in sight.
+    var rest: CGFloat { max(end - layout.grown, top) }
 
     /// The list placed its cells, as its size, insets, offset, or content changed. Whether
     /// it places them again in this pass: for heights its cells measured (not on the `last`
@@ -223,6 +226,7 @@ extension ChatScroll {
     /// Back to the newest message, following it from now on.
     func follow() {
         following = true
+        reachedEnd()
         centering = nil
         guard view != nil else { return }
         pin()
@@ -233,6 +237,7 @@ extension ChatScroll {
     /// From far up it goes there at once; from near, it scrolls there.
     func jumpToEnd() {
         following = true
+        reachedEnd()
         centering = nil
         guard let view else { return }
         if end - view.contentOffset.y > 2 * view.bounds.height {
@@ -324,7 +329,7 @@ extension ChatScroll {
                 self.measure(fresh: true)
                 let last = delay == 1.05 && hold == self.holds
                 guard last || Date.now >= self.heldUntil, let view = self.view else { return }
-                if !view.isDragging, !view.isDecelerating { self.following = view.contentOffset.y >= self.end - Self.pinned }
+                if !view.isDragging, !view.isDecelerating { self.following = view.contentOffset.y >= self.rest - Self.pinned }
                 if last { self.held = false }
             }
         }
@@ -346,6 +351,9 @@ extension ChatScroll {
     }
 
     private func scrolled(_ view: UIScrollView) {
+        let moved = view.contentOffset.y - seenOffset
+        seenOffset = view.contentOffset.y
+        if reading, !adjustingOffset, !settingOffset { readerMoved += moved }
         // The list moved its offset for rows above that settled, before its content size
         // caught up: where the reader is follows once it lays out.
         guard !adjustingOffset, !settingOffset else { return }
@@ -361,7 +369,10 @@ extension ChatScroll {
         // scrollToTop, accessibility / UI test scroll-into-view), while preserving following
         // across layout/resize passes and animated end jumps.
         if userMoving || (!inLayout && !resizing && !animatingToEnd && !scrollAnimating) {
+            let followed = following
             following = beyond > -Self.pinned
+            // The reader's own drag comes to rest first (`rested`).
+            if following, !userMoving, !followed || kept != nil { reachedEnd() }
         }
         if !view.isDragging && !view.isDecelerating { resting = max(0, beyond) }
         let pulled = max(0, beyond - resting)
@@ -391,6 +402,7 @@ extension ChatScroll {
         following = view.contentOffset.y >= end - Self.pinned
         measure()
         if following {
+            reachedEnd()
             pin()
             restedAtEnd?()
         }
@@ -415,6 +427,7 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
         if animatingToEnd {
             animatingToEnd = false
             following = true
+            reachedEnd()
             pin()
             restedAtEnd?()
         }

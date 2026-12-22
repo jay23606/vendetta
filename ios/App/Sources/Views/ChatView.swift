@@ -31,11 +31,12 @@ struct ChatView: View {
 
     /// How many rows the chat holds: those set, or a page.
     private var window: Int { shown > 0 ? shown : Self.page }
-    /// Whether a new newest message takes the chat to its end: while it follows, or one
-    /// this device just sent. Owner messages from elsewhere (another device, a relay,
-    /// an agent's send to the Master) leave a scrolled-up reader where they are.
-    static func follows(_ newest: Message?, following: Bool) -> Bool {
-        following || newest?.id.hasPrefix("local-") == true
+    /// Whether a new newest message takes the chat to its end wherever it is: one this
+    /// device just sent. A chat that follows goes with its rows (`ChatScroll`). Owner
+    /// messages from elsewhere (another device, a relay, an agent's send to the Master)
+    /// leave a scrolled-up reader where they are.
+    static func endsAt(_ newest: Message?) -> Bool {
+        newest?.id.hasPrefix("local-") == true
     }
 
 
@@ -395,17 +396,15 @@ struct ChatView: View {
                 if let newest = found.last { showMatch(newest) }
             }
             .onChange(of: messages.last?.id) { previous, _ in
-                // History fills in at the end already; a new newest message is followed while
-                // the reader follows, or when this device sent it.
-                if previous != nil, messages.last?.isHistory != true, Self.follows(messages.last, following: puller.following) {
+                if previous != nil, messages.last?.isHistory != true, Self.endsAt(messages.last) {
                     puller.follow()
                 }
                 if model.isViewing(topic) { model.markRead(topic) }
             }
             .onChange(of: rows.last?.id) { previous, _ in
-                // Scrolled up, the window keeps its top row as rows arrive below:
+                // Scrolled up, or held by a request, the window keeps its top row as rows arrive below:
                 // a new message, or a response of the running turn.
-                guard previous != nil, !puller.following else { return }
+                guard previous != nil, !puller.following || puller.kept != nil else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { shown = window + 1 }
@@ -471,7 +470,10 @@ struct ChatView: View {
             look.readOnly = readOnly
             look.marked = Self.marked(row, drawn.interrupted)
             look.tools = Self.toolState(row, topic: topic, details: model.toolDetails)
-            items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look)))
+            let asks = row.messages.contains { message in
+                look.looks[message.id].map { message.takesAnswer($0, shared: look.shared, readOnly: look.readOnly) } ?? false
+            }
+            items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look), asks: asks))
         }
         // This device ended the turn: said under its last message, until a newer one
         // or until the server marks that message itself.
@@ -671,7 +673,6 @@ struct ChatView: View {
             })
     }
 
-    /// The entry a message shows in: its own row, or its folded run's.
     /// Scrolls to a search match; one inside a folded run opens the run first.
     func showMatch(_ id: String) {
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
@@ -683,6 +684,7 @@ struct ChatView: View {
         puller.scroll(to: rowId(for: id), center: true, animated: true)
     }
 
+    /// The entry a message shows in: its own row, or its folded run's.
     func rowId(for message: String) -> String {
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
         if let run = drawn.run(holding: message) { return run }
@@ -760,7 +762,6 @@ extension ChatView {
         }
     }
 
-    /// Collapsing shrinks the content under the reader; keep the message in view.
     /// Opens or folds a routine run; where the reader is stays.
     func toggleRun(_ id: String) {
         Haptics.select()
@@ -770,6 +771,7 @@ extension ChatView {
         }
     }
 
+    /// Collapsing shrinks the content under the reader; keep the message in view.
     func toggleCollapsed(_ id: String) {
         let collapsing = !model.isCollapsed(id)
         puller.holdPlace()

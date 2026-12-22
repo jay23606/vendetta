@@ -12,6 +12,8 @@ struct ChatItem: Equatable {
     /// another height to measure. What only lights it up, as a search match, keeps it.
     let revision: UInt64
     let look: Look
+    /// It asks something that takes an answer here.
+    var asks = false
 
     enum Look: Equatable {
         case row(ChatView.RowLook)
@@ -19,10 +21,11 @@ struct ChatItem: Equatable {
         case line(String)
     }
 
-    init(id: String, revision: UInt64 = 0, look: Look) {
+    init(id: String, revision: UInt64 = 0, look: Look, asks: Bool = false) {
         self.id = id
         self.revision = revision
         self.look = look
+        self.asks = asks
     }
 
     /// What kind of entry it is: a line's text, or a row's kind and messages.
@@ -38,7 +41,7 @@ struct ChatItem: Equatable {
         return hasher.finalize()
     }
 
-    static func == (a: ChatItem, b: ChatItem) -> Bool { a.id == b.id && a.revision == b.revision && a.look == b.look }
+    static func == (a: ChatItem, b: ChatItem) -> Bool { a.id == b.id && a.revision == b.revision && a.look == b.look && a.asks == b.asks }
 }
 
 /// The heights chat entries measured, by what they drew and where: a chat opened
@@ -165,6 +168,13 @@ final class ChatScroll: NSObject {
     let cache: RowHeightCache
     /// The rows whose answers wait until they stood still.
     @ObservationIgnored let answers = AnswerRows()
+    /// The entries that ask something that takes an answer here.
+    @ObservationIgnored var asks: Set<String> = []
+    /// The request that holds the chat in place, and how much was below it at the end (`grown`).
+    @ObservationIgnored var kept: (id: String, below: CGFloat)?
+    /// How far the reader scrolled, all in all, and the offset last seen.
+    @ObservationIgnored var readerMoved: CGFloat = 0
+    @ObservationIgnored var seenOffset: CGFloat = 0
     /// The list moves its own offset, for rows above what shows settling: not the reader scrolling.
     @ObservationIgnored var adjustingOffset = false
     /// `set(_:)` is applying a programmatic offset of `ChatScroll`'s own.
@@ -406,7 +416,10 @@ final class ChatScroll: NSObject {
             }
         }
         // Drawn ahead in another environment: drawn again as they show.
-        if redraw { built.removeAll() }
+        if redraw {
+            built.removeAll()
+            if following { reachedEnd() }
+        }
         guard redraw || new != items else { return }
         var changed: [String] = []
         if redraw {
@@ -429,9 +442,11 @@ final class ChatScroll: NSObject {
         // One entry per ID, as the list needs.
         var seen = Set<String>()
         let unique = new.filter { seen.insert($0.id).inserted }
+        let asking = Set(unique.lazy.filter(\.asks).map(\.id))
         guard let view, let source else {
             items = unique
             entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            asks = asking
             return
         }
         view.layoutIfNeeded()
@@ -439,6 +454,9 @@ final class ChatScroll: NSObject {
         items = unique
         entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         layout.ids = unique.map(\.id)
+        // A new request is shown, at the end it came to.
+        if following, !asking.isSubset(of: asks) { (kept, layout.grown) = (nil, 0) }
+        asks = asking
         cells = cells.filter { entries[$0.key] != nil && $0.value.cell?.id == $0.key }
         cellKeys = cellKeys.filter { cells[$0.key] != nil }
         dirty = dirty.filter { entries[$0] != nil }

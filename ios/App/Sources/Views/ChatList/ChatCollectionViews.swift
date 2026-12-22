@@ -240,6 +240,8 @@ final class ChatLayout: UICollectionViewLayout {
     private var contentHeight: CGFloat = 0
     /// Whether the entries fit on the screen, which then shows them at its bottom.
     private(set) var fits = true
+    /// How much grew below a request that stays in its place (`ChatScroll.grown`), as last placed.
+    var grown: CGFloat = 0
 
     /// An entry never measured is as tall as the measured are on average.
     var estimate: CGFloat { heights.isEmpty ? 120 : measuredTotal / CGFloat(heights.count) }
@@ -295,6 +297,7 @@ final class ChatLayout: UICollectionViewLayout {
             guesses.merge(heights) { $1 }
             heights = [:]
             measuredTotal = 0
+            if scroll?.following == true { scroll?.kept = nil }
             // Heights measured at this width before.
             if width > 0 { scroll?.seed() }
         }
@@ -311,15 +314,25 @@ final class ChatLayout: UICollectionViewLayout {
         if !ids.isEmpty { y -= Self.spacing }
         y += Self.padding
         let room = view.bounds.height - view.adjustedContentInset.top - view.adjustedContentInset.bottom
-        fits = y <= room
-        if fits, room > y {
-            // Short: at the bottom of the screen.
-            let shift = room - y
-            for i in tops.indices { tops[i] += shift }
-            y = room
+        grown = scroll?.grown(room: room) ?? 0
+        let short = room - (y - grown)
+        if short > 0 {
+            // Short: at the bottom of the screen, but for what grew below a request, which stays in its place.
+            for i in tops.indices { tops[i] += short }
+            y += short
         }
+        fits = y <= room
         contentHeight = y
     }
+
+    /// The height of what stands below an entry.
+    func below(_ id: String) -> CGFloat? {
+        guard let i = index[id], tops.indices.contains(i), let last = tops.indices.last else { return nil }
+        return tops[last] + sizes[last] - tops[i] - sizes[i]
+    }
+
+    /// Whether everything below an entry was measured at this width.
+    func measuredBelow(_ id: String) -> Bool { index[id].map { ids[($0 + 1)...].allSatisfy(measured) } ?? false }
 
     override var collectionViewContentSize: CGSize { CGSize(width: width, height: contentHeight) }
 
