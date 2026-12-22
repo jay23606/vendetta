@@ -80,6 +80,7 @@ test("two subagents' dialogs open at once each have a card naming its subagent, 
   // The main loop's and the other subagent's stay open.
   await expect(cards).toHaveCount(2);
   await expect(chat.getByTestId("approval-agent")).toHaveText(["Subagent: Link check"]);
+  await expect(page.getByText(/^Working/)).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-subagents-answered.png` });
 });
 
@@ -119,9 +120,11 @@ test("a request that slides down as the one below it is answered takes no press 
   await expect(lower).not.toHaveAttribute("aria-disabled");
   expect(await pressAsItMoves(page, ".chat__scroll", () => lower.click())).toBe("Allow once");
   await expect(cards).toHaveCount(1);
-  // Its agent goes on and ends its turn: the line that says so comes and goes, and moves the card.
+  // The line of a turn that goes on comes and goes, and moves the card.
   const working = page.locator(".strip__text", { hasText: "Working" });
+  await fetch(`${MOCK}/state?topic=t4&state=running`);
   await expect(working).toBeVisible();
+  await fetch(`${MOCK}/state?topic=t4&state=approval`);
   await expect(working).toHaveCount(0);
   await settled(page);
   expect(presses).toHaveLength(1);
