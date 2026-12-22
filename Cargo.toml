@@ -35,6 +35,7 @@ serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"
 serde_json = "1"
 similar = "2"
+strsim = "0.11"
 sha2 = "0.10"
 toml = "0.9"
 toml_edit = "0.25"
@@ -101,6 +102,10 @@ sha2.workspace = true
 tungstenite.workspace = true
 zeroize = "1"
 toml.workspace = true
+toml_edit.workspace = true
+strsim.workspace = true
+similar.workspace = true
+tempfile.workspace = true
 jsonschema = { version = "0.66.1", default-features = false }
 
 [dev-dependencies]
@@ -113,7 +118,6 @@ vendetta-coordinator = { path = "crates/coordinator", features = ["test-hooks"] 
 # World's time scale (`docs/dev/instances.md`).
 vendetta-instance = { path = "crates/instance", features = ["test-hooks"] }
 vendetta-protocol-rt = { path = "crates/protocol-rt", features = ["test-hooks"] }
-tempfile.workspace = true
 
 # Debug builds and tests keep file:line backtraces and no more: full debug info makes every
 # object and binary several times larger, which is most of what a build writes to disk.

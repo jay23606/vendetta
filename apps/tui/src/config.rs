@@ -136,7 +136,7 @@ impl Config {
     /// profile is checked, chosen or not.
     pub(crate) fn parse_profile(raw: &str, path: &Path, profile: Option<&str>) -> Result<Self> {
         let parse = || format!("Parse {}", path.display());
-        let file: toml::Table = toml::from_str(raw).with_context(parse)?;
+        let file = vendetta_protocol_rt::config::table(raw).with_context(parse)?;
         let shared: Shared = toml::Value::Table(file.clone())
             .try_into()
             .with_context(parse)?;

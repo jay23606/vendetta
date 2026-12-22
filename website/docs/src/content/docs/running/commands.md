@@ -45,7 +45,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta providers`](#vendetta-providers) | What you can connect or are given (GitHub and the like): list, connect, disconnect |
 | [`vendetta tools`](#vendetta-tools) | Your skills and MCP tools for projects and people (the tools plugin) |
 | [`vendetta secret`](#vendetta-secret) | Secrets from your password manager: providers, search, requests, grants, the audit, and confirming the config's secrets |
-| [`vendetta config`](#vendetta-config) | Check config.toml, or have the worker apply it now |
+| [`vendetta config`](#vendetta-config) | Your settings: show, set, and check any key of config.toml |
 | [`vendetta notify`](#vendetta-notify) | Run the worker: alerts, the control socket, and supervised plugins |
 | [`vendetta alert`](#vendetta-alert) | Sound an alert on the owner's devices, in this agent's chat, now or up to a day ahead. Pending alerts live in the worker's memory only |
 | [`vendetta timer`](#vendetta-timer) | Start a timer the owner's app counts down, sounding when it ends: an alert set DURATION ahead |
@@ -2839,23 +2839,15 @@ Options:
 
 ## `vendetta config`
 
-Check config.toml, or have the worker apply it now
+Your settings: show, set, and check any key of config.toml
 
 ```text
 vendetta config [OPTIONS] <COMMAND>
 ```
 
-### `vendetta config check`
-
-Parse and validate the config file, with the coordinator's shared layer and, on a coordinator, coordinator.toml's [[shared]], without applying it
-
-```text
-vendetta config check [OPTIONS]
-```
-
 ### `vendetta config show`
 
-Each value this worker runs with and where it comes from: default, coordinator, or this worker
+Each value set, and where it comes from: coordinator, or this worker. With KEY, that key or table alone, its unset keys' defaults too
 
 ```text
 vendetta config show [OPTIONS] [KEY]
@@ -2864,6 +2856,57 @@ vendetta config show [OPTIONS] [KEY]
 ```text
 Arguments:
   [KEY]  One key or table, dotted: `auto_delete.after`, `plugins.ntfy`
+```
+
+### `vendetta config set`
+
+Set one key, and have the worker apply it: `vendetta config set auto_delete.enabled true`. The rest of the file stays as it is
+
+```text
+vendetta config set [OPTIONS] <KEY> [VALUE]...
+```
+
+```text
+Arguments:
+  <KEY>       The key, dotted: `auto_delete.after`, `plugins.ntfy.url`
+  [VALUE]...  Its value; for a list, each entry in turn; `-` to read it from stdin
+```
+
+### `vendetta config unset`
+
+Take one key or table out of the config, back to its default, and have the worker apply it
+
+```text
+vendetta config unset [OPTIONS] <KEY>
+```
+
+```text
+Arguments:
+  <KEY>  The key or table, dotted: `auto_delete.after`, `plugins.ntfy`
+```
+
+### `vendetta config edit`
+
+Open the config in your editor ($VISUAL, $EDITOR); it is saved once it is valid, and the worker applies it
+
+```text
+vendetta config edit [OPTIONS]
+```
+
+### `vendetta config path`
+
+Print the config file's path
+
+```text
+vendetta config path [OPTIONS]
+```
+
+### `vendetta config check`
+
+Check the config file without applying it: its values, its keys, and what the coordinator shares
+
+```text
+vendetta config check [OPTIONS]
 ```
 
 ### `vendetta config reload`

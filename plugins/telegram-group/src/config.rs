@@ -9,7 +9,7 @@ fn default_auto_resume() -> bool {
     true
 }
 
-/// Telegram group bridge settings under `[plugins.telegram-group]`.
+/// One agent shared in a Telegram group: people there mention it or reply to it.
 #[derive(Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
