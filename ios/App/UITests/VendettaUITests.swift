@@ -257,6 +257,7 @@ final class VendettaUITests: XCTestCase {
     }
 
     /// Held sideways an attached photo is a low chip: a tap anywhere on it opens it, and Remove stands beside it.
+    /// What gives way to it and to the text is gone for a finger and for VoiceOver alike.
     func testAPhotoOnItsSideOpensWhereverItIsTapped() {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", "paired"]
@@ -265,12 +266,14 @@ final class VendettaUITests: XCTestCase {
         app.launch()
         launched = app
         openChat(app, "topic-t-running")
-        let photo = element(app, "attachment-0"), composer = app.textViews["composer"]
+        let photo = element(app, "attachment-0"), composer = app.textViews["composer"], strip = element(app, "chat-strip")
         XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertTrue(strip.exists)
         XCUIDevice.shared.orientation = .landscapeLeft
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         composer.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(strip.waitForNonExistence(timeout: 5))
         screenshot(app, "photo-on-its-side")
         // Where Remove stands on the chip of a phone held upright.
         photo.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()

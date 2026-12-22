@@ -180,9 +180,9 @@ private struct Aside: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(height: away ? 0 : nil, alignment: .top)
+            // VoiceOver leaves out what is clear too. `accessibilityHidden(false)` would bring back what hides within.
             .opacity(away ? 0 : 1)
             .allowsHitTesting(!away)
-            .accessibilityHidden(away)
     }
 }
 
