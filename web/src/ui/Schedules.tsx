@@ -2,7 +2,7 @@
 // the owner checks the agent and acknowledges; nothing is retried.
 import { ChevronRight, Pencil, Play, Plus, RotateCw, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, target, targetLabel, targetProviders } from "../kit/schedules";
+import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, scheduleName, target, targetLabel, targetProviders } from "../kit/schedules";
 import { dayString, formatDay, formatMoment, formatTime, localZone, stamp } from "../kit/time";
 import { shortPath } from "../kit/launch";
 import { routePath, store, useApp } from "../model/store";
@@ -71,8 +71,6 @@ function OutcomeSign({ status }: { status: RunStatus }) {
   );
 }
 
-/** A file schedule goes by its id in the file; the scheduler's own id carries the folder's hash. */
-const scheduleName = (schedule: Schedule): string => schedule.file?.id ?? schedule.id;
 
 /** One schedule: when it runs next, its name and how its last run ended, then how it repeats and where. */
 function ScheduleRow({ schedule, selected, project }: { schedule: Schedule; selected: boolean; project?: string }) {
@@ -173,7 +171,7 @@ function RunRow({ run }: { run: ScheduleRun }) {
       <span className="item__body">
         <span className="item__line">
           <span className="item__title">{!run.finished && run.status === "uncertain" ? "Started, outcome unknown" : runLabel(run.status)}</span>
-          <span className="item__end">{formatMoment(run.started)}</span>
+          <span className="item__end num">{formatMoment(run.started)}</span>
         </span>
         {facts.length > 0 && <span className="item__sub">{facts.join(" · ")}</span>}
         {run.replaced && (

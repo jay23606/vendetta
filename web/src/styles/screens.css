@@ -192,7 +192,6 @@
   margin-left: auto;
   color: var(--ink-3);
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   line-height: var(--row-line-2);
   white-space: nowrap;
 }
@@ -238,11 +237,11 @@
   margin-left: auto;
   color: var(--ink-3);
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
 }
 .card__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 /* A command to allow, or code in passing. */
@@ -256,6 +255,51 @@
   font: 400 var(--text-xs) / 1.55 var(--font-mono);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A chat that waits on the owner: the list's row opened up, all its words on one edge, the answers under them. */
+.ask-card {
+  grid-template-columns: var(--glyph) minmax(0, 1fr);
+  align-items: start;
+  padding: 11px 14px 12px;
+}
+.ask-card > .state-dot {
+  margin-top: 1.5px;
+}
+.ask-card__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ask-card__line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+a.card__title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* A button at the title's end takes no line of its own. */
+.ask-card__line .btn {
+  margin: -5px -8px -5px 0;
+}
+.ask-card__says {
+  margin: 0;
+  font-size: var(--text-row);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ask-card__place {
+  font-size: var(--text-sm);
+  line-height: var(--row-line-2);
+}
+.ask-card__place ~ * {
+  margin-top: 9px;
+}
+.ask-card .card__code {
+  max-height: 6.6em;
+  overflow-y: auto;
 }
 
 @media (max-width: 640px) {

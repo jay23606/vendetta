@@ -45,7 +45,8 @@ function RailItem({ id, label, icon, count, dot, detail, title, current, asks = 
 
 function ScreenItem({ screen }: { screen: Screen }) {
   const tone = screen.status?.tone;
-  const text = screen.status?.text ?? (screen.count ? String(screen.count) : undefined);
+  // The Overview counts who needs the owner, as Inbox beside it does: said once.
+  const text = screen.status?.text ?? (screen.count && !screen.home ? String(screen.count) : undefined);
   return <RailItem id={screen.id} label={screen.label} icon={screen.icon(18)} count={text} dot={tone === "ask" || tone === "alarm" ? tone : undefined} detail={text} title={text ? `${screen.label}: ${text}` : undefined} current={screen.current} onClick={screen.run} />;
 }
 
@@ -105,8 +106,8 @@ function Screens() {
   const usage = screens.find((screen) => screen.usage);
   const narrow = useApp(() => window.innerWidth < 900);
   const home = screens.find((screen) => screen.home);
-  // The chats: the list, and what was open from it.
-  const chats = route.kind === "topic" || route.kind === "project" || (route.kind === "home" && narrow);
+  // The chats: the list, and what was open from it; with nothing open, Home beside it, unless that is all the Overview there is.
+  const chats = route.kind === "topic" || route.kind === "project" || (route.kind === "home" && (narrow || !!home));
   return (
     <nav className="rail" aria-label="Screens">
       <RailItem id="chats" label="Inbox" icon={<Inbox size={18} />} count={needs ? String(needs) : undefined} asks detail={needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : undefined} current={chats} onClick={showChats} />

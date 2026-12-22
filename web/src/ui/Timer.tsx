@@ -34,7 +34,7 @@ function Running({ message, timer, highlighted }: { message: Message; timer: Tim
     <div className={cx("bubble card timer-card", highlighted && "is-found")} role="group" aria-label="Timer">
       <div className="card__head">
         <span className="timer-card__text">{message.text || "Timer"}</span>
-        <span className="card__end">Rings at {formatTime(new Date(timer.endsMs))}</span>
+        <span className="card__end num">Rings at {formatTime(new Date(timer.endsMs))}</span>
       </div>
       <div className="timer-card__count">
         <BigNumerals

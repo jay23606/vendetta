@@ -5,7 +5,8 @@ import { useMemo } from "react";
 import * as chat from "../kit/chatState";
 import { type PriorityCard, priorityCards } from "../model/priority";
 import { store, useApp } from "../model/store";
-import { Button, PlaceLine, SectionLabel, StateGlyph, usePlace } from "./common";
+import { AskCard, approvalSays } from "./AskCard";
+import { Button, SectionLabel } from "./common";
 
 /** The cards, newest first. */
 export function usePriorityCards(): PriorityCard[] {
@@ -45,24 +46,22 @@ export function PriorityCards() {
 function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
   const pending = useApp((s) => (s.commandLine?.pending?.card.message === card.message ? s.commandLine.pending : undefined));
   const open = useApp((s) => s.command?.lookingAt?.topic === card.topic);
-  const title = useApp((s) => chat.displayName(s.state, card.topic));
-  const info = useApp((s) => s.state.topics[card.topic]);
-  const place = usePlace(info);
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
   const look = () => store.lookAt(open ? undefined : { topic: card.topic, hash: store.hashOfTopic(card.topic) });
   return (
-    <article className="card priority-card" data-testid="priority-card" aria-label={`${title} ${approval ? "needs approval" : "asks"}`}>
-      <header className="priority-card__head">
-        <StateGlyph state={approval ? "approval" : "question"} size={16} />
-        <span className="card__title">{title}</span>
-        <Button size="sm" variant="ghost" className="priority-card__open" pressed={open} onClick={look}>
+    <AskCard
+      topic={card.topic}
+      state={approval ? "approval" : "question"}
+      says={approval ? approvalSays(card) : card.text}
+      code={approval ? card.code : undefined}
+      data-testid="priority-card"
+      end={
+        <Button size="sm" variant="ghost" pressed={open} onClick={look}>
           {open ? "Close" : "Open"} <ChevronRight size={14} aria-hidden />
         </Button>
-        <PlaceLine parts={place} provider={info?.provider} className="priority-card__place" />
-      </header>
-      <p className="priority-card__text">{approval ? (card.code ? `Wants to run ${card.tool}` : card.text) : card.text}</p>
-      {approval && card.code && <code className="card__code priority-card__code">{card.code}</code>}
+      }
+    >
       {pending ? (
         <div className="priority-card__pending" role="status">
           <span className="priority-card__countdown">
@@ -77,7 +76,7 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
           </Button>
         </div>
       ) : (
-        <div className="priority-card__actions">
+        <div className="card__actions">
           {approval ? (
             <>
               {card.allow && (
@@ -94,11 +93,11 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
             </>
           ) : (
             <>
-              {card.options.map((option, i) => (
+              {card.options.map((option) => (
                 <Button
                   key={option.data}
                   size="sm"
-                  variant={i === 0 ? "primary" : "secondary"}
+                  variant="secondary"
                   onClick={() => {
                     const m = message();
                     if (m) store.press(option, m);
@@ -112,7 +111,7 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
           )}
         </div>
       )}
-    </article>
+    </AskCard>
   );
 }
 

@@ -539,33 +539,36 @@ input[type="range"] {
   margin-top: var(--space-xs);
 }
 
+/* Rows on their way: a row's mark, its title's line and the line under it, where those will be. */
 .skeletons {
   display: grid;
-  gap: var(--space-md);
-  padding: var(--space-md);
+  padding: var(--space-xs) var(--space-md);
 }
 .skeleton-row {
   display: flex;
-  gap: var(--space-sm);
-  align-items: center;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
 }
 .skeleton-lines {
-  display: grid;
-  gap: var(--space-xs);
   flex: 1;
+  display: grid;
+  gap: 10px;
+  padding: 5px 0 4px;
 }
 .skeleton {
   display: block;
-  height: 10px;
-  border-radius: var(--radius-control);
+  height: 8px;
+  border-radius: 4px;
   background: var(--fill);
   animation: pulse 1.6s var(--ease-in-out) infinite;
 }
 .skeleton--circle {
+  flex: none;
   width: var(--glyph);
   height: var(--glyph);
+  margin-top: 1.5px;
   border-radius: 50%;
-  flex: none;
 }
 
 .notice {

@@ -172,9 +172,6 @@
 }
 .agent-row__place {
   grid-column: 2 / -1;
-}
-.agent-row__place,
-.priority-card__place {
   font-size: var(--text-sm);
   line-height: var(--row-line-2);
 }
@@ -277,30 +274,6 @@
 .priority .q-section {
   margin: 0 -10px 0 0;
 }
-.priority-card__head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 1px 8px;
-}
-.priority-card__place {
-  grid-column: 2;
-}
-.priority-card__open {
-  grid-row: 1 / 3;
-  grid-column: 3;
-  margin-right: -6px;
-}
-.priority-card__text {
-  margin: 0;
-  font-size: var(--text-row);
-  overflow-wrap: anywhere;
-}
-.priority-card__code {
-  max-height: 6.6em;
-  overflow-y: auto;
-}
-.priority-card__actions,
 .priority-card__pending {
   display: flex;
   flex-wrap: wrap;

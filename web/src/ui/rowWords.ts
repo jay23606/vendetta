@@ -28,3 +28,6 @@ export function useSays(topic: Topic, words: RowWords, unread: boolean): string 
   const last = useApp((s) => (!words.ask && (topic.master || (unread && topic.state === "idle")) && !topic.start ? chat.rowPreview(s.state, topic.id, topic.state) : undefined));
   return words.ask ?? last;
 }
+
+/** How a screen's agents stand, in its title bar: "3 need you · 2 working". */
+export const standing = (asking: number, working: number): string => [asking > 0 && `${asking} ${asking === 1 ? "needs" : "need"} you`, working > 0 && `${working} working`].filter(Boolean).join(" · ");

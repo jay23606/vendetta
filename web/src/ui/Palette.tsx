@@ -375,7 +375,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
                     <span className="item__line item__line--agent">
                       <ChatPicture avatar={topic?.avatar} />
                       <span className="item__title switcher__title">{topic?.master ? "Master" : chat.displayName(state, hit.topic)}</span>
-                      <span className="item__end">{relative(hit.message.ts)}</span>
+                      <span className="item__end num">{relative(hit.message.ts)}</span>
                     </span>
                     <span className="item__sub">{highlight(hit.snippet, found.query)}</span>
                   </span>

@@ -18,6 +18,7 @@ import { NewChat } from "./NewChat";
 import { TopicRow, siblingsOf, teamProps } from "./TopicRow";
 import { resumeConfirmation } from "./chatActions";
 import { DeclaredRow, ProjectFileLine } from "./ProjectFiles";
+import { standing } from "./rowWords";
 import { SharedMark, useSharedStart } from "./Sharing";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
@@ -106,7 +107,7 @@ export function Project({ project }: { project: string }) {
   const count = (...states: AgentState[]) => new Set(all.filter((r) => states.includes(r.topic.state)).map((r) => r.topic.id)).size;
   const asking = count("question", "approval", "limited");
   const working = count("running", "team_working", "starting");
-  const counts = [asking > 0 && `${asking} ${asking === 1 ? "needs" : "need"} you`, working > 0 && `${working} working`].filter(Boolean).join(" · ");
+  const counts = standing(asking, working);
   const search = (
     <span className="search">
       <Search size={14} aria-hidden />

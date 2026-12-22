@@ -62,7 +62,6 @@ export function useScreens(): Screen[] {
   const personalHub = useApp((s) => !!s.state.personalHub);
   const tasks = useApp((s) => s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled").length ?? 0);
   const schedules = useApp((s) => s.schedules?.schedules.length ?? 0);
-  const narrow = useApp(() => window.innerWidth < 900);
   return [
     ...nav.map(
       (c): Screen => ({
@@ -71,7 +70,7 @@ export function useScreens(): Screen[] {
         icon: (size) => navIcon(c, size),
         count: c.badge,
         status: c.status,
-        current: navCurrent(c, route, home, narrow),
+        current: navCurrent(c, route),
         plugin: true,
         home: c === home,
         usage: c.plugin === "usage",

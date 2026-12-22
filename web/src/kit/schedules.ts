@@ -63,6 +63,9 @@ export interface Schedule {
   file?: ScheduleFile;
 }
 
+/** What a schedule is called: a file's by its id there, any other by its own. */
+export const scheduleName = (schedule: Schedule): string => schedule.file?.id ?? schedule.id;
+
 /** Where a file schedule is declared: its folder, its id in the file, and the declared agent it prompts. */
 export interface ScheduleFile {
   folder: string;
