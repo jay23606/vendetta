@@ -464,7 +464,7 @@ final class AppModel {
     /// The owner's pinned chats and projects, as the server keeps them for every device.
     var pins: Pins { listing.pins }
     var schedules: SchedulerStatus?
-    /// How many times that list came: an open schedule reads its runs with each.
+    /// How many times that list was asked for and answered: an open schedule then reads its runs.
     var schedulesRead = 0
     var schedulesError: String?
     var schedulesLoading = false

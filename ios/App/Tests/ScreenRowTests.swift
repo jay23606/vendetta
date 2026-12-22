@@ -460,10 +460,12 @@ final class ScreenRowTests: XCTestCase {
             return window
         }
         func tall(_ window: UIWindow) -> CGFloat {
-            func scrolls(_ view: UIView) -> [UIScrollView] { [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls) }
-            window.rootViewController?.view.setNeedsLayout()
-            window.rootViewController?.view.layoutIfNeeded()
-            return scrolls(window).map(\.contentSize.height).max() ?? 0
+            func all(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+            let views = all(in: window)
+            // What stands inside the stack draws its changes only when asked itself.
+            for view in views { view.setNeedsLayout() }
+            window.layoutIfNeeded()
+            return views.compactMap { ($0 as? UIScrollView)?.contentSize.height }.max() ?? 0
         }
         func settled(_ window: UIWindow, taller than: CGFloat) async throws -> CGFloat {
             var (last, same) = (CGFloat(0), 0)
@@ -486,14 +488,27 @@ final class ScreenRowTests: XCTestCase {
         defer { fresh.isHidden = true }
         let anew = try await settled(fresh, taller: before)
         XCTAssertEqual(after, anew, accuracy: 1)
-        // One that ends with its outcome still unknown changes in its runs alone: they are read with every list.
-        let reads = MockPlanner.runReads
-        model.refreshSchedules()
-        for _ in 0..<200 where MockPlanner.runReads < reads + 2 {
-            _ = (tall(left), tall(fresh))
-            try await Task.sleep(nanoseconds: 25_000_000)
+        /// How often runs were read, once there are more than `past` and no more come.
+        func reads(past: Int = 0) async throws -> Int {
+            var (last, same) = (0, 0)
+            for _ in 0..<400 where same < 8 {
+                try await Task.sleep(nanoseconds: 25_000_000)
+                _ = (tall(left), tall(fresh))
+                let now = MockPlanner.runReads
+                same = now == last && now > past ? same + 1 : 0
+                last = now
+            }
+            return last
         }
-        XCTAssertEqual(MockPlanner.runReads, reads + 2, "by both that are open")
+        // One that ends with its outcome still unknown changes in its runs alone: they are read with every list.
+        let read = try await reads()
+        model.refreshSchedules()
+        let again = try await reads(past: read)
+        XCTAssertEqual(again, read + 2, "once by each that is open")
+        // What ran while the link was down shows once it is back.
+        MockSocket.live?.close()
+        let back = try await reads(past: again)
+        XCTAssertGreaterThan(back, again)
         _ = await model.changeSchedule("delete", ["id": .string(id)])
     }
 
