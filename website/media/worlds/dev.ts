@@ -160,7 +160,9 @@ export default function dev(m: Mock) {
   w.queues.t1 = { items: [{ id: "q1", text: "Then run clippy and fix what it finds." }, { id: "q2", text: "Open a PR when the suite is green." }, { id: "q3", text: "Add a line to the changelog." }], paused: false };
 
   // The checkout agent's screenshot of the page it built, to mark.
-  const shot = m.media.keep(readFileSync(join(import.meta.dir, "assets/checkout.png")), "image/png", "checkout-v2.png", { width: 1680, height: 1050 });
+  const png = readFileSync(join(import.meta.dir, "assets/checkout.png"));
+  const shot = m.media.keep(png, "image/png", "checkout-v2.png", { width: 1680, height: 1050 });
+  w.blobs[shot.id] = { mime: "image/png", data: png.toString("base64") };
   m.custom.beats.screenshot = () => {
     t.live({ topic: "t5", from: "agent", kind: "image", text: "", format: "plain", blob: shot });
     t.live({ topic: "t5", from: "agent", text: "The new checkout on staging, at 1120 wide. Mark anything that looks off." });

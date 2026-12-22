@@ -218,17 +218,20 @@ clips["marks-photo"] = {
     await c.dragTo(at(0.915, 0.545), 0.9);
     await c.run(0.4);
     await c.type("Total 71.09, button 71.90", 1);
-    await c.run(0.3);
-    await c.key("Enter", 0.6);
     c.hold(0.5);
     await c.click(editor.getByTestId("marks-send"), 0.8);
     await c.run(0.5);
     await c.click(editor.getByTestId("marks-send-confirm"), 0.6);
     await c.untilGone(editor, 10);
-    await c.run(0.8);
+    await c.run(0.4);
     await c.pointer(false);
+    await c.key("Escape", 0.4);
+    await c.untilVisible(chat.getByText("Total 71.09, button 71.90").first(), 6);
+    await c.run(0.4);
+    await c.page.locator(".chat__scroll").hover({ position: { x: 5, y: 60 } });
+    await c.scroll(600, 0.8);
     await c.run(0.3);
-    c.hold(1.5);
+    c.hold(2);
     await c.finish({ ...web, alt: "On an agent's screenshot of a checkout page, a box is drawn around two prices that disagree, a note is typed, and the marked picture is sent back" }, { poster: 9.5 });
   },
 };
@@ -590,6 +593,7 @@ clips["question-elsewhere"] = {
   async run(browser, slug, v) {
     const c = await Clip.start(browser, slug, { ...v, route: "#/topic/t2" });
     await c.pointer(false);
+    await c.page.mouse.move(0, 0);
     const other = await open(browser, { ...PHONE, scale: 1, route: "#/topic/t2" });
     await c.run(0.3);
     c.hold(2);
