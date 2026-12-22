@@ -784,7 +784,7 @@ from 1.
 
 | Method | Notes |
 |---|---|
-| `activity {after}` | `{events, lost, seq}`: the entries numbered above `after` (default 0), oldest first, and `seq` the newest entry's number, 0 before any. `lost` is true when entries after `after` are gone, or `after` is above `seq`, as a number from an earlier worker is; `events` then holds every entry left. Supervised plugins only, and inside a sandbox its host's link, which routes its agents' entries on the host. |
+| `activity {after}` | `{events, lost, seq, began_ms}`: the entries numbered above `after` (default 0), oldest first, `seq` the newest entry's number, 0 before any, and `began_ms` when this worker's feed began, another time meaning a restarted worker that numbers from 1 again. `lost` is true when entries after `after` are gone, or `after` is above `seq`, as a number from an earlier worker is; `events` then holds every entry left. Supervised plugins only, and inside a sandbox its host's link, which routes its agents' entries on the host. |
 
 Each entry: `{seq, at_ms, kind, conversation_key, process_key, provider, project,
 title, text, anchor, route}`. `kind` is `finished`, `question`, `approval`,
