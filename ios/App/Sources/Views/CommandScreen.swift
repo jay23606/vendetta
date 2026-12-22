@@ -94,6 +94,8 @@ struct CommandButton: View {
     let id: String
     var tone: Color = Quiet.paper2
     var ink: Color = Quiet.ink
+    /// Drawn as an answer that is not the first: a hairline on the page.
+    var outlined = false
     let action: () -> Void
 
     var body: some View {
@@ -105,7 +107,8 @@ struct CommandButton: View {
                 .font(Quiet.Fonts.heading)
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(outlined ? Quiet.paper : tone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(outlined ? Quiet.rule2 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -290,18 +293,20 @@ struct CommandCardView: View {
         if card.kind == .approval {
             HStack(spacing: 8) {
                 if card.allow != nil {
-                    CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.live, ink: .white) {
+                    CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.ink, ink: Quiet.paper) {
                         command.answer(card, allow: true)
                     }
                 }
                 if card.deny != nil {
-                    CommandButton(title: "Deny", id: "command-deny") { command.answer(card, allow: false) }
+                    CommandButton(title: "Deny", id: "command-deny", outlined: true) { command.answer(card, allow: false) }
                 }
             }
         } else if !card.options.isEmpty {
             VStack(spacing: 8) {
                 ForEach(Array(card.options.prefix(4).enumerated()), id: \.offset) { index, option in
-                    CommandButton(title: option.text, id: "command-option-\(index)") { command.press(option, card) }
+                    CommandButton(
+                        title: option.text, id: "command-option-\(index)", tone: Quiet.ink, ink: index == 0 ? Quiet.paper : Quiet.ink, outlined: index > 0
+                    ) { command.press(option, card) }
                 }
             }
         } else {
