@@ -197,6 +197,8 @@ export const register = on => {
     readiness.activity();
     bridge.activity++;
     bridge.turnOver = e.turnId;
+    // What the owner approved was for this turn.
+    bridge.approved = [];
     await bind(api);
     const epoch = bridge.epoch;
     const generation = readiness.generation;
@@ -322,8 +324,11 @@ export const register = on => {
   // An interrupted turn ends at its next step, with no request sent.
   on('turn.step', async function* ($, e, next) {
     if (bridge.interruptsStep(e)) return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null };
+    const api = nativeApi($);
+    if (e.agentId === undefined) await bridge.stepStarted(api);
     const result = yield* next(e);
-    void bridge.responded(nativeApi($));
+    if (e.agentId === undefined) await bridge.stepAnswered(api);
+    void bridge.responded(api);
     return result;
   });
 

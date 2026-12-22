@@ -2549,7 +2549,7 @@ test('an approved call ends unrun, and the same call made again soon runs once, 
   }
 });
 
-test('an approval waits two minutes; a subagent\'s dialog or a person-only tool is never answerable remotely', { timeout: 2000 }, async () => {
+test('an approval waits two minutes from Claude\'s next step; a subagent\'s dialog or a person-only tool is never answerable remotely', { timeout: 2000 }, async () => {
   globalThis.crypto ??= webcrypto;
   const harness = await nativeHookHarness();
   const local = deferred();
@@ -2562,7 +2562,9 @@ test('an approval waits two minutes; a subagent\'s dialog or a person-only tool 
     const asking = await harness.stateWhere(state => state.approval);
     harness.poll(approve(asking.approval.id, true));
     await call;
+    await step(harness, { stopReason: 'tool_use' }, { index: 1 });
     harness.clockNow.value += 120_001;
+    await step(harness, { stopReason: 'tool_use' }, { index: 2 });
     let verdict;
     await harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'late', command }, async () => {
       verdict = await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: 'late', input: { command }, approver: 'person' }, async () => ({ decision: 'ask' }));
@@ -2583,6 +2585,149 @@ test('an approval waits two minutes; a subagent\'s dialog or a person-only tool 
     if (call) await call.catch(() => {});
     await harness.close();
   }
+});
+
+// A turn whose owner answers its dialogs: `asks` opens a call's dialog and
+// approves it, `repeat` makes a call and gives its check's decision.
+async function approvedTurn() {
+  globalThis.crypto ??= webcrypto;
+  const harness = await nativeHookHarness();
+  const never = deferred();
+  let answers = 0;
+  let index = 0;
+  await harness.invoke('turn.start', { turnId: 'turn', text: 'run' }, async () => ({ turnId: 'turn' }));
+  const own = agentId => (agentId === undefined ? {} : { agentId });
+  return {
+    harness,
+    minutes(count) { harness.clockNow.value += count * 60_000; },
+    // Claude's next request, whose response takes this many minutes.
+    async step(e = {}, takes = 0) {
+      const answer = deferred();
+      const stepping = step(harness, answer.promise, { index: ++index, ...e });
+      await settle();
+      harness.clockNow.value += takes * 60_000;
+      answer.resolve({ stopReason: 'tool_use' });
+      await stepping;
+    },
+    async asks(id, command) {
+      const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command }, async () => {
+        await permission(harness, { id, input: { command } });
+        return never.promise;
+      });
+      const asking = await harness.stateWhere(state => state.approval?.input.command === command);
+      harness.poll(approve(asking.approval.id, true));
+      assert.match((await call).deny, /approved this call/);
+      assert.equal((await settledWhere(harness, ++answers)).status, 'accepted');
+    },
+    // A call beside it that runs until the returned function is called.
+    beside(id) {
+      const done = deferred();
+      const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command: 'make slow' }, () => done.promise);
+      return async () => { done.resolve({ result: 'done' }); await call; };
+    },
+    async repeat(id, command, { agentId, runs = async () => {} } = {}) {
+      let verdict;
+      await harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command, ...own(agentId) }, async () => {
+        verdict = await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: id, input: { command }, approver: 'person', ...own(agentId) }, async () => ({ decision: 'ask' }));
+        await runs();
+        return { result: 'ran' };
+      });
+      return verdict.decision;
+    },
+  };
+}
+
+test('an approval waits for the slow call beside it, a subagent\'s steps not counted, then two minutes', { timeout: 2000 }, async () => {
+  for (const [thinks, decision] of [[1.9, 'allow'], [2.1, 'ask']]) {
+    const turn = await approvedTurn();
+    try {
+      const ends = turn.beside('slow');
+      await turn.asks('first', 'make release');
+      turn.minutes(5);
+      // Another agent goes on meanwhile, which starts nothing of the main loop's.
+      await turn.step({ turnId: 'child-turn', agentId: 'child' });
+      turn.minutes(5);
+      await ends();
+      await turn.step({}, 1);
+      // Another step meanwhile gives it no more.
+      await turn.step({}, thinks - 1);
+      assert.equal(await turn.repeat('again', 'make release'), decision);
+      assert.equal(await turn.repeat('twice', 'make release'), 'ask', 'one approval runs one call');
+    } finally { await turn.harness.close(); }
+  }
+});
+
+test('two calls approved in one step each run once, the second however long the first runs before it', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    const ends = turn.beside('slow');
+    await turn.asks('one', 'make one');
+    turn.minutes(3);
+    await turn.asks('two', 'make two');
+    turn.minutes(3);
+    await ends();
+    await turn.step();
+    // Both made again in one response; Claude runs one after the other.
+    assert.equal(await turn.repeat('one-again', 'make one', { runs: async () => turn.minutes(10) }), 'allow');
+    assert.equal(await turn.repeat('two-again', 'make two'), 'allow');
+    assert.equal(await turn.repeat('one-more', 'make one'), 'ask');
+    assert.equal(await turn.repeat('two-more', 'make two'), 'ask');
+  } finally { await turn.harness.close(); }
+});
+
+test('an approval left unused while its response\'s calls ran is over at the next step', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    await turn.asks('first', 'make release');
+    await turn.step();
+    assert.equal(await turn.repeat('other', 'make other', { runs: async () => turn.minutes(10) }), 'ask');
+    await turn.step();
+    assert.equal(await turn.repeat('late', 'make release'), 'ask');
+  } finally { await turn.harness.close(); }
+});
+
+test('an approval waits an hour at most for the calls beside it', { timeout: 2000 }, async () => {
+  for (const [waited, decision] of [[59, 'allow'], [61, 'ask']]) {
+    const turn = await approvedTurn();
+    try {
+      const ends = turn.beside('slow');
+      await turn.asks('first', 'make release');
+      turn.minutes(waited);
+      await ends();
+      await turn.step();
+      assert.equal(await turn.repeat('again', 'make release'), decision);
+    } finally { await turn.harness.close(); }
+  }
+});
+
+test('an approval ends with its turn, or as the owner interrupts it', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  const { harness } = turn;
+  try {
+    // Escape in the terminal, or an ordinary end.
+    await turn.asks('first', 'make release');
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'aborted', isAborted: true }, async () => ({ text: '' }));
+    await harness.invoke('turn.start', { turnId: 'next', text: 'go' }, async () => ({ turnId: 'next' }));
+    assert.equal(await turn.repeat('after', 'make release'), 'ask');
+  } finally { await harness.close(); }
+  const { bridge, $ } = fixture();
+  $.clock = { now: async () => 1, after: () => ({ cancel: () => {} }) };
+  $.turn = { abort: async () => {} };
+  bridge.currentTurn = 'turn';
+  bridge.state = 'running';
+  bridge.approved.push({ session: 'session', tool: 'Bash', input: '{"command":"make release"}', until: null, bound: 10 });
+  await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'interrupt' }, bridge.socket);
+  assert.equal(bridge.takeApproval({ tool: 'Bash', input: { command: 'make release' } }, 1), false);
+});
+
+test('another agent\'s equal call never uses the main loop\'s approval', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    await turn.asks('first', 'make release');
+    await turn.step();
+    assert.equal(await turn.repeat('child-call', 'make release', { agentId: 'child' }), 'ask');
+    assert.equal(await turn.repeat('again', 'make release'), 'allow', 'and leaves it to its own');
+  } finally { await turn.harness.close(); }
 });
 
 test('a reminder names the shared skills that came, changed, or went, and nothing when none did', () => {

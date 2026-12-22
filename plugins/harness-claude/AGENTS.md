@@ -86,8 +86,10 @@ permission dialog or other dialog, or close a panel.
   confirmed native abort and tool settlement.
 - The main loop's permission dialog, from an app (`answer_agent_approval`, supervised plugins
   only): the Mod ends that call refused, or unrun with a one-time approval of the identical
-  call made again within two minutes, only where Claude would ask. Subagents' dialogs, tools
-  that need the person, and ones under a ceiling stay the terminal's.
+  call, only where Claude would ask. Claude makes it again within two minutes of the step that
+  tells it, which waits for the calls beside it, an hour at most; the approval ends with the
+  turn or an interrupt. Subagents' dialogs, tools that need the person, and ones under a
+  ceiling stay the terminal's.
 - Never answer trust dialogs. Managed launches pre-accept trust for the git root (or
   directory) via `hasTrustDialogAccepted` under Claude's config lock and set
   `hasCompletedOnboarding` only where absent; on failure Claude asks. Installing never
