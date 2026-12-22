@@ -198,8 +198,8 @@ final class VoiceMode {
             // An interruption may end without a word: back in the app, the owner has the line again, once the sound is free.
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, soundIsFree() else { return }
-                    reading { $0.interrupted(chat: $1, on: false) }
+                    guard let self, self.soundIsFree() else { return }
+                    self.reading { $0.interrupted(chat: $1, on: false) }
                 }
             },
         ]
