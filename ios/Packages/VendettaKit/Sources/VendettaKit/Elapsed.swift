@@ -2,7 +2,7 @@ import Foundation
 
 /// How long the agent's running turn has taken, as the working line says it.
 public enum Elapsed {
-    /// "12s", "1m 20s", "1h 3m".
+    /// "12s", "20m", "1h 3m".
     public static func text(_ seconds: TimeInterval) -> String { Spans.elapsed(seconds) }
 }
 

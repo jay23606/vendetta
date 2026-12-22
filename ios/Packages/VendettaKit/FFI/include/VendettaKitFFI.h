@@ -1474,6 +1474,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_command_without_agent_lines(RustBuffer ma
 uint32_t uniffi_vendetta_kit_fn_func_context_accent_rgb(uint32_t index, int8_t dark, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_WORDS
+RustBuffer uniffi_vendetta_kit_fn_func_context_words(uint32_t percent, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONVERSATION_HASH
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONVERSATION_HASH
 RustBuffer uniffi_vendetta_kit_fn_func_conversation_hash(RustBuffer key, RustCallStatus *_Nonnull out_status
@@ -3244,6 +3249,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_command_without_agent_lines(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_ACCENT_RGB
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_ACCENT_RGB
 uint16_t uniffi_vendetta_kit_checksum_func_context_accent_rgb(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_WORDS
+uint16_t uniffi_vendetta_kit_checksum_func_context_words(void
     
 );
 #endif

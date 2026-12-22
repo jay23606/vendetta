@@ -26854,6 +26854,16 @@ public func contextAccentRgb(index: UInt32, dark: Bool) -> UInt32  {
 })
 }
 /**
+ * How full an agent's context window is, in words (`live::context_words`).
+ */
+public func contextWords(percent: UInt32) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_context_words(
+        FfiConverterUInt32.lower(percent),$0
+    )
+})
+}
+/**
  * The hash naming a conversation by its key.
  */
 public func conversationHash(key: String) -> String  {
@@ -29623,6 +29633,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_context_accent_rgb() != 34596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_context_words() != 20534) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_conversation_hash() != 24460) {

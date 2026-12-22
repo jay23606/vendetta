@@ -98,16 +98,20 @@ impl Chat {
         })
     }
 
-    /// The cards above a chat's composer for messages sent while its agent works (`queued`).
+    /// The cards above a chat's composer for messages sent while its agent works (`queued`). While
+    /// it starts, the messages it starts with stand in the chat already: only its queue waits.
     pub fn queued(
         &self,
         topic: Option<&str>,
         running: bool,
         delivers_now: bool,
     ) -> crate::queued::Queued {
+        let starts = topic
+            .and_then(|id| self.state.topics.get(id))
+            .is_some_and(|topic| topic.start.is_some());
         crate::queued::cards(
             self.state.queues.get(&key(topic)),
-            self.list(&key(topic)),
+            if starts { &[] } else { self.list(&key(topic)) },
             running,
             delivers_now,
         )
