@@ -248,6 +248,27 @@ fn rename_and_delete_go_through_agents_requests_after_asking() {
 }
 
 #[test]
+fn once_the_open_chat_is_deleted_a_digit_opens_a_listed_one() {
+    for drawn_since in [false, true] {
+        let mut view = view(&fixture("sync.json")[..1]);
+        view.open_chat("t2");
+        drawn(&mut view, 120, 30);
+        press(&mut view, KeyCode::Delete);
+        press(&mut view, KeyCode::Enter);
+        let request = view.model.outbox.last().unwrap()["request"].clone();
+        view.model.apply(Incoming::Frame(
+            json!({"type": "agents_result", "request": request, "ok": true, "value": {}}),
+        ));
+        assert_eq!(view.model.open, None);
+        if drawn_since {
+            drawn(&mut view, 120, 30);
+        }
+        press(&mut view, KeyCode::Char('2'));
+        assert_eq!(view.model.open.as_deref(), Some("t1"));
+    }
+}
+
+#[test]
 fn in_the_list_rename_and_delete_act_on_the_selected_row_not_the_open_chat() {
     let mut view = view(&fixture("sync.json")[..1]);
     view.open_chat("t2");

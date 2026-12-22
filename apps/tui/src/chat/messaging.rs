@@ -328,9 +328,12 @@ impl ChatView {
         let Some(index) = digit.to_digit(10).filter(|d| *d > 0) else {
             return false;
         };
-        // No digit is meant for a chat not drawn yet.
-        let drawn = self.drawn.as_ref().map(|drawn| &drawn.topic);
-        if drawn.is_none() || drawn != self.model.open.as_ref() {
+        // With no chat open, as after its deletion, a digit is the list's.
+        let Some(open) = &self.model.open else {
+            return false;
+        };
+        // None is meant for a chat not drawn yet.
+        if self.drawn.as_ref().is_none_or(|drawn| drawn.topic != *open) {
             return true;
         }
         let Some(card) = self.asking_card().cloned() else {
