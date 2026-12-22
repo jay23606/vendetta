@@ -719,7 +719,9 @@ final class AppModelTests: XCTestCase {
         let unmuted = await wait { model.listing.topics["t-running"]?.muted == false }
         XCTAssertTrue(unmuted)
         for part in [sections.live, sections.ended, sections.muted] {
-            XCTAssertEqual(part.map(model.active), part.map(model.active).sorted(by: >), "each newest first by the time its rows show")
+            // One without a time is only starting, and leads.
+            let times = part.map(model.active).map { $0.timeIntervalSince1970 == 0 ? .distantFuture : $0 }
+            XCTAssertEqual(times, times.sorted(by: >), "each newest first by the time its rows show")
         }
         let moved = model.historySections("")
         XCTAssertTrue(moved.live.contains { $0.topic == "t-running" })

@@ -173,11 +173,15 @@ struct DashboardCardView: View {
         }
         if !agent.project.isEmpty {
             Divider()
-            Button { model.show(.project(agent.project)) } label: { Label("Open project", systemImage: "folder") }
-            Button { model.newAgentAsk = NewAgentAsk(project: agent.project, draft: nil) } label: {
-                Label("New agent in \(agent.project)", systemImage: "plus")
+            // Its chat's own group, as another person may share a project of the same name.
+            let project = chat?.group.flatMap { model.listing.groups[$0]?.name } ?? agent.project
+            Button { model.show(.project(project)) } label: { Label("Open project", systemImage: "folder") }
+            Button { model.newAgentAsk = NewAgentAsk(project: project, draft: nil) } label: {
+                Label("New agent in \(project)", systemImage: "plus")
             }
-            ProjectColorMenu(project: agent.project)
+            if let target = model.colorTarget(project, group: chat?.group) {
+                ProjectColorMenu(project: target.project, person: target.person)
+            }
         }
         // A chat's own menu deletes it; an ended conversation without one here asks here.
         if chat == nil, let deletion {
@@ -358,7 +362,7 @@ struct CardBody: View, Equatable {
         HStack(spacing: 6) {
             if let picture { OwnPicture(picture: picture, size: 20) }
             Text(agent.title)
-                .font(state.waits || unread != nil ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                .font(state.waitsOnOwner || unread != nil ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
                 .foregroundStyle(ended ? Quiet.muted : Quiet.ink)
                 .lineLimit(1)
             if pinned { PinnedMark() }
@@ -374,7 +378,7 @@ struct CardBody: View, Equatable {
 
     /// What it asks, whole; what it is doing; or its last reply.
     @ViewBuilder private var line: some View {
-        if state.waits {
+        if state.waitsOnOwner {
             AskLine(text: words.ask ?? agent.detail)
         } else if state == .running || state == .starting {
             let text = doing ?? agent.detail

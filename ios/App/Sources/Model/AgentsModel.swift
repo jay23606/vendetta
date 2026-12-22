@@ -990,9 +990,10 @@ extension AppModel {
     }
 
     /// When a conversation was last active, as its row says it: its chat's activity, as the list counts it;
-    /// without a chat, what history gives.
+    /// without one, what history gives.
     func active(_ entry: HistoryEntry) -> Date {
-        entry.topic.flatMap { listing.topics[$0] }.map { Date(timeIntervalSince1970: Double(listing.lastActive($0)) / 1000) } ?? entry.updated
+        let chat = entry.topic.flatMap { listing.topics[$0] }.map { listing.lastActive($0) } ?? 0
+        return chat == 0 ? entry.updated : Date(timeIntervalSince1970: Double(chat) / 1000)
     }
 
     /// History as its screen lists it, for a search or none.

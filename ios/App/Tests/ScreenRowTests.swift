@@ -321,6 +321,24 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ContinuousClock.now - changed, .milliseconds(Kit.constants.answerGuardMs))
     }
 
+    /// What a project's heading counts as waiting is known before it draws.
+    func testAHeadingAsksTheKitNothing() {
+        let summary = ProjectSummary(
+            name: "p", counts: [.init(state: .limited, count: 1), .init(state: .approval, count: 2), .init(state: .running, count: 3)], exited: 0, chats: [])
+        _ = summary.waiting
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        let before = KitCalls.count
+        for _ in 0..<10 { XCTAssertEqual(summary.waiting.counts.map(\.state), [.limited, .approval]) }
+        XCTAssertEqual(KitCalls.count, before)
+    }
+
+    /// The bar's Filter button takes a title's room as its icons do.
+    func testATitleCountsEveryButtonBesideIt() {
+        XCTAssertTrue(PhoneHeader.fits("Changes to review now", icons: 1, width: 390))
+        XCTAssertFalse(PhoneHeader.fits("Changes to review now", icons: 3, width: 390))
+    }
+
     /// Schedules with no time ahead: those run on demand apart from those whose hours never come.
     func testSchedulesWithNoTimeAheadSayWhy() {
         let hand = Schedule(id: "hand", onDemand: true)
