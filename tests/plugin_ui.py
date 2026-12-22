@@ -271,11 +271,13 @@ def main():
             record.with_suffix('.tmp').replace(record)
             (root / 'notes-killed').write_text('')
             os.kill(pid_of(notes), signal.SIGKILL)
+            # Either comes first.
             frames = []
+            gone = lambda f: f['type'] == 'ui' and not any(c['plugin'] == 'notes' for c in f['contributions'])
             device.until(lambda f: frames.append(f) or (f['type'] == 'ui_page' and f.get('plugin') == 'notes'
                                                         and f.get('gone')), 'the notes page closing')
-            device.until(lambda f: frames.append(f) or (f['type'] == 'ui' and not any(
-                c['plugin'] == 'notes' for c in f['contributions'])), 'the notes contributions going')
+            if not any(gone(f) for f in frames):
+                device.until(lambda f: frames.append(f) or gone(f), 'the notes contributions going')
             time.sleep(3)  # sleep-ok: a window in which a closed page must get no patch
             device.sock.settimeout(.5)
             try:
