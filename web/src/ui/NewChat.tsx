@@ -82,8 +82,9 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     field.current?.focus();
     return () => void recorder.finish(true);
   }, [recorder]);
+  // Asked on every opening, as on iOS: a new model may have come since.
   useEffect(() => {
-    if (online && !store.launchOptions) void store.refreshLaunchOptions();
+    if (online) void store.refreshLaunchOptions();
   }, [online]);
   useEffect(() => writeLocal(DRAFT, text), [text]);
 

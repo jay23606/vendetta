@@ -143,6 +143,10 @@ fn a_pending_question_refuses_ordinary_input() {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS names a script's process after its shell, so no harness detects it"
+)]
 fn stop_sends_one_sigterm_a_guard_spares_dialogs_and_a_gone_handle_refuses_all() {
     let world = World::new();
     let work = world.project("work");
@@ -221,6 +225,10 @@ fn stop_sends_one_sigterm_a_guard_spares_dialogs_and_a_gone_handle_refuses_all()
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS names a script's process after its shell, so no harness detects it"
+)]
 fn an_agent_that_ignores_stop_reads_stopping_until_force_stop_ends_it_once() {
     // SAFETY: each test runs in a process of its own; no other thread reads it yet.
     unsafe { std::env::set_var("VENDETTA_TEST_CLOSE_EXIT_MS", "300") };

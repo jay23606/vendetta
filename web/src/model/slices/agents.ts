@@ -7,7 +7,7 @@ import { obj, str } from "../../kit/models";
 import { type HistoryEntry, type ProjectSession, RESUME_WAIT, parseHistory, parseProjects, resumeKey, stillResuming, tagged } from "../../kit/support";
 import { type PictureChoice, avatarArgs } from "../../kit/avatar";
 import { type Mention, agentMention, mentionedAgents, taskMention } from "../../kit/mentions";
-import { type Choice as LaunchPick, type LaunchProvider, type Login, choiceArgs, choiceSummary, parseChoiceChange, parseLaunchOptions, parseTeamChoices, teamChoiceArgs } from "../../kit/launch";
+import { type Choice as LaunchPick, type LaunchProvider, type Login, choiceArgs, choiceSummary, namingFrom, parseChoiceChange, parseLaunchOptions, parseTeamChoices, teamChoiceArgs } from "../../kit/launch";
 import { selectable } from "../../kit/teams";
 import { parseColors, recolored } from "../../kit/colors";
 import { type ProjectFile, changedRefusal, parseProjectFiles } from "../../kit/projectFiles";
@@ -130,7 +130,7 @@ export class AgentsSlice {
     this.launchOptionsPending = (async () => {
       const outcome = await this.call("agents", "options");
       // Without them, new agents start on their providers' defaults.
-      if (outcome.kind === "done") this.launchOptions = parseLaunchOptions(outcome.value, this.harnesses);
+      if (outcome.kind === "done") this.launchOptions = namingFrom(parseLaunchOptions(outcome.value, this.harnesses), this.launchOptions);
       this.launchOptionsPending = undefined;
       this.changed();
     })();

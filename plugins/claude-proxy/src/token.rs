@@ -269,6 +269,12 @@ impl Login {
         (!expired).then_some(token)
     }
 
+    /// The token as it is, unless it expired: never refreshed for this.
+    pub fn unexpired(&self) -> Option<Token> {
+        self.current()
+            .filter(|token| token.expires_ms.is_none_or(|expires| expires > now_ms()))
+    }
+
     /// The periodic check: refresh ahead while targets are in use.
     pub fn refresh_ahead(self: &Arc<Self>) {
         if self

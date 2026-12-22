@@ -107,7 +107,8 @@ struct AgentInfoSheet: View {
         } message: {
             Text("Any model \(reader.info?.providerName ?? "the agent") takes: one word, as its --model flag names it.")
         }
-        .task { if model.launchOptions == nil { await model.refreshLaunchOptions() } }
+        // Asked on every opening: a new model may have come since.
+        .task { await model.refreshLaunchOptions() }
         // At once, then every 10 seconds while the sheet shows and the app is
         // active; again on coming back to the app or back online.
         .task(id: scenePhase == .active && model.link == .online) {

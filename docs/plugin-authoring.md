@@ -490,6 +490,10 @@ that declares `master` gives `master_command`, its Master launcher (`install::ma
 writes it and passes the arguments, and the worker's configured program as
 `VENDETTA_HARNESS_PROGRAM`, a JSON argv the launcher runs in place of its own name;
 `complete_command`'s and `talk_command`'s requests carry it as `program` the same way).
+`models` says what its picker offers an agent started now: the request carries that start's
+login environment and arguments, and its program (`wire::ModelsRequest`). It answers at once
+with the list it holds. The worker then asks again with `renewed`, for the next ask: a stale
+list is renewed first (`listing::Keeper`).
 A harness whose sub-agents leave records of their own gives `subagents`: those its
 session runs now, read with each progress read (Codex reads its spawned agents' rollouts).
 An extension on the interactive bridge lists them live with its `subagents` option instead.

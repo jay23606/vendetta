@@ -242,9 +242,10 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
             .starts_with("vendetta:worker:")
     );
     let from_a = || {
+        // It may be listed before it reported its conversation.
         agents_of(&a, &ids["b"])
             .into_iter()
-            .find(|listed| listed["worker"]["pid"] == agent.pid)
+            .find(|listed| listed["worker"]["pid"] == agent.pid && listed["session_id"] != "")
     };
     let seen = wait(|| format!("A sees B's agent: {:?}", agents(&a)), from_a);
     assert!(
@@ -519,7 +520,7 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
         || {
             agents_of(&a, &ids["b"])
                 .into_iter()
-                .find(|listed| listed["worker"]["pid"] == second.pid)
+                .find(|listed| listed["worker"]["pid"] == second.pid && listed["session_id"] != "")
         },
     );
     let stopped = a.call("close_agent", json!({"id": target["id"]}));

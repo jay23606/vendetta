@@ -49,9 +49,10 @@ FOLDERS = ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')
 MARK = 'VENDETTA_OWN_FOLDERS'
 # Where the core names files after a worker's state folder: `HASH.sock`, `HASH-tmux.sock`...
 WATCHED = ('control', 'harnesses', 'terminals')
-# The longest XDG_STATE_HOME whose native bridges' sockets fit a Unix socket path: 107 bytes,
-# less `/vendetta/interactive/` and the longest socket name (native.rs `LONGEST_SOCKET_NAME`).
-MAX_STATE = 107 - len('/vendetta/interactive/') - 50
+# The longest XDG_STATE_HOME whose native bridges' sockets fit a Unix socket path, less
+# `/vendetta/interactive/` and the longest socket name (native.rs `MAX_SOCKET_PATH` and
+# `LONGEST_SOCKET_NAME`).
+MAX_STATE = (103 - 44 if sys.platform == 'darwin' else 107 - 50) - len('/vendetta/interactive/')
 SAMPLE_SECONDS = float(os.environ.get('VENDETTA_TEST_OWN_FOLDERS_MS', '300')) / 1000
 
 

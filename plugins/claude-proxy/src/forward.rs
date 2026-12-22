@@ -18,8 +18,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_socket_proxy::http::{
-    BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head_until,
-    read_response_head, relay, request_framing,
+    BODY_READ, Framing, HEAD_READ, LOGIN_AS_IS, MAX_BODY, Upstream, discard, framing, header,
+    read_head_until, read_response_head, relay, request_framing,
 };
 pub use vendetta_socket_proxy::http::{HEAD_DEADLINE, HEAD_IDLE};
 
@@ -27,12 +27,15 @@ pub const OAUTH_BETA: &str = "oauth-2025-04-20";
 /// Usage is read from SSE lines and JSON bodies up to this size.
 const MAX_TAP: usize = 1024 * 1024;
 
+/// The models the login lists.
+const MODELS: &str = "/v1/models";
+
 /// What the proxy forwards: method and path, the query aside.
 pub const ALLOWED: [(&str, &str); 5] = [
     ("POST", "/v1/messages"),
     ("POST", "/v1/messages/count_tokens"),
     ("GET", "/api/claude_code/policy_limits"),
-    ("GET", "/v1/models"),
+    ("GET", MODELS),
     // The login's usage meter, read-only: omp's (#310).
     ("GET", "/api/oauth/usage"),
 ];
@@ -41,7 +44,8 @@ pub const ALLOWED: [(&str, &str); 5] = [
 /// hop-by-hop headers. `x-forwarded-*` go too. `accept-encoding` is set to
 /// identity, so the usage of each response can be read as it passes. The
 /// client's framing headers go too: the proxy states its own.
-const DROPPED: [&str; 15] = [
+const DROPPED: [&str; 16] = [
+    LOGIN_AS_IS,
     "accept-encoding",
     "content-length",
     "transfer-encoding",
@@ -382,7 +386,25 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
                 continue;
             }
         }
-        let Some(token) = context.login.for_request() else {
+        // Vendetta's own read of the model list, which no one waits for: on the
+        // login as it is, and no use of it. An agent's request is always one.
+        let as_is = request.method == "GET"
+            && path == MODELS
+            && header(&request.headers, LOGIN_AS_IS).is_some();
+        let used = || {
+            if !as_is {
+                context
+                    .stats
+                    .last_used_ms
+                    .store(crate::token::now_ms(), Ordering::Relaxed);
+            }
+        };
+        let token = if as_is {
+            context.login.unexpired()
+        } else {
+            context.login.for_request()
+        };
+        let Some(token) = token else {
             discard(request_framing, &mut reader)?;
             respond(
                 reader.get_mut(),
@@ -421,10 +443,7 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
                 }
             };
             drop(token);
-            context
-                .stats
-                .last_used_ms
-                .store(crate::token::now_ms(), Ordering::Relaxed);
+            used();
             answer.send(reader.get_mut())?;
             log(answer.status, answer.body.len() as u64);
             continue;
@@ -446,10 +465,7 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
             }
         };
         context.stats.requests.fetch_add(1, Ordering::Relaxed);
-        context
-            .stats
-            .last_used_ms
-            .store(crate::token::now_ms(), Ordering::Relaxed);
+        used();
         let mut upstream = BufReader::with_capacity(64 * 1024, upstream);
         let headers = rewrite(
             &request.headers,
@@ -540,10 +556,7 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
             .stats
             .output_tokens
             .fetch_add(usage.output, Ordering::Relaxed);
-        context
-            .stats
-            .last_used_ms
-            .store(crate::token::now_ms(), Ordering::Relaxed);
+        used();
         log(status, bytes);
         if response_framing == Framing::Close || context.draining.load(Ordering::Acquire) {
             return Ok(());

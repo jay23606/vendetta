@@ -279,10 +279,10 @@ mod tests {
         fn model_command(&self, model: &str) -> String {
             format!("/switch {model}")
         }
-        fn models(&self, environment: &[String]) -> Vec<crate::wire::OfferedModel> {
+        fn models(&self, request: &crate::wire::ModelsRequest) -> Vec<crate::wire::OfferedModel> {
             vec![crate::wire::OfferedModel {
-                id: format!("model-{}", environment.len()),
-                name: format!("Model {}", environment.len()),
+                id: format!("model-{}", request.environment.len()),
+                name: format!("Model {}", request.environment.len()),
                 login: None,
                 source: None,
             }]
@@ -472,7 +472,12 @@ mod tests {
                 ["/switch big", "/effort low"]
             );
             assert_eq!(
-                harness.models(&["A=1".into(), "B=2".into()]).unwrap(),
+                harness
+                    .models(&crate::wire::ModelsRequest {
+                        environment: vec!["A=1".into(), "B=2".into()],
+                        ..Default::default()
+                    })
+                    .unwrap(),
                 [crate::wire::OfferedModel {
                     id: "model-2".into(),
                     name: "Model 2".into(),
@@ -523,7 +528,7 @@ mod tests {
             assert!(error(harness.live_commands(&choice)).contains("cannot change"));
             let profile: Profile = serde_json::from_value(json!({"provider": "agy"})).unwrap();
             assert!(error(harness.check_profile(&profile)).contains("no session profiles"));
-            assert!(harness.models(&[]).unwrap().is_empty());
+            assert!(harness.models(&Default::default()).unwrap().is_empty());
         });
     }
 
