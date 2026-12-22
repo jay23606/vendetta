@@ -36,6 +36,9 @@ const OS: Record<string, string> = { [WORKER.id]: "linux", [VM.id]: "macos" };
 /** The coordinator's topics a late snapshot left without `fleet_key`. */
 let unnamed: object[] = [];
 
+/** The name a coordinator's app gives the worker it is relayed through, its places too; none elsewhere, where that worker is `host`. */
+export const relayed = (): string | undefined => (fleet.on && !fleet.paired ? WORKER.name : undefined);
+
 /** The demo world's hosts: desk, and a Mac the app reaches through it. */
 export function demoHosts(mac: string) {
   fleet.on = true;
