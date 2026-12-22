@@ -211,6 +211,10 @@ final class FoldedTeamTests: XCTestCase {
         XCTAssertFalse(folds.contains("lead"))
         XCTAssertTrue(FoldedTeams(folds.raw).contains("other"))
         XCTAssertEqual(FoldedTeams("").managers, [])
+        // A search opens them all, and a dragged manager's folds until the drop.
+        XCTAssertEqual(folds.shown(searching: "fix", dragged: "x"), FoldedTeams())
+        XCTAssertEqual(folds.shown(searching: " "), folds)
+        XCTAssertEqual(FoldedTeams("a").shown(dragged: "x"), FoldedTeams("a\nx"))
     }
 
     /// A folded team shows no members and says what it hides.
