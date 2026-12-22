@@ -432,6 +432,10 @@ struct CompactTabs: View {
     private func choose(_ tab: HomeTabID) {
         Haptics.select()
         if tab == .voice {
+            // The bar has already moved to Voice, and moves back only when the selection changes.
+            let stays = model.tab
+            model.tab = .voice
+            Task { @MainActor in model.tab = stays }
             model.startVoiceMode(topic: model.homeListing.topics.values.first { $0.master }?.id)
         } else {
             if tab == .tasks && model.tab != .tasks { UserDefaults.standard.set(false, forKey: "tasksCalendar") }
