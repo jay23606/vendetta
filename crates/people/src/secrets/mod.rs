@@ -96,7 +96,10 @@ fn from_admin<R: serde::de::DeserializeOwned>(
     serde_json::from_value(answer).map_err(|_| {
         coded(
             ErrorCode::Failed,
-            &format!("the admin's {scheme} provider answered {method} wrongly"),
+            &format!(
+                "the admin's {scheme} provider answered {method} wrongly{}",
+                providers::unclear(method)
+            ),
         )
     })
 }

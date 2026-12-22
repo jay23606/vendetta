@@ -62,25 +62,38 @@ fn words_are_fixed(scheme: &str) -> bool {
     })
 }
 
+/// What a call of `method` that got no answer, or none that reads, adds: a save may have
+/// happened all the same.
+pub(crate) fn unclear(method: &str) -> &'static str {
+    if [SAVE, crate::people::secrets::SAVE].contains(&method) {
+        "; it may have saved the item, so search before saving again"
+    } else {
+        ""
+    }
+}
+
 /// What a failed call of `method` answers: the provider's code, with its words only where
-/// they are `fixed`, else the code's own. A save the provider never answered may have
-/// happened, which is said.
+/// they are `fixed`, else the code's own. A provider's refusal is never told as the
+/// owner's, nor as what became of a request.
 fn failure(service: &str, method: &str, text: &str, fixed: bool) -> anyhow::Error {
     if let Some(code) = ErrorCode::of(text) {
         let words = text
             .strip_prefix(code.as_str())
             .and_then(|rest| rest.strip_prefix(':'))
             .map_or("", str::trim);
-        return coded(code, if fixed { words } else { "" });
+        let words = match code {
+            _ if fixed && !words.is_empty() => words,
+            ErrorCode::Denied | ErrorCode::Pending | ErrorCode::Expired => {
+                "the password manager refused it"
+            }
+            _ => "",
+        };
+        return coded(code, words);
     }
     if text.starts_with("service_unknown") {
         return coded(ErrorCode::Unavailable, &format!("{service} stopped"));
     }
-    let unclear = if method == SAVE {
-        "; it may have saved the item, so search before saving again"
-    } else {
-        ""
-    };
+    let unclear = unclear(method);
     if text.starts_with("service_gone") {
         coded(
             ErrorCode::Unavailable,
@@ -155,7 +168,7 @@ fn call_for<A: Serialize, R: DeserializeOwned>(
     serde_json::from_value::<R>(answer).map_err(|_| {
         coded(
             ErrorCode::Failed,
-            &format!("{service} answered {method} wrongly"),
+            &format!("{service} answered {method} wrongly{}", unclear(method)),
         )
     })
 }
@@ -284,6 +297,11 @@ mod tests {
         // A code alone, and no code at all, still say something.
         let bare = said("secrets_read_only", true);
         assert!(bare.starts_with("secrets_read_only: "), "{bare}");
+        // Its refusal is not the owner's.
+        for code in ["secrets_denied", "secrets_pending", "secrets_expired"] {
+            let refused = said(&format!("{code}: fixture-value may not write"), false);
+            assert_eq!(refused, format!("{code}: the password manager refused it"));
+        }
         for text in ["service_gone: its plugin stopped", "fixture-value"] {
             let unclear = said(text, true);
             assert!(unclear.contains("may have saved"), "{unclear}");
