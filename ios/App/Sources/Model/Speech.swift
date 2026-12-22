@@ -32,8 +32,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     /// not resume in the gaps.
     var holdsSession = false
     @ObservationIgnored var onFinish: (() -> Void)?
-    /// The phone plays nothing now, as during a call. Without it the reading waits, paused.
-    @ObservationIgnored var onRefused: (() -> Void)?
+    /// The phone played nothing: whether something else, as a call, has the sound, and the reading comes again.
+    /// Where nothing has, the phone's voice reads it. Without this the reading waits, paused.
+    @ObservationIgnored var onRefused: (() -> Bool)?
     /// Asks the server to read text aloud, handing over each piece's audio as
     /// it arrives with the whole reading's estimated length; true once every
     /// piece arrived. Nil without a voice service.
@@ -160,7 +161,16 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
             return
         }
         let attempt = generation
-        Task { if attempt == generation { onRefused() } }
+        Task {
+            guard attempt == generation, !onRefused(), attempt == generation, let reading = current else { return }
+            // What came of the server's reading, and what still comes of it, goes.
+            stop(notify: false)
+            generation += 1
+            current = reading
+            SoundFocus.claim(self) { [weak self] in self?.stop() }
+            activate()
+            speakOnDevice(reading.text)
+        }
     }
 
     private func activate() {

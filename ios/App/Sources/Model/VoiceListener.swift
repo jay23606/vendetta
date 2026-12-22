@@ -246,8 +246,12 @@ final class SpeechListener: VoiceInput {
         guard fallback == nil, recognizer != nil else { return }
         if on {
             // A finished turn waits for `finish`.
-            guard !inTurn else { return }
-            if engine?.isRunning != true {
+            guard !inTurn || monitoring else { return }
+            if engine?.isRunning == true {
+                guard !monitoring else { return }
+            } else {
+                // The microphone went, with what listened over the reading.
+                stopTurn()
                 closeEngine()
                 guard (try? open()) == true else { return }
             }

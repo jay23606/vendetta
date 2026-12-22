@@ -164,6 +164,14 @@ extension AppModelTests {
         says(gone)
         let again = await wait { voice.read.count == first.count + 1 && model.speaker.speaking }
         XCTAssertTrue(again, "read again on the speaker")
+        // A player that fails with no call about: the phone's voice reads on, and the line is not muted.
+        free = true
+        model.speaker.refused()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(voice.phase, .speaking)
+        XCTAssertTrue(model.speaker.speaking)
+        XCTAssertFalse(model.speaker.seekable)
+        free = false
         // A call the player hears of before the app does.
         model.speaker.refused()
         let muted = await wait { voice.phase == .muted && !model.speaker.speaking }

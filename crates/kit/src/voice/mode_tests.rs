@@ -1423,11 +1423,88 @@ fn the_screen_is_the_owners_only_while_something_there_waits() {
     // A question answered as the agent went quiet, too.
     let mut line = working(VoiceModeOptions::default());
     line.frame(question(&line, "5001", false));
-    line.agent("question");
     line.agent("idle");
     assert_eq!(line.phase(), VoiceModePhase::NeedsScreen, "still open");
     line.frame(question(&line, "5001", true));
     assert_eq!(line.phase(), VoiceModePhase::Listening);
+    // The agent stopped or exited, and its card never closed.
+    for (seen, now) in [("question", "idle"), ("running", "exited")] {
+        let mut line = working(VoiceModeOptions::default());
+        line.frame(question(&line, "5001", false));
+        line.agent(seen);
+        assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+        line.agent(now);
+        assert_eq!(line.phase(), VoiceModePhase::Listening, "{now}");
+    }
+}
+
+#[test]
+fn a_card_that_closed_with_the_question_still_in_the_terminal_keeps_the_screen() {
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    line.frame(question(&line, "5001", true));
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    let id = line.reply("A it is.");
+    assert_eq!(line.speaking, Some(id));
+    // What it asks next is an approval: said too.
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    line.agent("approval");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    assert_eq!(line.spoken_text.as_deref(), Some(APPROVAL_NOTICE));
+}
+
+#[test]
+fn an_answer_in_the_chat_has_the_line_wait_once_the_agent_works_on() {
+    for options in [VoiceModeOptions::default(), command_line()] {
+        let mut line = working(options);
+        line.frame(question(&line, "5001", false));
+        line.agent("idle");
+        line.frame(question(&line, "5001", true));
+        assert_eq!(line.phase(), VoiceModePhase::Listening);
+        line.agent("running");
+        assert_eq!(line.phase(), VoiceModePhase::Waiting);
+        let id = line.reply("A it is.");
+        assert_eq!(line.speaking, Some(id));
+        // Only once: what the agent does later has its own rules.
+        line.agent("idle");
+        line.heard_all();
+        assert_eq!(line.phase(), VoiceModePhase::Listening);
+        line.agent("running");
+        assert_eq!(line.phase(), VoiceModePhase::Listening);
+    }
+}
+
+#[test]
+fn a_question_before_the_owner_said_anything_takes_the_screen_of_an_open_line() {
+    let mut line = Line::new(command_line());
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    assert_eq!(line.spoken_text.as_deref(), Some(QUESTION_NOTICE));
+    line.agent("running");
+    let id = line.reply("A it is.");
+    assert_eq!(line.speaking, Some(id));
+}
+
+#[test]
+fn a_turn_that_finishes_after_voice_mode_ended_opens_no_microphone() {
+    let mut line = working(command_line());
+    let actions = line.voice.heard();
+    line.run(actions);
+    // The microphone still closes the turn as a reading begins and the owner ends voice mode.
+    let _ = line.voice.input_ended(8.0);
+    let _ = line
+        .voice
+        .say(&line.chat, "readback".into(), "Said.".into());
+    assert_eq!(line.phase(), VoiceModePhase::Speaking);
+    let _ = line.voice.end();
+    let actions = line.voice.finished(&line.chat, true, None);
+    assert_eq!(actions, vec![VoiceModeAction::SendVoice]);
 }
 
 #[test]
@@ -1462,8 +1539,8 @@ fn a_question_still_open_has_the_screen_again_after_a_call_or_a_mute() {
         line.run(actions);
         assert_eq!(line.voice.view().waiting, 1);
         line.frame(question(&line, "5001", true));
-        assert_eq!(line.voice.view().waiting, 0);
         line.agent("idle");
+        assert_eq!(line.voice.view().waiting, 0);
         let actions = line.voice.set_muted(&line.chat, false);
         line.run(actions);
         assert_eq!(line.phase(), VoiceModePhase::Listening);

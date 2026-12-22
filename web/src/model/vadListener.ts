@@ -208,7 +208,6 @@ export class VadListener implements VoiceInput {
   /** Opens the microphone to hear the owner over a reading, unless something else came first. */
   private reopen() {
     const generation = this.generation;
-    this.closed = false;
     void this.open().then((opened) => {
       if (opened === "open" && generation === this.generation) this.monitor(true);
     });
@@ -358,6 +357,8 @@ export class VadListener implements VoiceInput {
   monitor(on: boolean) {
     if (this.fallback) return;
     if (on) {
+      // Voice mode ended: only a new start opens a microphone.
+      if (this.closed) return;
       // A finished turn waits here for `finish`.
       if (this.media && this.lostAt !== undefined) return;
       if (!this.context) return this.reopen();

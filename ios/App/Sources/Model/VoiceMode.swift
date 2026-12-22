@@ -168,7 +168,11 @@ final class VoiceMode {
         speaker.holdsSession = true
         speaker.onFinish = { [weak self] in self?.reading { $0.spoke(chat: $1) } }
         // Something else has the sound: read once it is back.
-        speaker.onRefused = { [weak self] in self?.reading { $0.interrupted(chat: $1, on: true) } }
+        speaker.onRefused = { [weak self] in
+            guard let self, !soundIsFree() else { return false }
+            reading { $0.interrupted(chat: $1, on: true) }
+            return true
+        }
         input.onHeard = { [weak self] in
             guard let self else { return }
             run(engine.heard())

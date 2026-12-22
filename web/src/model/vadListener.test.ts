@@ -179,6 +179,15 @@ test("a reading that begins without a microphone opens one to hear the owner ove
   expect(events).toEqual(["barged", "heard"]);
 });
 
+test("a reading asked to be listened over after the close opens no microphone", async () => {
+  const { input } = listener();
+  await input.start();
+  input.close();
+  input.monitor(true);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(live()).toBe(0);
+});
+
 test("a finished turn whose microphone went is kept through a reading, which is listened over once it has gone", async () => {
   const { input, events } = listener();
   await input.start();

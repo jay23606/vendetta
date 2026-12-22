@@ -109,7 +109,7 @@ Voice mode does not answer questions or approvals for you.
 
 Answer the card in the chat (or the approval where it is asked). Until then voice mode does not listen or read. Once it is answered, voice mode goes on: it waits while the agent works, and listens when the agent is done.
 
-If the agent stops or exits without a reply, voice mode goes back to listening.
+A question you leave open in the agent's terminal still needs you there. If the agent stops or exits without a reply, voice mode goes back to listening.
 
 ## Voice calls
 
