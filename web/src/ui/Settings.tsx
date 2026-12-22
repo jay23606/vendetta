@@ -1,6 +1,6 @@
 // Settings and pairing.
-import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Rows3, Server, Sun, Unlink, Users, Volume2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Pipette, Volume2 } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ALERT_SOUNDS, alertLabel } from "../kit/alerts";
 import { type PairingLink, enteredPairing, parsePairingLink, sameOriginServer } from "../kit/support";
 import { PROJECT_LIMITS, store, useApp } from "../model/store";
@@ -58,13 +58,10 @@ export function Pairing() {
           <Logo size={20} />
           vendetta
         </h1>
-        <h2 className="pairing__title">Pair with Vendetta</h2>
-        <p className="pairing__lead muted">Ask whoever set up Vendetta for you for a pairing link or code.</p>
-        {/* The command is for whoever runs Vendetta themselves, not the person they pair. */}
-        <details className="pairing__self small muted">
-          <summary>Set it up yourself</summary>
-          On the computer Vendetta runs on, run <code>vendetta app pair</code> and paste the link it prints.
-        </details>
+        <div className="pairing__intro">
+          <h2>Pair with Vendetta</h2>
+          <p>Ask whoever set up Vendetta for you for a pairing link or code.</p>
+        </div>
         <form
           className="form"
           onSubmit={(e) => {
@@ -74,32 +71,67 @@ export function Pairing() {
         >
           <label className="field">
             <span className="field__label">Pairing code or link</span>
-            <input className="mono" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCDE-FGHJK-LMNPQ-RSTUV" spellCheck={false} autoComplete="one-time-code" />
+            <input className="mono" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCDE-FGHJK-LMNPQ-RSTUV" spellCheck={false} autoComplete="one-time-code" aria-invalid={!!error} />
           </label>
-          {otherServer ? (
+          {otherServer && (
             <label className="field">
               <span className="field__label">Server</span>
               <input value={server} onChange={(e) => setServer(e.target.value)} placeholder="Server, e.g. vendetta.tailnet.ts.net" spellCheck={false} autoComplete="url" inputMode="url" />
             </label>
-          ) : (
+          )}
+          {error && (
+            <p className="pairing__error" role="alert">
+              {error}
+            </p>
+          )}
+          <Button type="submit" variant="primary" disabled={!code.trim() || busy} busy={busy && link.kind !== "refused"}>
+            Pair
+          </Button>
+          {!otherServer && (
             <Button size="sm" variant="ghost" className="pairing__other" onClick={() => setOtherServer(true)}>
               {hostHere ? `Another server… (now ${hostHere})` : "Another server…"}
             </Button>
           )}
-          <Button type="submit" variant="primary" icon={<Link2 size={16} />} disabled={!code.trim() || busy} busy={busy && link.kind !== "refused"}>
-            Pair
-          </Button>
         </form>
-        {error && (
-          <p className="pairing__error" role="alert">
-            {error}
-          </p>
-        )}
-        <p className="muted small">The token is kept in this browser only.</p>
+        <div className="pairing__more">
+          {/* The command is for whoever runs Vendetta themselves, not the person they pair. */}
+          <details>
+            <summary>Set it up yourself</summary>
+            On the computer Vendetta runs on, run <code>vendetta app pair</code> and paste the link it prints.
+          </details>
+          <p>The token is kept in this browser only.</p>
+        </div>
       </div>
     </main>
   );
 }
+
+/** One setting: its name, a line when the name isn't enough, and its control at the end. */
+export function SettingRow({ title, children, control, below }: { title: ReactNode; children?: ReactNode; control?: ReactNode; /** Under the words, across the row. */ below?: ReactNode }) {
+  return (
+    <div className="item setting">
+      <div className="item__body">
+        <span className="item__title">{title}</span>
+        {children && <span className="item__sub is-prose">{children}</span>}
+        {below}
+      </div>
+      {control && <div className="item__control">{control}</div>}
+    </div>
+  );
+}
+
+/** Settings under one name; `note` says what holds for all of them. */
+function SettingGroup({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section>
+      <SectionLabel title={title} />
+      {note && <p className="settings__scope">{note}</p>}
+      <div className="rows">{children}</div>
+    </section>
+  );
+}
+
+const HERE = "Only this browser.";
 
 const ACCENTS = ["default", "teal", "blue", "indigo", "purple", "pink", "red", "orange", "green", "graphite"];
 
@@ -108,11 +140,9 @@ function AccentPicker() {
   const accent = useApp((s) => s.accent);
   const custom = useApp((s) => s.accentCustom);
   return (
-    <div className="setting setting--stacked">
-      <span className="setting__text">
-        <strong>App color</strong>
-        <span className="small muted">Buttons, links, your messages, and highlights.</span>
-      </span>
+    <SettingRow
+      title="App color"
+      control={
       <div className="swatches" role="radiogroup" aria-label="App color">
         {ACCENTS.map((choice) => (
           <button
@@ -125,15 +155,18 @@ function AccentPicker() {
             className={cx("swatch", `swatch--${choice}`, accent === choice && "is-selected")}
             onClick={() => store.setAccent(choice)}
           >
-            {accent === choice && <Check size={14} strokeWidth={3} aria-hidden />}
+            {accent === choice && <Check size={12} strokeWidth={3} aria-hidden />}
           </button>
         ))}
         <label className={cx("swatch", "swatch--custom", accent === "custom" && "is-selected")} title="Custom color" style={{ ["--accent-base" as string]: custom }}>
           <input type="color" value={custom} aria-label="Custom color" onChange={(e) => store.setAccent("custom", e.target.value)} />
-          {accent === "custom" ? <Check size={14} strokeWidth={3} aria-hidden /> : <Palette size={16} aria-hidden />}
+          {accent === "custom" ? <Check size={12} strokeWidth={3} aria-hidden /> : <Pipette size={12} aria-hidden />}
         </label>
       </div>
-    </div>
+      }
+    >
+      Buttons, switches, and focus. Your own messages and links stay blue.
+    </SettingRow>
   );
 }
 
@@ -183,245 +216,190 @@ export function Settings({ section }: { section?: "shortcuts" }) {
         <h1>Settings</h1>
       </header>
       <div className="screen__body">
-        <div className="settings">
-          <section className="panel">
-            <SectionLabel title="Connection" />
-            <div className="setting">
-              <Server size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>{host}</strong>
-                <span className={cx("small", link.kind === "online" ? "tone-live-text" : link.kind === "refused" ? "tone-alarm-text" : "muted")}>
-                  {link.kind === "connecting" && <Spinner size={12} />} {status}
-                </span>
-              </div>
-              <Button size="sm" icon={<RotateCw size={14} />} onClick={() => store.reconnectNow()}>
-                Reconnect
-              </Button>
-            </div>
-            {device && (
-              <div className="setting">
-                <Monitor size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>This browser</strong>
-                  <span className="mono small muted">{device}</span>
-                </div>
-              </div>
-            )}
-          </section>
-          <section className="panel">
-            <SectionLabel title="Appearance" />
-            <div className="setting">
-              <span className="setting__text">
-                <strong>Theme</strong>
+        <div className="screen__col settings">
+          <SettingGroup title="Connection">
+            <SettingRow
+              title={host}
+              control={
+                <Button size="sm" onClick={() => store.reconnectNow()}>
+                  Reconnect
+                </Button>
+              }
+            >
+              <span className={cx(link.kind === "online" ? "tone-live-text" : link.kind === "refused" && "tone-alarm-text")}>
+                {link.kind === "connecting" && <Spinner size={12} />} {status}
               </span>
-              <Segmented
-                label="Theme"
-                value={appearance}
-                onChange={(v) => store.setAppearance(v)}
-                options={[
-                  { value: "system", label: <><Monitor size={14} aria-hidden /> System</> },
-                  { value: "light", label: <><Sun size={14} aria-hidden /> Light</> },
-                  { value: "dark", label: <><Moon size={14} aria-hidden /> Dark</> },
-                ]}
-              />
-            </div>
-            <div className="setting">
-              <Rows3 size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>Row size</strong>
-                <span className="small muted">How tall the chat list’s rows are. Only this browser.</span>
-              </div>
-              <Segmented
-                label="Row size"
-                value={rowSize}
-                onChange={(v) => store.setRowSize(v)}
-                options={[
-                  { value: "compact", label: "Compact" },
-                  { value: "regular", label: "Regular" },
-                  { value: "large", label: "Large" },
-                ]}
-              />
-            </div>
-          </section>
-          <section className="panel">
-            <SectionLabel title="Color" />
+            </SettingRow>
+            {device && (
+              <SettingRow title="This browser">
+                <span className="mono small">{device}</span>
+              </SettingRow>
+            )}
+          </SettingGroup>
+          <SettingGroup title="Appearance" note={HERE}>
+            <SettingRow
+              title="Theme"
+              control={
+                <Segmented
+                  label="Theme"
+                  value={appearance}
+                  onChange={(v) => store.setAppearance(v)}
+                  options={[
+                    { value: "system", label: "System" },
+                    { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
+                  ]}
+                />
+              }
+            />
+            <SettingRow
+              title="Row size"
+              control={
+                <Segmented
+                  label="Row size"
+                  value={rowSize}
+                  onChange={(v) => store.setRowSize(v)}
+                  options={[
+                    { value: "compact", label: "Compact" },
+                    { value: "regular", label: "Regular" },
+                    { value: "large", label: "Large" },
+                  ]}
+                />
+              }
+            >
+              How tall the chat list’s rows are.
+            </SettingRow>
             <AccentPicker />
-            <div className="setting">
-              <Paintbrush size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>Match project colors</strong>
-                <span className="small muted">A chat takes its team’s color, or its project’s, and a project’s pages take the project’s.</span>
-              </div>
-              <Switch checked={matchProjects} label="Match project colors" onChange={(on) => store.setMatchProjects(on)} />
-            </div>
-          </section>
-          <section className="panel">
-              <SectionLabel title="Chats" />
-              <div className="setting">
-                <Layers size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>Agents per project</strong>
-                  <span className="small muted">Each project lists this many agents before See all.</span>
-                </div>
-                <select className="setting__select" value={projectLimit} onChange={(e) => store.setProjectLimit(Number(e.target.value))} aria-label="Agents per project">
+            <SettingRow title="Match project colors" control={<Switch checked={matchProjects} label="Match project colors" onChange={(on) => store.setMatchProjects(on)} />}>
+              A chat takes its team’s color, or its project’s, and a project’s pages take the project’s.
+            </SettingRow>
+          </SettingGroup>
+          <SettingGroup title="Chats" note={HERE}>
+            <SettingRow
+              title="Agents per project"
+              control={
+                <select className="settings__select" value={projectLimit} onChange={(e) => store.setProjectLimit(Number(e.target.value))} aria-label="Agents per project">
                   {PROJECT_LIMITS.map((limit) => (
                     <option key={limit} value={limit}>
                       {limit === 0 ? "All" : limit}
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="setting">
-                <Layers size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>Projects follow the open chat</strong>
-                  <span className="small muted">The open chat's project shows all its agents and the others fold to their names; at home every project is folded. Only this browser.</span>
+              }
+            >
+              How many each project lists before See all.
+            </SettingRow>
+            <SettingRow title="Projects follow the open chat" control={<Switch checked={followProjects} label="Projects follow the open chat" onChange={(on) => store.setFollowProjects(on)} />}>
+              The open chat’s project lists all its agents, and the others fold to their names.
+            </SettingRow>
+            <SettingRow title="Show thinking" control={<Switch checked={showThinking} label="Show thinking" onChange={(on) => store.setShowThinking(on)} />}>
+              The agent’s reasoning between replies. It is never read aloud.
+            </SettingRow>
+            <SettingRow title="Show tool calls" control={<Switch checked={showToolCalls} label="Show tool calls" onChange={(on) => store.setShowToolCalls(on)} />}>
+              A line for each, between the replies.
+            </SettingRow>
+            <SettingRow title="Show live diffs" control={<Switch checked={showLiveDiffs} label="Show live diffs" onChange={(on) => store.setShowLiveDiffs(on)} />}>
+              Code changes while the agent makes them. While off, nothing is sent for them.
+            </SettingRow>
+          </SettingGroup>
+          <SettingGroup title="Notifications">
+            <SettingRow
+              title="Desktop notifications"
+              control={
+                <Switch
+                  checked={notifications && permission === "granted"}
+                  label="Desktop notifications"
+                  disabled={permission === "denied" || permission === "unsupported"}
+                  onChange={async (on) => {
+                    if (on) setPermission(await store.enableNotifications());
+                    else store.disableNotifications();
+                  }}
+                />
+              }
+            >
+              {permission === "denied"
+                ? "Blocked in the browser’s site settings."
+                : permission === "unsupported"
+                  ? "This browser has no notifications."
+                  : "New messages while this tab is hidden or on another chat. A focused tab also quiets the phone."}
+            </SettingRow>
+            <SettingRow
+              title="Push notifications"
+              control={
+                <Switch
+                  checked={push && !pushProblem}
+                  label="Push notifications"
+                  onChange={async (on) => {
+                    if (on) await store.enablePush();
+                    else await store.disablePush();
+                    if ("Notification" in window) setPermission(Notification.permission);
+                  }}
+                />
+              }
+            >
+              {pushProblem ? <span className="push-problem">{pushProblem}</span> : "Messages, questions, and alerts reach this browser with no tab open. A click opens the chat."}
+            </SettingRow>
+            <SettingRow title="Manager updates" control={<Switch checked={!!managerUpdates} label="Manager updates" disabled={managerUpdates === undefined} onChange={(on) => void store.setManagerUpdates(on)} />}>
+              A manager’s replies to its team’s updates alert you too. While off, they fold in its chat. Each manager’s menu can override this.
+            </SettingRow>
+          </SettingGroup>
+          <SettingGroup title="Alerts" note={HERE}>
+            <SettingRow title="Alert sounds" control={<Switch checked={alertSounds} label="Alert sounds" onChange={(on) => store.setAlertSounds(on)} />}>
+              An agent can sound one, such as when to start the next set. It plays even with notifications off.
+            </SettingRow>
+            <SettingRow
+              title="Try a sound"
+              below={
+                <div className="alert-tries">
+                  {ALERT_SOUNDS.map((sound) => (
+                    <Button key={sound} size="sm" icon={<Volume2 size={14} />} onClick={() => store.alerts.play(sound)}>
+                      {alertLabel(sound)}
+                    </Button>
+                  ))}
                 </div>
-                <Switch checked={followProjects} label="Projects follow the open chat" onChange={(on) => store.setFollowProjects(on)} />
-              </div>
-              <div className="setting">
-                <Brain size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>Show thinking</strong>
-                  <span className="small muted">The agent’s reasoning between replies, set apart and never read aloud. Only this browser; the other apps choose for themselves.</span>
-                </div>
-                <Switch checked={showThinking} label="Show thinking" onChange={(on) => store.setShowThinking(on)} />
-              </div>
-              <div className="setting">
-                <ListTree size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>Show tool calls</strong>
-                  <span className="small muted">Each tool call the agent made, one line each between its replies. Only this browser; the other apps choose for themselves.</span>
-                </div>
-                <Switch checked={showToolCalls} label="Show tool calls" onChange={(on) => store.setShowToolCalls(on)} />
-              </div>
-              <div className="setting">
-                <FileDiff size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>Show live diffs</strong>
-                  <span className="small muted">Code changes an agent makes while working, collapsible inline in the chat. Off, nothing is sent for them. Only this browser; the other apps choose for themselves.</span>
-                </div>
-                <Switch checked={showLiveDiffs} label="Show live diffs" onChange={(on) => store.setShowLiveDiffs(on)} />
-              </div>
-            </section>
-          <section className="panel">
-            <SectionLabel title="Notifications" />
-            <div className="setting">
-              {notifications ? <Bell size={18} aria-hidden /> : <BellOff size={18} aria-hidden />}
-              <div className="setting__text">
-                <strong>Desktop notifications</strong>
-                <span className="small muted">
-                  {permission === "denied"
-                    ? "Blocked in the browser’s site settings."
-                    : permission === "unsupported"
-                      ? "This browser has no notifications."
-                      : "New agent messages while this tab is in the background or on another chat. A focused tab also quiets the phone."}
-                </span>
-              </div>
-              <Switch
-                checked={notifications && permission === "granted"}
-                label="Desktop notifications"
-                disabled={permission === "denied" || permission === "unsupported"}
-                onChange={async (on) => {
-                  if (on) setPermission(await store.enableNotifications());
-                  else store.disableNotifications();
-                }}
-              />
-            </div>
-            <div className="setting">
-              {push && !pushProblem ? <BellRing size={18} aria-hidden /> : <BellOff size={18} aria-hidden />}
-              <div className="setting__text">
-                <strong>Push notifications</strong>
-                <span className={pushProblem ? "small push-problem" : "small muted"}>
-                  {pushProblem ?? "Agent messages, questions, and alerts reach this browser with no tab open, as the iPhone app’s pushes do. A click opens the chat."}
-                </span>
-              </div>
-              <Switch
-                checked={push && !pushProblem}
-                label="Push notifications"
-                onChange={async (on) => {
-                  if (on) await store.enablePush();
-                  else await store.disablePush();
-                  if ("Notification" in window) setPermission(Notification.permission);
-                }}
-              />
-            </div>
-            <div className="setting">
-              <Users size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>Manager updates</strong>
-                <span className="small muted">A manager’s replies to its team’s updates alert you too. Each manager can override this in its menu. While off, those replies fold in its chat.</span>
-              </div>
-              <Switch checked={!!managerUpdates} label="Manager updates" disabled={managerUpdates === undefined} onChange={(on) => void store.setManagerUpdates(on)} />
-            </div>
-          </section>
-          <section className="panel">
-            <SectionLabel title="Alerts" />
-            <div className="setting">
-              {alertSounds ? <BellRing size={18} aria-hidden /> : <BellOff size={18} aria-hidden />}
-              <div className="setting__text">
-                <strong>Alert sounds</strong>
-                <span className="small muted">An agent can sound an alert, such as when to start the next set. It plays as it arrives, even with notifications off. Only this browser.</span>
-              </div>
-              <Switch checked={alertSounds} label="Alert sounds" onChange={(on) => store.setAlertSounds(on)} />
-            </div>
-            <div className="setting setting--stacked">
-              <span className="setting__text">
-                <strong>Try a sound</strong>
-              </span>
-              <div className="alert-tries">
-                {ALERT_SOUNDS.map((sound) => (
-                  <Button key={sound} size="sm" icon={<Volume2 size={14} />} onClick={() => store.alerts.play(sound)}>
-                    {alertLabel(sound)}
+              }
+            />
+            <SettingRow
+              title="Alerts in the background"
+              control={
+                permission === "default" && (
+                  <Button size="sm" onClick={async () => setPermission(await store.allowNotifications())}>
+                    Allow notifications
                   </Button>
-                ))}
-              </div>
-            </div>
-            <div className="setting">
-              <Bell size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>Alerts in the background</strong>
-                <span className="small muted">
-                  {permission === "granted"
-                    ? "Allowed: an alert also shows as a notification while this tab is hidden."
-                    : permission === "denied"
-                      ? "Blocked in the browser’s site settings."
-                      : permission === "unsupported"
-                        ? "This browser has no notifications."
-                        : "Allow notifications so an alert also shows while this tab is hidden."}
-                </span>
-              </div>
-              {permission === "default" && (
-                <Button size="sm" onClick={async () => setPermission(await store.allowNotifications())}>
-                  Allow notifications
+                )
+              }
+            >
+              {permission === "granted"
+                ? "An alert also shows as a notification while this tab is hidden."
+                : permission === "denied"
+                  ? "Blocked in the browser’s site settings."
+                  : permission === "unsupported"
+                    ? "This browser has no notifications."
+                    : "Allow notifications so an alert also shows while this tab is hidden."}
+            </SettingRow>
+          </SettingGroup>
+          <SettingGroup title="Listening">
+            <SettingRow title="Voice">{narration ? "The server’s voice reads replies. This browser keeps them, so a replay is instant." : "The server has no voice service, so the browser’s own voice reads replies."}</SettingRow>
+          </SettingGroup>
+          <SettingGroup title="This browser">
+            <SettingRow
+              title="Unpair"
+              control={
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() =>
+                    setConfirm({ title: "Unpair this browser?", message: "Its token, history, and cached media are removed from this browser.", confirm: "Unpair", danger: true, onConfirm: () => store.unpair() })
+                  }
+                >
+                  Unpair
                 </Button>
-              )}
-            </div>
-          </section>
-          <section className="panel">
-            <SectionLabel title="Listening" />
-            <p className="muted small">{narration ? "Replies are read with the server’s voice, and cached in this browser so a replay is instant." : "The server has no voice service, so the browser’s own voice reads replies."}</p>
-          </section>
-          <section className="panel">
-            <SectionLabel title="This browser" />
-            <div className="setting">
-              <Unlink size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>Unpair</strong>
-                <span className="small muted">Removes the token and local history. Revoke it on the server with <code>{store.coordinator ? "vendetta coordinator revoke" : "vendetta app revoke"}</code>.</span>
-              </div>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() =>
-                  setConfirm({ title: "Unpair this browser?", message: "Its token, history, and cached media are removed from this browser.", confirm: "Unpair", danger: true, onConfirm: () => store.unpair() })
-                }
-              >
-                Unpair
-              </Button>
-            </div>
-          </section>
-          <section className="panel">
+              }
+            >
+              Removes the token and local history. Revoke it on the server with <code>{store.coordinator ? "vendetta coordinator revoke" : "vendetta app revoke"}</code>.
+            </SettingRow>
+          </SettingGroup>
+          <section>
             <SectionLabel title="About" />
             <RuledTable label="About">
               <RuledRow label="Version" mono>

@@ -1,386 +1,191 @@
-/* Settings and pins: quiet sections, each setting a plain row under a hairline. */
-.settings {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 0 var(--space-lg) var(--space-2xl);
-  display: grid;
+/* MARK: Settings: a section's name, then a row for each: what it is, and its control at the end */
+.settings > section + section {
+  margin-top: 32px;
 }
-.settings > .panel {
-  gap: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
+.settings .q-section {
+  margin-top: 0;
 }
-/* A panel's own heading reads as a section label too. */
-.settings > .panel > h2 {
-  margin-top: var(--section-above);
-  padding-bottom: var(--section-below);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-sm);
-  font-weight: 600;
+.settings .setting {
+  min-height: 46px;
+  gap: var(--space-lg);
+}
+.settings .setting:has(> .item__control) > .item__body {
+  align-self: center;
+}
+/* What holds for every row beneath: said once. */
+.settings__scope {
+  margin: -4px 0 4px;
   color: var(--ink-2);
+  font-size: var(--text-xs);
 }
-.settings > .panel > .setting {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-.settings > .panel > .setting:last-child {
-  border-bottom: 0;
-}
-.settings > .panel > p {
-  padding: 10px 0;
-}
-.settings > .panel > .setting > svg {
-  color: var(--ink-2);
-}
-.settings .setting__text strong {
-  font-weight: 500;
-}
-.settings .setting__text .muted {
-  color: var(--ink-2);
-}
-.settings .q-ruled {
-  padding-top: 2px;
-}
-.setting {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-.setting__select {
+.settings__select {
   width: auto;
   min-width: 5.5rem;
 }
-.setting--stacked {
-  flex-direction: column;
-  align-items: stretch;
+.settings .alert-tries {
+  margin: 6px 0 4px;
+}
+.settings code,
+.pairing code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--fill);
+  font-size: 0.92em;
 }
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  justify-content: flex-end;
+  gap: 10px;
 }
 .swatch {
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-tag);
+  border-radius: 50%;
   background: oklch(from var(--accent-base) var(--accent-l) c h);
   color: var(--accent-ink);
-  box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px transparent;
   cursor: pointer;
   transition: box-shadow var(--dur-micro) var(--ease-out);
 }
+/* As big as a finger needs, without moving its neighbours. */
+.swatch::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
 .swatch--default {
   background: var(--ink);
+  color: var(--panel);
 }
 .swatch:hover {
-  box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--line);
+  box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--ink-3);
 }
 .swatch.is-selected {
-  box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink-2);
+  box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink);
 }
 .swatch--custom {
   background: var(--fill);
   color: var(--ink-2);
 }
 .swatch--custom.is-selected {
-  color: var(--accent-ink);
   background: oklch(from var(--accent-base) var(--accent-l) c h);
+  color: var(--accent-ink);
 }
 .swatch--custom input {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  z-index: 1;
+  inset: -5px;
+  width: 30px;
+  height: 30px;
   opacity: 0;
   cursor: pointer;
 }
 .swatch--custom:focus-within {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
-.setting__text {
-  display: grid;
-  gap: 1px;
-  flex: 1;
-  min-width: 0;
-  color: var(--ink);
-  font-size: var(--text-sm);
-}
-.shortcuts dd {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  justify-content: flex-end;
-}
-.pins {
-  display: grid;
-  gap: var(--space-xs);
-}
-.pins ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3xs);
+
+/* MARK: Pins */
+
+.pins .rows {
+  counter-reset: none;
 }
 .pins__item {
-  display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--ground);
-  border: 1px solid var(--line);
+  min-height: 42px;
+  padding-block: 5px;
 }
 .pins__name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
 }
-.project-picker {
-  display: grid;
-  gap: var(--space-3xs);
-  max-height: 46vh;
-  overflow-y: auto;
-  margin: 0 calc(-1 * var(--space-xs));
-}
-.project-option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  padding: 6px var(--space-xs);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  font-size: var(--text-sm);
-}
-.project-option:hover:not(:disabled) {
-  background: var(--hover);
-}
-.project-option:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-  color: var(--ink-2);
-}
-.project-option svg {
-  color: var(--ink-2);
-  flex: none;
-}
-.project-option__text {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-.project-option__text .mono {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.project-option.is-active {
-  background: var(--hover);
-}
-.project-option.is-chosen {
-  background: var(--fill);
-}
-.project-option__live {
-  flex: none;
-}
-/*
- * The new-agent dialog: the fields keep their height, and the project list takes
- * the rest, scrolling on its own, so its search never scrolls away.
- */
-.dialog--create {
-  max-height: min(92vh, 900px);
-}
-.dialog--create .dialog__body {
-  display: flex;
-  flex-direction: column;
-}
-/* What a new agent runs as: each choice on one line, its name beside it. */
-.launch-choices {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-xs) var(--space-md);
-}
-.launch-choices__label {
-  padding-top: 7px;
-  font-size: var(--text-xs);
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.launch-choices .segmented {
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-}
-.launch-choices__text {
-  margin: 0;
-  padding-top: 6px;
-}
-.launch-choices textarea {
-  width: 100%;
-  resize: vertical;
-}
-.launch-choices__model {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-/* A typed model's field, with Set beside it where a pick saves at once. */
-.launch-choices__typed {
-  display: flex;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-.launch-choices__typed input {
-  flex: 1;
-  min-width: 0;
-}
-.segmented__option:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-/* Team model & effort: one section per provider, a rule between them. */
-.team-choices__intro {
-  margin: 0;
-}
-.team-choices__provider {
-  display: grid;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-/* Each provider under a quiet section label: muted, a hairline beneath. */
-.team-choices__provider h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin: var(--space-xs) 0 var(--space-3xs);
-  padding-bottom: var(--section-below);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--ink-2);
-}
-.team-choices__provider .field__help {
-  margin: 0;
-}
-.dialog--create .dialog__body > * {
-  flex: none;
-}
-.dialog--create .project-picker {
-  flex: 0 1 auto;
-  align-content: start;
-  min-height: 132px;
-  max-height: 420px;
-  margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0;
-  padding: var(--space-2xs) 0;
-  border-bottom: 1px solid var(--line);
-  scroll-padding-block: var(--space-2xs);
-}
-.dialog--create .project-option {
-  gap: 10px;
-  padding: 5px var(--space-xs);
-}
-.project-option__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.project-picker__none {
-  padding: var(--space-xs);
-}
-.project-option svg.project-option__check {
-  color: var(--ink);
-}
-.team-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3xs);
-}
-.team-list__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 2px var(--space-2xs) 2px var(--space-xs);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--line);
-}
-.team-list__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-}
-.team-list__project {
-  font-size: var(--text-xs);
-}
-.dialog__note {
-  margin-right: auto;
-  align-self: center;
-}
+
 .reader {
   max-width: 72ch;
 }
 
+/* MARK: Pairing: the first screen, before there is anything to show */
+
 .pairing {
-  min-height: 100%;
   display: grid;
   place-items: center;
-  padding: var(--space-xl) var(--space-md);
+  min-height: 100%;
+  padding: var(--space-xl) var(--space-lg);
 }
 .pairing__card {
-  width: min(440px, 100%);
   display: grid;
-  gap: var(--space-md);
+  gap: var(--space-lg);
+  width: min(380px, 100%);
 }
-.pairing__card h1 {
-  font-size: var(--text-xl);
+.pairing h1 {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--text-lg);
+  gap: 9px;
+  font-size: var(--text-row);
   font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.02em;
 }
-.pairing__title {
-  font-size: var(--text-lg);
+.pairing__intro {
+  display: grid;
+  gap: 6px;
+}
+.pairing__intro h2 {
+  font-size: var(--text-xl);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
 }
-.pairing__lead {
+.pairing__intro p,
+.pairing__error {
+  color: var(--ink-2);
   font-size: var(--text-sm);
-}
-.pairing__other {
-  justify-self: start;
+  line-height: 1.5;
 }
 .pairing__error {
   color: var(--tone-alarm-ink);
-  font-size: var(--text-sm);
 }
-.pairing code,
-.settings code {
-  font-size: 0.84em;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: var(--fill);
+.pairing .form {
+  gap: var(--space-sm);
+}
+.pairing .form .btn--primary {
+  min-height: 38px;
+}
+.pairing__other {
+  justify-self: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pairing__more {
+  display: grid;
+  gap: var(--space-xs);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+.pairing__more summary {
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .settings .setting {
+    gap: var(--space-sm);
+  }
+  /* A row of choices takes the line under its words. */
+  .settings .setting:has(.segmented, .swatches) {
+    flex-wrap: wrap;
+  }
+  .settings .setting:has(.segmented, .swatches) > .item__body {
+    flex-basis: 100%;
+  }
+  .swatches {
+    justify-content: flex-start;
+    gap: 13px;
+    padding: 4px 4px 6px;
+  }
 }

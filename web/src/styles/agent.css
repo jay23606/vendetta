@@ -151,27 +151,17 @@ a.team-tag--member:hover {
 a.team-tag--member:hover {
   text-decoration: underline;
 }
-.team-list__who,
-.pins__who,
 .preview__title {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.team-list__who,
-.pins__who {
-  flex: 1;
-}
-:is(.preview__name, .project-option__title, .team-list__name, .pins__name) {
+:is(.preview__name, .project-option__title) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.managers-dialog__head {
-  margin: var(--space-md) 0 var(--space-xs);
-  font-size: var(--text-sm);
 }
 
 /* The end of a conversation, beside its row's menu. */
