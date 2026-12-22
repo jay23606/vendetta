@@ -949,6 +949,31 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
     }
 
+    /// A card's "Read more" and its team, one over the other, each take a tap on room of their own.
+    func testACardsLinkAndTeamShareNoRoom() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_FLEET"] = "1"
+        app.launch()
+        goTo(app, "more-overview")
+        let working = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Working'")).firstMatch
+        XCTAssertTrue(working.waitForExistence(timeout: 10))
+        working.tap()
+        for name in ["Read more", "Show less"] {
+            let link = app.buttons[name].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 5), name)
+            let team = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Show the team of Release lead'")).firstMatch
+            XCTAssertTrue(team.exists)
+            XCTAssertLessThanOrEqual(link.frame.maxY, team.frame.minY + 0.5, name)
+            XCTAssertGreaterThan(link.frame.height, 43.9, name)
+            XCTAssertGreaterThan(team.frame.height, 43.9, name)
+            // The lowest of the link's room is still the link's.
+            link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: -2)).tap()
+        }
+        XCTAssertTrue(app.buttons["Read more"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["filters-clear"].exists)
+    }
+
     /// On the Overview, Allow stands only beside all it allows: a longer request offers Show all first.
     func testAnOverviewCardAllowsOnlyWhatItShows() {
         let app = XCUIApplication()

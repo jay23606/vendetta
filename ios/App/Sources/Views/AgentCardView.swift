@@ -350,6 +350,8 @@ struct AskLine: View {
     @Binding var fold: AskFold
     /// Whether "Show all" stands among the answers, in place of the one it is needed for.
     var opensBelow = false
+    /// How far beneath its words the link takes a tap.
+    var linkBelow: CGFloat = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
@@ -371,7 +373,7 @@ struct AskLine: View {
                     Text(fold.open ? "Show less" : "Show all")
                         .font(Quiet.Fonts.meta)
                         .foregroundStyle(Quiet.muted)
-                        .tapArea(above: 14, below: 14, sides: 8)
+                        .tapHeight(below: linkBelow, sides: 8)
                 }
                 .buttonStyle(.plain)
             }
@@ -432,13 +434,30 @@ struct CardBody: View, Equatable {
     private var asked: String? { answer?.message.map { asksApproval && ask.cut == true ? $0 + " cut" : $0 } }
     private var state: AgentState { restarting ? .starting : away ? .unknown : AgentState(agent.state) }
 
+    private var teamPresses: Bool { words.team != nil && team != nil }
+    /// What a press on the team has beneath it: the card's lower margin, or what the answers leave free.
+    private var margin: CGFloat { answer == nil && error == nil ? 12 : 6 }
+    /// Whether the last reply has more to read than its lines show.
+    private var readsMore: Bool {
+        let line = agent.cardLine
+        return replyExpanded || (!fullReply.isEmpty && fullReply != line) || line.count > 80 || line.contains("\n")
+    }
+    /// Whether the line over the foot ends in a link.
+    private var linked: Bool {
+        if ended || state == .running || state == .starting { return false }
+        return state.waitsOnOwner ? ask.long == true && (ask.open || !asksApproval) : readsMore
+    }
+    /// A link takes its taps above its words where a team's press stands beneath it.
+    private var linkBelow: CGFloat { teamPresses ? 0 : 14 }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             StateGlyph(state: state, size: Quiet.Metrics.icon).frame(minHeight: 21 * min(scale, 2))
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 head
                 if ended { if replyExpanded { reply.padding(.vertical, 4) } } else { line }
-                foot
+                // The link and the team each take a tap on 44 pt of their own.
+                foot.padding(.top, linked && teamPresses ? 44 - 15 - margin - Quiet.Metrics.lineGap : 0)
                 if let answer { AnswerGuard(request: asked) { answerRow(answer) }.padding(.top, 7) }
                 if let error {
                     Text(error).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk)
@@ -472,7 +491,7 @@ struct CardBody: View, Equatable {
     /// What it asks, whole; what it is doing; or its last reply.
     @ViewBuilder private var line: some View {
         if state.waitsOnOwner {
-            AskLine(text: words.ask ?? agent.detail, fold: $ask, opensBelow: asksApproval)
+            AskLine(text: words.ask ?? agent.detail, fold: $ask, opensBelow: asksApproval, linkBelow: linkBelow)
         } else if state == .running || state == .starting {
             let text = doing ?? agent.detail
             if !text.isEmpty { Text(text).secondLine().lineLimit(1) }
@@ -483,18 +502,20 @@ struct CardBody: View, Equatable {
             } else if !(collapsed.isEmpty && fullReply.isEmpty) {
                 Text(collapsed.isEmpty ? fullReply : collapsed).secondLine().lineLimit(2)
             }
-            if replyExpanded || (!fullReply.isEmpty && fullReply != collapsed) || collapsed.count > 80 || collapsed.contains("\n") {
-                toggle("Read more", "Show less")
+            if readsMore {
+                toggle("Read more", "Show less", below: linkBelow, sides: 8)
+                    // Clear of the links a whole reply may end in.
+                    .padding(.top, replyExpanded && teamPresses ? 14 : 0)
             }
         }
     }
 
-    private func toggle(_ closed: String, _ open: String) -> some View {
+    private func toggle(_ closed: String, _ open: String, below: CGFloat, sides: CGFloat) -> some View {
         Button(action: onToggleReply) {
             Text(replyExpanded ? open : closed)
                 .font(Quiet.Fonts.meta)
                 .foregroundStyle(Quiet.muted)
-                .tapArea(above: 14, below: 14, sides: 8)
+                .tapHeight(below: below, sides: sides)
         }
         .buttonStyle(.plain)
     }
@@ -508,7 +529,8 @@ struct CardBody: View, Equatable {
 
     /// Where it runs, then who works with it and what started it; what doesn't fit beside takes a line of its own.
     private var foot: some View {
-        FlowLayout(spacing: 10, lineSpacing: Quiet.Metrics.lineGap) {
+        let rereads = ended && hasReplyPeek && !fullReply.isEmpty
+        return FlowLayout(spacing: 10, lineSpacing: rereads && teamPresses ? 28 : Quiet.Metrics.lineGap) {
             PlaceLine(parts: place, provider: agent.provider, without: [.manager])
             if let todo = agent.todo, todo.total > 0, !ended {
                 TodoBar(done: Int(todo.done), total: Int(todo.total)).fixedSize()
@@ -520,8 +542,7 @@ struct CardBody: View, Equatable {
                             Text(members.text).foregroundStyle(members.tone.ink)
                             Image(systemName: "line.3.horizontal.decrease").imageScale(.small).foregroundStyle(Quiet.faint)
                         }
-                        // The card's lower margin, or what the answers leave free.
-                        .tapHeight(below: answer == nil && error == nil ? 12 : 6, sides: 8)
+                        .tapHeight(below: margin, sides: 5)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(members.text). \(team)")
@@ -539,7 +560,7 @@ struct CardBody: View, Equatable {
                     Text(schedule)
                 }
             }
-            if ended, hasReplyPeek, !fullReply.isEmpty { toggle("Read latest reply", "Hide latest reply") }
+            if rereads { toggle("Read latest reply", "Hide latest reply", below: margin, sides: 5) }
         }
         .font(Quiet.Fonts.time)
         .foregroundStyle(Quiet.muted)
