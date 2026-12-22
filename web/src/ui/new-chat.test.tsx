@@ -1,11 +1,11 @@
 // The new chat screen: the message box on its own, Ephemeral in its head, menus for the project and
 // what the agent runs on, Start, and To Master. Where its buttons sit, a voice
 // note, and a pasted photo: e2e/new-chat.spec.ts.
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, startSelecting, waitFor, within } from "../test/app";
 import type { RequestOutcome } from "../model/store/types";
-import { NewChat } from "./NewChat";
 
 const chat = () => newChatScreen();
 
@@ -313,8 +313,7 @@ test("a start that succeeds after its form closed leaves the next form as it is"
   await newChat(user);
   await user.click(chat().getByRole("textbox", { name: "First message" }));
   await user.paste("Something else");
-  await answer({ kind: "done", value: {} });
-  await new Promise((settled) => setTimeout(settled));
+  await act(() => answer({ kind: "done", value: {} }));
   expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent("Something else");
 });
 
@@ -363,8 +362,7 @@ async function closedBeforeTheAnswer(user: Opened["user"], store: Opened["store"
   await user.click(await chat().findByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
   return async (outcome: RequestOutcome) => {
-    answer(outcome);
-    await new Promise((settled) => setTimeout(settled));
+    await act(async () => answer(outcome));
     call.mockRestore();
   };
 }
@@ -401,10 +399,51 @@ test("a refused form comes back on its project", async () => {
   expect(await chat().findByRole("button", { name: "Start the manager in homelab" })).toBeInTheDocument();
 });
 
+test("a refused start in a manager's team joins it from the next form too", async () => {
+  const { store } = await openApp("#/");
+  const { NewChat } = await import("./NewChat");
+  const create = vi.spyOn(store, "createAgent").mockResolvedValue({ kind: "failed", message: "Not now" });
+  let answer!: (outcome: RequestOutcome) => void;
+  create.mockReturnValueOnce(new Promise((done) => (answer = done)));
+  const user = userEvent.setup();
+  const team = render(<NewChat project="homelab" inTeam="t-lead" onClose={() => {}} />);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("Read the plan");
+  await user.click(await waitFor(() => {
+    const start = chat().getByRole("button", { name: "Start the agent in homelab" });
+    expect(start).toBeEnabled();
+    return start;
+  }));
+  team.unmount();
+  await act(async () => answer({ kind: "failed", message: "Not now" }));
+  render(<NewChat onClose={() => {}} />);
+  expect(chat().getByTestId("new-chat-in-team")).toBeInTheDocument();
+  await user.click(await chat().findByRole("button", { name: "Start the agent in homelab" }));
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ inTeam: "t-lead", prompt: "Read the plan" }));
+  create.mockRestore();
+});
+
+test("a form opened before it is connected reads the projects once it is", async () => {
+  const { store } = await openApp("#/");
+  const { NewChat } = await import("./NewChat");
+  const online = store.link;
+  store.link = { kind: "waiting", seconds: 1 };
+  const read = vi.spyOn(store, "refreshProjects").mockResolvedValue();
+  render(<NewChat onClose={() => {}} />);
+  expect(read).toHaveBeenCalledTimes(1);
+  act(() => {
+    store.link = online;
+    store.changed();
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockRestore();
+});
+
 test("a page's own New agent stays an agent after a refused manager", async () => {
   const { user, store } = await openApp("#/");
   const answer = await closedWhileStarting(user, store);
   await answer({ kind: "failed", message: "Not now" });
+  const { NewChat } = await import("./NewChat");
   render(<NewChat draft="Look at this page" onClose={() => {}} />);
   expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent(/Look at this page/);
 });

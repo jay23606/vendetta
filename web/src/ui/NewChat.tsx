@@ -12,6 +12,7 @@ import { duration } from "../kit/media";
 import { Recorder, type VoiceNote } from "../model/recorder";
 import { readLocal, writeLocal } from "../model/storage";
 import { type Outgoing, store, useApp } from "../model/store";
+import { pageCovered } from "../model/store/types";
 import { Button, Menu, Spinner, Switch, useMenu } from "./common";
 import { AttachmentTray, RecordingBar, VoiceButton, attachAll, prepareFiles } from "./Composer";
 import { PhotoEditor } from "./PhotoEditor";
@@ -39,11 +40,11 @@ interface Held {
   opened: string;
   project: LaunchProject;
   picks: NewAgentPicks;
+  /** The manager whose team it joins. */
+  inTeam?: string;
 }
 /** Those, the oldest first: each next form opens with one. */
 let refusedForms: Held[] = [];
-/** How many forms are open. */
-let standing = 0;
 
 /** A form's opening text: a refused one's, then what else was left typed. */
 const leftTyped = (back?: Held) => {
@@ -55,7 +56,7 @@ const leftTyped = (back?: Held) => {
  * `draft`, from a page's New agent, leads the first message, before what was
  * left typed here; `project` is picked when it is one of the list's.
  */
-export function NewChat({ project: from, place: startOn, draft, inTeam, onClose }: { project?: string; /** The place picked to begin with, where the project has it. */ place?: string; draft?: string; inTeam?: string; onClose: () => void }) {
+export function NewChat({ project: from, place: startOn, draft, inTeam: joins, onClose }: { project?: string; /** The place picked to begin with, where the project has it. */ place?: string; draft?: string; inTeam?: string; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
   const groups = useApp((s) => s.state.groups);
   const shared = useMemo(() => sharedProjects(groups), [groups]);
@@ -66,8 +67,6 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   // The Master's chat as the list shows it: the most recently active of them, as an
   // owner with older, exited Master chats has several.
   const master = useApp((s) => s.masterTopic);
-  // The manager whose team it joins.
-  const lead = useApp((s) => (inTeam ? s.state.topics[inTeam]?.title : undefined));
 
   const [back] = useState<Held | undefined>(refusedForms[0]);
   const [text, setText] = useState(() => withDraft(leftTyped(back), draft));
@@ -77,9 +76,12 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const closed = useRef(false);
   /** The attached photo open in the editor, by its place. */
   const [editing, setEditing] = useState<number>();
-  const opened = JSON.stringify([from, startOn, inTeam]);
+  const opened = JSON.stringify([from, startOn, joins]);
   // Opened with a page's words, or from a project of its own, it starts as that says.
-  const [resumed] = useState(back && draft === undefined && (back.opened === opened || (from === undefined && inTeam === undefined)) ? back : undefined);
+  const [resumed] = useState(back && draft === undefined && (back.opened === opened || (from === undefined && joins === undefined)) ? back : undefined);
+  // The manager whose team it joins.
+  const inTeam = joins ?? resumed?.inTeam;
+  const lead = useApp((s) => (inTeam ? s.state.topics[inTeam]?.title : undefined));
   const [picked, setPicked] = useState<LaunchProject | undefined>(resumed?.project);
   /** A voice note whose start was refused, kept to be sent once one can. */
   const [note, setNote] = useState<VoiceNote | undefined>(back?.note);
@@ -104,21 +106,20 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const recording = useApp(() => recorder.active);
 
   useEffect(() => {
-    store.refreshProjects();
     dialog.current?.showModal();
     // The keyboard comes up with the field, as on iOS.
     field.current?.focus();
     closed.current = false;
-    standing += 1;
     refusedForms = refusedForms.filter((held) => held !== back);
     return () => {
       closed.current = true;
-      standing -= 1;
       void recorder.finish(true);
     };
   }, [recorder, back]);
-  // Asked on every opening, as on iOS: a new model may have come since.
+  // Asked on every opening, as on iOS: a project or a new model may have come since. Again once
+  // connected: a form opened before that has neither.
   useEffect(() => {
+    if (online || !store.projects) void store.refreshProjects();
     if (online) void store.refreshLaunchOptions();
   }, [online]);
   useEffect(() => writeLocal(DRAFT, text), [text]);
@@ -156,13 +157,13 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     const typed = text.trim();
     // Sent: the draft goes, and comes back only if the start is refused.
     writeLocal(DRAFT, "");
-    // Its chat opens unless another form is being written by then.
-    const opens = () => !closed.current || standing === 0;
+    // Closed meanwhile, its chat opens unless something else is open by then.
+    const opens = () => !closed.current || !pageCovered();
     const launch = { ...form.create, opens, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice, attachments: attachments.length ? attachments : undefined };
     const outcome = await store.createAgent({ ...launch, ...(managing ? { manager: true, members: [], task: typed } : { prompt: typed || undefined }) });
     setBusy(null);
     if (outcome.kind !== "done") {
-      if (closed.current) refusedForms.push({ text, attachments, note: voice, kind, ephemeral, opened, project, picks });
+      if (closed.current) refusedForms.push({ text, attachments, note: voice, kind, ephemeral, opened, project, picks, inTeam });
       // Where a later form holds words of its own, they stay the draft.
       if (!closed.current || !readLocal(DRAFT, "")) writeLocal(DRAFT, text);
       return setError(outcome.kind === "failed" ? outcome.message : (agentToast("create", "uncertain", outcome.message)?.text ?? outcome.message));
