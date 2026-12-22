@@ -57,7 +57,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 
 | Kind | Fields |
 |---|---|
-| `header` | `title`, `subtitle` (wide only), `search: true`, `search_label?`, `trailing` (keys); narrow with a `filter_bar`, a Filter button opens the bar in a sheet |
+| `header` | `title`, `subtitle` (narrow: not over `lanes`), `search: true`, `search_label?`, `trailing` (keys); narrow, a Filter button opens a `filter_bar` of menus alone in a sheet |
 | `text` | `text`, `style` (`title`, `body`, `caption`, `mono`, `kicker`), `tone` |
 | `badge` | `text` or `count`, `tone` |
 | `button` | `label`, `icon`, `style` (`primary`, `secondary`, or `ghost`: its `icon` alone), `on`, `confirm?`, `ask?` |
