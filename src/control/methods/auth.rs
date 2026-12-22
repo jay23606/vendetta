@@ -70,6 +70,8 @@ impl Control {
             Err(why @ (Refusal::Starting | Refusal::Gone)) => bail!("{why}"),
             Err(why) => why,
         };
+        // Asked first: an agent listed after it is found below.
+        let listed = crate::control::server::ensure_listed();
         let agent = self.calling_agent();
         let key = agent
             .as_ref()
@@ -80,7 +82,7 @@ impl Control {
         if !why.is_agent() {
             return Ok(CalledBy::Other(why));
         }
-        crate::control::server::ensure_listed()?;
+        listed?;
         Ok(CalledBy::Unlisted(why))
     }
 
@@ -332,11 +334,7 @@ impl Control {
         if self.supervised_caller() {
             return Ok(());
         }
-        match &self.owner {
-            Some(Owner::Always) => Ok(()),
-            Some(Owner::Gate(gate)) => gate.owner(&self.terminals),
-            None => Err(Refusal::Worker),
-        }
+        self.terminal_owner_check()
     }
 
     /// The owner's terminal alone (rules 1 and 2), no plugin let through:
@@ -344,7 +342,17 @@ impl Control {
     pub(crate) fn terminal_owner_check(&self) -> Result<(), Refusal> {
         match &self.owner {
             Some(Owner::Always) => Ok(()),
-            Some(Owner::Gate(gate)) => gate.owner(&self.terminals),
+            Some(Owner::Gate(gate)) => {
+                // Asked first: a terminal found after it is known to the check.
+                let listed = crate::control::server::ensure_listed();
+                gate.owner(&self.terminals).map_err(|why| {
+                    if listed.is_err() && why.is_unknown_host() {
+                        gate.starting()
+                    } else {
+                        why
+                    }
+                })
+            }
             None => Err(Refusal::Worker),
         }
     }

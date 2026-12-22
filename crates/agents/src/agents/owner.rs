@@ -53,13 +53,27 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// What refused the caller, or the client its terminal shows in.
+    fn root(&self) -> &Self {
+        match self {
+            Self::UnseenClient(why) => why.root(),
+            why => why,
+        }
+    }
+
     /// Whether what refused the caller is an agent.
     pub fn is_agent(&self) -> bool {
-        match self {
-            Self::Agent { .. } | Self::AgentTerminal { .. } => true,
-            Self::UnseenClient(why) => why.is_agent(),
-            _ => false,
-        }
+        matches!(self.root(), Self::Agent { .. } | Self::AgentTerminal { .. })
+    }
+
+    /// Whether the plugin of the terminal's host does not answer.
+    pub fn is_silent_host(&self) -> bool {
+        matches!(self.root(), Self::HostNotAnswering { .. })
+    }
+
+    /// Whether a worker that finds its terminals may answer otherwise.
+    pub fn is_unknown_host(&self) -> bool {
+        self.is_silent_host() || matches!(self.root(), Self::UnlistedPane { .. })
     }
 }
 
@@ -634,10 +648,15 @@ impl Gate {
             return Err(Refusal::Agent { pid, provider });
         }
         if undeclared && !self.scheduler() {
-            self.starting.store(true, Ordering::Release);
-            return Err(Refusal::Starting);
+            return Err(self.starting());
         }
         Ok(())
+    }
+
+    /// The answer while the worker cannot tell yet, which [`Self::take_starting`] reports.
+    pub fn starting(&self) -> Refusal {
+        self.starting.store(true, Ordering::Release);
+        Refusal::Starting
     }
 
     fn alive(&self) -> bool {

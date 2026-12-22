@@ -827,7 +827,8 @@ pub(super) fn caller_identity(
     let (owner, agent) = match control.called_by()? {
         CalledBy::Agent(key) => (false, Some(key)),
         CalledBy::Unlisted(_) => (false, None),
-        CalledBy::Owner | CalledBy::Other(_) => (true, None),
+        CalledBy::Owner => (true, None),
+        CalledBy::Other(why) => (!why.is_silent_host(), None),
     };
     let cwd = control
         .peer

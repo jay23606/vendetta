@@ -6,6 +6,8 @@ shows, or in a popup over it, is the owner; a connection refused in a hidden
 window is the owner once its window shows, and stays so once hidden again. A
 client shows a window while its own terminal shows: one in a hidden pane does
 not, nor two that show only each other, nor one whose terminal cannot be read."""
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -206,7 +208,7 @@ def main():
                     return [sys.executable, str(temp / 'probe.py'), *(['--detach'] if detach else []),
                             str(control), str(results), name]
 
-                def ask(name, line):
+                def ask(name, line, once=False):
                     with open(results / f'{name}.in', 'a') as asked:
                         asked.write(line + '\n')
                     count = len((results / f'{name}.in').read_text().splitlines())
@@ -214,7 +216,8 @@ def main():
                     read = json.loads(wait_for(lambda: answer.exists() and answer.read_text(),
                                                f'{name} did not answer {line}'))
                     # A worker just started, asked again as Vendetta's own client does.
-                    return ask(name, line) if str(read.get('error')).startswith('worker_starting:') else read
+                    starting = str(read.get('error')).startswith('worker_starting:') and not once
+                    return ask(name, line) if starting else read
 
                 def refused(answer, why):
                     error = answer.get('error') or ''
@@ -271,6 +274,44 @@ def main():
                 print('PASS a window is no one\'s once its client detaches')
 
                 nested_clients(env, tmux, socket, window, ask, strict, refused, owner)
+
+            hold = temp / 'hold'
+
+            @contextlib.contextmanager
+            def late_terminal(limit_ms):
+                """A worker just started whose terminal plugin is held while `hold` exists."""
+                hold.write_text('')
+                held = f'while [ -e {hold} ]; do sleep .05; done; exec {BINARY.parent / "vendetta-terminal-tmux"}'
+                config.write_text(owned_worker.tmux_table(socket) + f'command = {json.dumps(["sh", "-c", held])}\n')
+                env['VENDETTA_TEST_WORKER_STARTING_MS'] = str(limit_ms)
+                control.unlink(missing_ok=True)
+                with ThreadPoolExecutor() as pool, contextlib.ExitStack() as stack:
+                    started = pool.submit(stack.enter_context,
+                                          owned_worker.worker(BINARY, socket, config, env, temp / 'worker.log'))
+                    try:
+                        wait_for(lambda: started.done() or control.exists(), 'The worker did not start')
+                        yield
+                    finally:
+                        hold.unlink(missing_ok=True)
+                        started.result(60)
+
+            who = 'caller_identity {}'
+            client = owned_worker.attach(socket, 'home', env)
+            with late_terminal(60000):
+                window('late', detached=False)
+                for line in (strict, who):
+                    answer = ask('late', line, once=True)
+                    assert str(answer.get('error')).startswith('worker_starting:'), answer
+                subprocess.run([*tmux, 'run-shell', '-b', shlex.join(probe('no-terminal'))], env=env, check=True)
+                refused(ask('no-terminal', strict), 'has no terminal')
+                hold.unlink()
+                owner(ask('late', strict))
+            print('PASS while a worker just started finds its terminals, a shell in one is asked again')
+            with late_terminal(1000):
+                window('silent', detached=False)
+                refused(ask('silent', strict), 'is not answering')
+                assert ask('silent', who)['result']['owner'] is False
+            print('PASS a terminal whose plugin stays silent is refused at the limit')
         finally:
             if popup:
                 popup.kill()
