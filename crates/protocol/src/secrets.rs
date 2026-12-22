@@ -657,8 +657,8 @@ pub struct SecretRevealArgs {
     pub wait_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
-    /// The owner's terminal only: read a vault agents do not see without a
-    /// card, audited as `any_vault`.
+    // The owner's terminal only: read a vault agents do not see without a
+    // card, audited as `any_vault`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub any_vault: bool,
 }
@@ -748,7 +748,7 @@ pub struct SecretAskAnswer {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretConfirmArgs {
-    /// What to confirm: config's secrets unless it says otherwise.
+    // What to confirm: config's secrets unless it says otherwise.
     #[serde(default, skip_serializing_if = "ConfirmSubject::is_secrets")]
     pub subject: ConfirmSubject,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -764,7 +764,7 @@ pub struct SecretConfirmArgs {
 #[serde(deny_unknown_fields)]
 pub struct SecretRunArgs {
     pub method: String,
-    // The method's arguments, an object.
+    /// The method's arguments, an object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
