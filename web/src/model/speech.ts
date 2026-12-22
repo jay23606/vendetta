@@ -337,7 +337,10 @@ export interface VoiceInput {
   onHeard?: () => void;
   /** The owner stopped speaking, or the turn reached its longest. */
   onEnded?: () => void;
-  /** The microphone went, as when headphones come off, and what the turn recorded with it: another start opens the next one. */
+  /**
+   * The microphone went, as when headphones come off, and what the turn recorded with it, unless the turn had
+   * ended (`finish` still has it): another start opens the next one.
+   */
   onLost?: () => void;
   onChange?: () => void;
   /** Starts a turn; false when the microphone is unavailable, with `problem` saying why. Never rejects. */
@@ -395,8 +398,8 @@ export interface VoiceOptions {
   onSpeech?: (turn: number) => void;
   /** The phase changed. */
   onPhase?: (phase: VoicePhase) => void;
-  /** A reading ended, read through or stopped. */
-  onRead?: (id: string) => void;
+  /** A reading ended: read through or stopped, or gone while it still waited (`heard` false). */
+  onRead?: (id: string, heard: boolean) => void;
 }
 
 /** What voice mode shows, as the kit's engine (crates/kit/src/voice/mode.rs) says it. */
@@ -424,7 +427,7 @@ type VoiceAction =
   | { kind: "speechBegan"; turn: number }
   | { kind: "intercept"; text: string; turn: number }
   | { kind: "sendText"; text: string }
-  | { kind: "read"; id: string }
+  | { kind: "read"; id: string; heard: boolean }
   | { kind: "heardWhileMuted"; text: string };
 
 /**
@@ -456,7 +459,7 @@ export class VoiceMode {
     this.input.onHeard = () => this.run(this.engine.heard());
     this.input.onEnded = () => this.run(this.engine.inputEnded(this.input.elapsed));
     this.input.onBargeIn = () => this.run(this.engine.bargedIn());
-    this.input.onLost = () => this.run(this.engine.micLost());
+    this.input.onLost = () => this.reading((engine) => this.engine.micLost(engine));
     const set = readLocal<boolean | null>("voiceBargeIn", null);
     this.bargeIn = typeof set === "boolean" ? set : options.bargeIn === true;
     const flags = {
@@ -599,7 +602,7 @@ export class VoiceMode {
         return this.reading((engine) => this.engine.posted(engine, clientId, Date.now()));
       }
       case "read":
-        return options.onRead?.(action.id);
+        return options.onRead?.(action.id, action.heard);
     }
   }
 
@@ -692,7 +695,8 @@ export class LevelListener implements VoiceInput {
 
   constructor() {
     this.recorder.onLost = () => {
-      this.cancel();
+      if (this.turn.ended()) clearInterval(this.timer);
+      else this.cancel();
       this.onLost?.();
     };
     this.recorder.onChange = () => this.onChange?.();
@@ -718,8 +722,9 @@ export class LevelListener implements VoiceInput {
     this.turn.free();
     this.turn = new kit.LevelTurn(Number.POSITIVE_INFINITY);
     this.since = performance.now();
-    if (!(await this.recorder.start())) return false;
+    const opened = await this.recorder.start();
     if (asked !== this.asked) return true;
+    if (!opened) return false;
     this.since = performance.now();
     this.timer = setInterval(() => this.watch(), 100);
     return true;
@@ -750,7 +755,7 @@ export class LevelListener implements VoiceInput {
         return this.onEnded?.();
       case "restart":
         // A long silence restarts the recording so it never grows large.
-        return void this.start();
+        return void this.start().then((opened) => opened || this.onLost?.());
     }
   }
 }

@@ -126,8 +126,8 @@ impl KitCommandLine {
         self.with(Line::hush)
     }
 
-    pub fn read(&self, id: String) {
-        self.with(|line| line.read(&id));
+    pub fn read(&self, id: String, heard: bool) {
+        self.with(|line| line.read(&id, heard));
     }
 
     pub fn note(&self, now_ms: f64, looking_at: Option<String>, seen: Vec<String>) {

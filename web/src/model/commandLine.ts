@@ -166,9 +166,9 @@ export class CommandLine {
     this.run(this.line.hush());
   }
 
-  /** A reading ended: a read-back's countdown starts. */
-  onRead(id: string) {
-    this.line.read(id);
+  /** A reading ended: a read-back's countdown starts, or its answer goes with one nobody heard. */
+  onRead(id: string, heard: boolean) {
+    this.line.read(id, heard);
     this.refresh();
   }
 

@@ -58,8 +58,8 @@ impl WebVoiceMode {
     }
 
     #[wasm_bindgen(js_name = micLost)]
-    pub fn mic_lost(&mut self) -> String {
-        json(&self.mode.mic_lost())
+    pub fn mic_lost(&mut self, chat: &WebChatEngine) -> String {
+        self.with(chat, |m, r| m.mic_lost(r))
     }
 
     pub fn heard(&mut self) -> String {
@@ -244,6 +244,11 @@ impl WebLevelTurn {
 
     pub fn elapsed(&self, time: f64) -> f64 {
         self.0.elapsed(time)
+    }
+
+    /// It ended, and nothing was said since.
+    pub fn ended(&self) -> bool {
+        self.0.ended()
     }
 }
 

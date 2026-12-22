@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import VendettaKit
 import XCTest
@@ -104,6 +105,40 @@ extension AppModelTests {
         XCTAssertTrue(paused)
         XCTAssertEqual(model.toast?.isError, true)
         model.endVoiceMode()
+    }
+
+    /// A phone call or Siri takes the microphone and the voice: the line is muted until it gives them
+    /// back, unless the owner had muted it or took it back themselves.
+    func testAPhoneCallMutesTheLineUntilItEnds() async throws {
+        let (model, voice, input, _) = try await voiceChat()
+        defer { done(model) }
+        func call(_ type: AVAudioSession.InterruptionType) {
+            NotificationCenter.default.post(
+                name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
+        }
+        call(.began)
+        let muted = await wait { voice.phase == .muted && !input.listening }
+        XCTAssertTrue(muted)
+        call(.ended)
+        let back = await wait { voice.phase == .listening && input.listening }
+        XCTAssertTrue(back)
+        voice.setMuted(true)
+        call(.began)
+        call(.ended)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(voice.phase, .muted, "the owner's own mute stays")
+    }
+
+    /// Starts that overlap, as a mute and an unmute at once, leave nothing recording once cancelled.
+    func testTwoOverlappingStartsOfTheLevelDetectorLeaveOne() async throws {
+        let input = LevelListener()
+        input.recorder.askPermission = { true }
+        async let first = input.start(limit: 60)
+        async let second = input.start(limit: 60)
+        _ = await (first, second)
+        input.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(input.recorder.active)
     }
 
     /// As the router sends a turn's end: the chat's rename to idle comes

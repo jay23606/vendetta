@@ -167,22 +167,27 @@ final class SpeechListener: VoiceInput {
     func start(limit: TimeInterval) async -> Bool {
         stopTurn()
         self.limit = limit
-        if let fallback {
-            return await fallback.start(limit: limit)
-        }
-        if engine == nil {
+        // An interruption stops the engine and says nothing.
+        if let engine, !engine.isRunning { closeEngine() }
+        if fallback == nil, engine == nil {
             guard await AVAudioApplication.requestRecordPermission() else { return false }
-            if let recognizer = await Self.recognizer(), open() {
-                self.recognizer = recognizer
-            } else {
-                close()
-                let level = LevelListener()
-                level.onHeard = { [weak self] in self?.onHeard?() }
-                level.onEnded = { [weak self] in self?.onEnded?() }
-                fallback = level
-                return await level.start(limit: limit)
+            let recognizer = await Self.recognizer()
+            // Another start may have opened it meanwhile.
+            if fallback == nil, engine == nil {
+                if let recognizer, open() {
+                    self.recognizer = recognizer
+                } else {
+                    close()
+                    let level = LevelListener()
+                    level.onHeard = { [weak self] in self?.onHeard?() }
+                    level.onEnded = { [weak self] in self?.onEnded?() }
+                    level.onLost = { [weak self] in self?.onLost?() }
+                    fallback = level
+                }
             }
         }
+        if let fallback { return await fallback.start(limit: limit) }
+        stopTurn()
         beginTurn()
         return true
     }
@@ -225,14 +230,19 @@ final class SpeechListener: VoiceInput {
         fallback?.close()
         stopTurn()
         _ = tap?.end()
+        closeEngine()
+        tap = nil
+        VoiceRecorder.deactivateSession()
+    }
+
+    /// The microphone goes; the tap keeps what it heard.
+    private func closeEngine() {
         if let changes { NotificationCenter.default.removeObserver(changes) }
         changes = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        tap = nil
         ownLevel = 0
-        VoiceRecorder.deactivateSession()
     }
 
     /// The session a conversation holds: recording and playing at once,
@@ -308,12 +318,16 @@ final class SpeechListener: VoiceInput {
 
     private func reopen() {
         let turning = inTurn, over = monitoring
+        let ended = turn.paused || full || gate?.paused() == true
         stopTurn()
+        closeEngine()
+        if turning, !over, ended {
+            // The owner had finished: the turn waits for `finish`, and the next start opens the microphone.
+            inTurn = true
+            onLost?()
+            return
+        }
         _ = tap?.end()
-        if let changes { NotificationCenter.default.removeObserver(changes) }
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
         tap = nil
         let opened = open()
         if over, opened {

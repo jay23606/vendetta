@@ -1612,7 +1612,7 @@ public protocol KitCommandLineProtocol: AnyObject, Sendable {
     
     func press(card: PriorityCard, button: CardButton)  -> CommandAction
     
-    func read(id: String) 
+    func read(id: String, heard: Bool) 
     
     func setAside() 
     
@@ -1773,9 +1773,10 @@ open func press(card: PriorityCard, button: CardButton) -> CommandAction  {
 })
 }
     
-open func read(id: String)  {try! rustCall() {
+open func read(id: String, heard: Bool)  {try! rustCall() {
     uniffi_vendetta_kit_fn_method_kitcommandline_read(self.uniffiClonePointer(),
-        FfiConverterString.lower(id),$0
+        FfiConverterString.lower(id),
+        FfiConverterBool.lower(heard),$0
     )
 }
 }
@@ -3217,6 +3218,11 @@ public protocol LevelGateProtocol: AnyObject, Sendable {
     
     func heardAt()  -> Double?
     
+    /**
+     * It ended, and nothing was said since.
+     */
+    func paused()  -> Bool
+    
 }
 /**
  * The microphone level against the room's own.
@@ -3296,6 +3302,16 @@ open func heardAt() -> Double?  {
 })
 }
     
+    /**
+     * It ended, and nothing was said since.
+     */
+open func paused() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_levelgate_paused(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
 
 }
 
@@ -3360,6 +3376,11 @@ public func FfiConverterTypeLevelGate_lower(_ value: LevelGate) -> UnsafeMutable
 public protocol LevelTurnProtocol: AnyObject, Sendable {
     
     func elapsed(time: Double)  -> Double
+    
+    /**
+     * It ended, and nothing was said since.
+     */
+    func ended()  -> Bool
     
     func feed(level: Float, time: Double)  -> LevelTurnEvent?
     
@@ -3431,6 +3452,16 @@ open func elapsed(time: Double) -> Double  {
     return try!  FfiConverterDouble.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_levelturn_elapsed(self.uniffiClonePointer(),
         FfiConverterDouble.lower(time),$0
+    )
+})
+}
+    
+    /**
+     * It ended, and nothing was said since.
+     */
+open func ended() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_levelturn_ended(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -4221,7 +4252,7 @@ public protocol VoiceModeEngineProtocol: AnyObject, Sendable {
     
     func listenMuted()  -> [VoiceModeAction]
     
-    func micLost()  -> [VoiceModeAction]
+    func micLost(chat: ChatEngine)  -> [VoiceModeAction]
     
     func micStarted(attempt: UInt32, ok: Bool, recognizes: Bool)  -> [VoiceModeAction]
     
@@ -4386,9 +4417,10 @@ open func listenMuted() -> [VoiceModeAction]  {
 })
 }
     
-open func micLost() -> [VoiceModeAction]  {
+open func micLost(chat: ChatEngine) -> [VoiceModeAction]  {
     return try!  FfiConverterSequenceTypeVoiceModeAction.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_method_voicemodeengine_mic_lost(self.uniffiClonePointer(),$0
+    uniffi_vendetta_kit_fn_method_voicemodeengine_mic_lost(self.uniffiClonePointer(),
+        FfiConverterTypeChatEngine_lower(chat),$0
     )
 })
 }
@@ -23746,9 +23778,9 @@ public enum VoiceModeAction {
     case sendText(text: String
     )
     /**
-     * A reading ended, read through or stopped.
+     * A reading ended: read through or stopped, or gone while it still waited (`heard` false).
      */
-    case read(id: String
+    case read(id: String, heard: Bool
     )
     /**
      * What the device recognized while muted.
@@ -23824,7 +23856,7 @@ public struct FfiConverterTypeVoiceModeAction: FfiConverterRustBuffer {
         case 19: return .sendText(text: try FfiConverterString.read(from: &buf)
         )
         
-        case 20: return .read(id: try FfiConverterString.read(from: &buf)
+        case 20: return .read(id: try FfiConverterString.read(from: &buf), heard: try FfiConverterBool.read(from: &buf)
         )
         
         case 21: return .heardWhileMuted(text: try FfiConverterString.read(from: &buf)
@@ -23930,9 +23962,10 @@ public struct FfiConverterTypeVoiceModeAction: FfiConverterRustBuffer {
             FfiConverterString.write(text, into: &buf)
             
         
-        case let .read(id):
+        case let .read(id,heard):
             writeInt(&buf, Int32(20))
             FfiConverterString.write(id, into: &buf)
+            FfiConverterBool.write(heard, into: &buf)
             
         
         case let .heardWhileMuted(text):
@@ -31694,7 +31727,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_press() != 9272) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_kitcommandline_read() != 3556) {
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_read() != 9862) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_set_aside() != 35381) {
@@ -31847,7 +31880,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_levelgate_heard_at() != 20292) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_method_levelgate_paused() != 5406) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_method_levelturn_elapsed() != 60575) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_levelturn_ended() != 49146) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_levelturn_feed() != 47426) {
@@ -31973,7 +32012,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_listen_muted() != 8435) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_voicemodeengine_mic_lost() != 59363) {
+    if (uniffi_vendetta_kit_checksum_method_voicemodeengine_mic_lost() != 9255) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_mic_started() != 51830) {

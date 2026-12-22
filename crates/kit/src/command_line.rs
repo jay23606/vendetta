@@ -304,12 +304,19 @@ impl Line {
         self.untick()
     }
 
-    /// A reading ended: a read-back's countdown starts.
-    pub fn read(&mut self, id: &str) {
-        if let Some(pending) = &mut self.pending
-            && pending.read_id == id
-        {
+    /// A reading ended: a read-back's countdown starts. One dropped before the owner heard any of
+    /// it (`heard` false) takes its answer with it.
+    pub fn read(&mut self, id: &str, heard: bool) {
+        let Some(pending) = &mut self.pending else {
+            return;
+        };
+        if pending.read_id != id {
+            return;
+        }
+        if heard {
             pending.reading = false;
+        } else {
+            self.pending = None;
         }
     }
 
@@ -384,11 +391,16 @@ impl Line {
             CommandWord::Unmute => vec![CommandAction::Mute { on: false }],
             CommandWord::Repeat => vec![CommandAction::Repeat],
             CommandWord::Stop => {
+                // An answer still to be read back stops with it: nothing goes that the owner did not hear.
+                let unread = self.pending.as_ref().is_some_and(|p| p.reading);
+                let cancelled = if unread { self.cancel(true) } else { vec![] };
                 let mut out = vec![CommandAction::StopReading];
                 if master_busy {
                     out.extend(self.hush());
                     out.push(CommandAction::StopMaster);
                 }
+                let said = |action: &CommandAction| *action != CommandAction::StopReading;
+                out.extend(cancelled.into_iter().filter(said));
                 out
             }
             CommandWord::End => vec![CommandAction::Leave],
@@ -452,8 +464,15 @@ impl Line {
         let meant = began.meant(named, &card);
         let in_sight = now.sees(&card) && began.sees(&card);
         let mut out = Vec::new();
-        if self.pending.take().is_some_and(|pending| pending.reading) {
-            out.push(CommandAction::StopReading);
+        // Another approval's answer that had not gone yet makes way for this one, and the owner is told.
+        let mut left = String::new();
+        if let Some(pending) = self.pending.take() {
+            if pending.reading {
+                out.push(CommandAction::StopReading);
+            }
+            if pending.card.message != card.message {
+                left = format!("{} still waits. ", pending.card.title);
+            }
         }
         self.show_first(Some(&card));
         if !in_sight {
@@ -462,7 +481,7 @@ impl Line {
         if if allow { &card.allow } else { &card.deny }.is_none() {
             out.push(CommandAction::Say {
                 id: "no-answer".to_owned(),
-                text: no_button(&card, allow),
+                text: format!("{left}{}", no_button(&card, allow)),
             });
             return out;
         }
@@ -474,11 +493,13 @@ impl Line {
                 (false, false) => format!("{} Read it, then say deny.", card.announcement),
             };
             let id = format!("unread-{}-{}", card.message, self.next());
+            let text = format!("{left}{text}");
             out.push(CommandAction::Say { id, text });
             return out;
         }
         let read_id = format!("readback-{}-{}", card.message, self.next());
         let text = command::read_back(&card, allow, in_sight || !allow);
+        let text = format!("{left}{text}");
         self.pending = Some(PendingAnswer {
             card,
             allow,

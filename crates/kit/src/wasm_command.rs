@@ -166,8 +166,8 @@ impl WebCommandLine {
         json(&self.line.hush())
     }
 
-    pub fn read(&mut self, id: &str) {
-        self.line.read(id);
+    pub fn read(&mut self, id: &str, heard: bool) {
+        self.line.read(id, heard);
     }
 
     pub fn note(&mut self, now_ms: f64, looking_at: Option<String>, seen: Vec<String>) {

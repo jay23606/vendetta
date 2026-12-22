@@ -1106,7 +1106,8 @@ fn an_answer_cancelled_before_it_was_read_is_never_read() {
     assert_eq!(
         actions,
         vec![VoiceModeAction::Read {
-            id: "readback".into()
+            id: "readback".into(),
+            heard: false,
         }]
     );
     say(&mut line, "cancelled");
@@ -1164,18 +1165,25 @@ fn an_open_line_keeps_what_waits_when_a_note_is_refused_or_the_screen_is_taken()
 
 #[test]
 fn a_microphone_that_goes_starts_the_turn_over_on_the_next() {
-    let mut line = second_turn_ended();
-    // Headphones come off: what was recorded is gone, so nothing silent is sent for it.
-    let actions = line.voice.mic_lost();
+    let mut line = Line::new(command_line());
+    speaking_again(&mut line);
+    // Headphones come off mid-sentence: what was recorded is gone, so nothing silent is sent for it.
+    let actions = line.voice.mic_lost(&line.chat);
     line.run(actions);
     assert!(line.listening);
     assert!(!line.voice.view().heard);
     let actions = line.voice.transcribed(Some("check the build".into()));
     line.run(actions);
     assert_eq!(line.sent.len(), 1);
+    // A turn the owner had finished goes all the same.
+    let mut line = second_turn_ended();
+    assert_eq!(line.voice.mic_lost(&line.chat), vec![]);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
     // The next one cannot start: the line says so instead of looking as if it listens.
     let mut line = Line::new(VoiceModeOptions::default());
-    let actions = line.voice.mic_lost();
+    let actions = line.voice.mic_lost(&line.chat);
     let actions = line.voice.mic_started(mic_attempt(&actions), false, false);
     assert!(actions.contains(&VoiceModeAction::MicFailed));
     assert_eq!(line.phase(), VoiceModePhase::Paused);
@@ -1183,7 +1191,117 @@ fn a_microphone_that_goes_starts_the_turn_over_on_the_next() {
     let mut line = Line::new(command_line());
     line.say(8.0);
     assert_eq!(line.phase(), VoiceModePhase::Waiting);
-    let actions = line.voice.mic_lost();
+    let actions = line.voice.mic_lost(&line.chat);
     mic_attempt(&actions);
     assert_eq!(line.phase(), VoiceModePhase::Waiting);
+}
+
+#[test]
+fn what_waited_for_the_owner_is_read_as_their_microphone_goes() {
+    let mut line = Line::new(command_line());
+    line.say(8.0);
+    line.agent("running");
+    line.voice.heard();
+    let id = line.reply("Done.");
+    line.agent("idle");
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    assert_eq!(line.speaking, None);
+    let actions = line.voice.mic_lost(&line.chat);
+    line.run(actions);
+    assert_eq!(line.speaking, Some(id));
+}
+
+#[test]
+fn a_line_without_a_microphone_still_reads() {
+    for options in [command_line(), VoiceModeOptions::default()] {
+        let mut line = Line::new(options);
+        line.say(8.0);
+        line.echo();
+        line.agent("running");
+        line.agent("idle");
+        let actions = line.voice.mic_lost(&line.chat);
+        line.voice.mic_started(mic_attempt(&actions), false, false);
+        assert_eq!(line.phase(), VoiceModePhase::Paused);
+        let id = line.reply("Done.");
+        assert_eq!(line.speaking, Some(id));
+    }
+}
+
+#[test]
+fn an_answer_said_while_muted_or_cut_by_the_screen_is_read_after() {
+    // "allow" is made out after the owner muted.
+    let mut line = Line::new(command_line());
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    say(&mut line, "readback");
+    assert_eq!(line.speaking, None);
+    let actions = line.voice.set_muted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.speaking.as_deref(), Some("readback"));
+    // The agent needs the owner in the middle of it, and another answer comes meanwhile.
+    line.log.clear();
+    line.agent("approval");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    assert_eq!(line.voice.view().reading_text, None);
+    say(&mut line, "other");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    assert!(asked(&line, &["Read"]).is_empty(), "it was not heard out");
+    line.agent("running");
+    assert_eq!(line.speaking.as_deref(), Some("other"));
+    line.heard_all();
+    assert_eq!(line.speaking.as_deref(), Some("readback"));
+}
+
+#[test]
+fn replies_around_a_question_are_read_once_it_is_answered() {
+    let mut line = Line::new(command_line());
+    line.say(8.0);
+    line.echo();
+    let question = |id: &str, ts: i64, format: &str, text: &str| {
+        json!({"id": id, "topic": TOPIC, "from": "agent", "ts": ts, "kind": "text",
+            "format": format, "text": text})
+    };
+    let ts = line.ts;
+    line.frame(json!({"type": "messages", "topic": TOPIC, "messages": [
+        question("5001", ts + 1, "markdown", "Before."),
+        question("5002", ts + 2, "question", "Which one?"),
+        question("5003", ts + 3, "markdown", "After."),
+    ]}));
+    if line.phase() != VoiceModePhase::NeedsScreen {
+        panic!("{:?} {:?}", line.phase(), line.log);
+    }
+    line.agent("running");
+    while line.speaking.is_some() {
+        line.heard_all();
+    }
+    let read = line.read();
+    assert!(
+        read.ends_with(&["5001".to_owned(), "5003".to_owned()]),
+        "{read:?}"
+    );
+}
+
+#[test]
+fn a_refusal_that_comes_while_the_owner_speaks_is_told_after() {
+    let mut line = Line::new(VoiceModeOptions::default());
+    line.say(8.0);
+    line.agent("running");
+    line.agent("idle");
+    line.voice.heard();
+    refuse(&mut line, "c1");
+    assert_eq!(line.speaking, None);
+    let actions = line.voice.input_ended(8.0);
+    line.run(actions);
+    line.agent("running");
+    assert_eq!(line.speaking.as_deref(), Some("voice-refused-c1"));
+    assert_eq!(line.sent.len(), 2);
+
+    // "stop" over a reading leaves it too.
+    let mut line = Line::new(command_line());
+    line.say(8.0);
+    line.reply("One.");
+    refuse(&mut line, "c1");
+    let actions = line.voice.stop_reading(&line.chat);
+    line.run(actions);
+    assert_eq!(line.speaking.as_deref(), Some("voice-refused-c1"));
 }

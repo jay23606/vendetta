@@ -6,7 +6,10 @@ import { type Silero, VAD_FRAME, VAD_RATE } from "./vad";
 import { VadListener } from "./vadListener";
 
 class FakeTrack extends EventTarget {
-  stop() {}
+  live = true;
+  stop() {
+    this.live = false;
+  }
 }
 class FakeStream {
   track = new FakeTrack();
@@ -53,6 +56,8 @@ class FakeContext {
 let streams: FakeStream[];
 /** The microphone opens. */
 let works: boolean;
+/** Holds the microphone back until it settles, as a permission prompt does. */
+let opens: Promise<void> | undefined;
 /** What the detector makes of each frame. */
 let speech: number;
 
@@ -60,6 +65,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   streams = [];
   works = true;
+  opens = undefined;
   speech = 0;
   FakeRecorder.made = [];
   vi.stubGlobal("MediaRecorder", FakeRecorder);
@@ -69,8 +75,10 @@ beforeEach(() => {
     mediaDevices: {
       getUserMedia: async () => {
         if (!works) throw new DOMException("none", "NotFoundError");
-        streams.push(new FakeStream());
-        return streams.at(-1);
+        const stream = new FakeStream();
+        streams.push(stream);
+        await opens;
+        return stream;
       },
     },
   });
@@ -163,4 +171,83 @@ test("two overlapping starts of the level detector watch once", async () => {
   input.cancel();
   await vi.advanceTimersByTimeAsync(10);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+/** Holds the next opening back; the call lets it go. */
+function prompt(): () => Promise<unknown> {
+  let answer = () => {};
+  opens = new Promise((resolve) => (answer = resolve));
+  return () => {
+    answer();
+    return vi.advanceTimersByTimeAsync(10);
+  };
+}
+const live = () => streams.filter((s) => s.track.live).length;
+
+test("a turn that had ended as its microphone went is still handed over whole", async () => {
+  const { input, events } = listener();
+  await input.start();
+  await sound(0.9, 1);
+  await sound(0, 2);
+  const recorded = FakeRecorder.made.length - 1;
+  streams[0].track.dispatchEvent(new Event("ended"));
+  expect(events).toEqual(["heard", "ended", "lost"]);
+  expect(live()).toBe(0);
+  expect(await (await input.finish())?.data.text()).toBe(`note ${recorded}`);
+  expect(await input.start()).toBe(true);
+  expect(live()).toBe(1);
+});
+
+test("a microphone still opening again as voice mode ends is let go", async () => {
+  const { input } = listener();
+  await input.start();
+  input.monitor(true);
+  const answer = prompt();
+  streams[0].track.dispatchEvent(new Event("ended"));
+  input.close();
+  await answer();
+  expect(streams).toHaveLength(2);
+  streams[0].track.live = false;
+  expect(live()).toBe(0);
+});
+
+test("whoever wants the microphone while it opens gets the same one", async () => {
+  const { input } = listener();
+  const answer = prompt();
+  const first = input.start();
+  input.cancel();
+  const second = input.start();
+  await answer();
+  expect(await Promise.all([first, second])).toEqual([true, true]);
+  // And as a turn begins while a reading's is opened again.
+  input.monitor(true);
+  const again = prompt();
+  streams[0].track.dispatchEvent(new Event("ended"));
+  const turn = input.start();
+  await again();
+  expect(await turn).toBe(true);
+  expect(streams).toHaveLength(2);
+});
+
+test("voice mode that ends right after Send now lets the note catch up first", async () => {
+  const { input } = listener();
+  await input.start();
+  await sound(0.9, 1);
+  const note = input.finish();
+  input.close();
+  expect(live()).toBe(1);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(await note).toBeTruthy();
+  expect(live()).toBe(0);
+});
+
+test("the level detector says when it could not start again after a long silence", async () => {
+  const input = new LevelListener();
+  let lost = 0;
+  input.onLost = () => lost++;
+  expect(await input.start()).toBe(true);
+  works = false;
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(lost).toBe(1);
+  input.cancel();
 });

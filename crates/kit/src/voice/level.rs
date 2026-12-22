@@ -52,7 +52,7 @@ pub struct LevelGate {
     quiet_since: Option<f64>,
     pub heard_at: Option<f64>,
     /// It ended, and hears speech that goes on as `Heard` again.
-    paused: bool,
+    pub paused: bool,
 }
 
 impl LevelGate {
@@ -155,6 +155,11 @@ impl LevelTurn {
 
     pub fn heard(&self) -> bool {
         self.gate.heard_at.is_some()
+    }
+
+    /// It ended, and nothing was said since.
+    pub fn ended(&self) -> bool {
+        self.full || self.gate.paused
     }
 }
 

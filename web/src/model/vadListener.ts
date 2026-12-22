@@ -6,6 +6,17 @@ import { compressedFormat, Recorder, type VoiceNote, voiceMaxSeconds } from "./r
 import { LONGEST_TURN, LevelListener, type VoiceInput } from "./speech";
 import { Frames, type Silero, SpeechGate, VAD_FRAME, VAD_RATE, frameLevel, loadSilero } from "./vad";
 
+type Opened = "open" | "failed" | "unavailable";
+
+/** Stops a recording; done once it handed over its last piece. */
+function stopped(media: MediaRecorder): Promise<void> {
+  if (media.state === "inactive") return Promise.resolve();
+  return new Promise((resolve) => {
+    media.addEventListener("stop", () => resolve(), { once: true });
+    media.stop();
+  });
+}
+
 const FRAME_SECONDS = VAD_FRAME / VAD_RATE;
 
 /**
@@ -53,6 +64,13 @@ export class VadListener implements VoiceInput {
   private generation = 0;
   /** The turn reached its longest, and said so. */
   private full = false;
+  /** The microphone as it opens: whoever wants it meanwhile waits for the same one. */
+  private opening?: Promise<Opened>;
+  /** A note catching up with what was just said, which the microphone stays open for. */
+  private finishing?: Promise<unknown>;
+  private closed = false;
+  /** The recording of an ended turn, as its microphone goes. */
+  private stopped?: Promise<void>;
 
   constructor(private readonly load: () => Promise<Silero> = loadSilero) {}
 
@@ -65,9 +83,12 @@ export class VadListener implements VoiceInput {
       this.problem = ok ? this.notice : this.fallback.problem;
       return ok;
     }
-    if (!this.context) {
+    this.closed = false;
+    if (this.opening || !this.context) {
       const opened = await this.open();
       if (opened === "failed") return false;
+      // Another start may have come to it first.
+      if (this.fallback) return this.start();
       if (opened === "unavailable") {
         const level = new LevelListener();
         level.onHeard = () => this.onHeard?.();
@@ -105,7 +126,18 @@ export class VadListener implements VoiceInput {
     return !!this.fallback;
   }
 
-  private async open(): Promise<"open" | "failed" | "unavailable"> {
+  private open(): Promise<Opened> {
+    this.opening ??= this.openOnce()
+      .then((opened) => {
+        if (!this.closed) return opened;
+        this.closeAudio();
+        return "failed" as const;
+      })
+      .finally(() => (this.opening = undefined));
+    return this.opening;
+  }
+
+  private async openOnce(): Promise<Opened> {
     if (!this.format || typeof AudioWorkletNode === "undefined") return "unavailable";
     try {
       this.stream = await openMicrophone();
@@ -143,7 +175,7 @@ export class VadListener implements VoiceInput {
         if (this.context === context) this.lost();
       });
       await this.wake(context);
-      return "open";
+      return this.context === context ? "open" : "failed";
     } catch (error) {
       this.problem = problemText(error, "The microphone's audio didn't start: reload the page.");
       this.closeAudio();
@@ -154,6 +186,13 @@ export class VadListener implements VoiceInput {
   /** The microphone went: the next start opens another, at once where a turn or a reading was listened to. */
   private lost() {
     const mode = this.mode;
+    if (mode === "turn" && this.media && (this.gate.paused || this.full)) {
+      // The owner had finished: what was recorded waits for `finish`.
+      this.generation++;
+      this.stopped = stopped(this.media);
+      this.closeAudio();
+      return this.onLost?.();
+    }
     this.cancel();
     this.closeAudio();
     if (mode === "turn") this.onLost?.();
@@ -281,14 +320,14 @@ export class VadListener implements VoiceInput {
     this.ownElapsed = 0;
     this.onChange?.();
     // Sent before the pause (Send now, the longest turn): the delayed recording catches up with what was just said.
-    if (!paused && media.state !== "inactive") await new Promise((resolve) => setTimeout(resolve, VadListener.lead * 1000));
-    const elapsed = (performance.now() - recordingSince) / 1000;
-    if ((media.state as RecordingState) !== "inactive") {
-      await new Promise<void>((resolve) => {
-        media.addEventListener("stop", () => resolve(), { once: true });
-        media.stop();
-      });
+    if (!paused && media.state !== "inactive") {
+      const caughtUp = new Promise((resolve) => setTimeout(resolve, VadListener.lead * 1000));
+      this.finishing = caughtUp;
+      await caughtUp;
+      if (this.finishing === caughtUp) this.finishing = undefined;
     }
+    const elapsed = (performance.now() - recordingSince) / 1000;
+    await (media.state === "inactive" ? this.stopped : stopped(media));
     if (elapsed < Recorder.minDuration) return undefined;
     const mime = format.mime.split(";")[0];
     return { kind: "voice", mime, data: new Blob(parts, { type: mime }), fileName: format.fileName, duration: Math.max(1, Math.round(elapsed)) };
@@ -318,9 +357,11 @@ export class VadListener implements VoiceInput {
   }
 
   close() {
+    this.closed = true;
     this.fallback?.close();
     this.cancel();
-    this.closeAudio();
+    if (!this.finishing) return this.closeAudio();
+    void this.finishing.then(() => this.closed && this.closeAudio());
   }
 
   private closeAudio() {

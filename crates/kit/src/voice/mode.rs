@@ -130,9 +130,10 @@ pub enum VoiceModeAction {
     SendText {
         text: String,
     },
-    /// A reading ended, read through or stopped.
+    /// A reading ended: read through or stopped, or gone while it still waited (`heard` false).
     Read {
         id: String,
+        heard: bool,
     },
     /// What the device recognized while muted.
     HeardWhileMuted {
@@ -356,6 +357,16 @@ impl Reading {
         )
     }
 
+    fn is_refusal(&self) -> bool {
+        matches!(
+            self,
+            Reading::Notice {
+                kind: Notice::Refusal,
+                ..
+            }
+        )
+    }
+
     fn is_answer(&self) -> bool {
         matches!(
             self,
@@ -523,9 +534,10 @@ impl VoiceMode {
         self.done()
     }
 
-    /// The microphone went, as when headphones come off: the turn it recorded starts over on the next.
-    pub fn mic_lost(&mut self) -> Vec<VoiceModeAction> {
-        if self.ended {
+    /// The microphone went, as when headphones come off: the turn it recorded starts over on the
+    /// next. One the owner had finished still goes: the app holds what it recorded of it.
+    pub fn mic_lost(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        if self.ended || self.due.is_some() {
             return self.done();
         }
         match self.phase {
@@ -534,6 +546,8 @@ impl VoiceMode {
             VoiceModePhase::Muted => self.listen_muted_in(),
             _ => {}
         }
+        // What waited for the owner to finish waits no longer.
+        self.update_in(chat);
         self.done()
     }
 
@@ -778,18 +792,14 @@ impl VoiceMode {
         if self.phase != VoiceModePhase::Speaking || self.ended {
             return self.done();
         }
-        if !self.options.continuous {
-            self.queue.clear();
-        }
+        self.drop_replies();
         let stopped = self.reading.take();
         self.reading_text = None;
         self.listening += 1;
         self.speech_began();
         self.out.push(VoiceModeAction::StopSpeaker);
         if let Some(stopped) = stopped {
-            self.out.push(VoiceModeAction::Read {
-                id: stopped.id().to_owned(),
-            });
+            self.read_out(&stopped);
         }
         self.heard = true;
         self.out.push(VoiceModeAction::WordsBegin { keep: true });
@@ -915,9 +925,9 @@ impl VoiceMode {
     }
 
     /// Reads `text` now, in answer to what the owner just said: a read-back,
-    /// or which approvals wait. What they have said since goes first.
+    /// or which approvals wait. What they have said since goes first; muted, it waits for unmute.
     pub fn say(&mut self, chat: &dyn VoiceChat, id: String, text: String) -> Vec<VoiceModeAction> {
-        if self.ended || self.phase == VoiceModePhase::Muted {
+        if self.ended {
             return self.done();
         }
         self.queue.push_front(Reading::Notice {
@@ -925,13 +935,17 @@ impl VoiceMode {
             text,
             kind: Notice::Answer,
         });
-        if self.owner_speaks() {
+        // The owner is speaking, muted the line, or is at the screen: read once they are back.
+        if self.owner_speaks()
+            || matches!(
+                self.phase,
+                VoiceModePhase::Muted | VoiceModePhase::NeedsScreen
+            )
+        {
             return self.done();
         }
         if let Some(cut) = self.reading.take() {
-            self.out.push(VoiceModeAction::Read {
-                id: cut.id().to_owned(),
-            });
+            self.read_out(&cut);
         }
         self.listening += 1;
         if self.phase == VoiceModePhase::Listening {
@@ -961,6 +975,7 @@ impl VoiceMode {
             if let Some(answer) = self.queue.remove(at) {
                 self.out.push(VoiceModeAction::Read {
                     id: answer.id().to_owned(),
+                    heard: false,
                 });
             }
         }
@@ -972,12 +987,10 @@ impl VoiceMode {
         self.listening += 1;
         self.out.push(VoiceModeAction::StopSpeaker);
         if let Some(stopped) = stopped {
-            self.out.push(VoiceModeAction::Read {
-                id: stopped.id().to_owned(),
-            });
+            self.read_out(&stopped);
         }
         if self.options.continuous {
-            self.queue.retain(Reading::is_priority);
+            self.queue.retain(|r| r.is_priority() || r.is_refusal());
         }
         if self.queue.is_empty() {
             self.after_reading(chat);
@@ -1029,6 +1042,21 @@ impl VoiceMode {
             _ => false,
         };
         hears && (self.heard || self.due.is_some())
+    }
+
+    /// Replies stay on screen where the line is not open; that a note did not go is still told.
+    fn drop_replies(&mut self) {
+        if !self.options.continuous {
+            self.queue.retain(Reading::is_refusal);
+        }
+    }
+
+    /// A reading that began ended.
+    fn read_out(&mut self, reading: &Reading) {
+        self.out.push(VoiceModeAction::Read {
+            id: reading.id().to_owned(),
+            heard: true,
+        });
     }
 
     /// Drops the turn being recorded.
@@ -1153,9 +1181,7 @@ impl VoiceMode {
             }
             self.set(VoiceModePhase::Sending);
         }
-        if !self.options.continuous {
-            self.queue.clear();
-        }
+        self.drop_replies();
         self.said = Some(Said::Posting { overheard });
         self.out.push(match said {
             Post::Voice => VoiceModeAction::SendVoice,
@@ -1186,10 +1212,9 @@ impl VoiceMode {
             self.wait();
         }
         while let Some(note) = self.turn.refused(chat, topic) {
-            if !self.options.continuous {
-                self.queue.clear();
-            }
-            let after = self.queue.iter().take_while(|r| r.is_priority()).count();
+            self.drop_replies();
+            let first = |r: &&Reading| r.is_priority() || r.is_refusal();
+            let after = self.queue.iter().take_while(first).count();
             let notice = Reading::Notice {
                 id: format!("voice-refused-{note}"),
                 text: REFUSED_NOTICE.to_owned(),
@@ -1203,14 +1228,19 @@ impl VoiceMode {
             .into_iter()
             .map(|m| (m.id.clone(), m.format == Format::Question))
             .collect();
+        let mut asked = None;
         for (id, question) in replies {
             if question && !muted {
-                return self.take_screen(&id, QUESTION_NOTICE);
+                asked = Some(id);
+                continue;
             }
             self.queue.push_back(Reading::Reply {
                 id,
                 unprompted: false,
             });
+        }
+        if let Some(id) = asked {
+            return self.take_screen(&id, QUESTION_NOTICE);
         }
         if self.options.continuous {
             let arrived: Vec<String> = self
@@ -1236,6 +1266,8 @@ impl VoiceMode {
             }
             match self.phase {
                 VoiceModePhase::Waiting | VoiceModePhase::Sending => self.read_next(chat),
+                // No microphone: the line still reads, and tries it again after.
+                VoiceModePhase::Paused => self.read_next(chat),
                 VoiceModePhase::Listening if !self.owner_speaks() => {
                     // A reply that came after the agent went quiet: read before the owner speaks.
                     self.listening += 1;
@@ -1244,8 +1276,7 @@ impl VoiceMode {
                 }
                 VoiceModePhase::Speaking => {}
                 // The owner is talking, or the screen has them: the reply stays on screen.
-                _ if !self.options.continuous => self.queue.clear(),
-                _ => {}
+                _ => self.drop_replies(),
             }
             return;
         }
@@ -1260,10 +1291,12 @@ impl VoiceMode {
     }
 
     fn take_screen(&mut self, id: &str, text: &str) {
-        // An open line reads what waited once the owner is back.
-        if !self.options.continuous {
-            self.queue.clear();
+        // An open line reads what waited, and what this cuts off, once the owner is back.
+        if let Some(reading) = self.reading.take() {
+            self.queue.push_front(reading);
         }
+        self.reading_text = None;
+        self.drop_replies();
         self.cancel_mic();
         self.listening += 1;
         self.set(VoiceModePhase::NeedsScreen);
@@ -1362,9 +1395,7 @@ impl VoiceMode {
         let done = self.reading.take();
         self.reading_text = None;
         if let Some(done) = done {
-            self.out.push(VoiceModeAction::Read {
-                id: done.id().to_owned(),
-            });
+            self.read_out(&done);
         }
         if self.queue.is_empty() {
             self.after_reading(chat);
