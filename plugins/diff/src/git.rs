@@ -451,8 +451,10 @@ pub struct Mirror {
     pub(crate) maintaining: Option<thread::JoinHandle<()>>,
     /// Scratch object stores made so far, each named by its number.
     scratches: u64,
-    /// The branches the repo or its `origin` had when last fetched; none before.
+    /// The branches the repo and its remotes had when last fetched; none before.
     branches: Option<HashSet<String>>,
+    /// Commits asked about since the branches last moved: whether none holds them.
+    loose: HashMap<String, bool>,
 }
 
 impl Mirror {
@@ -483,6 +485,7 @@ impl Mirror {
             maintaining: None,
             scratches: 0,
             branches: None,
+            loose: HashMap::new(),
         })
     }
 
@@ -540,7 +543,7 @@ impl Mirror {
         self.git(&["for-each-ref", "--format=%(refname)%00%(objectname)"])
     }
 
-    /// Copies the repo's branches and `origin`'s into the mirror; branches gone
+    /// Copies the repo's branches and its remotes' into the mirror; branches gone
     /// there go here too, but never a pinned revision. Returns whether any ref
     /// was added, updated, or pruned.
     pub fn fetch(&mut self, common: &Path) -> Result<bool> {
@@ -559,7 +562,7 @@ impl Mirror {
                 "--force",
                 &url,
                 "+refs/heads/*:refs/heads/*",
-                "+refs/remotes/origin/*:refs/remotes/origin/*",
+                "+refs/remotes/*:refs/remotes/*",
             ],
             None,
         )?;
@@ -569,21 +572,67 @@ impl Mirror {
             .lines()
             .filter_map(|line| line.split('\0').next())
             .filter_map(|name| {
-                name.strip_prefix("refs/heads/")
-                    .or_else(|| name.strip_prefix("refs/remotes/origin/"))
+                name.strip_prefix("refs/heads/").or_else(|| {
+                    let (_, branch) = name.strip_prefix("refs/remotes/")?.split_once('/')?;
+                    Some(branch)
+                })
             })
             .map(str::to_owned)
             .collect();
         self.branches = Some(branches);
+        if before != after {
+            self.loose.clear();
+        }
         Ok(before != after)
     }
 
-    /// Whether neither the repo nor its `origin` had the branch when last
-    /// fetched: a branch only pushed is still there. Never fetched, not known gone.
-    pub fn branch_gone(&self, branch: &str) -> bool {
+    /// Whether neither the repo nor a remote of its had a branch of this name
+    /// when last fetched. Never fetched, not known gone.
+    pub fn unnamed(&self, branch: &str) -> bool {
         self.branches
             .as_ref()
             .is_some_and(|branches| !branches.contains(branch))
+    }
+
+    /// Learns in one call which of `commits` no branch holds, local or on a remote.
+    pub fn read_loose<'a>(&mut self, commits: impl Iterator<Item = &'a str>) -> Result<()> {
+        let unknown: Vec<&str> = commits
+            .filter(|commit| !self.loose.contains_key(*commit))
+            .collect();
+        for unknown in unknown.chunks(1000) {
+            // One the mirror lacks is left out, so it never reads as on no branch.
+            let mut args = vec!["rev-list", "--ignore-missing"];
+            args.extend(unknown);
+            args.extend(["--not", "--branches", "--remotes"]);
+            let out = self.git(&args)?;
+            let loose: HashSet<&str> = out.lines().collect();
+            for commit in unknown {
+                self.loose
+                    .insert((*commit).to_owned(), loose.contains(commit));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether no branch holds `commit`: a renamed branch, one built on it, and
+    /// any remote's copy still do.
+    pub fn on_no_branch(&mut self, commit: &str) -> Result<bool> {
+        self.read_loose(std::iter::once(commit))?;
+        Ok(self.loose[commit])
+    }
+
+    /// Whether the base holds `commit`, the repo's own or `origin`'s.
+    pub fn in_base(&self, commit: &str, base: &str) -> Result<bool> {
+        let found = self.git(&[
+            "for-each-ref",
+            "--count=1",
+            "--contains",
+            commit,
+            "--format=%(refname)",
+            &format!("refs/heads/{base}"),
+            &format!("refs/remotes/origin/{base}"),
+        ])?;
+        Ok(!found.is_empty())
     }
 
     /// The commit `reference` names, if it exists.

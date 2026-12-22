@@ -4,7 +4,7 @@
 use crate::plugin::Plugin;
 use crate::store::State;
 use crate::{CALL_TIME, now_ms, pages};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -109,6 +109,7 @@ impl Plugin {
                 self.unread.extend(ids);
                 continue;
             }
+            self.read_loose(&common);
             for id in ids {
                 if (self.stopping)() || (looked && started.elapsed() >= self.pass) {
                     self.deleting = true;
@@ -116,16 +117,11 @@ impl Plugin {
                 }
                 let mirror = self.mirrors.get_mut(&common).expect("fetched");
                 let change = self.store.changes.get_mut(&id).expect("listed above");
-                if change
-                    .branch
-                    .as_ref()
-                    .is_none_or(|branch| mirror.branch_gone(branch))
-                {
+                if change.unnamed(mirror) {
                     // Merged just before its branch went, it is merged, not closed.
                     let now = now_ms();
                     let read = change.refresh(mirror, now);
-                    change.branch_gone = true;
-                    if change.state == State::Open {
+                    if change.state == State::Open && change.branch_gone {
                         change.close(now);
                     }
                     self.say(&format!("change {id}"), read.as_ref().err());
@@ -150,6 +146,38 @@ impl Plugin {
         self.say("saving changes", saved.as_ref().err());
     }
 
+    /// Reads again whether the branches of deleted chats' open changes are gone,
+    /// one fetch and one listing a repo: a repo that cannot be read says none is.
+    /// For at most a pass, as the owner waits.
+    fn look_again(&mut self) -> Result<()> {
+        let started = Instant::now();
+        let of = pages::OfDeleted::read(&self.store.changes, &self.context);
+        let mut repos: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+        for change in of.gone {
+            let repo = repos.entry(change.repo.common.clone()).or_default();
+            repo.push(change.id.clone());
+        }
+        for (n, (common, ids)) in repos.into_iter().enumerate() {
+            ensure!(
+                n == 0 || started.elapsed() < self.pass,
+                "Looking for their branches takes too long: nothing was closed"
+            );
+            let fetched = self
+                .mirror(&common)
+                .and_then(|mirror| mirror.fetch(&common));
+            if fetched.is_ok() {
+                self.read_loose(&common);
+            }
+            for id in ids {
+                let change = self.store.changes.get_mut(&id).expect("just read");
+                let mirror = self.mirrors.get_mut(&common);
+                change.branch_gone = fetched.is_ok()
+                    && mirror.is_some_and(|mirror| change.gone(mirror).unwrap_or(false));
+            }
+        }
+        Ok(())
+    }
+
     /// The owner's one action over the open changes of deleted chats: closes
     /// those whose branch is gone, or all, as the page listed them (`set`).
     pub(crate) fn close_deleted(&mut self, taken: &Value) -> Result<Value> {
@@ -158,16 +186,23 @@ impl Plugin {
             "Only the owner closes the changes of deleted chats"
         );
         let args = &taken["args"];
-        let of = pages::OfDeleted::read(&self.store.changes, &self.context);
-        ensure!(
-            args["set"] == of.set().as_str(),
-            "These changes are not the ones listed any more: look again"
-        );
-        let mut ids: HashSet<String> = of.gone.iter().map(|c| c.id.clone()).collect();
-        match args["close"].as_str() {
-            Some("gone") => {}
-            Some("all") => ids.extend(of.there.iter().map(|c| c.id.clone())),
+        let shown = args["set"].as_str().context("Say which to close")?;
+        let close_all = match args["close"].as_str() {
+            Some("gone") => false,
+            Some("all") => true,
             _ => bail!("Say which to close"),
+        };
+        if !close_all {
+            self.look_again()?;
+        }
+        let of = pages::OfDeleted::read(&self.store.changes, &self.context);
+        if shown != of.set() {
+            self.publish()?;
+            bail!("These changes are not the ones listed any more: look again");
+        }
+        let mut ids: HashSet<String> = of.gone.iter().map(|c| c.id.clone()).collect();
+        if close_all {
+            ids.extend(of.there.iter().map(|c| c.id.clone()));
         }
         let now = now_ms();
         for id in &ids {

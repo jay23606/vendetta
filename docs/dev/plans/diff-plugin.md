@@ -75,7 +75,9 @@ changes with open comments; deletion and comment storage as above.
 
 - `state`: `open`, `merged`, `closed` (the agent or owner closed it unmerged, or its
   chat was deleted with its branch gone).
-- `branch_gone`: neither the repo nor its `origin` has the branch.
+- `branch_gone`: no branch of its name is left, in the repo or on a remote, and no other
+  branch there holds its latest revision (a renamed one, one built on it). Held by the
+  base, it is merged. One `git rev-list` a repo tells it for all of them.
 - `chat_deleted`: its chat's deletion was acted on. The file's `deletions_read`: the
   journal of deletions was read before.
 - `merged`: `{how, at_ms, base_commit}`, `how` one of `ancestor`, `rebased`, `squashed`,
@@ -113,7 +115,8 @@ absence from a listing, which an ended chat or a worker out of reach has too.
 - The first read ever only sets `chat_deleted`, so an update closes nothing that was
   left open before.
 - The owner closes the rest on the `changes` page: `close_deleted {set, close}`, `set`
-  naming exactly the changes shown, refused to any caller but the owner. A fixed range
+  naming exactly the changes shown, refused to any caller but the owner. Closing only
+  those with no branch reads the branches again first. A fixed range
   counts as "branch still there".
 - No journal here tells of a deletion made by an agent inside a sandbox, or of another
   worker's chat with no chat bound here: their changes stay open.

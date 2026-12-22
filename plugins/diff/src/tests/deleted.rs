@@ -167,6 +167,60 @@ fn a_deleted_chat_s_changes_close_only_where_the_branch_is_gone() {
 }
 
 #[test]
+fn a_change_whose_commits_another_branch_still_holds_is_not_gone() {
+    let temp = tempfile::tempdir().unwrap();
+    let names = ["renamed", "forked", "under", "landed", "gone"];
+    let repo = repo(temp.path(), &names);
+    let mut rig = Rig::followed(temp);
+    let [renamed, forked, under, landed, gone] = names.map(|b| rig.change(&repo, KEY, b));
+    git(&repo, &["branch", "-q", "-m", "renamed", "other-name"]);
+    git(&repo, &["update-ref", "refs/remotes/fork/theirs", "forked"]);
+    git(&repo, &["checkout", "-q", "-b", "stacked", "under"]);
+    commit(&repo, "stacked.txt", "x\n", "On top");
+    git(&repo, &["checkout", "-q", "main"]);
+    // On `origin`'s base, which the repo's own is behind.
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "landed"]);
+    git(
+        &repo,
+        &["branch", "-q", "-D", "forked", "under", "landed", "gone"],
+    );
+
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    assert_eq!(
+        [&renamed, &forked, &under, &landed, &gone].map(|id| rig.state(id)),
+        ["open", "open", "open", "merged", "closed"]
+    );
+    // The owner's action counts them the same.
+    let (_, button) = rig.close_button().unwrap();
+    let text = button["ask"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Branch still there"), "{text}");
+    assert!(text.contains(": 3 changes"), "{text}");
+}
+
+#[test]
+fn closing_those_with_no_branch_reads_the_branches_again_first() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["back", "there"]);
+    let mut rig = rig(temp);
+    let back = rig.change(&repo, KEY, "back");
+    rig.change(&repo, KEY, "there");
+    let tip = git(&repo, &["rev-parse", "back"]);
+    git(&repo, &["branch", "-q", "-D", "back"]);
+    let mut rig = rig.restarted(Some(&[receipt(KEY, "deleted")]));
+    let (key, _) = rig.close_button().unwrap();
+    // Restored since the page was drawn.
+    git(&repo, &["branch", "-q", "back", &tip]);
+    let refused = rig.tap(0, true);
+    assert!(
+        refused["error"].as_str().unwrap().contains("look again"),
+        "{refused}"
+    );
+    assert_eq!(rig.state(&back), "open");
+    assert_ne!(rig.close_button().unwrap().0, key);
+}
+
+#[test]
 fn a_chat_that_only_ended_or_whose_deletion_was_not_carried_out_keeps_its_changes_open() {
     let temp = tempfile::tempdir().unwrap();
     let repo = repo(temp.path(), &["work"]);

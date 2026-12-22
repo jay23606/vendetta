@@ -224,6 +224,20 @@ impl Plugin {
         self.refresh_repo_from(common, None, from.as_deref())
     }
 
+    /// Learns in one call which open changes of a fetched repo are on no branch
+    /// any more. One it cannot tell is asked for alone, and says why.
+    pub(crate) fn read_loose(&mut self, common: &Path) {
+        let mirror = self.mirrors.get_mut(common).expect("fetched");
+        let tips: Vec<&str> = self
+            .store
+            .changes
+            .values()
+            .filter(|c| c.state == State::Open && c.repo.common == common && c.unnamed(mirror))
+            .filter_map(|c| c.latest().map(|latest| latest.tip.as_str()))
+            .collect();
+        let _ = mirror.read_loose(tips.into_iter());
+    }
+
     fn refresh_repo_from(
         &mut self,
         common: &Path,
@@ -236,6 +250,7 @@ impl Plugin {
             mirror.maintain();
         }
         self.cache.fetched();
+        self.read_loose(common);
         let now = now_ms();
         let mut ids: Vec<String> = self
             .store
@@ -262,12 +277,14 @@ impl Plugin {
             let mirror = self.mirrors.get_mut(common).expect("opened above");
             let change = self.store.changes.get_mut(&id).expect("listed above");
             let before = change.revisions.len();
+            let gone = change.branch_gone;
             let was = change.checked.clone();
             let refreshed = change.refresh(mirror, now);
             checked |= change.checked != was;
-            if let Ok(moved) = &refreshed {
-                changed |= moved;
-            }
+            // What it read before failing counts too.
+            changed |= *refreshed
+                .as_ref()
+                .unwrap_or(&(change.revisions.len() > before || change.branch_gone != gone));
             self.say(&format!("change {id}"), refreshed.as_ref().err());
             // A new revision: uncommitted comments whose line it holds move onto it.
             if self.store.changes[&id].revisions.len() > before {

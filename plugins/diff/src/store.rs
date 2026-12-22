@@ -179,7 +179,8 @@ pub struct Change {
     pub revisions: Vec<Revision>,
     #[serde(default)]
     pub merged: Option<Merged>,
-    /// Neither the repo nor its `origin` has the branch.
+    /// No branch of its name is left, in the repo or on a remote, nor, unless it
+    /// is merged, any other branch that holds its latest revision.
     #[serde(default)]
     pub branch_gone: bool,
     /// Its chat's deletion was seen and acted on: never again on its own.
@@ -241,13 +242,24 @@ impl Change {
         .find(|reference| mirror.resolve(reference).is_some())
     }
 
-    /// Whether its branch is gone, by the mirror's last fetch; a fixed range has none to go.
-    fn gone(&self, mirror: &Mirror) -> bool {
+    /// Whether no branch of its name is left, by the mirror's last fetch; a
+    /// fixed range has none to go.
+    pub fn unnamed(&self, mirror: &Mirror) -> bool {
         self.range.is_none()
             && self
                 .branch
                 .as_ref()
-                .is_none_or(|branch| mirror.branch_gone(branch))
+                .is_some_and(|branch| mirror.unnamed(branch))
+    }
+
+    /// Whether its branch is gone: none of its name is left, and no other
+    /// branch holds what it had.
+    pub fn gone(&self, mirror: &mut Mirror) -> Result<bool> {
+        Ok(self.unnamed(mirror)
+            && match self.latest() {
+                Some(latest) => mirror.on_no_branch(&latest.tip)?,
+                None => true,
+            })
     }
 
     /// Closes it: its branch, work tree and commits stay as they are.
@@ -278,12 +290,13 @@ impl Change {
                 .as_ref()
                 .is_some_and(|tip| self.latest().is_none_or(|latest| &latest.tip != tip));
             if !moved {
-                let gone = self.gone(mirror);
+                let gone = self.unnamed(mirror);
                 let changed = self.branch_gone != gone;
                 self.branch_gone = gone;
                 return Ok(changed);
             }
         }
+        self.branch_gone = self.gone(mirror)?;
         let base_ref = self
             .base_ref(mirror)
             .with_context(|| format!("No base branch {}", self.base))?;
@@ -293,7 +306,6 @@ impl Change {
             (None, Some(branch)) => mirror.resolve(&format!("refs/heads/{branch}")),
             (None, None) => None,
         };
-        self.branch_gone = self.gone(mirror);
         if let Some(tip) = tip
             && self.latest().is_none_or(|latest| latest.tip != tip)
         {
@@ -367,6 +379,24 @@ impl Change {
                     self.state = State::Open;
                 }
             }
+        }
+        // Its branch went once the base held it all, or `origin`'s, ahead of
+        // the repo's own: merged, whatever it had left to count.
+        if self.state == State::Open
+            && !self.branch_gone
+            && self.unnamed(mirror)
+            && let Some(latest) = self.latest()
+            && mirror.in_base(&latest.tip, &self.base)?
+        {
+            self.merged = Some(Merged {
+                how: "ancestor".into(),
+                at_ms: now,
+                landed: latest.commit_count(),
+            });
+            self.state = State::Merged;
+        }
+        if self.state == State::Merged {
+            self.branch_gone = self.unnamed(mirror);
         }
         let changed = before
             != (
