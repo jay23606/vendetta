@@ -157,6 +157,30 @@ extension MockSocket {
         }
     }
 
+    /// A lane's order: the newest reply first, then the newest activity.
+    static func sortByLastReply(_ list: [JSON]) -> [JSON] {
+        func rank(_ agent: JSON) -> Double {
+            let state = agent["state"].string ?? ""
+            let reply = agent["last_reply_ms"].number
+            let updated = agent["updated_ms"].number ?? 0
+            switch state {
+            case "question", "approval": return max(reply ?? 0, updated)
+            case "exited": return reply ?? updated
+            case "running", "starting", "team_working": return reply ?? 0
+            default: return reply ?? ((agent["peek"].array?.isEmpty == false) ? 0 : updated)
+            }
+        }
+        return list.sorted { a, b in
+            let ra = rank(a), rb = rank(b)
+            if ra != rb { return ra > rb }
+            let ua = a["updated_ms"].number ?? 0, ub = b["updated_ms"].number ?? 0
+            if ua != ub { return ua > ub }
+            let ka = a["conversation_key"].string ?? a["id"].string ?? ""
+            let kb = b["conversation_key"].string ?? b["id"].string ?? ""
+            return ka < kb
+        }
+    }
+
     func overview() -> JSON {
         let now = (Date().timeIntervalSince1970 * 1000).rounded()
         let all = snapshot()["topics"].array ?? []
@@ -171,28 +195,6 @@ extension MockSocket {
             }
             if ["running", "starting", "team_working"].contains(state) { return nil }
             return peek.last(where: { $0["owner"] != true && !($0["text"].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?["ts_ms"].number
-        }
-        func sortByLastReply(_ list: [JSON]) -> [JSON] {
-            func rank(_ agent: JSON) -> Double {
-                let state = agent["state"].string ?? ""
-                let reply = agent["last_reply_ms"].number
-                let updated = agent["updated_ms"].number ?? 0
-                switch state {
-                case "question", "approval": return max(reply ?? 0, updated)
-                case "exited": return reply ?? updated
-                case "running", "starting", "team_working": return reply ?? 0
-                default: return reply ?? ((agent["peek"].array?.isEmpty == false) ? 0 : updated)
-                }
-            }
-            return list.sorted { a, b in
-                let ra = rank(a), rb = rank(b)
-                if ra != rb { return ra > rb }
-                let ua = a["updated_ms"].number ?? 0, ub = b["updated_ms"].number ?? 0
-                if ua != ub { return ua > ub }
-                let ka = a["conversation_key"].string ?? a["id"].string ?? ""
-                let kb = b["conversation_key"].string ?? b["id"].string ?? ""
-                return ka < kb
-            }
         }
         func agent(_ topic: JSON) -> JSON {
             let id = topic["id"].string ?? ""
@@ -221,9 +223,9 @@ extension MockSocket {
             value["sandbox"] = Self.sandboxes[id]
             return Self.withKeep(.object(value))
         }
-        let attention = sortByLastReply(topics.filter { ["question", "approval"].contains($0["state"].string ?? "") }.map(agent))
-        let running = sortByLastReply(topics.filter { ["running", "starting", "team_working"].contains($0["state"].string ?? "") }.map(agent))
-        let ready = sortByLastReply(topics.filter { ["idle", "limited", "unknown"].contains($0["state"].string ?? "") }.map(agent))
+        let attention = Self.sortByLastReply(topics.filter { ["question", "approval"].contains($0["state"].string ?? "") }.map(agent))
+        let running = Self.sortByLastReply(topics.filter { ["running", "starting", "team_working"].contains($0["state"].string ?? "") }.map(agent))
+        let ready = Self.sortByLastReply(topics.filter { ["idle", "limited", "unknown"].contains($0["state"].string ?? "") }.map(agent))
         let endedExtras: [JSON] = all.filter { $0["state"] == "exited" && Self.extra($0["id"].string ?? "") != nil }.map { topic in
             let id = topic["id"].string ?? ""
             var endedEntry: [String: JSON] = [
@@ -244,7 +246,7 @@ extension MockSocket {
              "updated_ms": .number(now - 10 * 3_600_000), "topic": "t-pantry", "conversation_key": "conv-t-pantry", "kept": false, "ephemeral": false,
              "sandbox": Self.sandboxes["t-pantry"]!],
         ].filter { !MockSocket.deleted.contains($0["id"].string ?? "") }.map(Self.withKeep).map(Self.withMuted)
-        let ended = sortByLastReply(baseEnded + endedExtras)
+        let ended = Self.sortByLastReply(baseEnded + endedExtras)
         let names = Set(topics.map(project).filter { !$0.isEmpty })
         return [
             "as_of_ms": .number(now), "attention": .array(attention), "running": .array(running), "ready": .array(ready),
@@ -262,7 +264,7 @@ extension MockSocket {
                           "prompt": "Review yesterday's merges.", "reminder": false, "file": true,
                           "next_ms": .number(now + 9 * 3_600_000)]],
                 "problems": [["id": "weekly-report", "provider": "pi", "project": "vendetta",
-                              "prompt": "Summarize last week's commits", "reminder": false, "problem": "recovery",
+                              "prompt": "Summarize last week's commits", "reminder": false, "status": "recovery",
                               "at_ms": .number(now - 90_000_000)]],
             ],
             "tasks": [

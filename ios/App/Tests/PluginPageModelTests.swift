@@ -52,7 +52,8 @@ extension AppModelTests {
         // The diff plugin's Changes follows it, then the forges plugin's Issues, as the real plugins order them.
         XCTAssertEqual(nav.map(\.label), ["Overview", "Changes", "Issues"])
         XCTAssertEqual(nav.first?.on, .page("overview"))
-        XCTAssertEqual(nav.first?.badge, MockSocket.uiOwner?.overview()["attention"].array?.count, "the agents needing the owner")
+        let page = try page(model), needing = page.nodes["lane:needs"]?.strings("children") ?? []
+        XCTAssertEqual(nav.first?.badge, needing.count { page.nodes[$0]?["only"] == .null }, "the agents needing the owner, muted ones left out")
         XCTAssertGreaterThan(nav.first?.badge ?? 0, 0)
         XCTAssertEqual(model.uiHome?.name, "overview")
         model.run(try XCTUnwrap(nav.first))
@@ -79,6 +80,10 @@ extension AppModelTests {
         XCTAssertEqual(running.todo, WireTodoProgress(done: 1, total: 3))
         XCTAssertEqual(model.feed("t-running").strip?.state, .running, "its line is what it is doing")
         XCTAssertNotNil(model.projectColor("vendetta"), "colours come with the overview")
+        // Its notices and next run name their project, as the plugin sends them.
+        XCTAssertEqual(page.nodes["notice:schedule:weekly-report"]?["project"]["name"], "vendetta")
+        XCTAssertEqual(page.nodes["notice:schedule:weekly-report"]?["kicker"], "Paused")
+        XCTAssertEqual(page.nodes["strip:next"]?["spans"].array?.contains { $0["text"] == "dot" }, true)
 
         // Filters and search narrow every lane, through the kit.
         let atlas = page.layouts(UiFilter(facets: ["project": ["atlas-api"]])).wide
