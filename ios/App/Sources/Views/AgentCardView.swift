@@ -288,7 +288,6 @@ struct AskLine: View {
                         .tapArea(above: 14, below: 14, sides: 8)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("ask-toggle")
             }
         }
         .onChange(of: text) { open = false }
