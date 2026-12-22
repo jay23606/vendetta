@@ -661,8 +661,12 @@ impl Monitor {
                 .filter(|hook| {
                     hook.process_start == runs.start
                         && match &tie {
+                            // Its end was another terminal's: this one shows it.
                             shared::Tie::Shows(_, shown) => {
-                                hook.shared && hook.session_id == shown.session_id
+                                hook.shared
+                                    && hook.session_id == shown.session_id
+                                    && hook.activity
+                                        != Some(crate::agents::history::Activity::Stopped)
                             }
                             shared::Tie::Unsure => false,
                             shared::Tie::Own | shared::Tie::Unasked => !hook.shared,

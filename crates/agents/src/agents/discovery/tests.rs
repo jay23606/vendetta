@@ -910,6 +910,13 @@ impl Drop for Sharing {
     }
 }
 
+fn write_record(pid: u32, session: &str, value: &serde_json::Value) {
+    let state = crate::agents::hooks::directory();
+    fs::create_dir_all(&state).unwrap();
+    let path = state.join(format!("{pid}-{session}.json"));
+    fs::write(path, value.to_string()).unwrap();
+}
+
 impl Looks for Sharing {
     fn panes(&self) -> Vec<Pane> {
         self.panes.clone()
@@ -966,15 +973,15 @@ impl Sharing {
 
     /// What a hook of conversation `session`, run by `pid`, last reported.
     fn record(&self, pid: u32, shared: bool, session: &str, state: &str) {
-        let value = serde_json::json!({
+        write_record(pid, session, &self.recorded(pid, shared, session, state));
+    }
+
+    fn recorded(&self, pid: u32, shared: bool, session: &str, state: &str) -> serde_json::Value {
+        serde_json::json!({
             "provider": vendetta_layers_testing::SHARED, "pid": pid, "shared": shared,
             "process_start": process_start(pid), "session_id": session, "state": state,
             "detail": "From its hook", "updated_ms": chrono::Utc::now().timestamp_millis(),
-        });
-        let state = crate::agents::hooks::directory();
-        fs::create_dir_all(&state).unwrap();
-        let path = state.join(format!("{pid}-{session}.json"));
-        fs::write(path, value.to_string()).unwrap();
+        })
     }
 
     fn found(&mut self) -> Vec<Agent> {
@@ -1025,6 +1032,18 @@ fn clients_of_one_server_each_show_their_own_conversation_or_none() {
     sharing.record(sharing.client(0), false, "older", "approval");
     let mine = [("a", State::Running), ("b", State::Approval)];
     sharing.until("the server's records", &mine);
+
+    // Ended where another terminal left it, which this one now shows.
+    sharing.show(1, Some("b"), Some("idle"));
+    let mine = [("a", State::Running), ("b", State::Idle)];
+    sharing.until("its transcript", &mine);
+    let mut ended = sharing.recorded(server, true, "b", "idle");
+    ended["activity"] = "stopped".into();
+    ended["detail"] = "Session ended".into();
+    write_record(server, "b", &ended);
+    sharing.until("ended elsewhere", &mine);
+    assert_eq!(sharing.found()[1].detail, "Ready for a prompt");
+    sharing.record(server, true, "b", "approval");
 
     // Switched to the other's conversation: both show it.
     sharing.show(0, Some("b"), Some("running"));
