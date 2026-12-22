@@ -323,12 +323,118 @@ fn both_runtimes_describe_their_platform_in_gos_names() {
 fn podmans_warnings_are_not_errors() {
     let said =
         "time=\"x\" level=warning msg=\"no systemd user session\"\nError: no such container \"c\"";
-    assert!(
-        said.to_ascii_lowercase()
-            .lines()
-            .filter(|line| !line.trim().is_empty() && !warning(line))
-            .all(missing)
+    assert!(all_missing(said));
+}
+
+#[test]
+fn only_what_the_runtime_says_is_missing_reads_as_none() {
+    for said in [
+        "Error: No such container: a\nError: No such container: b\n",
+        "Error response from daemon: get v: no such volume\n",
+        "Error: no such volume v\n",
+        "Error response from daemon: No such image: i:1\n",
+        "Error: i:1: image not known\n",
+    ] {
+        assert!(all_missing(said), "{said}");
+    }
+    for said in [
+        "",
+        "time=\"x\" level=warning msg=\"no systemd user session\"\n",
+        "/bin/sh: podman: not found\n",
+        "podman: command not found\n",
+        "Error: stat /run/user/1000/containers: no such file or directory\n",
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n",
+        "error during connect: lookup lab: no such host\n",
+        "Error: no such container a\nError: database is locked\n",
+    ] {
+        assert!(!all_missing(said), "{said}");
+    }
+}
+
+/// A runtime of `script`, which gets the arguments a runtime's CLI does.
+fn scripted(folder: &Path, script: &str) -> Runtime {
+    use std::os::unix::fs::PermissionsExt;
+    let program = folder.join("podman");
+    std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Runtime {
+        kind: Kind::Podman,
+        program,
+        ssh: None,
+    }
+}
+
+#[test]
+fn a_failed_read_of_a_volume_or_an_image_is_never_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let read = |script: &str, request: Request| {
+        scripted(folder.path(), script).call(request, Duration::from_secs(10))
+    };
+    let volume = || Request::Volume { name: "v".into() };
+    let image = || Request::Image {
+        reference: "i:1".into(),
+    };
+    let broken = "echo 'Error: database is locked' >&2; exit 125";
+    for request in [volume(), image()] {
+        let error = read(broken, request).unwrap_err().to_string();
+        assert!(error.contains("database is locked"), "{error}");
+    }
+    let none = "echo '[]'; echo 'Error: no such volume v' >&2; exit 125";
+    assert_eq!(read(none, volume()).unwrap(), Value::Null);
+    let none = "echo '[]'; echo 'Error: i:1: image not known' >&2; exit 125";
+    assert_eq!(read(none, image()).unwrap(), Value::Null);
+}
+
+#[test]
+fn an_exec_the_runtime_could_not_run_is_an_error_and_a_commands_code_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let exec = |script: &str, command: &[&str]| -> Result<Ran> {
+        let answer = scripted(folder.path(), script).call(
+            Request::Exec {
+                name: "m".into(),
+                user: None,
+                workdir: None,
+                command: strings(command),
+            },
+            Duration::from_secs(10),
+        )?;
+        Ok(serde_json::from_value(answer)?)
+    };
+    let run_once = |script: &str, command: &str| -> Result<Ran> {
+        let answer = scripted(folder.path(), script).call(
+            Request::RunOnce {
+                image: "i:1".into(),
+                entrypoint: "/bin/sh".into(),
+                args: strings(&["-c", command]),
+                binds: Vec::new(),
+                volumes: Vec::new(),
+                network: false,
+                user: None,
+            },
+            Duration::from_secs(10),
+        )?;
+        Ok(serde_json::from_value(answer)?)
+    };
+    // `exec --interactive m COMMAND`, run here.
+    let works = r#"shift 3; exec "$@""#;
+    let ran = exec(works, &["/bin/sh", "-c", "echo x; exit 125"]).unwrap();
+    assert_eq!(
+        (ran.code, ran.stdout.as_str(), ran.stderr.as_str()),
+        (125, "x\n", "")
     );
+    // `run … --entrypoint /bin/sh i:1 ARGUMENTS`, run here.
+    let once = r#"while [ "$1" != --entrypoint ]; do shift; done; e=$2; shift 3; exec "$e" "$@""#;
+    assert_eq!(run_once(once, "exit 126").unwrap().code, 126);
+    // Not running, and a client cut off while the command ran.
+    for script in [
+        "echo 'Error: can only create exec sessions on running containers' >&2; exit 255",
+        "echo 'Error: no such container m' >&2; exit 125",
+        "echo half; exit 1",
+        "exit 0",
+    ] {
+        assert!(exec(script, &["/usr/bin/true"]).is_err(), "{script}");
+        assert!(run_once(script, "true").is_err(), "{script}");
+    }
 }
 
 #[test]

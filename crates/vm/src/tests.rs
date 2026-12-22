@@ -288,6 +288,51 @@ fn a_base_past_the_budget_is_refused_and_leaves_nothing() {
     assert!(!bases.exists() || std::fs::read_dir(bases).unwrap().next().is_none());
 }
 
+/// One cut off while mke2fs writes it would else be taken for a finished one.
+#[test]
+fn a_volume_is_at_its_path_only_once_made() {
+    let world = world();
+    let bin = tempfile::tempdir().unwrap();
+    let path = world.layout.volume("groceries-clone");
+    let seen = bin.path().join("seen");
+    let real = std::env::var("PATH").unwrap();
+    std::fs::write(
+        bin.path().join("mke2fs"),
+        format!(
+            "#!/bin/sh\n[ -e '{}' ] && : > '{}'\nPATH='{real}' exec mke2fs \"$@\"\n",
+            path.display(),
+            seen.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        bin.path().join("mke2fs"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    // What a maker that was killed left is made over.
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path.with_file_name(".groceries-clone.img.making"), "half").unwrap();
+    let instance = vendetta_instance::Instance::new("a-volume-made-aside");
+    instance.set_var("PATH", format!("{}:{real}", bin.path().display()));
+    instance.run(|| {
+        volume::create(
+            &world.layout,
+            &ROOMY,
+            "groceries-clone",
+            &[],
+            (1000, 1000),
+            1 << 30,
+        )
+        .unwrap();
+    });
+    assert!(!seen.exists(), "it was at its path while it was made");
+    assert_eq!(stat(&path, "/"), (0o755, 1000, 1000));
+    let mut left = walk(path.parent().unwrap());
+    left.sort();
+    assert_eq!(left, ["groceries-clone.img", "groceries-clone.json"]);
+}
+
 #[test]
 fn volumes_and_home_disks_are_sparse_ext4_owned_by_the_user() {
     let world = world();

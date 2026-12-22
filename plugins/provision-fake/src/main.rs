@@ -26,7 +26,7 @@ use std::{
 };
 use vendetta_provision::{
     Argv, Bind, Call, Container, Description, Endpoint, ImageUser, Provisioner, Request, Spec,
-    Stats, Status, VolumeInfo, bounded,
+    Stats, Status, VolumeInfo, bounded, ended::Ended,
 };
 
 /// The variable naming the scratch folder; else `XDG_STATE_HOME`'s
@@ -509,12 +509,15 @@ impl Fake {
             as_root(&mut env);
         }
         environment(&mut command, &env);
+        let ended = Ended::new();
+        let mut run = vec![entrypoint.to_owned()];
+        run.extend_from_slice(args);
         command
-            .args(["--", "/bin/sh", "-c", ONCE, "sh", entrypoint])
-            .args(args);
+            .args(["--", "/bin/sh", "-c", ONCE, "sh"])
+            .args(ended.wrap(&run));
         let ran = bounded(command, deadline);
         let _ = remove_tree(&scratch);
-        ran
+        ended.read(ran?)
     }
 
     fn stats(&self, running: &[String], sized: &[String]) -> HashMap<String, Stats> {
@@ -612,6 +615,10 @@ impl Provisioner for Fake {
                 }
                 json!(found)
             }
+            Request::Prepare { image } => {
+                image::find(self, &image)?.with_context(|| format!("{image}: image not known"))?;
+                null()
+            }
             Request::Create { spec } => {
                 self.create(spec)?;
                 null()
@@ -686,10 +693,12 @@ impl Provisioner for Fake {
                 command,
             } => {
                 let root = user.as_deref() == Some("root");
+                let ended = Ended::new();
+                let command = ended.wrap(&command);
                 let argv = self.enter_command(&name, root, workdir.as_deref(), None, &command);
                 let mut process = Command::new(&argv[0]);
                 process.args(&argv[1..]);
-                json!(bounded(process, deadline)?)
+                json!(ended.read(bounded(process, deadline)?)?)
             }
             Request::ExecCommand {
                 name,

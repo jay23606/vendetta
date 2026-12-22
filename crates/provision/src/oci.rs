@@ -2,7 +2,10 @@
 //! their CLIs both share, on this host or over SSH (`crate::ssh`). Every
 //! difference between Docker and Podman is in this file.
 
-use crate::ssh::{self, Ssh};
+use crate::{
+    ended::Ended,
+    ssh::{self, Ssh},
+};
 
 use crate::{
     Argv, Bind, Call, Container, Description, Endpoint, ImageEntry, ImageInfo, ImageUser,
@@ -160,8 +163,29 @@ fn parse_description(text: &str) -> Option<Description> {
     })
 }
 
-fn missing(error: &str) -> bool {
-    error.contains("no such") || error.contains("not found")
+/// Whether an `inspect` that failed only found nothing of the name: it says
+/// something, and every line but warnings says that.
+fn all_missing(stderr: &str) -> bool {
+    let said = stderr.to_ascii_lowercase();
+    let mut lines = said
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !warning(line))
+        .peekable();
+    lines.peek().is_some() && lines.all(missing)
+}
+
+/// Named whole: a host with no runtime (`podman: not found`), a socket or a
+/// store that is gone (`no such file`), are failures.
+fn missing(line: &str) -> bool {
+    [
+        "no such container",
+        "no such object",
+        "no such volume",
+        "no such image",
+        "image not known",
+    ]
+    .iter()
+    .any(|said| line.contains(said))
 }
 
 /// A line Podman warns on, such as a host with no systemd user session.
@@ -334,6 +358,7 @@ impl Runtime {
             }
             Request::Describe => json!(self.describe(deadline)?),
             Request::Containers { names } => json!(self.containers(&names, deadline)?),
+            Request::Prepare { .. } => null(),
             Request::Create { spec } => unit(self.checked(
                 &self.run_arguments(&spec, self.restarts(deadline)),
                 "Starting the container",
@@ -370,12 +395,13 @@ impl Runtime {
                 deadline,
             ))?,
             Request::Image { reference } => {
-                let output = self.output(
+                let id = self.inspected(
                     &strings(&["image", "inspect", "--format", "{{.Id}}", &reference]),
+                    "Reading the image",
                     deadline,
                 )?;
-                json!(output.success().then(|| ImageInfo {
-                    id: output.stdout.trim().to_owned()
+                json!(id.map(|id| ImageInfo {
+                    id: id.trim().to_owned()
                 }))
             }
             Request::ImageLabel { reference, label } => json!(
@@ -412,27 +438,36 @@ impl Runtime {
                 volumes,
                 network,
                 user,
-            } => json!(self.output(
-                &self.run_once_arguments(RunOnceArgs {
-                    image: &image,
-                    entrypoint: &entrypoint,
-                    args: &args,
-                    binds: &binds,
-                    volumes: &volumes,
-                    network,
-                    user: user.as_deref(),
-                }),
-                deadline
-            )?),
+            } => {
+                let ended = Ended::new();
+                let mut command = vec![entrypoint];
+                command.extend(args);
+                let command = ended.wrap(&command);
+                json!(ended.read(self.output(
+                    &self.run_once_arguments(RunOnceArgs {
+                        image: &image,
+                        entrypoint: &command[0],
+                        args: &command[1..],
+                        binds: &binds,
+                        volumes: &volumes,
+                        network,
+                        user: user.as_deref(),
+                    }),
+                    deadline
+                )?)?)
+            }
             Request::Exec {
                 name,
                 user,
                 workdir,
                 command,
-            } => json!(self.output(
-                &self.exec_arguments(&name, user.as_deref(), workdir.as_deref(), None, &command),
-                deadline
-            )?),
+            } => {
+                let ended = Ended::new();
+                let command = ended.wrap(&command);
+                let arguments =
+                    self.exec_arguments(&name, user.as_deref(), workdir.as_deref(), None, &command);
+                json!(ended.read(self.output(&arguments, deadline)?)?)
+            }
             Request::BuildCommand { tag, context, args } => {
                 ensure!(
                     self.ssh.is_none(),
@@ -517,21 +552,29 @@ impl Runtime {
             .into_iter()
             .zip(inspected.into_iter().map(|one| one.container))
             .collect();
-        if !output.success() {
-            let error = output.stderr.to_ascii_lowercase();
-            // Missing containers are not a failure; anything else is.
-            let all_missing = error
-                .lines()
-                .filter(|line| !line.trim().is_empty() && !warning(line))
-                .all(missing);
-            ensure!(
-                all_missing,
-                "{} inspect failed: {}",
-                self.kind.program(),
-                output.stderr.trim()
-            );
-        }
+        // Missing containers are not a failure; anything else is.
+        ensure!(
+            output.success() || all_missing(&output.stderr),
+            "{} inspect failed: {}",
+            self.kind.program(),
+            output.stderr.trim()
+        );
         Ok(found)
+    }
+
+    /// One `inspect`'s output, or `None` when the runtime says there is no
+    /// such thing: its own failure is an error, never "none".
+    fn inspected(
+        &self,
+        arguments: &[String],
+        what: &str,
+        deadline: Duration,
+    ) -> Result<Option<String>> {
+        let output = self.output(arguments, deadline)?;
+        if !output.success() && all_missing(&output.stderr) {
+            return Ok(None);
+        }
+        output.checked(what).map(Some)
     }
 
     /// A few running containers' ids and processes, to prove this runtime's
@@ -614,14 +657,15 @@ impl Runtime {
 
     /// A volume's labels, or `None` when there is none.
     fn volume(&self, volume: &str, deadline: Duration) -> Result<Option<VolumeInfo>> {
-        let output = self.output(
+        let Some(text) = self.inspected(
             &strings(&["volume", "inspect", "--format", "{{json .Labels}}", volume]),
+            "Reading a volume",
             deadline,
-        )?;
-        if !output.success() {
+        )?
+        else {
             return Ok(None);
-        }
-        let labels = labels(&output.stdout).context("Unexpected volume inspect output")?;
+        };
+        let labels = labels(&text).context("Unexpected volume inspect output")?;
         Ok(Some(VolumeInfo { labels }))
     }
 
@@ -841,7 +885,6 @@ fn enable_restart(kind: Kind, person: bool) -> Result<()> {
     Ok(())
 }
 
-/// `image inspect`'s lines of id, tags, and layers.
 /// `stats`' lines, `NAME\tCPU%\tUSED / LIMIT`; Docker writes binary units,
 /// Podman decimal ones, and either `--` for a figure it has not read.
 fn parse_stats(text: &str) -> Vec<(String, crate::Stats)> {
@@ -882,6 +925,7 @@ fn parse_sizes(text: &str) -> Vec<(String, u64)> {
         .collect()
 }
 
+/// `image inspect`'s lines of id, tags, and layers.
 fn parse_images(text: &str) -> Vec<ImageEntry> {
     text.lines()
         .filter_map(|line| {
