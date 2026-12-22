@@ -38,12 +38,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import secrets_world  # noqa: E402
 from secrets_world import BINARY, sha, start_time, wait  # noqa: E402
 import stand_in_secrets as fake  # noqa: E402
 
+# Runs its arguments as a process that goes by an agent's name, and reports to no worker.
+UNLISTED = ('import ctypes, subprocess, sys; ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0); '
+            'sys.exit(subprocess.run(sys.argv[1:]).returncode)')
 GITHUB = 'test://Agents/GitHub PAT'
 SLASH = 'test://Agents/CI%2FCD'
 NPM = 'test://Agents/npm/token'
@@ -694,16 +698,21 @@ def main():
             if any(text in script.stderr for text in secrets_world.MISSING_CLI):
                 raise secrets_world.Pending('vendetta secret exec')
             assert script.returncode != 0 and not marker.exists(), 'a script with no terminal read a value'
-            # Its save is refused at once: the worker answered, so nothing waits for it.
-            script = subprocess.run([str(BINARY), 'secret', 'save', '--vault', 'Agents', '--title', 'Script'],
-                                    env=world.env, capture_output=True, text=True, timeout=60, input=PIPED,
-                                    start_new_session=True)
-            assert script.returncode not in (0, PENDING_EXIT), script.returncode
-            assert 'The worker did not keep the value' in script.stderr and 'owner_only: secret_save is for' in script.stderr, \
-                world.redact(script.stderr)
-            assert 'does not answer' not in script.stderr and '--request' not in script.stderr, \
-                world.redact(script.stderr)
-            assert PIPED not in script.stdout + script.stderr, 'the refusal shows the value'
+            # Its save is refused at once, and so is that of an agent the worker never lists, as it has
+            # no terminal: the worker answered, so nothing waits.
+            for caller in ([], [python, '-c', UNLISTED]):
+                began = time.monotonic()
+                script = subprocess.run([*caller, str(BINARY), 'secret', 'save', '--vault', 'Agents', '--title', 'Script'],
+                                        env=world.env, capture_output=True, text=True, timeout=60, input=PIPED,
+                                        start_new_session=True)
+                took = time.monotonic() - began
+                assert script.returncode not in (0, PENDING_EXIT), script.returncode
+                assert 'The worker did not keep the value' in script.stderr \
+                    and 'owner_only: secret_save is for' in script.stderr, world.redact(script.stderr)
+                assert 'does not answer' not in script.stderr and '--request' not in script.stderr, \
+                    world.redact(script.stderr)
+                assert took < 8, f'refused after {took:.1f} s'
+                assert PIPED not in script.stdout + script.stderr, 'the refusal shows the value'
         world.check("the owner's own exec needs no card; a script's is refused, and its save at once", owner_gate)
 
         def ask():

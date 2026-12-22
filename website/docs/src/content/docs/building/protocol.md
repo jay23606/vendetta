@@ -2087,8 +2087,8 @@ Inside a sandbox, the worker hands each `secret_*` call of its agents' to the ho
 and waits the call's `wait_ms` (90 s by default, at most 10 minutes) plus 40 s. Only
 agents' methods cross (`secret_caller`, `secret_status`, `secret_search`, `secret_request`,
 `secret_reveal`, `secret_save`, `secret_save_check`, `secret_ask`, `secret_grants`, `secret_revoke`); the owner's methods and
-`secret_config` are `secrets_denied` there, as is a caller that is no agent. Just after a worker
-starts, on a host too, a secret call from a process an agent runs waits up to 10 s for that agent to be listed. The host
+`secret_config` are `secrets_denied` there, as is a caller that is no agent. A worker just started, a
+host too, answers a secret call from a process it does not know yet `worker_starting`: call again in a moment. The host
 decides for the sandbox-wrapped key: its project is the sandbox project, its grants are
 kept under that key, and its card names the sandbox (`requester.sandbox`). The answer,
 values and all, goes back over the link into the sandbox, where `exec` hands them to the

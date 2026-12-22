@@ -335,12 +335,16 @@ pub(super) fn try_handle(
             answer(vendetta_plugins::services::listing())
         })(),
         vendetta_protocol::secrets::SECRET_CALLER => (|| -> Result<Value> {
+            let listed = super::ensure_listed();
             let agent = (!reporter && secrets_plugin(peer).is_none())
                 .then(|| control.calling_agent())
-                .flatten()
-                .ok_or_else(|| {
-                    anyhow::anyhow!("owner_only: secret_caller is for agents of this worker")
-                })?;
+                .flatten();
+            if agent.is_none() {
+                listed?;
+            }
+            let agent = agent.ok_or_else(|| {
+                anyhow::anyhow!("owner_only: secret_caller is for agents of this worker")
+            })?;
             let process_key = agent["process_key"].as_str().unwrap_or_default();
             vendetta_secrets::methods::serve_caller(
                 vendetta_people::secrets::worker(),
@@ -375,7 +379,7 @@ pub(super) fn try_handle(
             })
         })(),
         vendetta_protocol::secrets::SECRET_RUN => (|| -> Result<Value> {
-            let who = secrets_caller(&mut *control, peer, reporter);
+            let who = secrets_caller(&mut *control, peer, reporter)?;
             let peer = writer.peer()?;
             while_connected(&peer, stop, |stop| match who {
                 Ok(vendetta_secrets::Who::Agent(agent)) => crate::control::owner_run::serve(
@@ -395,8 +399,7 @@ pub(super) fn try_handle(
             })
         })(),
         method if vendetta_secrets::methods::serves(method) => (|| -> Result<Value> {
-            control.await_listed()?;
-            let who = secrets_caller(&mut *control, peer, reporter);
+            let who = secrets_caller(&mut *control, peer, reporter)?;
             let peer = writer.peer()?;
             while_connected(&peer, stop, |stop| {
                 vendetta_secrets::methods::serve(

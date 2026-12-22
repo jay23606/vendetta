@@ -614,9 +614,15 @@ pub(super) fn scan_agents(
     // This worker's own agents afresh; the fleet's, read through the
     // coordinator, only after another worker's Agents event: a status
     // record written here changes none of theirs.
+    let found = host.backends();
+    let mut kinds = vendetta_agents::agents::terminal::plugin_kinds().into_iter();
+    let complete = kinds.all(|kind| found.iter().any(|terminal| terminal.kind() == kind));
     let Ok(listing) = control.call_inner("list_agents", json!({})) else {
         return;
     };
+    if complete {
+        super::listed();
+    }
     let mut agents: Vec<Value> = listing["agents"].as_array().cloned().unwrap_or_default();
     // Typed terminal input resets inactivity without touching a transcript.
     let revisions = host.input_revisions();

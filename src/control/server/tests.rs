@@ -1213,6 +1213,8 @@ fn roles_are_granted_by_a_plugins_manifest_not_its_name() {
 
 /// Set in the copy of this test binary the test below runs as the caller.
 const SECRETS_CLIENT: &str = "VENDETTA_TEST_SECRETS_CLIENT";
+/// The code that copy is refused with.
+const SECRETS_REFUSED: &str = "VENDETTA_TEST_SECRETS_REFUSED";
 
 #[test]
 fn a_refused_secret_audit_is_answered_and_the_connection_serves_on() {
@@ -1224,11 +1226,22 @@ fn a_refused_secret_audit_is_answered_and_the_connection_serves_on() {
             !vendetta_protocol_rt::uncertain(&error),
             "answered, not dropped: {error:#}"
         );
+        let code = vendetta_instance::var(SECRETS_REFUSED).unwrap();
+        assert!(format!("{error:#}").contains(&code), "{code}: {error:#}");
         // The same connection keeps serving.
         client.call("ui_contributions", json!({})).unwrap();
         return;
     }
     let (_directory, server) = server();
+    // Until a worker just started knows its agents, whoever it does not know may be one.
+    begin_listing();
+    refused(server.path(), "worker_starting");
+    listed();
+    refused(server.path(), "owner_only");
+}
+
+/// Runs the test above as a caller of `socket` that is refused with `code`.
+fn refused(socket: &Path, code: &str) {
     // The caller is this test again, in a session of its own with no terminal: one at a
     // terminal outside any pane is the owner, as `cargo test` in a terminal of the owner's
     // (or a CI runner's) would be; this server has no host, so none is shown there either.
@@ -1240,7 +1253,8 @@ fn a_refused_secret_audit_is_answered_and_the_connection_serves_on() {
             "control::server::tests::a_refused_secret_audit_is_answered_and_the_connection_serves_on",
             "--test-threads=1",
         ])
-        .env(SECRETS_CLIENT, server.path())
+        .env(SECRETS_CLIENT, socket)
+        .env(SECRETS_REFUSED, code)
         .stdin(std::process::Stdio::null());
     // SAFETY: setsid only leaves the terminal's session; nothing else runs before exec.
     unsafe {

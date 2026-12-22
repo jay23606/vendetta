@@ -212,25 +212,29 @@ pub(super) fn launchd_pid(text: &str) -> Option<u32> {
 
 /// Who calls a `secret_*` method: a supervised plugin by its live manifest,
 /// else the nearest agent, else the owner's terminal (never a plugin let
-/// through as the owner), or why none.
+/// through as the owner), or why none; `worker_starting` while that is not known.
 pub(super) fn secrets_caller(
     control: &mut Control,
     peer: &Peer,
     sandbox_link: bool,
-) -> Result<vendetta_secrets::Who, String> {
+) -> Result<Result<vendetta_secrets::Who, String>> {
     if sandbox_link {
-        return Err("a sandbox's link does not serve secrets yet".into());
+        return Ok(Err("a sandbox's link does not serve secrets yet".into()));
     }
     if let Some(plugin) = secrets_plugin(peer) {
-        return Ok(plugin);
+        return Ok(Ok(plugin));
     }
+    let listed = super::ensure_listed();
     if let Some(agent) = control.calling_agent() {
-        return Ok(vendetta_secrets::Who::Agent(agent_ref(&agent)));
+        return Ok(Ok(vendetta_secrets::Who::Agent(agent_ref(&agent))));
     }
-    control
-        .terminal_owner_check()
+    let owner = control.terminal_owner_check();
+    if owner.is_err() {
+        listed?;
+    }
+    Ok(owner
         .map(|()| vendetta_secrets::Who::Owner)
-        .map_err(|why| why.to_string())
+        .map_err(|why| why.to_string()))
 }
 
 /// Only the plugin that exposes (its manifest's `exposes`) reads its targets

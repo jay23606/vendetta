@@ -7,7 +7,7 @@ use vendetta_protocol::secrets::{ErrorCode, KEPT};
 pub(crate) enum Answer {
     /// No answer: whether the worker did it is not known.
     Lost,
-    /// This worker is stopping (`worker_stopping`).
+    /// This worker is stopping, or does not know its agents yet (`worker_*`).
     Stopping,
     /// Inside a sandbox, its host did not take or answer the call (`host_*`).
     HostAway,
@@ -25,7 +25,7 @@ impl Answer {
             return Self::Lost;
         };
         let code = text.split(':').next().unwrap_or_default().trim();
-        if code == "worker_stopping" {
+        if matches!(code, "worker_stopping" | "worker_starting") {
             return Self::Stopping;
         }
         if code.starts_with("host_") {
@@ -81,6 +81,7 @@ mod tests {
             ),
             Answer::Stopping
         );
+        assert_eq!(of("worker_starting: call again"), Answer::Stopping);
         assert_eq!(
             of(&kept("worker_stopping: the worker is restarting")),
             Answer::Stopping

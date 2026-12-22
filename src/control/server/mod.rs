@@ -109,6 +109,33 @@ pub(crate) fn ensure_serving() -> Result<()> {
     Ok(())
 }
 
+vendetta_instance::instance_local! {
+    /// Until when a worker just started may list fewer agents than run: it finds
+    /// their terminals first. `None` once the watcher's scan had them all.
+    static LISTING: Mutex<Option<Instant>> = Mutex::new(None);
+}
+
+/// The worker starts: its agents are listed soon, or a terminal is not coming.
+pub(crate) fn begin_listing() {
+    *LISTING.lock().unwrap() = Some(Instant::now() + Duration::from_secs(10));
+}
+
+/// A listing with every terminal in it is done.
+pub(super) fn listed() {
+    *LISTING.lock().unwrap() = None;
+}
+
+/// Fails with `worker_starting` until then: a caller the worker does not know may be an
+/// agent's, to call again. Asked before the caller is looked for, so none falls between.
+pub(super) fn ensure_listed() -> Result<()> {
+    let until = *LISTING.lock().unwrap();
+    ensure!(
+        until.is_none_or(|until| Instant::now() >= until),
+        "worker_starting: the worker does not know its agents yet; call again in a moment"
+    );
+    Ok(())
+}
+
 thread_local! {
     /// The connection whose call this thread answers, while it does.
     static ANSWERING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
