@@ -52,7 +52,7 @@ struct WrapSwitch: View {
             wraps.toggle()
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: wraps ? "checkmark.square.fill" : "square").font(.system(size: 14))
+                Image(systemName: wraps ? "checkmark.square.fill" : "square").symbolSize(14)
                 Text("Wrap lines")
             }
             .font(.footnote)
