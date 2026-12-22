@@ -23,11 +23,11 @@ iOS builds, Podman, VMs. They are `tier = "nightly"`, or `"deploy"` for the few 
 
 ## On GitHub
 
-`.github/workflows/ci.yml` runs the gate on every pull request and on main, one job per `run.py` group
-(`lint`, `rust`, `web`, `other`); the job `gate` is their result. `plan` names on the run's page what the
-change selects and did not run: checks for the owner's host (`hosted = false`), to run here before
-merging, and nightly's. Setup shared with nightly: `.github/actions/`. Only main saves caches. Mac jobs
-use Intel images: Apple silicon ones often never start.
+`ci.yml` runs the gate on every pull request and on main, one job per `run.py` group (`lint`, `rust`,
+`web`, `other`); the job `gate` is their result and replaces a run here. `macos` and `dictation-macos` are
+apart: where they run they must be green too; rerun a cancelled one (no Mac was free).
+`plan` names on the run's page what is left: a gate check with `hosted = false`, to run here before
+merging (none today), Deploy's, and nightly's. Only main saves caches.
 
 ## Budgets
 
@@ -49,8 +49,7 @@ condition each step (a `while`, or one that breaks or returns) is polling, and f
 needs, such as a window in which nothing may happen, carries `sleep-ok: WHY` on its line or the
 line above. It does not see a sleep behind a helper of another name.
 
-`run.py --trend` prints Deploy's `slower:` lines (20% over the last five rounds' median); runs are
-kept in `~/.local/state/vendetta-tests/runs.jsonl`.
+`run.py --trend` prints Deploy's `slower:` lines (20% over the last five rounds' median) from `~/.local/state/vendetta-tests/runs.jsonl`.
 
 ## Slots
 

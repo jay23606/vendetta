@@ -660,6 +660,9 @@ def gate(before):
     paths = list(args.paths)
     if args.changed:
         paths += changed(args.changed)
+        if args.plan and not paths:  # a change of nothing has nothing to run
+            plan(Path(args.plan), paths, config, [], set(), 'gate')
+            return 0
     tier = 'nightly' if args.all else args.tier or 'gate'
     wanted = {'gate': {'gate'}, 'deploy': {'gate', 'deploy'}, 'nightly': set(TIERS)}[tier]
     quarantined = config.get('quarantine', {})
@@ -929,27 +932,30 @@ GROUPS = ('lint', 'rust', 'web', 'vm', 'containers', 'desktop', 'other')
 
 
 def left_out(paths, config, chosen, tier):
-    """The checks changing `paths` selects that a hosted run of `tier` leaves out: those that need
-    the owner's host, and those only a later tier runs."""
-    host, later = [], []
+    """The checks changing `paths` selects that a hosted run of `tier` leaves out, by who runs them:
+    `here` (of this tier, but only the owner's host can: whoever merges), `deploy`, or `nightly`."""
+    left = {'here': [], 'deploy': [], 'nightly': []}
     for entry, _ in select(paths, config):
         run_, own = entry['run'], entry.get('tier', 'gate')
         if not entry['paths'] or entry.get('within') in chosen:
             continue
-        if entry.get('hosted') is False:
-            host.append(run_)
-        elif TIERS.index(own) > TIERS.index(tier) or run_ in config.get('quarantine', {}):
-            later.append(run_)
-    return host, later
+        if run_ in config.get('quarantine', {}):
+            left['nightly'].append(run_)
+        elif TIERS.index(own) > TIERS.index(tier):
+            left[own].append(run_)
+        elif entry.get('hosted') is False:
+            left['here'].append(run_)
+    return left
 
 
 def plan(file, paths, config, selected, chosen, tier):
-    """Writes what ci.yml's jobs need to `file`: `groups` with a check to run, `host` and `later`,
-    the checks left out (left_out), which it names too."""
-    host, later = left_out(paths, config, chosen, tier)
+    """Writes what ci.yml's jobs need to `file`: `groups` with a check to run, and the checks left out
+    (left_out), which it names too."""
+    left = left_out(paths, config, chosen, tier)
     file.write_text(json.dumps({'groups': [name for name in GROUPS if any(group(entry) == name for entry in selected)],
-                                'host': host, 'later': later}) + '\n')
-    for title, runs in (("Left to run here, on the owner's host", host), ('Left to nightly or Deploy', later)):
+                                **left}) + '\n')
+    for title, runs in (("To run on the owner's host before merging", left['here']), ('Left to Deploy', left['deploy']),
+                        ('Left to nightly', left['nightly'])):
         if runs:
             print(f'{title}:')
             for run_ in runs:

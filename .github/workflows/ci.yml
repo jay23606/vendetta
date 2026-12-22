@@ -1,9 +1,9 @@
 # Every pull request and every push to main: the gate (docs/dev/gate.md) on GitHub's machines, that is
 # what `tests/run.py --changed BASE --hosted` selects, in parallel jobs; and what only a Mac can check,
 # when the change touches it. No secret, no login, nothing written but main's caches; a fork's pull
-# request gets the same. `plan` names the checks a change selects that do not run here: whoever merges it
-# reads there what is left. The full suite runs nightly (nightly.yml); TestFlight builds come from
-# deploys (docs/dev/apps-ios-build.md).
+# request gets the same. `plan` names the checks a change selects that do not run here: any to run on the
+# owner's host before merging, Deploy's, and nightly's (nightly.yml). TestFlight builds come from deploys
+# (docs/dev/apps-ios-build.md).
 name: ci
 on:
   push:
@@ -13,9 +13,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# A new push to a pull request ends its earlier run. On main a run ends by itself: it fills the caches.
+# A new push to a pull request ends its earlier run. On main each commit has a run of its own, to its end:
+# a group holds one waiting run, so a shared one would drop those between.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
@@ -48,14 +49,16 @@ jobs:
           # A pull request's and a merge group's commit is GitHub's merge onto the base, its first parent.
           case $GITHUB_EVENT_NAME in
             push) base=$BEFORE; git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^1 ;;
-            workflow_dispatch) base=origin/main ;;
+            # By hand on main itself: its last commit.
+            workflow_dispatch) base=origin/main; [ "$(git merge-base "$base" HEAD)" != "$(git rev-parse HEAD)" ] || base=HEAD^1 ;;
             *) base=HEAD^1 ;;
           esac
           base=$(git merge-base "$base" HEAD)
           file=$RUNNER_TEMP/plan.json
           { echo '```'; python3 tests/run.py --changed "$base" --hosted --plan "$file"; echo '```'; } > "$RUNNER_TEMP/plan.txt"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/plan.txt"
-          jq -r '.host[] | "::notice title=Left to run on the owner'\''s host::\(.)"' "$file"
+          jq -r '.here[] | "::warning title=Run on the owner'\''s host before merging::\(.)"' "$file"
+          jq -r 'select(.deploy != []) | "::notice title=Left to Deploy::\(.deploy | join("; "))"' "$file"
           touches() { git diff --name-only "$base" HEAD -- "$@" | grep -q . && echo true || echo false; }
           {
             echo "base=$base"
@@ -118,20 +121,29 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+          no-cache: true  # else every branch saves one
       - uses: ./.github/actions/ubuntu
         if: matrix.group != 'web'
       - uses: ./.github/actions/web
         if: matrix.group == 'web'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: matrix.group == 'web'
+        id: cache
         with:
           shared-key: gate-web
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      # Saved once for a Cargo.lock, as above, whether or not this change's checks build the kit.
+      - name: Fill the cache
+        if: matrix.group == 'web' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          KIT_PROFILE: dev
+        run: sh web/scripts/kit.sh
       - name: Checks
         run: .github/scripts/gate "${{ needs.plan.outputs.base }}" "${{ matrix.group }}"
 
-  # One name for all of the gate's jobs, whichever ran.
+  # One name for all of the gate's jobs, whichever ran. Not for the Mac jobs: GitHub may have no machine for
+  # them, which says nothing of the change. It names those the change starts, for whoever merges it.
   gate:
     needs: [plan, rust, checks]
     if: always()
@@ -141,8 +153,12 @@ jobs:
       - env:
           PLAN: ${{ needs.plan.result }}
           RESULTS: ${{ needs.rust.result }} ${{ needs.checks.result }}
+          MAC: ${{ needs.plan.outputs.macos == 'true' && 'macos' || '' }} ${{ needs.plan.outputs.dictation == 'true' && 'dictation-macos' || '' }}
         run: |
           echo "plan: $PLAN; jobs: $RESULTS"
+          for job in $MAC; do
+            echo "::notice title=Not part of this result::$job must be green too before merging; run it again if it was cancelled"
+          done
           [ "$PLAN" = success ] || exit 1
           for result in $RESULTS; do
             case $result in success|skipped) ;; *) exit 1 ;; esac

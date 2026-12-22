@@ -19,18 +19,24 @@ runs:
       run: |
         dnf -y -q install git gcc gcc-c++ clang pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel \
           alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux util-linux-script which xz \
-          openssl e2fsprogs libarchive-devel make qemu-img
+          openssl e2fsprogs libarchive-devel make qemu-img nodejs
         # Every later curl retries a dropped or refused connection.
         printf 'retry = 5\nretry-connrefused\nconnect-timeout = 30\n' > "$HOME/.curlrc"
         git config --global --add safe.directory "$PWD"
     # mke2fs with tar input (-d FILE.tar) for the VM crate's tests: Fedora builds it without libarchive.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: e2fsprogs
       with:
         path: /opt/e2fsprogs
         key: fedora43 ${{ hashFiles('.github/scripts/mke2fs.sh') }}
     - name: mke2fs
       shell: bash
       run: .github/scripts/mke2fs.sh /opt/e2fsprogs
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: github.ref == 'refs/heads/main' && steps.e2fsprogs.outputs.cache-hit != 'true'
+      with:
+        path: /opt/e2fsprogs
+        key: ${{ steps.e2fsprogs.outputs.cache-primary-key }}
     - name: Rust
       shell: bash
       run: |

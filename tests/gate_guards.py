@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -379,12 +380,23 @@ def plan_cases():
                                'ios/App/Sources/Model/AppModel.swift', 'crates/tmux/src/lib.rs'],
                               cwd=ROOT, capture_output=True, text=True, timeout=60)
         plan = json.loads(file.read_text())
-        named = done.stdout.partition("Left to run here, on the owner's host:")[2].partition('Left to nightly or Deploy:')
+        named = done.stdout.partition('Left to Deploy:')[2].partition('Left to nightly:')
         check('the plan has the groups the change needs', plan['groups'] == ['lint', 'rust', 'other'], plan)
-        check('it names the checks for the owner\'s host', 'ios/scripts/linux-check.sh' in plan['host']
-              and '  ios/scripts/linux-check.sh\n' in named[0], done.stdout)
-        check('and those left to nightly', 'python3 tests/tmux_history.py' in plan['later']
+        check('it names Deploy\'s checks, which nobody runs before merging', 'ios/scripts/linux-check.sh' in plan['deploy']
+              and '  ios/scripts/linux-check.sh\n' in named[0] and plan['here'] == [], done.stdout)
+        check('and those left to nightly', 'python3 tests/tmux_history.py' in plan['nightly']
               and 'python3 tests/tmux_history.py' in named[2], done.stdout)
+        import run
+        entry = {'run': 'x', 'paths': ['a'], 'hosted': False}
+        with mock.patch.object(run, 'select', lambda paths, config: [(entry, ['a'])]):
+            left = run.left_out(['a'], {}, set(), 'gate')
+        check('a gate check only the owner\'s host can run is left to whoever merges',
+              left == {'here': ['x'], 'deploy': [], 'nightly': []}, left)
+        with mock.patch.object(run, 'changed', lambda base: []), mock.patch.object(sys, 'argv', [
+                'run.py', '--changed', 'HEAD', '--hosted', '--plan', str(file)]):
+            code = run.main()
+        check('a change of nothing has an empty plan', code == 0 and json.loads(file.read_text())
+              == {'groups': [], 'here': [], 'deploy': [], 'nightly': []}, file.read_text())
 
 
 def tools_cases():
