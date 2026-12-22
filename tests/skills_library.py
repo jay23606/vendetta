@@ -104,7 +104,8 @@ def main():
         with owned_worker.worker(BINARY, socket, config, env, log):
             control = owned_worker.Control(env)
 
-            # The built-ins are there, and Vendetta's.
+            # The library answers once its plugin runs; the built-ins are there, and Vendetta's.
+            wait_for(lambda: vendetta('skill', 'list', check=False).returncode == 0, 'the library answers')
             wait_for(lambda: sorted(listed()) == BUILT_IN, 'the built-in skills are listed')
             assert all(row['builtin'] for row in listed().values())
             refused = vendetta('skill', 'remove', 'vendetta', '--yes', check=False)
