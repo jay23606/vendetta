@@ -178,7 +178,7 @@ impl<'a> OfDeleted<'a> {
         let close = json!({"kind": "button", "label": format!("Close {}…", changes(all)),
             "style": "secondary", "only": {(CHAT): [GONE, THERE]},
             "ask": {"title": format!("Close {} from deleted chats?", changes(all)),
-                "text": text.join("\n"),
+                "text": text.join(" "),
                 "note": "This counts every project. No branch, work tree or commit is deleted, and closed changes stay listed under Closed.",
                 "cancel": "Cancel", "choices": choices}});
         // Keyed by what it closes: another set is another button.

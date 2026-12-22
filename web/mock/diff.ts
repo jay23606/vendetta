@@ -77,6 +77,8 @@ interface Change {
   work: Work;
   /** Not in the lists: the performance test's change, opened by its page. */
   hidden?: boolean;
+  /** Its chat was deleted: whether its branch is gone too (`/diff?deleted=`). */
+  deleted?: "gone" | "there";
 }
 const h = (header: string | undefined, old_start: number, new_start: number, text: string): Hunk => ({
   ...(header ? { header } : {}),
@@ -785,6 +787,32 @@ const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 export const changesBadge = () => world.filter((c) => !c.hidden && c.state === "open" && openComments(c) > 0).length;
 
 /** A change's row: its title over branch, state, counts, open comments, and age, as the plugin's. */
+const ofDeleted = (c: Change) => !c.hidden && c.state === "open" && c.deleted !== undefined;
+
+/** The header's button listing deleted chats' open changes, and the one that closes them, as the plugin publishes them (`pages.rs`, `OfDeleted`). */
+function deletedNodes(gone: number, there: number): { list: J; close: J } {
+  const all = gone + there;
+  const only = { chat: ["gone", "there"] };
+  const choice = (label: string, close: string) => ({ label, on: { action: "close_deleted", args: { close } } });
+  const text = [...(gone ? [`Branch gone: ${plural(gone, "change")}.`] : []), ...(there ? [`Branch still there: ${plural(there, "change")}, which may hold work that is not merged.`] : [])];
+  return {
+    list: { kind: "button", label: `${all} from deleted chats`, style: "ghost", on: { filter: { state: ["open"], ...only, project: [], agent: [] } } },
+    close: {
+      kind: "button",
+      label: `Close ${plural(all, "change")}…`,
+      style: "secondary",
+      only,
+      ask: {
+        title: `Close ${plural(all, "change")} from deleted chats?`,
+        text: text.join(" "),
+        note: "This counts every project. No branch, work tree or commit is deleted, and closed changes stay listed under Closed.",
+        cancel: "Cancel",
+        choices: [...(gone && there ? [choice(`Close the ${gone} with no branch`, "gone")] : []), choice(all === 1 ? "Close it" : `Close all ${all}`, "all")],
+      },
+    },
+  };
+}
+
 function changeRow(c: Change): J {
   const [add, del] = sum(latest(c).files);
   const open = openComments(c);
@@ -792,8 +820,8 @@ function changeRow(c: Change): J {
     kind: "row",
     title: c.title,
     project: { name: c.project },
-    spans: [{ text: c.branch, faint: true }, STATE[c.state], { text: `+${add} −${del}`, mono: true }, ...(open ? [{ text: plural(open, "comment"), tone: "ask" }] : []), AGE(c.updated)],
-    facets: { project: [c.project], agent: [c.topic], state: [c.state] },
+    spans: [{ text: c.branch, faint: true }, STATE[c.state], { text: `+${add} −${del}`, mono: true }, ...(open ? [{ text: plural(open, "comment"), tone: "ask" }] : []), ...(ofDeleted(c) ? [{ text: "Chat deleted", faint: true }] : []), AGE(c.updated)],
+    facets: { project: [c.project], agent: [c.topic], state: [c.state], ...(ofDeleted(c) ? { chat: [c.deleted] } : {}) },
     search: [c.title, c.branch, c.project, titleOf(c.topic)],
     on: { page: `change-${c.id}` },
   };
@@ -817,6 +845,17 @@ function listPage(): J {
     ],
   };
   nodes.rows = { kind: "list", empty: "No changes match", children: sorted.map((c) => `row:${c.id}`) };
+  const gone = sorted.filter((c) => ofDeleted(c) && c.deleted === "gone").length;
+  const there = sorted.filter((c) => ofDeleted(c) && c.deleted === "there").length;
+  if (gone + there) {
+    const { list, close } = deletedNodes(gone, there);
+    const key = `close:${gone}:${there}`;
+    nodes.deleted = list;
+    nodes[key] = close;
+    nodes.head.trailing = ["deleted"];
+    nodes.top.children.splice(2, 0, key);
+    nodes.filters.facets.push({ id: "chat", label: "Deleted chat", style: "menu", options: [{ value: "gone", label: "Branch gone" }, { value: "there", label: "Branch still there" }] });
+  }
   return { title: "Changes", root: "top", nodes };
 }
 
@@ -1203,7 +1242,12 @@ export function diffAction(frame: J): J {
   }
   const page = typeof frame.page === "string" ? frame.page : "";
   const node = diffPage(page)?.nodes[frame.node];
-  const on = typeof frame.item === "number" ? node?.actions?.[frame.item]?.on : node?.on;
+  const on = typeof frame.choice === "number" ? node?.ask?.choices?.[frame.choice]?.on : typeof frame.item === "number" ? node?.actions?.[frame.item]?.on : node?.on;
+  if (on?.action === "close_deleted") {
+    for (const c of world) if (ofDeleted(c) && (on.args.close === "all" || c.deleted === "gone")) c.state = "closed";
+    diffHooks.changed();
+    return { ok: true };
+  }
   if (on?.action === "load") {
     setTimeout(() => {
       loaded.add(`${page}|${frame.node}`);
@@ -1310,12 +1354,17 @@ export function takePageMarks(ws: any, frame: J): boolean {
   return true;
 }
 
-/** `/page-marks` lists the page-mark sends the mock took; `/diff?perf=inline|lazy` sends the big change as an older plugin did, or as now. */
+/** `/page-marks` lists the page-mark sends the mock took; `/diff?perf=inline|lazy` sends the big change as an older plugin did, or as now; `/diff?deleted=ID:gone,ID:there` deletes those changes' chats. */
 export function diffRoute(url: URL): Response | undefined {
   if (url.pathname === "/page-marks") return Response.json(pageMarkSends);
   if (url.pathname === "/diff") {
     const perf = url.searchParams.get("perf");
     if (perf) diffWorld.inline = perf === "inline";
+    for (const one of url.searchParams.get("deleted")?.split(",") ?? []) {
+      const [id, branch] = one.split(":");
+      const c = world.find((c) => c.id === id);
+      if (c) c.deleted = branch === "gone" ? "gone" : "there";
+    }
     diffHooks.changed();
     return new Response("ok");
   }

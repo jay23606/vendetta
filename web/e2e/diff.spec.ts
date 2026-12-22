@@ -63,6 +63,37 @@ test("the Changes action shows its count, and the list filters and searches", as
   await expect(file(page, "web/src/model/backoff.ts")).toContainText("web/src/model/retry.ts");
 });
 
+test("deleted chats' open changes are listed from the header and closed together", async ({ page }) => {
+  await open(page, "#/p/diff/changes");
+  await expect(changeRows(page)).toHaveCount(5);
+  const listed = list(page).getByRole("button", { name: /from deleted chats$/ });
+  await expect(listed).toHaveCount(0);
+  await fetch(`${MOCK}/diff?deleted=c7f3a:there,c91be:gone,c0e55:gone`);
+  await expect(listed).toHaveText("3 from deleted chats");
+  // A project picked before is let go: the list holds every one the action counts.
+  await list(page).getByRole("toolbar", { name: "Filters" }).getByRole("button", { name: "billing", exact: true }).click();
+  await expect(changeRows(page)).toHaveCount(2);
+  const close = list(page).getByRole("button", { name: /^Close \d+ changes?…$/ });
+  await expect(close).toHaveCount(0);
+  await listed.click();
+  await expect(changeRows(page)).toHaveCount(3);
+  await expect(changeRows(page).first()).toContainText("Chat deleted");
+  await close.click();
+  const ask = page.getByRole("dialog", { name: "Close 3 changes from deleted chats?" });
+  await expect(ask).toContainText("Branch gone: 2 changes. Branch still there: 1 change, which may hold work that is not merged.");
+  await expect(ask).toContainText("No branch, work tree or commit is deleted");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(changeRows(page)).toHaveCount(3);
+  await close.click();
+  await ask.getByRole("button", { name: "Close the 2 with no branch" }).click();
+  await expect(changeRows(page)).toHaveCount(1);
+  await expect(changeRows(page)).toContainText(TITLE);
+  await close.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close it" }).click();
+  await expect(listed).toHaveCount(0);
+  await expect(close).toHaveCount(0);
+});
+
 test("a chat's menu opens its agent's changes", async ({ page }) => {
   await open(page, "#/topic/t1");
   await row(page, "Web client parity").click({ button: "right" });

@@ -324,7 +324,7 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     let ask = &button["ask"];
     assert_eq!(
         ask["text"],
-        "Branch gone: 2 changes.\nBranch still there: 1 change, which may hold work that is not merged."
+        "Branch gone: 2 changes. Branch still there: 1 change, which may hold work that is not merged."
     );
     let labels: Vec<&Value> = ask["choices"]
         .as_array()
