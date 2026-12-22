@@ -169,7 +169,7 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   chat as a question card when Claude runs in tmux or Kitty: pick an
   option, or reply to the card with one, or with the text an MCP form's field asks
   for. A form's checkbox is ticked when you press Accept. Vendetta types your answer into Claude's terminal and checks the dialog closed;
-  if it stayed open, the chat says so and you answer it there. Messages you send
+  if it did not see it close, the chat says so and you check the terminal. Messages you send
   meanwhile wait.
 - **Something open in Claude's, Codex's, or Antigravity's terminal** when your message arrives: a view
   that only shows in Claude (`/mcp`, settings, `/memory`, `/hooks`, `/help`) is closed

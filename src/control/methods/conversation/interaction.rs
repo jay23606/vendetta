@@ -107,7 +107,8 @@ pub(super) fn read_agent_dialog(
 /// supervised plugin serving it or the chooser: never an agent's, the
 /// Master's, or a schedule's. `answered` once its Mod saw it closed;
 /// `rejected`, with a `reason`, when nothing was typed; neither when it was
-/// typed and the dialog stayed open (`not_closed`), the terminal's from then.
+/// typed and the dialog was not seen closing (`not_closed`), the terminal's
+/// from then.
 pub(super) fn answer_agent_dialog(
     control: &mut Control,
     name: &str,

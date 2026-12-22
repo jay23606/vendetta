@@ -582,7 +582,7 @@ request!(AnswerAgentDialog = "answer_agent_dialog" => DialogAnswered);
 
 /// What [`AnswerAgentDialog`] did: `answered` once its Mod saw it closed;
 /// `rejected` when nothing was typed; neither when it was typed and the
-/// dialog stayed open (`not_closed`), the terminal's from then.
+/// dialog was not seen closing (`not_closed`), the terminal's from then.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DialogAnswered {
     pub id: String,

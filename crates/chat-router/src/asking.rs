@@ -1224,7 +1224,7 @@ impl Router {
 
     /// The owner's answer to a dialog its card showed: the worker types it
     /// into the agent's terminal, once, and it counts as given only once the
-    /// dialog closed. One typed that stayed open is the terminal's from then.
+    /// dialog was seen closed. One not seen closing is the terminal's from then.
     fn answer_dialog(
         &mut self,
         index: usize,
@@ -1335,11 +1335,14 @@ impl Router {
         self.accept_input(update)?;
         self.clear_question_menus(index)?;
         let name = self.harnesses().name(agent.provider.as_str());
-        self.callback_refusal(update, "The dialog is still open.");
+        self.callback_refusal(
+            update,
+            "Vendetta typed your answer but did not see the dialog close. Check the terminal.",
+        );
         self.notice(
             &update.destination,
             &format!(
-                "Your answer was typed into {name}'s terminal, but its dialog is still open. Answer it there."
+                "Vendetta typed your answer into {name}'s terminal but did not see the dialog close. Check the terminal."
             ),
         )?;
         Ok(true)

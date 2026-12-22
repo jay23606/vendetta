@@ -1612,7 +1612,7 @@ fn a_dialog_answered_in_the_terminal_closes_its_card_and_one_that_stays_open_is_
     assert_eq!(harness.lock().cleared_keyboards, menus);
     assert!(dialog_calls(&harness).is_empty());
 
-    // Typed, still open: told so, its card gone, never typed again from here.
+    // Typed, not seen closing: told so, its card gone, never typed again from here.
     let (_directory, harness, mut router, destination) = dialog_chat(mods_dialog(&"d".repeat(32)));
     harness.lock().dialog_receipt = Some(
         json!({"id": harness.lock().agents[0]["id"], "answered": false, "reason": "not_closed"}),
@@ -1626,7 +1626,8 @@ fn a_dialog_answered_in_the_terminal_closes_its_card_and_one_that_stays_open_is_
             .sent
             .iter()
             .any(|sent| sent["text"].as_str().is_some_and(|text| {
-                text.contains("typed into") && text.contains("still open. Answer it there.")
+                text.contains("typed your answer into")
+                    && text.contains("did not see the dialog close. Check the terminal.")
             }))
     );
     let menus = harness.lock().tracked.clone();

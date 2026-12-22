@@ -34,7 +34,8 @@ pub enum Outcome {
     Answered,
     /// Nothing was typed, for this reason.
     Refused(&'static str),
-    /// Typed, and the dialog is still open: it is the terminal's from now on.
+    /// Typed, and the dialog was not seen closing: it is the terminal's from
+    /// now on.
     NotClosed,
     /// The owner left it open: nothing typed.
     Left,
