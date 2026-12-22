@@ -1,17 +1,13 @@
 {
- "server": "wss://workstation.example.ts.net/v1",
- "project_files": [],
- "tasks": [],
- "schedules": [],
  "groups": [
   {
    "id": "g-hub",
-   "name": "home"
+   "name": "Chats"
   },
   {
    "id": "g-groceries",
    "name": "groceries",
-   "machine": {
+   "sandbox": {
     "name": "groceries",
     "state": "running"
    }
@@ -31,10 +27,16 @@
    "title": "Grocery list",
    "state": "idle",
    "group": "g-groceries",
-   "machine": {
+   "sandbox": {
     "name": "groceries",
     "state": "running"
    },
+   "shares": [
+    {
+     "id": "s-groceries",
+     "name": "Ani"
+    }
+   ],
    "read": "9000000000000000000"
   },
   {
@@ -42,18 +44,21 @@
    "title": "Saturday dinner",
    "state": "idle",
    "group": "g-groceries",
-   "machine": {
+   "sandbox": {
     "name": "groceries",
     "state": "running"
    },
+   "shares": [
+    {
+     "id": "s-groceries",
+     "name": "Ani"
+    }
+   ],
    "read": "9000000000000000000"
   }
  ],
  "teams": {},
  "muted": [],
- "kept": [
-  "conv-t-grocery"
- ],
  "tools": {},
  "queues": {},
  "sessions": [
@@ -100,71 +105,6 @@
    "file": "assets/recipe.jpg",
    "mime": "image/jpeg"
   }
- },
- "people": [
-  {
-   "name": "peter",
-   "display_name": "Peter",
-   "admin": true,
-   "me": true,
-   "state": "linked"
-  },
-  {
-   "name": "ani",
-   "display_name": "Ani",
-   "admin": false,
-   "me": false,
-   "state": "linked"
-  }
- ],
- "given": [
-  {
-   "id": "s-groceries",
-   "project": "groceries",
-   "person": "ani",
-   "name": "Ani",
-   "ago_min": 50
-  }
- ],
- "received": [],
- "received_groups": [],
- "received_topics": [],
- "instances": [
-  {
-   "name": "ani",
-   "display_name": "Ani",
-   "port": 8801,
-   "web_url": "https://workstation.example.ts.net:8801",
-   "state": "ready",
-   "worker_running": true,
-   "endpoint_up": true,
-   "current": true,
-   "link": "linked",
-   "projects": []
-  }
- ],
- "projects": {
-  "peter": [
-   {
-    "name": "groceries",
-    "state": "running",
-    "repo": "/home/peter/projects/groceries",
-    "origin": "new",
-    "image_current": true,
-    "memory": "4g",
-    "agents": 2,
-    "shares": [
-     {
-      "id": "s-groceries",
-      "name": "Ani"
-     }
-    ]
-   }
-  ],
-  "ani": []
- },
- "shared_projects": {
-  "g-groceries": "groceries"
  },
  "messages": [
   {
@@ -352,54 +292,5 @@
    "\"mock-device\"",
    "\"Peter’s iPhone\""
   ]
- ],
- "people_overview": {
-  "me": {
-   "name": "peter",
-   "display_name": "Peter",
-   "admin": true,
-   "line": "1 project · shared with Ani",
-   "projects": [
-    {
-     "name": "groceries",
-     "sandbox": true,
-     "state": "running",
-     "shared_with": [
-      {
-       "person": "ani",
-       "display_name": "Ani",
-       "share": "s-groceries-ani"
-      }
-     ]
-    }
-   ]
-  },
-  "people": [
-   {
-    "name": "ani",
-    "display_name": "Ani",
-    "status": "online",
-    "setup": null,
-    "fix": null,
-    "account": null,
-    "address": {
-     "state": "live",
-     "url": "https://vendetta-ani.example.ts.net/"
-    },
-    "line": "Claude · Git · Voice · 1 project",
-    "project_sharing": {},
-    "projects": [
-     {
-      "name": "groceries",
-      "owner": "me",
-      "share": "s-groceries-ani",
-      "state": "running"
-     }
-    ]
-   }
-  ],
-  "projects": {
-   "groceries": []
-  }
- }
+ ]
 }

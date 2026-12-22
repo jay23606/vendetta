@@ -97,7 +97,7 @@ Slugs (clips unless noted):
 `overview-answer`, `question-buttons`, `approval`, `voice-note`, `listen`, `voice-mode`,
 `working-line`, `usage`, `marks-photo`, `marks-video`, `cue-sheet`,
 `marks-audio`, `queue`, `page-pinned`, `change-diff`, `schedule-history`, `webhook-run`,
-`new-agent`, `new-manager`, `team-tree`, `restore`, `live-activity`, `alert-timer`,
+`new-agent`, `new-manager`, `team-tree`, `restore`, `alert-timer`,
 `share-sheet`, `tab-labels`, `hud`, `hud-section`, `dictation`, `telegram`, `search`,
 stills: `screen-terminal`, `screen-browser`, `screen-iphone`, `screen-lock`,
 `screen-telegram`, `screen-desktop`, `still-chooser`, `still-overview`, `still-chat`,
@@ -126,10 +126,10 @@ Added for the films (`media/films`, `media/README.md`):
 Added by the iPhone capture (`media/capture/ios/README.md`), `"surface": "iphone"`:
 
 - Stills: `still-ios-chat`, `marks-photo-ios`, `family-list`, `company-report`, and one key beat
-  of each other world: `beat-family`, `beat-friends`, `beat-company`.
+  of two other worlds: `beat-friends`, `beat-company`.
 - The hero film's take of the question on iPhone, with `marks`: `question-arrives`.
 - Where a plain slug is now an iPhone clip, its still is `<slug>-still`: for `screen-iphone`,
-  `question-buttons`, `approval`, `working-line`, `voice-note`, `listen`, `marks-video`,
+  `question-buttons`, `approval`, `voice-note`, `listen`, `marks-video`,
   `cue-sheet`, `new-agent`. The still's files keep the plain name
   (`<slug>-dark.png`, `<slug>-light.png`).
 

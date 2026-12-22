@@ -12,7 +12,7 @@ import json, os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAPTURE = os.path.dirname(HERE)
 S = os.environ.get("S", os.path.expanduser("~/.cache/vendetta-site-ios"))
-WT = os.environ.get("WT", os.path.expanduser("~/projects/vendetta-wt/site-ios"))
+REPO = os.path.abspath(os.path.join(CAPTURE, "..", "..", "..", ".."))
 APP = os.path.join(S, "mac-app")
 DERIVED = os.path.join(S, "mac-DerivedData")
 DEVICE = "Vendetta Capture"
@@ -50,7 +50,7 @@ def device():
 
 
 def build(kit=False):
-    ios = os.path.join(WT, "ios")
+    ios = os.path.join(REPO, "ios")
     if kit or not os.path.isdir(os.path.join(ios, "Packages/VendettaKit/FFI/VendettaKitFFI.xcframework")):
         sh(os.path.join(ios, "scripts/kit.sh"), "apple", cwd=ios,
            env=dict(os.environ, KIT_TRIPLES="aarch64-apple-ios aarch64-apple-ios-sim"))

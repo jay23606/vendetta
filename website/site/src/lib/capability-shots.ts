@@ -13,7 +13,7 @@ const shots: Record<string, Partial<Record<string, string>>> = {
   "Approve or deny a permission request": { ios: "approval-still", web: "still-approval-focus", tui: "tui-chat-approval" },
   "Send a prompt": { ios: "still-ios-chat", web: "still-chat-focus", tui: "still-agent-terminal" },
   "Queue messages for after the turn": { web: "queue" },
-  "Working line": { ios: "working-line-still", web: "working-turn-focus", tui: "tui-chat-turn" },
+  "Working line": { ios: "working-line", web: "working-turn-focus", tui: "tui-chat-turn" },
   "Usage and context": { web: "usage", tui: "tui-chat-usage" },
   "See the agent's terminal": { web: "terminal-view-focus", tui: "chooser-preview" },
   "Start a new agent": { ios: "new-agent-still", web: "new-agent-focus", tui: "tui-new-agent" },
