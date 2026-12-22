@@ -170,7 +170,8 @@ struct InfoLimits: View {
             } else {
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
                     GridRow(alignment: .firstTextBaseline) {
-                        heading(shared(now)).gridColumnAlignment(.leading).gridCellColumns(2)
+                        heading(shared(now)).frame(maxWidth: .infinity, alignment: .leading)
+                            .gridColumnAlignment(.leading).gridCellColumns(2)
                         // Each line says both itself.
                         Text("used").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).accessibilityHidden(true)
                         Text("resets in").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).accessibilityHidden(true)
