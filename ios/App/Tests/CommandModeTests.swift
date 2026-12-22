@@ -188,6 +188,39 @@ extension AppModelTests {
         endCommand(model)
     }
 
+    /// An approval's card shows its call; one that is not whole has no Allow, on the screen or by voice.
+    func testAnApprovalNotShownWholeIsOnlyDeniedOrOpened() async throws {
+        MockSocket.openApproval = "partial"
+        defer { MockSocket.openApproval = nil }
+        let (model, command, input) = try await commandLine()
+        let card = try XCTUnwrap(command.cards.first { $0.kind == .approval })
+        XCTAssertNotNil(card.call?.partial)
+        XCTAssertNil(card.allow)
+        XCTAssertNotNil(card.deny)
+        XCTAssertEqual(card.sayHint, "Say deny, or open its chat.")
+        input.say("allow")
+        XCTAssertNil(command.pending)
+        XCTAssertFalse(command.answer(card, allow: true))
+        await readThrough(model, command, input)
+        input.say("deny")
+        XCTAssertEqual(command.pending?.allow, false)
+        XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
+    /// An edit's lines are on its card, so it is allowed there.
+    func testAnEditIsAllowedUnderItsLines() async throws {
+        MockSocket.openApproval = "edit"
+        defer { MockSocket.openApproval = nil }
+        let (model, command, _) = try await commandLine()
+        let card = try XCTUnwrap(command.cards.first { $0.kind == .approval })
+        XCTAssertEqual(card.call?.diff.count, 40)
+        XCTAssertEqual(card.call?.args, "replace_all: true")
+        XCTAssertNotNil(card.allow)
+        XCTAssertEqual(card.sayHint, "Say allow or deny.")
+        endCommand(model)
+    }
+
     func testAllowWithSeveralApprovalsSaysWhichAndAnswersNone() async throws {
         let (model, command, input) = try await commandLine()
         let socket = try XCTUnwrap(MockSocket.live)

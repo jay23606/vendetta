@@ -237,6 +237,9 @@ struct CommandCardView: View {
     let command: CommandMode
     let card: PriorityCard
     let more: Int
+    /// The words' height, and the room they have.
+    @State private var height: CGFloat = 0
+    @State private var room: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -259,10 +262,15 @@ struct CommandCardView: View {
                 }
             }
             // All of what it asks: words taller than the room scroll.
-            ViewThatFits(in: .vertical) {
-                words.frame(maxHeight: .infinity)
-                ScrollView { words }.accessibilityIdentifier("command-words")
+            ScrollView {
+                words
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .frame(minHeight: room)
             }
+            // Words that fit leave a swipe down to the screen, which it closes.
+            .scrollDisabled(height <= room)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+            .accessibilityIdentifier("command-words")
             .id(card.message)
             if let pending = command.pending {
                 CommandPendingView(command: command, pending: pending)
@@ -279,18 +287,11 @@ struct CommandCardView: View {
                 .foregroundStyle(Quiet.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("command-card")
-            if let code = card.code {
-                Text(code)
-                    .font(Quiet.Fonts.code)
-                    .foregroundStyle(Quiet.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
-                    .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius).stroke(Quiet.rule2, lineWidth: 1))
+            if let call = card.call {
+                ApprovalCall(card: call)
+                if let partial = call.partial { ApprovalNote(text: partial.note, tone: Quiet.askInk) }
             }
-            Text(card.kind == .approval ? "Say allow or deny." : card.options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it.")
+            Text(card.sayHint)
                 .secondFont()
                 .foregroundStyle(Quiet.muted)
         }
@@ -304,6 +305,8 @@ struct CommandCardView: View {
                     CommandButton(title: "Allow once", id: "command-allow", tone: Quiet.ink, ink: Quiet.paper) {
                         command.answer(card, allow: true)
                     }
+                } else {
+                    CommandButton(title: "Open", id: "command-open", tone: Quiet.ink, ink: Quiet.paper) { command.open(card) }
                 }
                 if card.deny != nil {
                     CommandButton(title: "Deny", id: "command-deny", outlined: true) { command.answer(card, allow: false) }
@@ -321,6 +324,19 @@ struct CommandCardView: View {
             CommandButton(title: "Open its chat", id: "command-open") {
                 command.open(card)
             }
+        }
+    }
+}
+
+extension PriorityCard {
+    /// What can be said to it: the answers whose buttons it has.
+    var sayHint: String {
+        guard kind == .approval else { return options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it." }
+        return switch (allow != nil, deny != nil) {
+        case (true, true): "Say allow or deny."
+        case (false, true): "Say deny, or open its chat."
+        case (true, false): "Say allow, or open its chat."
+        case (false, false): "Open its chat to answer."
         }
     }
 }

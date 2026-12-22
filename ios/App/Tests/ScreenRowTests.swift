@@ -290,6 +290,51 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(height("a\nb\nc\nd"), line * 4, accuracy: line * 0.4, "whole in four lines")
     }
 
+    private func approval(_ fields: [String: JSON]) throws -> ApprovalCard {
+        try XCTUnwrap(Approvals.card(JSON.object(fields).decode(WireApproval.self)))
+    }
+
+    /// A call's path, its command, an edit's lines and every other argument are all drawn: none ends in an ellipsis.
+    func testACallIsDrawnWhole() throws {
+        let long = "/home/me/" + String(repeating: "folder/", count: 20) + String(repeating: "x", count: 40)
+        func height(_ fields: [String: JSON]) throws -> CGFloat {
+            let size = show(ApprovalCall(card: try approval(fields)), width: 320)
+            XCTAssertLessThanOrEqual(size.width, 320.5)
+            return size.height
+        }
+        let line = try height(["tool": "Read", "path": "/a"])
+        // Monospaced footnote letters are at least 7 points wide, so 200 take five lines and more.
+        XCTAssertGreaterThan(try height(["tool": "Read", "path": .string(long)]), line * 4, "the path wraps")
+        let one = try height(["tool": "mail_send", "args": "to: ana"])
+        XCTAssertGreaterThan(try height(["tool": "mail_send", "args": .string("to: " + long)]), one + line * 3, "an argument wraps")
+        let eight = (1...8).map { "name_\($0): value" }.joined(separator: "\n")
+        XCTAssertGreaterThan(try height(["tool": "mail_send", "args": .string(eight)]), one + line * 5, "a line each")
+        // The parts of one call stand under each other.
+        let edit: [String: JSON] = ["tool": "Edit", "path": "/a", "old": "a", "new": "b"]
+        XCTAssertGreaterThan(try height(edit.merging(["args": "replace_all: true"]) { a, _ in a }), try height(edit) + line)
+        // Sixty lines fold, and say how many are hidden.
+        let sixty = (1...60).map(String.init).joined(separator: "\n")
+        let card = try approval(["tool": "x", "code": .string(sixty), "args": .string(sixty)])
+        XCTAssertEqual(ApprovalCode.lines(try XCTUnwrap(card.codeFolded)), 12)
+        XCTAssertEqual(card.argsFolded, card.codeFolded)
+    }
+
+    /// Letting a call go that is not shown whole asks first; refusing it, or a whole one, does not.
+    func testOnlyAllowOfACallNotShownWholeAsksFirst() throws {
+        let whole = try approval(["tool": "Bash", "code": "ls"])
+        let part = try approval(["tool": "Bash", "code": "ls", "partial": true])
+        let allow = Choice(text: "Allow once", data: "a:1:allow", role: nil)
+        XCTAssertTrue(ApprovalCardView.asksFirst(allow, part))
+        XCTAssertFalse(ApprovalCardView.asksFirst(allow, whole))
+        for deny in [Choice(text: "Deny", data: "a:1:deny", role: nil), Choice(text: "No", data: "a:1:no", role: .cancel)] {
+            XCTAssertFalse(ApprovalCardView.asksFirst(deny, part))
+        }
+        // The dialog's own answer is held as the card's are.
+        let now = ContinuousClock.now
+        XCTAssertFalse(ApprovalCardView.stood(since: now))
+        XCTAssertTrue(ApprovalCardView.stood(since: now - .milliseconds(Kit.constants.answerGuardMs)))
+    }
+
     @Observable final class Asked {
         var request: String? = "first"
         /// Whether another card stands above.

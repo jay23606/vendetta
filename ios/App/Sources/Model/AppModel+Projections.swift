@@ -244,7 +244,7 @@ extension AppModel {
             let shown = feed.look.state
             let asks = shown == .question || shown == .approval
             let asking = asks ? chat.asking(id, state: shown) : nil
-            feed.asks(asking?.message)
+            feed.asks(asking)
             var words = RowWords.Facts(state: shown)
             words.master = topic.master
             words.unread = feed.look.unread

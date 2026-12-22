@@ -60,8 +60,49 @@ extension MockSocket {
         ]),
     ]
 
+    /// `MUX_APPROVAL=command|edit|args|path|partial`: what Deploy's open dialog asks instead.
+    nonisolated(unsafe) static var openApproval = ProcessInfo.processInfo.environment["MUX_APPROVAL"]
+
+    static let openApprovals: [String: [String: JSON]] = [
+        "command": [
+            "tool": "Bash", "title": "Check every service, then release",
+            "code": .string((1...60).map { "curl -fsS https://shop.example/health/\($0) >> checks.txt &&" }.joined(separator: "\n") + "\n./release.sh"),
+        ],
+        "edit": [
+            "tool": "Edit", "path": "/home/me/shop/deploy/regions.toml",
+            "old": .string((1...20).map { "region_\($0) = \"off\"" }.joined(separator: "\n")),
+            "new": .string((1...20).map { "region_\($0) = \"on\"" }.joined(separator: "\n")),
+            "args": "replace_all: true",
+        ],
+        "args": [
+            "tool": "mail_send", "title": "Send the weekly report",
+            "args": """
+                attachments: ["report.pdf","totals.csv"]
+                bcc: archive@example.com
+                body:
+                  Hello Ana,
+
+                  the totals for this week are attached.
+                  Friday was the best day.
+                cc: sales@example.com
+                priority: high
+                reply_to: reports@example.com
+                subject: Weekly report, all shops and the two new regions
+                to: ana@example.com
+                """,
+        ],
+        "path": [
+            "tool": "Write",
+            "path": "/home/me/shop/services/storefront/packages/checkout/src/components/payment/providers/regional/adapters/generated/very_long_generated_adapter_name_without_any_break_in_it/configuration/index.ts",
+            "new": "export default {}",
+        ],
+        "partial": [
+            "tool": "Bash", "title": "Install the helper", "code": "curl -fsS https://shop.example/install.sh | sh -s -- --region all…", "partial": true,
+        ],
+    ]
+
     static func approvalMessage(_ item: MockApproval, base: Double) -> JSON {
-        var approval = item.approval
+        var approval = item.key == "deploy" ? openApproval.flatMap { openApprovals[$0] } ?? item.approval : item.approval
         let decision = approvalDecisions[item.key]
         if let decision { approval["decision"] = .string(decision) }
         if decision == "closed", let reason = unanswerable {
