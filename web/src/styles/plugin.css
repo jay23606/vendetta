@@ -980,6 +980,7 @@ button.ui-line__nums:focus-visible {
 
 /* MARK: Send to agent: the draft's first line, then the live chats to pick from. */
 .forward-dialog__draft {
+  flex: none;
   margin: 0 0 var(--space-xs);
   overflow: hidden;
   text-overflow: ellipsis;
