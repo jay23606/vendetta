@@ -371,7 +371,7 @@
         "agent": "Adversarial review",
         "open": true,
         "outcome": null,
-        "note": "Answer it in the agent's terminal. Messages you send wait until then."
+        "note": "Answer it in the agent's terminal. Messages you send wait until its call is done."
       }
     },
     {

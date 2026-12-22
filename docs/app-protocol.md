@@ -851,9 +851,9 @@ message in the same topic, or one response of a running turn as `{id}~{index}`.
 A reply to an open question card or prompt answers it, one to media sends that media along,
 and one to any other text gives the agent up to 2,000 characters of that text as
 quoted context. A `reply_to` the server no longer holds fails the send, except
-with [marks](#marks). Any other message sent while the agent waits on a question,
-and any at all sent while it waits on an approval, is held with `receipt: waiting`
-and goes, in order, once the question or permission dialog is answered or cancelled; a worker restart while it is held reports it unsent.
+with [marks](#marks). Any other message sent while the agent waits on a question or an approval
+is held with `receipt: waiting` and goes, in order, once the question is answered or
+cancelled, or the call that asked for approval has ended; a worker restart while it is held reports it unsent.
 
 ### Uploads
 

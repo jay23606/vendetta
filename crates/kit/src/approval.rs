@@ -10,7 +10,7 @@ use vendetta_app_wire::{AnswerBy, Answerable, Approval, ApprovalDecision, Unansw
 
 /// An open dialog's line where only the agent's terminal can answer it.
 pub const TERMINAL_NOTE: &str =
-    "Answer it in the agent's terminal. Messages you send wait until then.";
+    "Answer it in the agent's terminal. Messages you send wait until its call is done.";
 
 /// Lines a command or an edit shows before it is opened.
 pub const FOLDED_LINES: usize = 4;

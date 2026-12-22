@@ -175,9 +175,8 @@ impl Router {
         }
         let provider = self.state.topics[index].provider.clone();
         let queued = input.queue && self.has(&provider, Capability::QueuesPrompts);
-        let prompt = initial.is_none()
+        let message = initial.is_none()
             && (update.media_group_id.is_none() || update.album_target.is_some())
-            && !root
             && (command.is_none() || queued)
             && update.callback.is_none()
             && update.authorized
@@ -191,6 +190,7 @@ impl Router {
                 .chars()
                 .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
             && update.reply_to.is_none();
+        let prompt = message && !root;
         let ordinary_prompt = prompt && command.is_none();
         if update.album_target.as_ref().is_some_and(|(key, process)| {
             *key != self.state.topics[index].conversation_key
@@ -209,7 +209,11 @@ impl Router {
                 .as_ref()
                 .is_some_and(|pending| pending.heard.is_some());
         // Nothing overtakes what this chat sent before it.
-        if self.held_prompts.contains_key(&key) && prompt && !second_pass {
+        if self.held_prompts.contains_key(&key)
+            && message
+            && (!root || self.state.topics[index].destination.as_ref() == Some(&update.destination))
+            && !second_pass
+        {
             // A dialog left open has its card again.
             self.left_dialogs.remove(&key);
             return done(self.hold_followup_prompt(update, &key));

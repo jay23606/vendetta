@@ -958,8 +958,10 @@ export class NativeBridge {
   }
   snapshot() {
     const question = this.question();
-    const approval = this.suspended ? null : this.approval();
-    return { v: 1, seq: ++this.seq, session_id: this.session, cwd: this.cwd, state: this.shownState(),
+    const state = this.shownState();
+    // A root question open too shows first: the helper takes an approval only as one.
+    const approval = state === 'approval' ? this.approval() : null;
+    return { v: 1, seq: ++this.seq, session_id: this.session, cwd: this.cwd, state,
       can_submit: this.canSubmit(), question, todos: this.tasks.snapshot(), todos_supported: true,
       tools: this.suspended || !(this.state === 'running' || (this.state === 'idle' && this.working.size)) ? [] : this.subagentTools(), 
       subagents: this.suspended ? [] : this.subagents(), usage: this.usage, stopped: this.stopped,

@@ -489,8 +489,15 @@ mod tests {
             input: [("command".to_owned(), "ls".to_owned())].into(),
             full: [("command".to_owned(), "ls\n-la".to_owned())].into(),
             reason: None,
+            agent: Some("Review the diff".into()),
+            terminal: true,
         };
         assert!(approval().validate().is_ok());
+        for agent in ["", "two\nlines"] {
+            let mut bad = approval();
+            bad.agent = Some(agent.into());
+            assert!(bad.validate().is_err());
+        }
         let mut bad = approval();
         bad.id = "not-an-id".into();
         assert!(bad.validate().is_err());

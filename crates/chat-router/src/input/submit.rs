@@ -300,6 +300,14 @@ impl Router {
                     );
                 }
             };
+            if fresh.id == current.id
+                && fresh.process_key == current.process_key
+                && fresh.conversation_key == current.conversation_key
+                && fresh.state == AgentState::Approval
+                && self.holds_behind_approval(index, update)
+            {
+                return self.hold_behind_approval(update, &fresh);
+            }
             if fresh.id != current.id
                 || fresh.process_key != current.process_key
                 || fresh.conversation_key != current.conversation_key

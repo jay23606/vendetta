@@ -568,7 +568,8 @@ impl Router {
                 // The chat was told a stop drops what waits on it: so it does,
                 // even one refused below.
                 if stop
-                    && self.unread_held.get(&key) == Some(&None)
+                    && (agent.state == AgentState::Approval
+                        || self.unread_held.get(&key) == Some(&None))
                     && let Some(dropped) = self.drop_held(&key)?
                 {
                     self.notice(&destination, &dropped)?;

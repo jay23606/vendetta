@@ -337,12 +337,17 @@ impl Router {
             {
                 return Ok(());
             }
-            // An approval opened as it went: it waits behind it.
+            // An approval opened as it went, seen by the worker, or only by the
+            // agent's bridge, whose refusal names no reason: it waits behind it.
             if !deleted
-                && reason == vendetta_protocol::InputBlockReason::Approval
-                && images_empty
                 && let Some(index) = index
                 && self.holds_behind_approval(index, update)
+                && (reason == vendetta_protocol::InputBlockReason::Approval
+                    || reason == vendetta_protocol::InputBlockReason::Unavailable
+                        && self.target(key, false).is_ok_and(|fresh| {
+                            fresh.process_key == current.process_key
+                                && fresh.state == AgentState::Approval
+                        }))
             {
                 return self.hold_behind_approval(update, current);
             }

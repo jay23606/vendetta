@@ -22,11 +22,7 @@ fn messages_wait_for_an_approval_and_go_once_in_order() {
         router.tick().unwrap();
         update(&mut router, &harness, 2, "/compact", false);
         router.tick().unwrap();
-        // A reply is no answer to the dialog: it waits as any message does.
-        let mut reply = rich_update(3, router.state.topics[0].destination.clone().unwrap());
-        reply.text = Some("third held sentinel".into());
-        reply.reply_to = Some("an-earlier-message".into());
-        harness.lock().rich_updates.push(reply);
+        update(&mut router, &harness, 3, "third held sentinel", false);
         ticks(&mut router, 3);
         assert!(mutations(&harness).is_empty(), "nothing goes meanwhile");
         let raw = fs::read_to_string(directory.path().join("state.json")).unwrap();
@@ -54,24 +50,94 @@ fn a_chat_that_marks_no_message_says_it_is_held() {
     let sent = sent_texts(&harness);
     assert!(
         sent.iter()
-            .any(|text| text.contains("once its permission dialog is answered")),
+            .any(|text| text.contains("once the call waiting for approval is done")),
         "{sent:?}"
     );
 }
 
 #[test]
 fn stop_drops_what_waits_for_an_approval() {
+    for telegram in [true, false] {
+        let (_directory, harness, mut router) = platform_fixture("approval", telegram);
+        router.tick().unwrap();
+        update(&mut router, &harness, 1, "dropped sentinel", false);
+        router.tick().unwrap();
+        update(&mut router, &harness, 2, "/stop", false);
+        let _ = router.tick();
+        let said = sent_texts(&harness);
+        assert!(
+            said.iter().any(|text| text.contains("was dropped")),
+            "telegram={telegram} {said:?}"
+        );
+        set_state(&harness, "idle");
+        ticks(&mut router, 3);
+        assert!(mutations(&harness).is_empty(), "telegram={telegram}");
+    }
+}
+
+/// An answer to a question that is gone stays one: refused, never held to go
+/// as an ordinary prompt.
+#[test]
+fn a_stale_questions_answer_is_not_held_behind_an_approval() {
     let (_directory, harness, mut router) = fixture("approval");
     router.tick().unwrap();
-    update(&mut router, &harness, 1, "dropped sentinel", false);
+    let mut reply = rich_update(1, router.state.topics[0].destination.clone().unwrap());
+    reply.text = Some("Production".into());
+    reply.reply_to = Some("old-question".into());
+    harness.lock().rich_updates.push(reply);
     router.tick().unwrap();
-    update(&mut router, &harness, 2, "/stop", false);
-    router.tick().unwrap();
-    let said = sent_texts(&harness).pop().unwrap();
-    assert!(said.contains("was dropped"), "{said}");
+    assert!(router.held_prompts.is_empty());
     set_state(&harness, "idle");
     ticks(&mut router, 3);
     assert!(mutations(&harness).is_empty());
+}
+
+/// The Master's chat keeps its order too: what comes as the dialog closes
+/// waits behind what was held.
+#[test]
+fn the_masters_messages_keep_their_order_behind_an_approval() {
+    let (_directory, harness, mut router) = fixture("approval");
+    configure_master(&harness, &mut router);
+    router.tick().unwrap();
+    router.state.topics[0].destination = Some(destination(None));
+    for (sequence, text) in [(1, "one sentinel"), (2, "two sentinel")] {
+        update(&mut router, &harness, sequence, text, true);
+        router.tick().unwrap();
+    }
+    assert!(mutations(&harness).is_empty());
+    set_state(&harness, "idle");
+    update(&mut router, &harness, 3, "three sentinel", true);
+    ticks(&mut router, 5);
+    let sent = sent_prompts(&harness);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    for (sent, text) in sent.iter().zip(["one", "two", "three"]) {
+        assert!(sent.contains(&format!("{text} sentinel")), "{sent}");
+    }
+}
+
+/// The dialog opened after the worker's own check: the agent's bridge refuses
+/// the message, naming no reason, and the agent reads as asking.
+#[test]
+fn a_message_the_agents_bridge_refuses_for_an_approval_waits() {
+    let (_directory, harness, mut router) = fixture("running");
+    router.tick().unwrap();
+    {
+        let mut harness = harness.lock();
+        harness.input_receipt = Some(json!({"id": "live-a", "submitted": false, "rejected": true}));
+    }
+    update(&mut router, &harness, 1, "refused sentinel", false);
+    router.tick().unwrap();
+    assert!(router.held_prompts.is_empty(), "no dialog: refused");
+    harness.lock().agents_on_input = Some(vec![agent("approval")]);
+    update(&mut router, &harness, 2, "overtaken sentinel", false);
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts.len(), 1);
+    harness.lock().input_receipt = None;
+    set_state(&harness, "running");
+    ticks(&mut router, 3);
+    let sent = sent_prompts(&harness);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert!(sent[2].contains("overtaken sentinel"));
 }
 
 #[test]

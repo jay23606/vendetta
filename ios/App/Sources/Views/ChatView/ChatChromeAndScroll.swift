@@ -539,7 +539,7 @@ struct ApprovalBanner: View {
             Text("Approval required").font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
             Text(answerable
                 ? "Answer it below, or in the agent's terminal."
-                : "Answer it in the agent's terminal. Messages you send wait until then.")
+                : "Answer it in the agent's terminal. Messages you send wait until its call is done.")
                 .font(.footnote)
                 .foregroundStyle(Quiet.muted)
                 .fixedSize(horizontal: false, vertical: true)

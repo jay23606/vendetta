@@ -93,7 +93,7 @@ impl Router {
                 &destination,
                 &menu.message,
                 crate::app_wire::ApprovalDecision::Closed,
-                Some(answerable),
+                (!menu.terminal).then_some(answerable),
             );
         }
         Ok(())
@@ -435,15 +435,17 @@ impl Router {
         self.hold_behind(update, agent, "the question above is answered")
     }
 
-    /// The same behind a permission dialog, answered here or in the terminal.
+    /// The same behind a permission dialog, until the call it asks about ends.
     pub(super) fn hold_behind_approval(&mut self, update: &Incoming, agent: &Agent) -> Result<()> {
-        self.hold_behind(update, agent, "its permission dialog is answered")
+        self.hold_behind(update, agent, "the call waiting for approval is done")
     }
 
     /// Whether `update` can wait behind the agent's permission dialog: any
-    /// message of the chat the agent is bound to, never a press.
+    /// message of the chat the agent is bound to, never a press or a
+    /// question's answer.
     pub(super) fn holds_behind_approval(&self, index: usize, update: &Incoming) -> bool {
         update.callback.is_none()
+            && update.reply_to.is_none()
             && self.state.topics[index].destination.as_ref() == Some(&update.destination)
     }
 
@@ -662,9 +664,13 @@ impl Router {
         let current = self.state.topics[index].approval.clone();
         if let (Some(menu), Some(open)) = (&current, &open)
             && menu.id == open.id
-            && menu.terminal == open.terminal
             && menu.process_key == agent.process_key
         {
+            // Another dialog opened beside it, or closed: the same card loses
+            // or gains its buttons.
+            if menu.terminal != open.terminal {
+                self.turn_approval(index, menu, open)?;
+            }
             return Ok(true);
         }
         let destination = self.state.topics[index]
@@ -695,19 +701,7 @@ impl Router {
             !self.notice_pending(&destination),
             "An earlier notice for this destination has an uncertain outcome; it will not be replayed"
         );
-        let token: String = crate::random_bytes::<16>()?
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let mut parts = self.transport.render(&open.text(), Format::Plain)?;
-        let last = parts.last_mut().context("Approval has no visible text")?;
-        last.payload["approval"] = serde_json::to_value(open.card())?;
-        if !open.terminal {
-            last.payload["reply_markup"] = json!({"inline_keyboard": [[
-                {"text": "Allow once", "callback_data": format!("a:{token}:allow")},
-                {"text": "Deny", "callback_data": format!("a:{token}:deny")},
-            ]]});
-        }
+        let (token, parts) = self.approval_parts(&open)?;
         let count = parts.len();
         for (chunk, part) in parts.iter().enumerate() {
             self.active()?;
@@ -743,6 +737,51 @@ impl Router {
             self.save()?;
         }
         Ok(true)
+    }
+
+    /// The card of `open` as its messages, the last holding it, its buttons
+    /// bound to a new token.
+    fn approval_parts(
+        &self,
+        open: &OpenApproval,
+    ) -> Result<(String, Vec<crate::transport::Rendered>)> {
+        let token: String = crate::random_bytes::<16>()?
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let mut parts = self.transport.render(&open.text(), Format::Plain)?;
+        let last = parts.last_mut().context("Approval has no visible text")?;
+        last.payload["approval"] = serde_json::to_value(open.card())?;
+        if !open.terminal {
+            last.payload["reply_markup"] = json!({"inline_keyboard": [[
+                {"text": "Allow once", "callback_data": format!("a:{token}:allow")},
+                {"text": "Deny", "callback_data": format!("a:{token}:deny")},
+            ]]});
+        }
+        Ok((token, parts))
+    }
+
+    /// Shows `open` on the card it already has, now answerable here or not.
+    fn turn_approval(
+        &mut self,
+        index: usize,
+        menu: &ApprovalMenu,
+        open: &OpenApproval,
+    ) -> Result<()> {
+        let destination = self.state.topics[index]
+            .destination
+            .clone()
+            .context("Unbound approval topic")?;
+        let (token, parts) = self.approval_parts(open)?;
+        self.state.topics[index].approval = Some(ApprovalMenu {
+            token,
+            terminal: open.terminal,
+            ..menu.clone()
+        });
+        self.save()?;
+        let last = parts.last().context("Approval has no visible text")?;
+        let _ = self.effect()?.edit(&destination, &menu.message, last);
+        Ok(())
     }
 
     /// Tells the chat, once, of a dialog the agent waits on in its terminal

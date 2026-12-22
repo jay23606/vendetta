@@ -601,6 +601,9 @@ pub fn open_with(
                         json!({"id":args["id"],"submitted":false,"rejected":true,"reason":"terminal_prompt"}),
                     );
                 }
+                if let Some(agents) = harness.agents_on_input.take() {
+                    harness.agents = agents;
+                }
                 if let Some(receipt) = &harness.input_receipt {
                     return Ok(receipt.clone());
                 }

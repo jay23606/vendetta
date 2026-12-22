@@ -196,6 +196,8 @@ pub struct Harness {
     pub fail_messages: bool,
     pub reject_input: bool,
     pub input_receipt: Option<Value>,
+    /// The agents listed from the next message handed to one on.
+    pub agents_on_input: Option<Vec<Value>>,
     pub reset_state_path: Option<PathBuf>,
     pub after_reset: Option<Vec<Value>>,
     pub after_baseline: Option<Vec<Value>>,

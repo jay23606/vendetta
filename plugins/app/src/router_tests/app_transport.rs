@@ -419,16 +419,17 @@ fn a_subagents_permission_dialog_shows_its_call_and_holds_messages() {
         json!({"tool": "Bash", "code": "mkdir -p exp\nls",
                "agent": "Adversarial review", "terminal": true})
     );
-    // Alone now, and the agent's own: a card that can be answered follows it.
+    // Alone now, and the agent's own: the same card can be answered.
     harness.lock().approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
         "input": {"command": "mkdir -p exp"}, "reason": null}));
     router.tick().unwrap();
     let shown = cards(&hub);
-    assert_eq!(shown.len(), 2, "{shown:?}");
-    assert_eq!(shown[0]["approval"]["decision"], "closed");
-    assert!(shown[0]["approval"].get("answerable").is_none());
-    assert!(shown[1].get("buttons").is_some());
-    assert_eq!(app_topic(&hub)["id"], topic.as_str());
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(shown[0]["approval"]["answerable"]["by"], "now");
+    assert!(shown[0]["approval"].get("terminal").is_none());
+    assert!(app_press(&hub, &topic, "Deny"));
+    router.tick().unwrap();
+    assert_eq!(cards(&hub)[0]["approval"]["decision"], "denied");
 }
 
 #[test]

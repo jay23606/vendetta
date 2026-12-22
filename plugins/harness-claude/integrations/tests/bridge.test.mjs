@@ -905,6 +905,20 @@ test('a root permission dialog reads as an approval; a loop\'s end clears its ow
   }
 });
 
+test('a question open beside a subagent\'s dialog shows alone, then the dialog', () => {
+  const bridge = new NativeBridge();
+  bridge.state = 'running';
+  bridge.checked({ tool: 'Bash', tool_use_id: 'child-bash', agentId: 'child', input: { command: 'ls' }, approver: 'person' }, { decision: 'ask' });
+  assert.equal(bridge.permissionShown({ agent_id: 'child', tool_name: 'Bash', tool_input: { command: 'ls' } }), true);
+  bridge.tools.set('ask', { tool: 'AskUserQuestion', wire: { id: 'question' }, visible: true, race: { winner: null } });
+  const both = bridge.snapshot();
+  assert.equal(both.state, 'input');
+  assert.equal(both.approval, undefined, 'the helper refuses an approval outside one');
+  bridge.tools.delete('ask');
+  assert.equal(bridge.snapshot().state, 'approval');
+  assert.equal(bridge.snapshot().approval.terminal, true);
+});
+
 test('asks no dialog follows read no approval: a settings hook decided, or no person is asked', { timeout: 2000 }, async () => {
   const harness = await nativeHookHarness();
   try {
