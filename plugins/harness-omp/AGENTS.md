@@ -43,6 +43,8 @@ The owner's rules: change them only when asked; add new ones here.
   turn end, written by provider to `omp-limits.json`, never an email or account id. A usage-limit
   turn end asks again (`invalidate`) and records `limit_resets_ms`.
 - A refused login (never a usage limit) at turn end reads `auth_failed` until the next turn.
+  An account out of credit is named in the error's `detail`, in fixed words: never the
+  provider's text.
 - A deploy that rewrites the extension: `inspect` reports `replaced` (digest differs, editor
   empty); the worker (`agents::restarts`) restarts the agent once, idle a minute with no
   question open. omp cannot restart itself.

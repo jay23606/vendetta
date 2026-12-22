@@ -310,6 +310,23 @@ test("opencode keeps the turn through a retry and clears a late reply to a promp
   });
 });
 
+test("opencode reads an aborted turn as interrupted, never as an error", async () => {
+  await withPlugin(async ({ emit, state }) => {
+    await emit("session.created", { info: { id: "root" } });
+    const status = (type: string) => emit("session.status", { sessionID: "root", status: { type } });
+    await status("busy");
+    await emit("session.error", { sessionID: "root", error: { name: "MessageAbortedError", data: { message: "private" } } });
+    expect(state()).toMatchObject({ state: "idle", detail: "Interrupted" });
+    await status("idle");
+    await emit("session.idle", { sessionID: "root" });
+    expect(state()).toMatchObject({ state: "idle", detail: "Interrupted" });
+    await status("busy");
+    expect(state()).toMatchObject({ state: "running", detail: "Working" });
+    await status("idle");
+    expect(state()).toMatchObject({ state: "input", activity: "completed" });
+  });
+});
+
 test("opencode observes turn state and preserves concurrent permission/question precedence", async () => {
   await withPlugin(async ({ emit, state, history }) => {
     await emit("session.created", { info: { id: "root" } });

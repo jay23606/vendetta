@@ -1749,6 +1749,17 @@ test("omp: a turn that ends on its login refused reads auth_failed until the nex
     await f.emit("agent_start");
     await end("500 internal server error");
     expect(state().auth_failed).toBeUndefined();
+    expect(state().detail).toBe("Agent error · needs attention");
+    await f.emit("agent_start");
+    await end('Google API error (402): Your prepayment credits are depleted. {"error":{"status":"RESOURCE_EXHAUSTED"}}');
+    expect(state()).toMatchObject({ state: "input", activity: "error",
+      detail: "Agent error · the model's account is out of credit" });
+    expect(state().auth_failed).toBeUndefined();
+    for (const size of ["402,113 tokens > 200,000 maximum", "202,402 tokens > 200,000 maximum"]) {
+      await f.emit("agent_start");
+      await end(`prompt is too long: ${size}`);
+      expect(state().detail).toBe("Agent error · needs attention");
+    }
   } finally { await f.close(); global[ownerKey] = owner; }
 });
 

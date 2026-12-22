@@ -44,7 +44,7 @@ function settle(current: Session) {
     if (id !== undefined && (current.ended === undefined || id > current.ended)) current.ended = id;
 }
 type Observation = {
-  type: string; session: string; parent?: string; request?: string; status?: string; turn?: string;
+  type: string; session: string; parent?: string; request?: string; status?: string; turn?: string; aborted?: boolean;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -570,7 +570,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
           current.active = false;
           current.imageReserved = false;
           current.approvals.clear(); current.questions.clear();
-          if (!current.failed) current.detail = current.completed ? "Turn complete · ready for you" : "Ready for a prompt";
+          if (!current.failed && current.detail !== "Interrupted") current.detail = current.completed ? "Turn complete · ready for you" : "Ready for a prompt";
         }
         break;
       case "prompt":
@@ -591,10 +591,11 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "question.rejected": current.questions.delete(event.request!); break;
       case "session.error":
         settle(current);
-        current.active = false; current.completed = true; current.failed = true;
+        // An interrupted turn arrives as an error too: it is no failure.
+        current.active = false; current.completed = !event.aborted; current.failed = !event.aborted;
         current.imageReserved = false;
         current.approvals.clear(); current.questions.clear();
-        current.detail = "Agent error · needs attention";
+        current.detail = event.aborted ? "Interrupted" : "Agent error · needs attention";
         break;
       case "tool":
         // Tool updates are not turn boundaries and cannot clear another tool's
@@ -665,7 +666,10 @@ const vendetta: Plugin = async ({ client, directory }) => {
             if (p.info.role === "assistant" && turnId(p.info.parentID))
               return await enqueue({ type: "answer", session: p.info.sessionID, turn: p.info.parentID });
           }
-        } else if (type === "session.idle" || type === "session.error" || type === "tui.session.select") {
+        } else if (type === "session.error") {
+          const aborted = record(p.error) && p.error.name === "MessageAbortedError";
+          if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID, aborted });
+        } else if (type === "session.idle" || type === "tui.session.select") {
           if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID });
         } else if (type === "permission.asked" || type === "question.asked") {
           if (identifier(p.sessionID) && identifier(p.id)) return await enqueue({ type, session: p.sessionID, request: p.id });

@@ -404,7 +404,7 @@ pub(crate) fn run(
                     };
                     // A turn told its managers while background work runs holds back
                     // nothing: the owner hears of it once that work ends.
-                    let early = happened.background > 0;
+                    let early = happened.early();
                     let at_ms = happened.updated_ms;
                     if router.route(happened, &mut awaiting) && !early {
                         transitions.alerted(Some(held_by(&key)), Instant::now(), at_ms);
