@@ -20,6 +20,7 @@ use std::{
 };
 use vendetta_link::{EVENTS, Pipes, Side, Writer, read_line};
 use vendetta_protocol::{Event, Frame, SandboxState, Topic};
+use vendetta_protocol_rt::child::OwnedChild;
 
 /// The reporter, through the runtime's Engine API socket when it serves
 /// one (no CLI process per sandbox), else its `exec_command`.
@@ -50,12 +51,11 @@ pub(super) fn spawn(runtime: &Runtime, container: &str) -> Result<(Arc<Conn>, Re
 }
 
 pub(super) fn spawn_command(mut command: std::process::Command) -> Result<(Arc<Conn>, Reading)> {
-    let mut child = command
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("Starting the sandbox's reporter")?;
+        .stderr(Stdio::null());
+    let mut child = OwnedChild::spawn(&mut command).context("Starting the sandbox's reporter")?;
     let stdin = child.stdin.take().context("No reporter stdin")?;
     let stdout = child.stdout.take().context("No reporter stdout")?;
     Ok(open(Carrier::Process(child), stdin, Box::new(stdout)))

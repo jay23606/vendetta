@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::Event;
+use vendetta_protocol_rt::child::OwnedChild;
 
 const KEPT: usize = 32;
 /// The most output a job keeps, for its error.
@@ -181,8 +182,9 @@ fn keep_tail(tail: &Mutex<String>, line: &str) {
 }
 
 /// Runs `argv` for job `id` in the background, its steps followed, ended
-/// after `limit` or with the worker; `done` then runs with whether it
-/// succeeded.
+/// with all it started after `limit` or with the worker, which keeps jobs in
+/// memory and runs them again from its checks; `done` then runs with whether
+/// it succeeded.
 pub fn run(
     id: &str,
     argv: Vec<OsString>,
@@ -190,24 +192,6 @@ pub fn run(
     done: impl FnOnce(bool) -> Option<JobResult> + Send + 'static,
 ) -> Result<()> {
     let mut command = command(&argv)?;
-    // The command ends with the worker: a job is the worker's, kept in its
-    // memory, and run again from its checks. The death signal follows the
-    // thread that started the process, so this one, which outlives it, does.
-    let parent = std::process::id() as i32;
-    unsafe {
-        use std::os::unix::process::CommandExt;
-        command.pre_exec(move || {
-            // Linux's alone; elsewhere a job outlives a worker that dies.
-            #[cfg(target_os = "linux")]
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                return Err(std::io::Error::other("The worker exited"));
-            }
-            Ok(())
-        });
-    }
     let id = id.to_owned();
     vendetta_instance::Builder::new()
         .name("job".into())
@@ -217,20 +201,8 @@ pub fn run(
                 Ok(started) => started,
                 Err(error) => return fail(&id, format!("{error:#}")),
             };
-            let deadline = Instant::now() + limit;
-            let status = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break Some(status),
-                    Ok(None) if Instant::now() < deadline => {
-                        thread::sleep(Duration::from_millis(200))
-                    }
-                    _ => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break None;
-                    }
-                }
-            };
+            let status = child.wait_until(Instant::now() + limit).ok().flatten();
+            drop(child);
             for reader in readers {
                 let _ = reader.join();
             }
@@ -259,8 +231,8 @@ fn follow(
     id: &str,
     command: &mut Command,
     tail: &Arc<Mutex<String>>,
-) -> Result<(std::process::Child, [thread::JoinHandle<()>; 2])> {
-    let mut child = command.spawn().context("Start the job's command")?;
+) -> Result<(OwnedChild, [thread::JoinHandle<()>; 2])> {
+    let mut child = OwnedChild::spawn(command).context("Start the job's command")?;
     let stdout = child.stdout.take().context("No stdout")?;
     let stderr = child.stderr.take().context("No stderr")?;
     let (out_id, out_tail) = (id.to_owned(), tail.clone());

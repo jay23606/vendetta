@@ -15,11 +15,11 @@ use std::{
     collections::HashSet,
     fs::File,
     io::Read,
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+use vendetta_protocol_rt::child::OwnedChild;
 
 /// How long moving a bundle may take.
 const BUNDLE_TIME: Duration = Duration::from_secs(600);
@@ -37,32 +37,16 @@ fn run(
     deadline: Duration,
     what: &str,
 ) -> Result<()> {
-    let mut child = command
-        .stdin(stdin)
-        .stdout(stdout)
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .with_context(|| format!("{what}: starting"))?;
-    let group = child.id() as libc::pid_t;
+    command.stdin(stdin).stdout(stdout).stderr(Stdio::piped());
+    let mut child = OwnedChild::spawn(&mut command).with_context(|| format!("{what}: starting"))?;
     let mut stderr = child.stderr.take().context("No stderr")?;
     let said = vendetta_instance::spawn(move || {
         let mut text = Vec::new();
         let _ = (&mut stderr).take(64 << 10).read_to_end(&mut text);
         String::from_utf8_lossy(&text).into_owned()
     });
-    let end = Instant::now() + deadline;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() > end {
-            // SAFETY: kill reads no memory; the group is the child's own.
-            unsafe { libc::kill(-group, libc::SIGKILL) };
-            let _ = child.wait();
-            bail!("{what} timed out");
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    let Some(status) = child.wait_until(Instant::now() + deadline)? else {
+        bail!("{what} timed out");
     };
     let said = said.join().unwrap_or_default();
     ensure!(
@@ -427,12 +411,10 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
         let mut tar = vendetta_instance::command("tar");
         tar.arg("-c").arg("-C").arg(&stage).arg("--");
         tar.args(mounts.iter().map(|mount| mount.trim_start_matches('/')));
-        let mut tar = tar
-            .stdin(Stdio::null())
+        tar.stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("Packing the sandbox's files")?;
+            .stderr(Stdio::null());
+        let mut tar = OwnedChild::spawn(&mut tar).context("Packing the sandbox's files")?;
         let stream = tar.stdout.take().context("No tar stream")?;
         let script = "for d in \"$@\"; do rm -rf \"$d\"; done && tar -x --no-same-owner \
             --no-same-permissions -C / && for d in \"$@\"; do chown -R root:root \"$d\" \
@@ -440,16 +422,13 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
         let mut arguments = vec!["/bin/sh", "-c", script, "sh"];
         arguments.extend(mounts.iter().copied());
         let command = runtime.pipe_command(&sandbox.container, true, &arguments)?;
-        let copied = run(
+        run(
             command,
             stream.into(),
             Stdio::null(),
             SYNC_TIME,
             "Copying the sandbox's files",
-        );
-        let _ = tar.kill();
-        let _ = tar.wait();
-        copied
+        )
     })();
     let _ = std::fs::remove_dir_all(&stage);
     result

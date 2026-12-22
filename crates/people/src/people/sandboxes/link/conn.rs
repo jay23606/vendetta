@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
-    process::Child,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -18,7 +17,7 @@ use std::{
 };
 use vendetta_link::{Channels, Pipe, Pipes, SILENCE, Side, WRITE_DEADLINE, Writer};
 use vendetta_protocol::Frame;
-use vendetta_protocol_rt::Uncertain;
+use vendetta_protocol_rt::{Uncertain, child::OwnedChild};
 
 /// A call's answer: a result, the sandbox's error (certain), or an end of
 /// the link or channel after the call was written (uncertain).
@@ -31,7 +30,7 @@ pub(super) enum Reply {
 /// What carries a link: the runtime's exec stream, or a process whose
 /// stdio is the pipe.
 pub(super) enum Carrier {
-    Process(Child),
+    Process(OwnedChild),
     Stream(std::os::unix::net::UnixStream),
 }
 
@@ -48,7 +47,7 @@ impl Carrier {
         }
     }
 
-    /// Reaps a process carrier; a stream has nothing to reap.
+    /// Reaps a process carrier, ending what it started; a stream has nothing to reap.
     pub(super) fn reap(&mut self) {
         if let Self::Process(child) = self {
             let _ = child.wait();

@@ -40,6 +40,7 @@ pub use supervised::{
     terminating, terminating_flag, terminating_standby, watch_termination,
 };
 pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
+pub use vendetta_child as child;
 pub use watchdog::{ARENAS, Heartbeat, WORKER_ARENAS, few_arenas};
 
 /// A monotonic clock of a few milliseconds' resolution that costs no system

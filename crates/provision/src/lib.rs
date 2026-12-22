@@ -19,11 +19,11 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     io::Read,
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
+use vendetta_protocol_rt::child::OwnedChild;
 
 #[cfg(feature = "test-hooks")]
 /// A provisioner a test runs in its own process, found by [`Driver::find`]
@@ -857,7 +857,7 @@ fn bounded_input(
     capture_err: bool,
     max_stdout: u64,
 ) -> Result<Ran> {
-    let mut child = command
+    command
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
@@ -868,11 +868,9 @@ fn bounded_input(
             Stdio::piped()
         } else {
             Stdio::inherit()
-        })
-        .process_group(0)
-        .spawn()
+        });
+    let mut child = OwnedChild::spawn(&mut command)
         .with_context(|| format!("Run {}", command.get_program().to_string_lossy()))?;
-    let group = child.id() as libc::pid_t;
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(mut stdin)) => Some(vendetta_instance::spawn(move || {
             use std::io::Write;
@@ -894,22 +892,13 @@ fn bounded_input(
             text
         })
     });
-    let end = Instant::now() + deadline;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() > end {
-            // SAFETY: kill reads no memory; the group is the child's own.
-            unsafe { libc::kill(-group, libc::SIGKILL) };
-            let _ = child.wait();
-            bail!(
-                "timed out after {} s{}",
-                deadline.as_secs(),
-                ended_with(out, err)
-            );
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    let Some(status) = child.wait_until(Instant::now() + deadline)? else {
+        drop(child);
+        bail!(
+            "timed out after {} s{}",
+            deadline.as_secs(),
+            ended_with(out, err)
+        );
     };
     if let Some(writer) = writer {
         let _ = writer.join();

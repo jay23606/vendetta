@@ -282,7 +282,7 @@ fn a_verdict_of_a_live_chat_says_nothing_of_a_deleted_one() {
 
 #[test]
 fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
-    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+    use std::os::unix::ffi::OsStrExt;
     let temp = tempfile::tempdir().unwrap();
     let repo = repo(temp.path(), &["gone"]);
     let mut rig = rig(temp);
@@ -298,12 +298,6 @@ fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
     let started = Instant::now();
     let refused = rig.tap(0, true);
     let took = started.elapsed();
-    // Lets the git left waiting on it end.
-    let mut writer = std::fs::OpenOptions::new();
-    let _ = writer
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(&packed);
     std::fs::remove_file(&packed).unwrap();
     let error = refused["error"].as_str().unwrap_or_default();
     assert!(error.contains("nothing was closed"), "{refused}");
