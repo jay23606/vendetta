@@ -330,7 +330,7 @@ export class AgentsSlice {
   async setAgentChoice(this: AppStore, topic: string, choice: LaunchPick, provider?: LaunchProvider): Promise<boolean> {
     const outcome = await this.call("agents", "set_choice", { topic, ...choiceArgs(choice) }, 30);
     const change = outcome.kind === "done" ? parseChoiceChange(outcome.value) : undefined;
-    if (change) this.sayAgent("set_choice", outcome, { detail: choiceSummary(change, provider) });
+    if (change) this.sayAgent("set_choice", outcome, { on: change.switching === true, detail: choiceSummary(change, provider) });
     else this.sayAgent("set_choice", outcome.kind === "done" ? "unread" : outcome);
     return !!change;
   }

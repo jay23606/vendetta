@@ -1233,8 +1233,9 @@ test('unknown slash text is rejected before dispatch; a failed run is uncertain'
 
 // One command of Vendetta's in Claude: `beat` is a heartbeat's look, `screen.open` whether something covers the
 // prompt, `elapse` the 4.5 s after which a command still running is accepted. Sent now, or held behind a turn.
-const commanded = async (text, { busy = false, behind = false } = {}) => {
+const commanded = async (text, { busy = false, behind = false, model } = {}) => {
   const { bridge, $, calls } = fixture();
+  if (model) $.session.model = async () => model;
   const screen = { open: false }, submitted = [], runs = [];
   let elapse;
   $.clock = { after: (ms, callback) => { elapse = callback; return { cancel() {} }; } };
@@ -1332,6 +1333,23 @@ for (const behind of [false, true]) {
       assert.equal(c.bridge.snapshot().unseen.question, 'Switch model?');
       await waitsAndGoes(c, behind);
     }
+  });
+
+  test(`a model switch ${how} is told running, then by the model Claude runs on whether it took`, { timeout: 4000 }, async () => {
+    for (const [now, state] of [['Haiku', 'changed'], ['Opus', 'kept'], [null, 'kept']]) {
+      const c = await commanded('/model haiku', { behind, model: 'Opus' });
+      const { id: ran } = c.bridge.snapshot().switch;
+      assert.deepEqual(c.bridge.snapshot().switch, { id, state: 'running' });
+      assert.equal(ran, id);
+      c.says('busy');
+      if (!behind) await c.elapse();
+      c.$.session.model = async () => { if (now === null) throw new Error('unknown'); return now; };
+      c.runs[0].resolve({ text: '' });
+      while (c.bridge.command) await settle();
+      assert.deepEqual(c.bridge.snapshot().switch, { id, state });
+    }
+    const other = await commanded('/compact', { behind, model: 'Opus' });
+    assert.equal(other.bridge.snapshot().switch, undefined);
   });
 
   test(`a question or approval open over a command ${how} is told alone, and what comes meanwhile refused`, { timeout: 4000 }, async () => {

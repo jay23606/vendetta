@@ -307,6 +307,7 @@ pub(super) fn set_agent_choice(
         Ok(serde_json::to_value(ChoiceSet {
             id: id.clone(),
             changed: false,
+            switching: false,
             refused: Some(Refused {
                 rejected: true,
                 reason,
@@ -354,7 +355,8 @@ pub(super) fn set_agent_choice(
     }
     let mut typing_lock = None;
     let mut unfinished = false;
-    for command in &commands {
+    for (index, command) in commands.iter().enumerate() {
+        let first = index == 0;
         let target = match control.typing_preflight(
             &id,
             vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod,
@@ -391,26 +393,35 @@ pub(super) fn set_agent_choice(
                 match vendetta_agents::agents::interactive::send_text(
                     &current, &start, command, false, None,
                 ) {
-                    // Accepted while Claude still runs it: it may ask, which
-                    // only the screen tells, or go on for as long as its hooks
-                    // and network take, and be refused then.
-                    Ok(_) => {
+                    // Accepted while Claude still runs it, or holds it behind
+                    // another command: it may ask, which only the screen
+                    // tells, or go on for as long as its hooks and network
+                    // take, and be refused then.
+                    Ok(submitted) => {
                         let inspection =
                             vendetta_agents::agents::interactive::inspect(&current, &start)
                                 .ok()
                                 .flatten();
-                        if let Some(inspection) = inspection {
-                            if vendetta_agents::agents::dialogs::inspected(
+                        let under_way = match submitted.prompt {
+                            Some((held, vendetta_agents::agents::prompts::Delivery::Waiting)) => {
+                                (!queued).then_some(held)
+                            }
+                            _ => inspection.as_ref().and_then(running_switch),
+                        };
+                        if let Some(command) = under_way {
+                            unfinished = true;
+                            follow_switch(control, &id, &current, &choice, first, command);
+                        }
+                        if inspection.is_some_and(|inspection| {
+                            vendetta_agents::agents::dialogs::inspected(
                                 &inspection,
                                 &current,
                                 pane.as_ref(),
                                 &*control.terminals,
                             )
                             .is_some()
-                            {
-                                return reject(InputBlockReason::TerminalPrompt);
-                            }
-                            unfinished |= inspection.unseen.is_some();
+                        }) {
+                            return reject(InputBlockReason::TerminalPrompt);
                         }
                     }
                     Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {
@@ -430,6 +441,15 @@ pub(super) fn set_agent_choice(
                     Err(error)
                         if error.downcast_ref() == Some(&InputBlockReason::TerminalPrompt) =>
                     {
+                        if let Some(command) =
+                            vendetta_agents::agents::interactive::inspect(&current, &start)
+                                .ok()
+                                .flatten()
+                                .as_ref()
+                                .and_then(running_switch)
+                        {
+                            follow_switch(control, &id, &current, &choice, first, command);
+                        }
                         return reject(InputBlockReason::TerminalPrompt);
                     }
                     Err(error) => return Err(error),
@@ -437,11 +457,89 @@ pub(super) fn set_agent_choice(
             }
         }
     }
-    ensure!(
-        !unfinished,
-        "The agent is still switching; its details show the new model once it has."
-    );
+    if unfinished {
+        // Its effort is no switch to follow: saved now, as a queued one is.
+        if choice.effort.is_some() {
+            save_choice(
+                control,
+                &id,
+                &vendetta_agents::agents::harnesses::Choice {
+                    model: None,
+                    ..choice.clone()
+                },
+            )?
+            .ok();
+        }
+        control.prompted(&id, None);
+        return Ok(serde_json::to_value(ChoiceSet {
+            id,
+            changed: false,
+            switching: true,
+            refused: None,
+            applied: Some(ChoiceApplied {
+                model: choice.model,
+                effort: choice.effort,
+                ..ChoiceApplied::default()
+            }),
+        })?);
+    }
     chosen(control, id, choice, queued)
+}
+
+/// The model switch its bridge still runs, by its command id.
+fn running_switch(inspection: &vendetta_agents::agents::interactive::Inspection) -> Option<String> {
+    inspection
+        .switch
+        .as_ref()
+        .filter(|switch| switch.state == vendetta_harness::native::SwitchState::Running)
+        .map(|switch| switch.id.clone())
+}
+
+/// Has the saved launch take `choice`'s model once `command`, its switch and
+/// the `first` of its commands, has changed the agent's.
+fn follow_switch(
+    control: &Control,
+    id: &str,
+    agent: &vendetta_agents::agents::discovery::Agent,
+    choice: &vendetta_agents::agents::harnesses::Choice,
+    first: bool,
+    command: String,
+) {
+    let (Some(identity), Some(model), true) = (control.agents.get(id), &choice.model, first) else {
+        return;
+    };
+    vendetta_agents::agents::switches::follow(vendetta_agents::agents::switches::Switch {
+        agent: agent.clone(),
+        start: identity.start.clone(),
+        command,
+        model: model.clone(),
+        server: identity.server.clone(),
+        pane_pid: identity.pane_pid,
+        pane_start: identity.pane_start.clone(),
+    });
+}
+
+/// Whether the launch a restore of the agent repeats took `choice`.
+fn save_choice(
+    control: &Control,
+    id: &str,
+    choice: &vendetta_agents::agents::harnesses::Choice,
+) -> Result<Result<bool>> {
+    let identity = control
+        .agents
+        .get(id)
+        .context("Agent identity unavailable")?;
+    if choice.model.is_some() {
+        vendetta_agents::agents::switches::forget(identity.pid);
+    }
+    Ok(vendetta_agents::agents::launch::rechoose(
+        &identity.server,
+        identity.pane_pid,
+        &identity.pane_start,
+        &identity.provider,
+        &identity.session_id,
+        choice,
+    ))
 }
 
 /// The receipt of a change that reached the agent, its saved launch updated.
@@ -452,23 +550,13 @@ fn chosen(
     queued: bool,
 ) -> Result<Value> {
     control.prompted(&id, None);
-    let identity = control
-        .agents
-        .get(&id)
-        .context("Agent identity unavailable")?;
     // The change reached the agent: a launch that cannot be updated keeps
     // the agent's new model all the same, and says so.
-    let saved = vendetta_agents::agents::launch::rechoose(
-        &identity.server,
-        identity.pane_pid,
-        &identity.pane_start,
-        &identity.provider,
-        &identity.session_id,
-        &choice,
-    );
+    let saved = save_choice(control, &id, &choice)?;
     Ok(serde_json::to_value(ChoiceSet {
         id,
         changed: true,
+        switching: false,
         refused: None,
         applied: Some(ChoiceApplied {
             queued,

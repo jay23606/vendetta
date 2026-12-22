@@ -2853,18 +2853,21 @@ public struct WireLaunchProvider: Codable, Equatable, Sendable {
 
 /// `agents set_choice`: the model and effort a chat's running agent was
 /// moved to, the part not changed absent. `queued` when it waits for the
-/// running turn to end; `saved` when its restores run with them too.
+/// running turn to end; `saved` when its restores run with them too;
+/// `switching` when the agent has not finished, and may yet refuse or ask.
 public struct WireAgentChoiceChange: Codable, Equatable, Sendable {
 	public let model: String?
 	public let effort: String?
 	public let queued: Bool
 	public let saved: Bool
+	public let switching: Bool?
 
-	public init(model: String?, effort: String?, queued: Bool, saved: Bool) {
+	public init(model: String?, effort: String?, queued: Bool, saved: Bool, switching: Bool?) {
 		self.model = model
 		self.effort = effort
 		self.queued = queued
 		self.saved = saved
+		self.switching = switching
 	}
 }
 

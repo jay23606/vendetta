@@ -325,10 +325,13 @@ pub enum SendRefusal {
 pub struct ChoiceSet {
     pub id: String,
     pub changed: bool,
+    /// Not finished: it may yet change, ask, or be refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switching: bool,
     /// Why nothing changed.
     #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub refused: Option<Refused>,
-    /// What changed.
+    /// What changed, or may yet.
     #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub applied: Option<ChoiceApplied>,
 }

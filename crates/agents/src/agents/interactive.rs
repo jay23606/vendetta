@@ -62,6 +62,9 @@ pub struct Inspection {
     /// ([`crate::agents::dialogs::open_dialog`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen: Option<vendetta_harness::native::Dialog>,
+    /// The newest model switch its bridge ran for Vendetta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch: Option<vendetta_harness::native::ModelSwitch>,
 }
 
 // Native plans remain memory-only, including their serializable transport form.
@@ -124,6 +127,8 @@ struct Response {
     dialog: Option<vendetta_harness::native::Dialog>,
     #[serde(default)]
     unseen: Option<vendetta_harness::native::Dialog>,
+    #[serde(default)]
+    switch: Option<vendetta_harness::native::ModelSwitch>,
     /// A Mod bridge's submission's command id, which names its fate.
     #[serde(default)]
     prompt: Option<String>,
@@ -705,6 +710,7 @@ impl Client {
             replaced: response.replaced,
             dialog: response.dialog.filter(|dialog| dialog.validate().is_ok()),
             unseen: response.unseen.filter(|dialog| dialog.validate().is_ok()),
+            switch: response.switch,
         }))
     }
 

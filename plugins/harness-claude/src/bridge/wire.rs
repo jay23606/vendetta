@@ -62,6 +62,8 @@ pub(super) struct WireSnapshot {
     #[serde(default)]
     pub(super) unseen: Option<Value>,
     #[serde(default)]
+    pub(super) switch: Option<Value>,
+    #[serde(default)]
     pub(super) background: Option<Value>,
     #[serde(default)]
     pub(super) limit: Option<Value>,
@@ -120,6 +122,8 @@ pub(super) struct Snapshot {
     /// A dialog the command it runs may open that the Mod cannot tell from
     /// that command's progress, for the worker to read off the screen.
     pub(super) unseen: Option<native::Dialog>,
+    /// The newest model switch Vendetta asked for, and how it went.
+    pub(super) switch: Option<native::ModelSwitch>,
     /// Work the session's turn left running in the background: sub-agents
     /// Claude lists as working, and the tasks its last turn's end named.
     pub(super) background: Vec<Background>,
@@ -160,6 +164,7 @@ impl Snapshot {
             dialog: part::<native::Dialog>(wire.dialog).filter(|dialog| dialog.validate().is_ok()),
             unseen: part::<native::Dialog>(wire.unseen)
                 .filter(|dialog| dialog.validate().is_ok() && dialog.question.is_some()),
+            switch: part(wire.switch),
             background: part(wire.background).unwrap_or_default(),
             limit: part::<limit::Hit>(wire.limit).filter(limit::Hit::valid),
             auth_failed: part::<bool>(wire.auth_failed).unwrap_or(false),

@@ -65,6 +65,7 @@ fn host() -> Host {
             approval: None,
             dialog: None,
             unseen: None,
+            switch: None,
             background: Vec::new(),
             limit: None,
             auth_failed: false,
@@ -947,7 +948,7 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
     // One it may open unseen is named to the worker, on the record too, and is none itself.
     let unseen = |seq: u64, question: &str| {
         format!(
-            r#"{{"v":1,"seq":{seq},"session_id":"session","cwd":"/tmp","state":"idle","can_submit":true,"unseen":{{"id":"{}","asks":true,"header":"/model","question":{question},"options":[]}}}}"#,
+            r#"{{"v":1,"seq":{seq},"session_id":"session","cwd":"/tmp","state":"idle","can_submit":true,"switch":{{"id":"mine","state":"running"}},"unseen":{{"id":"{}","asks":true,"header":"/model","question":{question},"options":[]}}}}"#,
             "c".repeat(32)
         )
     };
@@ -955,6 +956,10 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
         .unwrap();
     let response = inspect(&host);
     assert_eq!(response["unseen"]["question"], "Switch model?");
+    assert_eq!(
+        response["switch"],
+        json!({"id": "mine", "state": "running"})
+    );
     assert_eq!(response["can_submit"], true);
     assert!(response.get("dialog").is_none());
     let record: HookRecord = serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap();

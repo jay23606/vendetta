@@ -31,7 +31,6 @@ from fixtures.waiting import wait  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
 KEY = 'sk-ant-api03-' + 'x' * 80
-STILL = 'still switching'
 prompts = []
 
 # Leaves a program on a terminal of its own with none of this test's processes above it, what it draws in a file.
@@ -204,7 +203,7 @@ def main():
             slow = root / 'slow'
             slow.touch()
             receipt = switch('silent', 'opus')
-            assert STILL in receipt.get('error', ''), f'{receipt}\n{screen("silent")}'
+            assert receipt.get('switching') is True and receipt['changed'] is False, f'{receipt}\n{screen("silent")}'
             assert ran('opus') and 'Running PreModelSwitch hooks' in screen('silent'), screen('silent')
             sent = send('silent', 'SYNTHETIC DURING THE SWITCH')
             assert sent.get('submitted') is True and sent.get('delivery') == 'waiting', sent
@@ -227,7 +226,7 @@ def main():
             for look in range(2):
                 # The second says so too: the first is held at Claude's question.
                 receipt = switch('outside', 'haiku' if look else 'opus')
-                assert STILL in receipt.get('error', ''), f'{receipt}\n{screen("outside")[-2000:]}'
+                assert receipt.get('switching') is True and receipt['changed'] is False, f'{receipt}\n{screen("outside")[-2000:]}'
             wait(lambda: 'Switchmodel?' in screen('outside'), lambda: screen('outside')[-2000:])
             until = time.monotonic() + 4
             while time.monotonic() < until:

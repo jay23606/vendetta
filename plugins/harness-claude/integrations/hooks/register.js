@@ -8,7 +8,7 @@ function nativeApi($) {
   return {
     session: {
       id: () => $.session.id(), cwd: () => $.session.cwd(), turns: () => $.session.turns(),
-      usage: args => $.session.usage(args),
+      usage: args => $.session.usage(args), model: () => $.session.model(),
       append: input => $.session.append(input),
       version: () => $.session.version(),
       info: () => $.session.info(),

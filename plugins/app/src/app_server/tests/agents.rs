@@ -1439,6 +1439,10 @@ fn set_agent_choice_runs_on_its_own_control_connection() {
                 "id": params["id"],
                 "interrupt_sent": true,
             }))),
+            "set_agent_choice" if params["model"] == "slow" => Some(Ok(json!({
+                "id": "a1", "changed": false, "switching": true,
+                "queued": false, "model": "slow", "effort": null, "saved": false
+            }))),
             "set_agent_choice" => Some(Ok(json!({
                 "id": "a1", "changed": true,
                 "queued": false, "model": "gemini-4", "effort": "medium", "saved": true
@@ -1461,6 +1465,15 @@ fn set_agent_choice_runs_on_its_own_control_connection() {
     );
     let choice_reply = next_of(&mut socket, "agents_result");
     assert_eq!(choice_reply["ok"], true, "{choice_reply}");
+    assert!(choice_reply["value"].get("switching").is_none());
+    // One the agent has not finished is its own answer, no failure.
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"c2","action":"set_choice","args":{"topic":topic,"model":"slow"}}),
+    );
+    let slow_reply = next_of(&mut socket, "agents_result");
+    assert_eq!(slow_reply["ok"], true, "{slow_reply}");
+    assert_eq!(slow_reply["value"]["switching"], true, "{slow_reply}");
     write(
         &mut socket,
         json!({"type":"agents","request":"int1","action":"interrupt","args":{"topic":topic}}),

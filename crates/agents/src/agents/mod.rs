@@ -54,6 +54,7 @@ pub mod screen_prompts;
 pub mod session_profiles;
 pub mod shared;
 pub mod stopping;
+pub mod switches;
 pub mod teams;
 pub mod terminal;
 pub mod titles;

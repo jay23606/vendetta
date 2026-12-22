@@ -90,8 +90,8 @@ def beside(root, call, tmux, slow):
 
     slow.touch()
     # Past the 4.5 s a command may take: under way, never said to be done.
-    under_way = call('set_agent_choice', {**key, 'model': 'opus'}, timeout=30, error=True)
-    assert 'still switching' in under_way, f'{under_way}\n{screen()}'
+    under_way = call('set_agent_choice', {**key, 'model': 'opus'}, timeout=30)
+    assert under_way.get('switching') is True and under_way['changed'] is False, f'{under_way}\n{screen()}'
     later = call('send_message', {**key, 'text': 'SYNTHETIC AFTER THE SWITCH'})
     assert later.get('submitted') is True and later.get('delivery') == 'waiting', later
     until = time.monotonic() + 5
@@ -145,13 +145,17 @@ def main():
             subprocess.run(['git', 'init', '-q', str(path)], check=True, env=git_env.clean())
         (root / 'config.toml').write_text('')
         # A settings hook that asks the person before any switch to haiku, and
-        # holds one to opus, silent, while the file is there.
+        # holds one to opus, silent, while the file is there, refusing it then if told to.
         ask = root / 'ask-haiku.py'
         slow = root / 'slow-opus'
+        deny = root / 'deny-opus'
         ask.write_text('import json, os, sys, time\n'
                        'model = json.load(sys.stdin).get("requested_model")\n'
                        f'while model == "opus" and os.path.exists({str(slow)!r}):\n'
                        '    time.sleep(0.1)\n'
+                       f'if model == "opus" and os.path.exists({str(deny)!r}):\n'
+                       '    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreModelSwitch",'
+                       ' "permissionDecision": "deny", "permissionDecisionReason": "The fixture refuses"}}))\n'
                        'if model == "haiku":\n'
                        '    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreModelSwitch",'
                        ' "permissionDecision": "ask", "permissionDecisionReason": "The fixture asks before haiku"}}))\n')
@@ -209,6 +213,31 @@ def main():
         assert any('--model=sonnet' in c and '--effort=low' in c and '--model=opus' not in c
                    and '--effort=high' not in c for c in commands), commands
         print('PASS an idle agent moves to another model and effort, shown at once and kept for restores')
+
+        # Slower than the worker waits: saved once Claude runs on it, never when it was refused.
+        for denied in (True, False):
+            slow.touch()
+            if denied:
+                deny.touch()
+            under_way = call('set_agent_choice', {'id': found['id'], 'model': 'opus'}, timeout=30)
+            assert under_way.get('switching') is True and under_way['changed'] is under_way['saved'] is False, under_way
+            assert not any('--model=opus' in c for c in launches()), launches()
+            slow.unlink()
+            if denied:
+                wait(lambda: 'The fixture refuses' in screen(), lambda: f'The switch was not refused:\n{screen()}')
+                deny.unlink()
+                # The next choice is sent once the refused one is over.
+                wait(lambda: call('send_message', {'id': found['id'], 'text': 'SYNTHETIC AFTER THE REFUSAL'}).get('delivery') == 'read',
+                     lambda: f'The refused switch never ended:\n{screen()}')
+                wait(lambda: call('list_agents') and next(a for a in call('list_agents')['agents'] if a['id'] == found['id'])['state'] == 'idle',
+                     lambda: f'The turn never ended:\n{screen()}')
+                assert not any('--model=opus' in c for c in launches()), launches()
+        wait(lambda: any('--model=opus' in c and '--effort=low' in c for c in launches()),
+             lambda: f'The slow switch was never saved: {launches()}\n{screen()}')
+        back = call('set_agent_choice', {'id': found['id'], 'model': 'sonnet', 'effort': 'low'})
+        assert back['changed'] is True and any('--model=sonnet' in c for c in launches()), back
+        wait(lambda: pair() == ('Sonnet', 'low'), lambda: f'It did not move back: {shown()}\n{screen()}')
+        print('PASS a switch slower than the worker waits is saved once it took, and not when it was refused')
 
         refused = call('set_agent_choice', {'id': found['id'], 'effort': 'off'}, error=True)
         assert 'effort is one of' in refused, refused

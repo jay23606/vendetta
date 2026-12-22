@@ -57,6 +57,24 @@ pub fn detail(id: &str, state: &str) -> String {
 pub use vendetta_protocol::relayed::{Approval, Delivery, Subagent, SubagentStatus};
 pub use vendetta_protocol::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, DialogOption};
 
+/// A model switch a bridge ran for Vendetta, by the command id it was sent
+/// under.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ModelSwitch {
+    pub id: String,
+    pub state: SwitchState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchState {
+    Running,
+    /// Over, on another model than before.
+    Changed,
+    /// Over, on the same one: refused, or cancelled.
+    Kept,
+}
+
 /// What an agent's screen says of it that no event does (`screen_prompts`):
 /// idle at its prompt with nothing running, or still running and what.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

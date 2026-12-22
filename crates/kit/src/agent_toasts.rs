@@ -26,7 +26,8 @@ pub struct ToastSubject {
     /// How many agents it was about (assign), or managers set (managers).
     #[serde(default)]
     pub count: u32,
-    /// Muted, kept, made ephemeral; for release, that a manager was named.
+    /// Muted, kept, made ephemeral; for release, that a manager was named; for
+    /// set-choice, that the agent is still switching.
     #[serde(default)]
     pub on: bool,
     /// More words: an ephemeral chat's idle time, a team's summary, a
@@ -123,6 +124,10 @@ fn done(action: &str, s: &ToastSubject) -> Option<AgentToast> {
         "ephemeral" if s.on => toast(format!("{name} deletes after {} idle", s.detail), "done"),
         "ephemeral" => toast(format!("{name} is no longer ephemeral"), "done"),
         "resume" => toast(format!("Resuming {name}"), "done"),
+        "set_choice" if s.on => toast(
+            "The agent is still switching; its details show the new model once it has.",
+            "done",
+        ),
         "set_choice" => toast(s.detail.clone(), "done"),
         "set_team_choice" => toast(format!("{name} agents run on {}", s.detail), "done"),
         "assign" => match &s.unnotified {

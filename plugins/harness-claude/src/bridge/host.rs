@@ -669,6 +669,9 @@ impl Host {
                     if let Some(unseen) = &snapshot.unseen {
                         response["unseen"] = json!(unseen);
                     }
+                    if let Some(switch) = &snapshot.switch {
+                        response["switch"] = json!(switch);
+                    }
                 }
                 Ok(None)
             }
