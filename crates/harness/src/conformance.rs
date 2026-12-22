@@ -190,6 +190,45 @@ fn on_disk(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u64, i64, i
     seen
 }
 
+/// Rule 19: `~/.agents/skills` is read only by the library's `agents` import
+/// source, never by a harness plugin: harness `id`'s code (comments aside)
+/// never names it. A harness built outside this repository is not looked at.
+fn names_no_agents_folder(id: &str) {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins")
+        .join(format!("harness-{id}"))
+        .join("src");
+    // A stand-in harness of a test has no source of its own.
+    if !src.is_dir() {
+        return;
+    }
+    let mut found = Vec::new();
+    let mut stack = vec![src];
+    while let Some(path) = stack.pop() {
+        if path.is_dir() {
+            stack.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .flatten()
+                    .map(|entry| entry.path()),
+            );
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (number, line) in text.lines().enumerate() {
+                if line
+                    .split("//")
+                    .next()
+                    .unwrap_or_default()
+                    .contains(".agents")
+                {
+                    found.push(format!("{}:{}", path.display(), number + 1));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{id} names ~/.agents: {found:?}");
+}
+
 /// Panics, naming the rule, where `plugin` breaks the central tools calls.
 /// `dir` is a folder in the target layout; the plugin's config must be a
 /// temporary one seeded as `expect` says.
@@ -198,6 +237,7 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
     use crate::wire::{ImportRequest, ImportState, Imported, RegisterRequest};
     use std::collections::BTreeSet;
     let id = plugin.declaration().id;
+    names_no_agents_folder(&id);
     let harness = Served::unguarded(plugin);
     let register = |target: &str, dir: &std::path::Path, gone| {
         harness.tools_register(&RegisterRequest {
