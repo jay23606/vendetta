@@ -44,7 +44,7 @@ pub(crate) fn status(event: &str, value: &Value, thread: Option<&str>) -> Option
             "Working",
             Activity::Working,
         )),
-        "PreToolUse" if crate::questions::waits(&tool, &value["tool_input"].to_string()) => Some(
+        "PreToolUse" if crate::questions::waits(tool, &value["tool_input"].to_string()) => Some(
             HookStatus::new(State::Input, "Question needs an answer", Activity::Input),
         ),
         "PreToolUse" | "PostToolUse" => Some(HookStatus::new(

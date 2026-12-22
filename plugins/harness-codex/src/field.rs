@@ -2,7 +2,7 @@
 //! question or a form of an MCP server's is one, and so are a question's notes
 //! and the option that takes the owner's own words.
 
-use crate::composer::{self, Screen};
+use crate::composer::{self, MARK, Screen};
 use crate::view::{self, Row};
 use vendetta_harness::native::{Blocker, FieldText};
 
@@ -10,7 +10,6 @@ use vendetta_harness::native::{Blocker, FieldText};
 const SUBMITS: &[&str] = &["enter submit", "enter to submit"];
 /// What stands between two keys there.
 const BETWEEN: &[&str] = &[" | ", " \u{b7} ", "   "];
-const MARK: &str = "\u{203a}";
 /// What 0.153.4 draws down the side of a view that is only a field, and what
 /// Enter does there.
 const BAR: &str = "\u{258c}";
@@ -53,20 +52,41 @@ pub(crate) fn field(
     }
     let edge = |line: &String| line.trim().is_empty() || composer::ruled(line);
     let marked = |line: &String| line.trim_start().starts_with(MARK);
+    let blank = |line: &String| line.trim().is_empty();
+    // The first row of the bar, where the view starts.
+    let title = (0..row)
+        .rev()
+        .take_while(|at| barred && rows[*at].first() == Some(&BAR))
+        .last();
+    // From its mark on; one down whose side a bar runs, from the blank row
+    // under its title. What the owner wrote there may have blank rows too.
+    let from = if barred {
+        (title.unwrap_or(row)..row)
+            .find(|at| blank(&lines[*at]))
+            .map(|at| at + 1)
+    } else {
+        let indent = |line: &String| line.chars().take_while(|c| *c == ' ').count();
+        (0..=row).rev().find(|at| marked(&lines[*at])).filter(|at| {
+            let within = |line: &String| blank(line) || indent(line) >= indent(&lines[*at]) + 2;
+            lines[at + 1..=row].iter().all(within)
+        })
+    };
     let mut top = row;
     while !marked(&lines[top]) && top > 0 && !edge(&lines[top - 1]) {
         top -= 1;
     }
+    let top = from.unwrap_or(top);
     let end = (row..listed).find(|at| *at > row && edge(&lines[*at]));
     let end = end.unwrap_or(listed);
-    let above = lines[..top].iter().rposition(|line| !edge(line));
-    let above = &lines[..above.map_or(0, |last| last + 1)];
+    let shown = &lines[title.unwrap_or(0).min(top)..top];
+    let above = shown.iter().rposition(|line| !edge(line));
+    let above = &shown[..above.map_or(0, |last| last + 1)];
     let first = view::first_option(above);
     let asked = first.unwrap_or(above.len());
     // The option that takes the owner's own words has its number before them.
     let named = first.map_or(0, |first| {
-        let options = above[first..].iter().filter_map(|line| view::option(line));
-        options.last().map_or(0, |(number, _)| number)
+        let mut options = above[first..].iter().filter_map(|line| view::option(line));
+        options.next_back().map_or(0, |(number, _)| number)
     });
     let mut own: Vec<String> = lines[top..end].to_vec();
     let start = own[0].trim_start();

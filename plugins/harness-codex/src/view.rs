@@ -3,7 +3,8 @@
 //! tell whether something is open: the composer alone says that
 //! (`composer.rs`), as Codex rewords its views from version to version.
 
-use crate::composer::Screen;
+use crate::composer::{DIVIDER, MARK, RULE, Screen};
+use unicode_width::UnicodeWidthStr;
 use vendetta_harness::native::{Blocker, DialogOption, Drawn, Holds, MAX_DIALOG_PICKS};
 
 /// The lines a view spans at most.
@@ -16,10 +17,10 @@ const QUESTION_LINES: usize = 8;
 const PANE_ROWS: usize = 5;
 /// The last lines of a view, where it lists its keys.
 const KEYS_LINES: usize = 2;
-/// What marks the row its keys act on.
-const CURSOR: &str = "\u{203a}";
-const DIVIDER: &str = "\u{2502}";
-const RULE: &str = "\u{2500}";
+/// What an option that cannot be picked is told by; it has no number.
+const DISABLED: &str = " (disabled)";
+/// The columns a row leaves free at most when the next word did not fit.
+const MARGIN: usize = 6;
 /// How the first choice of every approval ends: its key.
 const APPROVES: &str = "(y)";
 /// What a list drawn in part ends with, or starts with.
@@ -35,6 +36,9 @@ const COUNTS: &[(&str, &str)] = &[
     (" \u{b7} auto-resolves in ", ""),
     ("Dismissing in ", "Dismissing\u{2026}"),
 ];
+/// The first line of Codex's own screens as it starts; what is above it is its
+/// logo, which moves.
+const WELCOME: &str = "Welcome to Codex";
 /// How what is left to answer ends.
 const LEFT: &str = " unanswered)";
 
@@ -112,15 +116,16 @@ fn floating<'a>(rows: &[Row<'a>]) -> Option<Vec<Row<'a>>> {
         for x in 2..row.len().saturating_sub(1) {
             let alone = row[x - 1] == " " && row[x + 1] == " ";
             let titled = alone && row[x] == RULE;
-            if !titled && !(alone && row[x] == CURSOR) {
+            if !titled && !(alone && row[x] == MARK) {
                 continue;
             }
-            let below = cut(&rows[top..], x, usize::MAX);
-            let listed = |row: &Row| {
-                let line = line(row);
-                let own = line.strip_prefix("  ");
-                own.is_some_and(|line| !line.starts_with(' ') && keys(line))
+            let listed = |row: &Row| match row.get(x..) {
+                Some([" ", " ", own @ ..]) => {
+                    own.first().is_some_and(|cell| *cell != " ") && keys(&own.concat())
+                }
+                _ => false,
             };
+            let below = &rows[top..];
             let Some(end) = below.iter().take(VIEW_LINES).position(listed) else {
                 continue;
             };
@@ -153,7 +158,9 @@ fn read(rows: &[Row]) -> Holds {
         .map(String::as_str)
         .filter(|line| line.chars().any(char::is_alphanumeric))
         .collect();
-    let lines = &lines[lines.len().saturating_sub(VIEW_LINES)..];
+    let welcome = lines.iter().rposition(|line| welcomes(line));
+    let from = lines.len().saturating_sub(VIEW_LINES);
+    let lines = &lines[welcome.unwrap_or_default().max(from)..];
     // Its own lines are indented; of the conversation's above it, only the one
     // a turn ends with is.
     let own = |line: &&str| {
@@ -173,7 +180,7 @@ fn read(rows: &[Row]) -> Holds {
 /// A numbered option: `› 1. Label  description`, its cursor optional.
 pub(crate) fn option(line: &str) -> Option<(usize, DialogOption)> {
     let line = line.trim_start();
-    let line = line.strip_prefix(CURSOR).unwrap_or(line).trim_start();
+    let line = line.strip_prefix(MARK).unwrap_or(line).trim_start();
     let (number, rest) = line.split_once(". ")?;
     let number: usize = number.parse().ok()?;
     let rest = rest.trim();
@@ -249,8 +256,10 @@ fn choice(rows: &[Row]) -> Option<Choice> {
     let mut cursor = None;
     let mut ended = false;
     let mut more = false;
-    for line in &lines[first..] {
-        let marked = line.trim_start().starts_with(CURSOR);
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let lines = &lines;
+    for (at, line) in lines.iter().enumerate().skip(first) {
+        let marked = line.trim_start().starts_with(MARK);
         if let Some((number, option)) = option(line)
             && number == options.len() + 1
         {
@@ -266,6 +275,10 @@ fn choice(rows: &[Row]) -> Option<Choice> {
             more = true;
         } else if line.is_empty() || keys(line) {
             ended = true;
+        } else if separate(lines, at, width) {
+            // Its keys number nine alone.
+            more |= options.len() == MAX_DIALOG_PICKS && !line.contains(DISABLED);
+            ended = true;
         } else if let Some(last) = options.last_mut().filter(|_| !ended) {
             // Too long for one line.
             let text = last.description.as_mut().unwrap_or(&mut last.label);
@@ -278,6 +291,25 @@ fn choice(rows: &[Row]) -> Option<Choice> {
         cursor: cursor?,
         more,
     })
+}
+
+/// Whether the row `at`, under an option, is one of its own that has no number,
+/// not the rest of that option: the row above had room for its first word, or
+/// it says that it cannot be picked.
+fn separate(lines: &[String], at: usize, width: usize) -> bool {
+    let (line, above) = (&lines[at], &lines[at - 1]);
+    let label = |line: &str| {
+        let numbered = line.replacen(MARK, " ", 1);
+        let (number, rest) = numbered.split_once(". ")?;
+        let blanks = rest.len() - rest.trim_start().len();
+        Some(number.chars().count() + 2 + blanks)
+    };
+    let starts = line.chars().take_while(|c| *c == ' ').count();
+    let options = lines[..at].iter().rev();
+    let under = options.filter(|line| option(line).is_some());
+    let word = line.split_whitespace().next().unwrap_or_default();
+    let room = above.width() + 1 + word.width() + MARGIN < width;
+    line.contains(DISABLED) || (room && under.take(1).any(|own| label(own) == Some(starts)))
 }
 
 /// What the last of `lines` ask: a view's own, not the conversation's above.
@@ -302,10 +334,17 @@ pub(crate) fn question(lines: &[String]) -> Option<String> {
         }
         gap = 0;
         question.push(line);
+        if welcomes(line) {
+            break;
+        }
     }
     question.reverse();
     let question = text(&question);
     (!question.is_empty()).then_some(question)
+}
+
+fn welcomes(line: &str) -> bool {
+    line.trim_start().starts_with(WELCOME)
 }
 
 /// The words of `line`, the same while it counts down or its field fills.

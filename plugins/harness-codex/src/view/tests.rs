@@ -129,6 +129,62 @@ fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
     );
 }
 
+/// Codex numbers what can be picked, up to nine; what has no number is no part
+/// of the option above it.
+#[test]
+fn a_row_without_a_number_is_none_to_pick() {
+    let menu = |rows: &str| {
+        format!(
+            "  Background server\n\n{rows}\n\n  Press enter to confirm or esc to go back\n{:90}.\n",
+            ""
+        )
+    };
+    let labels = |rows: &str| {
+        let (question, options) = picks(&menu(rows));
+        let said = |one: DialogOption| match one.description {
+            Some(more) => format!("{}: {more}", one.label),
+            None => one.label,
+        };
+        let more = question.contains(MORE_SAID);
+        (options.into_iter().map(said).collect::<Vec<_>>(), more)
+    };
+    let (shown, more) = labels(
+        "› 1. Restart it\n     Update it (disabled)  Installed another way\n                           and not by Codex\n  2. Stop it  Ends its turns\n     Remove it\n  3. Back",
+    );
+    assert_eq!(shown, ["Restart it", "Stop it: Ends its turns", "Back"]);
+    assert!(!more);
+    // The rest of a label or a description that found no room.
+    let (shown, _) = labels(
+        "› 1. A label that goes on and on until the pane it is drawn in has no room for the rest of\n     what it says\n  2. Stop it  A description that goes on until the pane it is drawn in has no room for the\n              rest of it",
+    );
+    assert!(shown[0].ends_with("the rest of what it says"), "{shown:?}");
+    assert!(shown[1].ends_with("room for the rest of it"), "{shown:?}");
+    let nine: String = (1..=9).map(|at| format!("  {at}. Model {at}\n")).collect();
+    let (shown, more) = labels(&format!("{}     Model 10", nine.replacen(' ', "›", 1)));
+    assert_eq!((shown.len(), shown[8].as_str(), more), (9, "Model 9", true));
+}
+
+/// Codex's logo turns above its first question, which stays the same one.
+#[test]
+fn the_logo_is_no_part_of_the_first_question() {
+    let said = "  Welcome to Codex, OpenAI's command-line coding agent\n\n> You are in /work\n\n  Do you trust the contents of this directory?\n\n";
+    let asked = "Welcome to Codex, OpenAI's command-line coding agent\n> You are in /work\nDo you trust the contents of this directory?";
+    for logo in [
+        "             _*,`+*|ecx",
+        "      `~~_**\\|_,+/=`\n             ``",
+    ] {
+        let menu = format!(
+            "{logo}\n\n{said}› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n"
+        );
+        assert_eq!(picks(&menu).0, asked);
+        let list = "  Welcome to Codex\n\n  Sign in\n\n  Press enter to continue";
+        assert_eq!(
+            shows(&format!("{logo}\n\n{list}\n")),
+            "Welcome to Codex\nSign in\nPress enter to continue"
+        );
+    }
+}
+
 /// A list of no numbers, and a field without the cursor: the owner reads it,
 /// and answers there.
 #[test]
@@ -321,6 +377,62 @@ fn a_field_is_what_it_asks_and_what_is_in_it() {
                 "{form:?} {name}"
             );
         }
+    }
+}
+
+/// Several lines of the owner's, a blank one too, are one answer.
+#[test]
+fn a_field_holds_all_the_lines_of_an_answer() {
+    use vendetta_harness::native::FieldText::{Other, Same};
+    for (name, empty, own) in [
+        (
+            "179 text",
+            "  \u{203a} ~\0Type your answer~",
+            "  \u{203a} one\n    two\n\n    three\0",
+        ),
+        (
+            "179 rename",
+            "\u{203a} HELLO\0",
+            "\u{203a} one\n  two\n\n  three\0",
+        ),
+        (
+            "153 rename",
+            "\u{258c} HELLO\0",
+            "\u{258c} one\n\u{258c} two\n\u{258c}\n\u{258c} three\0",
+        ),
+    ] {
+        let screen = screen(name);
+        assert!(screen.contains(empty), "{name}");
+        let screen = screen.replace(empty, own);
+        for form in FORMS {
+            for (text, held) in [("one\ntwo\n\nthree", Same), ("three", Other)] {
+                let holds = holds(&drawn(form, &screen), text);
+                let Some(Holds::View(Blocker::Field { text, question, .. })) = holds else {
+                    panic!("{form:?} {name}: {holds:?}");
+                };
+                assert_eq!(text, held, "{form:?} {name}");
+                assert!(!question.unwrap().contains("one"), "{form:?} {name}");
+            }
+        }
+    }
+}
+
+/// The conversation's last line ends right above one drawn beside a bar.
+#[test]
+fn a_field_beside_a_bar_asks_nothing_of_the_conversation_above_it() {
+    let title = "\u{258c} Rename thread";
+    let screen = screen("153 rename");
+    assert!(screen.contains(title));
+    let screen = screen.replace(
+        title,
+        &format!("\u{25a0} Interrupted. Report the\nissue.\n\n{title}"),
+    );
+    for form in FORMS {
+        let Some(Holds::View(Blocker::Field { question, .. })) = holds(&drawn(form, &screen), "x")
+        else {
+            panic!("{form:?}");
+        };
+        assert_eq!(question.as_deref(), Some("Rename thread"), "{form:?}");
     }
 }
 

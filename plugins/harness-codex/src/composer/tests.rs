@@ -86,6 +86,9 @@ fn an_empty_composer_takes_what_is_typed() {
             // At the highest effort, and with the stars one of its models has.
             ("» \0~Ask Codex to do anything~", true),
             ("› \0~Ask Codex to do anything~    ✦", true),
+            // As much of it as a narrow pane has room for.
+            ("› \0~Ask Codex~", true),
+            ("› \0~Ask a foll~", true),
             // Something floats over it.
             ("› ~Ask Codex to do anything~", false),
             // Typed by the owner, or beside what has the keys, or a command
@@ -100,6 +103,17 @@ fn an_empty_composer_takes_what_is_typed() {
             let holds = typed(&drawn(form, &screen), "/status");
             assert_eq!(holds == Some(Holds::Empty), takes, "{form:?} {row}");
             assert_ne!(holds, Some(Holds::Text), "{form:?} {row}");
+        }
+        // One that takes no text is none to type into, nor a draft.
+        let owned = holding(&["› \0~Viewing sub-agent — direct input is disabled~"]);
+        assert_eq!(holds(&drawn(form, &owned), "x"), None, "{form:?}");
+        // In a low terminal nothing is over it.
+        for (row, held) in [
+            ("› \0~Ask Codex to do anything~", Holds::Empty),
+            ("› x\0", Holds::Text),
+        ] {
+            let low = format!("≡{row}\n≡\n  gpt-6 · ~/app");
+            assert_eq!(holds(&drawn(form, &low), "x"), Some(held), "{form:?}");
         }
         let hidden = holding(&["› ~Ask Codex to do anything~"]);
         // A search has the cursor in the line under it.

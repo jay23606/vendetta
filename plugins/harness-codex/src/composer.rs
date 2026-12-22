@@ -10,16 +10,19 @@ use vendetta_harness::native::{Drawn, Holds};
 
 /// What stands between a conversation and what is open beside it: the agents
 /// overview, a diff, a side chat.
-const DIVIDER: &str = "\u{2502}";
-const RULE: &str = "\u{2500}";
+pub(crate) const DIVIDER: &str = "\u{2502}";
+pub(crate) const RULE: &str = "\u{2500}";
+/// What marks what has the keys: the composer, the row of a list, a field.
+pub(crate) const MARK: &str = "\u{203a}";
 /// What marks the composer, the second at the highest effort.
-const MARKS: &[&str] = &["\u{203a}", "\u{bb}"];
+const MARKS: &[&str] = &[MARK, "\u{bb}"];
 /// What marks it instead while what is typed there runs in the shell: the
 /// first character of its text.
 const SHELL: &str = "!";
 /// The columns from there to its text.
 const INDENT: usize = 2;
-/// What an empty composer says, dim: no text in it is dim.
+/// What an empty composer says, dim: no text in it is dim. As much of it as
+/// fits.
 const EMPTY: &[&str] = &["Ask Codex to do anything", "Ask a follow-up question"];
 /// What the last line under it says while the transcript is browsed.
 const BROWSING: &str = "Browsing";
@@ -39,6 +42,8 @@ pub(crate) struct Composer {
     /// The cursor is in it, not hidden.
     keyed: bool,
     empty: bool,
+    /// It says something else that is not in it, as one that takes no text does.
+    says: bool,
     shell: bool,
 }
 
@@ -143,17 +148,22 @@ impl<'a> Screen<'a> {
         if !(shell || MARKS.contains(&mark.text)) || !blank(marked.get(edge + 1)) {
             return None;
         }
-        // Over it is its rule or a blank row, and so only the dividers.
-        let over = row.checked_sub(1)?;
-        let right = self.dividers(over).len().checked_sub(left)?;
+        // Over it is its rule or a blank row, and so only the dividers; a low
+        // terminal has no room for that.
+        let beside = row.checked_sub(1).unwrap_or(row);
+        let right = self.dividers(beside).len().checked_sub(left)?;
         let pane = Pane { left, right };
-        let over = text(self.part(over, pane)?);
-        let ruled = ruled(&over);
-        if !ruled && !over.trim().is_empty() {
-            return None;
-        }
         let part = |row: usize| self.part(row, pane).unwrap_or_default();
         let line = |row: usize| text(part(row));
+        let ruled = if beside < row {
+            let over = text(self.part(beside, pane)?);
+            if !self::ruled(&over) && !over.trim().is_empty() {
+                return None;
+            }
+            self::ruled(&over)
+        } else {
+            (row + 1..self.0.len()).any(|row| self::ruled(&line(row)))
+        };
         let last = cursor.unwrap_or(row);
         let mut later = row + 1..self.0.len();
         let end = if ruled {
@@ -171,8 +181,10 @@ impl<'a> Screen<'a> {
         if last >= end {
             return None;
         }
-        let first = part(row).get(edge + INDENT);
-        let mut rows = vec![text(part(row).get(edge + INDENT..).unwrap_or_default())];
+        let own = part(row).get(edge + INDENT..).unwrap_or_default();
+        let dim = own.iter().take_while(|cell| cell.dim).count();
+        let says = text(&own[..dim]);
+        let mut rows = vec![text(own)];
         for row in row + 1..end {
             let (indent, own) = part(row).split_at((edge + INDENT).min(part(row).len()));
             if !text(indent).trim().is_empty() {
@@ -183,8 +195,8 @@ impl<'a> Screen<'a> {
         while rows.len() > 1 && rows.last().is_some_and(|row| row.trim().is_empty()) {
             rows.pop();
         }
-        let empty = first.is_some_and(|cell| cell.dim)
-            && EMPTY.iter().any(|empty| rows[0].starts_with(empty));
+        let empty = |empty: &&str| says.starts_with(empty) || empty.starts_with(&says);
+        let empty = dim > 0 && EMPTY.iter().any(empty);
         let under = (end..self.0.len()).map(line);
         let under = under.filter(|line| !line.trim().is_empty() && !self::ruled(line));
         let mut under: Vec<String> = under.collect();
@@ -203,6 +215,7 @@ impl<'a> Screen<'a> {
             under,
             keyed: cursor.is_some(),
             empty: empty && !shell,
+            says: dim > 0,
             shell,
         })
     }
@@ -240,6 +253,9 @@ pub(crate) fn holds(drawn: &Drawn, text: &str) -> Option<Holds> {
     };
     if composer.empty {
         return Some(Holds::Empty);
+    }
+    if composer.says {
+        return None;
     }
     let mark = if composer.shell { SHELL } else { "" };
     Some(if whole(&composer.rows, mark, text) {
