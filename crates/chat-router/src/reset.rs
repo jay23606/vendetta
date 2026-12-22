@@ -560,15 +560,14 @@ impl Router {
             let guard_state = self.transport.capabilities().stop_guards_state;
             if guard_state {
                 // A card its terminal cannot be read behind may be closed.
-                let (open, unread) = match self.question_state(agent) {
-                    Ok(state) => (state.question.is_some() && !state.unread, state.unread),
-                    Err(_) if self.terminal_holds(&key) => (false, true),
+                let open = match self.question_state(agent) {
+                    Ok(state) => state.question.is_some() && !state.unread,
+                    Err(_) if self.terminal_holds(&key) => false,
                     Err(error) => return Err(error),
                 };
                 // The chat was told a stop drops what waits on it: so it does,
                 // even one refused below.
                 if stop
-                    && unread
                     && self.unread_held.get(&key) == Some(&None)
                     && let Some(dropped) = self.drop_held(&key)?
                 {

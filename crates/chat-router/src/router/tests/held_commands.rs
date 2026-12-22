@@ -221,11 +221,11 @@ fn a_reading_that_fails_says_what_waits_and_lets_it_be_dropped() {
 const UNREAD: &str = "It could not be checked just now.";
 
 /// In Telegram and the app a stop that is refused drops nothing, but where the
-/// chat said it would: a dialog that cannot be checked.
+/// chat said it would: a dialog that could not be checked for a while.
 #[test]
 fn a_refused_stop_keeps_what_waits_unless_the_notice_promised_otherwise() {
     for provider in PROVIDERS {
-        for refused in ["card", "worker", "promised"] {
+        for refused in ["card", "worker", "promised", "promised, read again"] {
             let case = format!("{provider} {refused}");
             let (_directory, harness, mut router, destination) =
                 held_command(provider, true, false);
@@ -236,17 +236,21 @@ fn a_refused_stop_keeps_what_waits_unless_the_notice_promised_otherwise() {
                 h.unread_terminals = vec!["live-a".into()];
                 h.reject_close = true;
             }
-            if refused == "promised" {
+            let promised = refused.starts_with("promised");
+            if promised {
                 router.unread_wait = std::time::Duration::ZERO;
                 ticks(&mut router, 2);
                 assert_eq!(said(&harness, UNREAD), 1, "{case}");
+            }
+            if refused == "promised, read again" {
+                harness.lock().unread_terminals.clear();
+                ticks(&mut router, 2);
             }
             say(&harness, 3, &destination, "/stop");
             // An open card refuses the stop as an error of its update.
             let _ = router.tick();
             assert!(harness.lock().lifecycle.is_empty(), "{case}");
             let dropped = "The 2 messages that waited for the agent were dropped.";
-            let promised = refused == "promised";
             assert_eq!(said(&harness, dropped), usize::from(promised), "{case}");
             harness.lock().unread_terminals.clear();
             closed(&harness);
