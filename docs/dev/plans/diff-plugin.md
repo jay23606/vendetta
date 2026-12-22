@@ -113,7 +113,8 @@ absence from a listing, which an ended chat or a worker out of reach has too.
 - The first read ever only sets `chat_deleted`, so an update closes nothing that was
   left open before.
 - The owner closes the rest on the `changes` page: `close_deleted {set, close}`, `set`
-  naming exactly the changes shown, refused to any caller but the owner.
+  naming exactly the changes shown, refused to any caller but the owner. A fixed range
+  counts as "branch still there".
 - No journal here tells of a deletion made by an agent inside a sandbox, or of another
   worker's chat with no chat bound here: their changes stay open.
 

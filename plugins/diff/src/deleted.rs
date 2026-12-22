@@ -4,7 +4,7 @@
 use crate::plugin::Plugin;
 use crate::store::State;
 use crate::{CALL_TIME, now_ms, pages};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -84,8 +84,14 @@ impl Plugin {
                 changed = true;
             }
         }
+        // For at most a pass, whatever the repos and changes: the rest next turn.
         let started = Instant::now();
+        let mut looked = false;
         'repos: for (common, ids) in repos {
+            if (self.stopping)() || (looked && started.elapsed() >= self.pass) {
+                self.deleting = true;
+                break;
+            }
             // One fetch a repo, which also lists its branches.
             let fetched = self.mirror(&common).and_then(|mirror| {
                 if mirror.fetch(&common)? {
@@ -99,11 +105,12 @@ impl Plugin {
             );
             self.cache.fetched();
             if fetched.is_err() {
+                looked = true;
                 self.unread.extend(ids);
                 continue;
             }
-            for (n, id) in ids.into_iter().enumerate() {
-                if (self.stopping)() || (n > 0 && started.elapsed() >= self.pass) {
+            for id in ids {
+                if (self.stopping)() || (looked && started.elapsed() >= self.pass) {
                     self.deleting = true;
                     break 'repos;
                 }
@@ -128,6 +135,7 @@ impl Plugin {
                     .get_mut(&id)
                     .expect("listed above")
                     .chat_deleted = true;
+                looked = true;
                 changed = true;
             }
         }
@@ -156,9 +164,10 @@ impl Plugin {
             "These changes are not the ones listed any more: look again"
         );
         let mut ids: HashSet<String> = of.gone.iter().map(|c| c.id.clone()).collect();
-        match args["close"].as_str().context("Say which to close")? {
-            "gone" => {}
-            _ => ids.extend(of.there.iter().map(|c| c.id.clone())),
+        match args["close"].as_str() {
+            Some("gone") => {}
+            Some("all") => ids.extend(of.there.iter().map(|c| c.id.clone())),
+            _ => bail!("Say which to close"),
         }
         let now = now_ms();
         for id in &ids {
