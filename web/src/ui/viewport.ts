@@ -20,14 +20,17 @@ export function isTextField(el: Element | null): boolean {
   return el instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image"].includes(el.type);
 }
 
+/** Whether something stands over the page and has the keyboard: a dialog, a menu, an agent's info window. */
+export const covered = (): boolean => !!document.querySelector("dialog[open], .menu-layer, .about");
+
 /**
  * Whether opening a chat may put the caret in its message box: only with a keyboard at hand,
- * never on a touch screen, and never while the owner is typing somewhere else or a dialog or
- * menu is open. The chat list's search and another chat's message box are left behind.
+ * never on a touch screen, and never while the owner is typing somewhere else or something
+ * covers the page. The chat list's search and another chat's message box are left behind.
  */
 export function mayFocusComposer(): boolean {
   if (!keyboardAtHand()) return false;
-  if (document.querySelector("dialog[open], .menu-layer")) return false;
+  if (covered()) return false;
   const active = document.activeElement;
   if (!isTextField(active)) return true;
   return !!active?.closest(".sidebar__search, .composer");

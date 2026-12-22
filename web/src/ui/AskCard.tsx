@@ -45,6 +45,3 @@ export function AskCard({ topic, state, says, code, href, end, children, ...rest
     </article>
   );
 }
-
-/** What an approval wants, in a line above its command. */
-export const approvalSays = (card: { text: string; code?: string; tool?: string }): string => (card.code && card.tool ? `Wants to run ${card.tool}` : card.text);

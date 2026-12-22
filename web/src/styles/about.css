@@ -38,12 +38,14 @@
 /* What it is at. */
 .about__state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  gap: 5px 9px;
   padding: 13px 16px 12px;
   font-size: var(--text-body);
 }
 .about__state strong {
+  flex: 1;
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -53,6 +55,19 @@
   margin-left: auto;
   color: var(--ink-3);
   font-size: var(--text-sm);
+}
+
+/* What it asks, or the step in hand: three lines at most. */
+.about__says {
+  display: -webkit-box;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 /* Groups, parted by a hairline; in each, a label column and what it says. */
@@ -220,6 +235,11 @@ span.about__change {
 .about__all {
   padding-left: 31px;
   color: var(--ink-2);
+}
+.about__stale {
+  margin: 4px 0 2px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 .about__notes li {
   padding: 2px 0;

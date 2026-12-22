@@ -91,7 +91,8 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing && typed.trim() && !problem) void send({ model: typed, effort: "" });
               if (e.key === "Escape") {
-                // The field's own Escape, never also its window's.
+                // The field's own Escape, never also its window's or its sheet's.
+                e.preventDefault();
                 e.stopPropagation();
                 setTyping(false);
               }

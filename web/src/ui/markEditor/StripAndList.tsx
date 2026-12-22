@@ -33,11 +33,16 @@ export function StripThumb({ item, index, count, current, picture, onClick }: { 
     const cover = Math.max(el.width / w, el.height / h);
     ctx.drawImage(thumb, (el.width - w * cover) / 2, (el.height - h * cover) / 2, w * cover, h * cover);
   }, [thumb]);
-  const label = isAudioFile(item.blob) ? `Audio ${item.blob.fileName ?? ""}`.trim() : isVideo(item.blob) ? "Video" : "Photo";
+  const audio = isAudioFile(item.blob);
+  const label = audio ? `Audio ${item.blob.fileName ?? ""}`.trim() : isVideo(item.blob) ? "Video" : "Photo";
   return (
-    <button type="button" role="tab" aria-selected={current} className={cx("strip-thumb", current && "is-current")} onClick={onClick} aria-label={`${label} ${index + 1}`} title={item.blob.fileName} data-testid={`marks-item-${item.blob.id}`}>
-      {isAudioFile(item.blob) ? (
-        <Waves size={18} aria-hidden />
+    <button type="button" role="tab" aria-selected={current} className={cx("strip-thumb", audio && "strip-thumb--audio", current && "is-current")} onClick={onClick} aria-label={`${label} ${index + 1}`} title={item.blob.fileName} data-testid={`marks-item-${item.blob.id}`}>
+      {audio ? (
+        <>
+          <Waves size={18} aria-hidden />
+          {/* Audio files look alike: their names tell them apart. */}
+          {item.blob.fileName && <span className="strip-thumb__name">{item.blob.fileName}</span>}
+        </>
       ) : thumb ? (
         <canvas ref={canvas} aria-hidden />
       ) : isVideo(item.blob) ? (

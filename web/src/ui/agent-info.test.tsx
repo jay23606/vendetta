@@ -1,0 +1,117 @@
+// The window an agent's title opens, and what a chat still offers while its host is out of reach.
+// What it says of subagents, teams, hosts and restarts: subagents, teams, workers, agent-actions.
+import { expect, test } from "vitest";
+import { all, mock, openAbout, openApp, screen, sentFrames, strip, waitFor, within } from "../test/app";
+
+const about = (name: string) => screen.queryByRole("dialog", { name: `About ${name}` });
+
+test("on a phone it is a sheet, and its host's menu opens in it", async () => {
+  const { user } = await openApp("#/topic/t4", {
+    width: 390,
+    height: 844,
+    before: async () => {
+      await mock("/fleet?on");
+      await mock("/on-workers");
+    },
+  });
+  const sheet = await openAbout(user, "Checkout copy");
+  expect(sheet.tagName).toBe("DIALOG");
+  await user.click(within(sheet).getByRole("button", { name: "vm" }));
+  // Outside a modal dialog nothing can be pressed.
+  expect((await screen.findByRole("menu", { name: "On vm" })).closest("dialog")).toBe(sheet);
+});
+
+test("Escape leaves the model being typed, and only then the window", async () => {
+  const { user } = await openApp("#/topic/t4");
+  const window = within(await openAbout(user, "Checkout copy"));
+  const model = await window.findByRole("combobox", { name: "Switch model" });
+  await user.selectOptions(model, "Other…");
+  const field = window.getByRole("textbox", { name: "Model name" });
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.keyboard("claude{Escape}");
+  expect(window.queryByRole("textbox", { name: "Model name" })).toBeNull();
+  expect(about("Checkout copy")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(about("Checkout copy")).toBeNull());
+});
+
+test("while it is open the keys are its own: no digit or Ctrl+Enter answers the question behind it", async () => {
+  const frames = sentFrames(["press"]);
+  const { user } = await openApp("#/topic/t2");
+  await waitFor(() => expect(document.querySelector(".question")).not.toBeNull());
+  const window = within(await openAbout(user, "Fix the HUD resize"));
+  // What it asks, under its state.
+  expect(document.querySelector(".about__says")!.textContent).toMatch(/\?$/);
+  await user.keyboard("2");
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(window.getByRole("button", { name: "Usage details" })).toBeInTheDocument();
+  expect(frames).toHaveLength(0);
+});
+
+test("each manager and member shows what its own host says, not this chat's", async () => {
+  const { user } = await openApp("#/topic/t2", {
+    before: async () => {
+      await mock("/fleet?paired");
+      // Its member runs on vm, which this worker's pairing cannot reach.
+      await mock("/on-workers?vm=t1");
+    },
+  });
+  const window = await openAbout(user, "Fix the HUD resize");
+  const team = within(within(window).getByRole("region", { name: "Team" }));
+  const state = (name: string) => within(team.getByRole("button", { name: new RegExp(name) })).getByRole("img").getAttribute("aria-label");
+  await waitFor(() => expect(state("Web client parity")).toBe("Unknown"));
+  expect(state("Resumed audit")).toBe("Starting");
+});
+
+test("its changes open their tab even when nothing changed yet", async () => {
+  const { user, store } = await openApp("#/topic/t5");
+  const window = within(await openAbout(user, "Product photos"));
+  await user.click(window.getByRole("button", { name: /#412/ }));
+  const tab = await screen.findByRole("tab", { name: /^Changes/ });
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  // In a chat where it was not asked for, the inspector opens on what that chat has.
+  store.show({ kind: "topic", topic: "t2" });
+  await waitFor(() => expect(screen.getByRole("main", { name: "Fix the HUD resize" })).toBeInTheDocument());
+});
+
+test("out of reach, a chat keeps what waits to be sent and takes nothing back", async () => {
+  const { user } = await openApp("#/topic/t1", {
+    before: async () => {
+      await mock("/fleet?on");
+      await mock("/on-workers?vm=t1");
+    },
+  });
+  const field = await waitFor(() => document.querySelector<HTMLElement>(".composer .composer__field")!);
+  await user.type(field, "later, please");
+  await user.click(screen.getByRole("button", { name: "Queue for after this turn" }));
+  const cards = () => within(screen.getByRole("list", { name: "Queued messages" }));
+  await waitFor(() => expect(cards().getByRole("button", { name: "Remove queued message" })).toBeInTheDocument());
+  await mock("/fleet?vm=unreachable");
+  await waitFor(() => expect(strip()).toHaveTextContent("vm is unreachable"));
+  expect(cards().getByText("later, please")).toBeInTheDocument();
+  expect(cards().queryAllByRole("button")).toHaveLength(0);
+  await user.click(strip()!);
+  expect(screen.getByRole("region", { name: "Queued" })).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Queued" })).queryAllByRole("button")).toHaveLength(0);
+});
+
+test("the strip's button is named by all it shows", async () => {
+  await openApp("#/topic/t4");
+  await mock("/progress?topic=t4&step=0");
+  await mock(`/subagents?topic=t4&subagents=${encodeURIComponent(JSON.stringify([{ id: "s1", description: "Read the docs", status: "running" }]))}`);
+  await waitFor(() => expect(strip()).toHaveTextContent("1 subagent"));
+  expect(strip()).toHaveAccessibleName(/^Show Progress: Fix login token refresh, 1 subagent, 0 of 5 done$/);
+  expect(strip()).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a turn nobody timed counts from when this device first saw it, whatever chat is open", async () => {
+  const { store } = await openApp("#/topic/t4");
+  const first = store.runningSince.get("t14");
+  expect(first).toBeTypeOf("number");
+  store.show({ kind: "topic", topic: "t14" });
+  await waitFor(() => expect(screen.getByRole("main", { name: "Endpoint examples" })).toBeInTheDocument());
+  expect(store.runningSince.get("t14")).toBe(first);
+  await mock("/state?topic=t14&state=idle");
+  await waitFor(() => expect(store.runningSince.has("t14")).toBe(false));
+  expect(all(".strip__since")).toHaveLength(0);
+});

@@ -19,7 +19,7 @@ export function rowPreview(state: ChatState, topic: string | undefined, agent: A
 
 const previews = new WeakMap<ChatState, Map<string, string | undefined>>();
 
-/** A message sent while a chat's agent works, as the card above the composer shows it (`queued::Card`). */
+/** A message sent while a chat's agent works, as its card in the message box shows it (`queued::Card`). */
 export interface QueuedCard {
   id: string;
   text: string;
@@ -30,13 +30,16 @@ export interface QueuedCard {
   actions: ("send_now" | "edit" | "remove")[];
 }
 
-/** The cards above a chat's composer: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
+/** The cards of a chat's message box: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
 export function queued(state: ChatState, topic: string | undefined, running: boolean, deliversNow: boolean): { cards: QueuedCard[]; paused: boolean } {
   const json = engineReading(state)?.queued(topic, running, deliversNow);
   return json ? JSON.parse(json) : { cards: [], paused: false };
 }
 
-/** The pinned plan as one bar: done of total, the step in hand, and the fill (`plan_bar::PlanBar`); none without a plan. */
+/** What waits to be sent, in words: "2 queued", "Queue paused, 2" (`queued::summary`). */
+export const queueSummary = (items: number, paused = false, dropped = 0): string => kit.queueSummary(items, paused, dropped);
+
+/** The plan as one line: done of total, the step in hand, and the fill (`plan_bar::PlanBar`); none without a plan. */
 export interface PlanBar {
   done: number;
   total: number;
@@ -44,6 +47,8 @@ export interface PlanBar {
   step?: string;
   /** That step's status. */
   stepStatus?: "running" | "blocked" | "pending";
+  /** The step in words, "Plan finished" once there is none. */
+  says: string;
   fraction: number;
   finished: boolean;
   blocked: boolean;

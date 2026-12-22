@@ -1,7 +1,7 @@
 // Managers and their teams: what the owner can select, and who can take a selection in.
 import { type ChatState, type TreeRow, tree } from "./chatState";
 import { type AgentState, type Topic } from "./models";
-import { teamMemberNames, teamMemberSpoken, teamShortened } from "./rust";
+import { teamMemberNames, teamMemberSpoken, teamOrder as teamPlaces, teamShortened } from "./rust";
 
 /** How many chats a manager's team has, wherever they are listed. */
 export function teamSize(state: Pick<ChatState, "topics">, manager: string): number {
@@ -13,6 +13,11 @@ export function teamSize(state: Pick<ChatState, "topics">, manager: string): num
 /** Agents can be selected; the Master, the root over every team, never. */
 export function selectable(topic: Topic | undefined): topic is Topic {
   return !!topic && !topic.master;
+}
+
+/** A team as its manager's window lists it: who waits on the owner first, then who works, by name. */
+export function teamOrder(team: readonly Topic[]): Topic[] {
+  return Array.from(teamPlaces(team.map((t) => t.state), team.map((t) => t.title)), (at) => team[at]);
 }
 
 /** A chat's managers known here, without itself: its own, oldest first. */

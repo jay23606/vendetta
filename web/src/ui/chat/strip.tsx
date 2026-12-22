@@ -20,18 +20,18 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
   const progress = useApp((s) => (doing && topic ? s.state.progress[topic] : undefined));
   const waited = useApp((s) => (info ? chat.activity(s.state, info) : 0));
   const running = info?.state === "running";
-  // When this device first saw the turn run, for one whose start nobody else knows.
-  const [seen, setSeen] = useState(Date.now);
-  useEffect(() => {
-    if (running) setSeen(Date.now());
-  }, [running, topic]);
+  const seen = useApp((s) => (topic ? s.runningSince.get(topic) : undefined));
   const started = info?.turnStartedMs;
   const since = useMemo(
-    () => (running ? chat.turnStart(store.state, topic, seen, started) : undefined),
+    () => (running ? chat.turnStart(store.state, topic, seen ?? Date.now(), started) : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list, topic, seen, started, running],
   );
-  const step = useMemo(() => (progress ? chat.planBar(store.state, topic)?.step : undefined), [topic, progress]);
+  // The step in hand, never one that waits or is blocked.
+  const step = useMemo(() => {
+    const plan = progress && chat.planBar(store.state, topic);
+    return plan?.stepStatus === "running" ? plan.step : undefined;
+  }, [topic, progress]);
   const minute = useMinute();
   if (!info) return null;
   const call = doing ? info.tools?.at(-1) : undefined;

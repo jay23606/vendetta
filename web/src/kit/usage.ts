@@ -173,9 +173,12 @@ export function percentOf(used: number, window: number): number {
 
 export type Fill = "low" | "mid" | "high";
 
-/** How full a gauge reads, a limit's or a context window's: amber from 80%, red from 95%. */
+let bands: Uint32Array | undefined;
+
+/** How full a gauge reads, a limit's or a context window's: amber from 80%, red from 95% (`live::USAGE_BANDS`). */
 export function fill(percent: number): Fill {
-  return percent < 80 ? "low" : percent < 95 ? "mid" : "high";
+  const [amber, red] = (bands ??= kit.usageBands());
+  return percent < amber ? "low" : percent < red ? "mid" : "high";
 }
 
 /** The context gauge's line: "713k of 1M tokens · 71%", or what is known of it. */

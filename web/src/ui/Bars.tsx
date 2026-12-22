@@ -135,15 +135,6 @@ export function Dots() {
   );
 }
 
-/** What a chat's queue holds, in one phrase, as iOS's `QueueCount.summary`. */
-export function queueSummary(queue: MessageQueue | undefined, dropped: number): string {
-  const count = queue?.items.length ?? 0;
-  if (dropped && !count) return `${dropped} queued lost in a restart`;
-  if (queue?.paused) return `Queue paused · ${count}`;
-  if (!count) return "Sending the last queued message";
-  return count === 1 ? "1 queued" : `${count} queued`;
-}
-
 /** The chat's queue: drag to reorder, edit in place, remove, resume, or clear. */
 export function QueueDialog({ topic, onClose }: { topic: string; onClose: () => void }) {
   const queue = useApp((s) => s.state.queues[topic]) as MessageQueue | undefined;

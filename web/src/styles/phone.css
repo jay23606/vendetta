@@ -219,8 +219,9 @@
     padding: 0 6px;
     font-size: var(--text-sm);
   }
-  /* The model, its effort and how full the context is; the title's window has the permission mode. */
+  /* The model and its effort, and the context once it fills up; the title's window has the rest. */
   .composer__mode,
+  .composer__context[data-fill="low"],
   .composer__context-word {
     display: none;
   }

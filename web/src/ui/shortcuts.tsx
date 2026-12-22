@@ -12,7 +12,7 @@ import { store, useApp } from "../model/store";
 import { mediaOpen } from "../model/viewer";
 import { Button, type Confirmation, ConfirmDialog, Dialog, SectionLabel, Switch, cx } from "./common";
 import { Palette } from "./Palette";
-import { isTextField, keyboardAtHand, mayFocusComposer } from "./viewport";
+import { covered, isTextField, keyboardAtHand, mayFocusComposer } from "./viewport";
 
 // MARK: Actions
 
@@ -390,8 +390,7 @@ export function KeyboardHost() {
         // A key that types text types it; only keys with a modifier act from a field.
         if (!held(pressed)) return;
       }
-      // An open dialog or menu has the keyboard.
-      if (document.querySelector("dialog[open], .menu-layer")) return setPage();
+      if (covered()) return setPage();
       const keys = currentKeys();
       // Ctrl+1…9: the list's numbered chats, unless the owner bound that key.
       const jump = /^Mod\+([1-9])$/.exec(pressed);

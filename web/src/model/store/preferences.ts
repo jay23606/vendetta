@@ -120,6 +120,7 @@ export class PreferencesSlice {
   /** The inspector's view, kept as the owner moves between chats: Terminal reads the chat shown, Team draws its hierarchy. */
   showInspectorView(this: AppStore, view: InspectorView | undefined, topic?: string) {
     this.inspectorView = view;
+    this.inspectorViewIn = topic;
     writeLocal("inspectorView", view ?? null);
     if (view === "terminal") {
       if (topic) this.inspect(topic);

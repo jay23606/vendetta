@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import * as chat from "../kit/chatState";
 import { store, useApp } from "../model/store";
 import { Button, cx } from "./common";
-import { isTextField } from "./viewport";
+import { covered, isTextField } from "./viewport";
 
 export function useNow(every: number, on = true): number {
   const [now, setNow] = useState(() => Date.now());
@@ -62,7 +62,7 @@ export function LineBar() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector("dialog[open], .menu-layer")) return;
+      if (covered()) return;
       const target = event.target instanceof Element ? event.target : null;
       if (event.defaultPrevented) {
         // Escape left the agent's message box, which had no use for it: the column closes too.

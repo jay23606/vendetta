@@ -7,11 +7,11 @@ import { restartOffered } from "../../kit/chatMenu";
 import * as chat from "../../kit/chatState";
 import { shortPath } from "../../kit/launch";
 import { chatNotes, permissionModeLabel } from "../../kit/rust";
-import { type AgentState, type Topic, sandboxDown, stateLabel } from "../../kit/models";
+import { type Topic, sandboxDown, stateLabel, unreachableWorker } from "../../kit/models";
 import { isSandbox, startsThere, statusThere } from "../../kit/places";
 import { groupTitle } from "../../kit/sharing";
-import { managersOf } from "../../kit/teams";
-import { contextLine, percentOf, providerName, tokens } from "../../kit/usage";
+import { managersOf, teamOrder } from "../../kit/teams";
+import { contextLine, percentOf, providerName, recordedAgo, tokens } from "../../kit/usage";
 import { ago } from "../../kit/words";
 import { osName } from "../../kit/workers";
 import { store, useApp } from "../../model/store";
@@ -25,7 +25,7 @@ import { forceStopConfirmation, restartAgent, stopConfirmation, useStopControl, 
 import { useMinute } from "../minute";
 import { copyToClipboard } from "../plugin/Forward";
 import { useRowWords } from "../rowWords";
-import { usePhone } from "../viewport";
+import { isTextField, usePhone } from "../viewport";
 import { Since, useStrip } from "./strip";
 
 /** Team members listed before "Show all". */
@@ -57,6 +57,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 /** The host it runs on, and what can be done there: another agent of its project, and the agents already there. */
 function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
   const menu = useMenu();
+  const button = useRef<HTMLButtonElement>(null);
+  // As it was when the menu opened: the chats change all the time, a menu open does not.
+  const [items, setItems] = useState<MenuItem[]>([]);
   const [starting, setStarting] = useState(false);
   const { id } = info.worker!;
   const name = useApp((s) => s.workerNameOf(info.worker));
@@ -68,8 +71,7 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
   useEffect(() => {
     if (!store.projects) void store.refreshProjects();
   }, []);
-  // Asked as it opens: the chats change all the time, a menu open does not.
-  const items = (): MenuItem[] => {
+  const offered = (): MenuItem[] => {
     const agents = Object.values(store.state.topics)
       .filter((t) => t.worker?.id === id && t.id !== topic && t.state !== "exited")
       .sort((a, b) => chat.activity(store.state, b) - chat.activity(store.state, a));
@@ -83,13 +85,23 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
   };
   return (
     <>
-      <button type="button" className="about__pick" onClick={menu.fromButton} aria-haspopup="menu" title={`What runs on ${name}`}>
+      <button
+        ref={button}
+        type="button"
+        className="about__pick"
+        onClick={(event) => {
+          setItems(offered());
+          menu.fromButton(event);
+        }}
+        aria-haspopup="menu"
+        title={`What runs on ${name}`}
+      >
         {icon && <WorkerGlyph icon={icon} size={14} />}
         {name}
         <ChevronDown size={13} aria-hidden />
       </button>
       {away ? <span className="about__down">Unreachable</span> : os && <span className="about__aside">{os}</span>}
-      {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} title={`On ${name}`} />}
+      {menu.at && <Menu items={items} at={menu.at} within={button.current?.closest("dialog")} onClose={menu.close} title={`On ${name}`} />}
       {starting && <NewChat project={project} place={here?.place} onClose={() => setStarting(false)} />}
     </>
   );
@@ -166,7 +178,8 @@ function Place({ topic, info, away, onChanges }: { topic: string; info: Topic; a
 
 /** Its harness, model and effort; how much of its context and of the plan is used. */
 function Runs({ topic, info, provider }: { topic: string; info: Topic; provider?: string }) {
-  const { info: facts, error, now, refresh } = useAgentInfo(topic);
+  const { info: facts, error, readAt, now, refresh } = useAgentInfo(topic);
+  const online = useApp((s) => s.link.kind === "online");
   const context = facts?.context;
   const percent = context?.window ? percentOf(context.used, context.window) : undefined;
   const harness = provider ?? facts?.provider;
@@ -199,6 +212,7 @@ function Runs({ topic, info, provider }: { topic: string; info: Topic; provider?
             </Row>
           )}
         </dl>
+        {facts && readAt && (error || !online) && <p className="about__stale">These figures were read {recordedAgo(readAt, now)}.</p>}
       </Group>
       {!!facts?.limits.length && (
         <Group className="about__limits">
@@ -218,9 +232,10 @@ function UpdateNote({ topic }: { topic: Topic }) {
   ) : null;
 }
 
-/** An agent it works for or with: a tap opens its chat. */
-function Mate({ topic, away }: { topic: Topic; away: boolean }) {
+/** An agent it works for or with, wherever that one runs: a tap opens its chat. */
+function Mate({ topic }: { topic: Topic }) {
   const waited = useApp((s) => chat.activity(s.state, topic));
+  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
   useMinute();
   return (
     <li>
@@ -234,13 +249,13 @@ function Mate({ topic, away }: { topic: Topic; away: boolean }) {
   );
 }
 
-function Mates({ topics, away }: { topics: Topic[]; away: boolean }) {
+function Mates({ topics }: { topics: Topic[] }) {
   const [all, setAll] = useState(false);
   const shown = all || topics.length <= MEMBERS + 1 ? topics : topics.slice(0, MEMBERS);
   return (
     <ul className="about__mates">
       {shown.map((t) => (
-        <Mate key={t.id} topic={t} away={away} />
+        <Mate key={t.id} topic={t} />
       ))}
       {shown.length < topics.length && (
         <li>
@@ -254,28 +269,27 @@ function Mates({ topics, away }: { topics: Topic[]; away: boolean }) {
 }
 
 /** Its managers, and the agents it manages: who waits first, then who works. */
-function Team({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
+function Team({ topic, info }: { topic: string; info: Topic }) {
   const topics = useApp((s) => s.state.topics);
   const words = useRowWords(info);
   const [managers, members] = useMemo(() => {
-    const rank: Partial<Record<AgentState, number>> = { approval: 0, question: 0, limited: 1, running: 2, team_working: 2, starting: 2, idle: 3 };
     const team = Object.values(topics).filter((t) => t.id !== topic && managersOf({ topics }, t.id).includes(topic));
     const above = managersOf({ topics }, topic).map((id) => topics[id]);
     // The Master manages everyone: it goes unsaid beside another manager.
     const own = above.filter((t) => !t.master);
-    return [own.length ? own : above, team.sort((a, b) => (rank[a.state] ?? 4) - (rank[b.state] ?? 4) || a.title.localeCompare(b.title))];
+    return [own.length ? own : above, teamOrder(team)];
   }, [topics, topic]);
   if (info.master || (!managers.length && !members.length)) return null;
   return (
     <>
       {managers.length > 0 && (
         <Group title={managers.length > 1 ? "Managers" : "Manager"}>
-          <Mates topics={managers} away={away} />
+          <Mates topics={managers} />
         </Group>
       )}
       {members.length > 0 && (
         <Group title="Team" note={words.team && <span className={`tone-${words.team.tone}`}>{words.team.text}</span>}>
-          <Mates topics={members} away={away} />
+          <Mates topics={members} />
         </Group>
       )}
     </>
@@ -310,19 +324,24 @@ function Notes({ info }: { info: Topic }) {
   );
 }
 
-/** What it is at, in words and since when; of one ready or ended, when it last did something. */
+/** What it is at, in words and since when, with what it asks or the step in hand; of one ready or ended, when it last did something. */
 function State({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
   const at = useStrip(topic);
+  const doing = useStrip(topic, true);
+  const { ask } = useRowWords(info);
   const strip = info.state === "exited" && !away ? null : at;
   const active = useApp((s) => chat.activity(s.state, info));
   useMinute();
   const state = away ? "unknown" : info.start ? "starting" : info.state;
+  const words = strip?.text ?? stateLabel[state];
+  const says = away || info.start ? undefined : ask ?? (info.state === "running" ? doing?.text : undefined);
   return (
     <div className="about__state">
       <ChatPicture avatar={info.avatar} size={32} />
       <StateGlyph state={state} size={16} />
-      {info.start ? <StartStatus start={info.start} /> : <strong>{strip?.text ?? stateLabel[state]}</strong>}
+      {info.start ? <StartStatus start={info.start} /> : <strong>{words}</strong>}
       {strip?.sinceMs ? <Since ms={strip.sinceMs} className="about__since" /> : !strip && active > 0 && <span className="about__since">last active {ago(active) === "now" ? "just now" : `${ago(active)} ago`}</span>}
+      {says && says !== words && <p className="about__says">{says}</p>}
     </div>
   );
 }
@@ -347,7 +366,7 @@ function About({ topic, info, provider, away, onChanges }: AboutProps) {
           <SubagentList subagents={info.subagents} />
         </Group>
       )}
-      <Team topic={topic} info={info} away={away} />
+      <Team topic={topic} info={info} />
       <Notes info={info} />
     </>
   );
@@ -411,6 +430,8 @@ export function AgentInfoWindow({ name, under, onClose, onUsage, onConfirm, ...a
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector(".menu-layer, dialog[open]")) return;
+      // A field in it, a model's name being typed, takes its own Escape.
+      if (event.target instanceof Element && isTextField(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       onClose(true);

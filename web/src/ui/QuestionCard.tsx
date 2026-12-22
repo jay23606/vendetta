@@ -12,7 +12,7 @@ import { AnswerableNote } from "./ApprovalCard";
 import { Button, StateGlyph, cx } from "./common";
 import { takeDigits } from "./questionKeys";
 import { stepWaiting } from "./shortcuts";
-import { isTextField } from "./viewport";
+import { covered, isTextField } from "./viewport";
 
 /**
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
@@ -72,8 +72,7 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     if (!keys) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || store.recordingShortcut) return;
-      // Behind a dialog or an open menu the keyboard is theirs.
-      if (document.querySelector("dialog[open], .menu-layer")) return;
+      if (covered()) return;
       // From the message box or no field at all: a note, a search or another field keeps its own Ctrl+Enter.
       const at = document.activeElement;
       if (isTextField(at) && !at?.closest(".composer__field")) return;
@@ -244,7 +243,7 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
 
 /**
  * The answer the agent took: each question, and beneath it what was picked or
- * typed; or, cancelled, what it asked on one line. Standing for the menus it
+ * typed; or, cancelled, what it asked. Standing for the menus it
  * answered, it opens to each question as it was asked, with its options.
  */
 export function AnsweredCard({ answered, pages, highlighted, receipt }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean; receipt?: AnswerReceipt }) {

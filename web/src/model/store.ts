@@ -208,6 +208,10 @@ export class AppStore {
   recordingShortcut = false;
   /** The inspector's view beside a chat, kept across chats and reloads. */
   inspectorView: InspectorView | undefined = INSPECTOR_VIEWS.find((v) => v === readLocal<unknown>("inspectorView", null));
+  /** The chat it was picked in: there it shows even with nothing in it. */
+  inspectorViewIn?: string;
+  /** When this device first saw each chat's turn run, for one whose start nobody else knows. */
+  readonly runningSince = new Map<string, number>();
   /** The chat whose managers are being changed: its dialog outlives the row it opened from, which moves as they change. */
   editingManagers?: string;
   voiceMode?: VoiceMode;

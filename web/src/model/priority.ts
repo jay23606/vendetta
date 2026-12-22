@@ -13,8 +13,10 @@ export interface PriorityCard {
   ts: number;
   /** The agent's title. */
   title: string;
-  /** What it asks; for an approval, the call's title. */
+  /** What it asks: "Wants to run a command" over an approval's `code`, the call's title without. */
   text: string;
+  /** The same with the agent's name before it. */
+  headline: string;
   tool?: string;
   /** The command or other argument, one line. */
   code?: string;

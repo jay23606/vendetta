@@ -11,7 +11,7 @@ import { formatTime, validZone } from "../kit/time";
 import { ago } from "../kit/words";
 import { type PriorityCard, openCards } from "../model/priority";
 import { routePath, store, useApp } from "../model/store";
-import { AskCard, approvalSays } from "./AskCard";
+import { AskCard } from "./AskCard";
 import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx } from "./common";
 import { useMinute } from "./minute";
 import { useMasterUsage } from "./plugin/UsagePart";
@@ -101,7 +101,7 @@ function Asking({ card }: { card: PriorityCard }) {
   // What the agent recommends is filled, as Allow is.
   const first = approval ? card.allow?.data : asked && questionCard(asked)?.options.find((option) => option.recommended)?.button.data;
   return (
-    <AskCard topic={card.topic} state={approval ? "approval" : "question"} href={hrefOfTopic(card.topic)} says={approval ? approvalSays(card) : card.text} code={approval ? card.code : undefined} end={<span className="num">{ago(card.ts)}</span>}>
+    <AskCard topic={card.topic} state={approval ? "approval" : "question"} href={hrefOfTopic(card.topic)} says={card.text} code={approval ? card.code : undefined} end={<span className="num">{ago(card.ts)}</span>}>
       {buttons.length > 0 && (
         <div className="card__actions">
           {buttons.map((button) => (

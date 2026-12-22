@@ -32,8 +32,6 @@ import { ProgressCard, ProgressItemQuote, ProgressUpdateLine } from "./Progress"
 import { cardOf } from "../kit/approval";
 import { canShare, shareText } from "./share";
 
-/** Collapsed long messages show about this much; they start expanded. */
-
 function isPage(blob: Blob) {
   return blob.mime === "text/html";
 }
@@ -380,7 +378,7 @@ function MessageParts({
   );
 }
 
-/** A running turn's live commentary and reasoning, its Activity; the agent's Progress shows above the composer and as its own messages. */
+/** A running turn's live commentary and reasoning, its Activity; the agent's Progress shows on its message box and as its own messages. */
 function ProgressContent({ message, collapsed, cut, onToggle, onLink }: { message: Message; collapsed: boolean; cut?: "start" | "end" | null; onToggle?: () => void; onLink?: LinkHandler }) {
   return (
     <>

@@ -171,8 +171,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return { found: ids, foundRuns: runs };
   }, [finding, messages, drawn]);
 
-  // Approvals in a row share one panel.
-
   useEffect(() => {
     store.clearToolDetails();
     setReplyTo(undefined);
@@ -274,7 +272,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     );
   }
   // Nothing reads as empty while the chats, a resumed transcript, or a starting agent are still loading.
-  // A new agent's start says itself above the composer.
+  // A new agent's start says itself in its message box.
   const loading = !synced ? "Loading the chat" : awaitingHistory ? "Loading history" : info?.state === "starting" && !info.start ? stateLabel.starting : undefined;
 
   const voiceHere = voiceTopic !== null && (voiceTopic || undefined) === topic;

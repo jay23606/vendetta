@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import * as chat from "../kit/chatState";
 import { type PriorityCard, priorityCards } from "../model/priority";
 import { store, useApp } from "../model/store";
-import { AskCard, approvalSays } from "./AskCard";
+import { AskCard } from "./AskCard";
 import { Button, SectionLabel } from "./common";
 
 /** The cards, newest first. */
@@ -53,7 +53,7 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
     <AskCard
       topic={card.topic}
       state={approval ? "approval" : "question"}
-      says={approval ? approvalSays(card) : card.text}
+      says={card.text}
       code={approval ? card.code : undefined}
       data-testid="priority-card"
       end={

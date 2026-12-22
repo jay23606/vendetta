@@ -78,11 +78,12 @@ export function Inspector({ topic }: { topic?: string }) {
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const mine = inspection && inspection.topic === topic ? inspection : undefined;
   const chosen = useApp((s) => s.inspectorView);
+  const chosenHere = useApp((s) => s.inspectorViewIn === topic);
   const { rows: changes } = useChangeRows(topic ?? "", !!info?.manager);
   const hasPlan = !!progress;
   // The tab the owner chose stays as they move between chats, when this chat has it; else Changes when there are
-  // changes, then Plan, then Usage.
-  const offered = (v: InspectorView) => (v === "changes" ? changes.length > 0 : v === "plan" ? hasPlan : v === "team" ? !info?.master : v === "terminal" ? !away : true);
+  // changes, then Plan, then Usage. Changes picked in this chat stays, and says there are none.
+  const offered = (v: InspectorView) => (v === "changes" ? changes.length > 0 || chosenHere : v === "plan" ? hasPlan : v === "team" ? !info?.master : v === "terminal" ? !away : true);
   // A terminal asked for from anywhere (a starting agent's card) opens its tab.
   const view: InspectorView = mine ? "terminal" : chosen && offered(chosen) ? chosen : changes.length ? "changes" : hasPlan ? "plan" : "usage";
   // Terminal reads the chat now shown.

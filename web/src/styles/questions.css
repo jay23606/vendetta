@@ -83,6 +83,18 @@ button.quiet-line:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Nothing opens a cancelled question, so it says all it asked. */
+.answered.is-cancelled .quiet-line {
+  align-items: baseline;
+}
+.answered.is-cancelled .quiet-line__mark {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+.answered.is-cancelled .quiet-line__what {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .asked__chevron {
   flex: none;
   color: var(--ink-3);

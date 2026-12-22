@@ -29,7 +29,7 @@ import { revealList, useShortcut } from "./shortcuts";
 import { TabBar } from "./TabBar";
 import { TopicRow, highlight, siblingsOf, teamProps } from "./TopicRow";
 import { usePullToRefresh } from "./touch";
-import { usePhone } from "./viewport";
+import { covered, usePhone } from "./viewport";
 
 type Tab = "chats" | "history";
 
@@ -427,8 +427,8 @@ export function Sidebar() {
   useEffect(() => {
     if (!selecting) return;
     const key = (event: KeyboardEvent) => {
-      // Escape closes an open dialog or menu first, and clears a search before that.
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], .menu-layer")) return;
+      // Escape closes what covers the page first, and clears a search before that.
+      if (event.key !== "Escape" || event.defaultPrevented || covered()) return;
       store.endSelecting();
     };
     window.addEventListener("keydown", key);

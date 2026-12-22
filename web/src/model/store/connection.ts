@@ -323,6 +323,14 @@ export class ConnectionSlice {
     this.session?.resync();
   }
 
+  /** Keeps when each chat's turn was first seen running here. */
+  noteRunning(this: AppStore) {
+    for (const { id, state } of Object.values(this.state.topics)) {
+      if (state !== "running") this.runningSince.delete(id);
+      else if (!this.runningSince.has(id)) this.runningSince.set(id, Date.now());
+    }
+  }
+
   handle(this: AppStore, frame: Record<string, unknown>, text?: string) {
     // A batch's events are applied in one pass, so views redraw once.
     const events = frame.type === "events" && Array.isArray(frame.events) ? (frame.events as Record<string, unknown>[]) : [frame];
@@ -344,7 +352,10 @@ export class ConnectionSlice {
       this.carry(this.carrySwitch.named(JSON.stringify(this.carryTopics()), JSON.stringify(this.drafts)));
       if (!this.carrySwitch.isWaiting()) clearTimeout(this.carryTimer);
     }
-    if (this.state.topics !== topicsBefore) this.openPendingPush();
+    if (this.state.topics !== topicsBefore) {
+      this.openPendingPush();
+      this.noteRunning();
+    }
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
     for (const event of events) {
       if (this.takeUi(event)) continue;

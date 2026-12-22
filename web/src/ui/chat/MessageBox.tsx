@@ -3,12 +3,12 @@
 import { ChevronUp, ListChecks, ListOrdered, Pause, SquareTerminal } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import * as chat from "../../kit/chatState";
-import { type Topic, subagentsLabel, toolText } from "../../kit/models";
+import { type Topic, elapsedText, subagentsLabel, toolText } from "../../kit/models";
 import { count } from "../../kit/teams";
 import type { Progress } from "../../kit/wire";
 import { readLocal, writeLocal } from "../../model/storage";
 import { store, useApp } from "../../model/store";
-import { QueueDialog, queueSummary } from "../Bars";
+import { QueueDialog } from "../Bars";
 import { Button, StateGlyph, cx } from "../common";
 import { CANCEL_WAITING, SEND_NOW } from "../MessageRow";
 import { ProgressList } from "../Progress";
@@ -58,15 +58,15 @@ function useWaiting(topic: string, running: boolean) {
 
 type Waiting = ReturnType<typeof useWaiting>;
 
-/** Messages the agent has not read yet, and what each can still do. `headed`: the list stands under its own "Queued". */
-function QueuedMessages({ cards, busy, act, headed = false }: Pick<Waiting, "cards" | "busy" | "act"> & { headed?: boolean }) {
+/** Messages the agent has not read yet, and what each can still do: nothing while its host is out of reach (`away`). `headed`: the list stands under its own "Queued". */
+function QueuedMessages({ cards, busy, act, away, headed = false }: Pick<Waiting, "cards" | "busy" | "act"> & { away: boolean; headed?: boolean }) {
   return (
     <ul className="queued" aria-label="Queued messages">
       {cards.map((card) => (
         <li key={card.id} className="queued__card">
           {(card.sending || !headed) && <span className="queued__label">{card.sending ? "Sending" : "Queued"}</span>}
           <span className="queued__text">{card.text}</span>
-          {card.actions.length > 0 && (
+          {card.actions.length > 0 && !away && (
             <span className="queued__actions">
               {card.actions.includes("send_now") && (
                 <button type="button" disabled={busy === card.id} title="Stop the agent's turn so this message goes now" onClick={() => void act(card, "send_now")}>
@@ -104,7 +104,7 @@ function Group({ title, action, children }: { title: string; action?: ReactNode;
 }
 
 /** What the strip opens: the plan, the messages waiting, the subagents. */
-function Details({ topic, info, progress, waiting, lost }: { topic: string; info: Topic; progress?: Progress; waiting: Waiting; lost: number }) {
+function Details({ topic, info, away, progress, waiting, lost }: { topic: string; info: Topic; away: boolean; progress?: Progress; waiting: Waiting; lost: number }) {
   const { cards, paused } = waiting;
   return (
     <div className="details">
@@ -117,6 +117,7 @@ function Details({ topic, info, progress, waiting, lost }: { topic: string; info
         <Group
           title="Queued"
           action={
+            !away &&
             (cards.some((c) => c.waits === "queue") || lost > 0) && (
               <button type="button" className="details__action" onClick={() => waiting.setOrdering(true)}>
                 {lost > 0 && !cards.length ? "Restore…" : "Reorder or clear…"}
@@ -127,12 +128,14 @@ function Details({ topic, info, progress, waiting, lost }: { topic: string; info
           {paused && (
             <p className="details__paused">
               A queued message was refused, so the queue stopped.
-              <Button size="sm" onClick={() => void store.queue("resume", topic)}>
-                Resume
-              </Button>
+              {!away && (
+                <Button size="sm" onClick={() => void store.queue("resume", topic)}>
+                  Resume
+                </Button>
+              )}
             </p>
           )}
-          {cards.length > 0 && <QueuedMessages {...waiting} headed />}
+          {cards.length > 0 && <QueuedMessages {...waiting} away={away} headed />}
         </Group>
       )}
       {!!info.subagents?.length && (
@@ -145,7 +148,7 @@ function Details({ topic, info, progress, waiting, lost }: { topic: string; info
 }
 
 /** The strip on the card's top edge, and what is still to be sent beneath it. */
-function Strip({ topic, info }: { topic: string; info: Topic }) {
+function Strip({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
   const running = info.state === "running";
   // A new agent's start says itself on its own card.
   const at = useStrip(topic, true);
@@ -163,14 +166,14 @@ function Strip({ topic, info }: { topic: string; info: Topic }) {
   const helpers = info.subagents?.length ?? 0;
   const held = paused || lost > 0;
   // One message waiting shows as itself, beneath the strip.
-  const queued = held || (!running && queue && !cards.length) ? queueSummary(queue, lost) : cards.length > 1 ? `${cards.length} queued` : undefined;
+  const queued = held || (!running && queue && !cards.length) ? chat.queueSummary(queue?.items.length ?? 0, queue?.paused, lost) : cards.length > 1 ? chat.queueSummary(cards.length) : undefined;
   // One thing in words, the first that holds; the rest as figures at its right.
   const says: { kind: "state" | "queue" | "plan" | "helpers"; icon: ReactNode; text: string } | undefined = said
     ? { kind: "state", icon: <StateGlyph state={said.state} size={14} />, text: said.text }
     : held
       ? { kind: "queue", icon: <Pause size={14} />, text: queued! }
       : plan
-        ? { kind: "plan", icon: <ListChecks size={14} />, text: plan.step ?? "Plan finished" }
+        ? { kind: "plan", icon: <ListChecks size={14} />, text: plan.says }
         : helpers
           ? { kind: "helpers", icon: <StateGlyph state="running" size={14} />, text: subagentsLabel(helpers) }
           : queued
@@ -180,19 +183,30 @@ function Strip({ topic, info }: { topic: string; info: Topic }) {
   const shown = open && opens;
   const newest = cards.at(-1);
   if (!says && !newest) return null;
+  const beside = [
+    helpers > 0 && says?.kind !== "helpers" && { text: count(helpers, "subagent") },
+    queued && says?.kind !== "queue" && { text: queued, className: held ? "tone-ask" : undefined },
+    plan?.blocked && { text: `${progress?.summary.blocked ?? 1} blocked`, className: "strip__blocked" },
+  ].filter((fact) => !!fact);
+  const done = plan && `${plan.done} of ${plan.total} done`;
   const line = says && (
     <>
-      <span className="strip__icon">{says.icon}</span>
-      <span className="strip__text" title={says.text}>
+      <span className="strip__icon" aria-hidden>
+        {says.icon}
+      </span>
+      {/* Beside it a time ticks, which nobody needs read out. */}
+      <span className="strip__text" title={says.text} role={opens ? undefined : "status"}>
         {says.text}
       </span>
       {said?.sinceMs !== undefined && <Since ms={said.sinceMs} className="strip__since" />}
       <span className="strip__facts">
-        {helpers > 0 && says.kind !== "helpers" && <span>{count(helpers, "subagent")}</span>}
-        {queued && says.kind !== "queue" && <span className={cx(held && "tone-ask")}>{queued}</span>}
-        {plan?.blocked && <span className="strip__blocked">{progress?.summary.blocked ?? 1} blocked</span>}
+        {beside.map(({ text, className }) => (
+          <span key={text} className={className}>
+            {text}
+          </span>
+        ))}
         {plan && (
-          <span className="strip__count num" role="img" aria-label={`${plan.done} of ${plan.total} done`}>
+          <span className="strip__count num" role="img" aria-label={done}>
             {plan.done}/{plan.total}
           </span>
         )}
@@ -200,17 +214,19 @@ function Strip({ topic, info }: { topic: string; info: Topic }) {
       </span>
     </>
   );
-  const subject = progress ? "Progress" : "details";
+  // All it shows, read aloud: the time to the minute, so the name keeps still.
+  const since = said?.sinceMs !== undefined && Date.now() - said.sinceMs >= 60_000 && elapsedText(Date.now() - said.sinceMs).replace(/ \d+s$/, "");
+  const label = says && [`${shown ? "Hide" : "Show"} ${progress ? "Progress" : "details"}: ${says.text}`, since, ...beside.map(({ text }) => text), done].filter(Boolean).join(", ");
   return (
     <>
-      {shown && <Details topic={topic} info={info} progress={progress} waiting={waiting} lost={lost} />}
+      {shown && <Details topic={topic} info={info} away={away} progress={progress} waiting={waiting} lost={lost} />}
       {says &&
         (opens ? (
           <button
             type="button"
             className={cx("strip", says.kind === "queue" && held && "is-held")}
             aria-expanded={shown}
-            aria-label={`${shown ? "Hide" : "Show"} ${subject}: ${says.text}`}
+            aria-label={label}
             onClick={() => {
               setOpen(!shown);
               writeLocal("progressExpanded", !shown);
@@ -219,11 +235,9 @@ function Strip({ topic, info }: { topic: string; info: Topic }) {
             {line}
           </button>
         ) : (
-          <div className="strip" role="status">
-            {line}
-          </div>
+          <div className="strip">{line}</div>
         ))}
-      {newest && !shown && <QueuedMessages {...waiting} cards={[newest]} />}
+      {newest && !shown && <QueuedMessages {...waiting} away={away} cards={[newest]} />}
       {waiting.ordering && <QueueDialog topic={topic} onClose={() => waiting.setOrdering(false)} />}
     </>
   );
@@ -247,7 +261,7 @@ export function MessageBox({ topic, info, away, answerable, children }: { topic?
   return (
     <div className="box">
       {topic && info?.start && <StartCard topic={topic} start={info.start} />}
-      {topic && info && <Strip key={topic} topic={topic} info={info} />}
+      {topic && info && <Strip key={topic} topic={topic} info={info} away={away} />}
       {topic && info?.state === "approval" && !away && !answerable && <TerminalAnswer topic={topic} info={info} />}
       {children}
     </div>
