@@ -1,7 +1,11 @@
 //! Composer input handling, `@` mentions, sending, replies, card choices, and transcript scrolling.
-use super::{ChatView, ComposerAction, Dialog, Focus, Outcome, composer, model, transcript};
+use super::{
+    CardHit, ChatView, ComposerAction, Dialog, Focus, Outcome, Reading, composer, model, transcript,
+};
 use crossterm::event::KeyEvent;
 use std::collections::HashSet;
+use std::ops::Range;
+use std::time::Instant;
 use vendetta_kit::mentions;
 use vendetta_kit::models::AgentState;
 
@@ -276,37 +280,77 @@ impl ChatView {
         }
     }
 
+    /// The open chat's card a digit answers, as last drawn: the selected
+    /// message's, else the newest.
+    fn asking_card(&self) -> Option<&CardHit> {
+        let open = self.model.open.as_deref()?;
+        let drawn = self.drawn.as_ref().filter(|drawn| drawn.topic == open)?;
+        let selected = self.model.chats.get(open)?.view.selected.as_deref();
+        let cards = &drawn.transcript.cards;
+        selected
+            .and_then(|id| cards.iter().find(|card| card.message == id))
+            .or_else(|| cards.iter().rev().find(|card| !card.choices.is_empty()))
+    }
+
+    /// Notes when the card a digit answers came to stand there, once drawn.
+    pub(super) fn watch_card(&mut self) {
+        let moved = std::mem::take(&mut self.moved);
+        let known = self.asked.as_ref().map(|(card, _)| card);
+        let now = match (self.asking_card(), known) {
+            (Some(card), Some(known)) if card.same(known) => return,
+            (card, _) => card.cloned(),
+        };
+        // One the owner selected was on screen, read, when they did.
+        let selected = moved
+            && self
+                .model
+                .open
+                .as_deref()
+                .and_then(|open| self.model.chats.get(open)?.view.selected.as_deref())
+                .is_some_and(|id| now.as_ref().is_some_and(|card| card.message == id));
+        self.asked = now.map(|card| (card, (!selected).then(Instant::now)));
+    }
+
+    /// Whether `lines` are on screen, and whether all of them are: more than
+    /// fit are by their end.
+    fn in_sight(&self, lines: &Range<usize>) -> (bool, bool) {
+        let seen = self.drawn.as_ref().map_or(0..0, |drawn| drawn.seen.clone());
+        let ends = lines.end <= seen.end;
+        let whole = ends && lines.start >= seen.start;
+        (whole || (ends && lines.len() > seen.len()), whole)
+    }
+
     /// Picks a choice of the open chat's card by its number: the selected
-    /// message's card, else the newest.
+    /// message's card, else the newest. It answers only what is read: a card
+    /// out of sight is shown first, one that just came waits a moment, and
+    /// what allows a request not all on screen asks over all of it.
     pub(super) fn pick_card(&mut self, digit: char) -> bool {
         let Some(index) = digit.to_digit(10).filter(|d| *d > 0) else {
             return false;
         };
-        let Some(drawn) = &self.drawn else {
-            return false;
-        };
-        let selected = self
-            .model
-            .open
-            .as_deref()
-            .and_then(|t| self.model.chats.get(t))
-            .and_then(|ui| ui.view.selected.clone());
-        let card = selected
-            .and_then(|id| drawn.transcript.cards.iter().find(|c| c.message == id))
-            .or_else(|| {
-                drawn
-                    .transcript
-                    .cards
-                    .iter()
-                    .rev()
-                    .find(|c| !c.choices.is_empty())
-            });
-        let Some(card) = card.cloned() else {
+        // No digit is meant for a chat not drawn yet.
+        let drawn = self.drawn.as_ref().map(|drawn| &drawn.topic);
+        if drawn.is_none() || drawn != self.model.open.as_ref() {
+            return true;
+        }
+        let Some(card) = self.asking_card().cloned() else {
             return false;
         };
         let Some(choice) = card.choices.get(index as usize - 1) else {
             return false;
         };
+        let (in_sight, whole) = self.in_sight(&card.lines);
+        let held = self.asked.as_ref().is_some_and(|(asked, since)| {
+            asked.same(&card) && since.is_some_and(|at| at.elapsed() < self.answer_guard)
+        });
+        if held || !in_sight {
+            if !in_sight {
+                self.show_lines(&card.lines);
+                self.asked = Some((card, Some(Instant::now())));
+            }
+            self.model.toast = Some(("Read the card, then answer.".into(), true));
+            return true;
+        }
         if choice.role.as_deref() == Some("reply") {
             // Other / custom and the note: the reply to the card is the answer.
             self.model
@@ -328,13 +372,12 @@ impl ChatView {
             self.composer.reply_to = Some((card.message.clone(), question));
             self.composer.answering = true;
             self.focus = Focus::Composer;
-        } else if let Some((title, body)) = &choice.first {
+        } else if let Some(first) = choice.first.as_ref().filter(|f| f.always || !whole) {
             self.dialog = Some(Dialog::Press {
                 topic: card.topic.clone(),
                 message: card.message.clone(),
                 data: choice.data.clone(),
-                title: title.clone(),
-                body: body.clone(),
+                reading: Reading::new(first.question.clone(), &first.lines),
             });
         } else {
             if choice.toggles
@@ -417,6 +460,7 @@ impl ChatView {
             }
         };
         view.selected = Some(ids[next].0.clone());
+        self.moved = true;
         // Keep the selected message on screen.
         let range = &ids[next].1;
         let bottom = total.saturating_sub(view.scroll);
@@ -427,6 +471,21 @@ impl ChatView {
             view.scroll = total.saturating_sub(range.end);
         }
         self.generation += 1;
+    }
+
+    /// Scrolls the transcript so that `lines` end at its foot, above the
+    /// marker of what is below.
+    fn show_lines(&mut self, lines: &Range<usize>) {
+        let total = self
+            .drawn
+            .as_ref()
+            .map_or(0, |drawn| drawn.transcript.lines.len());
+        if let Some(topic) = self.model.open.clone() {
+            self.model.ui(&topic).view.scroll = total.saturating_sub(lines.end + 1);
+        }
+        if self.at_bottom() {
+            self.mark_read();
+        }
     }
 
     /// shows more of the messages held, then asks Vendetta for older ones.

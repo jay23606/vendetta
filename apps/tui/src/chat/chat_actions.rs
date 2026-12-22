@@ -263,6 +263,11 @@ impl ChatView {
             });
             super::reading::draw_chat_menu(frame, place.unwrap_or(area), menu);
         }
+        self.draw_open_dialog(frame);
+    }
+
+    /// The dialog the open chat holds, over a screen that shows it as a panel.
+    pub(crate) fn draw_open_dialog(&self, frame: &mut ratatui::Frame) {
         if let Some(dialog) = &self.dialog {
             self.draw_dialog(frame, dialog);
         }

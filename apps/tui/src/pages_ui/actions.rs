@@ -4,13 +4,12 @@ use super::{
     Screen, list, text, worker::Worker,
 };
 use crate::{
-    approvals::Request,
+    approvals::{Reading, Request},
     keys::Action,
     plugin_page::{self, Act},
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
-use std::cell::Cell;
 use vendetta_protocol::relayed::Approval;
 
 /// The items for an agent in overview `state`: each with its label and
@@ -101,9 +100,8 @@ impl Screen {
         {
             self.allowing = Some(Allowing {
                 agent,
+                reading: Reading::new(format!("Allow {} once?", request.tool), &request.lines),
                 request: request.clone(),
-                scroll: 0,
-                end: Cell::new(None),
             });
             return;
         }
@@ -122,17 +120,12 @@ impl Screen {
         let Some(allowing) = &mut self.allowing else {
             return;
         };
-        let end = allowing.end.get();
         match action {
-            Some(Action::Down) => {
-                allowing.scroll = allowing.scroll.saturating_add(1).min(end.unwrap_or(0));
-            }
-            Some(Action::Up) => allowing.scroll = allowing.scroll.saturating_sub(1),
-            Some(Action::PageDown) => {
-                allowing.scroll = allowing.scroll.saturating_add(10).min(end.unwrap_or(0));
-            }
-            Some(Action::PageUp) => allowing.scroll = allowing.scroll.saturating_sub(10),
-            Some(Action::Confirm) if end.is_some_and(|end| allowing.scroll >= end) => {
+            Some(Action::Down) => allowing.reading.scroll(1),
+            Some(Action::Up) => allowing.reading.scroll(-1),
+            Some(Action::PageDown) => allowing.reading.page(true),
+            Some(Action::PageUp) => allowing.reading.page(false),
+            Some(Action::Confirm) if allowing.reading.read() => {
                 if let Some(Allowing { agent, request, .. }) = self.allowing.take()
                     && self.answering.is_none()
                 {

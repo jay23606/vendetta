@@ -5546,6 +5546,16 @@ fn the_previews_chat_takes_every_key_the_chats_view_does() {
     assert!(app.chats_shown);
     let open = app.chats.as_ref().and_then(|c| c.open()).unwrap();
     assert!(open.master, "{:?}", open.title);
+    // What a key asks first shows over the screen: nothing is confirmed unseen.
+    let mut app = writing();
+    let ctrl_x = crossterm::event::KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+    app.chat_panel_event(Event::Key(ctrl_x), terminals, &None)
+        .unwrap();
+    let screen = rendered(&mut app, 160, 40);
+    assert!(
+        screen.contains("Its conversation stays and can be resumed."),
+        "{screen}"
+    );
     // Backspace (Back) returns to the agents.
     let mut app = writing();
     app.chat_panel_event(key(KeyCode::Backspace), terminals, &None)

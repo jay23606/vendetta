@@ -298,7 +298,7 @@ BOB = {'name': 'bob', 'display_name': 'Bob'}
 CARA = {'name': 'cara', 'display_name': 'Cara'}
 APPROVAL_ID = 'approval-7'
 # The approval's command: more lines than a folded card shows.
-COMMAND = '\n'.join(f'echo step {n}' for n in range(1, 9))
+COMMAND = '\n'.join(f'echo step {n}' for n in range(1, 21))
 # A manager's team update, in the relay's words, and its reply after it.
 TEAM_LINK = 'vendetta://conversation/92614b885afe44d1b07ffb3ab2c30a71'
 TEAM_UPDATE = (
@@ -1236,7 +1236,7 @@ def main():
             second = subprocess.run(
                 [*tmux, 'new-window', '-P', '-F', '#{pane_id}', '-t', 'home:', '-n', 'asker',
                  '-e', f'VENDETTA_TUI_APP_URL=ws://127.0.0.1:{app_port}/v1', '-e', f'VENDETTA_TUI_APP_TOKEN={token}',
-                 '-e', f'VENDETTA_TEST_LIST_HOLD_MS={HOLD_MS}',
+                 '-e', f'VENDETTA_TEST_LIST_HOLD_MS={HOLD_MS}', '-e', 'VENDETTA_TEST_ANSWER_GUARD_MS=0',
                  shlex.join([str(TUI), '--socket', str(sock), '--config', str(config), '--chats'])],
                 env=env, capture_output=True, text=True, check=True).stdout.strip()
             asker = Pane(tmux, second, client)
@@ -1325,15 +1325,23 @@ def main():
             print('PASS Other quotes the question over the box, sends the words as the answer, '
                   'and gives the keys back to the chat')
 
-            # An approval: the tool, its folded command, and the apps' choices; 1 allows it once.
+            # An approval: the tool, its folded command, and the apps' choices; 1 opens all of it,
+            # and Enter allows it once.
             asker.keys('Escape')
             open_chat('Approver')
-            card = asker.shows('Bash', 'Needs approval', 'Clear the seed trays', 'echo step 4', '4 more lines',
-                               'Allow once', 'Deny', description='The approval card did not show')
-            assert 'echo step 5' not in card, f'The command was not folded:\n{card}'
+            card = asker.shows('Bash', 'Needs approval', 'Clear the seed trays', 'echo step 12', '8 more lines',
+                               'Allow once…', 'Deny', description='The approval card did not show')
+            assert 'echo step 13' not in card, f'The command was not folded:\n{card}'
             allow = next(re.search(r'(\d)\D*Allow once', line).group(1) for line in card.splitlines()
                          if re.search(r'\d\D*Allow once', line))
             asker.keys(allow)
+            asker.shows('Allow Bash once?', 'echo step 13', description='The digit did not open the request in full')
+            assert not stand_in.called('answer_agent_approval')
+            # As far down as it goes: Enter allows it once its end was on screen.
+            for _ in range(3):
+                asker.keys('PageDown')
+            asker.shows('echo step 20', description='The request did not scroll to its end')
+            asker.keys('Enter')
             wait(lambda: stand_in.called('answer_agent_approval'),
                  lambda: f'No approval answer reached the worker: {stand_in.errors[-10:]}')
             asker.until(lambda text: re.search(r'Allowed.*Bash', text) and 'Allow once' not in text,
@@ -1341,7 +1349,7 @@ def main():
             approvals = stand_in.called('answer_agent_approval')
             assert len(approvals) == 1 and approvals[0]['allow'] is True, approvals
             print('PASS an approval card shows the tool and its folded command with Allow once and Deny; '
-                  'a digit allows it once and the card resolves')
+                  'a digit opens it in full, Enter allows it once, and the card resolves')
 
             # A photo: a pasted path goes with the message; the worker gets it once.
             subprocess.run([*tmux, 'set-buffer', '-b', 'photo', str(photo)], env=env, check=True)

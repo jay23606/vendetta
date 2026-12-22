@@ -36,6 +36,8 @@ use session::{Link, Plan, Session};
 use std::collections::HashSet;
 use std::sync::mpsc;
 
+use crate::approvals::Reading;
+use cards::CardHit;
 use composer::{Composer, ComposerAction};
 use keymap::{ChatAction, ChatKeys};
 
@@ -81,13 +83,12 @@ enum Dialog {
     Managers(chat_actions::Managers),
     /// Snooze's choices, and a typed time.
     Snooze(snooze::Snooze),
-    /// A card's button that asks first: its words, then what pressing it sends.
+    /// A card's button that asks first: what is read, then what pressing it sends.
     Press {
         topic: Option<String>,
         message: String,
         data: String,
-        title: String,
-        body: String,
+        reading: Reading,
     },
     /// A chat menu action that asks first: its words, then the request.
     Confirm {
@@ -223,6 +224,8 @@ struct Drawn {
     transcript: transcript::Transcript,
     /// The window cut older held messages off.
     earlier: bool,
+    /// Which of its lines are on screen, no note or marker over them.
+    seen: std::ops::Range<usize>,
 }
 
 pub(crate) struct ChatView {
@@ -276,6 +279,13 @@ pub(crate) struct ChatView {
     /// Bumped whenever the open chat's transcript must be built again.
     generation: u64,
     drawn: Option<Drawn>,
+    /// The card a digit answered when last drawn, and since when it stands there:
+    /// none for one the owner selected.
+    asked: Option<(CardHit, Option<std::time::Instant>)>,
+    /// The owner moved the selection since the last frame.
+    moved: bool,
+    /// How long a card that just came takes no digit.
+    answer_guard: std::time::Duration,
     /// The transcript's height when last drawn.
     height: usize,
     /// Where the transcript and the list were last drawn, for the wheel.
@@ -312,6 +322,16 @@ fn hold() -> std::time::Duration {
     })
 }
 const WARNING: std::time::Duration = std::time::Duration::from_secs(9);
+/// How long a card that just came takes no digit, so one meant for what was
+/// there never answers it; tests set `VENDETTA_TEST_ANSWER_GUARD_MS`.
+fn answer_guard() -> std::time::Duration {
+    std::time::Duration::from_millis(
+        std::env::var("VENDETTA_TEST_ANSWER_GUARD_MS")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .unwrap_or(vendetta_kit::constants::ANSWER_GUARD_MS as u64),
+    )
+}
 
 /// Makes the web links shown OSC 8 hyperlinks, a cell at a time so any
 /// cell the terminal redraws alone stays one: terminals that read them open
@@ -377,6 +397,9 @@ impl ChatView {
             drafts: drafts::Drafts::default(),
             generation: 0,
             drawn: None,
+            asked: None,
+            moved: false,
+            answer_guard: answer_guard(),
             height: 0,
             transcript_area: Rect::default(),
             list_area: Rect::default(),
@@ -556,6 +579,7 @@ impl ChatView {
             &crate::config::Config::default(),
             None,
         );
+        view.answer_guard = std::time::Duration::ZERO;
         view.rebuild();
         view
     }

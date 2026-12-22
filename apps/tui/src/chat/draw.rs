@@ -189,9 +189,7 @@ impl ChatView {
             ),
         };
         frame.render_widget(Paragraph::new(line), bottom);
-        if let Some(dialog) = &self.dialog {
-            self.draw_dialog(frame, dialog);
-        }
+        self.draw_open_dialog(frame);
         if self.help {
             let pages = nav::help_rows(
                 &self.nav_letters(),
@@ -668,6 +666,7 @@ impl ChatView {
                 generation: self.generation,
                 transcript: built,
                 earlier,
+                seen: 0..0,
             });
             self.want_previews(wanted);
         }
@@ -732,6 +731,13 @@ impl ChatView {
         }
         frame.render_widget(Paragraph::new(shown), area);
         hyperlinks(frame.buffer_mut(), area, &origin, &drawn.transcript.links);
+        // The marker below covers the last line while scrolled.
+        let first = origin.iter().flatten().next().copied().unwrap_or(end);
+        let last = end.saturating_sub(usize::from(scroll > 0)).max(first);
+        if let Some(drawn) = &mut self.drawn {
+            drawn.seen = first..last;
+        }
+        self.watch_card();
         if scroll > 0 {
             let below = Rect {
                 y: area.y + area.height.saturating_sub(1),
@@ -854,7 +860,17 @@ impl ChatView {
                     true,
                 )
             }
-            Dialog::Confirm { title, body, .. } | Dialog::Press { title, body, .. } => (
+            Dialog::Press { reading, .. } => {
+                return reading.draw(frame, |read| {
+                    let next = if read {
+                        ("Enter".to_owned(), "allow")
+                    } else {
+                        ("↓".to_owned(), "more")
+                    };
+                    crate::dialog::hints(&[next, ("Esc".to_owned(), "cancel")])
+                });
+            }
+            Dialog::Confirm { title, body, .. } => (
                 title.as_str(),
                 format!("{body}\n\nEnter or y confirm · Esc cancel"),
                 true,

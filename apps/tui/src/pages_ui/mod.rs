@@ -6,7 +6,7 @@
 //! `ui_call`. An agent card is the chooser's own: open, message, answer,
 //! interrupt, and the tree's stop, close, rename, schedule, and mute.
 use crate::{
-    approvals::Request,
+    approvals::{Reading, Request},
     dialog,
     keys::Action,
     plugin_page::{self, Look, On, View},
@@ -249,9 +249,7 @@ impl Answers {
 struct Allowing {
     agent: Chosen,
     request: Request,
-    scroll: u16,
-    /// How far it scrolls, as last drawn; none until then.
-    end: Cell<Option<u16>>,
+    reading: Reading,
 }
 
 /// A message for one agent, written in a box at the bottom.

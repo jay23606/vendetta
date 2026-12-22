@@ -8,6 +8,7 @@ use crate::dialog::{GREEN, MAUVE, PEACH, RED, YELLOW};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::HashSet;
+use std::ops::Range;
 use vendetta_app_wire::{Answered, ButtonRole, Question};
 use vendetta_kit::approval;
 use vendetta_kit::models::Message;
@@ -20,7 +21,21 @@ use vendetta_kit::rows::QuestionThread;
 pub(crate) struct CardHit {
     pub message: String,
     pub topic: Option<String>,
+    /// The question its choices answer: another one makes it another card.
+    pub asks: String,
     pub choices: Vec<Choice>,
+    /// The transcript's lines it is drawn on, its message's words included.
+    pub lines: Range<usize>,
+}
+
+impl CardHit {
+    /// It asks what `other` did, wherever each is drawn.
+    pub(crate) fn same(&self, other: &CardHit) -> bool {
+        self.message == other.message
+            && self.topic == other.topic
+            && self.asks == other.asks
+            && self.choices == other.choices
+    }
 }
 
 /// One button: the `press` data and role it sends.
@@ -32,8 +47,17 @@ pub(crate) struct Choice {
     /// A multi-select option: a press ticks it here, as the router answers
     /// a toggle only with a toast.
     pub toggles: bool,
-    /// What is asked before it is sent, the question and what stands beneath.
-    pub first: Option<(String, String)>,
+    /// What is asked before it is sent.
+    pub first: Option<First>,
+}
+
+/// What pressing an approval's Allow asks first, all of the request beneath it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct First {
+    pub question: String,
+    pub lines: Vec<String>,
+    /// Always, as its card doesn't show all of it; else only while the screen doesn't.
+    pub always: bool,
 }
 
 fn role_name(role: Option<ButtonRole>) -> Option<String> {
@@ -240,7 +264,9 @@ pub(crate) fn question_card(
     let hit = (buttons && !choices.is_empty()).then(|| CardHit {
         message: message.id.clone(),
         topic: message.topic.clone(),
+        asks: page.prompt.clone(),
         choices,
+        lines: 0..0,
     });
     (card.lines, hit)
 }
@@ -248,7 +274,7 @@ pub(crate) fn question_card(
 /// A permission dialog: open, its tool, what it is for, its command, edit and
 /// other arguments folded unless `opened`, why it asks, and its buttons when `buttons`
 /// (`question::shows_buttons`); settled, one line saying how it ended, its body too once `opened`.
-/// One that can't show all of its call says so, and allowing it asks first.
+/// One that doesn't show all of its call is allowed only after it was read: its Allow ends in `…`.
 pub(crate) fn approval_card(
     message: &Message,
     opened: bool,
@@ -333,6 +359,15 @@ pub(crate) fn approval_card(
     }
     let mut choices = Vec::new();
     if shown.open && buttons {
+        let always = shown.partial.is_some() || (shown.folds() && !opened);
+        let mut all = crate::approvals::lines(dialog, &shown);
+        let question = match &shown.partial {
+            Some(partial) => {
+                all.splice(0..0, [partial.note.clone(), String::new()]);
+                partial.confirm.clone()
+            }
+            None => format!("Allow {} once?", shown.tool),
+        };
         let pressed: Vec<_> = message.buttons.iter().flatten().collect();
         let primary = pressed
             .iter()
@@ -341,18 +376,23 @@ pub(crate) fn approval_card(
             .iter()
             .enumerate()
             .map(|(index, button)| {
-                let partial = shown.partial.as_ref();
+                let first = (!button.text.to_lowercase().contains("deny")).then(|| First {
+                    question: question.clone(),
+                    lines: all.clone(),
+                    always,
+                });
+                let more = if first.is_some() && always { "…" } else { "" };
+                let label = format!("{}{more}", button.text);
                 choices.push(Choice {
-                    label: button.text.clone(),
+                    label: label.clone(),
                     data: button.data.clone(),
                     role: role_name(button.role),
                     toggles: false,
-                    first: partial
-                        .filter(|_| !button.text.to_lowercase().contains("deny"))
-                        .map(|partial| (partial.confirm.clone(), partial.note.clone())),
+                    first,
                 });
-                let first = Some(index) == primary && button.role != Some(ButtonRole::Destructive);
-                (choices.len(), button.text.clone(), first, button.role)
+                let primary =
+                    Some(index) == primary && button.role != Some(ButtonRole::Destructive);
+                (choices.len(), label, primary, button.role)
             })
             .collect();
         card.buttons(&numbered);
@@ -361,7 +401,9 @@ pub(crate) fn approval_card(
     let hit = (!choices.is_empty()).then(|| CardHit {
         message: message.id.clone(),
         topic: message.topic.clone(),
+        asks: message.text.clone(),
         choices,
+        lines: 0..0,
     });
     (card.lines, hit)
 }
@@ -528,7 +570,9 @@ pub(crate) fn choice_buttons(message: &Message, width: usize) -> (Vec<Line<'stat
     let hit = CardHit {
         message: message.id.clone(),
         topic: message.topic.clone(),
+        asks: message.text.clone(),
         choices,
+        lines: 0..0,
     };
     (card.lines, hit)
 }
@@ -579,7 +623,10 @@ mod tests {
             ]
         );
         let hit = hit.unwrap();
-        assert_eq!(hit.message, "7");
+        assert_eq!(
+            (hit.message.as_str(), hit.asks.as_str()),
+            ("7", "Where is it shown?")
+        );
         assert_eq!(hit.topic.as_deref(), Some("t1"));
         let data: Vec<&str> = hit.choices.iter().map(|c| c.data.as_str()).collect();
         assert_eq!(data, ["q:1", "q:2", "q:o", "q:s"]);
@@ -637,12 +684,26 @@ mod tests {
                 "┃ + B",
                 "┃ … 10 more lines",
                 "┃ Edits need approval",
-                "┃ 1 [Allow]   2 [Deny]",
+                "┃ 1 [Allow…]   2 [Deny]",
             ]
         );
-        assert_eq!(hit.unwrap().choices.len(), 2);
-        let (opened, _) = approval_card(&approval(None), true, true, 40);
-        assert!(text(&opened).contains(&"┃ + K".to_owned()));
+        let first = |hit: Option<CardHit>| -> Vec<Option<First>> {
+            hit.unwrap().choices.into_iter().map(|c| c.first).collect()
+        };
+        let folded = first(hit);
+        let asked = folded[0].as_ref().unwrap();
+        assert_eq!(
+            (asked.question.as_str(), asked.always),
+            ("Allow Edit once?", true)
+        );
+        // All of it, whatever the card shows: 22 lines of the edit, its file and why.
+        assert_eq!(asked.lines.len(), 24);
+        assert_eq!(folded[1], None);
+        let (opened, hit) = approval_card(&approval(None), true, true, 40);
+        let shown = text(&opened);
+        assert!(shown.contains(&"┃ + K".to_owned()));
+        assert_eq!(shown.last().unwrap(), "┃ 1 [Allow]   2 [Deny]");
+        assert!(!first(hit)[0].as_ref().unwrap().always);
     }
 
     #[test]
@@ -670,22 +731,27 @@ mod tests {
                 "┃ ╰──────────────────────────────────────────╯",
                 "┃ ⓘ Not all of this request is shown here. The",
                 "┃   agent’s terminal shows it whole.",
-                "┃ 1 [Allow]   2 [Deny]",
+                "┃ 1 [Allow…]   2 [Deny]",
             ]
         );
-        let first: Vec<_> = hit
-            .unwrap()
-            .choices
-            .into_iter()
-            .map(|choice| choice.first.map(|(question, _)| question))
-            .collect();
+        let choices = hit.unwrap().choices;
+        let first = choices[0].first.as_ref().unwrap();
+        assert!(first.always);
+        assert_eq!(first.question, "Allow a request you can’t see all of?");
         assert_eq!(
-            first,
+            first.lines,
             [
-                Some("Allow a request you can’t see all of?".to_owned()),
-                None
+                "Not all of this request is shown here. The agent’s terminal shows it whole.",
+                "",
+                "Say *hi*",
+                "/a_b_c",
+                "echo **hi**",
+                "```",
+                "rm x",
+                "cwd: /etc",
             ]
         );
+        assert_eq!(choices[1].first, None);
     }
 
     #[test]

@@ -482,6 +482,12 @@ impl App {
                 .wrap(Wrap { trim: true }),
             layout[3],
         );
+        // What the preview's chat asks shows over the whole screen, as in Chats.
+        if self.chat_panel_shown()
+            && let Some(chats) = &self.chats
+        {
+            chats.draw_open_dialog(frame);
+        }
         match &self.mode {
             Mode::Help => {
                 // Each harness the worker lists, two to a line.

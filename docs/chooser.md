@@ -196,12 +196,15 @@ In the message box:
 | Alt+e / Alt+Shift+E | The chat's full height / `$VISUAL` or `$EDITOR` |
 | Esc | Drop a reply, then leave the box |
 
-In a chat, a number answers a question card's option, and **Other / custom** puts your
-answer in the box under the question. Attachments show as chips above the box (↑ picks
-one, Del removes it): photos up to 8 MiB, other files up to 256 MiB. In Kitty, and tmux
-inside Kitty with passthrough on, photos show inline. A draft stays with its chat across
-restarts. **Usage & context** shows the model, context, tokens, and plan limits; `m` and
-`e` there switch a running Claude or omp agent's model and effort.
+In a chat, a number answers the card on screen, a question's option or an approval's
+button; a card out of sight is shown first, and one that just came takes no number for a
+moment. An approval its card or the screen cuts opens in full, and Enter allows it at its
+end. **Other / custom** puts your answer in the box under the question. Attachments show
+as chips above the box (↑ picks one, Del removes it): photos up to 8 MiB, other files up
+to 256 MiB. In Kitty, and tmux inside Kitty with passthrough on, photos show inline. A
+draft stays with its chat across restarts. **Usage & context** shows the model, context,
+tokens, and plan limits; `m` and `e` there switch a running Claude or omp agent's model
+and effort.
 
 Reading: ↑/↓ select a message, PgUp/PgDn and the wheel scroll, End jumps to the newest.
 `.` on a message lists what to do with it: copy its text, a code block, or a link, open a
@@ -218,8 +221,8 @@ or **Alt+q** returns. An agent in a sandbox, shared with you, or on another work
 its screen once a second, read-only. An agent in no terminal shows its chat.
 
 **Alt+v** shows the selected agent's chat instead, with its message box, as Chats draws
-it; a digit answers a question's or approval's button. A team update is a card with one
-row per member. `[tui.preview] show = "chat"` shows the chat first.
+it; a number answers its cards there too. A team update is a card with one row per member.
+`[tui.preview] show = "chat"` shows the chat first.
 
 ## Activity history
 

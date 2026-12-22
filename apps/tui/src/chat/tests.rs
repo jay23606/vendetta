@@ -29,6 +29,7 @@ pub(crate) fn view(frames: &[Value]) -> ChatView {
         &crate::config::Config::default(),
         None,
     );
+    view.answer_guard = std::time::Duration::ZERO;
     view.rebuild();
     view
 }
@@ -754,28 +755,194 @@ fn a_multi_select_press_ticks_its_option_until_the_card_changes() {
     assert!(ticks(&mut view).iter().all(|line| line.contains("[ ]")));
 }
 
-#[test]
-fn allowing_a_request_not_all_shown_asks_first_and_denying_it_does_not() {
+/// The question fixture's chat, its card an approval of `asked` instead.
+fn approving(asked: Value) -> Vec<Value> {
     let mut frames = fixture("question.json")[..3].to_vec();
     let message = frames[2]["message"].as_object_mut().unwrap();
     message.remove("question");
-    message.insert(
-        "approval".into(),
-        json!({"tool": "Bash", "code": "ls…", "partial": true, "answerable": {"by": "now"}}),
-    );
+    message.insert("approval".into(), asked);
     message.insert(
         "buttons".into(),
         json!([[{"text": "Allow once", "data": "a:y"},
             {"text": "Deny", "data": "a:n", "role": "destructive"}]]),
     );
+    frames
+}
+
+/// `count` numbered lines of a command.
+fn steps(count: usize) -> String {
+    let steps: Vec<String> = (1..=count).map(|n| format!("step {n}.")).collect();
+    steps.join("\n")
+}
+
+/// What the card's buttons sent.
+fn pressed(view: &ChatView) -> Vec<Value> {
+    let sent = view.model.outbox.iter().filter(|f| f["type"] == "press");
+    sent.map(|f| f["data"].clone()).collect()
+}
+
+#[test]
+fn a_request_its_card_folds_is_read_in_full_before_a_digit_allows_it() {
+    let asked = json!({"tool": "Bash", "code": steps(40), "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("28 more lines") && shown.contains("1 [Allow once…]   2 [Deny]"),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Char('1'));
+    // Nothing is allowed before it was drawn, nor before its end was.
+    press(&mut view, KeyCode::Enter);
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("Allow Bash once?") && !shown.contains("step 40."),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Enter);
+    press(&mut view, KeyCode::Char('y'));
+    assert!(view.dialog.is_some() && pressed(&view).is_empty());
+    press(&mut view, KeyCode::PageDown);
+    assert!(
+        drawn(&mut view, 100, 30)
+            .join("\n")
+            .contains("Enter\u{a0}allow")
+    );
+    press(&mut view, KeyCode::Enter);
+    assert_eq!(pressed(&view), ["a:y"]);
+    // Denying needs no reading.
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(pressed(&view), ["a:y", "a:n"]);
+}
+
+#[test]
+fn enter_opens_a_folded_request_and_a_digit_allows_it_where_all_of_it_is_on_screen() {
+    let asked = json!({"tool": "Bash", "code": steps(20), "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 40);
+    press(&mut view, KeyCode::Up);
+    press(&mut view, KeyCode::Enter);
+    let shown = drawn(&mut view, 100, 40).join("\n");
+    assert!(
+        shown.contains("step 20.") && shown.contains("1 [Allow once] "),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Char('1'));
+    assert!(view.dialog.is_none());
+    assert_eq!(pressed(&view), ["a:y"]);
+    // On a screen shorter than it, only its end shows: it is read first.
+    view.model.outbox.clear();
+    drawn(&mut view, 100, 20);
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 20).join("\n");
+    assert!(shown.contains("Allow Bash once?"), "{shown}");
+    assert!(pressed(&view).is_empty());
+}
+
+#[test]
+fn a_digit_brings_a_card_out_of_sight_back_before_it_answers_it() {
+    let asked = json!({"tool": "Bash", "code": "rm -rf build", "answerable": {"by": "now"}});
+    let mut frames = approving(asked);
+    // It asked, then the agent said more than a screen holds.
+    let mut later = frames[2].clone();
+    later["seq"] = json!(13);
+    later["message"] = json!({"id": "999", "topic": "t1", "from": "agent", "ts": 1700000100000u64,
+        "kind": "text", "format": "markdown", "text": steps(60).replace('\n', "\n\n")});
+    frames.push(later);
     let mut view = view(&frames);
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("step 60.") && !shown.contains("rm -rf"),
+        "{shown}"
+    );
+    press(&mut view, KeyCode::Char('1'));
+    assert!(pressed(&view).is_empty());
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    for part in [
+        "rm -rf build",
+        "1 [Allow once]",
+        "Read the card, then answer.",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    press(&mut view, KeyCode::Char('1'));
+    assert_eq!(pressed(&view), ["a:y"]);
+}
+
+#[test]
+fn a_card_that_just_came_takes_no_digit_for_a_moment() {
+    let asked =
+        |code: &str| approving(json!({"tool": "Bash", "code": code, "answerable": {"by": "now"}}));
+    let mut view = view(&asked("ls"));
+    let long = std::time::Duration::from_secs(600);
+    view.answer_guard = long;
+    // The key that opens a chat, pressed twice, answers nothing there.
+    press(&mut view, KeyCode::Char('1'));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert!(pressed(&view).is_empty());
+    assert!(
+        drawn(&mut view, 100, 30)
+            .join("\n")
+            .contains("Read the card, then answer.")
+    );
+    // It stood there long enough; then another took its place.
+    let old = |view: &mut ChatView| {
+        view.asked.as_mut().unwrap().1 = std::time::Instant::now().checked_sub(long);
+    };
+    old(&mut view);
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert_eq!(pressed(&view), ["a:y"]);
+    view.model.outbox.clear();
+    let mut next = asked("rm -rf /")[2].clone();
+    (next["type"], next["seq"]) = (json!("edit"), json!(13));
+    view.absorb(Incoming::Frame(next), &mut Changed::default());
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert!(pressed(&view).is_empty());
+    // One the owner selects is read already.
+    old(&mut view);
+    view.asked.as_mut().unwrap().0.message = "another".into();
+    press(&mut view, KeyCode::Up);
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Char('1'));
+    assert_eq!(pressed(&view), ["a:y"]);
+}
+
+#[test]
+fn a_request_read_in_full_shows_all_it_asks() {
+    let asked = json!({"tool": "Bash", "title": "Clear up", "code": steps(16),
+        "args": "cwd: /etc", "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    press(&mut view, KeyCode::Up);
+    press(&mut view, KeyCode::Char('.'));
+    let menu = view.menu.as_mut().unwrap();
+    menu.at = menu
+        .entries
+        .iter()
+        .position(|e| e.label == "Read in full")
+        .unwrap();
+    press(&mut view, KeyCode::Enter);
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    for part in ["Clear up", "step 16.", "cwd: /etc"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn allowing_a_request_not_all_shown_asks_first_and_denying_it_does_not() {
+    let asked =
+        json!({"tool": "Bash", "code": "ls…", "partial": true, "answerable": {"by": "now"}});
+    let mut view = view(&approving(asked));
     press(&mut view, KeyCode::Char('1'));
     drawn(&mut view, 100, 30);
     view.model.outbox.clear();
-    let pressed = |view: &ChatView| -> Vec<Value> {
-        let sent = view.model.outbox.iter().filter(|f| f["type"] == "press");
-        sent.map(|f| f["data"].clone()).collect()
-    };
     press(&mut view, KeyCode::Char('1'));
     let shown = drawn(&mut view, 100, 30).join("\n");
     assert!(
@@ -786,6 +953,7 @@ fn allowing_a_request_not_all_shown_asks_first_and_denying_it_does_not() {
     press(&mut view, KeyCode::Esc);
     assert!(view.dialog.is_none() && pressed(&view).is_empty());
     press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
     press(&mut view, KeyCode::Enter);
     assert_eq!(pressed(&view), ["a:y"]);
     press(&mut view, KeyCode::Char('2'));

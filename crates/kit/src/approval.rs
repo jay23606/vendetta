@@ -60,6 +60,15 @@ pub struct ApprovalCard {
     pub note: Option<String>,
 }
 
+impl ApprovalCard {
+    /// Whether some of it shows only once the card is opened.
+    pub fn folds(&self) -> bool {
+        self.code_folded.is_some()
+            || self.args_folded.is_some()
+            || (self.diff_folded as usize) < self.diff.len()
+    }
+}
+
 /// The words of a card that can't show all of its call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]

@@ -642,9 +642,26 @@ impl<T: Clone> Menu<T> {
     }
 }
 
-/// A yes/no question with its consequences, confirmed with the configured key; how far its text
-/// still scrolls.
-pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: u16) -> u16 {
+/// A yes/no question with its consequences, confirmed with the configured key.
+pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: u16) {
+    reading(frame, title, text, scroll, |ends| {
+        let mut hints = vec![(Action::Confirm, "confirm"), (Action::Cancel, "back")];
+        if !ends {
+            hints.insert(0, (Action::Down, "more"));
+        }
+        action_hints(keys, &hints)
+    });
+}
+
+/// A question over `text`, `scroll` rows down, and its keys, told whether the
+/// text's end shows: how far it scrolls, and the rows of it that show.
+pub fn reading(
+    frame: &mut Frame,
+    title: &str,
+    text: &str,
+    scroll: u16,
+    keys: impl FnOnce(bool) -> Line<'static>,
+) -> (u16, u16) {
     let screen = frame.area();
     let width = width_for(screen.width, 76);
     let paragraph = Paragraph::new(text.to_owned()).wrap(Wrap { trim: false });
@@ -659,13 +676,8 @@ pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: 
             .scroll((scroll.min(max), 0)),
         areas[0],
     );
-    let more = (Action::Down, "more");
-    let mut hints = vec![(Action::Confirm, "confirm"), (Action::Cancel, "back")];
-    if scroll < max {
-        hints.insert(0, more);
-    }
-    frame.render_widget(Paragraph::new(action_hints(keys, &hints)), areas[1]);
-    max
+    frame.render_widget(Paragraph::new(keys(scroll >= max)), areas[1]);
+    (max, areas[0].height)
 }
 
 #[cfg(test)]

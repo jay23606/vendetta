@@ -234,8 +234,8 @@ impl ChatView {
     }
 
     /// Enter on the selected folded run, live edit card, expandable tool row,
-    /// settled approval, or answered question opens or closes it; true when it
-    /// was one.
+    /// approval settled or longer than its card shows, or answered question
+    /// opens or closes it; true when it was one.
     pub(super) fn toggle_selected(&mut self) -> bool {
         let Some(topic) = self.model.open.clone() else {
             return false;
@@ -275,7 +275,10 @@ impl ChatView {
                     vendetta_kit::rows::is_resolved_question(&message)
                         || transcript::is_team_update(&message)
                         || message.answered.is_some()
-                        || (message.approval.is_some() && !pending)
+                        || message
+                            .approval
+                            .as_ref()
+                            .is_some_and(|a| !pending || vendetta_kit::approval::card(a).folds())
                 });
         if !foldable {
             return false;
@@ -652,6 +655,11 @@ impl ChatView {
             MouseEventKind::ScrollDown => -3,
             _ => return,
         };
+        // What a dialog asks to be read scrolls, not the chat behind it.
+        if let Some(Dialog::Press { reading, .. }) = &mut self.dialog {
+            reading.scroll(-by as i32);
+            return;
+        }
         let at = ratatui::layout::Position::new(mouse.column, mouse.row);
         if self.transcript_area.contains(at) && self.model.open.is_some() {
             self.scroll(by);
@@ -802,7 +810,10 @@ impl ChatView {
                 self.dialog = None;
                 self.model.stop(&topic);
             }
-            Dialog::Press { .. } if confirm || key.code == KeyCode::Char('y') => {
+            // Only once its end was on screen.
+            Dialog::Press { reading, .. }
+                if (confirm || key.code == KeyCode::Char('y')) && reading.read() =>
+            {
                 if let Some(Dialog::Press {
                     topic,
                     message,
@@ -813,6 +824,13 @@ impl ChatView {
                     self.model.press(topic.as_deref(), &message, &data);
                 }
             }
+            Dialog::Press { reading, .. } => match key.code {
+                KeyCode::Down | KeyCode::Char('j') => reading.scroll(1),
+                KeyCode::Up | KeyCode::Char('k') => reading.scroll(-1),
+                KeyCode::PageDown | KeyCode::Char(' ') => reading.page(true),
+                KeyCode::PageUp => reading.page(false),
+                _ => {}
+            },
             Dialog::Confirm { .. } if confirm || key.code == KeyCode::Char('y') => {
                 if let Some(Dialog::Confirm {
                     topic,
