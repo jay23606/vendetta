@@ -149,6 +149,8 @@ struct CodeScale: DynamicProperty {
 
     var value: CGFloat { min(scaled / 100, 2) }
     var font: Font { .system(size: 12 * value, design: .monospaced) }
+    /// The blanks a wrapped line starts with, at the standard size at most.
+    var blanks: Font { .system(size: 12 * min(value, 1), design: .monospaced) }
     var numbers: Font { .system(size: 11 * value, design: .monospaced) }
     /// What stands between two lines.
     var between: CGFloat { CodeLine.between * value }
@@ -188,6 +190,7 @@ struct HunkHead: View {
     let header: String
     /// Right under its file's head, whose rule is the only one.
     var first = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let scale = CodeScale()
 
     /// `@@ -10,5 +12,8 @@ fn send(` as its numbers and what follows them.
@@ -211,7 +214,7 @@ struct HunkHead: View {
                 Text(place)
                     .font(scale.font)
                     .foregroundStyle(Quiet.muted)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
@@ -231,6 +234,8 @@ struct IndentedCode: View {
     var indent: String
     var rest: String
     var wraps = true
+    /// Their font, where the words' own is no text style.
+    var blanks: Font?
 
     var body: some View {
         let words = Text(rest).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
@@ -238,7 +243,8 @@ struct IndentedCode: View {
             words
         } else {
             AfterIndent(share: wraps ? 0.5 : 1) {
-                Text(indent).hidden()
+                // Wrapped, they grow no further than the standard size: in large letters the words need the room.
+                Text(indent).font(blanks).dynamicTypeSize(...(wraps ? DynamicTypeSize.large : .accessibility5)).hidden()
                 words
             }
         }
@@ -315,7 +321,7 @@ struct Code: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.add : line?.op == .removed ? Quiet.remove : Quiet.faint)
                 .padding(.trailing, 5)
-            IndentedCode(indent: indent, rest: rest, wraps: wraps).foregroundStyle(Quiet.ink)
+            IndentedCode(indent: indent, rest: rest, wraps: wraps, blanks: wraps ? scale.blanks : nil).foregroundStyle(Quiet.ink)
         }
         .font(scale.font)
         // Lines stand 21 points apart, wrapped or not.
@@ -534,13 +540,14 @@ struct MarksTray: View {
     var doc: DiffDocument
     var scope: UiScope
     @State private var open = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let drafts = model.pageMarks(scope.plugin, scope.pageID)
         let problem = doc.problem(drafts.marks)
         let count = drafts.marks.count
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            AdaptiveStack(spacing: 10) {
                 Button {
                     Haptics.select()
                     withAnimation(.snappy) { open.toggle() }
@@ -555,7 +562,7 @@ struct MarksTray: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("page-marks-toggle")
-                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Button {
                     model.sendPageMarks(scope.plugin, scope.pageID, scope.page)
                 } label: {
@@ -575,10 +582,11 @@ struct MarksTray: View {
                                 HStack(alignment: .top, spacing: 10) {
                                     MarkNumber(number: number + 1)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
-                                            .truncationMode(.head)
+                                        Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.head)
                                         Text(draft.note.isEmpty ? "No note" : draft.note).secondFont()
-                                            .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink).lineLimit(2)
+                                            .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink)
+                                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                     }
                                     Spacer(minLength: 0)
                                 }
