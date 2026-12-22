@@ -167,7 +167,7 @@
   ],
   "strips": [
     {"name": "a ready agent says nothing", "facts": {"state": "idle"}, "strip": null},
-    {"name": "an ended one neither", "facts": {"state": "exited", "step": "Tests"}, "strip": null},
+    {"name": "an ended one says so, whatever its plan held", "facts": {"state": "exited", "step": "Tests"}, "strip": {"state": "exited", "text": "Ended"}},
     {"name": "the plan's step first", "facts": {"state": "running", "step": "Wire the limiter", "call": {"name": "Edit", "detail": "src/session.ts"}, "sinceMs": 5}, "strip": {"state": "running", "text": "Wire the limiter", "sinceMs": 5}},
     {"name": "else the call it is on, a file by its name", "facts": {"state": "running", "call": {"name": "Edit", "detail": "src/model/session.ts"}, "sinceMs": 5}, "strip": {"state": "running", "text": "Editing session.ts", "sinceMs": 5}},
     {"name": "a command as it runs", "facts": {"state": "running", "call": {"name": "Bash", "detail": "cargo test"}}, "strip": {"state": "running", "text": "Running cargo test"}},

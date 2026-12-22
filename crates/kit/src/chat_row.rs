@@ -383,7 +383,7 @@ pub fn doing(call: &Call) -> String {
     }
 }
 
-/// None for an agent that is ready or gone: there is nothing to say.
+/// None for an agent that is ready: there is nothing to say.
 pub fn strip(facts: &StripFacts) -> Option<Strip> {
     let state = facts.state.unwrap_or(AgentState::Unknown);
     let say = |state, text: String, since_ms| {
@@ -439,7 +439,8 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
                 None,
             )
         }
-        AgentState::Idle | AgentState::Exited | AgentState::Unknown => None,
+        AgentState::Exited => say(state, state.label().to_owned(), None),
+        AgentState::Idle | AgentState::Unknown => None,
     }
 }
 
