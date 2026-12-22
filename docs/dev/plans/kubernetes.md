@@ -175,10 +175,10 @@ is stopped with it.
   nesting; nothing resets a clone that is there.
 - `remove` counts branches it could not read as unfetched, with or without a container, and asks
   for `--force`.
-- A running sandbox's branches are read by `exec`, on every runtime. A stopped one's, only when
-  removing, by `run_once`: a pod that sleeps and is exec'd, with a deadline of its own, cleaned up
-  by the next call if the provisioner died. It mounts the whole claim: a missing `subPath` would be
-  made as root.
+- A running sandbox's branches are read by `exec`, on every runtime; a stopped one's by `run_once`,
+  on a cluster only when removing: a pod that sleeps and is exec'd, with a deadline of its own,
+  cleaned up by the next call if the provisioner died. It mounts the whole claim: a missing
+  `subPath` would be made as root.
 - `add` names the storage driver and warns when it keeps the disk on one node or ignores its size.
 - A sandbox its cluster replaced (a drain, a crash) has no agent running: OWNER DECIDES whether the
   conversations that were open are resumed, as after an update.
