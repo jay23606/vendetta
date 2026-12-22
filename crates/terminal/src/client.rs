@@ -108,22 +108,19 @@ pub struct Terminals {
     settings: Arc<Settings>,
 }
 
-/// Every terminal's panes and viewports as it lists them, for who sees what.
+/// One terminal's panes and viewports as it lists them, for who sees what.
 pub struct Listing {
+    pub kind: String,
+    /// Whether it answered; one that did not has the panes it listed last.
+    pub answers: bool,
+    /// Whether its panes outlive the terminal the owner closes (tmux). Its
+    /// viewports are then clients, each drawing in a terminal of its own, not
+    /// windows it draws itself (Kitty).
+    pub persistent: bool,
     /// Among them a window showing another terminal's client, which
     /// [`Terminals::panes`] leaves out.
     pub panes: Vec<crate::Pane>,
-    pub viewers: Vec<Viewer>,
-}
-
-/// A viewport, and what draws it.
-#[derive(Clone, Debug)]
-pub struct Viewer {
-    pub viewport: Viewport,
-    /// Whether it is a client drawing in a terminal of its own, as those of a
-    /// terminal whose panes outlive it are (tmux), not a window its terminal
-    /// draws itself (Kitty).
-    pub client: bool,
+    pub viewports: Vec<Viewport>,
 }
 
 /// What the process holding the terminals decides for them.
@@ -776,9 +773,10 @@ impl Terminals {
         Ok(key)
     }
 
-    /// `backend`'s panes, or while it does not answer, those it had last.
-    fn panes_of(&self, kind: &str, backend: &dyn Backend) -> Vec<crate::Pane> {
-        match backend.panes() {
+    /// The panes a terminal of `kind` `listed`, or while it does not answer,
+    /// those it had last.
+    fn or_last(&self, kind: &str, listed: Result<Vec<crate::Pane>>) -> Vec<crate::Pane> {
+        match listed {
             Ok(found) => {
                 self.remember_panes(kind, &found);
                 found
@@ -787,31 +785,35 @@ impl Terminals {
         }
     }
 
-    /// Every terminal's panes and viewports, each terminal asked once.
-    pub fn listing(&self) -> Listing {
+    /// What every terminal lists, each asked once. Its viewports are read
+    /// before its panes, so a pane of its own that one of its clients draws in
+    /// is among them.
+    pub fn listings(&self) -> Vec<Listing> {
         let backends = self.backends();
-        let mut listing = Listing {
-            panes: Vec::new(),
-            viewers: Vec::new(),
-        };
-        for backend in &backends {
-            listing
-                .panes
-                .extend(self.panes_of(&backend.kind(), &**backend));
-            let client = backend.persistent();
-            listing.viewers.extend(
-                backend
-                    .viewports()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|viewport| Viewer { viewport, client }),
-            );
-        }
+        let mut listings: Vec<Listing> = backends
+            .iter()
+            .map(|backend| {
+                let kind = backend.kind();
+                let viewports = backend.viewports();
+                let panes = backend.panes();
+                Listing {
+                    answers: viewports.is_ok() && panes.is_ok(),
+                    persistent: backend.persistent(),
+                    panes: self.or_last(&kind, panes),
+                    viewports: viewports.unwrap_or_default(),
+                    kind,
+                }
+            })
+            .collect();
         let gone = self.gone_hosts(&backends);
-        listing
-            .panes
-            .extend(gone.into_iter().flat_map(|(_, panes)| panes));
-        listing
+        listings.extend(gone.into_iter().map(|(kind, panes)| Listing {
+            answers: false,
+            persistent: kind == crate::TMUX,
+            panes,
+            viewports: Vec::new(),
+            kind,
+        }));
+        listings
     }
 
     /// Every pane of every terminal, without agents placed in them.
@@ -821,7 +823,7 @@ impl Terminals {
         let mut viewports = Vec::new();
         for backend in &backends {
             let kind = backend.kind();
-            let found = self.panes_of(&kind, &**backend);
+            let found = self.or_last(&kind, backend.panes());
             if backends.len() > 1 {
                 viewports.extend(
                     backend

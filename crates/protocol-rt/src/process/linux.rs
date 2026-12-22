@@ -190,8 +190,8 @@ pub fn start_and_terminal(pid: u32) -> (String, bool) {
     .unwrap_or_default()
 }
 
-pub fn controlling_terminal(pid: u32) -> Option<u64> {
-    with_stat(pid, |fields| {
+pub fn controlling_terminal(pid: u32) -> Option<super::Terminal> {
+    let device = with_stat(pid, |fields| {
         fields
             .get(4)?
             .parse::<i64>()
@@ -199,41 +199,45 @@ pub fn controlling_terminal(pid: u32) -> Option<u64> {
             .filter(|tty| *tty != 0)
             .map(|tty| tty as u64)
     })
-    .flatten()
+    .flatten()?;
+    Some(super::Terminal {
+        device,
+        files: terminal_files(pid, device),
+    })
 }
 
-pub fn input_terminal(pid: u32) -> Option<u64> {
+pub fn input_terminal(pid: u32) -> Option<super::Terminal> {
     use std::os::unix::fs::FileTypeExt;
     // Through the descriptor itself, whatever its path names here.
     fs::metadata(format!("/proc/{pid}/fd/0"))
         .ok()
         .filter(|input| input.file_type().is_char_device())
-        .map(|input| input.rdev())
+        .map(|input| super::Terminal {
+            device: input.rdev(),
+            files: Some(input.dev()),
+        })
 }
 
-pub fn session_from_outside(pid: u32) -> bool {
-    let maker = with_stat(pid, |fields| fields.get(3)?.parse::<u32>().ok())
-        .flatten()
-        .and_then(info)
-        .map(|(parent, _)| parent);
-    made_outside(maker, super::uid(), real_uid)
-}
-
-/// Whether `maker`, a session leader's parent, is no process user `own` can
-/// start: 0 is one outside this PID namespace; 1 adopts any orphan, so it
-/// says nothing; root's is none of `own`'s, unless that is root too.
-fn made_outside(maker: Option<u32>, own: u32, user: impl Fn(u32) -> Option<u32>) -> bool {
-    match maker {
-        None | Some(1) => false,
-        Some(0) => true,
-        Some(maker) => own != 0 && user(maker) == Some(0),
+pub fn session_maker(pid: u32) -> Option<super::SessionMaker> {
+    let leader = with_stat(pid, |fields| fields.get(3)?.parse::<u32>().ok()).flatten()?;
+    match info(leader)?.0 {
+        0 => Some(super::SessionMaker::Outside),
+        // It adopts any orphan, whoever made its session.
+        1 => None,
+        maker => Some(super::SessionMaker::Process {
+            pid: maker,
+            user: real_uid(maker),
+            terminal: terminal(maker),
+        }),
     }
 }
 
 /// The kernel names a pseudo-terminal's master by the index of its
-/// `/dev/pts` entry, in `tty-index` of the holder's `fdinfo`.
-pub fn terminal_holders(pid: u32, device: u64) -> Vec<u32> {
-    let Some(index) = pts_index(device) else {
+/// `/dev/pts` entry, in `tty-index` of the holder's `fdinfo`. Each container
+/// has a device file system of its own, numbered from 0 as well, so the
+/// master must be of the terminal's.
+pub fn terminal_holders(pid: u32, terminal: super::Terminal) -> Vec<u32> {
+    let (Some(index), Some(files)) = (pts_index(terminal.device), terminal.files) else {
         return Vec::new();
     };
     let wanted = format!("tty-index:\t{index}");
@@ -243,7 +247,7 @@ pub fn terminal_holders(pid: u32, device: u64) -> Vec<u32> {
         .flatten()
         .and_then(|leader| with_stat(leader, |fields| fields.get(1)?.parse::<u32>().ok()).flatten())
         .filter(|parent| *parent > 1);
-    if let Some(holder) = likely.filter(|holder| holds(*holder, &wanted)) {
+    if let Some(holder) = likely.filter(|holder| holds(*holder, &wanted, files)) {
         return vec![holder];
     }
     let Ok(entries) = fs::read_dir("/proc") else {
@@ -252,7 +256,7 @@ pub fn terminal_holders(pid: u32, device: u64) -> Vec<u32> {
     entries
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-        .filter(|holder| holds(*holder, &wanted))
+        .filter(|holder| holds(*holder, &wanted, files))
         .collect()
 }
 
@@ -295,8 +299,46 @@ pub fn listening_paths(pid: u32) -> Option<Vec<PathBuf>> {
     )
 }
 
-/// Whether `holder` has open the pseudo-terminal master `wanted` names.
-fn holds(holder: u32, wanted: &str) -> bool {
+fn file_system(path: &str) -> Option<u64> {
+    fs::metadata(path).ok().map(|found| found.dev())
+}
+
+/// The device file system terminal `device`, which `pid` is on, is in: of
+/// its standard streams, else of the `/dev/pts` it sees, else of this
+/// process's.
+fn terminal_files(pid: u32, device: u64) -> Option<u64> {
+    (0..3)
+        .filter_map(|stream| fs::metadata(format!("/proc/{pid}/fd/{stream}")).ok())
+        .find(|stream| stream.rdev() == device)
+        .map(|stream| stream.dev())
+        .or_else(|| file_system(&format!("/proc/{pid}/root/dev/pts")))
+        .or_else(|| file_system("/dev/pts"))
+}
+
+/// A `/dev`: the file systems its `ptmx` and its `pts` are in.
+type Devices = (Option<u64>, Option<u64>);
+
+/// Whether a master whose file is in file system `master` is of a terminal in
+/// `files`: opened as that file system's own `ptmx`, or as the `ptmx` beside
+/// it, in the holder's `/dev` when it is of there, else in this process's.
+fn master_of(master: u64, holder: Devices, own: Devices, files: u64) -> bool {
+    master == files
+        || [holder, own]
+            .into_iter()
+            .find(|(ptmx, _)| *ptmx == Some(master))
+            .is_some_and(|(_, pts)| pts == Some(files))
+}
+
+fn devices(root: &str) -> Devices {
+    (
+        file_system(&format!("{root}/dev/ptmx")),
+        file_system(&format!("{root}/dev/pts")),
+    )
+}
+
+/// Whether `holder` has open the pseudo-terminal master `wanted` names, of a
+/// terminal in device file system `files`.
+fn holds(holder: u32, wanted: &str, files: u64) -> bool {
     let Ok(descriptors) = fs::read_dir(format!("/proc/{holder}/fd")) else {
         return false;
     };
@@ -311,6 +353,14 @@ fn holds(holder: u32, wanted: &str) -> bool {
                 descriptor.file_name().to_string_lossy()
             ))
             .is_ok_and(|info| info.lines().any(|line| line == wanted))
+            && fs::metadata(descriptor.path()).is_ok_and(|opened| {
+                master_of(
+                    opened.dev(),
+                    devices(&format!("/proc/{holder}/root")),
+                    devices(""),
+                    files,
+                )
+            })
     })
 }
 
@@ -759,18 +809,22 @@ pub fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_session_is_from_outside_by_who_made_it() {
-        // 20: root's; 30: this user's.
-        let user = |pid| Some(if pid == 20 { 0 } else { 1000 });
-        let outside = |maker, own| super::made_outside(maker, own, user);
-        assert!(outside(Some(0), 1000), "outside this PID namespace");
-        assert!(outside(Some(0), 0), "for root as well");
-        assert!(outside(Some(20), 1000), "a login service");
-        assert!(!outside(Some(30), 1000), "a program of the user's");
-        assert!(!outside(Some(1), 1000), "an orphan");
-        assert!(!outside(None, 1000), "unknown");
-        assert!(!outside(Some(20), 0), "root's own programs");
-        assert!(!super::made_outside(Some(20), 1000, |_| None), "unreadable");
+    fn a_master_is_of_the_terminals_own_device_file_system() {
+        // This host's /dev (9) and /dev/pts (29); a container's /dev/pts (70),
+        // whose ptmx is in it.
+        let (host, container) = ((Some(9), Some(29)), (Some(70), Some(70)));
+        let of = |master, holder, files| super::master_of(master, holder, host, files);
+        assert!(of(9, host, 29), "this host's, for its own terminal");
+        assert!(of(29, host, 29), "opened as /dev/pts/ptmx");
+        assert!(!of(70, container, 29), "a container's of the same index");
+        assert!(of(70, container, 70), "for that container's terminal");
+        assert!(!of(9, host, 70));
+        // Another /dev/pts beside the same /dev, and a master handed to a
+        // process that sees another /dev.
+        assert!(!of(9, (Some(9), Some(80)), 29));
+        assert!(of(9, (Some(9), Some(80)), 80));
+        assert!(of(9, container, 29));
+        assert!(!of(9, (None, None), 70));
     }
 
     #[test]

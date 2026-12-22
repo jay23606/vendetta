@@ -84,36 +84,58 @@ pub fn start_and_terminal(pid: u32) -> (String, bool) {
     imp::start_and_terminal(pid)
 }
 
-/// The device number of a process's controlling terminal; `None` when it
-/// has none or is gone.
-pub fn controlling_terminal(pid: u32) -> Option<u64> {
+/// A terminal as one process sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Terminal {
+    pub device: u64,
+    /// The device file system its file is in: each container has its own,
+    /// whose pseudo-terminals have the device numbers of the host's. `None`
+    /// when unknown, and on macOS, which has one.
+    pub files: Option<u64>,
+}
+
+/// A process's controlling terminal; `None` when it has none or is gone.
+pub fn controlling_terminal(pid: u32) -> Option<Terminal> {
     imp::controlling_terminal(pid)
 }
 
-/// The device number of the terminal on a process's standard input, which a
-/// tmux client draws in, whether or not it is its controlling terminal;
-/// `None` when that is no device, or cannot be read.
-pub fn input_terminal(pid: u32) -> Option<u64> {
+/// The terminal on a process's standard input, which a tmux client draws in,
+/// whether or not it is its controlling terminal; `None` when that is no
+/// device, or cannot be read.
+pub fn input_terminal(pid: u32) -> Option<Terminal> {
     if descriptor(pid, 0)? == std::path::Path::new("/dev/tty") {
         return controlling_terminal(pid);
     }
     imp::input_terminal(pid)
 }
 
-/// The processes holding the other end of pseudo-terminal `device`, which
+/// The processes holding the other end of pseudo-terminal `terminal`, which
 /// `pid` is on: the terminal, multiplexer, or `sshd` that draws it. Empty
 /// when none can be found.
-pub fn terminal_holders(pid: u32, device: u64) -> Vec<u32> {
-    imp::terminal_holders(pid, device)
+pub fn terminal_holders(pid: u32, terminal: Terminal) -> Vec<u32> {
+    imp::terminal_holders(pid, terminal)
 }
 
-/// Whether `pid`'s terminal session was made by a process this user cannot
-/// start: one root runs, as a login service or `login` does, or one outside
-/// this PID namespace, as the runtime that enters a container. Its terminal's
-/// holder is then hidden from this user. Always false on macOS, whose
-/// [`terminal_holders`] names that process.
-pub fn session_from_outside(pid: u32) -> bool {
-    imp::session_from_outside(pid)
+/// What made a process's terminal session: its session leader's parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionMaker {
+    /// A process outside this PID namespace, as the runtime that enters a
+    /// container from its host.
+    Outside,
+    Process {
+        pid: u32,
+        /// Its real user, when it can be read.
+        user: Option<u32>,
+        /// Whether it has a controlling terminal itself, as `sudo` has and a
+        /// login service has not.
+        terminal: bool,
+    },
+}
+
+/// What made `pid`'s terminal session; `None` when that process has ended or
+/// is unknown, and on macOS, whose [`terminal_holders`] names it.
+pub fn session_maker(pid: u32) -> Option<SessionMaker> {
+    imp::session_maker(pid)
 }
 
 /// The paths of the Unix sockets `pid` listens on, as each was bound and
@@ -539,10 +561,17 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(controlling_terminal(pid).is_some());
-        let device = controlling_terminal(pid).unwrap();
-        assert_eq!(terminal_holders(pid, device), vec![std::process::id()]);
-        // This test is the session's maker.
-        assert!(!session_from_outside(pid));
+        let shown = controlling_terminal(pid).unwrap();
+        assert_eq!(terminal_holders(pid, shown), vec![std::process::id()]);
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            session_maker(pid),
+            Some(SessionMaker::Process {
+                pid: std::process::id(),
+                user: Some(uid()),
+                terminal: terminal(std::process::id()),
+            })
+        );
         let _ = child.kill();
         let _ = child.wait();
         let mut detached = vendetta_instance::command("sleep");
@@ -559,11 +588,11 @@ mod tests {
         // Found by the terminal alone where it is not the process's own.
         #[cfg(target_os = "linux")]
         assert_eq!(
-            terminal_holders(detached.id(), device),
+            terminal_holders(detached.id(), shown),
             vec![std::process::id()]
         );
         #[cfg(not(target_os = "linux"))]
-        assert!(terminal_holders(detached.id(), device).is_empty());
+        assert!(terminal_holders(detached.id(), shown).is_empty());
         let _ = detached.kill();
         let _ = detached.wait();
         // SAFETY: both descriptors are this test's.
