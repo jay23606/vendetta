@@ -6,7 +6,7 @@ use super::format::{
 };
 use super::resolve::{
     RESUME_READY, Scope, Target, checkout_here, conversation, conversations, default_provider,
-    handle, live_or_exited, resolve, resolve_entry, resolve_id, resume_for_input,
+    handle, listed_key, live_or_exited, resolve, resolve_entry, resolve_id, resume_for_input,
 };
 use super::{Command, CreateArgs, PlanAction, ServiceCommand};
 use anyhow::{Context, Result, bail, ensure};
@@ -94,8 +94,8 @@ fn finish(result: Result<Value>) -> Result<()> {
 fn find(client: &Client, text: &str, limit: Option<usize>) -> Result<Value> {
     let reference = reference::parse(text);
     let own = vendetta_base::enrollment::worker_id();
-    let needle = text.trim().to_lowercase();
-    ensure!(!needle.is_empty(), "Name something to find");
+    ensure!(!text.trim().is_empty(), "Name something to find");
+    let needle = listed_key(text.trim())?.to_lowercase();
     let matches = |entry: &Value| -> bool {
         let key = entry["conversation_key"].as_str().unwrap_or_default();
         if let Some(reference) = &reference {

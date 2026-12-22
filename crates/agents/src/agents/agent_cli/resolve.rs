@@ -18,6 +18,45 @@ pub(super) enum Scope {
     Exited,
 }
 
+/// [`named`], as this process's worker or sandbox lists its agents.
+pub(super) fn listed_key(reference: &str) -> Result<&str> {
+    ensure!(
+        !reference.trim().is_empty(),
+        "Name an agent by its process_key or conversation_key"
+    );
+    let sandbox = vendetta_instance::var(vendetta_protocol::SANDBOX_ENV).ok();
+    named(
+        reference,
+        vendetta_base::enrollment::worker_id().as_deref(),
+        sandbox.as_deref(),
+    )
+}
+
+/// `reference` as worker `own`, or the worker inside `sandbox`, lists it. A
+/// key read elsewhere, as an @mention in a message carries it, names this
+/// worker's own agent with the worker and the sandbox it runs in around it.
+pub(super) fn named<'a>(
+    reference: &'a str,
+    own: Option<&str>,
+    sandbox: Option<&str>,
+) -> Result<&'a str> {
+    use vendetta_protocol::{peer_identity, sandbox_identity, worker_identity};
+    let Some(sandbox) = sandbox else {
+        return Ok(match worker_identity(reference) {
+            Some((worker, key)) if own == Some(worker) => key,
+            _ => reference,
+        });
+    };
+    // A sandbox knows no worker's id, its host's either: a session lists in
+    // it or does not.
+    let elsewhere = worker_identity(reference).map(|(_, key)| key);
+    match sandbox_identity(elsewhere.unwrap_or(reference)) {
+        Some((name, key)) if name == sandbox => Ok(key),
+        None if elsewhere.is_none() && peer_identity(reference).is_none() => Ok(reference),
+        _ => bail!("That agent runs outside this sandbox, whose agents reach only one another"),
+    }
+}
+
 /// The handle, valid on this connection only, of the one agent or history
 /// entry whose process_key or conversation_key is `reference`.
 pub(super) fn resolve(client: &Client, reference: &str, scope: Scope) -> Result<Value> {
@@ -42,10 +81,7 @@ pub(super) fn resolve_entry(
     reference: &str,
     scope: Scope,
 ) -> Result<(Value, String)> {
-    ensure!(
-        !reference.trim().is_empty(),
-        "Name an agent by its process_key or conversation_key"
-    );
+    let reference = listed_key(reference)?;
     let matching = |entries: &Value, exited_only: bool| -> Vec<(Value, String)> {
         entries
             .as_array()
@@ -109,10 +145,7 @@ pub(super) fn live_or_exited(client: &Client, reference: &str) -> Result<Target>
         Err(error) if vendetta_protocol_rt::uncertain(&error) => return Err(error),
         Err(_) => {}
     }
-    ensure!(
-        !reference.trim().is_empty(),
-        "Name an agent by its process_key or conversation_key"
-    );
+    let reference = listed_key(reference)?;
     let exited = |history: &Value| -> Vec<Value> {
         history["entries"]
             .as_array()
@@ -264,10 +297,7 @@ pub(super) fn default_provider(client: &Client) -> Result<String> {
 /// The conversation_key of the one live agent or recorded conversation whose
 /// process_key or conversation_key is `reference`: what teams name.
 pub(super) fn conversation(client: &Client, reference: &str) -> Result<String> {
-    ensure!(
-        !reference.trim().is_empty(),
-        "Name an agent by its process_key or conversation_key"
-    );
+    let reference = listed_key(reference)?;
     let live = client.call("list_agents", json!({}))?;
     let history = client.call("list_history", json!({"limit": 2000}))?;
     let mut found: Vec<String> = live["agents"]
