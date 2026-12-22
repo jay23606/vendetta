@@ -4,7 +4,7 @@
 // for now:
 // e2e/overview-history.spec.ts.
 import { expect, test } from "vitest";
-import { agentsSent, all, mock, openApp, row, screen, waitFor, within, doAction } from "../test/app";
+import { agentsSent, all, mock, openApp, row, screen, strip, waitFor, within, doAction } from "../test/app";
 
 const overviewEl = () => screen.getByRole("main", { name: "Overview" });
 const overview = () => within(overviewEl());
@@ -19,7 +19,7 @@ const historyRow = (text: string) => {
 const toast = () => document.querySelector(".toast");
 type User = Awaited<ReturnType<typeof openApp>>["user"];
 const showHistory = (user: User) => doAction(user, "History");
-const showChats = (user: User) => user.click(screen.getByRole("button", { name: "Chats" }));
+const showChats = (user: User) => user.click(screen.getByRole("button", { name: "Back to chats" }));
 
 test("shows the overview at home and opens what it lists", async () => {
   const { user } = await openApp("#/p/dashboard/overview");
@@ -82,16 +82,15 @@ test("shows an agent still starting with a loader in its row, chat, history, and
   await waitFor(() => expect(overview().getByRole("group", { name: "Resumed audit" }).querySelector(".dash-card__head .state-dot.is-starting")).not.toBeNull());
   await user.click(starting.querySelector<HTMLElement>(".row__link") ?? starting);
   const chatEl = await screen.findByRole("main", { name: "Resumed audit" });
-  const status = () => chatEl.querySelector(".chat__title p");
-  await waitFor(() => expect(status()).toHaveTextContent("Starting…"));
-  expect(chatEl.querySelector(".chat__head .q-mark__ring.is-starting")).not.toBeNull();
+  await waitFor(() => expect(strip()).toHaveTextContent(/^Starting/));
+  expect(chatEl.querySelector(".chat__head .state-dot.is-starting")).not.toBeNull();
   // Its transcript is still on its way, so the chat does not read as empty.
   expect(within(chatEl).getByRole("heading", { name: "Starting…" })).toBeInTheDocument();
   expect(within(chatEl).queryByText("No messages yet")).toBeNull();
   await showHistory(user);
   const entry = () => all(".row--history").find((el) => el.querySelector(".row__title")?.textContent === "Claude");
   await waitFor(() => expect(entry()?.querySelector(".row__state")).toHaveTextContent(/^Starting…$/));
-  expect(entry()?.querySelector(".row__bottom .state-dot.is-starting")).not.toBeNull();
+  expect(entry()?.querySelector(".row__glyph .state-dot.is-starting")).not.toBeNull();
 });
 
 test("shows loaders, never empty states, until history, the overview, schedules, and tasks arrive", async () => {
@@ -134,7 +133,7 @@ test("shows a resumed conversation starting in history and its chat before Vende
   await user.click(await waitFor(() => within(screen.getByRole("dialog")).getByRole("button", { name: "Resume" })));
   await waitFor(() => expect(history("Product photos")?.querySelector(".row__resume")).toBeNull());
   expect(history("Product photos")?.querySelector(".row__state")).toHaveTextContent(/^Starting…$/);
-  expect(history("Product photos")?.querySelector(".row__bottom .state-dot.is-starting")).not.toBeNull();
+  expect(history("Product photos")?.querySelector(".row__glyph .state-dot.is-starting")).not.toBeNull();
   await showChats(user);
   // Its dot says it is starting.
   await waitFor(() => expect(row("Product photos").querySelector(".row__glyph .state-dot.is-starting")).not.toBeNull());

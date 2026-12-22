@@ -157,7 +157,7 @@ test("a fold by hand ends when the chat moves to another project, even with Hist
   await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
   go("#/topic/t4");
   await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
-  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to chats" }));
   await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });
 

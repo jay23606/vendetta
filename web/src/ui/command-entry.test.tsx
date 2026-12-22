@@ -18,8 +18,7 @@ test("a phone's tab bar keeps Inbox, Tasks and More, with the plugins' screens i
   const { user } = await openApp("#/", { width: 390, height: 844 });
   const tabs = () => all(".tabbar__item").map((el) => el.getAttribute("aria-label"));
   await waitFor(() => expect(tabs().map((t) => t?.split(",")[0])).toEqual(expect.arrayContaining(["Inbox", "Tasks", "More"])));
-  expect(document.querySelector(".tabbar__compose")).toHaveAccessibleName("New agent");
+  expect(within(document.querySelector<HTMLElement>(".list-head")!).getByRole("button", { name: "New agent" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "More" }));
   for (const name of ["Apps", "Changes", "Issues", "Schedules", "History", "Settings"]) expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
-  void within;
 });

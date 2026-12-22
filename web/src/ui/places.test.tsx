@@ -110,8 +110,8 @@ test("a new manager for chosen chats offers its project's places, its refusing d
   const { user } = await openApp("#/", PHONE);
   // After open, which resets the mock; the dialog reads the projects as it opens.
   await mock("/default-place?project=peak-coach&place=mac-mini");
-  await user.click(screen.getAllByRole("button", { name: "More" })[0]);
-  await user.click(await screen.findByRole("menuitem", { name: "Select agents" }));
+  await user.click(document.querySelector<HTMLElement>(".list-head__menu")!);
+  await user.click(await screen.findByRole("menuitem", { name: /^Select agents/ }));
   await user.click(await screen.findByRole("checkbox", { name: "Select Training coach" }));
   await user.click(screen.getByRole("button", { name: "New Manager" }));
   const dialog = within(await screen.findByRole("dialog", { name: "New manager" }));
