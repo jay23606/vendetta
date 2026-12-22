@@ -101,11 +101,11 @@ pub(crate) fn confirm(question: &str, yes: bool) -> Result<bool> {
     Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
 }
 
-fn show(reviewed: &Reviewed, before: Option<&Record>) {
+/// `reviewed` as the owner reads it before confirming.
+fn shown(reviewed: &Reviewed, before: Option<&Record>) -> String {
     let manifest = &reviewed.manifest;
-    eprintln!();
-    match before {
-        Some(record) => eprintln!(
+    let named = match before {
+        Some(record) => format!(
             "{} {} → {} ({} → {})",
             manifest.name,
             record.version,
@@ -113,21 +113,25 @@ fn show(reviewed: &Reviewed, before: Option<&Record>) {
             record.short_commit(),
             reviewed.short_commit()
         ),
-        None => eprintln!(
+        None => format!(
             "{} {}: {}",
             manifest.name, manifest.version, manifest.description
         ),
-    }
-    eprintln!(
-        "From {} at {}",
+    };
+    let mut text = format!(
+        "\n{named}\nFrom {} at {}\nIt asks for:\n",
         reviewed.source.shown(),
         reviewed.short_commit()
     );
-    eprintln!("It asks for:");
     for ask in reviewed.asks_against(before) {
-        eprintln!("  {ask}");
+        text.push_str(&format!("  {ask}\n"));
     }
-    eprintln!();
+    text
+}
+
+/// What is said while `source` is fetched.
+fn fetching(source: &Source) -> String {
+    format!("Fetching {}", without_login(&source.url))
 }
 
 pub fn run(command: Option<Command>, config: Option<PathBuf>) -> Result<()> {
@@ -246,10 +250,10 @@ fn install(source: &str, git_ref: Option<&str>, yes: bool, config_path: &Path) -
         );
     }
     let source = Source::parse(source, git_ref)?;
-    eprintln!("Fetching {}", without_login(&source.url));
+    eprintln!("{}", fetching(&source));
     let reviewed = super::review(&source, false)?;
     let before = super::record(&reviewed.manifest.name)?;
-    show(&reviewed, before.as_ref());
+    eprintln!("{}", shown(&reviewed, before.as_ref()));
     if !confirm(&format!("Install {}?", reviewed.manifest.name), yes)? {
         bail!("Not installed");
     }
@@ -311,7 +315,7 @@ fn update(name: Option<&str>, check: bool, yes: bool, config_path: &Path) -> Res
             );
             continue;
         }
-        show(&reviewed, Some(&record));
+        eprintln!("{}", shown(&reviewed, Some(&record)));
         if !confirm(&format!("Update {}?", record.name), yes)? {
             println!("{}: not updated", record.name);
             continue;
@@ -365,4 +369,22 @@ pub(crate) fn install_own(name: &str, yes: bool) -> Result<()> {
         names.join(", ")
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{SHOWN, WRITTEN, reviewed, with_notes};
+    use super::*;
+
+    #[test]
+    fn what_an_install_says_names_its_source_without_user_info() {
+        let source = Source::parse(WRITTEN, None).unwrap();
+        assert_eq!(fetching(&source), format!("Fetching {SHOWN}"));
+        with_notes(|_| {
+            let text = shown(&reviewed(WRITTEN), None);
+            assert!(text.contains(&format!("\nFrom {SHOWN} at ")), "{text}");
+            assert!(text.contains("\nIt asks for:\n  "), "{text}");
+            assert!(!text.contains("invented-pw"), "{text}");
+        });
+    }
 }

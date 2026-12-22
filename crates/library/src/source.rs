@@ -287,6 +287,46 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_names_the_source_without_its_user_info() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = dir.path().join("origin");
+        repo(&origin, "---\nname: pass\ndescription: d\n---\nv1");
+        let url = "https://me:invented-pw@git.example.test/o/skills.git";
+        let shown = "https://git.example.test/o/skills.git";
+        let gitconfig = dir.path().join("gitconfig");
+        std::fs::write(
+            &gitconfig,
+            format!(
+                "[url \"file://{}\"]\n\tinsteadOf = {url}\n",
+                origin.display()
+            ),
+        )
+        .unwrap();
+        let instance = vendetta_instance::Instance::new("skill-source");
+        instance.set_var("XDG_DATA_HOME", dir.path().join("data"));
+        instance.set_var("GIT_CONFIG_GLOBAL", &gitconfig);
+        instance.run(|| {
+            let staging = dir.path().join("staging");
+            let fetched = fetch(&format!("{url}//skills"), None, &staging).unwrap();
+            let moved = fetched.at(&"0".repeat(40)).unwrap_err();
+            let lacking = fetched.pick(&["nope".into()]).unwrap_err();
+            // A folder that holds no skill.
+            std::fs::create_dir(origin.join("empty")).unwrap();
+            std::fs::write(origin.join("empty/notes.md"), "").unwrap();
+            git(&origin, &["add", "."]);
+            git(&origin, &["commit", "-qm", "empty"]);
+            let none = fetch(&format!("{url}//empty"), None, &staging)
+                .err()
+                .unwrap();
+            for error in [moved, lacking, none] {
+                let error = format!("{error:#}");
+                assert!(error.contains(shown), "{error}");
+                assert!(!error.contains("invented-pw"), "{error}");
+            }
+        });
+    }
+
+    #[test]
     fn a_flagged_file_installs_only_confirmed_by_path_and_digest() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("mine")).unwrap();

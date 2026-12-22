@@ -221,7 +221,7 @@ pub fn install(reviewed: Reviewed, config_path: &Path, quiet: bool) -> Result<Re
     }
     let on_already = before.is_none() && turned_on(&name, config_path);
     if let Some(before) = &before
-        && before.source.url != reviewed.source.url
+        && !before.source.same_repository(&reviewed.source)
     {
         bail!(
             "{name} is installed from {}: remove it first to install it from {}",
@@ -330,4 +330,82 @@ pub fn turned_on(name: &str, config_path: &Path) -> bool {
 /// Removes clones and downloads a run that ended left behind.
 pub fn sweep_staging() {
     fetch::sweep(&root().join(STAGING));
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    pub(crate) const WRITTEN: &str = "https://me:invented-pw@git.example.test/o/notes.git";
+    pub(crate) const SHOWN: &str = "https://git.example.test/o/notes.git";
+    const RENEWED: &str = "https://me:renewed-pw@git.example.test/o/notes.git";
+    const ELSEWHERE: &str = "https://me:invented-pw@git.example.test/o/other.git";
+
+    /// Runs `check` where git finds the plugin `notes` at the URLs above alone,
+    /// their user info too, and nothing is installed; it gets a config's path.
+    pub(crate) fn with_notes(check: impl FnOnce(&Path)) {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        std::fs::write(
+            repo.join(manifest::FILE),
+            "name = \"notes\"\nversion = \"0.1.0\"\ndescription = \"Notes\"\ncommand = [\"./run\"]\n",
+        )
+        .unwrap();
+        std::fs::write(repo.join("run"), "").unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["add", "."],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "one",
+            ],
+        ] {
+            let mut git = vendetta_instance::command("git");
+            assert!(
+                git.arg("-C")
+                    .arg(&repo)
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let gitconfig = temp.path().join("gitconfig");
+        std::fs::write(
+            &gitconfig,
+            format!(
+                "[url \"file://{}\"]\n\tinsteadOf = {WRITTEN}\n\tinsteadOf = {RENEWED}\n\tinsteadOf = {ELSEWHERE}\n",
+                repo.display()
+            ),
+        )
+        .unwrap();
+        let instance = vendetta_instance::Instance::new("plugin-source");
+        instance.set_var("XDG_DATA_HOME", temp.path().join("data"));
+        instance.set_var("GIT_CONFIG_GLOBAL", &gitconfig);
+        instance.run(|| check(&temp.path().join("config.toml")));
+    }
+
+    pub(crate) fn reviewed(url: &str) -> Reviewed {
+        review(&Source::parse(url, None).unwrap(), true).unwrap()
+    }
+
+    #[test]
+    fn an_install_knows_its_repository_whatever_the_user_info_and_names_none() {
+        with_notes(|config| {
+            install(reviewed(WRITTEN), config, true).unwrap();
+            let error = install(reviewed(ELSEWHERE), config, true)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(&format!("from {SHOWN}: remove")), "{error}");
+            assert!(!error.contains("invented-pw"), "{error}");
+            let renewed = install(reviewed(RENEWED), config, true).unwrap();
+            assert_eq!(renewed.source.text, RENEWED);
+        });
+    }
 }

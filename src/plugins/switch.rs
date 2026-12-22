@@ -463,6 +463,17 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_plugins_source_is_listed_without_user_info() {
+        use crate::plugins::install::{self, tests};
+        tests::with_notes(|path| {
+            install::install(tests::reviewed(tests::WRITTEN), path, true).unwrap();
+            let rows = rows(path).unwrap();
+            let notes = rows.iter().find(|row| row.name == "notes").unwrap();
+            assert_eq!(notes.summary, format!("{} 0.1.0", tests::SHOWN));
+        });
+    }
+
+    #[test]
     fn a_plugin_is_found_by_its_name_or_its_group() {
         let (_temp, path) = config("");
         assert_eq!(named("ntfy", &path).unwrap(), "ntfy");

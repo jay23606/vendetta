@@ -11,6 +11,7 @@
 use super::{Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, ensure};
 use std::{path::PathBuf, sync::Mutex};
+use vendetta_base::project_identity::without_login;
 use vendetta_protocol::rpc::coordinator::{
     FleetInstalls, InstallState, InstalledPlugin, PluginsState, WantedPlugin,
 };
@@ -27,6 +28,13 @@ struct Want {
     source: String,
     /// The commit the config pins, or none for the newest.
     pinned: Option<String>,
+}
+
+impl Want {
+    /// Its source as the coordinator and the owner are told it: no login.
+    fn shown(&self) -> String {
+        without_login(&self.source)
+    }
 }
 
 /// How a read plugin installs.
@@ -189,8 +197,8 @@ fn wanted(effective: &toml::Table) -> Wanted {
             Some(record) if has(record, &want) => {}
             // Installed from elsewhere: it keeps its own copy.
             Some(record) if !same_source(record, &want) => keeps.push(WantedPlugin {
+                source: want.shown(),
                 name: want.name,
-                source: want.source,
                 commit: String::new(),
                 asks: Vec::new(),
                 state: InstallState::Keeps {
@@ -241,7 +249,7 @@ fn has(record: &super::Record, want: &Want) -> bool {
 fn same_source(record: &super::Record, want: &Want) -> bool {
     want.source == INDEX
         || Source::parse(&want.source, None).is_ok_and(|source| {
-            source.url == record.source.url && source.subdir == record.source.subdir
+            source.same_repository(&record.source) && source.subdir == record.source.subdir
         })
 }
 
@@ -300,11 +308,12 @@ fn read(want: &Want) -> Result<(Prepared, String, Vec<String>)> {
 
 /// Whether the owner's confirmation for every worker covers `tracked`.
 fn covered(fleet: Option<&FleetInstalls>, tracked: &Tracked) -> bool {
+    let source = tracked.want.shown();
     fleet.is_some_and(|fleet| {
         fleet.entries.iter().any(|entry| {
             entry.confirmed
                 && entry.plugin == tracked.want.name
-                && entry.source == tracked.want.source
+                && entry.source == source
                 // Vendetta's own: by plugin alone, built at this core's commit.
                 && (entry.source == SHIPPED
                     || (entry.commit == tracked.commit && entry.asks == tracked.asks))
@@ -314,10 +323,11 @@ fn covered(fleet: Option<&FleetInstalls>, tracked: &Tracked) -> bool {
 
 /// The highest `retry` of the fleet's entries of `want`'s plugin and source.
 fn retries(fleet: Option<&FleetInstalls>, want: &Want) -> u64 {
+    let source = want.shown();
     fleet
         .into_iter()
         .flat_map(|fleet| &fleet.entries)
-        .filter(|entry| entry.plugin == want.name && entry.source == want.source)
+        .filter(|entry| entry.plugin == want.name && entry.source == source)
         .map(|entry| entry.retry)
         .max()
         .unwrap_or(0)
@@ -539,9 +549,9 @@ fn start_install(want: Want, prepared: Prepared) {
     }
 }
 
-/// What this worker reports, from `tracked`; its version rises when it changed.
-fn publish(tracked: &[Tracked], installed: Vec<InstalledPlugin>, keeps: Vec<WantedPlugin>) {
-    let mut wanted: Vec<WantedPlugin> = tracked
+/// What this worker reports of those in `tracked`: none still being read.
+fn reported(tracked: &[Tracked]) -> Vec<WantedPlugin> {
+    tracked
         .iter()
         .filter_map(|tracked| {
             let state = match &tracked.phase {
@@ -554,13 +564,18 @@ fn publish(tracked: &[Tracked], installed: Vec<InstalledPlugin>, keeps: Vec<Want
             };
             Some(WantedPlugin {
                 name: tracked.want.name.clone(),
-                source: tracked.want.source.clone(),
+                source: tracked.want.shown(),
                 commit: tracked.commit.clone(),
                 asks: tracked.asks.clone(),
                 state,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// What this worker reports, from `tracked`; its version rises when it changed.
+fn publish(tracked: &[Tracked], installed: Vec<InstalledPlugin>, keeps: Vec<WantedPlugin>) {
+    let mut wanted = reported(tracked);
     wanted.extend(keeps);
     let now = PluginsState { installed, wanted };
     let mut state = STATE.lock().unwrap();
@@ -813,6 +828,67 @@ mod tests {
         assert!(covered(Some(&fleet(confirmed.clone())), &shipped));
         confirmed.confirmed = false;
         assert!(!covered(Some(&fleet(confirmed)), &shipped));
+    }
+
+    /// The coordinator and the owner are told a source without its user info,
+    /// and what they say of it covers the one the config names.
+    #[test]
+    fn a_source_is_reported_without_user_info_and_fetched_with_it() {
+        use super::super::tests::{SHOWN, WRITTEN, with_notes};
+        use vendetta_protocol::rpc::coordinator::FleetInstall;
+        let config = table(&format!(
+            "[plugins.notes]\nenabled = true\nsource = '{WRITTEN}'\n"
+        ));
+        let want = wanted(&config).wants.remove(0);
+        assert_eq!(want.source, WRITTEN);
+        let mut tracked = Tracked {
+            want: want.clone(),
+            phase: Phase::Failed("no commit".into()),
+            commit: "c1".into(),
+            asks: Vec::new(),
+            retry: 0,
+        };
+        let told = reported(std::slice::from_ref(&tracked)).remove(0);
+        assert_eq!(told.source, SHOWN);
+        let fleet = FleetInstalls {
+            version: 1,
+            entries: vec![FleetInstall {
+                id: 1,
+                plugin: told.name,
+                source: told.source,
+                commit: told.commit,
+                asks: told.asks,
+                confirmed: true,
+                retry: 3,
+                workers: Vec::new(),
+            }],
+        };
+        assert!(covered(Some(&fleet), &tracked));
+        assert_eq!(retried(Some(&fleet), &tracked), Some(3));
+
+        with_notes(|_| {
+            tracked.want.name = "other".into();
+            let error = read(&tracked.want).err().unwrap().to_string();
+            assert_eq!(error, format!("{SHOWN} is plugin notes, not other"));
+        });
+        with_record("https://me:invented-pw@git.example.test/o/old", || {
+            let Wanted {
+                installed, keeps, ..
+            } = wanted(&config);
+            assert_eq!(installed[0].source, "https://git.example.test/o/old");
+            assert_eq!(keeps[0].source, SHOWN);
+            assert_eq!(
+                keeps[0].state,
+                InstallState::Keeps {
+                    source: "https://git.example.test/o/old".into()
+                }
+            );
+        });
+        // Another login to the same repository is no other source.
+        with_record(SHOWN, || {
+            let Wanted { wants, keeps, .. } = wanted(&config);
+            assert!(wants.is_empty() && keeps.is_empty());
+        });
     }
 
     #[test]

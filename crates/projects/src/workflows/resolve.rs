@@ -606,6 +606,20 @@ fn scoped(loaded: &[Loaded]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// The source a listing shows as `shown`, as it was given: in the config, else
+/// at its install.
+pub fn given_source(shown: &str) -> Option<String> {
+    let loaded = loaded();
+    let configured = loaded.iter().filter_map(|l| l.configured.source.as_ref());
+    let installed = loaded
+        .iter()
+        .filter_map(|l| Some(&l.record.as_ref()?.source.text));
+    configured
+        .chain(installed)
+        .find(|given| without_login(given) == shown)
+        .cloned()
+}
+
 /// Every configured workflow as the apps and `vendetta workflow list` show it.
 pub fn entries() -> Vec<WorkflowEntry> {
     loaded().iter().map(Loaded::entry).collect()

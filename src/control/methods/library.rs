@@ -252,7 +252,9 @@ fn put(skill: &Candidate, fetched: &Fetched, mode: &str, live: bool) -> Result<S
 fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     control.require_owner_decision(name)?;
     let args: SkillInstall = serde_json::from_value(arguments)?;
-    let fetched = installable(&args.source, args.git_ref.as_deref(), args.live)?;
+    let library = library()?;
+    let source = stored_source(&args.source, &library);
+    let fetched = installable(source, args.git_ref.as_deref(), args.live)?;
     if !args.live {
         let commit = args
             .commit
@@ -262,7 +264,6 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
     }
     let picks = fetched.pick(&args.names)?;
     let confirmed = confirms(&args.confirm);
-    let library = library()?;
     // All or none: a refusal on the last skill leaves the first uninstalled.
     source::unique(picks.iter().map(|skill| skill.name.as_str()))?;
     for skill in &picks {

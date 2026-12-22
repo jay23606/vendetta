@@ -396,33 +396,49 @@ fn a_workflows_source_is_shown_without_its_user_info() {
     git(&repo, &["commit", "-q", "-m", "first"]);
     let source = "https://me:invented-pw@git.example.test/o/plain.git";
     let shown = "https://git.example.test/o/plain.git";
+    let other = root.path().join("other");
+    let status = std::process::Command::new("cp")
+        .arg("-r")
+        .arg(&repo)
+        .arg(&other)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    git(
+        &other,
+        &["commit", "-q", "--allow-empty", "-m", "another's"],
+    );
     // Git finds the repository here by that URL alone, its user info too.
     let gitconfig = root.path().join("gitconfig");
     std::fs::write(
         &gitconfig,
         format!(
-            "[url \"file://{}\"]\n\tinsteadOf = {source}\n",
-            repo.display()
+            "[url \"file://{}\"]\n\tinsteadOf = {source}\n\
+             [url \"file://{}\"]\n\tinsteadOf = https://me:invented-pw@git.example.test/o/other.git\n",
+            repo.display(),
+            other.display()
         ),
     )
     .unwrap();
     // SAFETY: set before the world starts any thread of this test process.
     unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &gitconfig) };
     let world = World::new();
+    let config = vendetta_base::config::default_path();
     let review = |source: &str| {
         let review = world
             .call("workflow_review", json!({"source": source}))
             .unwrap();
-        assert_eq!(review["source"], shown, "{review}");
+        assert!(!review.to_string().contains("invented-pw"), "{review}");
         review["commit"].as_str().unwrap().to_owned()
     };
-    let first = review(source);
-    let entry = world
-        .call(
+    let install = |source: &str, commit: &str| {
+        world.call(
             "workflow_install",
-            json!({"source": source, "commit": first}),
+            json!({"source": source, "commit": commit}),
         )
-        .unwrap();
+    };
+    let first = review(source);
+    let entry = install(source, &first).unwrap();
     assert_eq!(entry["source"], shown, "{entry}");
     let effective = world
         .call(
@@ -445,4 +461,34 @@ fn a_workflows_source_is_shown_without_its_user_info() {
         )
         .unwrap();
     assert_eq!(entry["commit"], second.as_str(), "{entry}");
+    // Installed again as listed: the config keeps the login the owner wrote.
+    install(shown, &second).unwrap();
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains(source), "{text}");
+
+    // Pointed at another repository by hand: the listing's is what a review
+    // fetches, and an update, which would replace this one, says so.
+    let listed = "https://git.example.test/o/other.git";
+    world.configure(&format!(
+        "[workflows.plain]\nsource = \"{}\"\n",
+        source.replace("/plain.git", "/other.git")
+    ));
+    assert_eq!(
+        world.call("workflows", json!({})).unwrap()["workflows"][1]["source"],
+        listed
+    );
+    let others = review(listed);
+    assert_eq!(others, head(&other));
+    let refused = world
+        .call(
+            "workflow_update",
+            json!({"name": "plain", "commit": others}),
+        )
+        .unwrap_err();
+    let refused = format!("{refused:#}");
+    assert!(
+        refused.contains(&format!("installed from {shown}: remove it first")),
+        "{refused}"
+    );
+    assert!(!refused.contains("invented-pw"), "{refused}");
 }

@@ -5231,6 +5231,7 @@ dependencies = [
  "tempfile",
  "vendetta-base",
  "vendetta-credentials",
+ "vendetta-instance",
  "vendetta-protocol",
  "vendetta-protocol-rt",
 ]

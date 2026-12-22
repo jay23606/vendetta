@@ -43,20 +43,19 @@ fn entry(name: &str) -> Result<WorkflowEntry> {
         .with_context(|| format!("No workflow {name}"))
 }
 
+/// `source`, or the one a listing shows as it, with the login it was given with.
+fn given(source: &str, git_ref: Option<&str>) -> Result<Source> {
+    let given = resolve::given_source(source);
+    Source::parse(given.as_deref().unwrap_or(source), git_ref)
+}
+
 /// A fetched workflow, whole: anyone may read one before the owner decides.
 pub(crate) fn review(source: &str, git_ref: Option<&str>) -> Result<Reviewed> {
-    // A listing shows an installed one's source without its login: its record
-    // has the source as it was given.
-    let given = resolve::entries()
-        .iter()
-        .filter(|entry| entry.source == source)
-        .find_map(|entry| store::record(&entry.name).ok().flatten())
-        .map(|record| record.source.text);
-    let source = Source::parse(given.as_deref().unwrap_or(source), git_ref)?;
+    let source = given(source, git_ref)?;
     let review = store::review(&source)?;
     let workflow = &review.workflow;
     let name = workflow.manifest.name.clone();
-    let installed = store::record(&name)?.filter(|record| record.source.url == source.url);
+    let installed = store::record(&name)?.filter(|record| record.source.same_repository(&source));
     let changes = match &installed {
         Some(_) => store::installed_files(&name)
             .map(|before| store::changes(&before, &review.files))
@@ -116,7 +115,7 @@ pub(crate) fn install(args: &WorkflowInstall) -> Result<WorkflowEntry> {
         .commit
         .as_deref()
         .context("Name the commit you reviewed (`commit`)")?;
-    let source = Source::parse(&args.source, args.git_ref.as_deref())?;
+    let source = given(&args.source, args.git_ref.as_deref())?;
     let review = store::review(&source)?;
     let record = store::install(&review, Some(commit), args.projects.clone(), &path)?;
     refresh(&record.name, &path);
@@ -130,10 +129,9 @@ pub(crate) fn update(name: &str, commit: &str) -> Result<WorkflowEntry> {
         .with_context(|| format!("{name} is not installed from a repository: nothing to update"))?;
     let mut source = record.source.clone();
     if let Some(table) = vendetta_base::install::config::table_in(store::SECTION, &path, name)? {
-        source.git_ref = table
-            .get("ref")
-            .and_then(toml::Value::as_str)
-            .map(str::to_owned);
+        let set = |key| table.get(key).and_then(toml::Value::as_str);
+        // The one a listing shows and a review fetched.
+        source = Source::parse(set("source").unwrap_or(&source.text), set("ref"))?;
     }
     let review = store::review(&source)?;
     ensure!(
