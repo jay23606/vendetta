@@ -11,7 +11,9 @@ struct ChatBarMenuItems: View {
     @Binding var photos: Bool
     @Binding var refreshes: Int
     @Binding var finding: String?
-    @Binding var inspecting: Bool
+    @Binding var inspecting: AgentInfoPage?
+    @Binding var mode: String
+    @Binding var changes: Bool
     @Binding var renaming: Bool
     @Binding var choosingManagers: Bool
     @Binding var choosingTeam: Bool
@@ -34,6 +36,21 @@ struct ChatBarMenuItems: View {
             .bar, for: chat, voiceMode: model.voiceModeOn, unread: topic.map { model.hasUnread(chats: [$0]) } ?? false,
             unreachable: model.unreachableWorker(info) != nil, pinned: topic.map { model.pins.pinned(agent: $0) } ?? false,
             pending: pending)
+        Picker("View", selection: $mode) {
+            ForEach(ChatViewMode.allCases) { mode in
+                Label(mode.label, systemImage: mode.symbol).tag(mode.rawValue)
+            }
+        }
+        .pickerStyle(.inline)
+        .accessibilityIdentifier("chat-view-mode")
+        if topic != nil {
+            Section {
+                Button { changes = true } label: { Label("Changes", systemImage: "plusminus") }
+                    .accessibilityIdentifier("chat-changes")
+            }
+        }
+        // The harness's build it runs, over the Restart that takes the new one.
+        if let line = model.updateLine(info) { Text(line) }
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
             ForEach(section, id: \.action) { item in
@@ -97,7 +114,7 @@ struct ChatBarMenuItems: View {
         case .photos: photos = true
         case .refresh: refreshes += 1
         case .search: finding = ""
-        case .usage: inspecting = true
+        case .usage: inspecting = .usage
         case .agents: model.send(text: "/agents", topic: nil)
         case .rename: renaming = true
         case .managers: choosingManagers = true

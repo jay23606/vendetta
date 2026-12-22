@@ -459,6 +459,10 @@ struct MoreTab: View {
 struct CompactTabs: View {
     @Environment(AppModel.self) private var model
 
+    private var inChat: Bool {
+        if case .topic = model.path.last { true } else { false }
+    }
+
     var body: some View {
         @Bindable var model = model
         let listing = model.homeListing
@@ -467,6 +471,8 @@ struct CompactTabs: View {
                 TopicListView()
                     .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
             }
+            // On the stack itself: a chat opened by a link says it too late for the bar.
+            .toolbar(inChat ? .hidden : .automatic, for: .tabBar)
             .tabItem { Label("Inbox", systemImage: "tray") }
             .badge(model.stateGroups.first { $0.id == "needs_you" }?.topics.count ?? 0)
             .tag(HomeTabID.inbox)

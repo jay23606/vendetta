@@ -38,16 +38,16 @@ final class ChatFacts {
     }
 }
 
-/// The composer's settings as one line of plain text: model, effort, permission mode, context use. A tap opens the
-/// agent's usage, where model and effort change.
+/// The agent's model and effort in the message box, "Opus 5.5 · xhigh", and beside them how much of its
+/// context is used once that is much. A tap opens its info sheet, where they change.
 struct ComposerSettings: View {
     let facts: ChatFacts
-    /// The harness's permission mode, as the topic reports it; none where it reports none.
-    var permission: String? = nil
     var open: () -> Void
+    /// The share of the context from which it is said.
+    static let full = 0.8
 
-    /// The mode in words, from the kit: the default one reads as nothing. Each name crosses once,
-    /// so drawing the line never calls the kit.
+    /// The permission mode in words, from the kit: the default one reads as nothing. Each name crosses
+    /// once, so drawing never calls the kit.
     @MainActor private static var worded: [String: String?] = [:]
 
     @MainActor static func words(_ mode: String?) -> String? {
@@ -58,26 +58,30 @@ struct ComposerSettings: View {
         return label
     }
 
-    private var line: String? {
-        guard let name = facts.modelName else { return nil }
-        var parts = [name]
-        if let effort = facts.effort { parts.append(effort) }
-        if let mode = Self.words(permission) { parts.append(mode) }
-        if let context = facts.context { parts.append("\(Int((context * 100).rounded()))% context") }
-        return parts.joined(separator: " · ")
-    }
-
     var body: some View {
-        if let line {
+        if let name = facts.modelName {
             Button {
                 Haptics.select()
                 open()
             } label: {
-                Text(line).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
-                    .frame(minHeight: 32).contentShape(Rectangle())
+                HStack(spacing: 10) {
+                    Text([name, facts.effort].compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(Quiet.ink2)
+                        .lineLimit(1)
+                    if let context = facts.context, context >= Self.full {
+                        let used = Int((context * 100).rounded())
+                        Text("\(used)% used").foregroundStyle(context >= 0.95 ? Quiet.alarmInk : Quiet.askInk).monospacedDigit().fixedSize()
+                            .accessibilityLabel("\(used)% of its context used")
+                    }
+                }
+                .font(.footnote)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Opens the agent's usage and model")
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens the agent's info, where they change")
             .accessibilityIdentifier("composer-settings")
         }
     }

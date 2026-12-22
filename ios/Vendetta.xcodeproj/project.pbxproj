@@ -236,6 +236,7 @@
 		F707249C234A740C34B7EBDA /* AudioMarkSendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C810F479CFE3A655FD868F3D /* AudioMarkSendTests.swift */; };
 		F9CA9BF6C88FB4CC37488A23 /* VendettaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 706E116BDE9C819FEB1FDC83 /* VendettaApp.swift */; };
 		FB3B1600D2296DB27DC6B29E /* VoiceCallTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3BB6E9C7DA2A4A17C6D292 /* VoiceCallTests.swift */; };
+		FB7EE48C1D6EC452EA1B62A2 /* UsageDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2161BC0F284B1159ED883D /* UsageDetails.swift */; };
 		FC3D15A412EBDDE03C06F46D /* ChatDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534C4A900D6534C387D8650B /* ChatDock.swift */; };
 		FDF15A28E28A59FFFA110C99 /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951E8D06A42DF97B547A8E15 /* Media.swift */; };
 		FF903C412B3C5DB7A7261FC5 /* MentionLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 934909CC78606B293BD702E0 /* MentionLinkTests.swift */; };
@@ -521,6 +522,7 @@
 		FB28D7A840686682BD7EF83B /* ChatBubbleLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBubbleLayout.swift; sourceTree = "<group>"; };
 		FBC9DD38D2E2341F970F897B /* InspectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectionModel.swift; sourceTree = "<group>"; };
 		FBE29CD076F3E350288CD342 /* MockSocket+Frames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MockSocket+Frames.swift"; sourceTree = "<group>"; };
+		FD2161BC0F284B1159ED883D /* UsageDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageDetails.swift; sourceTree = "<group>"; };
 		FE5DC9A825E34ABD0F83406E /* AudioFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFileTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -680,6 +682,7 @@
 				0DCB2EAC83F5982D81CE8057 /* ChatBars.swift */,
 				6EFC873FBC6FB25B12778334 /* ChatChromeAndScroll.swift */,
 				34011BA8F2D86D4735DA1296 /* ChatRowLook.swift */,
+				FD2161BC0F284B1159ED883D /* UsageDetails.swift */,
 			);
 			path = ChatView;
 			sourceTree = "<group>";
@@ -1354,6 +1357,7 @@
 				6E297C11429E8BE8DB645C5B /* TopicRowAndTeams.swift in Sources */,
 				B912C35D0C7B484B15F631E9 /* UITestScenario.swift in Sources */,
 				F6E92E04CE2ABA43AD975D14 /* Uploads.swift in Sources */,
+				FB7EE48C1D6EC452EA1B62A2 /* UsageDetails.swift in Sources */,
 				F9CA9BF6C88FB4CC37488A23 /* VendettaApp.swift in Sources */,
 				7FB8411C9DE9C216F148A8C9 /* VideoCache.swift in Sources */,
 				EBB544D33E735E452AD3FA3F /* VideoPlayback.swift in Sources */,
