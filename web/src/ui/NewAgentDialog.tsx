@@ -280,7 +280,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
           />
         </span>
       </label>
-      <div className={cx("project-picker", lone && "is-lone")} id={listId} role="listbox" aria-label="Projects">
+      <div className={cx("project-picker", (lone || short) && "is-whole")} id={listId} role="listbox" aria-label="Projects">
         {!projects &&
           (projectsError && !projectsLoading ? (
             <Empty title="Projects unavailable" action={<Button onClick={() => store.refreshProjects()}>Try again</Button>}>

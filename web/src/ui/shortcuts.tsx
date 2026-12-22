@@ -574,7 +574,7 @@ function ListHelp({ pages }: { pages: string[] }) {
         <Caps keys="1" />–<Caps keys="9" /> open a list’s first nine rows
         {first && (
           <>
-            , <Caps keys={first} /> and a digit the next nine{second && <>, <Caps keys={second} /> and a digit the nine after</>}
+            , <Caps keys={first} /> and a digit the next nine ({first}1–{first}9){second && <>, <Caps keys={second} /> and a digit the nine after</>}
           </>
         )}
         .

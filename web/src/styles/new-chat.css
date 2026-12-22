@@ -37,13 +37,15 @@
   flex: none;
   font-size: var(--text-row);
 }
-.new-chat__type {
+.new-chat .new-chat__type {
+  max-width: none;
   margin-left: -7px;
   color: var(--ink);
   font-size: inherit;
   font-weight: 600;
 }
 .new-chat__type .pick__value {
+  flex: none;
   overflow: visible;
 }
 .new-chat__team {
@@ -165,7 +167,7 @@
   position: relative;
   min-width: 0;
 }
-.pick--project {
+.new-chat .pick--project {
   color: var(--ink);
   font-weight: 500;
 }
