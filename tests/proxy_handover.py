@@ -1312,7 +1312,8 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
         stopping = subprocess.Popen(
             [str(BINARY), '--socket', tmux, '--config', str(config), 'notify', 'stop'],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        waiting.wait(holder.exists, 'the stopping worker never handed over', 15)
+        # The worker exits some 150 ms after it handed over: held up within that.
+        waiting.wait(holder.exists, 'the stopping worker never handed over', 15, every=0.005)
         os.kill(worker_proc.pid, signal.SIGSTOP)
         try:
             # Twice the grace: a holder counting from the handover has let go by now.
