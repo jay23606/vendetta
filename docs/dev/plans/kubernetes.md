@@ -66,9 +66,11 @@ It passes the `restricted` Pod Security Standard, which the docs' namespace enfo
   name), with that `fsGroup`, policy `OnRootMismatch`; no capabilities, no privilege escalation,
   `RuntimeDefault` seccomp, no service account token, no service links.
 - **Init container `volumes`:** makes a folder per volume in the claim and per copied folder in
-  one `emptyDir`, as the image's user, without setgid, and checks that the user owns them. A
-  0600 file kept in the claim shows a mount that widened modes, which it then narrows again. A
-  class that cannot do this (squashed NFS, SMB) fails here, in words.
+  one `emptyDir`, as the image's user, without setgid, and checks that the user owns them. A 0600
+  file kept in the claim shows a mount that widened modes, which it then narrows again, that file
+  last, so a start cut short does it over. Only the group's rights go: a file its owner could only
+  read stays writable by them, which git does not mind. A class that cannot do this (squashed NFS,
+  SMB) fails here, in words.
 - **`sandbox`:** the image under `catatonit`, by its path in the image, those folders mounted by
   `subPath`, the copied ones read-only. `FallbackToLogsOnError` puts a crash's last lines in the
   pod's status, so the Role needs no logs.
@@ -170,7 +172,8 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 - **Busy:** not usable until someone acts: paused, being removed, a lost node, or the 10 minutes
   above. Calls and starts answer `sandbox_unreachable: REASON`. Both are typed, in place of looking
   for "paused" in the text.
-- **Unavailable**, as today, when the cluster itself does not answer or its login expired.
+- **Unavailable**, as today, when the cluster itself does not answer its login expired, or its
+  permissions were withdrawn (`Forbidden`), each in words.
 - **A lost node** shows about 50 s after it goes: the pod is not ready while its containers still
   say they are. Five minutes later the pod also says it is being deleted; the reason stays the
   node. The sandbox is unreachable until the node is back, and never `lost`, the contract's word
@@ -239,13 +242,14 @@ A Role in one namespace; nothing cluster-wide:
 Deletes do not wait on a watch; the provisioner polls. `setup` asks for each permission with its
 subresource by flag: asked as `pods/log`, `can-i` says yes to what the Role refuses. The docs give
 one manifest: the namespace (Vendetta's own) with its label, the Role, its binding, and a
-NetworkPolicy for Vendetta's pods: nothing in, and out neither to private (100.64.0.0/10 too) nor
-link-local ranges but for DNS, IPv6 alike; void on a network plugin that ignores policies. The Role
-binds to a client certificate's user of its own, or on a managed cluster to the owner's user there:
-no credential is stored in the cluster. The docs give the certificate's lifetime and renewal, and
-that deleting the binding withdraws it. OpenShift's default policy refuses a fixed user; docs name
-the one that allows it. A host builds images for its own architecture, so the cluster needs nodes
-of it.
+NetworkPolicy for Vendetta's pods: nothing in, and out to DNS and the public ranges only: IPv4
+without the private (100.64.0.0/10 too) and link-local ones, IPv6 as `2000::/3`, since a range with
+exceptions left private addresses open on k3s; void on a network plugin that ignores policies. The
+Role binds to a client certificate's user of its own, or on a managed cluster to the owner's user
+there: no credential is stored in the cluster. The docs give the certificate's lifetime and
+renewal, and that deleting the binding withdraws it. OpenShift's default policy refuses a fixed
+user; docs name the one that allows it. A host builds images for its own architecture, so the
+cluster needs nodes of it.
 
 ### 13. Clients, as the owner answered
 
