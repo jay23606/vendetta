@@ -16,6 +16,7 @@ every round, the deploy smoke:
 | `plugin_shipped_start.py` | a shipped plugin starts once its binary arrives |
 | `install_plugins.py`, `install_binary.py` | what `install.sh` resolves and how it replaces binaries |
 | `claude_master.py`, `claude_master_start.py` | the Claude Master launches |
+| `claude_safety_prompts.py` | `[harnesses.claude] env` reaches a restarted Claude and ends its removal prompts, main loop and subagent |
 | `claude_approval.py` | the owner answers a real Claude Code permission dialog |
 | `coordinator_setup.py` | the coordinator's setup |
 | `cd web && bun run check` | the web client typechecks |

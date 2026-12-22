@@ -39,6 +39,9 @@ The owner's rules: change them only when asked; add new ones here.
 - An open permission dialog (root's or any subagent's) reads as an approval from
   PermissionRequest until its call or turn ends; observed, never answered. A call auto mode
   runs reads running.
+- A Mod that handles PermissionRequest turns Claude's
+  `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` off: with it set, register no handler
+  for that event; `session.state` waiting on a permission prompt tells of dialogs instead.
 - A turn ending while background work it started runs reads running until that work ends; the
   owner hears it finished only then, managers at once (naming what runs) and not again. It
   still takes prompts. The helper adds background shells under Claude the Mod does not name (a
