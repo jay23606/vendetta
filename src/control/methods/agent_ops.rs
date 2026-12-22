@@ -217,7 +217,10 @@ impl Control {
                 &*self.terminals,
             ) {
                 Ok(None) => {}
-                Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
+                Ok(Some(_)) => {
+                    newly_unread(agent.pid, &start, None);
+                    return Err(InputBlockReason::TerminalPrompt);
+                }
                 // Its command may have asked, and nobody could look: even
                 // native input waits until its screen, or its Mod, tells.
                 Err(error) => return Err(unread(id, agent.pid, &start, error)),
