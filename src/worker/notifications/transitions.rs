@@ -55,7 +55,7 @@ pub(super) struct Transitions {
     pub(super) failed: HashMap<String, String>,
     /// What a test says discovery knows, its processes being names alone.
     #[cfg(test)]
-    pub(super) failed_now: HashMap<String, String>,
+    pub(super) failed_now: HashMap<String, (String, i64)>,
     pub(super) pending: Vec<(Instant, Observed)>,
     /// The latest alert by app link hash: when it was processed, and when
     /// its event happened (0 when unknown).
@@ -252,13 +252,17 @@ impl Transitions {
             let failed_turn = vendetta_agents::agents::discovery::failed_turn(process);
             #[cfg(test)]
             let failed_turn = failed_turn.or_else(|| self.failed_now.get(process).cloned());
-            // Only a listing that shows the failure takes it as seen: discovery
-            // may know of one that a listing still to come tells.
+            // Only a listing that shows this failure takes it as seen: discovery
+            // may know of one that a listing still to come tells, while this
+            // one shows the failure before it.
             let shown_failed = agent["detail"]
                 .as_str()
-                .is_some_and(|detail| detail.starts_with("Agent error"));
-            let failed_unseen = match failed_turn.filter(|_| shown_failed) {
-                Some(turn) => {
+                .filter(|detail| detail.starts_with("Agent error"))
+                .and(agent["updated_ms"].as_i64());
+            let failed_unseen = match failed_turn
+                .filter(|(_, at)| shown_failed.is_some_and(|shown| shown >= *at))
+            {
+                Some((turn, _)) => {
                     let unseen = self.failed.get(process) != Some(&turn);
                     self.failed.insert(process.to_owned(), turn);
                     // A record written late, as after a restart, of a turn that

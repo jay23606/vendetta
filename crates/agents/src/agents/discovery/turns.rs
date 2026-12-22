@@ -55,12 +55,11 @@ pub(super) fn note_failed(pid: u32, start: &str, signal: &Signal) {
 }
 
 /// The id of the last turn of `process`, a process key, that ended on an
-/// error, where its harness names its turns.
-pub fn failed(process: &str) -> Option<String> {
+/// error, where its harness names its turns, and when its record said so.
+pub fn failed(process: &str) -> Option<(String, i64)> {
     let (_, _, pid, start) = vendetta_protocol::process_identity(process)?;
     let failed = FAILED.lock().unwrap();
-    let (turn, _) = failed.get(&(pid, start.to_owned()))?;
-    Some(turn.clone())
+    failed.get(&(pid, start.to_owned())).cloned()
 }
 
 /// When the turn `signal` runs began, while it runs one: not while it runs
@@ -183,13 +182,20 @@ mod tests {
         note_failed(41, "9", &ended("Agent error · needs attention", Some("t1")));
         // The next turn does not take it back: it is the last that failed.
         note_failed(41, "9", &signal(State::Running, 2));
-        assert_eq!(failed(&process).as_deref(), Some("t1"));
+        assert_eq!(
+            failed(&process).map(|(turn, _)| turn).as_deref(),
+            Some("t1")
+        );
         let older = Signal {
             updated_ms: 0,
             ..ended("Agent error · needs attention", Some("t0"))
         };
         note_failed(41, "9", &older);
-        assert_eq!(failed(&process).as_deref(), Some("t1"), "read late");
+        assert_eq!(
+            failed(&process).map(|(turn, _)| turn).as_deref(),
+            Some("t1"),
+            "read late"
+        );
         let again = vendetta_protocol::process_key("boot", "codex", 41, "10");
         assert_eq!(failed(&again), None, "another process under the same pid");
     }
