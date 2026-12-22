@@ -92,7 +92,8 @@ pub(crate) fn askable(method: &str) -> bool {
 /// Whether `c` shows nothing or changes direction, so a card line could read
 /// as something its text is not.
 fn disguised(c: char) -> bool {
-    c.is_control() || vendetta_kit::secret_card::hidden(c)
+    let shapes_the_last = matches!(c, '\u{FE00}'..='\u{FE0F}');
+    c.is_control() || shapes_the_last || vendetta_kit::secret_card::hidden(c)
 }
 
 /// Whether the card shows `text` as it is: apps collapse runs of white space
@@ -668,6 +669,7 @@ mod tests {
         for odd in [
             json!({"a": "x".repeat(300)}),
             json!({"a": "gone\u{202e}fdp"}),
+            json!({"a": "gone\u{fe0f}"}),
             json!({"a": "a\u{a0}b"}),
             json!({"a": "a\u{3000}b"}),
             json!({"a": "a   b"}),
