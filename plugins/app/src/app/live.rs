@@ -40,11 +40,6 @@ pub(crate) struct Lanes {
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
 
-/// Whether one press answers it now; unknown counts as yes.
-fn answerable(how: Option<&wire::Answerable>) -> bool {
-    how.is_none_or(|how| how.by == wire::AnswerBy::Now)
-}
-
 /// At most `limit` characters on one line, cut after a whole word unless that
 /// would leave less than half.
 fn line(text: &str, limit: usize) -> String {
@@ -77,11 +72,28 @@ fn source(
 }
 
 impl State {
-    /// What a chat asks: its newest open question or approval, as the lock
-    /// screen answers it. A question carries its options only when one press
-    /// answers it and they fit; an approval carries Allow once. Without
-    /// `preview` the text is left out and a question's options with it. One
-    /// out of usage asks nothing.
+    /// Whether a chat's agent hears an answer given here, as the apps judge it
+    /// (`Topic::in_reach`): its host, its sandbox and the share are all there.
+    fn in_reach(&self, topic: &str) -> bool {
+        let host = self.topic_worker(topic);
+        let gone = |host: &wire::TopicWorker| {
+            let mut known = self.workers.iter();
+            known.any(|at| at.id == host.id && at.state == wire::WorkerState::Unreachable)
+        };
+        let sandbox = self.sandboxes.get(topic);
+        let from = self.shared.get(topic);
+        !host.as_ref().is_some_and(gone)
+            && sandbox.is_none_or(|sandbox| sandbox.state == wire::SandboxState::Running)
+            && from.is_none_or(|from| from.state == wire::PeerState::Linked)
+    }
+
+    /// What a chat asks, the request its row and its card name
+    /// (`Chat::asking`): its newest open question or approval whose buttons
+    /// still stand, else its newest, as the lock screen answers it. A question
+    /// carries its options only when one press answers it and they fit; an
+    /// approval carries Allow once; neither where this person can't answer it
+    /// from here. Without `preview` the text is left out and a question's
+    /// options with it. One out of usage asks nothing.
     fn ask(&self, agent: &LaneAgent, preview: bool) -> Option<Ask> {
         if agent.limited {
             return None;
@@ -92,18 +104,27 @@ impl State {
         } else {
             AskKind::Question
         };
-        let message = self
-            .messages
-            .get(&Some(topic.to_owned()))?
-            .iter()
-            .rev()
-            .find(|message| match wanted {
-                AskKind::Question => message.question.as_ref().is_some_and(|q| !q.resolved),
-                AskKind::Approval => message
-                    .approval
-                    .as_ref()
-                    .is_some_and(|approval| approval.decision.is_none()),
-            })?;
+        let open = |message: &&wire::Message| match wanted {
+            AskKind::Question => message.question.as_ref().is_some_and(|q| !q.resolved),
+            AskKind::Approval => message
+                .approval
+                .as_ref()
+                .is_some_and(|approval| approval.decision.is_none()),
+        };
+        let held = self.messages.get(&Some(topic.to_owned()))?;
+        let stands = |message: &&wire::Message| open(message) && !message.buttons.is_empty();
+        let newest = held.iter().rev().find(stands);
+        let message = newest.or_else(|| held.iter().rev().find(open))?;
+        let from = self.shared.get(topic);
+        let shared = from.map(|from| from.state == wire::PeerState::Linked);
+        let here = |how: Option<&wire::Answerable>| {
+            vendetta_kit::question::shows_buttons(
+                !message.buttons.is_empty(),
+                how,
+                shared,
+                wanted == AskKind::Approval,
+            ) && self.in_reach(topic)
+        };
         let (kind, text, options) = if wanted == AskKind::Approval {
             let approval = message.approval.as_ref()?;
             let allow = message
@@ -117,7 +138,7 @@ impl State {
                     ) && !button.text.to_lowercase().starts_with("deny")
                 })
                 .find(|button| button.text.to_lowercase().contains("allow"))
-                .filter(|_| answerable(approval.answerable.as_ref()));
+                .filter(|_| here(approval.answerable.as_ref()));
             (
                 AskKind::Approval,
                 // As the apps' cards and rows say it.
@@ -132,28 +153,26 @@ impl State {
             )
         } else {
             let question = message.question.as_ref()?;
-            let options = if question.submits_on_pick
-                && preview
-                && answerable(question.answerable.as_ref())
-            {
-                // The recommended answers first, then in the order asked.
-                let mut options: Vec<&wire::QuestionOption> = question.options.iter().collect();
-                options.sort_by_key(|option| !option.recommended);
-                options
-                    .into_iter()
-                    .filter(|option| {
-                        option.label.chars().count() <= vendetta_kit::live::MAX_OPTION_LABEL
-                            && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
-                    })
-                    .take(vendetta_kit::live::MAX_ASK_OPTIONS)
-                    .map(|option| AskOption {
-                        label: option.label.clone(),
-                        data: option.data.clone(),
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let options =
+                if question.submits_on_pick && preview && here(question.answerable.as_ref()) {
+                    // The recommended answers first, then in the order asked.
+                    let mut options: Vec<&wire::QuestionOption> = question.options.iter().collect();
+                    options.sort_by_key(|option| !option.recommended);
+                    options
+                        .into_iter()
+                        .filter(|option| {
+                            option.label.chars().count() <= vendetta_kit::live::MAX_OPTION_LABEL
+                                && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
+                        })
+                        .take(vendetta_kit::live::MAX_ASK_OPTIONS)
+                        .map(|option| AskOption {
+                            label: option.label.clone(),
+                            data: option.data.clone(),
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
             (AskKind::Question, question.prompt.clone(), options)
         };
         let options: Vec<AskOption> = options
@@ -464,6 +483,16 @@ mod tests {
                 option(3, "Now", true),
                 option(4, "Never", false),
             ];
+            message.buttons = vec![
+                open.options
+                    .iter()
+                    .map(|option| wire::Button {
+                        text: option.number.to_string(),
+                        data: option.data.clone(),
+                        role: None,
+                    })
+                    .collect(),
+            ];
             message.question = Some(open);
             state.push_message(message);
             let mut message = wire::Message::new(
@@ -563,6 +592,65 @@ mod tests {
         assert_eq!(private.asks[0].text, None);
         assert!(private.asks[0].options.is_empty());
         assert_eq!(private.asks[1].options.len(), 1);
+
+        // Where an answer from here would not be heard, or is not this person's to give, a press
+        // only opens the chat.
+        let answers = |change: &dyn Fn(&mut State)| -> Vec<usize> {
+            let mut state = hub.lock();
+            change(&mut state);
+            let asks = state.live_status(true).unwrap().content.asks;
+            asks.iter().map(|ask| ask.options.len()).collect()
+        };
+        assert_eq!(answers(&|_| ()), [2, 1]);
+        for (state, left) in [
+            (wire::SandboxState::Stopped, [0, 1]),
+            (wire::SandboxState::Running, [2, 1]),
+        ] {
+            let sandbox = wire::AgentSandbox {
+                name: "home".into(),
+                state,
+            };
+            let set = |held: &mut State| {
+                held.sandboxes.insert(topic.clone(), sandbox.clone());
+            };
+            assert_eq!(answers(&set), left, "{state:?}");
+        }
+        for (state, left) in [
+            (wire::PeerState::Linked, [2, 0]),
+            (wire::PeerState::Unreachable, [0, 0]),
+        ] {
+            let from = wire::SharedFrom {
+                by: "Ana".into(),
+                state,
+            };
+            let set = |held: &mut State| {
+                for chat in [&topic, &approval_topic] {
+                    held.shared.insert(chat.clone(), from.clone());
+                }
+            };
+            assert_eq!(answers(&set), left, "{state:?}");
+        }
+        assert_eq!(answers(&|held| held.shared.clear()), [2, 1]);
+        // A newer dialog whose buttons are gone never stands above an older one's Allow.
+        let newer = |held: &mut State| {
+            let mut gone = held.messages[&Some(approval_topic.clone())]
+                .iter()
+                .find(|message| message.id == "m2")
+                .unwrap()
+                .clone();
+            gone.id = "m3".into();
+            gone.ts = 3_000;
+            gone.approval.as_mut().unwrap().code = Some("rm -r dist".into());
+            gone.buttons.clear();
+            held.push_message(gone);
+        };
+        assert_eq!(answers(&newer), [2, 1]);
+        let approval = hub.lock().live_status(true).unwrap().content.asks[1].clone();
+        assert_eq!(approval.message, "m2");
+        assert_eq!(
+            approval.text.as_deref(),
+            Some("Wants to run git push origin checkout")
+        );
 
         // Nothing needs the owner: counts only, and a tap opens the most
         // recently active working agent, never an idle one whose chat still

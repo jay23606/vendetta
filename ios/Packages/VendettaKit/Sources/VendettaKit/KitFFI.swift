@@ -701,9 +701,10 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func preview(topic: String?, id: String)  -> String?
     
     /**
-     * Every open question and approval the command feed covers, newest first.
+     * Every open question and approval the command feed covers that can be answered from here,
+     * newest first. `away`: the hosts out of reach.
      */
-    func priorityCards()  -> [PriorityCard]
+    func priorityCards(away: [String])  -> [PriorityCard]
     
     /**
      * Where a push for `topic` and `fleet_key` leads among the chats listed.
@@ -1109,11 +1110,13 @@ open func preview(topic: String?, id: String) -> String?  {
 }
     
     /**
-     * Every open question and approval the command feed covers, newest first.
+     * Every open question and approval the command feed covers that can be answered from here,
+     * newest first. `away`: the hosts out of reach.
      */
-open func priorityCards() -> [PriorityCard]  {
+open func priorityCards(away: [String]) -> [PriorityCard]  {
     return try!  FfiConverterSequenceTypePriorityCard.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_method_chatengine_priority_cards(self.uniffiClonePointer(),$0
+    uniffi_vendetta_kit_fn_method_chatengine_priority_cards(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(away),$0
     )
 })
 }
@@ -18082,7 +18085,7 @@ public struct PriorityCard {
      */
     public var title: String
     /**
-     * What it asks: "Wants to run a command" over an approval's `code`, the call's title without.
+     * What it asks: "Wants to run a command" over an approval's `code`, all that is known without.
      */
     public var text: String
     /**
@@ -18091,7 +18094,7 @@ public struct PriorityCard {
     public var headline: String
     public var tool: String?
     /**
-     * The command or other argument, one line.
+     * The command, file or other argument in one line, its line breaks marked.
      */
     public var code: String?
     /**
@@ -18121,13 +18124,13 @@ public struct PriorityCard {
          * The agent's title.
          */title: String, 
         /**
-         * What it asks: "Wants to run a command" over an approval's `code`, the call's title without.
+         * What it asks: "Wants to run a command" over an approval's `code`, all that is known without.
          */text: String, 
         /**
          * The same with the agent's name before it.
          */headline: String, tool: String?, 
         /**
-         * The command or other argument, one line.
+         * The command, file or other argument in one line, its line breaks marked.
          */code: String?, 
         /**
          * An approval's Allow once and Deny buttons.
@@ -30766,7 +30769,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_chatengine_preview() != 1061) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_chatengine_priority_cards() != 57887) {
+    if (uniffi_vendetta_kit_checksum_method_chatengine_priority_cards() != 58652) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_push_open() != 48794) {

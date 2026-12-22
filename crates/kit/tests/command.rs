@@ -148,7 +148,7 @@ fn feed() -> Vec<PriorityCard> {
     let cases = common::kit("command");
     let mut chat = Chat::new();
     chat.apply(&cases["feed"]["snapshot"]);
-    command::priority_cards(&chat.state.topics, &chat.state.messages)
+    command::priority_cards(&chat.state.topics, &chat.state.messages, &[])
 }
 
 #[test]
@@ -208,12 +208,12 @@ fn an_approval_of_any_tool_says_what_it_acts_on() {
     asks["approval"] = serde_json::json!({"tool": "mail_send", "code": "to Ana,\n  about Friday"});
     let mut chat = Chat::new();
     chat.apply(&snapshot);
-    let cards = command::priority_cards(&chat.state.topics, &chat.state.messages);
+    let cards = command::priority_cards(&chat.state.topics, &chat.state.messages, &[]);
     let card = cards.iter().find(|c| c.message == "a-2").unwrap();
     assert_eq!(card.headline, "Member wants to use mail_send");
     assert_eq!(
         card.announcement,
-        "Member wants to use mail_send: to Ana, about Friday. Say allow or deny."
+        "Member wants to use mail_send: to Ana, next line about Friday. Say allow or deny."
     );
 }
 
@@ -227,12 +227,85 @@ fn open_cards_take_in_a_teams_members_but_never_the_master_or_an_ended_agent() {
         cards.into_iter().map(|card| card.message).collect()
     };
     // t-2 asks its manager, so the feed leaves q-2 to that one; the owner can still answer it.
-    let feed = of(command::priority_cards(&state.topics, &state.messages));
-    let open = of(command::open_cards(&state.topics, &state.messages));
+    let feed = of(command::priority_cards(&state.topics, &state.messages, &[]));
+    let open = of(command::open_cards(&state.topics, &state.messages, &[]));
     let has = |cards: &[String], id: &str| cards.iter().any(|card| card == id);
     assert!(!has(&feed, "q-2") && has(&open, "q-2"), "{feed:?} {open:?}");
     assert!(feed.iter().all(|id| has(&open, id)), "{feed:?} {open:?}");
     assert!(!has(&open, "a-m") && !has(&open, "a-x"), "{open:?}");
+}
+
+/// The cards' messages of the fixture's feed once `change` has been at its snapshot.
+fn open_after(away: &[String], change: impl Fn(&mut Value)) -> Vec<String> {
+    let mut snapshot = common::kit("command")["feed"]["snapshot"].clone();
+    change(&mut snapshot);
+    let mut chat = Chat::new();
+    chat.apply(&snapshot);
+    let cards = command::open_cards(&chat.state.topics, &chat.state.messages, away);
+    let mut messages: Vec<String> = cards.into_iter().map(|card| card.message).collect();
+    messages.sort();
+    messages
+}
+
+#[test]
+fn no_card_offers_what_its_agent_would_not_hear() {
+    // t-1 has the question q-1 and the approval a-1 open; t-2 two approvals and q-2; t-3 q-3.
+    let every = ["a-1", "a-2", "a-same", "q-1", "q-2", "q-3"];
+    assert_eq!(open_after(&[], |_| ()), every);
+    let of = |snapshot: &mut Value, id: &str, key: &str, value: Value| {
+        for list in ["topics", "messages"] {
+            for item in snapshot[list].as_array_mut().unwrap() {
+                if item["id"] == id {
+                    item[key] = value.clone();
+                }
+            }
+        }
+    };
+    let others = ["a-2", "a-same", "q-2", "q-3"];
+    let on = |id| serde_json::json!({"id": id, "name": id});
+    let away = ["w-1".to_owned()];
+    assert_eq!(
+        open_after(&away, |s| of(s, "t-1", "worker", on("w-1"))),
+        others,
+        "its host is out of reach"
+    );
+    assert_eq!(
+        open_after(&away, |s| of(s, "t-1", "worker", on("w-2"))),
+        every
+    );
+    let sandbox = |state| serde_json::json!({"name": "home", "state": state});
+    assert_eq!(
+        open_after(&[], |s| of(s, "t-1", "sandbox", sandbox("stopped"))),
+        others,
+        "its sandbox is stopped"
+    );
+    assert_eq!(
+        open_after(&[], |s| of(s, "t-1", "sandbox", sandbox("running"))),
+        every
+    );
+    let shared = |state| serde_json::json!({"by": "Ana", "state": state});
+    assert_eq!(
+        open_after(&[], |s| of(s, "t-1", "shared", shared("linked"))),
+        ["a-2", "a-same", "q-1", "q-2", "q-3"],
+        "whoever shares a chat decides its approvals"
+    );
+    assert_eq!(
+        open_after(&[], |s| of(s, "t-1", "shared", shared("unreachable"))),
+        others
+    );
+}
+
+#[test]
+fn a_question_only_its_terminal_answers_gives_no_card_and_no_older_one() {
+    let mut without = open_after(&[], |snapshot| {
+        for message in snapshot["messages"].as_array_mut().unwrap() {
+            if message["id"] == "q-1" {
+                message["question"]["answerable"] = serde_json::json!({"by": "message"});
+            }
+        }
+    });
+    without.retain(|id| id.starts_with('q'));
+    assert_eq!(without, ["q-2", "q-3"], "q-old waits behind q-1");
 }
 
 fn said(actions: &[CommandAction]) -> Vec<String> {

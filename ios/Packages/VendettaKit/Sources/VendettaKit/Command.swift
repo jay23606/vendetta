@@ -2,8 +2,9 @@ import Foundation
 
 /// Command mode's view of the chat state, from the kit (`crates/kit/src/command.rs`).
 extension ChatState {
-    /// Every open question and approval the command feed covers, newest first.
-    public var priorityCards: [PriorityCard] { engine.engine.priorityCards() }
+    /// Every open question and approval the command feed covers that can be answered from here,
+    /// newest first. `away`: the hosts out of reach, whose agents would not hear one.
+    public func priorityCards(away: [String] = []) -> [PriorityCard] { engine.engine.priorityCards(away: away) }
 
     /// A message's agent lines, as its Markdown writes them: shown as rows in command mode.
     public func agentLines(_ message: Message) -> [AgentLine] {

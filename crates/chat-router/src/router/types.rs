@@ -310,12 +310,17 @@ pub(super) struct OpenApproval {
 }
 
 impl OpenApproval {
-    /// The argument the call's line names: its command, file, or other input.
+    /// The argument the call's line names: its command, file, or other input; what its agent says
+    /// the call is for only when there is no other.
     pub(super) fn shown(&self) -> Option<&String> {
         ["command", "file_path", "url", "path", "pattern", "query"]
             .iter()
             .find_map(|key| self.input.get(*key))
-            .or_else(|| self.input.values().next())
+            .or_else(|| {
+                let mut others = self.input.iter().filter(|(key, _)| *key != "description");
+                others.next().map(|(_, value)| value)
+            })
+            .or_else(|| self.input.get("description"))
     }
 
     /// The call, as the owner reads it before deciding.

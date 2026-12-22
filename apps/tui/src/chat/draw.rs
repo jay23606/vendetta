@@ -267,7 +267,7 @@ impl ChatView {
             if self
                 .model
                 .state_of(topic)
-                .is_some_and(AgentState::needs_attention)
+                .is_some_and(AgentState::waits_on_owner)
             {
                 need += 1;
             } else if !topic.muted {

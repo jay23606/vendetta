@@ -801,12 +801,12 @@
     "message": "a-same",
     "kind": "approval",
     "title": "Member",
-    "text": "lib.rs",
+    "text": "Wants your approval",
     "code": "/src/lib.rs",
     "allow": "a-same:allow",
     "deny": "a-same:deny",
-    "headline": "Member asks: lib.rs",
-    "announcement": "Member asks: lib.rs. Say allow or deny.",
+    "headline": "Member wants your approval",
+    "announcement": "Member wants your approval for /src/lib.rs. Say allow or deny.",
     "allowing": "Allowing it: /src/lib.rs for Member. Say cancel to stop."
    },
    {
@@ -816,11 +816,11 @@
     "text": "Wants to run a command",
     "headline": "Member wants to run a command",
     "tool": "Bash",
-    "code": "git push origin main",
+    "code": "git push ↵ origin main",
     "allow": "a-2:allow",
     "deny": "a-2:deny",
-    "announcement": "Member wants to run git push origin main. Say allow or deny.",
-    "denying": "Denying Bash: git push origin main for Member. Say cancel to stop."
+    "announcement": "Member wants to run git push, next line origin main. Say allow or deny.",
+    "denying": "Denying Bash: git push, next line origin main for Member. Say cancel to stop."
    },
    {
     "message": "q-3",
@@ -847,12 +847,12 @@
     "message": "a-1",
     "kind": "approval",
     "title": "Lone",
-    "text": "Edit the file",
+    "text": "Wants to use Bash: “Edit the file”",
     "tool": "Bash",
     "allow": "a-1:allow",
     "deny": "a-1:deny",
-    "headline": "Lone asks: Edit the file",
-    "announcement": "Lone asks: Edit the file. Say allow or deny.",
+    "headline": "Lone wants to use Bash: “Edit the file”",
+    "announcement": "Lone wants to use Bash: “Edit the file”. Say allow or deny.",
     "allowing": "Allowing Bash for Lone. Say cancel to stop."
    }
   ]

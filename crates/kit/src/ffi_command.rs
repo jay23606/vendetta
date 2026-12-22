@@ -33,9 +33,10 @@ pub fn command_without_agent_lines(
 
 #[uniffi::export]
 impl ChatEngine {
-    /// Every open question and approval the command feed covers, newest first.
-    pub fn priority_cards(&self) -> Vec<PriorityCard> {
-        self.with(|chat| command::priority_cards(&chat.state.topics, &chat.state.messages))
+    /// Every open question and approval the command feed covers that can be answered from here,
+    /// newest first. `away`: the hosts out of reach.
+    pub fn priority_cards(&self, away: Vec<String>) -> Vec<PriorityCard> {
+        self.with(|chat| command::priority_cards(&chat.state.topics, &chat.state.messages, &away))
     }
 
     /// A message's agent lines, as its Markdown writes them.

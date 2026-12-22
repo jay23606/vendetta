@@ -13,6 +13,8 @@ import { Transcriber, testMs } from "./words";
 
 export interface CommandHost {
   state(): chat.ChatState;
+  /** The hosts out of reach (`awayHosts`). */
+  away(): string;
   voice(): VoiceMode | undefined;
   /** The chat open beside the Master. */
   lookingAt(): string | undefined;
@@ -110,14 +112,14 @@ export class CommandLine {
 
   /** Every card the feed covers, newest first. */
   cards(): PriorityCard[] {
-    return priorityCards(this.host.state());
+    return priorityCards(this.host.state(), this.host.away());
   }
 
   /** What waits when the line opens is shown, never announced. */
   start() {
     let since = 0;
     for (const list of Object.values(this.host.state().messages)) for (const m of list) if (m.ts > since) since = m.ts;
-    this.line.start(since, priorityCardsJson(this.host.state()));
+    this.line.start(since, priorityCardsJson(this.host.state(), this.host.away()));
     this.refresh();
   }
 
@@ -130,7 +132,7 @@ export class CommandLine {
   /** After every frame: new cards are announced; an answer whose card went (answered elsewhere) is dropped. */
   update() {
     if (this.closed) return;
-    this.run(this.line.update(priorityCardsJson(this.host.state())));
+    this.run(this.line.update(priorityCardsJson(this.host.state(), this.host.away())));
   }
 
   /** The voice loop's phase: the tick plays while the Master thinks, until the first word is read or Stop. */

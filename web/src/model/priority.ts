@@ -13,12 +13,12 @@ export interface PriorityCard {
   ts: number;
   /** The agent's title. */
   title: string;
-  /** What it asks: "Wants to run a command" over an approval's `code`, the call's title without. */
+  /** What it asks: "Wants to run a command" over an approval's `code`, all that is known without. */
   text: string;
   /** The same with the agent's name before it. */
   headline: string;
   tool?: string;
-  /** The command or other argument, one line. */
+  /** The command, file or other argument in one line, its line breaks marked. */
   code?: string;
   /** An approval's Allow once and Deny buttons; a question's options when one press answers it. */
   allow?: Choice;
@@ -28,28 +28,44 @@ export interface PriorityCard {
   announcement: string;
 }
 
-const memo = new WeakMap<chat.ChatState, { json: string; cards: PriorityCard[] }>();
+/**
+ * The hosts out of reach, by ID, whose agents would not hear an answer given here: one string, so it compares by value.
+ */
+export function awayHosts(state: chat.ChatState, endpoints: { workerUnreachable(worker: string | undefined): boolean } | undefined): string {
+  const hosts = new Set(Object.values(state.topics).flatMap((topic) => topic.worker?.id ?? []));
+  return [...hosts]
+    .filter((host) => endpoints?.workerUnreachable(host))
+    .sort()
+    .join(" ");
+}
 
-function cardsOf(state: chat.ChatState): { json: string; cards: PriorityCard[] } {
+const ids = (away: string): string[] => (away ? away.split(" ") : []);
+
+const memo = new WeakMap<chat.ChatState, { away: string; json: string; cards: PriorityCard[] }>();
+
+function cardsOf(state: chat.ChatState, away: string): { json: string; cards: PriorityCard[] } {
   const known = memo.get(state);
-  if (known) return known;
-  const json = chat.priorityCardsJson(state);
-  const out = { json, cards: JSON.parse(json) as PriorityCard[] };
+  if (known?.away === away) return known;
+  const json = chat.priorityCardsJson(state, ids(away));
+  const out = { away, json, cards: JSON.parse(json) as PriorityCard[] };
   memo.set(state, out);
   return out;
 }
 
-/** Every open question and approval the feed covers, newest first: one question per agent, its newest. */
-export function priorityCards(state: chat.ChatState): PriorityCard[] {
-  return cardsOf(state).cards;
+/**
+ * Every open question and approval the feed covers that can be answered from here, newest first: one question per agent,
+ * its newest. `away`: `awayHosts`.
+ */
+export function priorityCards(state: chat.ChatState, away: string): PriorityCard[] {
+  return cardsOf(state, away).cards;
 }
 
 /** The same, as the kit's line takes them. */
-export function priorityCardsJson(state: chat.ChatState): string {
-  return cardsOf(state).json;
+export function priorityCardsJson(state: chat.ChatState, away: string): string {
+  return cardsOf(state, away).json;
 }
 
 /** The cards of every agent, a team's members too: what the owner can answer where it shows. */
-export function openCards(state: chat.ChatState): PriorityCard[] {
-  return JSON.parse(chat.openCardsJson(state)) as PriorityCard[];
+export function openCards(state: chat.ChatState, away: string): PriorityCard[] {
+  return JSON.parse(chat.openCardsJson(state, ids(away))) as PriorityCard[];
 }

@@ -379,7 +379,7 @@ RustBuffer uniffi_vendetta_kit_fn_method_chatengine_preview(void*_Nonnull ptr, R
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_PRIORITY_CARDS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_PRIORITY_CARDS
-RustBuffer uniffi_vendetta_kit_fn_method_chatengine_priority_cards(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_method_chatengine_priority_cards(void*_Nonnull ptr, RustBuffer away, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_PUSH_OPEN

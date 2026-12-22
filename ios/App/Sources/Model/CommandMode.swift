@@ -92,7 +92,7 @@ final class CommandMode {
             onPhase: { [weak self] phase in self?.onPhase(phase) },
             onRead: { [weak self] id in self?.onRead(id) })
         voice = VoiceMode(topic: master, model: model, speaker: speaker, input: input, options: options)
-        cards = model.state.priorityCards
+        cards = model.state.priorityCards(away: model.hostsAway)
         kit.start(newest: newest, cards: cards)
         shownCard = kit.shownCard()
         replyFrom = model.state.messages[ChatState.key(master)]
@@ -188,7 +188,7 @@ final class CommandMode {
     func update(topics: Bool = false) {
         guard !closed, let model else { return }
         voice?.update()
-        let now = model.state.priorityCards
+        let now = model.state.priorityCards(away: model.hostsAway)
         if now != cards { cards = now }
         run(kit.update(cards: now))
         let master = model.state.messages[ChatState.key(self.master)] ?? []

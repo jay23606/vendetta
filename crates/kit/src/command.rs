@@ -3,7 +3,6 @@
 //! shown as rows and skipped by speech; and the priority cards the command
 //! feed covers, with what is said of each. The line's own state is
 //! `command_line.rs`. Cases: `fixtures/kit/command.json`.
-use crate::approval;
 use crate::chat_row::{self, Call};
 use crate::models::{AgentState, Message, Sender, Topic};
 use serde::Serialize;
@@ -367,13 +366,13 @@ pub struct PriorityCard {
     pub ts: i64,
     /// The agent's title.
     pub title: String,
-    /// What it asks: "Wants to run a command" over an approval's `code`, the call's title without.
+    /// What it asks: "Wants to run a command" over an approval's `code`, all that is known without.
     pub text: String,
     /// The same with the agent's name before it.
     pub headline: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
-    /// The command or other argument, one line.
+    /// The command, file or other argument in one line, its line breaks marked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// An approval's Allow once and Deny buttons.
@@ -434,7 +433,6 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         .approval
         .as_ref()
         .filter(|_| message.is_open_approval())?;
-    let card = approval::card(approval);
     let buttons: Vec<_> = message.buttons.iter().flatten().collect();
     let deny = buttons.iter().position(|b| {
         matches!(
@@ -448,25 +446,19 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
     let allow = others()
         .find(|at| buttons[*at].text.to_lowercase().contains("allow"))
         .or_else(|| others().next());
-    let tool = Some(card.tool.clone()).filter(|tool| !tool.is_empty());
-    let code = card.code.as_deref().map(one_line).or(card.path.clone());
-    let call = chat_row::held(approval).map(|call| Call {
-        detail: call.detail.map(|about| clip(&about, 80)),
-        ..call
-    });
-    // The call is what it asks for; one without a command or a file is known by its title.
-    let (text, headline, said) = match &call {
-        Some(call) => {
-            let over = chat_row::wants_over(call);
-            let headline = format!("{} {}", topic.title, uncapitalized(&over));
-            let said = uncapitalized(&chat_row::wants(call));
-            (over, headline, format!("{} {said}", topic.title))
-        }
-        None => {
-            let headline = format!("{} asks: {}", topic.title, card.title);
-            let said = format!("{} asks: {}", topic.title, clip(&card.title, 80));
-            (card.title, headline, said)
-        }
+    let call = chat_row::held(approval);
+    let code = call.detail.as_deref().map(chat_row::on_one_line);
+    // Its command or file stands beneath what it wants; without one, all that is known of it.
+    let text = match &code {
+        Some(_) => chat_row::wants_over(&call),
+        None => chat_row::asks(approval).unwrap_or_else(|| chat_row::wants_over(&call)),
+    };
+    let said = match &code {
+        Some(code) => chat_row::wants(&Call {
+            detail: Some(clip(code, 80)),
+            ..call.clone()
+        }),
+        None => clip(&text, 120),
     };
     Some(PriorityCard {
         kind: CardKind::Approval,
@@ -474,10 +466,14 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         message: message.id.clone(),
         ts: message.ts,
         title: topic.title.clone(),
+        headline: format!("{} {}", topic.title, uncapitalized(&text)),
+        announcement: format!(
+            "{} {}. Say allow or deny.",
+            topic.title,
+            uncapitalized(&chat_row::said_on_one_line(&said))
+        ),
         text,
-        headline,
-        announcement: format!("{said}. Say allow or deny."),
-        tool,
+        tool: Some(call.name).filter(|tool| !tool.is_empty()),
         code,
         allow: allow.map(|at| button(buttons[at])),
         deny: deny.map(|at| button(buttons[at])),
@@ -529,21 +525,24 @@ fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
     })
 }
 
-/// Every open question and approval the feed covers, newest first (ties by
-/// message, highest first): one question per agent, its newest.
+/// Every open question and approval the feed covers that can be answered from here, newest first
+/// (ties by message, highest first): one question per agent, its newest. `away`: the hosts out of
+/// reach, whose agents hear no answer.
 pub fn priority_cards(
     topics: &BTreeMap<String, Topic>,
     messages: &BTreeMap<String, Vec<Message>>,
+    away: &[String],
 ) -> Vec<PriorityCard> {
-    cards(topics, messages, covered)
+    cards(topics, messages, away, covered)
 }
 
 /// The same for every agent, a team's members too: what the owner can answer where it shows.
 pub fn open_cards(
     topics: &BTreeMap<String, Topic>,
     messages: &BTreeMap<String, Vec<Message>>,
+    away: &[String],
 ) -> Vec<PriorityCard> {
-    cards(topics, messages, |topic, _| {
+    cards(topics, messages, away, |topic, _| {
         !topic.master && topic.state != AgentState::Exited
     })
 }
@@ -551,28 +550,27 @@ pub fn open_cards(
 fn cards(
     topics: &BTreeMap<String, Topic>,
     messages: &BTreeMap<String, Vec<Message>>,
+    away: &[String],
     covered: impl Fn(&Topic, CardKind) -> bool,
 ) -> Vec<PriorityCard> {
     let mut out = Vec::new();
-    for topic in topics.values() {
+    for topic in topics.values().filter(|topic| topic.in_reach(away)) {
         let Some(list) = messages.get(&topic.id) else {
             continue;
         };
+        let answered_here = |message| crate::question::takes_answer(message, topic.linked());
         let mut asked = false;
         for message in list.iter().rev().filter(|m| m.from == Sender::Agent) {
             if message.approval.is_some() {
-                if covered(topic, CardKind::Approval)
-                    && let Some(card) = approval_card(topic, message)
-                {
-                    out.push(card);
+                if covered(topic, CardKind::Approval) && answered_here(message) {
+                    out.extend(approval_card(topic, message));
                 }
-            } else if !asked
-                && message.question.is_some()
-                && covered(topic, CardKind::Question)
-                && let Some(card) = question_card(topic, message)
-            {
-                out.push(card);
+            } else if !asked && message.is_open_question() {
+                // An older one never stands in for the one its agent waits on.
                 asked = true;
+                if covered(topic, CardKind::Question) && answered_here(message) {
+                    out.extend(question_card(topic, message));
+                }
             }
         }
     }
@@ -585,7 +583,7 @@ fn cards(
 pub fn read_back(card: &PriorityCard, allow: bool) -> String {
     let tool = card.tool.as_deref().unwrap_or("it");
     let what = match &card.code {
-        Some(code) => format!("{tool}: {}", clip(code, 32)),
+        Some(code) => format!("{tool}: {}", chat_row::said_on_one_line(&clip(code, 32))),
         None => tool.to_owned(),
     };
     let verb = if allow { "Allowing" } else { "Denying" };

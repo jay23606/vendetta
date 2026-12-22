@@ -269,6 +269,32 @@ impl Call {
         let text = self.detail.as_deref().unwrap_or("");
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
+
+    /// The same where the owner decides on it ([`on_one_line`]).
+    fn marked(&self) -> String {
+        on_one_line(self.detail.as_deref().unwrap_or(""))
+    }
+}
+
+/// A line break within a text shown in one line.
+const BREAK: &str = " \u{21b5} ";
+
+/// A command or a request in one line, its line breaks marked: beside an Allow button a second
+/// command never reads as the end of the first, or of a comment before it.
+pub fn on_one_line(text: &str) -> String {
+    text.lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(BREAK)
+}
+
+/// The same as it is said aloud.
+pub fn said_on_one_line(text: &str) -> String {
+    text.split(BREAK)
+        .map(|line| line.trim_end_matches(','))
+        .collect::<Vec<_>>()
+        .join(", next line ")
 }
 
 /// What a held call would do, before its argument and without it: `("run", "run a command")`;
@@ -286,38 +312,42 @@ fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// The call an approval holds: its tool with the command or the file it is about; none for
-/// one known by its title alone.
-pub fn held(approval: &vendetta_app_wire::Approval) -> Option<Call> {
+/// The call an approval holds: its tool with the command or the file it is about. Its name is
+/// empty where the dialog doesn't say which tool asks.
+pub fn held(approval: &vendetta_app_wire::Approval) -> Call {
     let text = |value: &Option<String>| value.clone().filter(|text| !text.trim().is_empty());
-    let detail = text(&approval.code).or_else(|| text(&approval.path));
-    let titled = detail.is_none() && text(&approval.title).is_some();
-    (!titled && !approval.tool.is_empty()).then(|| Call {
-        name: approval.tool.clone(),
-        detail,
-    })
+    Call {
+        name: approval.tool.trim().to_owned(),
+        detail: text(&approval.code).or_else(|| text(&approval.path)),
+    }
 }
 
-/// What an approval asks for, in one line: the call it holds, else its title.
+/// What an approval asks for, in one line: the call it holds. One that names no command or file
+/// adds what its agent says it is for, in quotes: those are the agent's words, not the call's.
+/// None while nothing is known of it.
 pub fn asks(approval: &vendetta_app_wire::Approval) -> Option<String> {
-    match held(approval) {
-        Some(call) => Some(wants(&call)),
-        None => approval
-            .title
-            .as_deref()
-            .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|title| !title.is_empty()),
+    let call = held(approval);
+    let title = on_one_line(approval.title.as_deref().unwrap_or(""));
+    if call.detail.is_some() || title.is_empty() {
+        let known = call.detail.is_some() || !call.name.is_empty();
+        return known.then(|| wants(&call));
     }
+    let separator = if call.name.is_empty() { " for" } else { ":" };
+    Some(format!(
+        "{}{separator} \u{201c}{title}\u{201d}",
+        wants(&call)
+    ))
 }
 
 /// "Wants to run git push origin main", "Wants to use mail_send: to Ana": a held call as a
 /// request, with all it acts on.
 pub fn wants(call: &Call) -> String {
-    let detail = call.detail();
+    let detail = call.marked();
     match asks_to(call) {
         Some((verb, _)) if !detail.is_empty() => format!("Wants to {verb} {detail}"),
-        _ if !detail.is_empty() => format!("Wants to use {}: {detail}", call.name),
-        _ => format!("Wants to use {}", call.name),
+        _ if detail.is_empty() => wants_over(call),
+        _ if call.name.is_empty() => format!("{} for {detail}", wants_over(call)),
+        _ => format!("{}: {detail}", wants_over(call)),
     }
 }
 
@@ -325,6 +355,7 @@ pub fn wants(call: &Call) -> String {
 pub fn wants_over(call: &Call) -> String {
     match asks_to(call) {
         Some((_, act)) if !call.detail().is_empty() => format!("Wants to {act}"),
+        _ if call.name.is_empty() => "Wants your approval".into(),
         _ => format!("Wants to use {}", call.name),
     }
 }
@@ -460,7 +491,10 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
     if let Some(host) = &facts.away {
         return say(AgentState::Unknown, format!("{host} is unreachable"), None);
     }
-    if let (Some(sandbox), Some(why)) = (&facts.sandbox, &facts.sandbox_down) {
+    // An ended one runs nowhere: its sandbox down says nothing of it.
+    if let (Some(sandbox), Some(why)) = (&facts.sandbox, &facts.sandbox_down)
+        && state != AgentState::Exited
+    {
         return say(AgentState::Unknown, format!("{sandbox} is {why}"), None);
     }
     let step = || {
@@ -544,7 +578,7 @@ pub fn counts(states: impl IntoIterator<Item = AgentState>) -> Vec<(AgentState, 
         .collect()
 }
 
-/// "2 running, 1 question waiting, 3 ended", or "No agents".
+/// "2 working, 1 question waiting, 3 ended", or "No agents".
 pub fn spoken(counts: &[(AgentState, u32)]) -> String {
     let parts: Vec<String> = counts
         .iter()
@@ -568,7 +602,7 @@ pub struct TeamFold {
     pub counts: Vec<(AgentState, u32)>,
     /// Folded, how many hidden members need the owner.
     pub waiting: u32,
-    /// Its members by state, read aloud: "2 running, 1 starting".
+    /// Its members by state, read aloud: "2 working, 1 starting".
     pub spoken: String,
 }
 

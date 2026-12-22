@@ -87,6 +87,28 @@ fn the_app_answers_a_permission_dialog_once_with_buttons_bound_to_it() {
 }
 
 #[test]
+fn a_tools_own_argument_shows_beside_what_its_agent_says_of_the_call() {
+    let (_directory, harness, mut router) = fixture("idle");
+    harness.lock().approval_buttons = true;
+    router.tick().unwrap();
+    open_approval(&harness, &"a".repeat(32));
+    harness.lock().approval = Some(json!({"id": "a".repeat(32), "tool": "mail_send",
+            "input": {"description": "Send the summary", "to": "ana@example.com"}}));
+    router.tick().unwrap();
+    let menu = harness.lock().sent.last().unwrap().clone();
+    let text = menu["text"].as_str().unwrap_or_default();
+    assert!(
+        text.contains("mail_send: ana@example.com\nSend the summary"),
+        "{menu}"
+    );
+    assert_eq!(
+        menu["approval"],
+        json!({"tool": "mail_send", "title": "Send the summary", "code": "ana@example.com",
+               "answerable": {"by": "now"}})
+    );
+}
+
+#[test]
 fn approval_buttons_go_when_the_dialog_closes_or_changes_and_a_refused_answer_says_so() {
     let (_directory, harness, mut router) = fixture("idle");
     harness.lock().approval_buttons = true;

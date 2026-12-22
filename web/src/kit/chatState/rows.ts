@@ -115,14 +115,14 @@ export function commandMarkdown(state: ChatState, message: Pick<Message, "topic"
   return engineReading(state)?.commandMarkdown(message.topic, message.id) ?? message.text;
 }
 
-/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
-export function priorityCardsJson(state: ChatState): string {
-  return engineReading(state)?.priorityCards() ?? "[]";
+/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. `away`: the hosts out of reach. */
+export function priorityCardsJson(state: ChatState, away: string[]): string {
+  return engineReading(state)?.priorityCards(away) ?? "[]";
 }
 
 /** The same for every agent, a team's members too. */
-export function openCardsJson(state: ChatState): string {
-  return engineReading(state)?.openCards() ?? "[]";
+export function openCardsJson(state: ChatState, away: string[]): string {
+  return engineReading(state)?.openCards(away) ?? "[]";
 }
 
 /** What the server's voice reads of a message: a turn's responses without its thinking, else its text. */

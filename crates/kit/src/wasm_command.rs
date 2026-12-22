@@ -80,23 +80,25 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
 
 #[wasm_bindgen(js_class = ChatEngine)]
 impl WebChatEngine {
-    /// Every open question and approval the command feed covers, newest
-    /// first, as JSON `[{kind, topic, message, ts, title, text, headline, tool?,
-    /// code?, allow?, deny?, options, announcement}]`.
+    /// Every open question and approval the command feed covers that can be answered from here,
+    /// newest first, as JSON `[{kind, topic, message, ts, title, text, headline, tool?, code?,
+    /// allow?, deny?, options, announcement}]`. `away`: the hosts out of reach.
     #[wasm_bindgen(js_name = priorityCards)]
-    pub fn priority_cards(&self) -> String {
+    pub fn priority_cards(&self, away: Vec<String>) -> String {
         json(&command::priority_cards(
             &self.chat.state.topics,
             &self.chat.state.messages,
+            &away,
         ))
     }
 
     /// The same for every agent, a team's members too.
     #[wasm_bindgen(js_name = openCards)]
-    pub fn open_cards(&self) -> String {
+    pub fn open_cards(&self, away: Vec<String>) -> String {
         json(&command::open_cards(
             &self.chat.state.topics,
             &self.chat.state.messages,
+            &away,
         ))
     }
 

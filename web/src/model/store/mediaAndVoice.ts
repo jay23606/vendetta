@@ -6,6 +6,7 @@ import * as kit from "../../kit/rust";
 import type * as Wire from "../../kit/wire";
 import { commandFrame, earcon } from "../command";
 import { CommandLine } from "../commandLine";
+import { awayHosts } from "../priority";
 import { type VoiceNote } from "../recorder";
 import { VoiceMode, type VoiceOptions } from "../speech";
 import { base64ToBlob, blobToBase64 } from "../storage";
@@ -267,6 +268,7 @@ export class MediaAndVoiceSlice {
     this.sendFrame(commandFrame(true));
     const line = new CommandLine({
       state: () => this.state,
+      away: () => awayHosts(this.state, this.endpoints),
       voice: () => this.voiceMode,
       lookingAt: () => this.command?.lookingAt?.topic,
       press: (button, message) => this.press(button, message),

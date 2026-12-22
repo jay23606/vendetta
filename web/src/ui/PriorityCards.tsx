@@ -1,9 +1,9 @@
 // Command mode's priority cards: every open question and approval the feed
-// covers, pinned atop the Master's column until answered.
+// covers that can be answered from here, pinned atop the Master's column until answered.
 import { ChevronRight, X } from "lucide-react";
 import { useMemo } from "react";
 import * as chat from "../kit/chatState";
-import { type PriorityCard, priorityCards } from "../model/priority";
+import { type PriorityCard, awayHosts, priorityCards } from "../model/priority";
 import { store, useApp } from "../model/store";
 import { AskCard } from "./AskCard";
 import { Button, SectionLabel } from "./common";
@@ -11,7 +11,8 @@ import { Button, SectionLabel } from "./common";
 /** The cards, newest first. */
 export function usePriorityCards(): PriorityCard[] {
   const state = useApp((s) => s.state);
-  return useMemo(() => priorityCards(state), [state]);
+  const away = useApp((s) => awayHosts(s.state, s.endpoints));
+  return useMemo(() => priorityCards(state, away), [state, away]);
 }
 
 export function PriorityCards() {

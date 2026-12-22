@@ -55,11 +55,15 @@ pub struct Queued {
 
 /// What waits, in words: `items` in the queue, `dropped` that a restart lost.
 pub fn summary(items: u32, paused: bool, dropped: u32) -> String {
-    match items {
-        0 if dropped > 0 => format!("{dropped} queued lost in a restart"),
+    let waits = match items {
+        0 if dropped > 0 => return format!("{dropped} queued lost in a restart"),
         0 if !paused => "Sending the last queued message".to_owned(),
         _ if paused => format!("Queue paused, {items}"),
         _ => format!("{items} queued"),
+    };
+    match dropped {
+        0 => waits,
+        lost => format!("{waits} \u{b7} {lost} lost in a restart"),
     }
 }
 
@@ -155,8 +159,12 @@ mod tests {
         assert_eq!(summary(0, true, 3), "3 queued lost in a restart");
         assert_eq!(
             summary(1, false, 3),
-            "1 queued",
+            "1 queued \u{b7} 3 lost in a restart",
             "what still waits comes first"
+        );
+        assert_eq!(
+            summary(2, true, 1),
+            "Queue paused, 2 \u{b7} 1 lost in a restart"
         );
         assert_eq!(summary(0, false, 0), "Sending the last queued message");
     }

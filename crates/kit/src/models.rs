@@ -357,6 +357,16 @@ impl Topic {
             .as_ref()
             .map(|shared| shared.state == wire::PeerState::Linked)
     }
+
+    /// Whether its agent hears an answer given here: its host, its sandbox and the share are all
+    /// there. `away`: the hosts out of reach (`Endpoints::worker_unreachable`).
+    pub fn in_reach(&self, away: &[String]) -> bool {
+        let host = self.worker.as_ref();
+        let sandbox = self.sandbox.as_ref();
+        host.is_none_or(|host| !away.contains(&host.id))
+            && sandbox.is_none_or(|sandbox| sandbox.state == wire::SandboxState::Running)
+            && self.linked() != Some(false)
+    }
 }
 
 /// A blank summary is none: the line reads "AskUserQuestion, done", never " , done".

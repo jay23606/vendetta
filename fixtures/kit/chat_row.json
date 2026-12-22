@@ -183,11 +183,15 @@
   ],
   "asks": [
     {"name": "the command it holds, not the agent's title for it", "approval": {"tool": "Bash", "title": "Publish", "code": "git push origin main"}, "asks": "Wants to run git push origin main"},
-    {"name": "a command over several lines reads as one", "approval": {"tool": "Bash", "code": "cd site &&\n  npm run build"}, "asks": "Wants to run cd site && npm run build"},
+    {"name": "a command over several lines, in one", "approval": {"tool": "Bash", "code": "cd site &&\n  npm run build"}, "asks": "Wants to run cd site && ↵ npm run build"},
+    {"name": "its line breaks show: a comment hides no command", "approval": {"tool": "Bash", "code": "# tidy up\n\n  rm -rf  dist\r\n"}, "asks": "Wants to run # tidy up ↵ rm -rf dist"},
     {"name": "an edit by its file", "approval": {"tool": "Edit", "code": " ", "path": "src/app.ts"}, "asks": "Wants to edit src/app.ts"},
     {"name": "another tool by what it acts on", "approval": {"tool": "mcp__brave__click", "code": "Save"}, "asks": "Wants to use mcp__brave__click: Save"},
-    {"name": "a call that names nothing by its title", "approval": {"tool": "mcp__brave__click", "title": "Press\nSave"}, "asks": "Press Save"},
+    {"name": "a call that names nothing: its tool, with the agent's words in quotes", "approval": {"tool": "mcp__brave__click", "title": "Press Save"}, "asks": "Wants to use mcp__brave__click: “Press Save”"},
+    {"name": "a title is never the command", "approval": {"tool": "Bash", "title": "List the files"}, "asks": "Wants to use Bash: “List the files”"},
     {"name": "with no title either, its tool", "approval": {"tool": "Bash", "title": " "}, "asks": "Wants to use Bash"},
+    {"name": "a dialog that names no tool", "approval": {"tool": "", "path": "src/app.ts"}, "asks": "Wants your approval for src/app.ts"},
+    {"name": "nor what it acts on", "approval": {"tool": " ", "title": "Press Save"}, "asks": "Wants your approval for “Press Save”"},
     {"name": "nothing known", "approval": {"tool": ""}, "asks": null}
   ],
   "strips": [
@@ -204,6 +208,7 @@
     {"name": "a limit says when it resets", "facts": {"state": "limited", "resetsMs": 1700007800000, "nowMs": 1700000000000, "sinceMs": 5}, "strip": {"state": "limited", "text": "Usage limit · resets in 2h 10m"}},
     {"name": "a manager whose team works", "facts": {"state": "team_working", "team": ["running", "idle", "running"]}, "strip": {"state": "team_working", "text": "Its team is working, 2 of 3"}},
     {"name": "a host out of reach comes before its last state", "facts": {"state": "running", "away": "arch", "sinceMs": 5}, "strip": {"state": "unknown", "text": "arch is unreachable"}},
-    {"name": "a sandbox that is down", "facts": {"state": "idle", "sandbox": "home", "sandboxDown": "stopped"}, "strip": {"state": "unknown", "text": "home is stopped"}}
+    {"name": "a sandbox that is down", "facts": {"state": "idle", "sandbox": "home", "sandboxDown": "stopped"}, "strip": {"state": "unknown", "text": "home is stopped"}},
+    {"name": "an ended one runs nowhere, its sandbox down or not", "facts": {"state": "exited", "sandbox": "home", "sandboxDown": "stopped"}, "strip": {"state": "exited", "text": "Ended, a message starts it again"}}
   ]
 }

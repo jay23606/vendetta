@@ -9,7 +9,7 @@ import { type Schedule, scheduleName } from "../kit/schedules";
 import { type PersonalTask, agenda, taskSections } from "../kit/tasks";
 import { formatTime, validZone } from "../kit/time";
 import { ago } from "../kit/words";
-import { type PriorityCard, openCards } from "../model/priority";
+import { type PriorityCard, awayHosts, openCards } from "../model/priority";
 import { routePath, store, useApp } from "../model/store";
 import { AskCard } from "./AskCard";
 import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx } from "./common";
@@ -234,10 +234,11 @@ export function Home() {
   const sections = useSections();
   const [confirm, setConfirm] = useState<Confirmation>();
   // The list's own Needs you, in its order: a snoozed or settled chat's ask stays out.
+  const away = useApp((s) => awayHosts(s.state, s.endpoints));
   const needs = useMemo(() => {
-    const cards = openCards(state).sort((a, b) => a.ts - b.ts);
+    const cards = openCards(state, away).sort((a, b) => a.ts - b.ts);
     return (sectionOf(sections, "needs_you")?.rows ?? []).map((row) => ({ topic: row.topic, cards: cards.filter((card) => card.topic === row.topic) }));
-  }, [state, sections]);
+  }, [state, away, sections]);
   const unread = useMemo(() => (sectionOf(sections, "review")?.rows ?? []).flatMap((row) => (state.topics[row.topic] && !state.topics[row.topic].master && chat.unread(state, row.topic) > 0 ? [state.topics[row.topic]] : [])), [sections, state]);
   const stands = standing(needs.length, sectionOf(sections, "working")?.count ?? 0);
   return (

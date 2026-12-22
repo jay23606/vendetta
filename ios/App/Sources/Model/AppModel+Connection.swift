@@ -260,6 +260,11 @@ extension AppModel {
         return WireTopicWorker(id: worker.id, name: Self.displayName(worker, names: knownWorkerNames))
     }
 
+    /// The hosts out of reach, by ID: the kit's cards leave out what their agents ask.
+    var hostsAway: [String] {
+        Set(state.topics.values.compactMap { unreachableWorker($0)?.id }).sorted()
+    }
+
     /// Whether a chat out of reach is so because the app is direct to another worker, as the
     /// endpoints that judge it say; else the coordinator does not hear its worker. Read from them,
     /// not `direct`, which follows a moment later, so the note never words the other cause.
