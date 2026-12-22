@@ -203,6 +203,12 @@ struct UiSpanLine: View {
         return said ? nil : project
     }
 
+    /// Its words of its own, which join the line of a row in a list.
+    private var words: Text? {
+        guard !wraps, let text = node["text"].string, !text.isEmpty else { return nil }
+        return Text(text).foregroundStyle(Quiet.ink2)
+    }
+
     var body: some View {
         let spans = node["spans"].array ?? []
         let ends = spans.last?["time"].number != nil
@@ -210,7 +216,7 @@ struct UiSpanLine: View {
         let facts: [Text] =
             [node["kicker"].string.flatMap { $0.isEmpty ? nil : Text($0).foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ink2) },
              Self.named(node).map { Text($0).foregroundStyle(Quiet.ink2) }].compactMap { $0 }
-            + (ends ? spans.dropLast() : spans[...]).filter { Self.stats($0) == nil }.compactMap(part)
+            + (ends ? spans.dropLast() : spans[...]).filter { Self.stats($0) == nil }.compactMap(part) + [words].compactMap { $0 }
         let time = ends ? spans.last.flatMap(part) : nil
         if wraps || typeSize.isAccessibilitySize {
             joined(facts + [time, stats].compactMap { $0 }).secondFont()
@@ -448,7 +454,7 @@ struct UiRow: View {
                         }
                     }
                     if UiSpanLine.draws(node) { UiSpanLine(node: node, now: scope.now) }
-                    if let text = node["text"].string, !text.isEmpty {
+                    if !UiSpanLine.draws(node), let text = node["text"].string, !text.isEmpty {
                         // A line under the title, two at most.
                         Text(text).secondLine()
                             .lineLimit(2)
