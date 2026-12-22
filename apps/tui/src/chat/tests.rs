@@ -713,6 +713,57 @@ fn a_chat_whose_history_failed_says_so_with_retry_never_empty() {
 }
 
 #[test]
+fn a_chat_holding_none_of_its_messages_asks_for_them_as_it_opens() {
+    let snapshot = |older: Value| {
+        let mut snapshot = fixture("sync.json")[0].clone();
+        snapshot["messages"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|m| m["topic"] != "t1");
+        snapshot["older"] = older;
+        snapshot
+    };
+    let asked = |view: &ChatView| -> Vec<Value> {
+        let frames = view.model.outbox.iter();
+        frames.filter(|f| f["type"] == "older").cloned().collect()
+    };
+    let mut view = view(&[snapshot(json!(["t1"]))]);
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(view.model.open.as_deref(), Some("t1"));
+    let asks = asked(&view);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_eq!(
+        (&asks[0]["topic"], &asks[0]["before"]),
+        (&json!("t1"), &json!(""))
+    );
+    let screen = drawn(&mut view, 120, 30).join("\n");
+    assert!(screen.contains("Loading earlier messages…"), "{screen}");
+    assert!(!screen.contains("No messages"), "{screen}");
+    // The link drops before the page comes: the next one asks again, once.
+    view.model.outbox.clear();
+    view.model.apply(Incoming::Frame(
+        json!({"type": "welcome", "epoch": "e1", "seq": 10, "device": "d1", "features": {}}),
+    ));
+    assert_eq!(asked(&view).len(), 1);
+    view.model.outbox.clear();
+    view.model.apply(Incoming::Frame(json!({
+        "type": "older_result", "request": asks[0]["request"], "topic": "t1", "before": "", "more": true,
+        "messages": [{"id": "90", "topic": "t1", "from": "agent", "ts": 1_700_000_000_000_i64,
+            "kind": "text", "format": "plain", "text": "Asked for."}],
+    })));
+    view.generation += 1;
+    let screen = drawn(&mut view, 120, 30).join("\n");
+    assert!(screen.contains("Asked for."), "{screen}");
+    assert_eq!(asked(&view), [] as [Value; 0]);
+    // One with none to ask for is empty, as it was.
+    let mut view = self::view(&[snapshot(json!([]))]);
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(asked(&view), [] as [Value; 0]);
+    let screen = drawn(&mut view, 120, 30).join("\n");
+    assert!(screen.contains("No messages yet"), "{screen}");
+}
+
+#[test]
 fn retry_sends_retry_history_and_retrying_reads_loading_history() {
     let mut view = failed_history(false);
     view.key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));

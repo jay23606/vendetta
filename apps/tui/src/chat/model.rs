@@ -487,6 +487,7 @@ impl Model {
                 self.wanted = None;
             }
         }
+        self.ask_newest();
         self.keep_resume(false);
         changed
     }
@@ -1193,6 +1194,7 @@ impl Model {
         self.ask_commands(topic);
         // Who shares it may have changed since: asked again once named.
         self.people.remove(topic);
+        self.ask_newest();
     }
 
     /// Drops in-memory fetched tool details for `topic` and collapses its
@@ -1377,6 +1379,16 @@ impl Model {
         let request = self.next_id("older");
         self.outbox.push(json!({"type": "older", "request": request, "topic": topic, "before": before, "limit": 50}));
         true
+    }
+
+    /// The open chat holds none of its messages and Vendetta has them: asked
+    /// for at once, not first when the owner scrolls.
+    fn ask_newest(&mut self) {
+        if let Some(topic) = self.open.clone()
+            && self.chat.list(&topic).is_empty()
+        {
+            self.load_older(&topic);
+        }
     }
 
     /// Retry on a chat whose history read failed: the server reads it again,
