@@ -111,6 +111,9 @@ final class ChatScroll: NSObject {
 
     /// The reader follows the newest message.
     @ObservationIgnored var following = true
+    /// What the reader opened took a chat they followed off its end: it follows again once it stands there, unless
+    /// they scroll.
+    @ObservationIgnored var resumes = false
     /// A scroll that ends within this of the end follows.
     static let pinned: CGFloat = 16
     /// The chat has rows to show; an empty one shows its placeholder instead.

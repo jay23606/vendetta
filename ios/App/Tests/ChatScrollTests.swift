@@ -577,6 +577,52 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertFalse(chat.scroll.following, "the end went below the screen")
     }
 
+    /// A row opened between a request and the end, where the reader scrolled to read, starts no following.
+    func testARowOpenedAwayFromTheEndStartsNoFollowing() {
+        for answered in [false, true] {
+            let chat = Chat(rows: 40)
+            chat.asks = ["n40"]
+            chat.append(1, height: 200)
+            chat.append(1, height: 60)
+            chat.resize("n41", to: 900)
+            XCTAssertGreaterThan(chat.end - chat.offset, 800)
+            chat.drag(to: chat.offset + 400)
+            XCTAssertFalse(chat.scroll.following)
+            let offset = chat.offset
+            chat.scroll.holdPlace()
+            chat.resize("n41", to: 960)
+            if answered {
+                chat.asks = []
+                chat.update()
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            chat.append(1, height: 100)
+            XCTAssertFalse(chat.scroll.following)
+            XCTAssertEqual(chat.offset, offset, accuracy: 0.5, answered ? "answered" : "waiting")
+        }
+    }
+
+    /// A request opened by a reader who follows stops the following; answered, its card folds and the chat follows again,
+    /// unless they scrolled meanwhile.
+    func testAChatFollowsAgainOnceWhatTheReaderOpenedFolds() {
+        for scrolls in [false, true] {
+            let chat = Chat(rows: 40)
+            chat.asks = ["n40"]
+            chat.append(1, height: 300)
+            chat.scroll.holdPlace()
+            chat.resize("n40", to: 1300)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            chat.settle()
+            XCTAssertFalse(chat.scroll.following)
+            if scrolls { chat.drag(up: 200) }
+            chat.asks = []
+            chat.resize("n40", to: 40)
+            chat.append(1, height: 500)
+            XCTAssertEqual(chat.scroll.following, !scrolls)
+            if !scrolls { XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5) }
+        }
+    }
+
     // MARK: Window, background, covers
 
     /// Back at the end the chat is told so, to hold a page again; rows leaving above
