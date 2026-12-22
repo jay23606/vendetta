@@ -494,9 +494,11 @@ impl Router {
         let open = if agent.state == AgentState::Approval {
             let read = self.call("read_agent_approval", json!({"id": agent.id}))?;
             ensure!(read["id"] == agent.id, "Approval target changed");
-            serde_json::from_value::<Option<OpenApproval>>(read["approval"].clone())
-                .ok()
-                .flatten()
+            serde_json::from_value::<Option<vendetta_protocol::relayed::Approval>>(
+                read["approval"].clone(),
+            )
+            .ok()
+            .flatten()
         } else {
             None
         };
@@ -538,7 +540,9 @@ impl Router {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        let mut parts = self.transport.render(&open.text(), Format::Plain)?;
+        let mut parts = self
+            .transport
+            .render(&approval_text(&open), Format::Plain)?;
         let last = parts.last_mut().context("Approval has no visible text")?;
         last.payload["approval"] = serde_json::to_value(open.card())?;
         last.payload["reply_markup"] = json!({"inline_keyboard": [[

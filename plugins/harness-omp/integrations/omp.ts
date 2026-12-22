@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { boundedApproval, boundedQuestion, boundedTodos, createInteractiveBridge, logicalProject, preflightRejection, processIdentity, rejection, type Approval, type CommandInspection, type Identity, type InteractiveBridge, type Question, type Request, type Subagent, type TodoInspection, type TodoSnapshot } from "./.vendetta/interactive";
+import { approvalArguments, boundedApproval, boundedQuestion, boundedTodos, createInteractiveBridge, logicalProject, preflightRejection, processIdentity, rejection, type Approval, type CommandInspection, type Identity, type InteractiveBridge, type Question, type Request, type Subagent, type TodoInspection, type TodoSnapshot } from "./.vendetta/interactive";
 import type { AskToolDetails, AskToolInput, ExtensionAPI, ExtensionApprovalAnswer, ExtensionApprovalPrompt, ExtensionContext, ExtensionUIContext, ExtensionUIDialogOptions, ProviderConfig, QuestionResult, ToolDefinition } from "@oh-my-pi/pi-coding-agent";
 
 type AskResult = { content: Array<{ type: "text"; text: string }>; details: AskToolDetails };
@@ -116,29 +116,27 @@ const flat = (text: string, chars: number) => {
   const all = [...text.replace(/\p{Cc}/gu, " ").trim()];
   return all.length <= chars ? all.join("") : all.slice(0, chars - 1).join("").trimEnd() + "\u2026";
 };
-const block = (text: string) => {
-  const all = [...text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")];
-  return all.length <= 2000 ? all.join("") : all.slice(0, 1999).join("") + "\u2026";
-};
-// The input fields shown whole to the owner deciding, by the worker's names.
-const WHOLE: Record<string, string> = { command: "command", content: "content", old_string: "old_string", new_string: "new_string", old_text: "old_string", new_text: "new_string" };
+// What omp's own dialog leaves out of a call and changes nothing of what it does: how long a
+// command may take, whether it runs in the background, and in a terminal of its own.
+const UNSAID: Record<string, string[]> = { bash: ["timeout", "async", "pty"] };
+// omp's names of an edit's text, by the worker's.
+const NAMES: Record<string, string> = { old_text: "old_string", new_text: "new_string" };
 
 /** The approval the owner is shown for a call: its tool, each string field's
- * first line, the command or text whole, and why omp asks. */
+ * first line, every argument whole, and why omp asks. */
 export function describeApproval(id: string, request: ApprovalRequest): Approval {
-  const input: Record<string, string> = {};
-  const full: Record<string, string> = {};
-  for (const [key, value] of Object.entries(request.input ?? {})) {
-    if (typeof value !== "string" || !key) continue;
-    if (Object.keys(input).length < 16 && [...key].length <= 64 && !/\p{Cc}/u.test(key)) {
-      const line = firstLine(value);
-      if (line) input[key] = flat(line, 200);
-    }
-    const whole = WHOLE[key];
-    if (whole && !(whole in full) && value.trim()) full[whole] = block(value);
+  const { input: call = {}, tool } = request;
+  const said = Object.entries(call).filter(([name]) => !UNSAID[tool]?.includes(name))
+    .map(([name, value]): [string, unknown] => [NAMES[name] && !(NAMES[name] in call) ? NAMES[name] : name, value]);
+  const input: Array<[string, string]> = [];
+  for (const [name, value] of said) {
+    const line = firstLine(value);
+    if (line && input.length < 16 && name && [...name].length <= 64 && !/\p{Cc}/u.test(name)) input.push([name, flat(line, 200)]);
   }
+  const { full, whole } = approvalArguments(said);
   const reason = request.reason ? flat(firstLine(request.reason), 300) : "";
-  return { id, tool: flat(request.tool, 128) || "tool", input, full, reason: reason || null };
+  return { id, tool: flat(tool, 128) || "tool", input: Object.fromEntries(input), full,
+    whole: whole && request.input !== undefined, reason: reason || null };
 }
 
 /** Whether `prompt` is the one omp raised for `request`. */
@@ -1012,6 +1010,8 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     const [call, request] = [...requested][0];
     if (!approvals.has(call) || !promptFor(prompt, request)) return;
     const approval = describeApproval(randomBytes(16).toString("hex"), { ...request, input: callInputs.get(call) });
+    // What the model's provider warns of stands in omp's dialog alone.
+    if (/^Provider safety checks:$/m.test(prompt.full)) approval.whole = false;
     if (!boundedApproval(approval)) return;
     answerable = { approval, call, answer };
     return answerable;

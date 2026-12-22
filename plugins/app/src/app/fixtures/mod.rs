@@ -437,6 +437,8 @@ fn muted() -> Value {
         path: None,
         old: None,
         new: None,
+        args: None,
+        partial: false,
         reason: None,
         decision: None,
         answerable: Some(wire::Answerable::NOW),

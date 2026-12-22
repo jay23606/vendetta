@@ -1408,11 +1408,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_answerable_note(RustBuffer answerable, Ru
 RustBuffer uniffi_vendetta_kit_fn_func_approval_card(RustBuffer approval, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_APPROVAL_GROUP_PLACES
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_APPROVAL_GROUP_PLACES
-RustBuffer uniffi_vendetta_kit_fn_func_approval_group_places(RustBuffer approvals, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_BLOB_ASPECT_RATIO
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_BLOB_ASPECT_RATIO
 RustBuffer uniffi_vendetta_kit_fn_func_blob_aspect_ratio(RustBuffer width, RustBuffer height, RustCallStatus *_Nonnull out_status
@@ -3176,12 +3171,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_answerable_note(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_APPROVAL_CARD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_APPROVAL_CARD
 uint16_t uniffi_vendetta_kit_checksum_func_approval_card(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_APPROVAL_GROUP_PLACES
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_APPROVAL_GROUP_PLACES
-uint16_t uniffi_vendetta_kit_checksum_func_approval_group_places(void
     
 );
 #endif

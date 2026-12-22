@@ -400,8 +400,9 @@ fn an_edit_approval_is_a_card_that_says_how_it_ended_in_place() {
             harness.agents[0]["state"] = json!("approval");
             harness.approval = Some(json!({"id": "a".repeat(32), "tool": "Edit",
                 "input": {"file_path": "/src/a.rs", "old_string": "let a = 1;", "new_string": "let a = 2;"},
-                "full": {"old_string": "let a = 1;\nlet b = 1;", "new_string": "let a = 2;\nlet b = 1;"},
-                "reason": "Edits need approval"}));
+                "full": {"file_path": "/src/a.rs", "old_string": "let a = 1;\nlet b = 1;",
+                    "new_string": "let a = 2;\nlet b = 1;"},
+                "whole": true, "reason": "Edits need approval"}));
         }
         router.tick().unwrap();
         let card = app_messages(&hub)

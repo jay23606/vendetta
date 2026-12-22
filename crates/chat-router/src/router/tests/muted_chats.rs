@@ -672,7 +672,8 @@ fn a_muted_members_approval_sounds_and_nothing_else_it_sends_does() {
             h.agents[0]["state"] = json!("approval");
             h.approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
                 "input": {"command": "rm -f build.log", "description": "Remove the log"},
-                "full": {"command": "rm -f build.log"}, "reason": "rm can delete files"}));
+                "full": {"command": "rm -f build.log"}, "whole": true,
+                "reason": "rm can delete files"}));
         }
         router.tick().unwrap();
         let approval = sent_with_alerting(&harness)[before..].to_vec();

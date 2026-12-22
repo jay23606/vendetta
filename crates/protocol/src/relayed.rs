@@ -56,19 +56,29 @@ pub use vendetta_app_wire::{
 /// What became of a prompt after its settlement, as the helper saw it.
 pub use crate::rpc::plugins::Delivery;
 
-/// A permission dialog as the Mod describes it: which call asks, the first
-/// line of each string field of its input, and why Claude asks.
+/// A permission dialog as its harness describes it: which call asks, its
+/// arguments, and why the provider asks.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct Approval {
     pub id: String,
     pub tool: String,
+    /// The first line of each text argument.
     pub input: BTreeMap<String, String>,
-    /// The command, or an edit's text and replacement, a write's content,
-    /// whole as far as the Mod clips them, for the owner deciding.
+    /// Every argument, for the owner deciding, as far as they fit: a text
+    /// with its lines, any other as JSON.
     #[serde(default)]
     pub full: BTreeMap<String, String>,
+    /// `full` says all of the call: nothing in it is cut, and nothing is left
+    /// out that the owner has to know. False from a harness that can't tell.
+    #[serde(default)]
+    pub whole: bool,
     pub reason: Option<String>,
 }
+
+/// Arguments [`Approval::full`] holds at most.
+pub const MAX_APPROVAL_ARGUMENTS: usize = 32;
+/// Bytes their names and texts take together at most.
+pub const MAX_APPROVAL_BYTES: usize = DETAIL_INPUT_BYTES;
 
 impl Approval {
     pub fn validate(&self) -> Result<()> {
@@ -96,15 +106,20 @@ impl Approval {
             "Invalid approval input"
         );
         ensure!(
-            self.full.iter().all(|(key, value)| {
-                matches!(
-                    key.as_str(),
-                    "command" | "old_string" | "new_string" | "content"
-                ) && value.chars().count() <= 2000
-                    && !value
-                        .chars()
-                        .any(|c| c.is_control() && c != '\n' && c != '\t')
-            }),
+            self.full.len() <= MAX_APPROVAL_ARGUMENTS
+                && self
+                    .full
+                    .iter()
+                    .map(|(key, value)| key.len() + value.len())
+                    .sum::<usize>()
+                    <= MAX_APPROVAL_BYTES
+                && self.full.iter().all(|(key, value)| {
+                    !key.is_empty()
+                        && line(key, 64)
+                        && !value
+                            .chars()
+                            .any(|c| c.is_control() && c != '\n' && c != '\t')
+                }),
             "Invalid approval text"
         );
         ensure!(
@@ -114,6 +129,80 @@ impl Approval {
             "Invalid approval reason"
         );
         Ok(())
+    }
+
+    /// The call as the apps' card shows it: the command or other text it acts
+    /// on, what it is for, its file with an edit's text and replacement, and
+    /// each argument left by its name.
+    pub fn card(&self) -> vendetta_app_wire::Approval {
+        let mut left: BTreeMap<&str, &str> = self
+            .input
+            .iter()
+            .chain(&self.full)
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        // The agent's words for a command or a task; any other tool's argument, as good as the rest.
+        let told = left.contains_key("command") || left.contains_key("prompt");
+        let title = told.then(|| take(&mut left, &["description"])).flatten();
+        let does = ["command", "url", "pattern", "query", "prompt"];
+        let mut code = take(&mut left, &does);
+        let path = take(&mut left, &["file_path", "notebook_path", "path"]);
+        let (mut old, mut new) = (None, None);
+        if path.is_some() {
+            old = take(&mut left, &["old_string"]);
+            new = take(&mut left, &["new_string", "content", "new_source"]);
+            if old.is_some() || new.is_some() {
+                // An edit that only takes out, or only puts in, says so by its lines.
+                left.retain(|name, text| {
+                    !(text.is_empty() && matches!(*name, "old_string" | "new_string"))
+                });
+            }
+        }
+        if code.is_none() && path.is_none() && left.len() == 1 {
+            // One text says itself; what its agent says of the call, a flag or a number goes by
+            // its name.
+            let name = left.keys().next().copied().unwrap_or_default();
+            if name != "description" && self.input.contains_key(name) {
+                code = take(&mut left, &[name]);
+            }
+        }
+        let args: Vec<String> = left
+            .iter()
+            .map(|(name, value)| argument(name, value))
+            .collect();
+        vendetta_app_wire::Approval {
+            tool: self.tool.clone(),
+            title,
+            code: code.map(|code| code.trim_end_matches('\n').to_owned()),
+            path,
+            old,
+            new,
+            args: (!args.is_empty()).then(|| args.join("\n")),
+            partial: !self.whole,
+            reason: self.reason.clone().filter(|reason| !reason.is_empty()),
+            decision: None,
+            answerable: Some(vendetta_app_wire::Answerable::NOW),
+        }
+    }
+}
+
+/// The first of `keys` that says something, taken from what is left of a call.
+fn take(left: &mut BTreeMap<&str, &str>, keys: &[&str]) -> Option<String> {
+    let mut says = keys.iter();
+    let key = says.find(|key| left.get(**key).is_some_and(|text| !text.trim().is_empty()))?;
+    left.remove(*key).map(str::to_owned)
+}
+
+/// `name: value`; a text of several lines stands beneath its name, set in, so none of them reads
+/// as an argument of its own.
+fn argument(name: &str, value: &str) -> String {
+    match value.trim_end() {
+        "" => format!("{name}: {}", serde_json::Value::from(value)),
+        value if value.contains('\n') => {
+            let lines: Vec<String> = value.lines().map(|line| format!("  {line}")).collect();
+            format!("{name}:\n{}", lines.join("\n"))
+        }
+        value => format!("{name}: {value}"),
     }
 }
 
@@ -233,4 +322,118 @@ pub struct Command {
     pub hint: Option<String>,
     /// `builtin`, `user`, `project`, `plugin`, `skill`, `mcp`, `extension`, or `prompt`.
     pub source: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    /// The card of a call with these arguments, a text as itself and any other as its JSON.
+    fn card(tool: &str, call: Value) -> Value {
+        let (mut input, mut full) = (json!({}), json!({}));
+        for (name, value) in call.as_object().unwrap() {
+            match value.as_str() {
+                Some(text) => {
+                    input[name] = json!(text.lines().next().unwrap_or_default());
+                    full[name] = value.clone();
+                }
+                None => full[name] = json!(value.to_string()),
+            }
+        }
+        let approval = json!({"id": "a".repeat(32), "tool": tool, "input": input, "full": full,
+            "whole": true, "reason": null});
+        let approval: Approval = serde_json::from_value(approval).unwrap();
+        approval.validate().unwrap();
+        let mut card = serde_json::to_value(approval.card()).unwrap();
+        let card = card.as_object_mut().unwrap();
+        card.remove("answerable");
+        card.remove("tool");
+        Value::Object(card.clone())
+    }
+
+    #[test]
+    fn a_card_says_every_argument_of_its_call_once() {
+        for (tool, full, want) in [
+            (
+                "Bash",
+                json!({"command": "ls\n-la", "description": "List it",
+                    "dangerouslyDisableSandbox": true}),
+                json!({"title": "List it", "code": "ls\n-la",
+                    "args": "dangerouslyDisableSandbox: true"}),
+            ),
+            (
+                "Edit",
+                json!({"file_path": "/a.rs", "old_string": "a", "new_string": "",
+                    "replace_all": true}),
+                json!({"path": "/a.rs", "old": "a", "args": "replace_all: true"}),
+            ),
+            // One that empties its file says so.
+            (
+                "Write",
+                json!({"file_path": "/a.rs", "content": ""}),
+                json!({"path": "/a.rs", "args": "content: \"\""}),
+            ),
+            ("Bash", json!({"command": "ls\n\n"}), json!({"code": "ls"})),
+            (
+                "WebFetch",
+                json!({"url": "https://example.com", "prompt": "Sum it up"}),
+                json!({"code": "https://example.com", "args": "prompt: Sum it up"}),
+            ),
+            (
+                "Grep",
+                json!({"pattern": "TODO", "path": "/src", "head_limit": 5}),
+                json!({"code": "TODO", "path": "/src", "args": "head_limit: 5"}),
+            ),
+            // No line of a text reads as another argument.
+            (
+                "mail_send",
+                json!({"to": "ana@example.com", "body": "Hi\nto: bo@example.com",
+                    "description": "The summary"}),
+                json!({"args": "body:\n  Hi\n  to: bo@example.com\ndescription: The summary\n\
+                    to: ana@example.com"}),
+            ),
+            // A text for another service is no edit of a file.
+            (
+                "post",
+                json!({"content": "Hi", "channel": "general"}),
+                json!({"args": "channel: general\ncontent: Hi"}),
+            ),
+            (
+                "deploy",
+                json!({"target": "production"}),
+                json!({"code": "production"}),
+            ),
+            (
+                "deploy",
+                json!({"force": true}),
+                json!({"args": "force: true"}),
+            ),
+            (
+                "deploy",
+                json!({"description": "Go"}),
+                json!({"args": "description: Go"}),
+            ),
+            (
+                "deploy",
+                json!({"target": " "}),
+                json!({"args": "target: \" \""}),
+            ),
+            ("deploy", json!({}), json!({})),
+        ] {
+            assert_eq!(card(tool, full.clone()), want, "{tool} {full}");
+        }
+    }
+
+    #[test]
+    fn a_harness_that_does_not_say_its_call_is_whole_shows_part_of_one() {
+        let approval = json!({"id": "a".repeat(32), "tool": "mail_send",
+            "input": {"to": "ana@example.com", "subject": "Hi"}, "reason": null});
+        let card = serde_json::from_value::<Approval>(approval).unwrap().card();
+        assert!(card.partial);
+        assert_eq!(
+            card.args.as_deref(),
+            Some("subject: Hi\nto: ana@example.com")
+        );
+    }
 }

@@ -85,12 +85,6 @@ pub fn approval_card(approval: String) -> Option<crate::approval::ApprovalCard> 
         .map(|approval| crate::approval::card(&approval))
 }
 
-/// Where each message sits among the approvals next to it.
-#[uniffi::export]
-pub fn approval_group_places(approvals: Vec<bool>) -> Vec<crate::approval::GroupPlace> {
-    crate::approval::group_places(&approvals)
-}
-
 /// One entry of the search popup's list (`switcher::Choice`): a chat, or a project.
 #[derive(uniffi::Record)]
 pub struct SwitcherChoice {

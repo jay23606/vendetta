@@ -1,10 +1,13 @@
 //! A provider's permission dialog as both apps' card shows it: the tool and
 //! what the call is for, its command folded to a few lines, an edit as the
-//! lines it takes out and puts in, why the provider asks, and once answered
-//! one quiet line saying how it ended. Approvals in a row show as one group.
+//! lines it takes out and puts in, its other arguments, why the provider asks,
+//! and once answered one quiet line saying how it ended. A card that can't show
+//! all of the call says so, and its Allow asks first. Approvals in a row show
+//! as one group in the chooser.
 //! A card that can no longer be answered from its buttons says how it still
 //! can be, or why not (`answerable_note`), as a question's card does.
 use crate::markdown::{self, ToolKind};
+use crate::secret_card::visible;
 use serde::{Deserialize, Serialize};
 use vendetta_app_wire::{AnswerBy, Answerable, Approval, ApprovalDecision, UnanswerableReason};
 
@@ -41,6 +44,12 @@ pub struct ApprovalCard {
     pub diff: Vec<DiffLine>,
     /// How many of `diff` show before the card is opened; all when it is short.
     pub diff_folded: u32,
+    /// The call's other arguments, `name: value` a line each.
+    pub args: Option<String>,
+    /// Its first lines, as `code_folded`.
+    pub args_folded: Option<String>,
+    /// Some of the call is not on the card: what it says of that, and what its Allow asks first.
+    pub partial: Option<PartialWords>,
     pub reason: Option<String>,
     /// While the dialog is open, the owner can answer it.
     pub open: bool,
@@ -51,10 +60,18 @@ pub struct ApprovalCard {
     pub note: Option<String>,
 }
 
+/// The words of a card that can't show all of its call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct PartialWords {
+    pub note: String,
+    /// The question over Allow, once pressed; `note` stands beneath it.
+    pub confirm: String,
+}
+
 /// Where a message sits in a run of approvals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum GroupPlace {
     /// Not an approval.
     None,
@@ -109,12 +126,16 @@ fn lines(text: &str) -> Vec<&str> {
     text.split('\n').collect()
 }
 
-/// An edit's lines: the ones it changes, with one kept line on each side.
-pub fn diff(old: Option<&str>, new: Option<&str>) -> Vec<DiffLine> {
+/// An edit's lines: the ones it changes, with one kept line on each side. A last line's end is a
+/// line of its own only where the edit adds it or takes it out.
+pub fn diff<'a>(old: Option<&'a str>, new: Option<&'a str>) -> Vec<DiffLine> {
     let line = |sign: &str, text: &str| DiffLine {
         sign: sign.into(),
         text: text.into(),
     };
+    let mut texts = [old, new].into_iter().flatten();
+    let ended = texts.all(|text| text.ends_with('\n'));
+    let lines = |text: &'a str| lines(text.strip_suffix('\n').filter(|_| ended).unwrap_or(text));
     let old = old.map(lines).unwrap_or_default();
     let new = new.map(lines).unwrap_or_default();
     let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
@@ -145,15 +166,23 @@ pub fn diff(old: Option<&str>, new: Option<&str>) -> Vec<DiffLine> {
 }
 
 pub fn card(approval: &Approval) -> ApprovalCard {
-    let text = |value: &Option<String>| value.clone().filter(|text| !text.trim().is_empty());
+    let text = |value: &Option<String>| {
+        let value = value.as_deref().filter(|text| !text.trim().is_empty());
+        value.map(visible)
+    };
+    let folded = |text: Option<&str>| {
+        let lines = lines(text?);
+        folds(lines.len()).then(|| lines[..FOLDED_LINES].join("\n"))
+    };
     let code = text(&approval.code);
     let path = text(&approval.path);
-    let code_folded = code.as_deref().and_then(|code| {
-        let lines = lines(code);
-        folds(lines.len()).then(|| lines[..FOLDED_LINES].join("\n"))
-    });
-    let diff = if approval.old.is_some() || approval.new.is_some() {
-        diff(approval.old.as_deref(), approval.new.as_deref())
+    let args = text(&approval.args);
+    let (old, new) = (
+        approval.old.as_deref().map(visible),
+        approval.new.as_deref().map(visible),
+    );
+    let diff = if old.is_some() || new.is_some() {
+        diff(old.as_deref(), new.as_deref())
     } else {
         Vec::new()
     };
@@ -167,13 +196,20 @@ pub fn card(approval: &Approval) -> ApprovalCard {
         .unwrap_or_else(|| approval.tool.clone());
     ApprovalCard {
         kind: markdown::tool_kind(&approval.tool),
-        tool: approval.tool.clone(),
+        tool: visible(&approval.tool),
         title,
+        code_folded: folded(code.as_deref()),
         code,
-        code_folded,
         path,
         diff,
         diff_folded,
+        args_folded: folded(args.as_deref()),
+        args,
+        partial: approval.partial.then(|| PartialWords {
+            note: "Not all of this request is shown here. The agent’s terminal shows it whole."
+                .into(),
+            confirm: "Allow a request you can’t see all of?".into(),
+        }),
         reason: text(&approval.reason),
         open: approval.decision.is_none(),
         outcome: approval

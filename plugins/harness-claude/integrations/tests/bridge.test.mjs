@@ -1175,12 +1175,43 @@ test('a call shows only the first line of its input\'s string fields', () => {
   { command: 'git status', paths: 'a b', empty: '', file_path: 'x'.repeat(200) });
 });
 
-test('a permission dialog shows its command and edit text whole, clipped', () => {
-  const long = 'y'.repeat(2100);
-  assert.deepEqual(approvalText({ command: 'cd /tmp &&\r\n  ls\u0007 -la\n\n', description: 'List it', file_path: '/a',
-    old_string: 'a\n\tb', new_string: '   ', content: long, timeout: 5 }),
-  { command: 'cd /tmp &&\n  ls  -la', old_string: 'a\n\tb', content: 'y'.repeat(1999) + '\u2026' });
-  assert.deepEqual(approvalText(null), {});
+test('a permission dialog says every argument of its call', () => {
+  // What Claude's own dialog leaves out too is not missed; a flag that is on is said.
+  assert.deepEqual(approvalText('Bash', { command: 'cd /tmp &&\r\n  ls\u0007 -la\rrm', description: 'List it',
+    dangerouslyDisableSandbox: true, timeout: 5, run_in_background: true }),
+  { full: { command: 'cd /tmp &&\n  ls\\x07 -la\\x0drm', description: 'List it', dangerouslyDisableSandbox: 'true' }, whole: true });
+  assert.deepEqual(approvalText('Edit', { file_path: '/a', old_string: 'a\n\tb\n', new_string: '', replace_all: false }),
+    { full: { file_path: '/a', old_string: 'a\n\tb\n', new_string: '' }, whole: true });
+  // Another tool's flag that is off may be what matters.
+  const people = Array.from({ length: 5 }, (_, at) => ({ name: `Person ${at}` }));
+  assert.deepEqual(approvalText('mcp__mail__send', { draft: false, timeout: 5, to: ['ana@example.com'], people }),
+    { full: { draft: 'false', timeout: '5', to: '["ana@example.com"]', people: JSON.stringify(people, null, 2) }, whole: true });
+  for (const none of [null, undefined, {}]) assert.deepEqual(approvalText('Bash', none), { full: {}, whole: true });
+});
+
+test('a permission dialog that cannot say all of its call says so', () => {
+  const size = full => Object.entries(full).reduce((sum, [name, text]) => sum + Buffer.byteLength(name + text), 0);
+  // The longest argument is the one cut, never inside a character.
+  const cut = approvalText('Write', { content: '\u{1f600}'.repeat(5000), file_path: '/a' });
+  assert.equal(cut.whole, false);
+  assert.equal(cut.full.file_path, '/a');
+  assert.match(cut.full.content, /^(\u{1f600})+\u2026$/u);
+  assert.ok(size(cut.full) <= 16384 && size(cut.full) > 16384 - 4, String(size(cut.full)));
+  const exact = approvalText('Write', { content: 'y'.repeat(16384 - 'content'.length) });
+  assert.equal(exact.whole, true);
+  assert.equal(size(exact.full), 16384);
+  // More arguments than fit, a name that cannot be shown, a value nothing can say.
+  const many = approvalText('call', Object.fromEntries(Array.from({ length: 33 }, (_, at) => [`k${at}`, at])));
+  assert.equal(Object.keys(many.full).length, 32);
+  assert.equal(many.whole, false);
+  const loop = {};
+  loop.self = loop;
+  for (const odd of [{ '': 1 }, { ['k'.repeat(65)]: 1 }, { 'a\nb': 1 }, { '\ud800': 1 }, { loop }, { missing: undefined }]) {
+    assert.deepEqual(approvalText('call', { to: 'ana', ...odd }), { full: { to: 'ana' }, whole: false });
+  }
+  // A name an object would swallow is said like any other.
+  const swallowed = approvalText('call', JSON.parse('{"__proto__": "hidden"}'));
+  assert.equal(JSON.stringify(swallowed), '{"full":{"__proto__":"hidden"},"whole":true}');
 });
 
 test('native answers match regardless of key order', () => {
@@ -2212,6 +2243,7 @@ test('the owner declines the main loop\'s permission dialog from Vendetta: the c
     assert.equal(asking.approval.tool, 'Bash');
     assert.deepEqual(asking.approval.input, { command: 'rm -f /tmp/scratch/archive.zip' });
     assert.deepEqual(asking.approval.full, { command: 'rm -f /tmp/scratch/archive.zip' });
+    assert.equal(asking.approval.whole, true);
     // A stale or malformed answer changes nothing.
     harness.poll(approve('f'.repeat(32), false));
     assert.equal((await settledWhere(harness, 1)).status, 'rejected');

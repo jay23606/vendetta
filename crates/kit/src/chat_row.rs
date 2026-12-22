@@ -312,19 +312,31 @@ fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// The call an approval holds: its tool with the command or the file it is about. Its name is
-/// empty where the dialog doesn't say which tool asks.
+/// The call an approval holds: its tool with all its arguments but an edit's text, a line or more
+/// each. Its name is empty where the dialog doesn't say which tool asks.
 pub fn held(approval: &vendetta_app_wire::Approval) -> Call {
-    let text = |value: &Option<String>| value.clone().filter(|text| !text.trim().is_empty());
+    let arguments = [&approval.code, &approval.path, &approval.args];
+    let said: Vec<String> = arguments
+        .into_iter()
+        .flatten()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| crate::secret_card::visible(text))
+        .collect();
     Call {
-        name: approval.tool.trim().to_owned(),
-        detail: text(&approval.code).or_else(|| text(&approval.path)),
+        name: crate::secret_card::visible(approval.tool.trim()),
+        detail: (!said.is_empty()).then(|| said.join("\n")),
     }
 }
 
-/// What an approval asks for, in one line: the call it holds. One that names no command or file
-/// adds what its agent says it is for, in quotes: those are the agent's words, not the call's.
-/// None while nothing is known of it.
+/// Whether the line [`asks`] makes says all of a request, so it may be allowed beside that line
+/// alone: nothing of the call is missing, and no edit has lines to read.
+pub fn says_all(approval: &vendetta_app_wire::Approval) -> bool {
+    !approval.partial && approval.old.is_none() && approval.new.is_none()
+}
+
+/// What an approval asks for, in one line: the call it holds. One without an argument adds what
+/// its agent says it is for, in quotes: those are the agent's words, not the call's. None while
+/// nothing is known of it.
 pub fn asks(approval: &vendetta_app_wire::Approval) -> Option<String> {
     let call = held(approval);
     let title = on_one_line(approval.title.as_deref().unwrap_or(""));
@@ -768,6 +780,8 @@ mod tests {
                 "{}",
                 case["name"]
             );
+            let whole = case["whole"].as_bool().unwrap_or(true);
+            assert_eq!(says_all(&approval), whole, "{}", case["name"]);
         }
     }
 

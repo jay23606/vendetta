@@ -210,6 +210,10 @@ export interface Approval {
 	old?: string;
 	/** An edit's replacement, or what a write puts in the file. */
 	new?: string;
+	/** The call's other arguments, `name: value` a line each. */
+	args?: string;
+	/** Some of the call is not here: too long, or its harness can't say all of it. */
+	partial?: boolean;
 	/** Why the provider asks. */
 	reason?: string;
 	/** Absent while the dialog is open. */

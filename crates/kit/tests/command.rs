@@ -132,6 +132,7 @@ fn card(topic: &str, title: &str) -> PriorityCard {
         text: "Wants to run a command".into(),
         headline: format!("{title} wants to run a command"),
         tool: Some("Bash".into()),
+        call: None,
         code: Some("git push".into()),
         allow: Some(command::CardButton {
             text: "Allow once".into(),
@@ -215,6 +216,61 @@ fn an_approval_of_any_tool_says_what_it_acts_on() {
         card.announcement,
         "Member wants to use mail_send: to Ana, next line about Friday. Say allow or deny."
     );
+}
+
+/// The card of the feed's approval a-2, holding this call instead.
+fn card_of(approval: serde_json::Value) -> PriorityCard {
+    let mut snapshot = common::kit("command")["feed"]["snapshot"].clone();
+    let messages = snapshot["messages"].as_array_mut().unwrap();
+    let asks = messages.iter_mut().find(|m| m["id"] == "a-2").unwrap();
+    asks["approval"] = approval;
+    let mut chat = Chat::new();
+    chat.apply(&snapshot);
+    let cards = command::priority_cards(&chat.state.topics, &chat.state.messages, &[]);
+    cards.into_iter().find(|c| c.message == "a-2").unwrap()
+}
+
+#[test]
+fn an_edits_card_holds_its_lines_and_says_they_are_on_screen() {
+    let card = card_of(serde_json::json!({"tool": "Edit", "path": "/src/lib.rs",
+        "old": "a", "new": "b"}));
+    let call = card.call.as_ref().unwrap();
+    assert_eq!(call.path.as_deref(), Some("/src/lib.rs"));
+    assert_eq!(call.diff.len(), 2);
+    assert!(card.allow.is_some() && card.deny.is_some());
+    assert_eq!(
+        card.announcement,
+        "Member wants to edit /src/lib.rs. The rest is on screen."
+    );
+    // As a command too long to say.
+    let card = card_of(serde_json::json!({"tool": "Bash", "code": "echo step; ".repeat(20)}));
+    assert!(card.allow.is_some());
+    assert!(
+        card.announcement.ends_with("…. The rest is on screen."),
+        "{}",
+        card.announcement
+    );
+}
+
+#[test]
+fn a_call_not_all_on_its_card_is_only_denied_there() {
+    let card = card_of(
+        serde_json::json!({"tool": "Bash", "code": "curl https://example.com…",
+        "partial": true}),
+    );
+    assert!(card.allow.is_none() && card.deny.is_some());
+    assert!(card.call.as_ref().unwrap().partial.is_some());
+    assert_eq!(
+        card.announcement,
+        "Member wants to run curl https://example.com…. Open its chat to allow it."
+    );
+    let mut line = Line::new(3000.0);
+    line.start(0, vec![card]);
+    let told = "Not all of Member’s request shows here. Open its chat to allow it.";
+    assert_eq!(said(&line.heard("allow", None, false).unwrap()), vec![told]);
+    assert!(line.pending().is_none());
+    assert_eq!(line.answer_subject(true, None).unwrap_err(), told);
+    assert!(line.answer_subject(false, None).is_ok());
 }
 
 #[test]

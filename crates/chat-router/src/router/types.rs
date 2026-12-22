@@ -2,7 +2,6 @@
 
 use super::{Destination, Incoming, chats, recovery};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -296,94 +295,31 @@ pub(super) struct DialogNotice {
     pub(super) process_key: String,
 }
 
-/// A permission dialog as `read_agent_approval` describes it.
-#[derive(Deserialize)]
-pub(super) struct OpenApproval {
-    pub(super) id: String,
-    pub(super) tool: String,
-    #[serde(default)]
-    pub(super) input: BTreeMap<String, String>,
-    #[serde(default)]
-    pub(super) full: BTreeMap<String, String>,
-    #[serde(default)]
-    pub(super) reason: Option<String>,
-}
-
-impl OpenApproval {
-    /// The argument the call's line names: its command, file, or other input; what its agent says
-    /// the call is for only when there is no other.
-    pub(super) fn shown(&self) -> Option<&String> {
-        ["command", "file_path", "url", "path", "pattern", "query"]
-            .iter()
-            .find_map(|key| self.input.get(*key))
-            .or_else(|| {
-                let mut others = self.input.iter().filter(|(key, _)| *key != "description");
-                others.next().map(|(_, value)| value)
-            })
-            .or_else(|| self.input.get("description"))
+/// An open permission dialog in words, over its card: its tool, the argument its line names (the
+/// command, file, or other input; what its agent says the call is for only when there is no
+/// other), and why the provider asks.
+pub(super) fn approval_text(open: &vendetta_protocol::relayed::Approval) -> String {
+    let named = ["command", "file_path", "url", "path", "pattern", "query"];
+    let said = open.input.get("description");
+    let shown = named
+        .iter()
+        .find_map(|key| open.input.get(*key))
+        .or_else(|| {
+            let mut others = open.input.iter().filter(|(key, _)| *key != "description");
+            others.next().map(|(_, value)| value)
+        })
+        .or(said);
+    let mut text = format!("Approval needed\n\n{}", open.tool);
+    if let Some(shown) = shown {
+        text.push_str(&format!(": {shown}"));
     }
-
-    /// The call, as the owner reads it before deciding.
-    pub(super) fn text(&self) -> String {
-        let shown = self.shown();
-        let mut text = format!("Approval needed\n\n{}", self.tool);
-        if let Some(shown) = shown {
-            text.push_str(&format!(": {shown}"));
-        }
-        if let Some(description) = self
-            .input
-            .get("description")
-            .filter(|description| Some(*description) != shown)
-        {
-            text.push_str(&format!("\n{description}"));
-        }
-        if let Some(reason) = self.reason.as_deref().filter(|reason| !reason.is_empty()) {
-            text.push_str(&format!("\n\n{reason}"));
-        }
-        text
+    if let Some(said) = said.filter(|said| Some(*said) != shown) {
+        text.push_str(&format!("\n{said}"));
     }
-
-    /// The call as the app's card shows it: what it is for, the command or
-    /// other argument whole, the file, and an edit's text and replacement.
-    pub(super) fn card(&self) -> crate::app_wire::Approval {
-        let text = |key: &str| {
-            self.full
-                .get(key)
-                .or_else(|| self.input.get(key))
-                .filter(|text| !text.trim().is_empty())
-                .cloned()
-        };
-        let path = ["file_path", "notebook_path", "path"]
-            .iter()
-            .find_map(|key| text(key));
-        let code = text("command").or_else(|| {
-            ["url", "pattern", "query", "prompt"]
-                .iter()
-                .find_map(|key| text(key))
-                .or_else(|| {
-                    // Another tool's one argument, unless the file says it all.
-                    let shown = self.shown()?;
-                    (Some(shown) != path.as_ref() && Some(shown) != self.input.get("description"))
-                        .then(|| shown.clone())
-                })
-        });
-        let title = self
-            .input
-            .get("description")
-            .filter(|description| Some(*description) != code.as_ref())
-            .cloned();
-        crate::app_wire::Approval {
-            tool: self.tool.clone(),
-            title,
-            code,
-            path,
-            old: text("old_string"),
-            new: text("new_string").or_else(|| text("content")),
-            reason: self.reason.clone().filter(|reason| !reason.is_empty()),
-            decision: None,
-            answerable: Some(crate::app_wire::Answerable::NOW),
-        }
+    if let Some(reason) = open.reason.as_deref().filter(|reason| !reason.is_empty()) {
+        text.push_str(&format!("\n\n{reason}"));
     }
+    text
 }
 
 #[derive(Deserialize, Serialize)]

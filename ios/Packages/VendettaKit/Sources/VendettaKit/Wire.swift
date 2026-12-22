@@ -357,6 +357,10 @@ public struct WireApproval: Codable, Equatable, Sendable {
 	public let old: String?
 	/// An edit's replacement, or what a write puts in the file.
 	public let new: String?
+	/// The call's other arguments, `name: value` a line each.
+	public let args: String?
+	/// Some of the call is not here: too long, or its harness can't say all of it.
+	public let partial: Bool?
 	/// Why the provider asks.
 	public let reason: String?
 	/// Absent while the dialog is open.
@@ -364,13 +368,15 @@ public struct WireApproval: Codable, Equatable, Sendable {
 	/// How it can be answered from here.
 	public let answerable: WireAnswerable?
 
-	public init(tool: String, title: String?, code: String?, path: String?, old: String?, new: String?, reason: String?, decision: WireApprovalDecision?, answerable: WireAnswerable?) {
+	public init(tool: String, title: String?, code: String?, path: String?, old: String?, new: String?, args: String?, partial: Bool?, reason: String?, decision: WireApprovalDecision?, answerable: WireAnswerable?) {
 		self.tool = tool
 		self.title = title
 		self.code = code
 		self.path = path
 		self.old = old
 		self.new = new
+		self.args = args
+		self.partial = partial
 		self.reason = reason
 		self.decision = decision
 		self.answerable = answerable

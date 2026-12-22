@@ -183,6 +183,12 @@ pub struct Approval {
     /// An edit's replacement, or what a write puts in the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
+    /// The call's other arguments, `name: value` a line each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    /// Some of the call is not here: too long, or its harness can't say all of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
     /// Why the provider asks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
