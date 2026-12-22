@@ -2785,6 +2785,10 @@ test('an error Vendetta continues keeps the approval for that turn alone, within
     ['a subagent\'s prompt beside it', {}, async cut => {
       await cut.continues(); await cut.row(TYPED, 'sheets', { agentId: 'child' }); await cut.starts('next', FRAMED, OWN);
     }, true],
+    ['a rename\'s reminder before it is sent, and after', {}, async cut => {
+      const reminds = () => cut.row(OWN, '<system-reminder>\nThe user named this session "Release"');
+      await reminds(); await cut.continues(); await reminds(); await cut.starts('next', FRAMED, OWN);
+    }, true],
     ['continued past the hour', {}, async cut => { cut.minutes(61); await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
     ['the owner types first', {}, async cut => { await cut.types('Go on'); await cut.continues(); await cut.starts('next', 'Go on', TYPED); }, false],
     ['the owner types behind it', {}, async cut => { await cut.continues(); await cut.types('Go on'); await cut.starts('next', FRAMED, OWN); }, false],

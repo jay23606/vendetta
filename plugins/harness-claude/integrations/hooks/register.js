@@ -312,8 +312,12 @@ export const register = on => {
   });
 
   // Observed: the row of the prompt a main-loop turn starts with, before it does.
+  // Claude's reminder of a rename Vendetta made carries the same origin and
+  // starts no turn: it changes nothing.
   on('session.append', { door: 'prompt' }, ($, e, next) => {
-    if (e.agentId === undefined) bridge.approvalsRow(isContinuation(e.origin) && continues(e.message.content[0]?.text));
+    const own = isContinuation(e.origin);
+    const continuation = own && continues(e.message.content[0]?.text);
+    if (e.agentId === undefined && (continuation || !own)) bridge.approvalsRow(continuation);
     return next(e);
   });
 
