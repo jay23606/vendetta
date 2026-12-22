@@ -1,5 +1,5 @@
 // The web clips, recorded frame by frame: bun media/capture/web/clips.ts [slug ...]
-import { Clip, FULL, MAIN, PHONE, SMALL, type OpenOptions, checkLeaks, down, launch, open, up, beat, hook, sleep } from "./lib";
+import { Clip, FULL, LANES, MAIN, PANEL, PHONE, main, SMALL, type OpenOptions, checkLeaks, down, launch, open, up, beat, hook, sleep } from "./lib";
 
 const web = { surface: "web", frame: "browser" } as const;
 const phone = { surface: "web-phone", frame: "phone" } as const;
@@ -41,6 +41,7 @@ clips["approval-web"] = {
 
 clips["overview-answer"] = {
   world: "dev",
+  focus: LANES,
   async run(browser, slug, v) {
     const c = await Clip.start(browser, slug, { ...v, route: "#/p/dashboard/overview" });
     await c.run(0.3);
@@ -59,7 +60,7 @@ clips["overview-answer"] = {
 
 clips["usage"] = {
   world: "dev",
-  focus: { w: 920, h: 740, scale: 2 },
+  focus: lanes(740),
   async run(browser, slug, v) {
     const c = await Clip.start(browser, slug, { ...v, route: "#/p/dashboard/overview" });
     await c.run(0.3);
@@ -85,7 +86,11 @@ clips["queue"] = {
     const c = await Clip.start(browser, slug, { ...v, route: "#/topic/t1" });
     await c.run(0.3);
     c.hold(1.8);
-    await c.click(".working__queue", 1);
+    await c.click("button.strip", 1);
+    await c.untilVisible(c.page.locator(".details"));
+    await c.run(0.3);
+    c.hold(0.8);
+    await c.click(c.page.getByRole("button", { name: "Reorder or clear…" }), 0.8);
     const dialog = c.page.getByRole("dialog", { name: "Queue" });
     await c.untilVisible(dialog);
     await c.run(0.4);
@@ -141,26 +146,29 @@ clips["search"] = {
     const c = await Clip.start(browser, slug, { ...v, route: "#/topic/t4" });
     await c.run(0.3);
     c.hold(1.5);
-    await c.click(c.page.getByLabel("Search chats"), 0.9);
-    await c.run(0.2);
+    await c.click(c.page.getByRole("button", { name: "Search chats" }), 0.9);
+    const search = c.page.getByRole("dialog", { name: "Search" });
+    await c.untilVisible(search);
+    await c.run(0.3);
     await c.type("lease", 4);
     await c.run(0.5);
     c.hold(0.9);
-    await c.click(c.page.getByRole("button", { name: "Messages", exact: true }).or(c.page.getByRole("tab", { name: "Messages", exact: true })).or(c.page.getByRole("radio", { name: "Messages", exact: true })).first(), 0.7);
+    await c.click(search.getByText("Messages", { exact: true }).first(), 0.7);
     await c.run(0.8);
     c.hold(1.2);
-    await c.click(c.page.locator(".sidebar").getByText("Fix flaky auth tests").first(), 0.8);
+    await c.click(search.getByRole("option").filter({ hasText: "Fix flaky auth tests" }).first(), 0.8);
+    await c.untilGone(search);
     await c.run(1);
     await c.pointer(false);
     await c.run(0.3);
     c.hold(2.2);
-    await c.finish({ ...web, alt: "Typing a word in the sidebar's search finds it in chat titles, then in messages, and opens the conversation that says it" }, { poster: 6 });
+    await c.finish({ ...web, alt: "A word typed into Search is looked for in chat titles, then in messages, and the conversation that says it opens" }, { poster: 6 });
   },
 };
 
 clips["change-diff"] = {
   world: "dev",
-  focus: { ...MAIN, h: 700, crop: { x: 281, y: 0, w: 919, h: 700 } },
+  focus: main(700),
   async run(browser, slug, v) {
     const c = await Clip.start(browser, slug, { ...v, route: "#/p/diff/changes" });
     await c.run(0.3);
@@ -282,12 +290,16 @@ clips["webhook-run"] = {
     await c.click(c.page.getByRole("button", { name: "Refresh" }).first(), 0.9);
     await c.run(1.2);
     c.hold(1.6);
-    if (v === FULL) await c.click(c.page.locator(".sidebar .nav-item", { hasText: "Overview" }), 0.9);
+    if (v === FULL) await c.click(c.page.locator(".rail").getByRole("button", { name: /^Overview/ }), 0.9);
     else {
-      // The sidebar is outside this view: the overview opens as its key would open it.
+      // The rail is outside this view: the overview opens as its key would open it.
       await c.pointer(false);
       await c.page.evaluate(() => (location.hash = "#/p/dashboard/overview"));
     }
+    // A lead's members are muted: the overview shows them on request.
+    await c.untilVisible(c.page.getByText("Show muted", { exact: true }), 6);
+    await c.run(0.4);
+    await c.click(c.page.getByText("Show muted", { exact: true }), 0.7);
     await c.untilVisible(c.page.getByRole("main").getByText("Ticket 2292"), 6);
     await c.run(0.6);
     await c.moveTo(c.page.getByRole("main").getByText("Ticket 2292"), 0.7);
@@ -298,39 +310,16 @@ clips["webhook-run"] = {
   },
 };
 
-clips["sandbox-project"] = {
-  world: "friends",
-  async run(browser, slug, v) {
-    const c = await Clip.start(browser, slug, { ...v, route: "#/project/trail-maps" });
-    await c.run(0.3);
-    c.hold(1.8);
-    await c.click(c.page.getByRole("button", { name: "Machine" }), 1);
-    const dialog = c.page.getByRole("dialog");
-    await c.untilVisible(dialog);
-    await c.run(0.4);
-    c.hold(2);
-    await c.click(dialog.getByRole("button", { name: "Fetch branches" }), 0.9);
-    await c.run(2.5);
-    c.hold(1.5);
-    await c.click(dialog.getByRole("button", { name: "Close" }).first(), 0.8);
-    await c.untilGone(dialog);
-    await c.pointer(false);
-    await c.run(0.4);
-    c.hold(1.6);
-    await c.finish({ ...web, alt: "A sandbox project's page: its agents run inside its sandbox, whose dialog shows the repository, memory, and controls to stop it, fetch branches, or recreate it" }, { poster: 4.5 });
-  },
-};
-
 clips["team-tree"] = {
   world: "company",
-  focus: { w: 1300, h: 680, scale: 2, crop: { x: 281, y: 0, w: 1019, h: 680 } },
+  focus: PANEL,
   async run(browser, slug, v) {
     const c = await Clip.start(browser, slug, { ...v, route: "#/topic/chief" });
     await c.run(0.3);
     c.hold(1.8);
-    const side = c.page.locator(".inspector").or(c.page.getByRole("complementary")).last();
-    await c.click(side.getByRole("button", { name: "Team" }), 1);
-    await c.untilVisible(c.page.getByText("Its team"));
+    const side = c.page.locator(".inspector");
+    await c.click(side.getByRole("tab", { name: "Team" }), 1);
+    await c.untilVisible(side.getByText("Support lead"));
     await c.run(0.5);
     c.hold(1.6);
     await c.moveTo(side.getByText("Support lead"), 0.7);
@@ -355,7 +344,7 @@ clips["plugin-page"] = {
     await c.run(0.3);
     c.hold(2);
     await beat("plugin");
-    const nav = c.page.locator(".sidebar .nav-item", { hasText: "Deploys" });
+    const nav = c.page.locator(".rail").getByRole("button", { name: /^Deploys/ });
     await c.untilVisible(nav, 6);
     await c.run(0.8);
     c.hold(1.2);
@@ -378,12 +367,12 @@ clips["working-line-web"] = {
     const c = await Clip.start(browser, slug, { ...v, route: "#/topic/lf2" });
     await c.run(0.3);
     c.hold(2.2);
-    await c.click(c.page.locator(".working").first(), 1);
+    await c.click(c.page.locator("button.strip"), 1);
     await c.run(0.8);
     await c.pointer(false);
     c.hold(3);
     await c.pointer(true);
-    await c.click(c.page.locator(".working").first(), 0.6);
+    await c.click(c.page.locator("button.strip"), 0.6);
     await c.run(0.8);
     await c.pointer(false);
     await c.run(0.2);
@@ -468,8 +457,8 @@ clips["new-agent-web"] = {
     const c = await Clip.start(browser, slug, { ...v, route: "#/" });
     await c.run(0.3);
     c.hold(1);
-    await c.click(c.page.locator(".dock").getByRole("button", { name: "New agent" }), 0.9);
-    const screen = c.page.getByRole("dialog", { name: "New chat" });
+    await c.click(c.page.locator(".list-head").getByRole("button", { name: "New agent" }), 0.9);
+    const screen = c.page.getByRole("dialog", { name: "New agent" });
     await c.untilVisible(screen);
     await c.run(0.5);
     await c.click(screen.getByRole("textbox", { name: "First message" }), 0.6);
@@ -483,53 +472,6 @@ clips["new-agent-web"] = {
     await c.run(0.5);
     c.hold(1.6);
     await c.finish({ ...phone, alt: "A new agent is started from the phone: a first message is typed, the project and model are shown below it, and the agent's chat opens with the message sent" }, { poster: 5 });
-  },
-};
-
-clips["share-project-web"] = {
-  world: "friends",
-  env: { FRIENDS_BEFORE_RUI: "1" },
-  async run(browser, slug, v) {
-    const c = await Clip.start(browser, slug, { ...v, route: "#/project/trail-maps" });
-    await c.run(0.3);
-    c.hold(1.8);
-    await c.click(c.page.getByRole("button", { name: "Share", exact: true }), 0.9);
-    const dialog = c.page.getByRole("dialog");
-    await c.untilVisible(dialog);
-    await c.run(0.6);
-    c.hold(1.2);
-    await c.click(dialog.getByRole("combobox"), 0.8);
-    await dialog.getByRole("combobox").selectOption({ label: "Rui" });
-    await c.run(0.6);
-    c.hold(0.8);
-    await c.click(dialog.getByRole("button", { name: "Share", exact: true }), 0.7);
-    await c.untilVisible(c.page.getByText("Shared trail-maps with Rui"), 8);
-    await c.pointer(false);
-    await c.run(1.2);
-    c.hold(2.5);
-    await c.finish({ ...phone, alt: "A sandbox project already shared with Tom is shared with Rui too: the share sheet says what a person can and cannot do, Rui is chosen, and the share is confirmed" }, { poster: 5 });
-  },
-};
-
-clips["simple-advanced-web"] = {
-  world: "family",
-  async run(browser, slug, v) {
-    const c = await Clip.start(browser, slug, { ...v, route: "#/", prefs: { simple: "true" } });
-    await c.run(0.3);
-    c.hold(2.2);
-    await c.click(c.page.getByRole("button", { name: "Settings" }).first(), 0.9);
-    await c.untilVisible(c.page.getByRole("switch", { name: /Advanced/ }), 6);
-    await c.run(0.5);
-    c.hold(1.2);
-    await c.click(c.page.getByRole("switch", { name: /Advanced/ }), 0.8);
-    await c.run(0.8);
-    c.hold(1);
-    await c.click({ x: 30, y: 27 }, 0.8);
-    await c.run(1);
-    await c.pointer(false);
-    await c.run(0.3);
-    c.hold(2.6);
-    await c.finish({ ...phone, alt: "The same account in Simple, with chats by project and nothing else, then with Advanced switched on in Settings: the overview, tasks, schedules, and history appear" }, { poster: 1 });
   },
 };
 

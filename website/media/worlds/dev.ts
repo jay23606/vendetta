@@ -13,7 +13,7 @@ export default function dev(m: Mock) {
 
   // No project file waits for anything, and nothing of the test fixtures' is left.
   w.projectFiles.length = 0;
-  for (const bag of [w.todos, w.startedBy]) for (const k of Object.keys(bag)) delete bag[k];
+  for (const bag of [w.todos, w.progress, w.startedBy]) for (const k of Object.keys(bag)) delete bag[k];
   w.startedBy.t7 = "nightly-audit";
   w.demoEnded.splice(0, w.demoEnded.length,
     { id: "history-seed", provider: "codex", project: "infra", title: "Bump base images", state: "exited", updated_ms: now - 86 * minute, conversation_key: "k-seed" },
@@ -75,7 +75,7 @@ export default function dev(m: Mock) {
   );
 
   said("t4", 95, "owner", "Review the open PRs and tell me which are safe to merge.");
-  said("t4", 90, "agent", "I reviewed the four open PRs:\n\n| PR | Verdict | Why |\n| --- | --- | --- |\n| #412 Retry budget | Merge | Tests cover the new limit |\n| #415 Tracing spans | Merge | No behavior change |\n| #418 Token refresh | Changes | Refresh races on expiry |\n| #421 Bulk import | Hold | Needs the new index first |");
+  said("t4", 90, "agent", "I reviewed the four open PRs:\n\n| PR | Verdict | Why |\n| --- | --- | --- |\n| #412 Retry budget | Merge | Well tested |\n| #415 Tracing spans | Merge | Only logging |\n| #418 Token refresh | Changes | Races on expiry |\n| #421 Bulk import | Hold | Needs an index |");
   said("t4", 89, "agent", "#412 and #415 are safe to merge. I left comments on #418 and #421.");
 
   said("t3", 16, "owner", "Ship the new checkout behind the flag.");
@@ -103,7 +103,7 @@ export default function dev(m: Mock) {
   said("t8", 26, "owner", "You manage agents in atlas-api. Your team: Add rate limiting, Review open PRs.\n\nThe owner asks:\nGet 2.4 ready to ship by Friday.");
   working(
     "t8", 3,
-    "Rate limiting is waiting on your call about the counters; the PR review is done. Checking which reviewed PRs block the release.\n\n⏺ Bash(vendetta agent team)",
+    "Rate limiting is waiting on your call about the counters; the PR review is done. Checking which reviewed PRs block 2.4.\n\n⏺ Bash(vendetta agent team)",
     [["Read the team's progress", "done"], ["Sort out what blocks 2.4", "active"], ["Report to the owner", "pending"]],
   );
 
@@ -132,7 +132,7 @@ export default function dev(m: Mock) {
     { schedule: t.job("nightly-audit", "infra", "Run the dependency audit and report anything new.", { cron: "0 3 * * *" }), recovery_needed: false, last_outcome: { status: "submitted", at_ms: at("0 3", 0), occurrence: "minute:1" } },
     { schedule: t.job("weekly-pr-sweep", "atlas-api", "Review the open PRs and tell me which are safe to merge.", { cron: "0 9 * * 1", provider: "codex" }), recovery_needed: false, last_outcome: { status: "submitted", at_ms: at("0 9", 1), occurrence: "minute:2" } },
     { schedule: t.job("staging-smoke", "atlas-web", "Run the smoke tests against staging.", { cron: "30 7 * * 1-5" }), recovery_needed: true, last_outcome: { status: "failed", at_ms: at("30 7", 0), occurrence: "minute:3" } },
-    { schedule: t.job("deploy-review", "atlas-api", "A deploy finished. Read its log and tell me if anything looks off.", { new: undefined, reuse: true }), recovery_needed: false, last_outcome: { status: "submitted", at_ms: now - 3 * hour, occurrence: "webhook:deploy:run-41" } },
+    { schedule: t.job("deploy-review", "atlas-api", "A deploy finished. Read its log and tell me if anything looks off.", { new: undefined, reuse: true }), conversation: { provider: "claude", session_id: "sess-deploy-review", conversation_key: "k-t8", since_ms: now - 51 * hour }, recovery_needed: false, last_outcome: { status: "submitted", at_ms: now - 3 * hour, occurrence: "webhook:deploy:run-41" } },
   ]);
   const run = (id: string, occurrence: string, started: number, status: string, extra: J = {}) => ({ id, occurrence, status, started_ms: started, finished_ms: started + 3000, ...extra });
   const runsOf = (id: string) => {

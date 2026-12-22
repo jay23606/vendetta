@@ -7,7 +7,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
 
-export const WEB = process.env.VENDETTA_WEB ?? `${process.env.HOME}/projects/vendetta-wt/site-media/web`;
+export const WEB = process.env.VENDETTA_WEB ?? resolve(import.meta.dir, "../../../../web");
 const MOCK_PORT = Number(process.env.MEDIA_MOCK_PORT ?? 8851);
 const WEB_PORT = Number(process.env.MEDIA_WEB_PORT ?? 5251);
 /** The address the client shows in Settings; Chrome maps it to the dev server. */
@@ -19,6 +19,9 @@ export const PUBLIC = join(SITE, "site/public/media");
 export const MANIFEST = join(SITE, "media/manifest");
 export const WORLDS = join(SITE, "media/worlds");
 export const WORK = process.env.MEDIA_WORK ?? join(SITE, "media/out/web");
+/** Where drafts go: each still once at 1x, each clip as its contact sheet; nothing is published. */
+export const DRAFT = process.env.DRAFT;
+if (DRAFT) mkdirSync(DRAFT, { recursive: true });
 const require = createRequire(`${WEB}/package.json`);
 const { chromium } = require("@playwright/test");
 
@@ -76,8 +79,11 @@ export async function up(world: string, env: Record<string, string> = {}) {
   if (!(await listening(WEB_PORT))) {
     nice("bunx", ["vite", "--port", String(WEB_PORT), "--strictPort"], { VENDETTA_APP: `ws://127.0.0.1:${MOCK_PORT}`, __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: HOST.split(":")[0] });
     await until(WEB_PORT, true);
+    cold = true;
   }
 }
+/** The dev server has just started: its first page comes before the modules it still has to build. */
+let cold = false;
 export function down() {
   stopAll();
 }
@@ -125,9 +131,19 @@ export interface OpenOptions {
 const clipOf = (o: OpenOptions) => (o.crop ? { clip: { x: o.crop.x, y: o.crop.y, width: o.crop.w, height: o.crop.h } } : {});
 /** The full window, for /press and the docs: published as SLUG-full. */
 export const FULL: OpenOptions = { w: 1440, h: 900, scale: 1.5 };
-/** Focused views, whose text reads at the width the site shows them: the window without its sidebar, or a small window. */
-export const MAIN: OpenOptions = { w: 1200, h: 640, scale: 2, crop: { x: 281, y: 0, w: 919, h: 640 } };
-export const SMALL: OpenOptions = { w: 920, h: 620, scale: 2 };
+/**
+ * Focused views, whose text reads at the width the site shows them: the window without its rail and
+ * list (`main`), or a small window. The rail and list are 364 px wide up to a 1376 px window; from
+ * 1280 px a chat has its details beside it.
+ */
+export const main = (h: number): OpenOptions => ({ w: 1279, h, scale: 2, crop: { x: 356, y: 0, w: 923, h } });
+export const MAIN = main(640);
+export const SMALL: OpenOptions = { w: 920, h: 660, scale: 2 };
+/** A chat with its details beside it, without the rail and list. */
+export const PANEL: OpenOptions = { w: 1440, h: 760, scale: 2, crop: { x: 370, y: 0, w: 1070, h: 760 } };
+/** The overview without the rail and list, wide enough for its four lanes. */
+export const lanes = (h: number): OpenOptions => ({ ...PANEL, h, crop: { ...PANEL.crop!, h } });
+export const LANES = lanes(640);
 export const DESKTOP = { w: 1440, h: 900, scale: 2 };
 export const PHONE = { w: 390, h: 844, scale: 3, phone: true };
 
@@ -135,7 +151,7 @@ export const PHONE = { w: 390, h: 844, scale: 3, phone: true };
 export async function open(browser: any, o: OpenOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({
     viewport: { width: o.w ?? 1440, height: o.h ?? 900 },
-    deviceScaleFactor: o.scale ?? 2,
+    deviceScaleFactor: DRAFT ? 1 : o.scale ?? 2,
     colorScheme: o.scheme ?? "dark",
     hasTouch: o.phone ?? false,
     locale: "en-GB",
@@ -143,6 +159,11 @@ export async function open(browser: any, o: OpenOptions = {}): Promise<Page> {
     permissions: ["microphone", "clipboard-read", "clipboard-write"],
   });
   const page = await ctx.newPage();
+  if (cold) {
+    cold = false;
+    await page.goto(BASE, { waitUntil: "networkidle" });
+  }
+  page.setDefaultTimeout(DRAFT ? 10_000 : 30_000);
   page.on("pageerror", (e: Error) => console.error("pageerror", e.message));
   await page.goto(BASE);
   await page.evaluate((prefs: Record<string, string>) => {
@@ -153,8 +174,18 @@ export async function open(browser: any, o: OpenOptions = {}): Promise<Page> {
   await page.goto(BASE + (o.route ?? "#/"));
   await page.reload();
   await page.evaluate(() => (document as any).fonts.ready);
+  await settled(page);
   await page.waitForTimeout(1200);
   return page;
+}
+/** Until nothing is still on its way: no placeholder rows, every picture and harness logo here, for half a second. */
+export async function settled(page: Page) {
+  let calm = 0;
+  for (let i = 0; i < 150 && calm < 5; i++) {
+    const waits = await page.evaluate(() => !!document.querySelector(".skeletons, .boot, .provider-icon:not([data-provider]):not(:has(svg))") || !document.querySelector(".shell, main, form") || [...document.images].some((img) => !img.complete));
+    calm = waits ? 0 : calm + 1;
+    await sleep(100);
+  }
 }
 
 // MARK: Stills
@@ -187,16 +218,26 @@ export async function note(slug: string, page: Page) {
 
 /** A still in both themes: `shoot` gets a page per theme and leaves it as it should look. */
 export async function still(browser: any, slug: string, meta: Meta, o: OpenOptions, arrange?: (page: Page) => Promise<void>, themes: ("dark" | "light")[] = ["dark", "light"]) {
-  mkdirSync(PUBLIC, { recursive: true });
+  const out = DRAFT ?? PUBLIC;
+  if (DRAFT) themes = themes.slice(0, 1);
+  mkdirSync(out, { recursive: true });
   for (const scheme of themes) {
     const page = await open(browser, { ...o, scheme });
-    if (arrange) await arrange(page);
+    try {
+      if (arrange) await arrange(page);
+      await settled(page);
+    } catch (error) {
+      if (DRAFT) await page.screenshot({ path: join(DRAFT, `${slug}-FAILED.png`), ...clipOf(o) });
+      await page.context().close();
+      throw error;
+    }
     await page.waitForTimeout(400);
-    const file = join(PUBLIC, themes.length > 1 ? `${slug}-${scheme}.png` : `${slug}.png`);
+    const file = join(out, themes.length > 1 ? `${slug}-${scheme}.png` : `${slug}.png`);
     await page.screenshot({ path: file, ...clipOf(o) });
     await note(slug, page);
     await page.context().close();
   }
+  if (DRAFT) return console.log("draft", slug);
   const first = themes.length > 1 ? `${slug}-dark.png` : `${slug}.png`;
   writeManifest(slug, {
     kind: "still", surface: meta.surface, src: `/media/${first}`, ...(themes.length > 1 ? { srcLight: `/media/${slug}-light.png` } : {}),
@@ -253,7 +294,7 @@ export class Clip {
   private dir: string;
   readonly fps: number;
   private constructor(readonly page: Page, readonly slug: string, private o: ClipOptions) {
-    this.fps = o.fps ?? 30;
+    this.fps = o.fps ?? (DRAFT ? 10 : 30);
     this.dir = join(WORK, "frames", slug);
   }
   static async start(browser: any, slug: string, o: ClipOptions): Promise<Clip> {
@@ -411,6 +452,10 @@ export class Clip {
   async finish(meta: Meta, o: { poster?: number; maxBytes?: number; marks?: Record<string, number> } = {}) {
     await this.note();
     await this.page.context().close();
+    const seconds = this.frames.length / this.fps;
+    const poster = this.frames[Math.min(this.frames.length - 1, Math.round((o.poster ?? 0) * this.fps))];
+    this.sheet(poster);
+    if (DRAFT) return console.log("draft", this.slug, `${seconds.toFixed(1)}s`);
     mkdirSync(PUBLIC, { recursive: true });
     const list = join(this.dir, "frames.txt");
     writeFileSync(list, this.frames.map((f) => `file '${f}'\nduration ${1 / this.fps}`).join("\n") + "\n");
@@ -420,17 +465,18 @@ export class Clip {
       execFileSync("nice", ["-n", "15", "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", `fps=${this.fps},pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p`, "-c:v", "libx264", "-preset", "slow", "-crf", String(crf), "-tune", "animation", "-movflags", "+faststart", "-an", mp4]);
       if (statSync(mp4).size <= max) break;
     }
-    const seconds = this.frames.length / this.fps;
-    const poster = this.frames[Math.min(this.frames.length - 1, Math.round((o.poster ?? 0) * this.fps))];
     execFileSync("ffmpeg", ["-y", "-v", "error", "-i", poster, "-q:v", "3", join(PUBLIC, `${this.slug}.jpg`)]);
     writeManifest(this.slug, { kind: "clip", surface: meta.surface, src: `/media/${this.slug}.mp4`, poster: `/media/${this.slug}.jpg`, ...size(mp4), seconds: Math.round(seconds * 10) / 10, alt: meta.alt, frame: meta.frame, ...(o.marks ? { marks: o.marks } : {}) });
-    // A contact sheet of eight frames, for the look before publishing.
-    mkdirSync(join(WORK, "sheets"), { recursive: true });
+    console.log("clip", this.slug, `${seconds.toFixed(1)}s`, `${(statSync(mp4).size / 1e6).toFixed(2)} MB`);
+  }
+  /** A contact sheet of eight frames, and a desktop clip's poster at the width the site shows it, to look at before publishing. */
+  private sheet(poster: string) {
+    const dir = join(DRAFT ?? WORK, "sheets");
+    mkdirSync(dir, { recursive: true });
     const picks = Array.from({ length: 8 }, (_, i) => this.frames[Math.min(this.frames.length - 1, Math.round(((i + 0.5) * this.frames.length) / 8))]);
     const phone = !!this.o.phone;
-    execFileSync("ffmpeg", ["-y", "-v", "error", ...picks.flatMap((f) => ["-i", f]), "-filter_complex", `${picks.map((_, i) => `[${i}:v]scale=${phone ? 480 : 960}:-1[s${i}]`).join(";")};${picks.map((_, i) => `[s${i}]`).join("")}xstack=inputs=8:layout=${phone ? "0_0|w0_0|w0+w1_0|w0+w1+w2_0|0_h0|w0_h0|w0+w1_h0|w0+w1+w2_h0" : "0_0|w0_0|0_h0|w0_h0|0_h0+h1|w0_h0+h1|0_h0+h1+h2|w0_h0+h1+h2"}`, "-frames:v", "1", join(WORK, "sheets", `${this.slug}.png`)]);
-    if (!phone) execFileSync("ffmpeg", ["-y", "-v", "error", "-i", poster, "-vf", "scale=690:-1", join(WORK, "sheets", `${this.slug}-690.png`)]);
-    console.log("clip", this.slug, `${seconds.toFixed(1)}s`, `${(statSync(mp4).size / 1e6).toFixed(2)} MB`);
+    execFileSync("ffmpeg", ["-y", "-v", "error", ...picks.flatMap((f) => ["-i", f]), "-filter_complex", `${picks.map((_, i) => `[${i}:v]scale=${phone ? 480 : 960}:-1[s${i}]`).join(";")};${picks.map((_, i) => `[s${i}]`).join("")}xstack=inputs=8:layout=${phone ? "0_0|w0_0|w0+w1_0|w0+w1+w2_0|0_h0|w0_h0|w0+w1_h0|w0+w1+w2_h0" : "0_0|w0_0|0_h0|w0_h0|0_h0+h1|w0_h0+h1|0_h0+h1+h2|w0_h0+h1+h2"}`, "-frames:v", "1", join(dir, `${this.slug}.png`)]);
+    if (!phone) execFileSync("ffmpeg", ["-y", "-v", "error", "-i", poster, "-vf", "scale=690:-1", join(dir, `${this.slug}-690.png`)]);
   }
 }
 

@@ -77,7 +77,7 @@ export default function company(m: Mock) {
   t.realTiming();
   w.setSchedules([
     { schedule: t.job("file-7c2d41aa90b3-monday", "northwind", "Collect last week's work from each lead and report.", { cron: "0 8 * * 1", source: { kind: "file", folder: FOLDER, id: "monday", agent: "chief" } }), recovery_needed: false, last_outcome: { status: "submitted", at_ms: now - 10 * hour, occurrence: "minute:4" } },
-    { schedule: t.job("support-inbox", "northwind", "A new ticket arrived in the support inbox. Triage it.", { new: undefined, reuse: true }), recovery_needed: false, last_outcome: { status: "submitted", at_ms: now - 21 * minute, occurrence: "webhook:support-inbox:tkt-2291" } },
+    { schedule: t.job("support-inbox", "northwind", "A new ticket arrived in the support inbox. Triage it.", { new: undefined, reuse: true }), conversation: { provider: "claude", session_id: "sess-inbox-triage", conversation_key: "k-s1", since_ms: now - 5 * 24 * hour }, recovery_needed: false, last_outcome: { status: "submitted", at_ms: now - 21 * minute, occurrence: "webhook:support-inbox:tkt-2291" } },
   ]);
   const runs: J[] = [
     { n: 2291, ago: 21 }, { n: 2290, ago: 95 }, { n: 2289, ago: 230 }, { n: 2288, ago: 19 * 60 }, { n: 2287, ago: 26 * 60 },
