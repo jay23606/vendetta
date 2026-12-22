@@ -31,8 +31,9 @@
 # VENDETTA_WEB_SLOTS (2) at once, each on its own ports: slot N adds 10*(N-1) to E2E_MOCK_PORT,
 # E2E_WEB_PORT and E2E_WEBKIT_PORT unless they are set.
 #
-# A slot is held until its command ended and what a check or a build left running is ended too, and
-# named, but daemons other checkouts share and containers: those are for who started them to remove.
+# This becomes the command, so it ends as that does. The slot is held a moment longer, until what a
+# check or a build left running is ended and named, but daemons other checkouts share and
+# containers: those are for who started them to remove.
 # Any other command, such as a script that starts a server, may leave what it likes; nothing left
 # keeps the slot. In a check, `env -u VENDETTA_TEST_RUN` starts what is to stay.
 set -u
@@ -147,14 +148,20 @@ mkdir -p "$dir"
 # Locks are held on this script's descriptors 5 to 9: 5 the slot, the others as each kind says.
 # take NAME: whether the slot NAME was free, and is now held.
 take() { exec 5>>"$dir/$1"; flock -n 5; }
-# check CMD...: CMD is a check or a build, so what it leaves running is ended after it. One marked
-# already (by tests/run.py, or the check this one runs in) is left to who marked it.
-token=
-check() { [ -n "${VENDETTA_TEST_RUN:-}" ] || token=slot-$$-$RANDOM$RANDOM; }
+# check: the command is a check or a build, so what it leaves running is ended after it. tests/run.py
+# gives its checks a token of its own; one run by a marked check is left to who marked that.
+token=${VENDETTA_SLOT_TOKEN:-}
+unset VENDETTA_SLOT_TOKEN
+check() { [ -n "$token${VENDETTA_TEST_RUN:-}" ] || token=slot-$$-$RANDOM$RANDOM; }
 # given CMD...: fails without a command, before any wait.
 given() { [ $# -gt 0 ] || { echo "tests/slot: no command" >&2; exit 64; }; }
-# run CMD...: runs it, holding the locks, and ends as it does (tests/fixtures/slot_run.py).
-run() { exec python3 "$here/slot_run.py" "$token" "$@"; }
+# run CMD...: becomes the command. The locks stay with a holder (tests/fixtures/slot_hold.py) until
+# it and what it left have ended; without one nothing runs.
+run() {
+  python3 "$here/slot_hold.py" $$ "$token" "$@" || exit
+  [ -z "$token" ] || export VENDETTA_TEST_RUN=$token
+  exec "$@" 5>&- 6>&- 7>&- 8>&- 9>&-
+}
 # A gate check that builds nothing and starts no worker, browser, or container (tests/run.py's
 # light checks: a type check, unit tests, a docs check) runs at once, in the slice, without a slot,
 # with folders of its own as an integration test's (the web's unit tests start their own mocks).

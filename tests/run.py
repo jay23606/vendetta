@@ -449,10 +449,11 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     if not capture:
         print(f'\n$ {command}', flush=True)
     asked = time.time()
+    # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
     timed_out = False
     try:
-        process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, reaper.RUN: token, 'PYTHONUNBUFFERED': '1'},
+        process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'},
                                    **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
         while True:
             try:
@@ -464,11 +465,8 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
                         timed_out = True
                         reaper.kill_marked(reaper.RUN, token)
     finally:
-        # What the check left running: a web server's grandchild, a tmux server it forgot.
-        left = reaper.kill_marked(reaper.RUN, token)
-    if left:
-        names = ', '.join(f'{pid} {comm}' for pid, comm in sorted(left.items()))
-        print(f'(stopped what {command!r} left running: {names})', flush=True)
+        if process.poll() is None:  # Interrupted, perhaps still waiting for its slot.
+            process.terminate()
     code = TIMED_OUT if timed_out else process.returncode
     ended = time.time()
     if capture:

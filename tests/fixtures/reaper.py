@@ -9,8 +9,8 @@ carries the token. A process started with a scrubbed environment carries no toke
 test still stops what it started in `finally`; the reaper is for what that misses.
 
 `kill_marked(name, token)` stops every process whose environment has `name=token`, but the
-`SHARED` ones; the test runner, or else tests/slot, marks each check with `VENDETTA_TEST_RUN`,
-which tests leave alone, and stops what remains when it ends.
+`SHARED` ones; tests/slot marks each check with `VENDETTA_TEST_RUN`, which tests
+leave alone, and stops what remains when it ends.
 
 `sweep()` stops the tmux servers whose `-S` socket, and the SSH master connections whose
 control socket, lies under a /tmp/vendetta-* or /tmp/vt-* folder that no longer exists:
@@ -105,8 +105,9 @@ def _marked(name, token):
 
 
 def kill_marked(name, token, grace=3.0):
-    """Stops every process of this user whose environment has `name=token`: SIGTERM
-    once, as a second one cuts some programs' cleaning up short, then SIGKILL after `grace` seconds. Returns the command name of each process it signalled, by PID."""
+    """Stops every process of this user whose environment has `name=token`: SIGTERM once,
+    as a second one cuts some programs' cleaning up short, then SIGKILL after `grace` seconds.
+    Returns the command name of each process it signalled, by PID."""
     signalled = {}
     deadline = time.monotonic() + grace
     while True:

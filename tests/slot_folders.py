@@ -15,7 +15,7 @@ config fails; one that leaves it alone passes. All of it again on the paths for 
 
 Every kind of slot is held while its command runs and free after it. What a check or a build left is
 ended first; what it started to stay, a daemon others share and what a script left stay, and keep
-nothing. A signal lets the command clean up, holding its slot, and tests/slot ends of it too.
+nothing. A command gets a signal once, however sent, and holds its slot while it cleans up.
 
 Run: python3 tests/slot_folders.py
 """
@@ -30,6 +30,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,7 +45,7 @@ from portable_tools import stub_path  # noqa: E402
 EXTRA = {}
 
 CHECK = r'''
-import json, os, sys, time
+import json, os, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
 from own_folders import state_hash
@@ -57,8 +58,8 @@ control = runtime / "vendetta/control"
 control.mkdir(parents=True, exist_ok=True)
 (control / f"{state_hash(seen['XDG_STATE_HOME'])}.lock").write_text("")
 (control / sys.argv[1]).write_text("")
-# Running long enough for the wrapper to see it on a busy host, as a worker would.
-time.sleep(float(sys.argv[3]))  # sleep-ok: the wrapper samples
+# Left running, as a worker: the wrapper finds it once the check has ended, and tests/slot ends it.
+subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 print(json.dumps(seen))
 '''
 
@@ -70,26 +71,28 @@ def slot(real, locks, state, *flags):
     env.pop('VENDETTA_SLOT', None)
     # The other worker's lock: no state folder of the check's is named so.
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', *flags, sys.executable, '-c', CHECK,
-                           'ffffffffffffffff.lock', str(ROOT / 'tests/fixtures'), '1.5' if flags else '0'],
+                           'ffffffffffffffff.lock', str(ROOT / 'tests/fixtures')],
                           env=env, capture_output=True, text=True, timeout=120)
 
 
-# A `vendetta` of the check's (a copy of `sleep` so named) with a state folder of `sys.argv[1]` bytes.
+# Leaves a `vendetta` of the check's (a copy of `sleep` so named, in folder `sys.argv[2]`) running with
+# a state folder of `sys.argv[1]` bytes.
 LONG = r'''
-import os, shutil, subprocess, sys, tempfile
+import os, shutil, subprocess, sys
 state = "/tmp/" + "s" * (int(sys.argv[1]) - 5)
-with tempfile.TemporaryDirectory() as directory:
-    core = os.path.join(directory, "vendetta")
-    shutil.copy(shutil.which("sleep"), core)
-    subprocess.run([core, "1.5"], env={**os.environ, "XDG_STATE_HOME": state}, check=True)
+core = os.path.join(sys.argv[2], sys.argv[1], "vendetta")
+os.mkdir(os.path.dirname(core))
+shutil.copy(shutil.which("sleep"), core)
+subprocess.Popen([core, "60"], env={**os.environ, "XDG_STATE_HOME": state}, stdin=subprocess.DEVNULL,
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 '''
 
 
-def state_of(real, locks, length):
+def state_of(real, locks, folder, length):
     env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0',
            'VENDETTA_MAX_CPU_PRESSURE': '101', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
     env.pop('VENDETTA_SLOT', None)
-    return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', LONG, str(length)],
+    return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', LONG, str(length), folder],
                           env=env, capture_output=True, text=True, timeout=120)
 
 
@@ -164,6 +167,13 @@ def held(locks):
     return names
 
 
+def freed(locks):
+    """Waits until nobody holds any of them."""
+    for lock in locks.iterdir():
+        with open(lock) as file:
+            fcntl.flock(file, fcntl.LOCK_EX)
+
+
 def leaves(directory, kind):
     argv, flags, mark, taken, ends = KINDS[kind]
     locks, programs = directory / f'locks-{kind}', directory / f'programs-{kind}'
@@ -182,7 +192,8 @@ def leaves(directory, kind):
     pids = {name: int(pid) for name, pid in map(str.split, out.splitlines())}
     try:
         assert process.returncode == 200 and len(pids) == 4, (kind, process.returncode, out, err)
-        assert during == taken and not held(locks), (kind, during, held(locks))
+        assert during == taken, (kind, during)
+        freed(locks)
         alive = {name for name, pid in pids.items() if procs.alive(pid)}
         assert alive == {'kept', 'shared', 'network'} | (set() if ends else {'left'}), (kind, alive, err)
         assert (f'{pids["left"]} sleep' in err) == ends, (kind, err)
@@ -204,7 +215,8 @@ def cut(number, _):
         print(name, 'cleaning', flush=True)
         open(f'{folder}/{name}').read()
         print(name, 'got', len(got), flush=True)
-        os._exit(0)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
 for number in (signal.SIGINT, signal.SIGTERM):
     signal.signal(number, cut)
 if name == 'command':
@@ -215,32 +227,39 @@ while True:
 '''
 
 
-def cut_off(directory, how, number, flags):
-    """tests/slot is sent `number`: with its group, alone, or alone and SIGKILL, which it cannot pass on."""
-    folder, locks = directory / f'cut-{how}', directory / f'locks-cut-{how}'
+def cut_off(directory, how, flags):
+    """tests/slot is sent a signal: with its group, alone, by `timeout`, or SIGKILL, after which the
+    check goes on without it until the holder ends it."""
+    case = f'{how}{flags[0]}'
+    folder, locks = directory / f'cut-{case}', directory / f'locks-cut-{case}'
     folder.mkdir()
     for name in ('command', 'left'):
         os.mkfifo(folder / name)
-    with subprocess.Popen([str(ROOT / 'tests/slot'), *flags, sys.executable, '-c', CUT, CUT, 'command', str(folder)],
-                          cwd=directory, env=slot_env(locks), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          text=True, start_new_session=True) as process:
-        say = process.stdout.readline
-        pids = dict(say().split() for _ in range(2))
+    number = {'group': signal.SIGINT, 'killed': signal.SIGKILL}.get(how.split('-')[0], signal.SIGTERM)
+    before = ['timeout', '60'] if how.startswith('timeout') else []
+    with subprocess.Popen([*before, str(ROOT / 'tests/slot'), *flags, sys.executable, '-c', CUT, CUT, 'command',
+                           str(folder)], cwd=directory, env=slot_env(locks, VENDETTA_TEST_OWN_FOLDERS_MS='50'),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True) as process:
+        pids = dict(process.stdout.readline().split() for _ in range(2))
         during = held(locks)
+        # `timeout` does on SIGTERM what it does when the time is up: its command first, then the group.
         (os.killpg if how == 'group' else os.kill)(process.pid, number)
-        if how == 'killed':
-            process.wait(timeout=30)
-            assert held(locks) == during, 'free while the command runs on'
-            os.kill(int(pids['command']), signal.SIGTERM)
-        for name in ('command', 'left'):
-            assert say() == f'{name} cleaning\n', (how, name)
-            assert held(locks) == during != set(), (how, f'free while the {name} still ran')
-            (folder / name).write_text('')
-            assert say() == f'{name} got 1\n', (how, name)
+        said = []
+        for line in process.stdout:
+            name, *what = line.split()
+            said.append(name)
+            if what == ['cleaning']:
+                assert held(locks) == during != set(), (case, f'free while the {name} still ran')
+                time.sleep(0.5)  # sleep-ok: no second signal may arrive in this window
+                (folder / name).write_text('')
+            else:
+                assert what == ['got', '1'], (case, line)
+        assert sorted(said) == ['command', 'command', 'left', 'left'], (case, said)
+        assert how == 'killed' or said[0] == said[1] == 'command', (case, said)
         # A script that called tests/slot stops, as it would had the signal ended a plain command.
-        assert process.wait(timeout=30) == -number, (how, process.returncode)
-        assert process.stdout.read() == ''  # Its holder is gone too, though tests/slot was killed.
-        assert not held(locks) and not procs.alive(int(pids['left'])), how
+        assert process.wait(timeout=30) == -number or before, (case, process.returncode)
+        freed(locks)
+        assert not any(procs.alive(int(pid)) for pid in pids.values()), case
 
 
 def nested(directory):
@@ -351,7 +370,7 @@ def checks():
         print('PASS --real-dirs keeps the real folders; a lock named after its state fails it, another worker\'s not')
 
         with ThreadPoolExecutor() as pool:
-            fits, done = pool.map(lambda length: state_of(real, locks, length), (MAX_STATE, MAX_STATE + 1))
+            fits, done = pool.map(lambda length: state_of(real, locks, directory, length), (MAX_STATE, MAX_STATE + 1))
         assert fits.returncode == 0, fits.stderr
         assert done.returncode != 0 and f'({MAX_STATE + 1} bytes)' in done.stderr, done
         print(f'PASS a check whose worker\'s state folder is past {MAX_STATE} bytes fails')
@@ -391,10 +410,10 @@ def checks():
             cases = [pool.submit(leaves, temp, 'build')]
             if not EXTRA:
                 cases += [pool.submit(leaves, temp, kind) for kind in KINDS if kind != 'build']
-                cases += [pool.submit(cut_off, temp, 'group', signal.SIGINT, ['--integration']),
-                          pool.submit(cut_off, temp, 'alone', signal.SIGTERM, ['--integration']),
-                          pool.submit(cut_off, temp, 'killed', signal.SIGKILL, ['--gate']),
-                          pool.submit(nested, temp)]
+                cases += [pool.submit(cut_off, temp, how, ['--integration']) for how in ('group', 'alone', 'killed')]
+                cases += [pool.submit(cut_off, temp, f'timeout-{again}', [flag]) for again in range(4)
+                          for flag in ('--gate', '--integration') if shutil.which('timeout')]
+                cases += [pool.submit(nested, temp)]
         for case in cases:
             case.result()
         print('PASS a slot is held until its command and what a check left ended, also when cut off, and free after')

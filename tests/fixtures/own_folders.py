@@ -35,6 +35,7 @@ Processes are sampled from /proc; without it (macOS) from `ps` (procs.py).
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,6 @@ from pathlib import Path
 
 import procs
 import real_harness
-from relay import relay
 
 FOLDERS = ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')
 MARK = 'VENDETTA_OWN_FOLDERS'
@@ -278,6 +278,12 @@ def main(argv):
             if folder is not None:
                 shutil.rmtree(folder, ignore_errors=True)
 
+    # A signal to this process alone goes on to the check; one to the group, as Ctrl-C, it had
+    # already, and a second would cut its cleaning up short. A `cat` in the group tells: it ended too.
+    def witness():
+        return subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+
+    heard, group = [], None
     if command[0] != 'cargo':
         try:
             for folder in binary_folders():
@@ -288,15 +294,26 @@ def main(argv):
     try:
         token = uuid.uuid4().hex
         child = subprocess.Popen(command, env={**env, MARK: token})
-        relay(lambda number, alone: alone and child.send_signal(number))
+        group = witness()
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, lambda number, _: heard.append(number))
         states, used = set(), set()
         while True:
             sample(token, real, states, used)
+            # Asked a round later: `timeout` signals this process first, and then its group.
+            asked = set(heard)
+            heard.clear()
             try:
                 code = child.wait(timeout=SAMPLE_SECONDS)
                 break
             except subprocess.TimeoutExpired:
                 pass
+            for number in asked:
+                if group.poll() != -number:
+                    child.send_signal(number)
+            if not asked and not heard and group.poll() is not None:
+                group.stdin.close()
+                group = witness()
         sample(token, real, states, used)
         clean()
         own_paths = {str(root)} if root is not None else set()
@@ -336,8 +353,15 @@ def main(argv):
                   'which no test may touch (tests/fixtures/real_harness.py)', file=sys.stderr)
         raise
     finally:
+        if group:
+            group.communicate()
         clean()
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    code = main(sys.argv[1:])
+    if -code in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        # The check's end is this one's, so a script that was interrupted with it stops too.
+        signal.signal(-code, signal.SIG_DFL)
+        os.kill(os.getpid(), -code)
+    sys.exit(code if code >= 0 else 128 - code)
