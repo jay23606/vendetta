@@ -195,6 +195,9 @@ omp's while it has more than one open, wait in the terminal. A card that can no 
 why: the agent exited, the dialog closed or changed in the terminal, or Vendetta can no
 longer reach the session.
 
+Answers take no press for the first 0.6 seconds after they appear or move, so a press meant for one
+request never answers the next.
+
 ## New agent
 
 **New agent** opens a message box: what you write is the agent's first message, with photos, files,
