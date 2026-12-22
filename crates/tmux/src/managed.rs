@@ -84,7 +84,9 @@ pub(crate) fn lock() -> Result<Lock> {
 }
 
 pub(crate) fn quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
+    let mut quoted = Vec::new();
+    append_quoted(&mut quoted, value.as_bytes());
+    String::from_utf8(quoted).expect("quoting adds ASCII between characters")
 }
 pub fn queue(args: &[&str]) -> String {
     args.iter()
@@ -105,8 +107,10 @@ fn launch_environment(
     public: &Tmux,
     destination: &LaunchDestination<'_>,
 ) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
+    use std::os::unix::ffi::OsStrExt;
     let mut environment = session_environment(public, destination)?;
-    environment.retain(|(name, _)| !SSH_KEYS.iter().any(|key| name == key));
+    environment
+        .retain(|(name, _)| shell_name(name.as_bytes()) && !SSH_KEYS.iter().any(|key| name == key));
     Ok(environment)
 }
 
@@ -169,6 +173,72 @@ fn restore_display(
     }
 }
 
+/// A name a shell variable can have. tmux keeps any, such as the
+/// `BASH_FUNC_which%%` of an exported bash function; agents start without those.
+fn shell_name(name: &[u8]) -> bool {
+    name.first().is_some_and(|byte| !byte.is_ascii_digit())
+        && name
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+}
+
+/// One entry of a tmux environment: its name, and its value unless removed.
+type Entry = (Vec<u8>, Option<Vec<u8>>);
+
+/// The server's global environment, then `session`'s changes to it.
+fn environment_entries(public: &Tmux, session: Option<&str>) -> Result<Vec<Entry>> {
+    let mut scopes = vec![("global", vec!["show-environment", "-g", "-s"])];
+    if let Some(session) = session {
+        scopes.push(("session's", vec!["show-environment", "-s", "-t", session]));
+    }
+    let mut entries = Vec::new();
+    for (scope, args) in scopes {
+        let output = public.command().args(&args).output()?;
+        ensure!(
+            output.status.success(),
+            "Cannot read the {scope} environment"
+        );
+        entries.extend(parse_entries(&output.stdout)?);
+    }
+    Ok(entries)
+}
+
+/// Reads `show-environment -s`: `NAME="value"; export NAME;` with a backslash
+/// before each `$`, backtick, `"` and `\` of the value, and `unset NAME;` for a
+/// removed name. A shell would refuse the names [`shell_name`] does.
+fn parse_entries(mut data: &[u8]) -> Result<Vec<Entry>> {
+    // Never the entry itself: it can hold a credential.
+    const INVALID: &str = "Invalid tmux environment entry";
+    let mut entries = Vec::new();
+    while !data.is_empty() {
+        let line = data.split(|byte| *byte == b'\n').next().unwrap_or(data);
+        let Some(assigned) = line.windows(2).position(|pair| pair == b"=\"") else {
+            let name = line
+                .strip_prefix(b"unset ")
+                .and_then(|name| name.strip_suffix(b";"))
+                .context(INVALID)?;
+            entries.push((name.to_vec(), None));
+            data = data.get(line.len() + 1..).unwrap_or_default();
+            continue;
+        };
+        let name = &data[..assigned];
+        let mut value = Vec::new();
+        let mut bytes = data[assigned + 2..].iter();
+        loop {
+            match bytes.next().context(INVALID)? {
+                b'"' => break,
+                b'\\' => value.push(*bytes.next().context(INVALID)?),
+                byte => value.push(*byte),
+            }
+        }
+        let end = [b"; export ", name, b";"].concat();
+        let rest = bytes.as_slice().strip_prefix(&end[..]).context(INVALID)?;
+        data = rest.strip_prefix(b"\n").unwrap_or(rest);
+        entries.push((name.to_vec(), Some(value)));
+    }
+    Ok(entries)
+}
+
 // A new project session starts from the server's global environment, as a
 // client-less new-session would; a launch into an existing session from the
 // global environment with that session's changes (`session`), as tmux gives
@@ -179,76 +249,24 @@ fn tmux_environment(
     public: &Tmux,
     session: Option<&str>,
 ) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
-    use std::io::Write;
-    let mut scopes = vec![vec!["show-environment", "-g", "-s"]];
-    if let Some(session) = session {
-        scopes.push(vec!["show-environment", "-s", "-t", session]);
-    }
-    let mut script = Vec::new();
-    for scope in scopes {
-        let output = public.command().args(&scope).output()?;
-        ensure!(
-            output.status.success(),
-            "Cannot read the {} environment",
-            if scope.contains(&"-g") {
-                "global"
-            } else {
-                "session's"
-            }
-        );
-        script.extend_from_slice(&output.stdout);
-        script.push(b'\n');
-    }
-    // tmux quotes -s output for a POSIX shell, `unset` for a removed name;
-    // evaluate it in an empty one.
-    let mut shell = vendetta_instance::command("/bin/sh")
-        .arg("-s")
-        .env_clear()
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()?;
-    let mut stdin = shell.stdin.take().context("Missing shell input")?;
-    stdin.write_all(&script)?;
-    stdin.write_all(b"exec /usr/bin/env -0\n")?;
-    drop(stdin);
-    let output = shell.wait_with_output()?;
-    ensure!(
-        output.status.success(),
-        "Cannot evaluate the tmux environment: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    parse_environment(&output.stdout)
-}
-
-fn parse_environment(data: &[u8]) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
     use std::os::unix::ffi::OsStringExt;
-    let mut environment = Vec::new();
-    for item in data
-        .split(|byte| *byte == 0)
-        .filter(|item| !item.is_empty())
-    {
-        let split = item
-            .iter()
-            .position(|byte| *byte == b'=')
-            .context("Invalid environment record")?;
-        let key = &item[..split];
-        if key == b"TMUX" || key == b"TMUX_PANE" {
-            continue;
-        }
-        ensure!(
-            !key.is_empty()
-                && key
-                    .iter()
-                    .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_'),
-            "Unsupported environment key"
-        );
-        environment.push((
-            std::ffi::OsString::from_vec(key.to_vec()),
-            std::ffi::OsString::from_vec(item[split + 1..].to_vec()),
-        ));
+    let mut environment = std::collections::BTreeMap::new();
+    for (name, value) in environment_entries(public, session)? {
+        match value {
+            Some(value) => environment.insert(name, value),
+            None => environment.remove(&name),
+        };
     }
-    Ok(environment)
+    Ok(environment
+        .into_iter()
+        .filter(|(name, _)| name != b"TMUX" && name != b"TMUX_PANE")
+        .map(|(name, value)| {
+            (
+                std::ffi::OsString::from_vec(name),
+                std::ffi::OsString::from_vec(value),
+            )
+        })
+        .collect())
 }
 
 // Native -e options are not part of pane_start_command. Never embed captured
@@ -259,46 +277,36 @@ fn inherit_environment(
     destination: &LaunchDestination<'_>,
     environment: &[(std::ffi::OsString, std::ffi::OsString)],
     args: &mut Vec<std::ffi::OsString>,
-) -> Result<String> {
-    use std::os::unix::ffi::OsStrExt;
+) -> Result<std::ffi::OsString> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let mut absent = std::collections::BTreeSet::new();
     if tmux.server_running()? {
-        let mut scopes = vec![vec!["show-environment", "-g"]];
-        if let LaunchDestination::Existing { session_id, .. } = destination {
-            scopes.push(vec!["show-environment", "-t", session_id]);
-        }
-        for scope in scopes {
-            let output = tmux.command().args(scope).output()?;
-            ensure!(
-                output.status.success(),
-                "Cannot read inherited environment names"
-            );
-            for line in output.stdout.split(|byte| *byte == b'\n') {
-                let key = line.split(|byte| *byte == b'=').next().unwrap_or_default();
-                let key = key.strip_prefix(b"-").unwrap_or(key);
-                if key.is_empty()
-                    || !key
-                        .iter()
-                        .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
-                    || key == b"TMUX"
-                    || key == b"TMUX_PANE"
-                    || TERMINAL_KEYS.iter().any(|name| key == name.as_bytes())
-                    || environment.iter().any(|(name, _)| name.as_bytes() == key)
-                {
-                    continue;
-                }
-                absent.insert(std::str::from_utf8(key)?.to_owned());
+        let session = match destination {
+            LaunchDestination::Existing { session_id, .. } => Some(*session_id),
+            LaunchDestination::New { .. } => None,
+        };
+        for (name, _) in environment_entries(tmux, session)? {
+            // tmux gives the pane these itself; env takes no empty name.
+            let kept = name.is_empty()
+                || name == b"TMUX"
+                || name == b"TMUX_PANE"
+                || TERMINAL_KEYS.iter().any(|key| name == key.as_bytes())
+                || environment.iter().any(|(key, _)| key.as_bytes() == name);
+            if !kept {
+                absent.insert(name);
             }
         }
     }
     environment_options(environment, args);
-    let mut script = String::from("tmux -S \"$1\" wait-for \"$2\" && { shift 2; exec /usr/bin/env");
-    for key in absent {
-        script.push_str(" -u ");
-        script.push_str(&quote(&key));
+    // `command`: sh can be bash, which takes an exported function named tmux.
+    let mut script =
+        b"command tmux -S \"$1\" wait-for \"$2\" && { shift 2; exec /usr/bin/env".to_vec();
+    for name in absent {
+        script.extend_from_slice(b" -u ");
+        append_quoted(&mut script, &name);
     }
-    script.push_str(" -- \"$@\"; }");
-    Ok(script)
+    script.extend_from_slice(b" -- \"$@\"; }");
+    Ok(std::ffi::OsString::from_vec(script))
 }
 
 fn environment_options(
@@ -317,14 +325,18 @@ fn environment_options(
     }
 }
 
+/// Quotes `value` for a shell and for a tmux command. tmux joins a line ending
+/// in a backslash with the next even inside quotes, so those close between them.
 fn append_quoted(output: &mut Vec<u8>, value: &[u8]) {
     output.push(b'\'');
+    let mut before = 0;
     for byte in value {
-        if *byte == b'\'' {
-            output.extend_from_slice(b"'\\''");
-        } else {
-            output.push(*byte);
+        match byte {
+            b'\'' => output.extend_from_slice(b"'\\''"),
+            b'\n' if before == b'\\' => output.extend_from_slice(b"''\n"),
+            _ => output.push(*byte),
         }
+        before = *byte;
     }
     output.push(b'\'');
 }
@@ -597,13 +609,11 @@ pub(crate) fn launch(
             "--",
             "/bin/sh",
             "-c",
-            &gate,
-            "vendetta-launch",
-            socket,
-            &channel,
         ]
         .map(std::ffi::OsString::from),
     );
+    args.push(gate);
+    args.extend(["vendetta-launch", socket, &channel].map(std::ffi::OsString::from));
     args.extend(command.iter().map(|arg| std::ffi::OsString::from(*arg)));
     let mut launch = tmux.command();
     launch.env_clear().envs(environment);
@@ -1076,6 +1086,107 @@ mod tests {
         assert_eq!(get("VENDETTA_TEST_GONE"), None);
         assert!(environment.iter().all(|(key, _)| key != "TMUX"));
     }
+    #[test]
+    fn an_agent_starts_without_the_names_a_shell_cannot_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_str().unwrap().to_owned();
+        let tmux = Tmux {
+            socket: dir.path().join("owned.sock"),
+        };
+        let run = |args: &[&str]| {
+            let status = tmux.command().args(args).status().unwrap();
+            assert!(status.success(), "{args:?}");
+        };
+        // Its second line is an entry of its own to a reader that goes by lines.
+        let value =
+            "a \"b\" 'c' `d` $HOME \\\nVENDETTA_TEST_FAKE=\"x\"; export VENDETTA_TEST_FAKE;\n\\";
+        run(&["-f", "/dev/null", "new-session", "-d", "-s", "work"]);
+        for (name, value) in [
+            ("BASH_FUNC_one%%", "() {  echo \"$1\"\n}"),
+            ("BASH_FUNC_tmux%%", "() {  false\n}"),
+            ("1VENDETTA_TEST", "digit"),
+            ("VENDETTA.TEST", "dot"),
+            ("VENDETTA_TEST_ODD", value),
+            ("VENDETTA_TEST_EMPTY", ""),
+            // Read-only in bash, so no shell could be given it.
+            ("PPID", "7"),
+        ] {
+            run(&["set-environment", "-g", name, value]);
+        }
+        run(&[
+            "set-environment",
+            "-t",
+            "work",
+            "BASH_FUNC_two%%",
+            "() { :; }",
+        ]);
+        run(&["set-environment", "-t", "work", "-r", "BASH_FUNC_one%%"]);
+        let told = |project: &str| {
+            let path = dir.path().join(project);
+            let tell = format!(
+                "/usr/bin/env -0 > '{0}.part' && mv '{0}.part' '{0}'; sleep 30",
+                path.display()
+            );
+            launch(
+                &tmux,
+                &cwd,
+                project,
+                &LaunchDestination::New { name: project },
+                &["sh", "-c", &tell],
+            )?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !path.exists() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            anyhow::Ok(fs::read(path)?)
+        };
+        // A session that exists, and a new one.
+        let environments = ["work", "fresh"].map(told);
+        let _ = tmux.command().arg("kill-server").status();
+        for environment in environments {
+            let environment = environment.unwrap();
+            let entries: Vec<_> = environment.split(|byte| *byte == 0).collect();
+            let has = |entry: &str| entries.contains(&entry.as_bytes());
+            assert!(has(&format!("VENDETTA_TEST_ODD={value}")));
+            assert!(has("VENDETTA_TEST_EMPTY="));
+            for name in [
+                "BASH_FUNC_",
+                "1VENDETTA_TEST",
+                "VENDETTA.TEST",
+                "VENDETTA_TEST_FAKE",
+            ] {
+                assert!(
+                    !entries
+                        .iter()
+                        .any(|entry| entry.starts_with(name.as_bytes())),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tmux_environment_entries_are_read_as_tmux_writes_them() {
+        let entry = |name: &str, value: Option<&[u8]>| {
+            (name.as_bytes().to_vec(), value.map(<[u8]>::to_vec))
+        };
+        assert_eq!(
+            parse_entries(
+                b"A=\"1\"; export A;\nunset B;\nF%%=\"() {  echo \\\"\\$1\\\"\n}\"; export F%%;\nC=\"\\\\\xff\"; export C;\n"
+            )
+            .unwrap(),
+            vec![
+                entry("A", Some(b"1")),
+                entry("B", None),
+                entry("F%%", Some(b"() {  echo \"$1\"\n}")),
+                entry("C", Some(b"\\\xff")),
+            ]
+        );
+        for broken in ["A", "A=\"1", "A=\"1\"; export B;\n", "A=\"1\\", "unset A"] {
+            let error = parse_entries(broken.as_bytes()).unwrap_err();
+            assert_eq!(error.to_string(), "Invalid tmux environment entry");
+        }
+    }
     fn saved() -> String {
         serde_json::to_string(&Provenance {
             owner: TOKEN.into(),
@@ -1174,5 +1285,6 @@ mod tests {
         assert_eq!(args[1].as_bytes(), b"VALUE=a'\n\xff");
         let queued = queue_os(&args);
         assert_eq!(queued.as_bytes(), b"'-e' 'VALUE=a'\\''\n\xff'");
+        assert_eq!(quote("a\\\nb"), "'a\\''\nb'");
     }
 }
