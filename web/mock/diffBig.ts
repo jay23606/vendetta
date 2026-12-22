@@ -76,7 +76,7 @@ function schemaHunks(): Hunk[] {
     }
     const oldCount = lines.filter(([op]) => op !== "+").length;
     const newCount = lines.filter(([op]) => op !== "-").length;
-    hunks.push({ header: `@@ -${old},${oldCount} +${now},${newCount} @@ export namespace Api {`, old_start: old, new_start: now, lines });
+    hunks.push({ header: "export namespace Api {", old_start: old, new_start: now, lines });
     old += oldCount + 3;
     now += newCount + 3;
   }
@@ -99,7 +99,7 @@ function smallFiles(): BigFile[] {
           status: n % 37 === 0 ? "added" : "modified",
           hunks: [
             {
-              header: "@@ -1,5 +1,5 @@",
+              header: "",
               old_start: 1,
               new_start: 1,
               lines: [

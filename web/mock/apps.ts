@@ -437,7 +437,7 @@ function appPageOf(name: string): { title: string; root: string; nodes: Record<s
   }
   const local = LOCAL.find((l) => `local/${l.id}` === name);
   if (local) {
-    nodes.added = withChat({ kind: "row", kicker: "Added by", title: CHATS[local.chat]?.title ?? "An ended chat", spans: [{ time: now - local.added, style: "age" }], chat_key: local.chat, on: { navigate: { chat: {} } } });
+    nodes.added = withChat({ kind: "row", title: `Added by ${CHATS[local.chat]?.title ?? "an ended chat"}`, spans: [{ time: now - local.added, style: "age" }], chat_key: local.chat, on: { navigate: { chat: {} } } });
     top.push("added");
   }
   const buttons: string[] = [];

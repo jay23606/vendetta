@@ -81,42 +81,11 @@
   padding: var(--space-md) 18px;
 }
 
-/* A change per row: its title, then its state and line counts on one quiet line. */
+/* A change per row, as the Changes page lists them, on the panel's own columns. */
 .inspector__changes {
-  display: grid;
   margin: 0;
-  padding: var(--space-xs);
+  padding: 6px 18px;
   list-style: none;
-}
-.inspector__changes button {
-  display: grid;
-  gap: 1px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.inspector__changes button:hover {
-  background: var(--hover);
-}
-.inspector__change-title {
-  overflow: hidden;
-  color: var(--ink);
-  font-size: var(--text-row);
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.inspector__change-meta {
-  display: flex;
-  gap: var(--space-xs);
-  font-size: var(--text-xs);
 }
 .changes-pane {
   min-width: 0;
@@ -128,11 +97,11 @@
 .inspector .dash.is-embedded {
   width: 100%;
   height: auto;
-  overflow-x: auto;
+  overflow-x: clip;
   overflow-y: visible;
   background: transparent;
 }
-.inspector .dash.is-embedded :is(pre, .diff, table) {
+.inspector .dash.is-embedded table {
   max-width: 100%;
   overflow-x: auto;
 }

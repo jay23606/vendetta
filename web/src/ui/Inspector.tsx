@@ -119,7 +119,7 @@ export function Inspector({ topic }: { topic?: string }) {
           ))}
       </div>
       <div className={cx("inspector__pane", `inspector__pane--${view}`)} role="tabpanel" aria-label={view[0].toUpperCase() + view.slice(1)}>
-        {view === "changes" && <ChangesPane rows={changes} />}
+        {view === "changes" && <ChangesPane rows={changes} own={name} />}
         {view === "plan" && progress && <ProgressList progress={progress} topic={topic} replyable={() => true} />}
         {view === "terminal" &&
           (mine ? (

@@ -13,6 +13,7 @@ import { FilterSheetBody, facetsOf } from "./filters";
 import { useFlip } from "./motion";
 import { type AppDialog, AppDialogs, type LaneCards, Page, type PageContext, RESTORE_MS, SPLIT_WIDTH, followOn, openingName, shown, shownChildren, text, toneClass } from "./page/context";
 import { DiffHost, Node, Root } from "./page/Node";
+import { PageHead } from "./page/SectionsAndLayout";
 
 export { toneClass };
 
@@ -207,17 +208,15 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
   }, [page, filter.query, onTree]);
 
   const context = useMemo<PageContext | undefined>(
-    () => (page ? { plugin, pageId, page, narrow, vis, filter, setFilter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow, openFilters: () => setFiltering(true), search } : undefined),
-    [plugin, pageId, page, narrow, vis, filter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow],
+    () => (page ? { plugin, pageId, page, narrow, embedded, vis, filter, setFilter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow, openFilters: () => setFiltering(true), search } : undefined),
+    [plugin, pageId, page, narrow, embedded, vis, filter, facets, lanes, answered, focused, onFocus, trees, onTree, onConfirm, onAnswered, follow],
   );
 
   let body: React.ReactNode;
   if (!held || held.status === "loading" || (held.status === "open" && !page)) {
     body = (
       <>
-        <header className="dash-top">
-          <h1>{label}</h1>
-        </header>
+        <PageHead title={label} panel={embedded} />
         <div className="dash-loading" aria-busy="true">
           <SkeletonRows count={4} label={`Reading the ${label.toLowerCase()}`} />
         </div>

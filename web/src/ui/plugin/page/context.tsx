@@ -46,6 +46,8 @@ export interface PageContext {
   pageId: string;
   page: UiPage;
   narrow: boolean;
+  /** Drawn in a chat's side panel rather than as a screen. */
+  embedded?: boolean;
   /** The page through the filter at this width, from the kit. */
   vis: PageLayout;
   filter: import("../../../kit/ui").UiFilter;
@@ -70,7 +72,7 @@ export interface PageContext {
 export const Page = createContext<PageContext | null>(null);
 export const usePage = () => useContext(Page)!;
 /** Where a node is drawn, which some kinds draw differently in. */
-export const Place = createContext<{ lane?: string; rows?: "strip" | "list" | "notices" }>({});
+export const Place = createContext<{ lane?: string; rows?: "strip" | "list" | "notices"; tile?: boolean }>({});
 
 /** Whether a node draws: a known kind and route, at this width, through the filter, as the kit laid the page out. */
 export function shown(c: PageContext, key: string): import("../../../kit/ui").UiNode | undefined {

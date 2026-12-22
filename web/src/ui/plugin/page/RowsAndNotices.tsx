@@ -1,12 +1,14 @@
 // Spans, rows, row actions, notices, and lists for PluginPage.
 import { MoreHorizontal } from "lucide-react";
-import { memo, useContext, useState } from "react";
+import { Fragment, memo, useContext, useState } from "react";
 import { taskDue, when } from "../../../kit/overview";
 import { type NodeAction, type UiNode, type UiOn, nodeActions, readOf } from "../../../kit/ui";
 import { targetOf } from "../../../model/slices/ui";
 import { routePath } from "../../../model/store";
-import { Menu, type MenuItem, ProjectBar, cx, useMenu } from "../../common";
+import { Menu, type MenuItem, cx, useMenu } from "../../common";
+import { ProjectSquare } from "../AgentCard";
 import { AskDialog } from "../Ask";
+import { Stats } from "../Diff";
 import { UiIcon } from "../icons";
 import { Age, useNow } from "../motion";
 import { PagePreview } from "../PagePreview";
@@ -42,7 +44,7 @@ export function RowNode({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
   const place = useContext(Place);
   const media = mediaOf(c.page, node);
-  return <RowView k={k} node={node} media={media} rows={place.rows} plugin={c.plugin} follow={c.follow} />;
+  return <RowView k={k} node={node} media={media} rows={place.rows} tile={place.tile} plugin={c.plugin} follow={c.follow} />;
 }
 
 /** A row with its own `actions`: the row opens what it opens; a trailing button, or a right-click, opens the menu of its actions. */
@@ -64,7 +66,7 @@ function RowWithActions({ k, node, actions, follow, children }: { k: string; nod
 }
 
 /** A row draws again only when its node or where it is changes: a long list's patch redraws only what it touched. */
-const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: { k: string; node: UiNode; media?: UiNode; rows?: "strip" | "list" | "notices"; plugin: string; follow: PageContext["follow"] }) {
+const RowView = memo(function RowView({ k, node, media, rows, tile, plugin, follow }: { k: string; node: UiNode; media?: UiNode; rows?: "strip" | "list" | "notices"; tile?: boolean; plugin: string; follow: PageContext["follow"] }) {
   const on = readOf(node).on;
   const spans = spansOf(node);
   const project = node.project && typeof node.project === "object" ? text((node.project as Record<string, unknown>).name) : "";
@@ -118,6 +120,7 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
   }
   const icon = node.icon && typeof node.icon === "object" ? (node.icon as { symbol?: string }) : typeof node.icon === "string" ? node.icon : undefined;
   const preview = readPreview(media);
+  const title = text(node.title);
   const inner = (
     <>
       {/* The app as it looks, on top of its card; its icon if it cannot be drawn. */}
@@ -135,27 +138,13 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
           }
         />
       )}
-      {/* An icon leads the row in the project bar's place; the project's name stays on its line. */}
-      {project && !icon && <ProjectBar project={project} small />}
       {icon && (
         <span className={cx("ui-row__icon", toneClass(node.tone))}>
-          <UiIcon icon={icon} size={18} />
+          <UiIcon icon={icon} size={16} />
         </span>
       )}
       <span className="ui-row__body">
-        {text(node.kicker) && <span className={cx("ui-row__kicker", toneClass(node.tone))}>{text(node.kicker)}</span>}
-        <span className="ui-row__line">
-          {text(node.title) && <span className="ui-row__title">{text(node.title)}</span>}
-          {(spans.length > 0 || project) && (
-            <span className="ui-row__spans">
-              {/* The project's name leads the row's line, by its colour's mark. */}
-              {project && <Span span={{ text: project }} strip={false} />}
-              {spans.map((s, i) => (
-                <Span key={i} span={s} strip={false} />
-              ))}
-            </span>
-          )}
-        </span>
+        <RowWords title={title} kicker={text(node.kicker)} tone={node.tone} project={project} spans={spans} tile={tile} />
         {text(node.text) && <span className="ui-row__text">{text(node.text)}</span>}
       </span>
     </>
@@ -183,6 +172,56 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
   );
 });
 
+/** Lines added and removed, as a plugin words them. */
+const STATS = /^\+(\d+) −(\d+)$/;
+
+/**
+ * A row's words, as the chat list lays them out: its title with its time at the line's end; under it what it is of
+ * and how it stands, one after another in one grey, with its lines added and removed at that line's end.
+ * Without a title they are all one line. A tile's one plain fact, such as an app's version, stands by its title.
+ */
+export function RowWords({ title, kicker = "", tone, project = "", spans, tile = false }: { title: string; kicker?: string; tone?: unknown; project?: string; spans: Record<string, unknown>[]; tile?: boolean }) {
+  const parts = [...spans];
+  const time = title && (parts.at(-1)?.time !== undefined || (tile && !kicker && parts.length === 1 && !parts[0].tone)) ? parts.pop() : undefined;
+  const at = parts.findIndex((s) => STATS.test(text(s.text)));
+  const stats = at >= 0 ? STATS.exec(text(parts.splice(at, 1)[0].text)) : null;
+  // Its project, unless the row already says it: a project's own row, or an issue's repository.
+  const named = !project || title === project || kicker.split(/[/ ]/).includes(project);
+  const facts: React.ReactNode[] = [
+    kicker && <span className={cx("ui-row__kicker", toneClass(tone))}>{kicker}</span>,
+    !named && project,
+    ...parts.map((s, i) => <Span key={i} span={s} strip={false} />),
+  ].filter(Boolean);
+  return (
+    <>
+      {title && (
+        <span className="ui-row__line">
+          {title === project && <ProjectSquare project={project} />}
+          <span className="ui-row__title">{title}</span>
+          {time && (
+            <span className="ui-row__time">
+              <Span span={time} strip={false} />
+            </span>
+          )}
+        </span>
+      )}
+      {(facts.length > 0 || stats) && (
+        <span className="ui-row__under">
+          <span className="ui-row__spans">
+            {facts.map((fact, i) => (
+              <Fragment key={i}>
+                {i > 0 && <span className="ui-row__dot"> · </span>}
+                {fact}
+              </Fragment>
+            ))}
+          </span>
+          {stats && <Stats add={Number(stats[1])} del={Number(stats[2])} />}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
   const place = useContext(Place);
@@ -197,7 +236,7 @@ export function NoticeNode({ k, node }: { k: string; node: UiNode }) {
       <span className="dash-notice__text">{text(node.text)}</span>
       {project && (
         <span className="dash-notice__meta">
-          <ProjectBar project={project} small />
+          <ProjectSquare project={project} />
           {project}
         </span>
       )}

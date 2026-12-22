@@ -542,9 +542,6 @@ export interface TreeFile {
   node?: string;
 }
 
-/** A `file_tree` drawn as rows: folders folded to their common path, then their files, each at its depth. */
-export type TreeRow = { kind: "folder"; key: string; name: string; depth: number } | { kind: "file"; key: string; name: string; depth: number; file: TreeFile };
-
 /**
  * A `file_tree`'s entries, with those of the `file_tree` nodes its `parts` name
  * after them, in order: one list, as big changes send it in parts.
@@ -567,11 +564,8 @@ export function treeEntries(page: UiPage, node: UiNode): unknown[] {
 /** A `diff_file` whose hunks are not on the page yet: they come when its first action is called. */
 export const isLazy = (node: UiNode) => node.lazy === true;
 
-/** A `file_tree`'s entries as rows, read by the kit: folders folded to their common path and sorted, then their files in order. */
-export function treeRows(entries: unknown[]): TreeRow[] {
-  const read = JSON.parse(kit.uiFileTree(JSON.stringify(entries))) as { files: TreeFile[]; rows: { key: string; name: string; depth: number; file?: number }[] };
-  return read.rows.map((row) => (row.file === undefined ? { kind: "folder", key: row.key, name: row.name, depth: row.depth } : { kind: "file", key: row.key, name: row.name, depth: row.depth, file: read.files[row.file] }));
-}
+/** A `file_tree`'s entries as the files they name, in order, read by the kit. */
+export const treeFiles = (entries: unknown[]): TreeFile[] => (JSON.parse(kit.uiFileTree(JSON.stringify(entries))) as { files: TreeFile[] }).files;
 
 // MARK: Marks on page nodes
 

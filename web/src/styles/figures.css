@@ -408,48 +408,6 @@
   padding-left: 0;
 }
 
-/* A document's notices, as iOS draws them: a line each, its kicker in its tone after a rule of that tone. */
-.ui-scroll > .dash-notices {
-  flex-direction: column;
-  gap: 6px;
-  margin-inline: 0;
-  padding-bottom: 0;
-  overflow: visible;
-}
-.ui-scroll > .dash-notices > li {
-  max-width: none;
-}
-.ui-scroll > .dash-notices .dash-notice {
-  --notice-tone: var(--tone-ask);
-  align-items: baseline;
-  gap: 8px;
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  font-size: var(--text-xs);
-}
-.ui-scroll > .dash-notices .dash-notice::before {
-  content: "";
-  flex: none;
-  align-self: center;
-  width: 2px;
-  height: 14px;
-  background: var(--notice-tone);
-}
-.ui-scroll > .dash-notices .dash-notice:has(.tone-alarm-text) {
-  --notice-tone: var(--tone-alarm);
-}
-.ui-scroll > .dash-notices .dash-notice:has(> .muted) {
-  --notice-tone: var(--ink-3);
-}
-.ui-scroll > .dash-notices .dash-notice__text {
-  white-space: normal;
-}
-@media (hover: hover) {
-  .ui-scroll > .dash-notices :is(a, button).dash-notice:hover .dash-notice__text {
-    color: var(--ink);
-  }
-}
 /* A section that never folds has no chevron to sit under. */
 .ui-section.has-line:not(.is-collapsible) > .ui-section__body {
   padding-left: 0;

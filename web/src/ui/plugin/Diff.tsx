@@ -1,18 +1,18 @@
-// Plugin page elements for code changes (docs/dev/plugin-ui-diffs.md): a file
-// tree (sent in parts when long), files with sticky headers, hunks drawn unified
+// Plugin page elements for code changes (docs/dev/plugin-ui-diffs.md): the list of
+// files (sent in parts when long), files with sticky headers, hunks drawn unified
 // or side by side, and threads under their lines. A lazy file's hunks are asked
 // for when it opens; a hunk's lines draw once it nears the screen, so a long diff
 // scrolls without drawing what is far away. Nodes with `mark` can be marked by
 // the owner, as photos and videos are: drafts stay on this device per page until
 // sent to the page's chat as `page_marks`.
-import { ChevronDown, ChevronRight, FileText, Folder, MessageSquarePlus, Send, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, MessageSquarePlus, Send, Trash2, WrapText } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   type DiffLine,
   type HunkRead,
   type PageMarkDraft,
-  type TreeRow,
+  type TreeFile,
   type UiNode,
   type UiPage,
   PAGE_NOTE_MAX,
@@ -32,11 +32,11 @@ import {
   readHunks,
   readOf,
   treeEntries,
-  treeRows,
+  treeFiles,
 } from "../../kit/ui";
 import { readLocal, writeLocal } from "../../model/storage";
 import { store } from "../../model/store";
-import { Button, cx } from "../common";
+import { Button, FilePath, cx } from "../common";
 import { Age } from "./motion";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -56,6 +56,11 @@ export interface DiffHost {
   act: (key: string, item: number) => Promise<boolean>;
   /** Few lines on the page: every hunk draws at once, rather than as it nears the screen. */
   eager: boolean;
+  /** Drawn for a finger: rows as tall as one. */
+  finger: boolean;
+  /** Long lines go on beneath, rather than past the edge; kept on this device. */
+  wrap: boolean;
+  setWrap: (wrap: boolean) => void;
 }
 
 const Host = createContext<DiffHost | null>(null);
@@ -402,7 +407,8 @@ function drain() {
 }
 
 function watchNear(el: Element, near: () => void): () => void {
-  const root = el.closest(".ui-scroll") ?? document;
+  // Beside a chat the page scrolls with the side panel's tab.
+  const root = el.closest(".inspector__pane") ?? el.closest(".ui-scroll") ?? document;
   let watcher = watchers.get(root);
   if (!watcher) {
     const seen = new Map<Element, () => void>();
@@ -442,44 +448,61 @@ function useNear(ref: React.RefObject<Element | null>, active = true): boolean {
   return near;
 }
 
-// MARK: File tree
+// MARK: The files
 
-const STATUS: Record<string, { letter: string; tone: string; word: string }> = {
-  added: { letter: "A", tone: "is-add", word: "added" },
-  deleted: { letter: "D", tone: "is-del", word: "deleted" },
-  renamed: { letter: "R", tone: "is-moved", word: "renamed" },
-  binary: { letter: "B", tone: "is-other", word: "binary" },
-  modified: { letter: "M", tone: "is-other", word: "modified" },
-  staged: { letter: "S", tone: "is-add", word: "staged" },
-  unstaged: { letter: "U", tone: "is-other", word: "unstaged" },
-  untracked: { letter: "?", tone: "is-moved", word: "untracked" },
+/** What a file's status says beside its name; a modified one says nothing. */
+const STATUS: Record<string, { word: string; tone?: string }> = {
+  added: { word: "New", tone: "is-add" },
+  deleted: { word: "Deleted", tone: "is-del" },
+  renamed: { word: "Renamed" },
+  binary: { word: "Binary" },
+  staged: { word: "Staged", tone: "is-add" },
+  unstaged: { word: "Unstaged" },
+  untracked: { word: "Untracked" },
 };
-const statusOf = (s: unknown) => STATUS[text(s)] ?? STATUS.modified;
 
-function Stats({ add, del }: { add: number; del: number }) {
+function Status({ status }: { status: unknown }) {
+  const said = STATUS[text(status)];
+  return said ? <span className={cx("ui-status", said.tone)}>{said.word}</span> : null;
+}
+
+/** Lines added and removed; a side with none says nothing, keeping its place. */
+export function Stats({ add, del }: { add: number; del: number }) {
+  if (!add && !del) return null;
   return (
     <span className="ui-stats num" aria-label={`${add} added, ${del} removed`}>
-      <span className="is-add">+{add}</span>
-      <span className="is-del">−{del}</span>
+      <span className="is-add">{add > 0 && `+${add}`}</span>
+      <span className="is-del">{del > 0 && `−${del}`}</span>
     </span>
   );
 }
 
-/** A tree this long scrolls in a box of its own, so the diffs stay near. */
-const LONG_TREE = 40;
+/** A list this long scrolls in a box of its own, so the diffs stay near. */
+const LONG_LIST = 40;
+
+interface FileList {
+  files: TreeFile[];
+  add: number;
+  del: number;
+}
 
 export function FileTreeNode({ node }: { node: UiNode }) {
   const host = useHost();
   const opened = useContext(OpenFiles);
-  // Its parts are drawn through it, as one tree; it reads them again only when one changes.
+  // Its parts are drawn through it, as one list; it reads them again only when one changes.
   const parts = (Array.isArray(node.parts) ? node.parts : []).map((key) => host.page.nodes[String(key)]);
-  const held = useRef<{ node: UiNode; parts: (UiNode | undefined)[]; rows: TreeRow[] } | undefined>(undefined);
+  const held = useRef<{ node: UiNode; parts: (UiNode | undefined)[]; list: FileList } | undefined>(undefined);
   const same = held.current && held.current.node === node && held.current.parts.length === parts.length && held.current.parts.every((p, i) => p === parts[i]);
-  if (!same) held.current = { node, parts, rows: treeRows(treeEntries(host.page, node)) };
-  const rows = held.current!.rows;
+  if (!same) {
+    const files = treeFiles(treeEntries(host.page, node));
+    held.current = { node, parts, list: { files, add: files.reduce((n, f) => n + f.add, 0), del: files.reduce((n, f) => n + f.del, 0) } };
+  }
+  const { files, add, del } = held.current!.list;
+  const [chosen, setChosen] = useState<string>();
   const now = useRef({ page: host.page, opened });
   now.current = { page: host.page, opened };
   const go = useCallback((key: string) => {
+    setChosen(key);
     const file = now.current.page.nodes[key];
     if (file?.kind === "diff_file") now.current.opened.set(key, true);
     // After it opens, so the scroll lands where it draws.
@@ -489,57 +512,59 @@ export function FileTreeNode({ node }: { node: UiNode }) {
       el?.querySelector<HTMLElement>(".ui-file__toggle")?.focus({ preventScroll: true });
     });
   }, []);
+  const long = files.length > LONG_LIST;
   return (
-    <nav className={cx("ui-tree", rows.length > LONG_TREE && "is-long")} aria-label={text(node.label) || "Files"}>
-      <TreeRows rows={rows} go={go} long={rows.length > LONG_TREE} />
-    </nav>
+    <div className="ui-files">
+      <div className="ui-files__head">
+        <span className="ui-files__count">{files.length === 1 ? "1 file" : `${files.length.toLocaleString("en")} files`}</span>
+        <Stats add={add} del={del} />
+        {/* Side by side, lines always wrap. */}
+        {!host.split && <Button size="sm" variant="ghost" className="ui-files__wrap" icon={<WrapText size={15} aria-hidden />} label="Wrap long lines" pressed={host.wrap} onClick={() => host.setWrap(!host.wrap)} />}
+      </div>
+      <nav className={cx("ui-tree", long && "is-long")} aria-label={text(node.label) || "Files"}>
+        <FileRows files={files} go={go} chosen={chosen} long={long} height={host.finger ? FINGER_ROW_PX : FILE_ROW_PX} />
+      </nav>
+    </div>
   );
 }
 
-/** A long tree's rows, each this tall, drawn only around what its box shows. */
-const TREE_ROW_PX = 28;
-const TREE_OVERSCAN = 30;
+/** A long list's rows, each this tall, drawn only around what its box shows. */
+const FILE_ROW_PX = 30;
+const FINGER_ROW_PX = 44;
+const LIST_OVERSCAN = 30;
 
-const TreeRows = memo(function TreeRows({ rows, go, long }: { rows: TreeRow[]; go: (key: string) => void; long: boolean }) {
+const FileRows = memo(function FileRows({ files, go, chosen, long, height }: { files: TreeFile[]; go: (key: string) => void; chosen?: string; long: boolean; height: number }) {
   const box = useRef<HTMLUListElement>(null);
   const [first, setFirst] = useState(0);
   const [shown, setShown] = useState(80);
   const measure = useCallback(() => {
     const el = box.current;
     if (!el || !long) return;
-    setFirst(Math.max(0, Math.floor(el.scrollTop / TREE_ROW_PX) - TREE_OVERSCAN));
-    setShown(Math.ceil(el.clientHeight / TREE_ROW_PX) + 2 * TREE_OVERSCAN);
-  }, [long]);
-  useLayoutEffect(measure, [measure, rows.length]);
-  const row = (row: TreeRow, index: number) =>
-    row.kind === "folder" ? (
-      <li key={row.key} className="ui-tree__folder" style={{ paddingLeft: `${row.depth * 16}px` }} aria-setsize={long ? rows.length : undefined} aria-posinset={long ? index + 1 : undefined}>
-        <Folder size={14} aria-hidden />
-        <span className="ui-tree__name">{row.name}</span>
-      </li>
-    ) : (
-      <li key={row.key} style={{ paddingLeft: `${row.depth * 16}px` }} aria-setsize={long ? rows.length : undefined} aria-posinset={long ? index + 1 : undefined}>
-        <button type="button" className="ui-tree__file" onClick={() => row.file.node && go(row.file.node)} disabled={!row.file.node} title={row.file.path}>
-          <span className={cx("ui-status", statusOf(row.file.status).tone)} aria-label={statusOf(row.file.status).word} title={statusOf(row.file.status).word}>
-            {statusOf(row.file.status).letter}
-          </span>
-          <span className="ui-tree__name">{row.name}</span>
-          <Stats add={row.file.add} del={row.file.del} />
-        </button>
-      </li>
-    );
-  if (!long) return <ul>{rows.map(row)}</ul>;
-  const last = Math.min(rows.length, first + shown);
+    setFirst(Math.max(0, Math.floor(el.scrollTop / height) - LIST_OVERSCAN));
+    setShown(Math.ceil(el.clientHeight / height) + 2 * LIST_OVERSCAN);
+  }, [long, height]);
+  useLayoutEffect(measure, [measure, files.length]);
+  const row = (file: TreeFile, index: number) => (
+    <li key={file.path} style={{ height }} aria-setsize={long ? files.length : undefined} aria-posinset={long ? index + 1 : undefined}>
+      <button type="button" className="ui-tree__file" onClick={() => file.node && go(file.node)} disabled={!file.node} aria-current={file.node !== undefined && file.node === chosen ? "true" : undefined}>
+        <FilePath path={file.path} />
+        <Status status={file.status} />
+        <Stats add={file.add} del={file.del} />
+      </button>
+    </li>
+  );
+  if (!long) return <ul>{files.map(row)}</ul>;
+  const last = Math.min(files.length, first + shown);
   return (
     <ul ref={box} onScroll={measure}>
-      {first > 0 && <li className="ui-tree__gap" aria-hidden style={{ height: first * TREE_ROW_PX }} />}
-      {rows.slice(first, last).map((r, i) => row(r, first + i))}
-      {last < rows.length && <li className="ui-tree__gap" aria-hidden style={{ height: (rows.length - last) * TREE_ROW_PX }} />}
+      {first > 0 && <li aria-hidden style={{ height: first * height }} />}
+      {files.slice(first, last).map((f, i) => row(f, first + i))}
+      {last < files.length && <li aria-hidden style={{ height: (files.length - last) * height }} />}
     </ul>
   );
 });
 
-// MARK: Files
+// MARK: A file
 
 const REASON: Record<string, string> = { lockfile: "Lockfile", generated: "Generated", large: "Large", binary: "Binary" };
 const NO_PINS: Pin[] = [];
@@ -553,7 +578,7 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
   const mark = markOf(node);
   const on = readOf(node).on;
   const path = text(node.path);
-  const status = statusOf(node.status);
+  const old = text(node.old_path);
   const reason = REASON[text(node.reason)];
   const kids = childrenOf(host.page, node).filter((key) => !!host.shows(key));
   const hunks = kids.filter((key) => host.page.nodes[key].kind === "diff_hunk");
@@ -603,34 +628,23 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
   read.current = { nodes: hunkNodes, reads: readHunks(hunkNodes, read.current) };
   const reads = read.current.reads;
   return (
-    <section ref={section} className={cx("ui-file", !open && "is-collapsed")} id={domId(k)} data-node={k} aria-label={path}>
+    <section ref={section} className={cx("ui-file", open ? "is-open" : "is-collapsed", !host.wrap && !host.split && "is-unwrapped")} id={domId(k)} data-node={k} aria-label={path} style={{ "--digits": digitsOf(reads) } as React.CSSProperties}>
       <header className="ui-file__head">
         <button type="button" className="ui-file__toggle" aria-expanded={open} onClick={() => opened.set(k, !open)} aria-label={`${open ? "Collapse" : "Expand"} ${path}`}>
-          {open ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
-          <span className={cx("ui-status", status.tone)} aria-hidden>
-            {status.letter}
-          </span>
-          {/* Cut from its start, so a long path keeps its file's name. */}
-          <span className="ui-file__path" title={text(node.old_path) ? `${text(node.old_path)} → ${path}` : path}>
-            <bdi className="ui-file__path-text">
-              {text(node.old_path) && (
-                <>
-                  <span className="ui-file__old">{text(node.old_path)}</span>
-                  <span className="ui-file__arrow" aria-label="renamed to">
-                    {" → "}
-                  </span>
-                </>
-              )}
-              {path}
-            </bdi>
-          </span>
+          <ChevronRight size={14} aria-hidden className="ui-file__chevron" />
+          <FilePath path={path} />
         </button>
+        {old && (
+          <span className="ui-file__old" title={old}>
+            from {formerName(old, path)}
+          </span>
+        )}
         {fileDrafts.map((d) => (
           <button key={d.id} type="button" className="mark-badge ui-pin" onClick={() => marks.edit(d.id)} aria-label={`Mark ${marks.numberOf(d.id)}`}>
             {marks.numberOf(d.id)}
           </button>
         ))}
-        {reason && <span className="ui-reason">{reason}</span>}
+        {reason ? <span className="ui-reason">{reason}</span> : !old && <Status status={node.status} />}
         <Stats add={num(node.add)} del={num(node.del)} />
         {marks.enabled && mark && (
           <button type="button" className="icon-button ui-file__comment" onClick={() => marks.markNode(k)} aria-label={`Comment on ${path}`} title="Comment on the file">
@@ -644,25 +658,29 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
       ))}
       {open && (
         <div className="ui-file__body">
-          {hunks.map((key, i) => {
-            const hunk = host.page.nodes[key];
-            return (
-              <Hunk
-                key={key}
-                k={key}
-                node={hunk}
-                read={reads[i]}
-                continued={!text(hunk.header) && i > 0}
-                split={host.split}
-                eager={host.eager}
-                markable={marks.enabled && !!markOf(hunk)}
-                editing={editingOf(key)}
-                pins={pinsOf(key)}
-                threads={placed.get(key) ?? NO_THREADS}
-                actions={marks.actions}
-              />
-            );
-          })}
+          {hunks.length > 0 && (
+            <div className="ui-file__hunks">
+              {hunks.map((key, i) => {
+                const hunk = host.page.nodes[key];
+                return (
+                  <Hunk
+                    key={key}
+                    k={key}
+                    node={hunk}
+                    read={reads[i]}
+                    first={i === 0}
+                    split={host.split}
+                    eager={host.eager}
+                    markable={marks.enabled && !!markOf(hunk)}
+                    editing={editingOf(key)}
+                    pins={pinsOf(key)}
+                    threads={placed.get(key) ?? NO_THREADS}
+                    actions={marks.actions}
+                  />
+                );
+              })}
+            </div>
+          )}
           {lazy && load !== "failed" && loadOn && (
             <p className="ui-file__loading" role="status" aria-busy="true">
               Loading the diff…
@@ -692,6 +710,20 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
       )}
     </section>
   );
+}
+
+/** What a renamed file was called: its old name, or its whole old path when it also moved. */
+function formerName(old: string, path: string): string {
+  const at = old.lastIndexOf("/");
+  return old.slice(0, at + 1) === path.slice(0, path.lastIndexOf("/") + 1) ? old.slice(at + 1) : old;
+}
+
+/** How many digits a file's line numbers take, so they keep to one column. */
+function digitsOf(reads: HunkRead[]): number {
+  const last = reads.at(-1)?.lines ?? [];
+  let most = 0;
+  for (let i = last.length - 1; i >= Math.max(0, last.length - 50); i--) most = Math.max(most, last[i].old ?? 0, last[i].new ?? 0);
+  return Math.max(2, String(most).length);
 }
 
 /** The room a file not drawn yet holds: its header, and its lines when open. */
@@ -734,7 +766,7 @@ interface HunkProps {
   node: UiNode;
   /** Its lines numbered, and side by side, read with the file's other hunks. */
   read: HunkRead;
-  continued: boolean;
+  first: boolean;
   split: boolean;
   /** Draw at once rather than when near the screen. */
   eager: boolean;
@@ -754,7 +786,7 @@ const hunkEqual = (a: HunkProps, b: HunkProps) =>
   a.k === b.k &&
   a.node === b.node &&
   a.read === b.read &&
-  a.continued === b.continued &&
+  a.first === b.first &&
   a.split === b.split &&
   a.eager === b.eager &&
   a.markable === b.markable &&
@@ -771,18 +803,31 @@ interface LineState {
 }
 
 /** A line's height in a hunk, for the room a hunk not drawn yet holds. */
-const LINE_PX = 19;
-const HUNK_HEAD_PX = 26;
-const FILE_HEAD_PX = 42;
+const LINE_PX = 21;
+const HUNK_HEAD_PX = 27;
+const FILE_HEAD_PX = 40;
 const THREAD_PX = 96;
 
-const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markable, editing, pins, threads, actions }: HunkProps) {
+/** How far a line is indented, in characters: what it wraps onto lines up beneath its first word. */
+function indentOf(line: string): number {
+  let at = 0;
+  for (let i = 0; i < line.length && at < 40; i++) {
+    if (line[i] === " ") at++;
+    else if (line[i] === "\t") at += 4 - (at % 4);
+    else break;
+  }
+  return at;
+}
+
+const Hunk = memo(function Hunk({ k, node, read, first, split, eager, markable, editing, pins, threads, actions }: HunkProps) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box, !eager);
   const drawn = eager || near;
   const lines = read.lines;
   const rows = split ? read.split : undefined;
   const header = text(node.header);
+  // A part without a header goes on from the one before it; one whose header is empty starts elsewhere in the file.
+  const continued = !first && typeof node.header !== "string";
   const height = (rows?.length ?? lines.length) * LINE_PX + threads.length * THREAD_PX;
   const mark = markOf(node);
   const byLine = useMemo(() => {
@@ -810,23 +855,16 @@ const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markab
       </div>
     );
   };
+  // One column of numbers: a removed line's old one, any other's new one.
   const gutter = (line: DiffLine, side: "old" | "new" | "both") => {
-    const numbers =
-      side === "both" ? (
-        <>
-          <span className="ui-line__n">{line.old ?? ""}</span>
-          <span className="ui-line__n">{line.new ?? ""}</span>
-        </>
-      ) : (
-        <span className="ui-line__n">{(side === "old" ? line.old : line.new) ?? ""}</span>
-      );
+    const number = <span className="ui-line__n">{(side === "old" ? line.old : side === "new" ? line.new : (line.new ?? line.old)) ?? ""}</span>;
     const state = stateOf(line.index);
     const pin = state.pin && (
       <span className="mark-badge ui-pin" aria-hidden>
         {state.pin.number}
       </span>
     );
-    if (!markable || !mark) return <span className="ui-line__nums">{numbers}</span>;
+    if (!markable || !mark) return <span className="ui-line__nums">{number}</span>;
     const label = line.label ?? `line ${line.index + 1}`;
     return (
       <button
@@ -848,13 +886,13 @@ const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markab
         }}
       >
         {pin}
-        {numbers}
+        {number}
       </button>
     );
   };
   const cell = (line: DiffLine | undefined) =>
     line ? (
-      <span className="ui-line__code">
+      <span className="ui-line__code" style={{ "--in": indentOf(line.text) } as React.CSSProperties}>
         <span className="ui-line__sign" aria-hidden>
           {line.op === " " ? " " : line.op === "-" ? "−" : "+"}
         </span>
@@ -878,7 +916,7 @@ const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markab
               {cell(row.left)}
             </div>
             <div className={cx("ui-side", tone(row.right), row.right && stateOf(row.right.index).selected && "is-selected")}>
-              {row.right && row.right !== row.left ? gutter(row.right, "new") : row.right ? <span className="ui-line__nums">{row.right.new}</span> : <span className="ui-line__nums" />}
+              {row.right && row.right !== row.left ? gutter(row.right, "new") : <span className="ui-line__nums">{row.right && <span className="ui-line__n">{row.right.new}</span>}</span>}
               {cell(row.right)}
             </div>
           </div>
@@ -902,10 +940,11 @@ const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markab
       );
     });
   return (
-    <div className={cx("ui-hunk", split ? "is-split" : "is-unified", continued && "is-continued")} role="group" aria-label={header || "Lines, continued"} data-node={k} id={domId(k)}>
-      {header && <div className="ui-hunk__head num">{header}</div>}
+    <div className={cx("ui-hunk", split ? "is-split" : "is-unified", continued && "is-continued")} role="group" aria-label={header || (continued ? "Lines, continued" : `Lines from ${read.lines[0]?.new ?? read.lines[0]?.old ?? 1}`)} data-node={k} id={domId(k)}>
+      {/* What the lines are in, such as their function; between two places in a file, at least a mark that lines are left out. */}
+      {(header || (!first && !continued)) && <div className="ui-hunk__head">{header || "⋯"}</div>}
       {/* Drawn, it is still skipped while off the screen; the room it holds is what it last took. */}
-      <div ref={box} className={cx("ui-hunk__lines", drawn && !eager && "is-watched")} style={drawn && !eager ? { containIntrinsicSize: `auto ${height}px` } : undefined}>
+      <div ref={box} className={cx("ui-hunk__lines", drawn && !eager && "is-watched")} style={drawn && !eager ? { containIntrinsicBlockSize: `auto ${height}px` } : undefined}>
         {body}
       </div>
     </div>
@@ -921,6 +960,8 @@ export function ThreadNode({ node }: { node: UiNode }) {
   const state = text(node.state) || "open";
   const items = (Array.isArray(node.items) ? node.items : []).filter((i): i is Record<string, unknown> => !!i && typeof i === "object" && typeof (i as Record<string, unknown>).text === "string");
   const number = typeof node.number === "number" ? node.number : undefined;
+  // What became of it, and where it was made when that is not here.
+  const where = [STATE_WORD[state], text(node.kicker)].filter(Boolean).join(" · ");
   return (
     <div
       className={cx("ui-thread", `is-${state}`)}
@@ -928,18 +969,13 @@ export function ThreadNode({ node }: { node: UiNode }) {
       aria-label={`${number ? `Comment ${number}` : "Comment"}${STATE_WORD[state] ? `, ${STATE_WORD[state].toLowerCase()}` : ""}`}
       data-state={state}
     >
-      {(number || text(node.kicker) || STATE_WORD[state]) && (
-        <div className="ui-thread__head">
-          {number && <span className="mark-badge">{number}</span>}
-          {STATE_WORD[state] && <span className="ui-thread__state">{STATE_WORD[state]}</span>}
-          {text(node.kicker) && <span className="ui-thread__kicker">{text(node.kicker)}</span>}
-        </div>
-      )}
       {items.map((item, i) => (
         <div key={i} className={cx("ui-thread__item", item.who === "agent" ? "is-agent" : "is-owner")}>
           <div className="ui-thread__who">
-            <span>{WHO[item.who === "agent" ? "agent" : "owner"]}</span>
+            {i === 0 && number && <span className="mark-badge">{number}</span>}
+            <span className="ui-thread__name">{WHO[item.who === "agent" ? "agent" : "owner"]}</span>
             {typeof item.time === "number" && <Age ms={item.time} className="ui-thread__time" />}
+            {i === 0 && where && <span className="ui-thread__where">{where}</span>}
           </div>
           <p className="ui-thread__text">{text(item.text)}</p>
         </div>

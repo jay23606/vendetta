@@ -56,8 +56,8 @@ const toggle = (list: string[], value: string) => (list.includes(value) ? list.f
 
 export function SearchField({ query, onChange, field, label }: { query: string; onChange: (q: string) => void; field: React.RefObject<HTMLInputElement | null>; label: string }) {
   return (
-    <label className="dash-search">
-      <Search size={14} aria-hidden />
+    <label className="search">
+      <Search size={15} aria-hidden />
       <input
         ref={field}
         type="search"
@@ -74,17 +74,20 @@ export function SearchField({ query, onChange, field, label }: { query: string; 
         }}
       />
       {query && (
-        <button type="button" className="icon-button dash-search__clear" onClick={() => onChange("")} aria-label="Clear the search">
-          <X size={13} />
+        <button type="button" className="search__clear" onClick={() => onChange("")} aria-label="Clear the search">
+          <X size={14} aria-hidden />
         </button>
       )}
     </label>
   );
 }
 
+/** Past this many choices side by side, a facet is a menu. */
+const MOST_CHIPS = 8;
+
 function Chips({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; onChange: (values: string[]) => void }) {
   return (
-    <>
+    <span className="dash-facet" role="group" aria-label={facet.label}>
       <button type="button" className={cx("dash-chip", !chosen.length && "is-on")} aria-pressed={!chosen.length} onClick={() => onChange([])}>
         All {facet.label.toLowerCase()}s
       </button>
@@ -97,14 +100,14 @@ function Chips({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; on
           </button>
         );
       })}
-    </>
+    </span>
   );
 }
 
 function FacetMenu({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; onChange: (values: string[]) => void }) {
   const menu = useMenu();
   const button = useRef<HTMLButtonElement>(null);
-  const any = `Any ${facet.label.toLowerCase()}`;
+  const any = facet.style === "chips" ? `All ${facet.label.toLowerCase()}s` : `Any ${facet.label.toLowerCase()}`;
   const name = (v: string) => facet.options.find((o) => o.value === v)?.label ?? v;
   const items: MenuItem[] = [{ label: any, selected: !chosen.length, onSelect: () => onChange([]) }, ...facet.options.map((o) => ({ label: o.label, icon: optionIcon(o, 13) ?? (facet.icon ? <UiIcon icon={facet.icon} size={13} /> : undefined), selected: chosen.includes(o.value), onSelect: () => onChange(toggle(chosen, o.value)) }))];
   return (
@@ -158,7 +161,7 @@ export function FacetControl({ facet, filter, onChange }: { facet: Facet; filter
   const chosen = filter.facets[facet.id] ?? [];
   const set = (values: string[]) => onChange({ ...filter, facets: { ...filter.facets, [facet.id]: values } });
   if (facet.style === "toggle") return <Toggle facet={facet} chosen={chosen} onChange={set} />;
-  return facet.style === "chips" ? <Chips facet={facet} chosen={chosen} onChange={set} /> : <FacetMenu facet={facet} chosen={chosen} onChange={set} />;
+  return facet.style === "chips" && facet.options.length <= MOST_CHIPS ? <Chips facet={facet} chosen={chosen} onChange={set} /> : <FacetMenu facet={facet} chosen={chosen} onChange={set} />;
 }
 
 const isToggle = (facets: readonly Facet[], id: string) => facets.some((f) => f.id === id && f.style === "toggle");
