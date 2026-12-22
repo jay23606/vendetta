@@ -121,8 +121,9 @@ struct MessageRow: View, Equatable {
                     .transition(.scale.combined(with: .opacity))
                     .accessibilityLabel(model.speaker.loading ? "Preparing to read aloud" : "Reading aloud")
                 }
-                Spacer(minLength: 0)
             }
+            // Whoever wrote it, it starts at the chat's edge, however narrow it is.
+            Spacer(minLength: 0)
         }
         .contextMenu {
             // A note is between people: the agent never saw it, so nothing replies to it.

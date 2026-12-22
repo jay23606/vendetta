@@ -382,6 +382,29 @@ final class ScreenRowTests: XCTestCase {
         return rows
     }
 
+    /// A single picture keeps its shape, 280 by 360 at most, whatever height it is offered, and its row fills the
+    /// chat's width: it stands at the edge whoever sent it.
+    func testASinglePictureKeepsItsShapeAtTheChatsEdge() async throws {
+        let model = await synced()
+        func size(_ view: some View) -> CGSize {
+            UIHostingController(rootView: view.environment(model).environment(AudioPlayback())).sizeThatFits(in: CGSize(width: 370, height: 2000))
+        }
+        for (width, height, drawn) in [(1080, 2340, CGSize(width: 166, height: 360)), (3000, 2000, CGSize(width: 280, height: 187))] {
+            let grid = ImageGrid(blobs: [Blob(id: "none", mime: "image/jpeg", size: 1, width: width, height: height)])
+            for size in [size(grid), size(grid.fixedSize(horizontal: false, vertical: true))] {
+                XCTAssertEqual(size.width, drawn.width, accuracy: 1)
+                XCTAssertEqual(size.height, drawn.height, accuracy: 1)
+            }
+        }
+        var message = try XCTUnwrap(model.state.messages["t-running"]?.first { $0.kind == .image })
+        let look = try XCTUnwrap(model.rows("t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true)).looks[message.id])
+        for from in [Sender.agent, .owner] {
+            message.from = from
+            let row = MessageRow(message: message, look: look, latest: false, running: false, reply: { _ in }, open: { _ in })
+            XCTAssertEqual(size(row).width, 370, accuracy: 1, "\(from)")
+        }
+    }
+
     /// Each line of a command stands beside its number, and what wraps goes on under its words.
     func testACommandOfSeveralLinesNumbersThem() throws {
         func rows(_ code: String, folded: String? = nil, from: CGFloat = 11, to: CGFloat = 17) throws -> Int {

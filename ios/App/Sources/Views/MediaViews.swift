@@ -106,15 +106,19 @@ struct ImageGrid: View {
     var message: Message? = nil
     @State private var viewing: GalleryStart?
     static let width: CGFloat = 280
+    /// How tall a single one stands at most.
+    static let tallest: CGFloat = 360
     static let shown = 9
 
     var body: some View {
         let images = blobs.filter(\.isMedia)
         Group {
             if images.count == 1, let blob = images.first {
+                // No wider than its shape is at its tallest: its height follows from its width alone.
+                let shape = blob.aspectRatio ?? 4 / 3
                 tile(blob)
-                    .aspectRatio(blob.aspectRatio ?? 4 / 3, contentMode: .fit)
-                    .frame(maxWidth: Self.width, maxHeight: 360)
+                    .aspectRatio(shape, contentMode: .fit)
+                    .frame(maxWidth: min(Self.width, Self.tallest * shape))
             } else {
                 collage(images)
                     .frame(width: Self.width, height: images.count <= 4 ? Self.width * 0.75 : Self.width)
