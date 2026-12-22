@@ -98,7 +98,11 @@ vendetta secret grants | revoke ID | status
   child sees no terminal. It catches accidents; a value transformed any other way passes.
 - `save` reads the value from stdin, or with `--from -- CMD` from that command's stdout,
   which the CLI captures and never prints, so a freshly minted token never passes through
-  the agent. The owner may put it in another vault than `--vault` (below). It makes a new item; changing an existing one is not offered (pass-cli has no
+  the agent. `secret_save_check` settles the vault, its state, the title and note, and the
+  owner's card first, so CMD runs only for a save that will be taken. A save that fails
+  with a value in hand leaves it in the worker's memory, for its caller alone, as long as a
+  request lives; `--request ID` saves it. Nothing saves again by itself: a provider that
+  did not answer may have saved. The owner may put it in another vault than `--vault` (below). It makes a new item; changing an existing one is not offered (pass-cli has no
   stdin update).
 - Waiting: calls wait 90 s for the owner (`--wait`, up to 10 min). Undecided, the CLI
   prints the request id and exits 75; running it again with `--request ID` picks the

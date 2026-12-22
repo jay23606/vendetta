@@ -33,6 +33,9 @@ pub const SECRET_SEARCH: &str = "secret_search";
 pub const SECRET_REQUEST: &str = "secret_request";
 pub const SECRET_REVEAL: &str = "secret_reveal";
 pub const SECRET_SAVE: &str = "secret_save";
+/// `secret_save_check {vault, title, ...}`: whether a save would be taken, and
+/// the owner's approval of it, before the command that mints its value runs.
+pub const SECRET_SAVE_CHECK: &str = "secret_save_check";
 pub const SECRET_REQUESTS: &str = "secret_requests";
 pub const SECRET_DECIDE: &str = "secret_decide";
 pub const SECRET_GRANTS: &str = "secret_grants";
@@ -361,6 +364,26 @@ pub struct SaveArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub reason: String,
+}
+
+/// Field names a Proton Pass login keeps for itself.
+const LOGIN_FIELDS: [&str; 8] = [
+    "title", "note", "username", "email", "url", "urls", "totp", "totp_uri",
+];
+
+/// Whether a saved Proton Pass login takes a value in field `name`: `password`, or
+/// one it does not keep for itself, with no `.` (pass-cli's section separator).
+pub fn login_takes_field(name: &str) -> bool {
+    !name.contains('.') && !LOGIN_FIELDS.contains(&name.to_lowercase().as_str())
+}
+
+/// Whether `name` may name a `local://` vault, whose file it names too.
+pub fn valid_local_vault(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -764,12 +787,19 @@ pub struct SecretRunAnswer {
     pub result: Option<serde_json::Value>,
 }
 
-/// `secret_save {scheme, vault, title, fields, ...}`: a new item. The values
-/// stay in the worker's memory while the owner decides, never on disk.
+/// What a failed `secret_save`'s error ends with when the worker still holds
+/// the value: the request to save it with follows.
+pub const KEPT: &str = "the value waits 10 minutes in the worker's memory as request ";
+
+/// `secret_save {scheme?, vault, title, fields, ...}`: a new item. The values
+/// stay in the worker's memory while the owner decides, or after a save that
+/// failed ([`KEPT`]), never on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretSaveArgs {
-    pub scheme: String,
+    /// Absent: the one provider with a vault of that name the caller sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
     /// A vault name or id.
     pub vault: String,
     pub title: String,
@@ -784,6 +814,52 @@ pub struct SecretSaveArgs {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
+    /// The request the owner decides, or one a failed save's values wait under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    /// Only keep the values, as after a failed save: what became of an earlier
+    /// call with them is unknown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hold: bool,
+}
+
+/// `secret_save_check {scheme?, vault, title, fields, ...}`: `secret_save`'s
+/// arguments with the fields' names alone. Refused as the save would be, before
+/// there is a value to lose.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretSaveCheckArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+    pub vault: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub urls: Vec<String>,
+    pub fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Ask the owner now when the save needs them, and wait `wait_ms`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretSaveCheckAnswer {
+    pub scheme: String,
+    /// The vault it goes to, as the owner picked it.
+    pub vault: VaultName,
+    /// The worker holds the values already: save with `request` and no `fields`.
+    pub held: bool,
+    /// The request to save with, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }

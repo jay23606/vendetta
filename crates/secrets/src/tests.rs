@@ -4,15 +4,15 @@ use super::*;
 use std::sync::atomic::Ordering;
 use vendetta_protocol::secrets::{Vault, VaultName};
 
-const VALUE: &str = "fixture-value-0123";
+pub(crate) const VALUE: &str = "fixture-value-0123";
 
 #[derive(Default)]
-struct Calls {
+pub(crate) struct Calls {
     describe: Vec<String>,
     search: Vec<Option<Vec<String>>>,
     reveal: usize,
     /// Each save's vault id and title.
-    saved: Vec<(String, String)>,
+    pub(crate) saved: Vec<(String, String)>,
 }
 
 struct Fixture {
@@ -21,9 +21,17 @@ struct Fixture {
     slow: Arc<std::sync::atomic::AtomicBool>,
     state: Arc<Mutex<ProviderState>>,
     calls: Arc<Mutex<Calls>>,
+    others: Others,
+    fails: Arc<Mutex<Option<anyhow::Error>>>,
+    given: Arc<Mutex<Given>>,
+    admin: Arc<Mutex<Vec<String>>>,
 }
 
-fn vault(id: &str, name: &str) -> Vault {
+/// Other providers beside the first, by scheme: what each says of itself.
+pub(crate) type Others =
+    Arc<Mutex<std::collections::BTreeMap<String, (ProviderState, Vec<Vault>)>>>;
+
+pub(crate) fn vault(id: &str, name: &str) -> Vault {
     Vault {
         id: id.into(),
         name: name.into(),
@@ -64,7 +72,31 @@ impl Providers for Fixture {
     fn served(&self) -> Vec<(String, String)> {
         self.served.lock().unwrap().clone()
     }
-    fn status(&self, _: &str, _: &super::Asker, _: &AtomicBool) -> Result<ProviderStatus> {
+    fn given(&self, agent: &AgentRef) -> Given {
+        let given = self.given.lock().unwrap();
+        agent
+            .sandbox
+            .as_ref()
+            .map(|_| given.clone())
+            .unwrap_or_default()
+    }
+    fn admin_schemes(&self, _: Option<&str>) -> Vec<String> {
+        self.admin.lock().unwrap().clone()
+    }
+    fn admin_serves(&self, scheme: &str, project: Option<&str>) -> bool {
+        self.admin_schemes(project)
+            .iter()
+            .any(|served| served == scheme)
+    }
+    fn status(&self, scheme: &str, _: &super::Asker, _: &AtomicBool) -> Result<ProviderStatus> {
+        if let Some((state, vaults)) = self.others.lock().unwrap().get(scheme) {
+            return Ok(ProviderStatus {
+                name: scheme.into(),
+                state: *state,
+                account: None,
+                vaults: vaults.clone(),
+            });
+        }
         Ok(ProviderStatus {
             name: "Fixture".into(),
             state: *self.state.lock().unwrap(),
@@ -150,7 +182,11 @@ impl Providers for Fixture {
         })
     }
     fn save(&self, _: &str, args: &SaveArgs, _: &super::Asker, _: &AtomicBool) -> Result<Item> {
+        assert!(!args.fields.is_empty());
         assert!(args.fields.values().all(|value| value.expose() == VALUE));
+        if let Some(failure) = self.fails.lock().unwrap().take() {
+            return Err(failure);
+        }
         self.calls
             .lock()
             .unwrap()
@@ -173,13 +209,20 @@ token = { secret = "test://Agents/GitHub PAT" }
 
 pub(crate) struct Setup {
     pub(crate) secrets: Secrets,
-    calls: Arc<Mutex<Calls>>,
-    state: Arc<Mutex<ProviderState>>,
+    pub(crate) calls: Arc<Mutex<Calls>>,
+    pub(crate) state: Arc<Mutex<ProviderState>>,
     slow: Arc<std::sync::atomic::AtomicBool>,
-    served: Arc<Mutex<Vec<(String, String)>>>,
-    config: Arc<Mutex<String>>,
+    pub(crate) served: Arc<Mutex<Vec<(String, String)>>>,
+    pub(crate) others: Others,
+    /// The next save's failure.
+    pub(crate) fails: Arc<Mutex<Option<anyhow::Error>>>,
+    /// What the sharing store gives a sandbox's agents.
+    pub(crate) given: Arc<Mutex<Given>>,
+    /// The schemes the admin's provider serves.
+    pub(crate) admin: Arc<Mutex<Vec<String>>>,
+    pub(crate) config: Arc<Mutex<String>>,
     alerts: Arc<Mutex<Vec<String>>>,
-    notices: Arc<Mutex<Vec<(String, String)>>>,
+    pub(crate) notices: Arc<Mutex<Vec<(String, String)>>>,
     dir: tempfile::TempDir,
 }
 
@@ -203,6 +246,10 @@ fn unconfirmed() -> Setup {
     let state = Arc::new(Mutex::new(ProviderState::Ready));
     let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let served = Arc::new(Mutex::new(vec![("test".to_owned(), "fake".to_owned())]));
+    let others = Others::default();
+    let fails = Arc::new(Mutex::new(None));
+    let given = Arc::<Mutex<Given>>::default();
+    let admin = Arc::<Mutex<Vec<String>>>::default();
     let config = Arc::new(Mutex::new(CONFIG.to_owned()));
     let alerts = Arc::new(Mutex::new(Vec::new()));
     let read = {
@@ -216,6 +263,10 @@ fn unconfirmed() -> Setup {
             calls: calls.clone(),
             state: state.clone(),
             slow: slow.clone(),
+            others: others.clone(),
+            fails: fails.clone(),
+            given: given.clone(),
+            admin: admin.clone(),
         }),
         read,
     );
@@ -234,6 +285,10 @@ fn unconfirmed() -> Setup {
         state,
         slow,
         served,
+        others,
+        fails,
+        given,
+        admin,
         config,
         alerts,
         notices,
@@ -241,7 +296,7 @@ fn unconfirmed() -> Setup {
     }
 }
 
-fn agent(key: &str) -> AgentRef {
+pub(crate) fn agent(key: &str) -> AgentRef {
     AgentRef {
         conversation_key: key.into(),
         title: Some("Release".into()),
@@ -266,15 +321,20 @@ fn ask(reference: &str) -> Ask {
     }
 }
 
-fn code(result: Result<impl std::fmt::Debug>) -> Option<ErrorCode> {
+pub(crate) fn code(result: Result<impl std::fmt::Debug>) -> Option<ErrorCode> {
     ErrorCode::of(&format!("{:#}", result.unwrap_err()))
 }
 
-fn stop() -> AtomicBool {
+pub(crate) fn stop() -> AtomicBool {
     AtomicBool::new(false)
 }
 
-fn decide(setup: &Setup, request: &str, allow: bool, scope: Option<Scope>) -> Option<String> {
+pub(crate) fn decide(
+    setup: &Setup,
+    request: &str,
+    allow: bool,
+    scope: Option<Scope>,
+) -> Option<String> {
     setup
         .secrets
         .decide(
@@ -292,7 +352,7 @@ fn decide(setup: &Setup, request: &str, allow: bool, scope: Option<Scope>) -> Op
 }
 
 /// Every store file, read whole: never a value.
-fn stored(setup: &Setup) -> String {
+pub(crate) fn stored(setup: &Setup) -> String {
     let mut text = String::new();
     for entry in std::fs::read_dir(setup.dir.path().join("secrets")).unwrap() {
         text.push_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default());
@@ -867,9 +927,9 @@ fn a_grant_that_runs_out_is_audited() {
     assert_eq!(entries[0].items[0].title, "GitHub PAT");
 }
 
-fn save(vault: &str, title: &str) -> SaveAsk {
+pub(crate) fn save(vault: &str, title: &str) -> SaveAsk {
     SaveAsk {
-        scheme: "test".into(),
+        scheme: Some("test".into()),
         vault: vault.into(),
         title: title.into(),
         held: Held {
@@ -879,6 +939,7 @@ fn save(vault: &str, title: &str) -> SaveAsk {
         reason: Some("new deploy token".into()),
         wait_ms: Some(0),
         request: None,
+        hold: false,
     }
 }
 

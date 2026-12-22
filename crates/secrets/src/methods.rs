@@ -300,6 +300,7 @@ pub fn serve_as(
                     reason: args.reason,
                     wait_ms: args.wait_ms,
                     request: args.request,
+                    hold: args.hold,
                 },
                 stop,
             )?;
@@ -308,6 +309,12 @@ pub fn serve_as(
                 item,
                 granted,
             })?
+        }
+        wire::SECRET_SAVE_CHECK => {
+            if matches!(who, Who::Plugin { .. }) {
+                return Err(refuse(method, "agents and the owner"));
+            }
+            serde_json::to_value(secrets.save_check(who, args(params)?, stop)?)?
         }
         wire::SECRET_CALLER | wire::SECRET_FILL => {
             return Err(refuse(
@@ -381,6 +388,7 @@ mod tests {
             (wire::SECRET_REVEAL, reveal.clone()),
             (wire::SECRET_SEARCH, json!({"query": "x"})),
             (wire::SECRET_REQUEST, reveal.clone()),
+            (wire::SECRET_SAVE_CHECK, json!({})),
             (wire::SECRET_REQUESTS, json!({})),
             (wire::SECRET_DECIDE, json!({"request": "r", "allow": true})),
             (wire::SECRET_GRANTS, json!({})),

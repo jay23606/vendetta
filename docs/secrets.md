@@ -202,9 +202,16 @@ private file removed when it ends, and replaces it with `[secret]` in what the c
 prints. `--github-app` takes a [GitHub App's](https://docs.github.com/en/apps) private key
 (PEM) and hands the command only an installation token for `--repo`, valid an hour,
 minted with it; `--github-api https://HOST/api/v3` for GitHub Enterprise. While you have not decided, `exec` and `request` exit 75 with the request;
-`request --request ID` picks up the decision later. `save` puts a new token in your vault
-without the agent seeing it. `ask` hands what you type over as `exec` does (`--env NAME`,
+`request --request ID` picks up the decision later. `ask` hands what you type over as `exec` does (`--env NAME`,
 `--stdin`, `--file NAME`), with the same waiting and `--request ID`.
+
+`save` puts a new token in your vault without the agent seeing it. `--vault Agents` is the
+one password manager with a vault of that name; when several have one, the command
+names them and takes `--vault pass://Agents`. With `--from`, the command after `--` runs only once
+the vault is known to take the save and you allowed it. If the save still fails, Vendetta
+keeps the value in the worker's memory for 10 minutes, never on disk, and prints a request:
+the same command with `--request ID` saves it, to another `--vault` if need be, without
+making a new token.
 
 ## Filling a page in a browser
 

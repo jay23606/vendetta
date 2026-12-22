@@ -67,13 +67,7 @@ impl std::fmt::Debug for Vault {
 }
 
 /// A vault name that is one file name and nothing else.
-pub fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && !name.starts_with('.')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
-}
+pub use vendetta_protocol::secrets::valid_local_vault as valid_name;
 
 pub struct Store {
     dir: PathBuf,

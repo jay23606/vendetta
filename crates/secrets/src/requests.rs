@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::secrets::{
-    Described, GrantedBy, SecretRef, SecretRequest, SecretValue, VaultName,
+    Actor, Described, GrantedBy, SecretRef, SecretRequest, SecretValue, VaultName,
 };
 
 use vendetta_protocol::secrets::ANSWER_KEPT_MS;
@@ -37,7 +37,8 @@ impl Resolved {
 }
 
 /// A save's values, held while the owner decides: memory only, dropped
-/// when the request ends. `SecretValue`'s `Debug` shows only lengths.
+/// when the request ends. No fields: the owner decides ahead of the command
+/// that mints them. `SecretValue`'s `Debug` shows only lengths.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Held {
     pub fields: Fields<String, SecretValue>,
@@ -73,13 +74,65 @@ pub(crate) struct Open {
     pub used: bool,
 }
 
+/// How many failed saves' values are kept for one requester.
+const KEPT_MOST: usize = 16;
+
+/// A failed save's values, for whoever asked to save them.
+struct Unsaved {
+    requester: Actor,
+    held: Held,
+    expires_ms: u64,
+}
+
 #[derive(Default)]
 pub(crate) struct Requests {
     open: Mutex<BTreeMap<String, Open>>,
     changed: Condvar,
+    /// Values whose save failed, by the request that saves them: memory only.
+    unsaved: Mutex<BTreeMap<String, Unsaved>>,
 }
 
 impl Requests {
+    /// Keeps a failed save's values for `requester` as `id`, as long as a
+    /// request lives; false when it has too many kept already.
+    pub(crate) fn keep(&self, id: &str, requester: Actor, held: Held, now_ms: u64) -> bool {
+        let mut unsaved = self.unsaved.lock().unwrap();
+        unsaved.retain(|_, kept| kept.expires_ms > now_ms);
+        let same = |other: &Actor| match (&requester, other) {
+            (Actor::Agent(a), Actor::Agent(b)) => a.conversation_key == b.conversation_key,
+            (a, b) => a == b,
+        };
+        if unsaved
+            .values()
+            .filter(|kept| same(&kept.requester))
+            .count()
+            >= KEPT_MOST
+        {
+            return false;
+        }
+        unsaved.insert(
+            id.to_owned(),
+            Unsaved {
+                requester,
+                held,
+                expires_ms: now_ms + KEPT_MS,
+            },
+        );
+        true
+    }
+
+    /// Who the values kept as `id` are for, if any are.
+    pub(crate) fn kept_for(&self, id: &str, now_ms: u64) -> Option<Actor> {
+        let unsaved = self.unsaved.lock().unwrap();
+        let kept = unsaved.get(id).filter(|kept| kept.expires_ms > now_ms)?;
+        Some(kept.requester.clone())
+    }
+
+    /// The values kept as `id`, taken to be saved again.
+    pub(crate) fn take_kept(&self, id: &str) -> Option<Held> {
+        Some(self.unsaved.lock().unwrap().remove(id)?.held)
+    }
+
     pub(crate) fn add(&self, open: Open) {
         self.open
             .lock()
@@ -166,6 +219,10 @@ impl Requests {
     /// Expires the undecided ones past their time and forgets the settled
     /// ones kept long enough: the ones that expired now.
     pub(crate) fn expire(&self, now_ms: u64) -> Vec<Open> {
+        self.unsaved
+            .lock()
+            .unwrap()
+            .retain(|_, kept| kept.expires_ms > now_ms);
         let mut open = self.open.lock().unwrap();
         let mut expired = Vec::new();
         for request in open.values_mut() {
@@ -179,9 +236,13 @@ impl Requests {
         }
         open.retain(|_, request| request.settled_ms.is_none_or(|at| at + KEPT_MS > now_ms));
         // An allowed save nobody came back for keeps its values no longer
-        // than the request would have lived.
+        // than the request would have lived; its grant ends one asked ahead.
         for request in open.values_mut() {
-            if request.request.expires_ms <= now_ms {
+            let valued = request
+                .held
+                .as_ref()
+                .is_some_and(|held| !held.fields.is_empty());
+            if valued && request.request.expires_ms <= now_ms {
                 request.held = None;
             }
             if request
@@ -243,7 +304,7 @@ impl Requests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vendetta_protocol::secrets::{Access, Actor, Scope};
+    use vendetta_protocol::secrets::{Access, Scope};
 
     fn open(id: &str, at_ms: u64) -> Open {
         Open {

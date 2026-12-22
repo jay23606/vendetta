@@ -1,0 +1,551 @@
+//! Saves where several providers run, asked ahead of the command that makes
+//! the value, and after one that failed. Every value here is a fixture.
+use super::*;
+use crate::tests::{Setup, VALUE, agent, code, decide, save, setup, stop, stored, vault};
+use vendetta_protocol::secrets::{
+    KEPT, ProviderState, SecretSaveCheckAnswer, SecretSaveCheckArgs, Vault,
+};
+
+/// Beside `test`, whose Agents, Builds and read-only Archive an agent sees and
+/// whose Private it does not: `bw` and `synced`.
+fn providers(bw: ProviderState, vaults: &[&str]) -> Setup {
+    let setup = setup();
+    let vaults: Vec<Vault> = vaults
+        .iter()
+        .map(|name| vault(&format!("bw-{name}"), name))
+        .collect();
+    let synced = Vault {
+        writable: false,
+        ..vault("synced", "synced")
+    };
+    setup.others.lock().unwrap().extend([
+        ("bw".to_owned(), (bw, vaults)),
+        ("synced".to_owned(), (ProviderState::Ready, vec![synced])),
+    ]);
+    setup.served.lock().unwrap().extend([
+        ("bw".to_owned(), "bitwarden".to_owned()),
+        ("synced".to_owned(), "vendetta".to_owned()),
+    ]);
+    policy(
+        &setup,
+        r#"agent_vaults = ["test://Agents", "test://Builds", "test://Archive", "bw://Agents", "bw://Work"]"#,
+    );
+    setup
+}
+
+/// Config's `[secrets]` as `lines`, confirmed.
+fn policy(setup: &Setup, lines: &str) {
+    *setup.config.lock().unwrap() = format!("[secrets]\n{lines}\n");
+    let pending = setup.secrets.policy_view().unwrap().config_pending;
+    if let Some(pending) = pending {
+        setup.secrets.confirm(&Who::Owner, &pending.hash).unwrap();
+    }
+}
+
+fn plain(vault: &str) -> SaveAsk {
+    SaveAsk {
+        scheme: None,
+        ..save(vault, "Deploy")
+    }
+}
+
+fn args(vault: &str) -> SecretSaveCheckArgs {
+    SecretSaveCheckArgs {
+        scheme: None,
+        vault: vault.into(),
+        title: "Deploy".into(),
+        username: None,
+        urls: Vec::new(),
+        fields: vec!["password".into()],
+        note: None,
+        reason: None,
+        ask: true,
+        wait_ms: Some(0),
+        request: None,
+    }
+}
+
+fn me() -> Who {
+    Who::Agent(agent("c1"))
+}
+
+fn check(setup: &Setup, who: &Who, args: SecretSaveCheckArgs) -> Result<SecretSaveCheckAnswer> {
+    setup.secrets.save_check(who, args, &stop())
+}
+
+fn words(result: Result<impl std::fmt::Debug>) -> String {
+    format!("{:#}", result.unwrap_err())
+}
+
+fn asked(result: Result<impl std::fmt::Debug>) -> String {
+    let text = words(result);
+    let id = text.strip_prefix("secrets_pending: request ");
+    id.unwrap_or_else(|| panic!("{text}")).to_owned()
+}
+
+fn kept(text: &str) -> String {
+    let (_, id) = text.split_once(KEPT).unwrap_or_else(|| panic!("{text}"));
+    id.to_owned()
+}
+
+fn saved(setup: &Setup) -> Vec<(String, String)> {
+    setup.calls.lock().unwrap().saved.clone()
+}
+
+#[test]
+fn a_plain_name_is_the_one_provider_with_that_vault() {
+    let setup = providers(ProviderState::Ready, &["Work", "Bank"]);
+    let found = check(&setup, &Who::Owner, args("Agents")).unwrap();
+    assert_eq!(
+        (found.scheme.as_str(), found.vault.id.as_str()),
+        ("test", "v-a")
+    );
+    let found = check(&setup, &Who::Owner, args("Work")).unwrap();
+    assert_eq!(
+        (found.scheme.as_str(), found.vault.id.as_str()),
+        ("bw", "bw-Work")
+    );
+    // By id too, and the save itself reads a name the same way.
+    let found = check(&setup, &Who::Owner, args("v-b")).unwrap();
+    assert_eq!(found.vault.name, "Builds");
+    let (reference, ..) = setup
+        .secrets
+        .save(&Who::Owner, plain("Builds"), &stop())
+        .unwrap();
+    assert_eq!(reference.to_string(), "test://Builds/Deploy");
+}
+
+#[test]
+fn a_name_in_several_providers_is_refused_with_only_what_the_caller_sees() {
+    let setup = providers(ProviderState::Ready, &["Agents", "Private", "Builds"]);
+    let text = words(check(&setup, &me(), args("Agents")));
+    assert!(text.starts_with("secrets_ambiguous: "), "{text}");
+    assert!(text.contains("bw://Agents, test://Agents"), "{text}");
+    // bw's Builds is not this agent's: the name is one vault to it, and two to
+    // the owner.
+    let mut quiet = args("Builds");
+    quiet.ask = false;
+    assert_eq!(check(&setup, &me(), quiet).unwrap().scheme, "test");
+    let text = words(check(&setup, &Who::Owner, args("Builds")));
+    assert!(text.contains("bw://Builds, test://Builds"), "{text}");
+    // Two it may not see read as none.
+    let text = words(check(&setup, &me(), args("Private")));
+    let none = words(check(&setup, &me(), args("Nowhere")));
+    assert!(text.starts_with("secrets_not_found: "), "{text}");
+    assert_eq!(text.replace("Private", "Nowhere"), none);
+    for scheme in ["test", "bw", "synced"] {
+        assert!(!text.contains(scheme), "{text}");
+    }
+}
+
+#[test]
+fn vaults_named_alike_in_one_provider_are_named_by_id() {
+    let setup = providers(ProviderState::Ready, &[]);
+    setup.others.lock().unwrap().insert(
+        "bw".into(),
+        (
+            ProviderState::Ready,
+            vec![vault("one", "Work"), vault("two", "Work")],
+        ),
+    );
+    let text = words(check(&setup, &me(), args("Work")));
+    assert!(text.contains("bw://one, bw://two"), "{text}");
+    assert_eq!(
+        check(&setup, &Who::Owner, args("two")).unwrap().vault.id,
+        "two"
+    );
+}
+
+#[test]
+fn a_provider_that_does_not_answer_is_said_in_place_of_no_such_vault() {
+    let setup = providers(ProviderState::Locked, &[]);
+    let text = words(check(&setup, &me(), args("Work")));
+    assert!(text.starts_with("secrets_locked: "), "{text}");
+    assert!(
+        text.contains("bw://") && text.contains("is locked"),
+        "{text}"
+    );
+    // The policy names Agents in both: the locked one may be the one meant.
+    let text = words(check(&setup, &me(), args("Agents")));
+    assert!(text.starts_with("secrets_locked: "), "{text}");
+    assert!(text.contains("test://Agents"), "{text}");
+    // Builds is only test's, by the policy: the locked one is not in question.
+    let mut builds = args("Builds");
+    builds.ask = false;
+    assert_eq!(check(&setup, &me(), builds).unwrap().scheme, "test");
+    // An agent that sees nothing of the locked one does not hear of it.
+    policy(&setup, r#"agent_vaults = ["test://Agents"]"#);
+    let text = words(check(&setup, &me(), args("Work")));
+    assert!(
+        text.starts_with("secrets_not_found: ") && !text.contains("bw"),
+        "{text}"
+    );
+    let text = words(check(&setup, &Who::Owner, args("Work")));
+    assert!(text.contains("bw:// does not answer"), "{text}");
+}
+
+#[test]
+fn a_provider_the_policy_names_and_nothing_serves_is_said() {
+    let setup = providers(ProviderState::Ready, &[]);
+    policy(&setup, r#"agent_vaults = ["pass://Work", "test://Agents"]"#);
+    let text = words(check(&setup, &me(), args("Work")));
+    assert!(text.starts_with("secrets_unavailable: "), "{text}");
+    assert!(text.contains("pass://"), "{text}");
+    // It runs nowhere here, so Agents is test's whatever the policy says of it.
+    policy(
+        &setup,
+        r#"agent_vaults = ["pass://Agents", "test://Agents"]"#,
+    );
+    let mut agents = args("Agents");
+    agents.ask = false;
+    assert_eq!(check(&setup, &me(), agents).unwrap().scheme, "test");
+}
+
+#[test]
+fn a_check_refuses_what_the_save_would_and_asks_nobody() {
+    let setup = providers(ProviderState::Ready, &["Work"]);
+    let refused = |change: &dyn Fn(&mut SecretSaveCheckArgs), code: &str, says: &str| {
+        for who in [me(), Who::Owner] {
+            let mut asked = args("Work");
+            change(&mut asked);
+            let text = words(check(&setup, &who, asked));
+            assert!(text.starts_with(code) && text.contains(says), "{text}");
+        }
+    };
+    refused(
+        &|ask| ask.vault = "Archive".into(),
+        "secrets_read_only: ",
+        "",
+    );
+    refused(
+        &|ask| ask.vault = "Nowhere".into(),
+        "secrets_not_found: ",
+        "",
+    );
+    refused(
+        &|ask| ask.title = "two\nlines".into(),
+        "secrets_failed: ",
+        "title",
+    );
+    refused(
+        &|ask| ask.title = "x".repeat(257),
+        "secrets_failed: ",
+        "title",
+    );
+    refused(
+        &|ask| ask.note = Some("é".repeat(513)),
+        "secrets_failed: ",
+        "note",
+    );
+    refused(&|ask| ask.fields = Vec::new(), "secrets_failed: ", "fields");
+    refused(
+        &|ask| ask.urls = vec!["u".into(); 17],
+        "secrets_failed: ",
+        "URL",
+    );
+    assert!(setup.secrets.requests(&Who::Owner).is_empty(), "no card");
+    assert!(saved(&setup).is_empty());
+    // What #388 saved: neither its title nor its note is refused.
+    let mut fine = args("Work");
+    fine.title = "Deploy token (CI) · 2026-12-09".into();
+    fine.note = Some("Pages: write · no expiry".into());
+    assert!(check(&setup, &Who::Owner, fine).is_ok());
+}
+
+#[test]
+fn a_provider_refuses_its_own_field_names_and_titles_ahead() {
+    let setup = setup();
+    let mine = vec![vault("mine", "Mine")];
+    setup.others.lock().unwrap().extend([
+        ("pass".to_owned(), (ProviderState::Ready, mine.clone())),
+        (
+            "local".to_owned(),
+            (ProviderState::Ready, vec![vault("v-a", "Agents")]),
+        ),
+    ]);
+    setup.served.lock().unwrap().extend([
+        ("pass".to_owned(), "proton-pass".to_owned()),
+        ("local".to_owned(), "local-secrets".to_owned()),
+    ]);
+    let mut kept_by_the_login = args("Mine");
+    kept_by_the_login.fields = vec!["Email".into()];
+    let text = words(check(&setup, &Who::Owner, kept_by_the_login));
+    assert!(text.contains("Email"), "{text}");
+    let mut held_already = args("Agents");
+    held_already.scheme = Some("local".into());
+    held_already.title = "GitHub PAT".into();
+    assert_eq!(
+        code(check(&setup, &Who::Owner, held_already)),
+        Some(ErrorCode::Exists)
+    );
+    // `local://` makes a vault that is named with it, by a name that can be a
+    // file's; a plain name makes none.
+    let mut new = args("New");
+    new.scheme = Some("local".into());
+    assert_eq!(
+        check(&setup, &Who::Owner, new.clone()).unwrap().vault.id,
+        "New"
+    );
+    new.vault = "a/b".into();
+    assert!(check(&setup, &Who::Owner, new).is_err());
+    assert_eq!(
+        code(check(&setup, &Who::Owner, args("New"))),
+        Some(ErrorCode::NotFound)
+    );
+}
+
+#[test]
+fn the_owner_decides_before_the_value_is_made() {
+    let setup = providers(ProviderState::Ready, &["Work"]);
+    let mut first = args("Builds");
+    first.note = Some("for CI".into());
+    let id = asked(check(&setup, &me(), first));
+    let card = setup.secrets.requests(&Who::Owner)[0].clone();
+    let shown = card.save.unwrap();
+    assert_eq!(
+        (shown.title.as_str(), shown.vault.name.as_str()),
+        ("Deploy", "Builds")
+    );
+    assert_eq!(shown.fields, ["password"]);
+    let again = SecretSaveCheckArgs {
+        request: Some(id.clone()),
+        ..args("Builds")
+    };
+    // Undecided, or another's: no value is made.
+    assert_eq!(asked(check(&setup, &me(), again.clone())), id);
+    assert_eq!(
+        code(check(&setup, &Who::Agent(agent("c2")), again.clone())),
+        Some(ErrorCode::NotFound)
+    );
+    setup
+        .secrets
+        .decide(
+            &Who::Owner,
+            &DecideArgs {
+                request: id.clone(),
+                allow: true,
+                scope: None,
+                minutes: None,
+                vault: Some("v-a".into()),
+                value: None,
+            },
+        )
+        .unwrap();
+    // The value is for what the owner was asked, nothing else.
+    for change in [
+        SecretSaveCheckArgs {
+            title: "Other".into(),
+            ..again.clone()
+        },
+        SecretSaveCheckArgs {
+            fields: vec!["token".into()],
+            ..again.clone()
+        },
+    ] {
+        let text = words(check(&setup, &me(), change));
+        assert!(text.contains("asked to save “Deploy”"), "{text}");
+    }
+    // Locked since: still no value.
+    *setup.state.lock().unwrap() = ProviderState::Locked;
+    assert_eq!(
+        code(check(&setup, &me(), again.clone())),
+        Some(ErrorCode::Locked)
+    );
+    *setup.state.lock().unwrap() = ProviderState::Ready;
+    let allowed = check(&setup, &me(), again.clone()).unwrap();
+    assert_eq!((allowed.vault.id.as_str(), allowed.held), ("v-a", false));
+    assert_eq!(allowed.request.as_deref(), Some(id.as_str()));
+    let made = SaveAsk {
+        request: Some(id.clone()),
+        ..plain("Builds")
+    };
+    let (reference, _, granted) = setup.secrets.save(&me(), made, &stop()).unwrap();
+    assert_eq!(reference.to_string(), "test://Agents/Deploy");
+    assert!(matches!(granted, GrantedBy::Grant { .. }));
+    // Used: another run makes no value.
+    assert_eq!(code(check(&setup, &me(), again)), Some(ErrorCode::Expired));
+    assert_eq!(saved(&setup).len(), 1);
+}
+
+#[test]
+fn a_denied_or_revoked_request_makes_no_value() {
+    let setup = providers(ProviderState::Ready, &["Work"]);
+    let again = |id: &str| SecretSaveCheckArgs {
+        request: Some(id.to_owned()),
+        ..args("Builds")
+    };
+    let id = asked(check(&setup, &me(), args("Builds")));
+    decide(&setup, &id, false, None);
+    assert_eq!(
+        code(check(&setup, &me(), again(&id))),
+        Some(ErrorCode::Denied)
+    );
+    let id = asked(check(&setup, &me(), args("Builds")));
+    let grant = decide(&setup, &id, true, None).unwrap();
+    setup.secrets.revoke(&Who::Owner, &grant).unwrap();
+    assert_eq!(
+        code(check(&setup, &me(), again(&id))),
+        Some(ErrorCode::Expired)
+    );
+    // Revoked while the command ran: nothing is saved, and the value waits.
+    let made = SaveAsk {
+        request: Some(id),
+        ..plain("Builds")
+    };
+    let text = words(setup.secrets.save(&me(), made, &stop()));
+    assert!(text.starts_with("secrets_expired: "), "{text}");
+    kept(&text);
+    assert!(saved(&setup).is_empty());
+}
+
+#[test]
+fn a_save_that_fails_keeps_its_value_for_its_caller_alone() {
+    let setup = providers(ProviderState::Ready, &["Work"]);
+    policy(
+        &setup,
+        r#"agent_vaults = ["test://Agents", "test://Builds"]
+save_vaults = ["test://Agents"]"#,
+    );
+    *setup.fails.lock().unwrap() = Some(error(ErrorCode::Failed, "the store is down"));
+    let text = words(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    assert!(
+        text.starts_with("secrets_failed: the store is down; "),
+        "{text}"
+    );
+    assert!(!text.contains(VALUE));
+    let id = kept(&text);
+    let again = |vault: &str| SaveAsk {
+        request: Some(id.clone()),
+        held: Held::default(),
+        ..plain(vault)
+    };
+    let ahead = |vault: &str| SecretSaveCheckArgs {
+        request: Some(id.clone()),
+        ..args(vault)
+    };
+    // Another's, the owner's terminal included, is not found.
+    for other in [Who::Agent(agent("c2")), Who::Owner] {
+        assert_eq!(
+            code(check(&setup, &other, ahead("Agents"))),
+            Some(ErrorCode::NotFound)
+        );
+        assert_eq!(
+            code(setup.secrets.save(&other, again("Agents"), &stop())),
+            Some(ErrorCode::NotFound)
+        );
+    }
+    // The check says the worker holds it, so no command runs again, and still
+    // refuses a vault that takes no save.
+    assert!(check(&setup, &me(), ahead("Agents")).unwrap().held);
+    assert_eq!(
+        code(check(&setup, &me(), ahead("Private"))),
+        Some(ErrorCode::NotFound)
+    );
+    // A second failure keeps it under the same request.
+    let text = words(setup.secrets.save(&me(), again("Private"), &stop()));
+    assert_eq!(kept(&text), id);
+    // Another vault asks the owner as any save, the value on that card.
+    let card = asked(setup.secrets.save(&me(), again("Builds"), &stop()));
+    assert_ne!(card, id);
+    decide(&setup, &card, true, None);
+    let decided = SaveAsk {
+        request: Some(card),
+        held: Held::default(),
+        ..plain("Builds")
+    };
+    let (reference, ..) = setup.secrets.save(&me(), decided, &stop()).unwrap();
+    assert_eq!(reference.to_string(), "test://Builds/Deploy");
+    assert_eq!(saved(&setup), [("v-b".to_owned(), "Deploy".to_owned())]);
+    // Saved, so it is kept no more, and nothing was written down.
+    assert_eq!(
+        code(setup.secrets.save(&me(), again("Agents"), &stop())),
+        Some(ErrorCode::Expired)
+    );
+    assert!(!stored(&setup).contains(VALUE));
+}
+
+#[test]
+fn a_kept_value_ends_with_its_time_and_few_are_kept() {
+    let setup = setup();
+    let hold = SaveAsk {
+        hold: true,
+        ..plain("Agents")
+    };
+    let id = kept(&words(setup.secrets.save(&me(), hold.clone(), &stop())));
+    assert!(saved(&setup).is_empty(), "held, not saved");
+    let ahead = SecretSaveCheckArgs {
+        request: Some(id),
+        ..args("Agents")
+    };
+    assert!(check(&setup, &me(), ahead.clone()).unwrap().held);
+    setup.secrets.upkeep(now_ms() + REQUEST_LIFETIME_MS + 1);
+    assert_eq!(code(check(&setup, &me(), ahead)), Some(ErrorCode::Expired));
+    for _ in 0..16 {
+        kept(&words(setup.secrets.save(&me(), hold.clone(), &stop())));
+    }
+    let text = words(setup.secrets.save(&me(), hold.clone(), &stop()));
+    assert!(text.contains("the value is lost"), "{text}");
+    // Another agent's are its own.
+    kept(&words(setup.secrets.save(
+        &Who::Agent(agent("c2")),
+        hold,
+        &stop(),
+    )));
+}
+
+#[test]
+fn a_sandboxs_agent_saves_by_name_only_into_a_vault_its_project_gets_whole() {
+    let setup = providers(ProviderState::Locked, &[]);
+    policy(&setup, "agent_vaults = []");
+    let mut given = Given::default();
+    given.give_vault("test".into(), "v-b".into());
+    given.give_item("test".into(), "v-p".into(), "i-bank".into());
+    *setup.given.lock().unwrap() = given;
+    let sandboxed = Who::Agent(AgentRef {
+        sandbox: Some("pinebox".into()),
+        project: Some("pinebox".into()),
+        ..agent("sandbox:pinebox:c1")
+    });
+    let quiet = |vault: &str| SecretSaveCheckArgs {
+        ask: false,
+        ..args(vault)
+    };
+    let found = check(&setup, &sandboxed, quiet("Builds")).unwrap();
+    assert_eq!(found.vault.id, "v-b");
+    // One item of Private is its project's, the vault is not; bw is not at all.
+    let text = words(check(&setup, &sandboxed, quiet("Private")));
+    let none = words(check(&setup, &sandboxed, quiet("Nowhere")));
+    assert_eq!(text.replace("Private", "Nowhere"), none);
+    assert!(!text.contains("://") && !text.contains("bw"), "{text}");
+    // An agent beside the sandbox gets nothing of what the project gets.
+    assert_eq!(
+        code(check(&setup, &me(), quiet("Builds"))),
+        Some(ErrorCode::NotFound)
+    );
+}
+
+#[test]
+fn a_persons_agent_saves_by_name_into_what_the_admin_shares_after_a_card() {
+    let setup = providers(ProviderState::Ready, &["Team"]);
+    setup
+        .served
+        .lock()
+        .unwrap()
+        .retain(|(scheme, _)| scheme != "bw");
+    *setup.admin.lock().unwrap() = vec!["bw".into()];
+    policy(
+        &setup,
+        r#"agent_vaults = ["test://Agents"]
+save_vaults = ["test://Agents", "bw://Team"]
+yolo = true"#,
+    );
+    assert_eq!(check(&setup, &me(), args("Agents")).unwrap().request, None);
+    asked(check(&setup, &me(), args("Team")));
+    let card = setup.secrets.requests(&Who::Owner)[0].clone().save.unwrap();
+    assert_eq!(
+        (card.scheme.as_str(), card.vault.name.as_str()),
+        ("bw", "Team")
+    );
+    let text = words(check(&setup, &me(), args("Private")));
+    assert!(text.starts_with("secrets_not_found: "), "{text}");
+}

@@ -180,6 +180,7 @@ pub fn typed_methods() -> Vec<Typed> {
         pair::<s::SecretRequestArgs, s::SecretRequestAnswer>(s::SECRET_REQUEST),
         pair::<s::SecretRevealArgs, s::SecretRevealAnswer>(s::SECRET_REVEAL),
         pair::<s::SecretSaveArgs, s::SecretSaveAnswer>(s::SECRET_SAVE),
+        pair::<s::SecretSaveCheckArgs, s::SecretSaveCheckAnswer>(s::SECRET_SAVE_CHECK),
         pair::<NoArguments, s::RequestsAnswer>(s::SECRET_REQUESTS),
         pair::<s::DecideArgs, s::DecideAnswer>(s::SECRET_DECIDE),
         pair::<NoArguments, s::GrantsAnswer>(s::SECRET_GRANTS),

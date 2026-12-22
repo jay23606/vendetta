@@ -26,6 +26,7 @@ mod decide;
 mod policy_ops;
 mod reveal;
 mod save;
+mod save_target;
 use anyhow::{Result, bail, ensure};
 use requests::{Decision, Held, Open, Requests, Resolved};
 use std::{
@@ -338,13 +339,16 @@ pub(crate) struct Fill {
 /// What a save asks: `secret_save`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SaveAsk {
-    pub scheme: String,
+    /// `None`: the one provider with a vault of that name the caller sees.
+    pub scheme: Option<String>,
     pub vault: String,
     pub title: String,
     pub held: Held,
     pub reason: Option<String>,
     pub wait_ms: Option<u64>,
     pub request: Option<String>,
+    /// Only keep the values: see [`vendetta_protocol::secrets::SecretSaveArgs::hold`].
+    pub hold: bool,
 }
 
 /// What became of an [`Ask`].
@@ -575,7 +579,8 @@ impl Secrets {
         self.open_request_for(requester, items, None, ask, scopes, title)
     }
 
-    /// As [`Self::open_request`], for a save with its values held.
+    /// As [`Self::open_request`], for a save with its values held, or none
+    /// yet when it is asked for ahead of the command that mints them.
     pub(crate) fn open_request_for(
         &self,
         requester: Actor,
@@ -759,5 +764,7 @@ pub(crate) fn audit_items(items: &[Resolved]) -> Vec<AuditItem> {
 
 #[cfg(test)]
 mod plugin_tests;
+#[cfg(test)]
+mod save_tests;
 #[cfg(test)]
 mod tests;
