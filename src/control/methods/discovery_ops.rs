@@ -422,10 +422,15 @@ impl Control {
                     continue;
                 }
                 // Agents constantly start short-lived children. One that exited
-                // since the process listing cannot be an untracked live agent.
+                // since the process listing, reaped or not, cannot be an
+                // untracked live agent.
                 let command = match vendetta_protocol_rt::process::command_line(pid) {
                     Some(command) => command,
-                    None if !vendetta_protocol_rt::process::alive(pid) => continue,
+                    None if !vendetta_protocol_rt::process::alive(pid)
+                        || vendetta_protocol_rt::process::zombie(pid) =>
+                    {
+                        continue;
+                    }
                     None => bail!("A pane process is unreadable during scheduling discovery"),
                 };
                 if let Some(harness) =

@@ -125,6 +125,10 @@ struct VnodeWithPath {
 
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
 
+/// `proc_pidinfo`'s argument that has it find a process that ended and is not
+/// reaped yet; without it such a one reads as gone.
+const ENDED_TOO: u64 = 1;
+
 fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
     // SAFETY: an all-zero proc_bsdinfo is valid, and the kernel writes at
     // most `size` bytes into it.
@@ -134,7 +138,7 @@ fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
         libc::proc_pidinfo(
             pid as c_int,
             libc::PROC_PIDTBSDINFO,
-            0,
+            ENDED_TOO,
             (&mut info as *mut libc::proc_bsdinfo).cast(),
             size,
         )
@@ -162,13 +166,25 @@ pub fn started_ms(start: &str) -> Option<i64> {
 
 /// `SZOMB` from `<sys/proc.h>`.
 const ZOMBIE: u32 = 5;
+/// `PROC_FLAG_INEXIT` from `<sys/proc_info.h>`: exiting, its memory and files
+/// going, its status not yet [`ZOMBIE`].
+const EXITING: u32 = 4;
+
+/// Whether a process has ended, or is past running any more; none when there
+/// is none. Its short info answers for another user's, a setuid `ps` included.
+fn ended(pid: u32) -> Option<bool> {
+    let (status, flags) = match bsd(pid) {
+        Some(info) => (info.pbi_status, info.pbi_flags),
+        None => short(pid).map(|info| (info.pbsi_status, info.pbsi_flags))?,
+    };
+    Some(status == ZOMBIE || flags & EXITING != 0)
+}
 
 pub fn running_start(pid: u32) -> Option<String> {
-    let info = bsd(pid)?;
-    if info.pbi_status == ZOMBIE {
+    if ended(pid)? {
         return Some(String::new());
     }
-    let micros = start_micros(&info)?;
+    let micros = start_micros(&bsd(pid)?)?;
     Some(if micros > 0 {
         micros.to_string()
     } else {
@@ -177,7 +193,7 @@ pub fn running_start(pid: u32) -> Option<String> {
 }
 
 pub fn zombie(pid: u32) -> bool {
-    bsd(pid).is_some_and(|info| info.pbi_status == ZOMBIE)
+    ended(pid) == Some(true)
 }
 
 /// A process without a controlling terminal has `NODEV` as its terminal.
@@ -331,7 +347,7 @@ fn short(pid: u32) -> Option<libc::proc_bsdshortinfo> {
         libc::proc_pidinfo(
             pid as c_int,
             libc::PROC_PIDT_SHORTBSDINFO,
-            0,
+            ENDED_TOO,
             (&mut info as *mut libc::proc_bsdshortinfo).cast(),
             size,
         )
