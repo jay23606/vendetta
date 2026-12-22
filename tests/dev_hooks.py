@@ -61,7 +61,8 @@ def main():
                 'T=$(mktemp -d)\nrm -rf "$T"', 'rm -rf $(cat list)', 'bash -c "cd a; rm -r b*"',
                 'cd a; echo "one\ntwo"; rm -f out/*', 'cd a; if [ -d b ]; then rm -f b/*; fi',
                 'for f in $all; do rm -rf "$f"; done', 'cd a; { rm -f b/*; }', 'rm -rf \\\n  "$X"',
-                'cd a # note\nrm -f b/*', 'O=out; cd a; rm -f $O/*')
+                'cd a # note\nrm -f b/*', 'O=out; cd a; rm -f $O/*',
+                'cat <<< hi\ncd a; rm -f b/*', 'rm -rf "$HOME/x"', 'rm -rf `cat list`')
     for command in removals:
         for env in (ENV, {**ENV, 'VENDETTA_IN_SLICE': '1'}):
             out = run('pre-tool', json.dumps({'tool_name': 'Bash', 'tool_input': {'command': command}}), env=env)
@@ -71,6 +72,7 @@ def main():
                     'cd a && rm b.py', 'cd a; rm -r b', 'rm -rf "${T:?}/build"', 'T=/tmp/x; rm -rf "$T"',
                     'M=/tmp/x; W=$M-wt/a; rm -rf $W',
                     'O=/tmp/x\ncd a\nrm -f ${O}/*.png', 'rm -rf $F/target/results',
+                    'rm -rf ~/projects/trees/$W', 'rm -f /tmp/shots/after/$n-*.png',
                     'cd /a && rm -f /b/c 2>/dev/null', 'rm -rf /b/c > "$LOG" 2>&1',
                     "cat <<'EOF' > x.sh\ncd a; rm -rf b*\nEOF", 'cd a && git rm b*', 'cd a; grep "rm -rf $x" b',
                     'cd a; rm b # and *\nls *', 'cd a; rm "b'):

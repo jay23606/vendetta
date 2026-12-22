@@ -44,7 +44,7 @@ def words(command):
                 body_end = None
             continue
         lines.append(line)
-        heredoc = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
+        heredoc = re.search(r"(?<!<)<<(?!<)-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
         if heredoc:
             body_end = heredoc.group(1)
     for line in lines:
@@ -117,7 +117,8 @@ def refused(command, depth=0):
 
 
 def script_steps(command):
-    """Each step's words, a quote spanning lines and all, heredoc bodies left out."""
+    """Each step's words, a quote spanning lines and all, heredoc bodies left out. A quoted
+    word starting with `#` hides the rest of its line; an apostrophe in a trailing comment, all."""
     lines, body_end = [], None
     for line in command.replace('\\\n', ' ').split('\n'):
         if body_end is not None:
@@ -126,7 +127,7 @@ def script_steps(command):
             continue
         if not line.lstrip().startswith('#'):
             lines.append(line)
-        heredoc = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
+        heredoc = re.search(r"(?<!<)<<(?!<)-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
         if heredoc:
             body_end = heredoc.group(1)
     lexer = shlex.shlex('\n'.join(lines), posix=True, punctuation_chars=';&|()\n')
@@ -198,9 +199,9 @@ def unclear_removal(command, depth=0):
                 globbed = bool(re.search(r'[*?\[]', re.sub(r'\$\{[^}]*\}', '', path)))
                 if moved and globbed and not path.startswith(('/', '~', '$')):
                     return '`rm` of a relative glob after `cd`. ' + REMOVAL
-                below = [part for part in re.split(r'\$(?:\{[^}]*\}|\w+|\(.*\))?', path)[-1].split('/') if part]
-                if '$' in path and ':?' not in path and (recursive or globbed) \
-                        and len(below) < (3 if globbed else 2):
+                left = [part for part in re.sub(r'\$(?:\{[^}]*\}|\w+|\(.*\)|\$)?', '', path).split('/') if part]
+                if (recursive or globbed) and ('`' in path or '$' in path and ':?' not in path
+                                               and len(left) < (3 if globbed else 2)):
                     return '`rm` of a path held in a variable. ' + REMOVAL
     return None
 

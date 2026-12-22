@@ -35,4 +35,4 @@ This repository's own hooks for the agents working in it. One checker,
 
 ## Validation
 
-The tests here are `nightly`: run them by hand after a change.
+`tests/*dev_hooks.py` are `nightly`: run them after a change.
