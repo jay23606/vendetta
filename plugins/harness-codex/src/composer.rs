@@ -15,9 +15,10 @@ const RULE: &str = "\u{2500}";
 const MARKS: &[&str] = &["\u{203a}", "\u{bb}"];
 /// The columns from there to its text.
 const INDENT: usize = 2;
-/// What an empty composer says, dim, while it takes what is typed: no text in
-/// it is dim.
+/// What an empty composer says, dim: no text in it is dim.
 const EMPTY: &[&str] = &["Ask Codex to do anything", "Ask a follow-up question"];
+/// What the last line under it says while the transcript is browsed.
+const BROWSING: &str = "Browsing";
 /// What stands for a paste too long to show.
 const LONG_PASTE: &str = "[Pasted Content ";
 /// The rows the composer shows at least before it scrolls.
@@ -25,15 +26,28 @@ const SCROLLS: usize = 3;
 /// The most rows Codex draws under it.
 const UNDER: usize = 4;
 
-/// The composer that takes what is typed.
+/// A composer as it is drawn.
 pub(crate) struct Composer {
     /// The rows of its text.
     rows: Vec<String>,
     /// What is under it.
     pub(crate) under: Vec<String>,
-    /// The cursor is in it, not hidden as while the transcript is browsed.
+    /// The cursor is in it, not hidden.
     keyed: bool,
     empty: bool,
+}
+
+impl Composer {
+    /// Whether what is pasted goes into it: it has the keys, or takes them back
+    /// as the transcript is browsed. A dialog floating over it hides the cursor
+    /// too.
+    fn takes(&self) -> bool {
+        let browsed = |line: &String| {
+            let rest = line.trim().strip_prefix(BROWSING);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        };
+        self.keyed || self.under.last().is_some_and(browsed)
+    }
 }
 
 /// A cell: its character, none behind a wide one, on its background.
@@ -169,8 +183,8 @@ impl<'a> Screen<'a> {
     }
 }
 
-/// The composer on `drawn` that takes what is typed: the one the cursor is in,
-/// or, while none shows, the one that says so.
+/// The composer on `drawn`: the one the cursor is in, or, while none shows, the
+/// empty one that says so.
 pub(crate) fn composer(drawn: &Drawn) -> Option<Composer> {
     let screen = Screen::of(drawn);
     let Some((column, row)) = drawn.cursor.map(|(x, y)| (usize::from(x), usize::from(y))) else {
@@ -194,12 +208,12 @@ pub(crate) fn composer(drawn: &Drawn) -> Option<Composer> {
 }
 
 /// Whether `text` is all that the composer that has the keys on `drawn` holds,
-/// unsent, or the one that takes what is typed holds nothing; none for
+/// unsent, or the one that takes what is pasted holds nothing; none for
 /// anything else.
 pub(crate) fn typed(drawn: &Drawn, text: &str) -> Option<Typed> {
     let composer = composer(drawn)?;
     if composer.empty {
-        return Some(Typed::Absent);
+        return composer.takes().then_some(Typed::Absent);
     }
     let (text, length) = (solid(text), text.chars().count());
     // Its arrows say it is scrolled.

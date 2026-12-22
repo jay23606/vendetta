@@ -81,9 +81,8 @@ fn an_empty_composer_takes_what_is_typed() {
             // At the highest effort, and with the stars one of its models has.
             ("» \0~Ask Codex to do anything~", true),
             ("› \0~Ask Codex to do anything~    ✦", true),
-            // While the transcript is browsed the cursor is hidden, and a
-            // paste goes back to the composer.
-            ("› ~Ask Codex to do anything~", true),
+            // Something floats over it.
+            ("› ~Ask Codex to do anything~", false),
             // Typed by the owner, or beside what has the keys, or a command
             // for the shell.
             ("› Ask Codex to do anything\0", false),
@@ -97,10 +96,21 @@ fn an_empty_composer_takes_what_is_typed() {
             assert_eq!(holds == Some(Typed::Absent), takes, "{form:?} {row}");
             assert_ne!(holds, Some(Typed::InPrompt), "{form:?} {row}");
         }
+        let hidden = holding(&["› ~Ask Codex to do anything~"]);
         // A search has the cursor in the line under it.
-        let search = holding(&["› ~Ask Codex to do anything~"]);
-        let search = search.replace("  gpt-6 · ~/app · BETA", "  Find: \0");
+        let search = hidden.replace("  gpt-6 · ~/app · BETA", "  Find: \0");
         assert_eq!(typed(&drawn(form, &search), "x"), None, "{form:?}");
+        // While the transcript is browsed the cursor is hidden, and a paste
+        // goes back to the composer.
+        for hints in [" transcript · ↑↓/jk scroll · esc back", " · esc", ""] {
+            let browsed = hidden.replace("← for agents", &format!("Browsing{hints}"));
+            let holds = typed(&drawn(form, &browsed), "x");
+            assert_eq!(holds, Some(Typed::Absent), "{form:?} {hints}");
+        }
+        // Nor does it take one while a dialog floats over the conversation.
+        let dialog = "          Enable memories?\n\n        › 1. Yes, enable\n          2. Not now\n\n          enter select · esc back";
+        let floating = hidden.replace("• It says", dialog);
+        assert_eq!(typed(&drawn(form, &floating), "x"), None, "{form:?}");
     }
 }
 
