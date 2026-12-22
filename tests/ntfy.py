@@ -94,7 +94,7 @@ app_links = true
             control.call('subscribe', {'topics': ['notifications']})
             sent = test()
             assert sent.returncode == 0, (sent.stdout, sent.stderr)
-            assert 'all configured backends' in sent.stdout, sent.stdout
+            assert 'delivered through ntfy' in sent.stdout, sent.stdout
             [post] = posted()
             assert post['path'] == '/owned-topic', post
             assert post['headers'].get('authorization') == f'Bearer {TOKEN}', post['headers'].keys()
