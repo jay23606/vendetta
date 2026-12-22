@@ -106,13 +106,13 @@ fn launch_environment(
     destination: &LaunchDestination<'_>,
 ) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
     let mut environment = session_environment(public, destination)?;
-    environment.retain(|(name, _)| name != TERM && !SSH_KEYS.iter().any(|key| name == key));
+    environment.retain(|(name, _)| !SSH_KEYS.iter().any(|key| name == key));
     Ok(environment)
 }
 
-/// tmux names its own in each pane: the terminal the server was started from may have
-/// one this host's tmux cannot use, and the pane's gate runs tmux.
-const TERM: &str = "TERM";
+/// What tmux sets in each pane itself. The terminal the server was started from has its
+/// own, which this host's tmux, run by the pane's gate, may not know.
+const TERMINAL_KEYS: [&str; 4] = ["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"];
 
 /// What says a process runs in an SSH session. Agents run on this host, not
 /// in the session of the client that last attached (a phone over SSH): agy
@@ -282,7 +282,7 @@ fn inherit_environment(
                         .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
                     || key == b"TMUX"
                     || key == b"TMUX_PANE"
-                    || key == TERM.as_bytes()
+                    || TERMINAL_KEYS.iter().any(|name| key == name.as_bytes())
                     || environment.iter().any(|(name, _)| name.as_bytes() == key)
                 {
                     continue;
@@ -306,6 +306,9 @@ fn environment_options(
     args: &mut Vec<std::ffi::OsString>,
 ) {
     for (key, value) in environment {
+        if TERMINAL_KEYS.iter().any(|name| key == name) {
+            continue;
+        }
         let mut assignment = key.clone();
         assignment.push("=");
         assignment.push(value);
@@ -846,7 +849,10 @@ mod tests {
             socket: dir.path().join("tmux-test").join("default"),
         };
         let told = dir.path().join("term");
-        let tell = format!("printf %s \"$TERM\" > '{}'; sleep 30", told.display());
+        let tell = format!(
+            "echo \"$TERM $TERM_PROGRAM\" > '{}'; sleep 30",
+            told.display()
+        );
         let place = |command: &[&str]| {
             launch(
                 &tmux,
@@ -857,11 +863,21 @@ mod tests {
             )
         };
         let first = place(&["sleep", "30"]);
-        let set = tmux.call(&["set-environment", "-g", "TERM", "unknown-terminal"]);
+        let set = tmux.call(&[
+            "set-environment",
+            "-g",
+            "TERM",
+            "unknown-terminal",
+            ";",
+            "set-environment",
+            "-g",
+            "TERM_PROGRAM",
+            "unknown-program",
+        ]);
         let second = place(&["sh", "-c", &tell]);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut term = String::new();
-        while term.is_empty() && std::time::Instant::now() < deadline {
+        while !term.ends_with('\n') && std::time::Instant::now() < deadline {
             term = std::fs::read_to_string(&told).unwrap_or_default();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -870,7 +886,7 @@ mod tests {
         first.unwrap();
         set.unwrap();
         second.unwrap();
-        assert_eq!(term, own.unwrap().trim());
+        assert_eq!(term, format!("{} tmux\n", own.unwrap().trim()));
     }
     #[test]
     fn a_second_agent_in_a_project_splits_its_agents_tab_and_both_are_listed() {
@@ -1029,7 +1045,6 @@ mod tests {
         run(&["set-environment", "-t", "work", "-r", "VENDETTA_TEST_GONE"]);
         // A phone's SSH attach leaves its session's mark; agents never take it.
         run(&["set-environment", "-t", "work", "SSH_CONNECTION", "1 2 3 4"]);
-        run(&["set-environment", "-g", "TERM", "unknown-terminal"]);
         let session = String::from_utf8(
             tmux.command()
                 .args(["display-message", "-p", "-t", "work", "#{session_id}"])
@@ -1057,7 +1072,6 @@ mod tests {
         };
         assert_eq!(get("VENDETTA_TEST_KEPT").as_deref(), Some("global"));
         assert_eq!(get("SSH_CONNECTION"), None);
-        assert_eq!(get("TERM"), None);
         assert_eq!(get("VENDETTA_TEST_OVER").as_deref(), Some(value));
         assert_eq!(get("VENDETTA_TEST_GONE"), None);
         assert!(environment.iter().all(|(key, _)| key != "TMUX"));
