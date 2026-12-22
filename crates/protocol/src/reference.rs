@@ -14,6 +14,34 @@ pub use vendetta_app_wire::conversation::{
     ANCHOR_LEN, HASH_LEN, conversation_hash, key_hash, link_hashes, names, opened, reply_anchor,
 };
 
+/// The name of this very conversation in this place, which its session's copies
+/// elsewhere never share: a chat's `fleet_key`, and what an alert opens. `key`
+/// is as this worker lists it, `own` this worker's id at its coordinator.
+///
+/// With an id, every endpoint of the fleet gives the same name. Without one the
+/// name tells apart all this worker lists: its own agent, each sandbox's, and
+/// each person's, and none of them is [`conversation_hash`], which links use
+/// for them all. It cannot say which worker it is of, which only a fleet asks.
+///
+/// Joining, leaving, and joining again each change `own`, and the name with it:
+/// whoever keeps one takes it again when the id read changes, and an id not
+/// read yet is not `None`.
+pub fn place_hash(key: &str, own: Option<&str>) -> String {
+    key_hash(&crate::keys::place_key(key, own))
+}
+
+/// Each hash a link may name `key`'s conversation by on worker `own`: every
+/// [`link_hashes`], and its [`place_hash`], also the one from before the worker
+/// joined, as an alert still on a phone has it.
+pub fn hashes_here(key: &str, own: Option<&str>) -> impl Iterator<Item = String> {
+    link_hashes(key).chain([place_hash(key, own), place_hash(key, None)])
+}
+
+/// Whether a link's `hash` names the conversation `key` of worker `own`.
+pub fn names_here(key: &str, own: Option<&str>, hash: &str) -> bool {
+    !key.is_empty() && hashes_here(key, own).any(|name| name.eq_ignore_ascii_case(hash))
+}
+
 /// A parsed reference: a conversation, and maybe one final reply in it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Reference {
@@ -99,6 +127,42 @@ mod tests {
         }
         assert_eq!(conversation_hash(key).len(), HASH_LEN);
         assert_eq!(reply_anchor("Done.").len(), ANCHOR_LEN);
+    }
+
+    /// The host's own agent, its session's copies in a sandbox and on another
+    /// worker, and one a person shares: no two places share a name, joined or
+    /// not, and none is the one links use.
+    #[test]
+    fn a_place_names_its_conversation_alone_joined_or_not() {
+        let own = crate::serialized_key("conversation", &["claude", "s"]);
+        let boxed = crate::sandbox_key("shop", &own).unwrap();
+        let shared = crate::peer_key("ana", &boxed).unwrap();
+        let (a, b) = ("90f3161ee73892d5", "55e5406ca6170074");
+        let theirs = crate::worker_key(b, &own).unwrap();
+        let mut all = Vec::new();
+        for joined in [None, Some(a)] {
+            let names = [&own, &boxed, &shared, &theirs].map(|key| place_hash(key, joined));
+            for (at, name) in names.iter().enumerate() {
+                assert!(!names[..at].contains(name), "{joined:?} {at}");
+                assert_ne!(*name, conversation_hash(&own), "{joined:?} {at}");
+            }
+            all.push(names);
+        }
+        // Another worker's agent is named here as it names itself; the worker's
+        // own change with its id.
+        assert_eq!(all[1][3], place_hash(&own, Some(b)));
+        assert_eq!(all[0][2..], all[1][2..]);
+        assert_ne!(all[0][0], all[1][0]);
+
+        // An alert opens its agent's chat, one from before joining too, and no copy's.
+        for alert in [&all[0][0], &all[1][0]] {
+            assert!(names_here(&own, Some(a), alert));
+            assert!(!names_here(&boxed, Some(a), alert));
+            assert!(!names_here(&theirs, Some(a), alert));
+        }
+        for key in [&own, &boxed, &theirs] {
+            assert!(names_here(key, Some(a), &conversation_hash(&own)));
+        }
     }
 
     #[test]

@@ -12,7 +12,8 @@ pub(super) const METHODS: &[Method] = &[("check_links", check_links)];
 /// The most links one reply is checked for, and of text read.
 const MAX_LINKS: usize = 32;
 const MAX_TEXT: usize = 256 * 1024;
-/// How long the whole check takes at most: what is left unread passes.
+/// How long the whole check takes at most: what is unsure then passes. The
+/// harnesses' hooks that ask give up after 3 s and hear nothing.
 const BUDGET: Duration = Duration::from_millis(2500);
 /// Final replies `read_agent_history` returns at most.
 const HISTORY: usize = 60;
@@ -20,67 +21,76 @@ const HISTORY_METHOD: &str = "read_agent_history";
 
 fn check_links(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let CheckLinks { text } = serde_json::from_value(arguments)?;
-    let deadline = Instant::now() + BUDGET;
+    let deadline = Instant::now() + vendetta_protocol::deadline("CHECK_LINKS", BUDGET);
     let mut end = text.len().min(MAX_TEXT);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    // This worker's own answer first, for every link: another worker is asked
-    // only of what is not here, and one that hangs holds back no other word.
-    let mut found = Vec::new();
-    let mut here = Listing::Unread;
-    for link in links(&text[..end]).into_iter().take(MAX_LINKS) {
-        if Instant::now() >= deadline {
-            break;
-        }
-        let judged = judge(control, &link, &mut here, deadline);
-        if !matches!(judged, Judged::Passes) {
-            found.push((link, judged));
-        }
-    }
-    let mut there = Listing::Unread;
-    let mut unresolved = Vec::new();
-    for (link, judged) in found {
-        let reason = match judged {
-            Judged::Passes => None,
-            Judged::Broken(why) => Some(why),
-            Judged::NotHere(parsed, why) => {
-                (!opens_elsewhere(control, &parsed, &mut there, deadline)).then(|| why.to_owned())
-            }
-        };
-        if let Some(reason) = reason {
-            unresolved.push(Unresolved { link, reason });
-        }
-    }
+    let mut links = links(&text[..end]);
+    links.truncate(MAX_LINKS);
+    // Every wait on a sandbox, a person, or the coordinator ends by then.
+    let unresolved = vendetta_protocol_rt::deadline::by(deadline, || unresolved(control, links));
     Ok(serde_json::to_value(Links { unresolved })?)
 }
 
-/// What this worker alone says of a link.
+/// The surely broken of `links`. What this worker says of each comes before
+/// anything that may wait, so no such answer is lost to one that hangs.
+fn unresolved(control: &mut Control, links: Vec<String>) -> Vec<Unresolved> {
+    let mut here = None;
+    let judged: Vec<(String, Judged)> = links
+        .into_iter()
+        .map(|link| {
+            let judged = judge(control, &link, &mut here);
+            (link, judged)
+        })
+        .collect();
+    let mut there = None;
+    judged
+        .into_iter()
+        .filter_map(|(link, judged)| {
+            let (parsed, why) = match judged {
+                Judged::Passes => return None,
+                Judged::Broken(reason) => return Some(Unresolved { link, reason }),
+                Judged::NotHere(parsed, why) => (parsed, why),
+                Judged::Reply(parsed, ids) => {
+                    let lacks = reply_lacks(&parsed, &ids, |args| {
+                        control.call_here(HISTORY_METHOD, args)
+                    });
+                    if !lacks {
+                        return None;
+                    }
+                    (parsed, NO_REPLY)
+                }
+            };
+            (!opens_elsewhere(control, &parsed, &mut there)).then(|| Unresolved {
+                link,
+                reason: why.to_owned(),
+            })
+        })
+        .collect()
+}
+
+const NO_REPLY: &str = "that conversation has no such reply";
+
+/// What this worker says of a link without waiting on anything else.
 enum Judged {
     /// It opens something, or nothing sure can be said.
     Passes,
     /// It surely opens nothing, and why.
     Broken(String),
-    /// A conversation link that opens nothing here, and why it opens nothing
-    /// at all once no other worker has it.
+    /// It opens nothing here, and why it opens nothing at all once no other
+    /// worker has it.
     NotHere(reference::Reference, &'static str),
+    /// A reply of the conversations with these handles, one of them a
+    /// sandbox's or a person's, which is asked for it.
+    Reply(reference::Reference, Vec<Value>),
 }
 
-/// Conversations as one place lists them, read once.
-enum Listing {
-    Unread,
-    /// Not all of them could be read.
-    Partly(Vec<Value>),
-    Whole(Vec<Value>),
-}
-
-impl Listing {
-    fn entries(&self) -> &[Value] {
-        match self {
-            Self::Unread => &[],
-            Self::Partly(entries) | Self::Whole(entries) => entries,
-        }
-    }
+/// Conversations as one place lists them.
+struct Listing {
+    entries: Vec<Value>,
+    /// Whether those are all of them.
+    whole: bool,
 }
 
 /// Each distinct `vendetta://` link in `text`, as written: a Markdown link's
@@ -109,8 +119,9 @@ pub(crate) fn links(text: &str) -> Vec<String> {
     found
 }
 
-/// What this worker, its sandboxes and its people say of `link`.
-fn judge(control: &mut Control, link: &str, here: &mut Listing, deadline: Instant) -> Judged {
+/// What this worker, its sandboxes and its people, as it last read them, say
+/// of `link`; `here` keeps their listing for the next.
+fn judge(control: &mut Control, link: &str, here: &mut Option<Listing>) -> Judged {
     let lower = link.to_ascii_lowercase();
     if lower.starts_with(reference::PREFIX) {
         let Some(parsed) = reference::parse(link) else {
@@ -120,14 +131,11 @@ fn judge(control: &mut Control, link: &str, here: &mut Listing, deadline: Instan
                     .into(),
             );
         };
-        if matches!(here, Listing::Unread) {
-            *here = conversations(control).map_or(Listing::Partly(Vec::new()), Listing::Whole);
-        }
-        // Unread, nothing is sure.
-        let Listing::Whole(entries) = &*here else {
+        let here = here.get_or_insert_with(|| conversations(control));
+        if !here.whole {
             return Judged::Passes;
-        };
-        let named = named(entries, &parsed);
+        }
+        let named = named(&here.entries, &parsed);
         if named.is_empty() {
             // A sandbox lists its own agents only: the link may open on its host.
             return match vendetta_instance::var_os(vendetta_protocol::SANDBOX_ENV) {
@@ -135,10 +143,21 @@ fn judge(control: &mut Control, link: &str, here: &mut Listing, deadline: Instan
                 None => Judged::NotHere(parsed, "no conversation Vendetta knows has it"),
             };
         }
-        return if reply_lacks(&parsed, &named, deadline, |id| {
-            control.call_here(HISTORY_METHOD, json!({"id": id, "limit": HISTORY}))
+        if parsed.anchor.is_none() {
+            return Judged::Passes;
+        }
+        let ids = named.iter().map(|entry| entry["id"].clone()).collect();
+        let own = |entry: &&Value| {
+            let key = entry["conversation_key"].as_str().unwrap_or_default();
+            vendetta_protocol::conversation_identity(key).is_some()
+        };
+        if !named.iter().all(own) {
+            return Judged::Reply(parsed, ids);
+        }
+        return if reply_lacks(&parsed, &ids, |args| {
+            control.call_here(HISTORY_METHOD, args)
         }) {
-            Judged::NotHere(parsed, "that conversation has no such reply")
+            Judged::NotHere(parsed, NO_REPLY)
         } else {
             Judged::Passes
         };
@@ -168,67 +187,64 @@ fn judge(control: &mut Control, link: &str, here: &mut Listing, deadline: Instan
 }
 
 /// Whether another worker's conversation is what a link names, or may be: one
-/// that does not answer in time leaves it unsure.
+/// that does not answer in time leaves it unsure. `there` keeps their listing.
 fn opens_elsewhere(
     control: &mut Control,
     parsed: &reference::Reference,
-    there: &mut Listing,
-    deadline: Instant,
+    there: &mut Option<Listing>,
 ) -> bool {
     use crate::worker::fleet;
-    if matches!(there, Listing::Unread) {
+    let there = there.get_or_insert_with(|| {
         let (entries, whole) = if control.sees_fleet() {
-            fleet::conversations(control, deadline)
+            fleet::conversations(control)
         } else {
             let alone = !vendetta_projects::projects::registry::coordinated();
             (Vec::new(), alone)
         };
-        *there = if whole {
-            Listing::Whole(entries)
-        } else {
-            Listing::Partly(entries)
-        };
+        Listing { entries, whole }
+    });
+    if !there.whole {
+        return true;
     }
-    let named = named(there.entries(), parsed);
-    if named.is_empty() {
-        return !matches!(there, Listing::Whole(_));
-    }
-    !reply_lacks(parsed, &named, deadline, |id| {
-        let args = json!({"id": id, "limit": HISTORY});
-        fleet::read_by(control, HISTORY_METHOD, &args, deadline)
-    }) || !matches!(there, Listing::Whole(_))
+    let ids: Vec<Value> = named(&there.entries, parsed)
+        .iter()
+        .map(|entry| entry["id"].clone())
+        .collect();
+    !ids.is_empty()
+        && !reply_lacks(parsed, &ids, |args| {
+            fleet::read_by(control, HISTORY_METHOD, &args)
+        })
 }
 
-/// The handles of the conversations `parsed` names: two places may hold it,
-/// after a move.
-fn named(entries: &[Value], parsed: &reference::Reference) -> Vec<Value> {
+/// The conversations `parsed` names: two places may hold it, after a move.
+fn named<'a>(entries: &'a [Value], parsed: &reference::Reference) -> Vec<&'a Value> {
+    let own = vendetta_base::enrollment::worker_id();
     entries
         .iter()
         .filter(|entry| {
             entry["conversation_key"]
                 .as_str()
-                .is_some_and(|key| reference::names(key, &parsed.hash))
+                .is_some_and(|key| reference::names_here(key, own.as_deref(), &parsed.hash))
         })
-        .map(|entry| entry["id"].clone())
         .collect()
 }
 
 /// Whether `parsed` names a reply that none of the conversations `ids` has:
-/// false when any may have it.
+/// false when any may have it. `history` reads one's final replies.
 fn reply_lacks(
     parsed: &reference::Reference,
     ids: &[Value],
-    deadline: Instant,
-    mut history: impl FnMut(&Value) -> Result<Value>,
+    mut history: impl FnMut(Value) -> Result<Value>,
 ) -> bool {
     let Some(anchor) = &parsed.anchor else {
         return false;
     };
+    let out_of_time = || vendetta_protocol_rt::deadline::left().is_some_and(|left| left.is_zero());
     ids.iter().all(|id| {
-        if id.is_null() || Instant::now() >= deadline {
+        if id.is_null() || out_of_time() {
             return false;
         }
-        let Ok(history) = history(id) else {
+        let Ok(history) = history(json!({"id": id, "limit": HISTORY})) else {
             return false;
         };
         let Some(messages) = history["messages"].as_array() else {
@@ -244,20 +260,25 @@ fn reply_lacks(
 
 /// Every live and recorded conversation of this worker, its sandboxes and its
 /// people that the caller may see, with its handle.
-fn conversations(control: &mut Control) -> Option<Vec<Value>> {
-    let live = control.call_here("list_agents", json!({})).ok()?;
-    let history = control
-        .call_here("list_history", json!({"limit": 2000}))
-        .ok()?;
-    Some(
-        live["agents"]
-            .as_array()
-            .into_iter()
-            .chain(history["entries"].as_array())
-            .flatten()
-            .cloned()
-            .collect(),
-    )
+fn conversations(control: &mut Control) -> Listing {
+    let mut listing = Listing {
+        entries: Vec::new(),
+        whole: true,
+    };
+    for (method, args, list) in [
+        ("list_agents", json!({}), "agents"),
+        ("list_history", json!({"limit": 2000}), "entries"),
+    ] {
+        match control.call_here(method, args) {
+            Ok(mut read) => {
+                if let Value::Array(entries) = read[list].take() {
+                    listing.entries.extend(entries);
+                }
+            }
+            Err(_) => listing.whole = false,
+        }
+    }
+    listing
 }
 
 #[cfg(test)]

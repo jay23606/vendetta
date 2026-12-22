@@ -123,12 +123,19 @@ impl Coordinator {
     pub(crate) fn restore(&self) {
         self.relay.cut(false);
     }
+
+    /// Its workers' links stay open and carry nothing, as with a frozen
+    /// coordinator, until `held` is false.
+    pub(crate) fn hold(&self, held: bool) {
+        self.relay.held.store(held, Ordering::Release);
+    }
 }
 
 /// A loopback TCP relay to the coordinator's listener that can be cut.
 struct Relay {
     address: std::net::SocketAddr,
     cut: AtomicBool,
+    held: AtomicBool,
     open: Mutex<Vec<TcpStream>>,
 }
 
@@ -138,6 +145,7 @@ impl Relay {
         let relay = Arc::new(Self {
             address: listener.local_addr().unwrap(),
             cut: AtomicBool::new(false),
+            held: AtomicBool::new(false),
             open: Mutex::new(Vec::new()),
         });
         let shared = relay.clone();
@@ -161,12 +169,16 @@ impl Relay {
                     (outer.try_clone().unwrap(), inner.try_clone().unwrap()),
                     (inner, outer),
                 ] {
+                    let shared = shared.clone();
                     thread::spawn(move || {
                         let mut buffer = [0u8; 64 * 1024];
                         loop {
                             match from.read(&mut buffer) {
                                 Ok(0) | Err(_) => break,
                                 Ok(read) => {
+                                    while shared.held.load(Ordering::Acquire) {
+                                        thread::sleep(Duration::from_millis(5));
+                                    }
                                     if to.write_all(&buffer[..read]).is_err() {
                                         break;
                                     }

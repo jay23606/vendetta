@@ -491,6 +491,23 @@ fn a_sandbox_reaches_only_the_sockets_it_was_served() {
 }
 
 #[test]
+fn work_with_a_deadline_waits_no_longer_on_a_sandbox_that_hangs() {
+    let conn = deaf();
+    let long = Duration::from_secs(60);
+    let started = Instant::now();
+    vendetta_protocol_rt::deadline::by(started + Duration::from_millis(50), || {
+        // The channel's hello, then a call on one already open.
+        assert!(conn.lease().is_err());
+        assert!(
+            conn.request(1, "read_agent_history", json!({}), long)
+                .is_err()
+        );
+    });
+    assert!(started.elapsed() < Duration::from_secs(5));
+    conn.close();
+}
+
+#[test]
 fn a_link_out_of_channels_refuses_and_keeps_its_calls() {
     let conn = deaf();
     while conn.numbers.allocate().is_some() {}

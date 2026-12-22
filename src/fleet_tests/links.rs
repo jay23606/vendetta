@@ -40,11 +40,17 @@ fn a_link_written_on_another_worker_names_its_agent_here() {
 }
 
 /// A link this worker cannot place passes while another worker is not heard
-/// from: one not linked, one that hangs, or all with the coordinator away.
-/// None of them holds back what this worker knows itself.
+/// from: one not linked, one that hangs, or all with the coordinator hanging or
+/// away. None of them holds back what this worker knows itself past the 3 s
+/// after which the harnesses' hooks hear nothing.
 #[test]
 fn a_link_passes_while_a_worker_that_may_hold_it_does_not_answer() {
-    timers(&[("COORDINATOR_POLL", "200"), ("AGENT_SCAN", "250")]);
+    const BUDGET: Duration = Duration::from_millis(1000);
+    timers(&[
+        ("COORDINATOR_POLL", "200"),
+        ("AGENT_SCAN", "250"),
+        ("CHECK_LINKS", "1000"),
+    ]);
     let coordinator = Coordinator::start("");
     let a = Worker::start("a", "");
     a.join(&coordinator, "a");
@@ -82,14 +88,12 @@ fn a_link_passes_while_a_worker_that_may_hold_it_does_not_answer() {
     says("with every worker answering", &[&elsewhere, malformed]);
 
     let other = StandIn::join(&coordinator, "other");
-    let empty = other.link(
-        &coordinator,
-        Arc::new(|method, _| match method {
-            "list_agents" => Ok(json!({"agents": []})),
-            "list_history" => Ok(json!({"entries": []})),
-            _ => bail!("The stand-in serves no {method}"),
-        }),
-    );
+    let nothing: Answer = Arc::new(|method, _| match method {
+        "list_agents" => Ok(json!({"agents": []})),
+        "list_history" => Ok(json!({"entries": []})),
+        _ => bail!("The stand-in serves no {method}"),
+    });
+    let empty = other.link(&coordinator, nothing);
     // As every worker does once linked, which names it to the others.
     empty
         .call("projects_sync", json!({"places": [{"place": "host"}]}))
@@ -113,18 +117,29 @@ fn a_link_passes_while_a_worker_that_may_hold_it_does_not_answer() {
             bail!("The stand-in serves no {method}")
         })
     });
-    let started = wait(
-        || "the hung worker is asked".into(),
-        || {
-            let started = Instant::now();
-            assert_eq!(unresolved(), [malformed]);
-            asked.load(Ordering::Acquire).then_some(started)
-        },
-    );
-    // The coordinator itself waits 10 s for it.
-    assert!(started.elapsed() < Duration::from_secs(8));
+    // Until one that waited its whole time: a listing kept from before, or a
+    // link just gone, answers at once.
+    let waits = |what: &str| {
+        wait(
+            || format!("{what} is waited for"),
+            || {
+                let started = Instant::now();
+                assert_eq!(unresolved(), [malformed], "{what}");
+                let took = started.elapsed();
+                assert!(took < Duration::from_secs(3), "{what}: {took:?}");
+                (took >= BUDGET).then_some(())
+            },
+        );
+    };
+    waits("the hung worker");
+    assert!(asked.load(Ordering::Acquire));
     released.store(true, Ordering::Release);
     drop(hung);
+
+    // Before it says anything more, which the worker would keep a while.
+    coordinator.hold(true);
+    waits("the hung coordinator");
+    coordinator.hold(false);
 
     coordinator.cut();
     says("with the coordinator away", &[malformed]);

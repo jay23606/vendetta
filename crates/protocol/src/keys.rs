@@ -118,6 +118,19 @@ pub fn worker_identity(key: &str) -> Option<(&str, &str)> {
     .then_some((id, inner))
 }
 
+/// `key` as one place alone has it: on worker `own` a [`worker_key`], and on a
+/// worker joined to no coordinator the same with no id. A key another worker
+/// or person reported is their place's already.
+pub(crate) fn place_key<'k>(key: &'k str, own: Option<&str>) -> std::borrow::Cow<'k, str> {
+    let wrapped = match own {
+        _ if worker_identity(key).is_some() => None,
+        Some(own) => worker_key(own, key),
+        None => (inner_key(key) || sandbox_identity(key).is_some())
+            .then(|| serialized_key("worker", &["", key])),
+    };
+    wrapped.map_or(key.into(), Into::into)
+}
+
 /// The provider a process, conversation, sandbox, peer, or worker key names.
 pub fn key_provider(key: &str) -> Option<&str> {
     let key = worker_identity(key).map_or(key, |(_, inner)| inner);

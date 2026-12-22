@@ -5,6 +5,7 @@ pub mod bounded;
 mod chats;
 mod client;
 pub mod config;
+pub mod deadline;
 pub mod deletion;
 pub mod dirs;
 pub mod idle;
