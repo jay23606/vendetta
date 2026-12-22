@@ -153,6 +153,7 @@ struct NewChatScreen: View {
                 choices
                 notes
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Quiet.Metrics.side)
             .padding(.top, 6)
             .padding(.bottom, 4)
