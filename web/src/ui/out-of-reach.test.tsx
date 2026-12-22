@@ -33,7 +33,7 @@ test("a chat whose sandbox is down takes no answer, reply or message, and says w
   await waitFor(() => expect(strip()).toHaveTextContent("groceries is updating"));
   for (const option of within(document.querySelector<HTMLElement>(".question")!).getAllByRole("radio")) expect(option).toBeDisabled();
   expect(all(".question .option__number")).toHaveLength(0);
-  expect(screen.getByText("groceries is updating, so this chat is read-only.")).toBeInTheDocument();
+  expect(screen.getByText("This chat is read-only until groceries runs again.")).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
   expect(within(document.querySelector<HTMLElement>(".chat__column")!).queryAllByRole("button", { name: "Reply" })).toHaveLength(0);
   await user.keyboard("{Control>}{Enter}{/Control}");

@@ -24,7 +24,7 @@ import { UsageDialog } from "./Usage";
 import { VoicePanel, VoicePill } from "./Voice";
 import { SharedInputLine } from "./Sharing";
 import { chatTarget, deleteConfirmation } from "./chatActions";
-import { Button, type Confirmation, ConfirmDialog, Empty, SANDBOX_DOWN, Spinner, UnreadBadge, cx, useShown } from "./common";
+import { Button, type Confirmation, ConfirmDialog, Empty, Spinner, UnreadBadge, cx, useShown } from "./common";
 import { SnoozeDialog } from "./lifecycle";
 import { OPENING_TEXT, filling } from "./opening";
 import { usePullUpToRefresh } from "./touch";
@@ -90,7 +90,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Its sandbox down or its share out of reach keeps an answer or a message from it as its host does.
   const unheard = useApp((s) => outOfReach(info, s.endpoints));
   const standing = useShown(info).state;
-  const down = info?.sandbox && info.sandbox.state !== "running" ? `${info.sandbox.name} is ${SANDBOX_DOWN[info.sandbox.state]}, so this chat is read-only.` : "";
+  const down = info?.sandbox && info.sandbox.state !== "running" ? `This chat is read-only until ${info.sandbox.name} runs again.` : "";
   const awayNote = useApp((s) => (away ? (s.endpoints?.unreachableNote(away.name) ?? "") : down));
   const historyProvider = useApp((s) => (topic && !info?.provider ? s.history?.find((e) => e.topic === topic)?.provider : undefined));
   const provider = info?.provider ?? historyProvider;
