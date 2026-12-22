@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -70,5 +71,68 @@ final class ComposerFieldTests: XCTestCase {
         view.typingAttributes = StyledText.typingAttributes(view.textStorage, at: 0, font: view.baseFont)
         view.updatePlaceholder()
         XCTAssertFalse(view.subviews.compactMap { $0 as? UILabel }.first?.isHidden ?? true)
+    }
+}
+
+extension AppModelTests {
+    /// The app's text, what else redraws with it, and a change to it from outside the field.
+    @MainActor @Observable fileprivate final class Around {
+        var other = 0
+        @ObservationIgnored var write: (String) -> Void = { _ in }
+        @ObservationIgnored var read: () -> String = { "" }
+    }
+
+    private struct WrittenView: View {
+        let around: Around
+        @State private var text = "xyz"
+        @State private var focused = false
+
+        var body: some View {
+            ComposerField(text: $text, focused: $focused, placeholder: "\(around.other)") { _ in }
+                .onAppear {
+                    around.write = { text = $0 }
+                    around.read = { text }
+                }
+        }
+    }
+
+    /// A key can come while the app still draws the one before, and be missing from that text: what was typed
+    /// stays, and the caret where it was. A change from outside shows, also back to what the field said before.
+    func testAnUpdateBegunBeforeTheLastLettersLeavesThem() throws {
+        let around = Around()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: WrittenView(around: around).environment(model()))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func settle() {
+            for _ in 0..<4 {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+        }
+        func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
+        settle()
+        let field = try XCTUnwrap(views(window).lazy.compactMap { $0 as? PastingTextView }.first)
+        XCTAssertEqual(field.text, "xyz")
+        field.selectedRange = NSRange(location: 0, length: 0)
+        for letter in "abc" {
+            field.insertText(String(letter))
+            // Drawn on its own, between this letter and the next.
+            withAnimation { around.other += 1 }
+        }
+        settle()
+        XCTAssertEqual(field.text, "abcxyz")
+        XCTAssertEqual(field.selectedRange, NSRange(location: 3, length: 0))
+        XCTAssertEqual(around.read(), "abcxyz")
+
+        field.insertText("d")
+        around.write("abcxyz")
+        settle()
+        XCTAssertEqual(field.text, "abcxyz", "taken back from outside")
+        field.insertText("e")
+        around.write("Sent")
+        settle()
+        XCTAssertEqual(field.text, "Sent")
+        XCTAssertEqual(around.read(), "Sent")
     }
 }
