@@ -165,7 +165,7 @@ function AccentPicker() {
       </div>
       }
     >
-      Buttons, switches, and focus. Your own messages and links stay blue.
+      Buttons and focus. Your own messages and links stay blue.
     </SettingRow>
   );
 }

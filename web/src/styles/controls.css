@@ -179,11 +179,11 @@ button:focus-visible {
   transition: transform var(--dur-short) var(--ease-out);
 }
 .switch.is-on {
-  background: var(--accent);
+  background: var(--tone-live);
 }
 .switch.is-on .switch__thumb {
   transform: translateX(14px);
-  background: var(--accent-ink);
+  background: var(--on-tone);
 }
 .switch:disabled {
   opacity: 0.55;

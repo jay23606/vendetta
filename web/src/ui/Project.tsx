@@ -136,7 +136,7 @@ export function Project({ project }: { project: string }) {
         {/* A phone keeps the name in view: Pin, and the rest in one menu after it, as on iOS. */}
         {phone && !sharedBy && <ProjectActions project={project} group={group} hasRecord={hasRecord} onSettings={() => setSettings(true)} />}
         {newHere && (
-          <Button variant="primary" className="screen__add" icon={<Plus size={16} />} onClick={newHere}>
+          <Button variant="secondary" className="screen__add" icon={<Plus size={16} />} onClick={newHere}>
             New agent
           </Button>
         )}

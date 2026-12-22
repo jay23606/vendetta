@@ -48,22 +48,6 @@ function describe(time: HubTime): string {
 
 const capital = (p: TaskPriority) => p[0].toUpperCase() + p.slice(1);
 
-/** What is late, what is for today, then the rest: by project with personal ones after them, or in one project by when. */
-function listSections(tasks: readonly PersonalTask[], byProject: boolean, zone: string, now: Date): TaskSection[] {
-  const tomorrow = addDays(startOfDay(now, zone), 1, zone);
-  const isLate = (t: PersonalTask) => !snoozed(t, now) && overdue(t, now);
-  const isToday = (t: PersonalTask) => !snoozed(t, now) && !overdue(t, now) && [t.deadline, t.scheduled].some((time) => time && (hubStart(time) ?? tomorrow) < tomorrow);
-  const inOrder = ordered({ available: true, tasks: [...tasks], timezone: zone, pending: 0 }, now);
-  const rest = taskSections(tasks.filter((t) => !isLate(t) && !isToday(t)), byProject, now);
-  return [
-    { title: "Overdue", personal: false, tasks: inOrder.filter(isLate) },
-    { title: "Today", personal: false, tasks: inOrder.filter(isToday) },
-    ...rest.filter((s) => s.project !== undefined),
-    ...rest.filter((s) => s.personal),
-    ...rest.filter((s) => s.project === undefined && !s.personal),
-  ].filter((s) => s.tasks.length > 0);
-}
-
 /** `showProject` narrows the list to the task's project, where it is not narrowed already. */
 function taskMenu(task: PersonalTask, zone: string, apply: (c: TaskChange) => void, edit: () => void, showProject?: () => void): MenuItem[] {
   return [
@@ -570,17 +554,15 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     if (await store.changeTask(changeStatus(task, "open"))) setFinished((f) => f.filter((t) => t.id !== task.id));
     busy(task.id, false);
   };
-  // Read again when a deadline passes or a snooze ends.
+  // Read again when a deadline passes, a snooze ends, or the day does.
   const [tick, setTick] = useState(0);
   const { sections, boundary } = useMemo(() => {
     if (!tasks?.available) return { sections: [] as TaskSection[], boundary: undefined };
-    const open = tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id));
+    const open = { ...tasks, tasks: tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id)) };
     const now = new Date();
-    // The day itself changes what is for today.
-    const next = [nextBoundary(open, now), addDays(startOfDay(now, zone), 1, zone)].filter((d) => !!d);
-    return { sections: listSections(open, project === undefined, zone, now), boundary: new Date(Math.min(...next.map((d) => d.getTime()))) };
+    return { sections: taskSections(open, project === undefined, now), boundary: nextBoundary(open, now) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, finished, project, zone, tick]);
+  }, [tasks, finished, project, tick]);
   useEffect(() => {
     if (!boundary) return;
     const timer = setTimeout(() => setTick((t) => t + 1), Math.min(2 ** 31 - 1, Math.max(0, boundary.getTime() - Date.now()) + 500));
@@ -613,7 +595,7 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
         )}
         <Button variant="ghost" label="Refresh" icon={loading ? <Spinner /> : <RotateCw size={16} />} onClick={() => store.refreshTasks()} />
         {tasks?.available && (
-          <Button variant="primary" className="screen__add" icon={<Plus size={16} />} onClick={() => setEditing({})}>
+          <Button variant="secondary" className="screen__add" icon={<Plus size={16} />} onClick={() => setEditing({})}>
             New task
           </Button>
         )}
@@ -640,7 +622,7 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
           <div className="screen__col tasks">
             {!sections.length && !finished.length && <Empty title="No tasks">{project !== undefined ? `Nothing to do in ${project}. New task adds one.` : "Nothing to do. New task adds one, or tell Master."}</Empty>}
             {sections.map((section) => (
-              <section key={section.title} className="task-section">
+              <section key={section.project ?? `@${section.title}`} className="task-section">
                 <SectionLabel
                   className={cx(section.project && "task-section__project", section.title === "Overdue" && "is-late")}
                   title={

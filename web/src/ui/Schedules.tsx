@@ -741,7 +741,7 @@ export function Schedules({ selected, project }: { selected?: string; project?: 
         )}
         <span className="screen__spacer" />
         <Button variant="ghost" label="Refresh" icon={loading ? <Spinner /> : <RotateCw size={16} />} onClick={() => store.refreshSchedules()} />
-        <Button variant={shown ? "secondary" : "primary"} className="screen__add" icon={<Plus size={16} />} onClick={() => setCreating(true)} disabled={!status}>
+        <Button variant="secondary" className="screen__add" icon={<Plus size={16} />} onClick={() => setCreating(true)} disabled={!status}>
           New schedule
         </Button>
       </header>
