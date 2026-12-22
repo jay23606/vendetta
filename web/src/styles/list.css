@@ -8,7 +8,6 @@
   min-width: 0;
   min-height: 0;
   background: var(--ground);
-  container: sidebar / inline-size;
 }
 
 /* MARK: Header */
@@ -289,7 +288,7 @@
 .row__place {
   flex: 0 1 auto;
 }
-/* Who helps it, then its change; short of room the manager's name gives way first. */
+/* Who helps it, then its change. Its manager's name stands where all of it fits, else not at all: the branch goes before it. */
 .row__facts {
   flex: none;
   display: flex;
@@ -304,27 +303,29 @@
   display: none;
 }
 .row__facts:has(.row__under) {
-  flex: 0 1 auto;
-}
-.row__bottom:has(.row__under) .row__place {
-  flex-shrink: 0;
-  max-width: calc(100% - 72px);
-}
-/* In a narrow list a member's row names its manager rather than its branch. */
-@container sidebar (max-width: 380px) {
-  .row__bottom:has(.row__under) .place__part.is-branch {
-    display: none;
-  }
+  flex: 1 1 0;
+  max-width: none;
+  min-width: min-content;
 }
 .row__team.tone-live,
 .row__team.tone-ask {
   color: var(--tone-ink);
 }
+/* The empty first item keeps the line; a name with no room beside it wraps out of sight. */
 .row__under {
+  flex: 1 1 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: 0;
   min-width: 0;
+  height: var(--row-line-2);
   overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--ink-3);
+}
+.row__under::before {
+  content: "\200b";
+  width: 0;
 }
 .row__git,
 .row__deletes,

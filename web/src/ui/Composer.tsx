@@ -20,7 +20,7 @@ import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
 import { useAgentFacts } from "./agentFacts";
 import { contextLine, fill, percentOf } from "../kit/usage";
-import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
+import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useHintsShown, useShortcut } from "./shortcuts";
 import { AttachmentTray, MAX_ATTACHMENTS, attachAll, prepareFiles } from "./composer/attachments";
 import { MentionPicker, currentMentions, useHighlight, useMentionMatches } from "./composer/mentions";
 import { QuickVoiceNote, RecordingBar, VoiceButton, VoiceModeButton } from "./composer/voice";
@@ -33,12 +33,14 @@ function ComposerFacts({ topic, running, onUsage }: { topic: string; running: bo
   const mode = useApp((s) => s.state.topics[topic]?.permissionMode);
   if (!facts?.supported) return null;
   const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
-  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort, mode && permissionModeLabel(mode)].filter(Boolean).join(" · ");
+  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort].filter(Boolean).join(" · ");
+  const asks = mode && permissionModeLabel(mode);
   return (
     <>
-      {setting && (
+      {(setting || asks) && (
         <button type="button" className="composer__setting" onClick={onUsage} title="Model, effort and permission mode: change them in Usage">
           {setting}
+          {asks && <span className="composer__mode">{setting ? ` · ${asks}` : asks}</span>}
         </button>
       )}
       {percent !== undefined && (
@@ -232,6 +234,7 @@ export function Composer({
   const [multiLine, setMultiLine] = useState(false);
   const focusHint = useHint("focusComposer");
   const hintsOn = useHintsAllowed();
+  const hintsShown = useHintsShown();
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => {
     const el = field.current?.element;
@@ -496,8 +499,8 @@ export function Composer({
         {!queuing && !recording && <Button variant="ghost" size="sm" label="Attach" icon={<Plus size={17} />} onClick={attachMenu.fromButton} className="composer__attach" />}
         {topic && onUsage && !recording && !noting && <ComposerFacts topic={topic} running={running} onUsage={onUsage} />}
         <span className="composer__gap" />
-        {/* While it is empty: the keys that reach the box from outside, and Esc that leaves it once inside. */}
-        {!recording && !text && !expanded && hintsOn && (
+        {/* While Alt is held over an empty box: the key that reaches it from outside, or Esc that leaves it once inside. */}
+        {!recording && !text && !expanded && hintsShown && (
           <span className="composer__hints">
             {focusHint && <HintChip keys={focusHint} className="composer__hint--away" />}
             <HintChip keys="Esc" className="composer__hint--in" />

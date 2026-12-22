@@ -219,8 +219,9 @@
     padding: 0 6px;
     font-size: var(--text-sm);
   }
-  /* The model and its effort keep the room until the context is nearly full; the title's window always has it. */
-  .composer__context:not([data-fill="mid"], [data-fill="high"]) {
+  /* The model, its effort and how full the context is; the title's window has the permission mode. */
+  .composer__mode,
+  .composer__context-word {
     display: none;
   }
   .composer__row :is(.send-button, .stop-button) {
@@ -244,6 +245,27 @@
   }
   .composer--expanded .composer__field {
     max-height: none;
+  }
+
+  /* A waiting message over two lines; beneath it that it waits, and what can be done with it. */
+  .queued__card {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .queued__text {
+    order: -1;
+    flex-basis: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .queued__actions {
+    margin-left: auto;
+  }
+  .queued__actions button {
+    min-height: 44px;
+    font-size: var(--text-sm);
   }
 
   /* Every icon in a control is a block centred by the control's box, never by a line of text. */
