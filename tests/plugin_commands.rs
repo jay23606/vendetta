@@ -146,5 +146,10 @@ fn a_command_nobody_reads_to_the_end_stops_quietly() {
         .unwrap();
     // As one SIGPIPE ends: not a success, for what it had left to do.
     assert_eq!(ran.status.code(), Some(141), "{ran:?}");
-    assert_eq!(text(&ran.stderr), "");
+    // A checkout without the plugins' programs says so there.
+    let said = text(&ran.stderr);
+    assert!(
+        !said.contains("panicked") && !said.contains("Broken pipe"),
+        "{said}"
+    );
 }
