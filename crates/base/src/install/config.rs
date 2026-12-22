@@ -76,7 +76,7 @@ pub fn remove_text(text: &str, name: &str) -> Result<String> {
 /// `text` without `[SECTION.NAME]` and its subtables, and the mark above it.
 pub fn remove_in(section: Section, text: &str, name: &str) -> Result<String> {
     let s = section.name;
-    let before: toml::Table = toml::from_str(text).context("Your config does not parse")?;
+    let before: toml::Table = crate::config::table(text).context("Your config does not parse")?;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut kept: Vec<&str> = Vec::new();
     let mut skipping = false;
@@ -119,7 +119,7 @@ pub fn set_in(section: Section, text: &str, name: &str, table: &toml::Table) -> 
     let before: toml::Table = if text.trim().is_empty() {
         toml::Table::new()
     } else {
-        toml::from_str(text).context("Your config does not parse")?
+        crate::config::table(text).context("Your config does not parse")?
     };
     let mut after = if before.get(s).and_then(|tables| tables.get(name)).is_some() {
         remove_in(section, text, name)?
@@ -173,7 +173,7 @@ pub(crate) fn set_key_in(
         .context("A value that does not parse")?
         .remove("v")
         .context("A value that does not parse")?;
-    let before: toml::Table = toml::from_str(text).context("Your config does not parse")?;
+    let before: toml::Table = crate::config::table(text).context("Your config does not parse")?;
     ensure!(
         before
             .get(s)
@@ -232,7 +232,7 @@ pub fn table_in(section: Section, path: &Path, name: &str) -> Result<Option<toml
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).with_context(|| path.display().to_string()),
     };
-    let table: toml::Table = toml::from_str(&text).context("Your config does not parse")?;
+    let table: toml::Table = crate::config::table(&text).context("Your config does not parse")?;
     Ok(table
         .get(section.name)
         .and_then(|tables| tables.get(name))
@@ -241,18 +241,26 @@ pub fn table_in(section: Section, path: &Path, name: &str) -> Result<Option<toml
 }
 
 /// Edits the config at `path` with `edit`, written whole through a file
-/// beside it, its mode kept. The worker applies it on its own.
+/// beside it, its mode kept; a symlink stays one, and the file it names is
+/// written. The worker applies it on its own.
 pub fn edit(path: &Path, edit: impl FnOnce(&str) -> Result<String>) -> Result<()> {
     use std::{
         io::Write,
         os::unix::fs::{OpenOptionsExt, PermissionsExt},
     };
-    let (text, mode) = match std::fs::read_to_string(path) {
-        Ok(text) => (text, std::fs::metadata(path)?.permissions().mode() & 0o777),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (String::new(), 0o600),
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let path = real.as_path();
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error).with_context(|| path.display().to_string()),
     };
-    let after = edit(&text)?;
+    let after = edit(text.as_deref().unwrap_or_default())?;
+    // Read after `edit`, which may have made the file private.
+    let mode = match text {
+        Some(_) => std::fs::metadata(path)?.permissions().mode() & 0o777,
+        None => 0o600,
+    };
     let folder = path.parent().context("The config has no folder")?;
     std::fs::create_dir_all(folder)?;
     let temporary = folder.join(format!(
@@ -316,6 +324,22 @@ mod tests {
         let other = enable_text(CONFIG, "other", false).unwrap();
         assert!(other.contains("[plugins.other]\nenabled = false\ncommand"));
         assert!(enable_text(CONFIG, "absent", true).is_err());
+    }
+
+    #[test]
+    fn a_symlinked_config_stays_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let real = temp.path().join("dotfiles.toml");
+        let link = temp.path().join("config.toml");
+        std::fs::write(&real, CONFIG).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        edit(&link, |text| enable_text(text, "other", false)).unwrap();
+        assert!(link.is_symlink());
+        assert!(
+            std::fs::read_to_string(&real)
+                .unwrap()
+                .contains("enabled = false")
+        );
     }
 
     #[test]

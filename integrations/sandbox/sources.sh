@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum="shasum -a 256"; fi
 for path in src crates plugins/terminal-tmux plugins/diff plugins/apps plugins/harness-claude plugins/harness-omp plugins/harness-codex plugins/harness-agy \
     plugins/tools plugins/provision-podman plugins/provision-docker \
-    integrations workflows/default fixtures config.example.toml \
+    integrations workflows/default fixtures config.example.toml docs/schema/config.schema.json \
     Cargo.toml Cargo.lock .dockerignore; do
     printf '%s %s\n' "$path" "$(git rev-parse "HEAD:$path")"
 done | $sum | cut -c1-64
