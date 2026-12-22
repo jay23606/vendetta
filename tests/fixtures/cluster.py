@@ -68,8 +68,9 @@ CMD ["sleep", "infinity"]
 INIT = '/usr/libexec/catatonit/catatonit'
 
 # A node's PID 1. k3s runs under it as a host's service does: it can stop and come back alone, its
-# pods running on (`stop_k3s`). Mounts a driver makes in its pod reach the node's other pods. The
-# kubelet makes cgroups beside its own, which the root one refuses while processes are in it.
+# pods running on (`stop_k3s`); when it ends by itself, so does the node. Mounts a driver makes in its
+# pod reach the node's other pods. The kubelet makes cgroups beside its own, which the root one refuses
+# while processes are in it.
 SUPERVISOR = '''set -e
 mount --make-rshared /
 cd /sys/fs/cgroup
@@ -77,13 +78,16 @@ mkdir -p init
 while read -r pid; do echo "$pid" > init/cgroup.procs 2>/dev/null || :; done < cgroup.procs
 for name in $(cat cgroup.controllers); do echo "+$name" > cgroup.subtree_control; done
 cd /
+if [ -n "${DUAL_STACK:-}" ]; then
+  address() { ip -o "$1" addr show dev eth0 scope global | awk '{sub("/.*", "", $4); print $4; exit}'; }
+  set -- "$@" "--node-ip=$(address -4),$(address -6)"
+fi
 while :; do
   while [ -e /run/k3s.hold ]; do sleep 0.1; done
   /bin/k3s "$@" &
   echo $! > /run/k3s.pid
   wait $! || :
-  : > /run/k3s.pid
-  sleep 0.5
+  [ -e /run/k3s.hold ] || exit 1
 done
 '''
 
@@ -241,12 +245,13 @@ def remove(mark, runtime):
 class Cluster:
     """`nodes`: `server` alone or both. `extras`: of k3s's own `traefik`, `servicelb` and
     `metrics-server`, which are off. `private`: a second registry, `private:5000`, that asks for
-    PRIVATE_USER's login."""
+    PRIVATE_USER's login. `ipv6`: pods, services and nodes have an IPv6 address beside the IPv4 one."""
 
-    def __init__(self, runtime=None, nodes=NODES, extras=(), private=False):
+    def __init__(self, runtime=None, nodes=NODES, extras=(), private=False, ipv6=False):
         self.mark = f'vt-k8s-{secrets.token_hex(4)}'
         self.runtime = Runtime(runtime or pick_runtime())
         self.nodes, self.extras, self.private = tuple(nodes), tuple(extras), private
+        self.ipv6 = ipv6
         self.folder = folder(self.mark)
         self.kubeconfig = self.folder / 'kubeconfig'
         self.context, self.namespace = self.mark, 'default'
@@ -286,7 +291,10 @@ class Cluster:
             self.images = {reference: pull.result() for reference, pull in pulls.items()}
             built.result()
             self.took['images'] = time.monotonic() - began
-            run('network', 'create', '--label', f'{LABEL}={self.mark}', self.mark)
+            # A private network of its own (RFC 4193), as Docker before 27 picks none itself.
+            private6 = f'fd{secrets.token_hex(1)}:{secrets.token_hex(2)}:{secrets.token_hex(2)}::/64'
+            run('network', 'create', '--label', f'{LABEL}={self.mark}',
+                *(['--ipv6', '--subnet', private6] if self.ipv6 else []), self.mark)
             self._start_registries()
             pushes = [pool.submit(self.push, self.images[reference], reference.split('@')[0].split('/', 1)[1])
                       for reference in system]
@@ -385,10 +393,12 @@ class Cluster:
         commands = {
             # vxlan would need a kernel module; the nodes share one network, so plain routes do.
             'server': ['server', '--flannel-backend=host-gw', '--disable', ','.join(['local-storage', *off]),
-                       '--disable-cloud-controller', '--tls-san=127.0.0.1', *kubelet],
+                       '--tls-san=127.0.0.1', *kubelet],
             'agent': ['agent', '--server=https://server:6443', *kubelet]}
+        if self.ipv6:
+            commands['server'] += ['--cluster-cidr=10.42.0.0/16,fd42::/56', '--service-cidr=10.43.0.0/16,fd43::/112', '--flannel-ipv6-masq']
         token = self.folder / 'token'
-        token.write_text(f'K3S_TOKEN={secrets.token_hex(16)}\n')
+        token.write_text(f'K3S_TOKEN={secrets.token_hex(16)}\nDUAL_STACK={"1" if self.ipv6 else ""}\n')
         token.chmod(0o600)
 
         def start(name):
@@ -406,6 +416,10 @@ class Cluster:
             start(name)
 
     def _ready(self):
+        ended = [name for name in self.nodes
+                 if self.runtime('inspect', '--format', '{{.State.Running}}', f'{self.mark}-{name}').stdout.strip() != 'true']
+        if ended:
+            raise RuntimeError(f'k3s ended by itself on {ended}')
         if not self.kubeconfig.exists():
             done = self.node('server', 'cat', '/etc/rancher/k3s/k3s.yaml', check=False)
             if done.returncode != 0 or 'client-key-data' not in done.stdout:
@@ -558,10 +572,10 @@ class Cluster:
         mkfs = shutil.which('mkfs.ext4', path=f'{os.environ["PATH"]}:/usr/sbin:/sbin')
         subprocess.run([mkfs, '-q', str(image)], check=True, capture_output=True, timeout=60)
         self.runtime('cp', str(image), f'{self.mark}-server:/shared/{name}.ext4')
-        # A container's /dev lacks the device the kernel just made. `-o loop` frees it with the last
-        # mount, so it goes with the node's container.
+        # A container's /dev lacks the device the kernel just made, which losetup calls `/dev/loop0 (lost)`.
+        # `-o loop` frees it with the last mount, so it goes with the node's container.
         self.node('server', 'sh', '-ec', f'''
-            device=$(losetup -f); [ -e "$device" ] || mknod "$device" b 7 "${{device#/dev/loop}}"
+            device=$(losetup -f | cut -d" " -f1); [ -e "$device" ] || mknod "$device" b 7 "${{device#/dev/loop}}"
             mkdir -p /mnt/{name}; mount -o loop -t ext4 /shared/{name}.ext4 /mnt/{name}''')
         self.static_volume(name, f'/mnt/{name}', nodes=('server',), size=f'{megabytes}Mi')
         return None

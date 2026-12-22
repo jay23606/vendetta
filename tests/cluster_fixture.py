@@ -35,21 +35,44 @@ ROLE = [
     {'apiGroups': ['metrics.k8s.io'], 'resources': ['pods'], 'verbs': ['list']},
 ]
 
+MINE = {'app.kubernetes.io/managed-by': 'vendetta'}
+LOCKED = {'allowPrivilegeEscalation': False, 'capabilities': {'drop': ['ALL']}}
+
+# Decision 12's policy for Vendetta's pods: nothing in; out to the internet and the cluster's names.
+# IPv6 names what is public, not `::/0` with exceptions: k3s's controller adds a range of its own to
+# that, which the exceptions then miss.
+POLICY = {'apiVersion': 'networking.k8s.io/v1', 'kind': 'NetworkPolicy', 'metadata': {'name': 'vendetta'}, 'spec': {
+    'podSelector': {'matchLabels': MINE}, 'policyTypes': ['Ingress', 'Egress'], 'egress': [
+        {'to': [{'ipBlock': {'cidr': '0.0.0.0/0', 'except': [
+            '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16']}},
+                {'ipBlock': {'cidr': '2000::/3'}}]},
+        {'to': [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'kube-system'}},
+                 'podSelector': {'matchLabels': {'k8s-app': 'kube-dns'}}}],
+         'ports': [{'protocol': 'UDP', 'port': 53}, {'protocol': 'TCP', 'port': 53}]}]}}
+
 # A container that fails leaves its last 2 KB of output in the pod's status: the Role reads no logs.
 LAST_WORDS = {'terminationMessagePolicy': 'FallbackToLogsOnError'}
 
-# The init container: a folder per volume and per copied folder, the user's own and without setgid,
-# and a file that must still be 0600 at the next start.
+# The init container: a folder per volume and per copied folder, the user's own and without setgid. A
+# volume root whose mode does not hold from one mount to the next has the kubelet widen everything in it
+# for the group; a file kept at 0600 shows it. Then the group gets again what others have, which is what
+# umask 022 and 077 give; that file comes last, so a start cut short here does it all again.
 FOLDERS = '''set -eu
-for folder in VOLUMES; do
+probe=/disk/.private
+if [ -e "$probe" ] && [ "$(stat -c %a "$probe")" != 600 ]; then
+  echo "the volume's mount widened $probe to $(stat -c %a "$probe"): narrowing"
+  chmod -R g=o,g-s DISK
+fi
+for folder in DISK COPIED; do
   mkdir -p "$folder"
   chmod u=rwx,go=,g-s "$folder"
-  [ "$(stat -c '%u %a' "$folder")" = "$(id -u) 700" ] || { echo "$folder: $(stat -c '%u %a' "$folder")"; exit 1; }
 done
-probe=/disk/.private
-[ -e "$probe" ] || { : > "$probe"; chmod 600 "$probe"; }
-[ "$(stat -c '%u %a' "$probe")" = "$(id -u) 600" ] || { echo "a private file became $(stat -c '%u %a' "$probe")"; exit 1; }
-'''.replace('VOLUMES', ' '.join([f'/disk/{name}' for name in VOLUMES] + [f'/copied/{name}' for name in COPIED]))
+[ -e "$probe" ] || : > "$probe"
+chmod 600 "$probe"
+for each in DISK COPIED "$probe"; do
+  case "$(stat -c '%u %a' "$each")" in "$(id -u) 700" | "$(id -u) 600") ;; *) echo "$each: $(stat -c '%u %a' "$each")"; exit 1 ;; esac
+done
+'''.replace('DISK', ' '.join(f'/disk/{name}' for name in VOLUMES)).replace('COPIED', ' '.join(f'/copied/{name}' for name in COPIED))
 
 
 def claim(name, storage='shared', size='1Gi', volume=None):
@@ -60,11 +83,10 @@ def claim(name, storage='shared', size='1Gi', volume=None):
 
 def sandbox(name, image, replicas=1, memory=128 << 20, folders=FOLDERS, command=('sleep', 'infinity'), spec=None):
     """The StatefulSet of decision 3 over claim `name`."""
-    locked = {'allowPrivilegeEscalation': False, 'capabilities': {'drop': ['ALL']}}
     resources = {'requests': {'cpu': '10m', 'memory': str(memory)}, 'limits': {'memory': str(memory)}}
     small = {'requests': {'cpu': '5m', 'memory': str(32 << 20)}, 'limits': {'memory': str(32 << 20)}}
     copied = [{'name': 'copied', 'mountPath': f'/run/copied/{folder}', 'subPath': folder} for folder in COPIED]
-    labels = {'app.kubernetes.io/managed-by': 'vendetta', 'dev.vendetta.name': name}
+    labels = {**MINE, 'dev.vendetta.name': name}
     return {'apiVersion': 'apps/v1', 'kind': 'StatefulSet', 'metadata': {'name': name, 'labels': labels}, 'spec': {
         'replicas': replicas, 'selector': {'matchLabels': labels}, 'template': {
             'metadata': {'labels': labels, 'annotations': {'cluster-autoscaler.kubernetes.io/safe-to-evict': 'false'}},
@@ -73,16 +95,16 @@ def sandbox(name, image, replicas=1, memory=128 << 20, folders=FOLDERS, command=
                 'securityContext': {'runAsNonRoot': True, 'runAsUser': USER, 'runAsGroup': USER, 'fsGroup': USER,
                                     'fsGroupChangePolicy': 'OnRootMismatch', 'seccompProfile': {'type': 'RuntimeDefault'}},
                 'nodeSelector': {'kubernetes.io/os': 'linux', 'kubernetes.io/arch': 'amd64'},
-                'initContainers': [{'name': 'volumes', 'image': image, 'command': ['sh', '-c', folders], 'securityContext': locked,
+                'initContainers': [{'name': 'volumes', 'image': image, 'command': ['sh', '-c', folders], 'securityContext': LOCKED,
                                     'resources': small, **LAST_WORDS, 'volumeMounts': [{'name': 'disk', 'mountPath': '/disk'},
                                                                          {'name': 'copied', 'mountPath': '/copied'}]}],
                 'containers': [
-                    {'name': 'sandbox', 'image': image, 'command': [clusters.INIT, '--', *command], 'securityContext': locked,
+                    {'name': 'sandbox', 'image': image, 'command': [clusters.INIT, '--', *command], 'securityContext': LOCKED,
                      'resources': resources, **LAST_WORDS, 'volumeMounts': [
                          *({'name': 'disk', 'mountPath': f'/home/agent/{folder}', 'subPath': folder} for folder in VOLUMES),
                          *({**mount, 'readOnly': True} for mount in copied)]},
                     {'name': 'files', 'image': image, 'command': [clusters.INIT, '--', 'sleep', 'infinity'],
-                     'securityContext': locked, 'resources': small, **LAST_WORDS, 'volumeMounts': copied}],
+                     'securityContext': LOCKED, 'resources': small, **LAST_WORDS, 'volumeMounts': copied}],
                 'volumes': [{'name': 'disk', 'persistentVolumeClaim': {'claimName': name}}, {'name': 'copied', 'emptyDir': {}}],
                 **(spec or {})}}}}
 
@@ -230,11 +252,78 @@ def volumes(boxes):
         print(f'PASS {name}: the user\'s own folders, a private file private, before and after a stop, by the Role alone')
     if 'growing' in kinds:
         grow(boxes)
+    widened(boxes, 'static', '/shared/static')
+    if 'ext4' in kinds:
+        widened(boxes, 'ext4', '/mnt/ext4')
     folder = '/run/copied/skills'
     boxes.sh('shared', f'cd {folder}; mkdir one .next; echo 1 > one/f; echo 2 > .next/f; mv one .old; mv .next one; rm -r .old', 'files')
     assert boxes.sh('shared', f'cat {folder}/one/f').stdout == '2\n'
     assert boxes.sh('shared', f'echo 3 > {folder}/one/f', check=False).returncode != 0
     print('PASS a copied folder is swapped from one container and read-only in the other')
+
+
+def widened(boxes, name, root):
+    """The root folder's mode does not hold while the sandbox is stopped: at the next start the kubelet
+    opens every file to the group, the init container narrows them again, and git sees no change."""
+    made = boxes.made
+    boxes.sh(name, '''set -e; cd ~/clone; git init -q repository; cd repository; mkdir -p src/bin
+        echo a > src/a; echo '#!/bin/sh' > src/bin/run; chmod 755 src/bin/run; ln -s src/a link; git add -A
+        git -c user.name=a -c user.email=a@example.com commit -qm one
+        umask 077; mkdir ~/state/private; echo b > ~/state/private/key''')
+    look = 'cd ~; find clone state claude share -printf "%m %u:%g %y %p\\n" | sort -k4'
+    before = boxes.sh(name, look).stdout
+    boxes.scale(name, 0)
+    made.node('server', 'chmod', '0755', root)
+    boxes.scale(name, 1)
+    said = made.kubectl('logs', f'{name}-0', '-c', 'volumes').stdout
+    assert 'to 660: narrowing' in said, f'the kubelet widened nothing: {said!r}'
+    # What was read-only for its owner too, as git's objects, comes back writable by the owner.
+    owned = before.replace('\n444 ', '\n644 ')
+    assert boxes.sh(name, look).stdout == owned, (before, boxes.sh(name, look).stdout)
+    clean = boxes.sh(name, 'cd ~/clone/repository; git status --porcelain && git diff-index HEAD && git fsck --no-progress')
+    assert clean.stdout == '', clean.stdout
+    print(f'PASS {name}: a root folder whose mode was reset costs no private file, and git sees a clean tree')
+
+
+def policy(boxes):
+    """The policy holds for Vendetta's pods, on IPv4 and IPv6, and for no other."""
+    made = boxes.made
+
+    def pod(name, node, labels):
+        locked = {**LOCKED, 'runAsNonRoot': True, 'runAsUser': USER, 'seccompProfile': {'type': 'RuntimeDefault'}}
+        return {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'name': name, 'labels': labels}, 'spec': {
+            'terminationGracePeriodSeconds': 0, 'nodeSelector': {'kubernetes.io/hostname': node}, 'containers': [
+                {'name': 'client', 'image': made.standin, 'command': ['sleep', 'infinity'], 'securityContext': locked},
+                {'name': 'server', 'image': 'rancher/mirrored-library-busybox:1.38.0', 'command': ['httpd', '-f', '-p', '8080'],
+                 'securityContext': locked}]}}
+    made.apply(pod('policed', 'server', MINE), pod('near', 'server', {'app': 'bystander'}), pod('far', 'agent', {'app': 'bystander'}))
+    made.kubectl('wait', '--for=condition=Ready', 'pod/policed', 'pod/near', 'pod/far', '--timeout=90s', timeout=100)
+
+    def of_pod(name):
+        return [(each['ip'], 8080) for each in made.get('pod', name)['status']['podIPs']]
+    # Addresses the node answers on, for want of machines there: private, link-local, and two of the
+    # internet's kept for documentation.
+    private, public = ['100.64.0.1', '169.254.169.254', 'fd99::1'], ['198.51.100.1', '2001:db8::1']
+    for address in private + public:
+        made.node('server', 'ip', 'addr', 'add', f'{address}/{128 if ":" in address else 32}', 'dev', 'lo')
+    inside = [*of_pod('near'), *of_pod('far'), *((address, 10250) for address in private),
+              *((each['address'], 10250) for node in made.get('nodes')['items'] for each in node['status']['addresses']
+                if each['type'] == 'InternalIP')]
+    outside = [(address, 10250) for address in public]
+    assert len(inside) == 11, inside
+
+    def reached(name, targets):
+        """Those of `targets` pod `name` can open."""
+        script = ''.join(f'timeout 3 bash -c "exec 3<>/dev/tcp/{host}/{port}" 2>/dev/null && echo {host} {port}; ' for host, port in targets)
+        lines = made.kubectl('exec', name, '-c', 'client', '--', 'bash', '-c', f'{script}:', timeout=90).stdout.split('\n')
+        return [(host, int(port)) for host, port in (line.split() for line in lines if line)]
+    everything = inside + outside
+    waiting.wait(lambda: reached('policed', everything) == everything, lambda: f'only {reached("policed", everything)} open at first', timeout=60)
+    made.apply(POLICY)
+    waiting.wait(lambda: reached('policed', everything) == outside, lambda: f'still open: {reached("policed", everything)}', timeout=60)
+    assert reached('near', everything) == everything and reached('near', of_pod('policed')) == [] == reached('far', of_pod('policed'))
+    boxes.call('exec', 'policed', '-c', 'client', '--', 'getent', 'hosts', 'kubernetes.default.svc.cluster.local')
+    print('PASS the policy keeps a sandbox from pods, nodes and private addresses, IPv6 too; names, the internet and exec work, and a bystander is untouched')
 
 
 def grow(boxes):
@@ -334,14 +423,14 @@ def main():
     parser.add_argument('--runtime', choices=('podman', 'docker'), default=None)
     parser.add_argument('--start-only', action='store_true', help=argparse.SUPPRESS)
     options = parser.parse_args()
-    made = clusters.Cluster(runtime=options.runtime, private=not options.start_only)
+    made = clusters.Cluster(runtime=options.runtime, private=not options.start_only, ipv6=not options.start_only)
     if options.start_only:
         print(made.mark, flush=True)
         with made:
             signal.pause()
     helper()
     with made:
-        print(f'PASS a cluster on {made.runtime.name} in {made.took["ready"]:.0f} s '
+        print(f'PASS a cluster with IPv4 and IPv6 on {made.runtime.name} in {made.took["ready"]:.0f} s '
               f'(images {made.took["images"]:.0f} s, containers {made.took["containers"]:.0f} s)')
         namespace(made)
         boxes = Sandboxes(made)
@@ -349,6 +438,7 @@ def main():
         execs(boxes)
         reasons(boxes)
         pull_secret(boxes)
+        policy(boxes)
         killed(made.runtime.name, made)
     assert not made.runtime.carrying(made.mark) and not made.folder.exists()
     print(f'PASS nothing of the cluster is left, {made.took["remove"]:.0f} s')

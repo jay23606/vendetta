@@ -6,25 +6,24 @@ rootful Docker 26.1 in a VM (`kubectl` v1.36.8). The image is a stand-in with th
 user, init and git. `tests/cluster_fixture.py` checks again, nightly, what takes seconds (marked ✓).
 
 `K` is `kubectl --kubeconfig=… --context=vendetta --namespace=sandboxes`: a client certificate bound to
-decision 12's Role alone, in a namespace with `pod-security.kubernetes.io/enforce=restricted`.
+the Role of decision 12 alone, in a namespace with `pod-security.kubernetes.io/enforce=restricted`.
 
-## Against the plan
+## Easy to get wrong
 
-1. **An upload that is cut reads as whole inside (6).** With `kubectl` killed after 5 of 20 MB over
+1. **An upload that is cut reads as whole inside.** With `kubectl` killed after 5 of 20 MB over
    WebSocket, `K exec -i … -- sh -c 'cat > up && echo $? > done'` wrote 5,000,000 bytes and `0` to `done`. ✓
-   The end mark guards output only: whatever takes a file by stdin needs its length or hash first.
-2. **`OnRootMismatch` can undo itself (3).** Where the root folder's mode is reset between starts, the
-   kubelet gives the group everything again: 0600 became 0660, and the init container refuses from then
-   on, the clone's private files already changed. Seen on ext4 and on a `local` volume.
-3. **The sandbox image has no `catatonit` on `PATH`.** It is `/usr/libexec/catatonit/catatonit`.
-4. **The image's user is a name** (`agent`), which `runAsNonRoot` refuses: `CreateContainerConfigError`,
-   "image has non-numeric user (agent)". `Spec.user` must be numbers.
-5. **A crash's last lines (8) are not in reach of the Role:** `K logs` is Forbidden. With
-   `terminationMessagePolicy: FallbackToLogsOnError` the pod's status holds the last 2048 bytes. ✓
-6. **The 10 s grace (3) is for PID 1's children only.** What `exec` started gets no TERM: it is killed
-   when PID 1 ends, 0.1 s after the delete when the main process heeds TERM.
+   The end mark guards output only.
+2. **`OnRootMismatch` widens a volume whose root folder's mode did not hold.** The next section has what it
+   does and how it is undone.
+3. **The sandbox image's `catatonit` is not on `PATH`:** it is `/usr/libexec/catatonit/catatonit`.
+4. **The image's user is a name** (`agent`), which `runAsNonRoot` refuses unless `runAsUser` is a number:
+   `CreateContainerConfigError`, "image has non-numeric user (agent)".
+5. **`K logs` is Forbidden to the Role.** With `terminationMessagePolicy: FallbackToLogsOnError` the pod's
+   status holds a failed container's last 2048 bytes. ✓
+6. **The grace period is for PID 1's children only.** What `exec` started gets no TERM: it is killed
+   when PID 1 ends, 0.2 s after the delete when the main process heeds TERM.
 7. **`kubectl scale` patches,** which the Role refuses, unless it is given `--resource-version` or
-   `--current-replicas`; then it gets and updates, as decision 12 says. ✓
+   `--current-replicas`; then it gets and updates. ✓
 
 ## The pod
 
@@ -50,6 +49,14 @@ Accepted under `restricted`, as a StatefulSet without `serviceName`. Same result
   `Bound`), and a sandbox started then is `Unschedulable`: `persistentvolumeclaim "shared" is being
   deleted`. The claim goes 1 s after that pod.
 - `enableServiceLinks: false` still leaves `KUBERNETES_SERVICE_HOST` and its six companions.
+
+**A root folder whose mode is reset while the pod is stopped** (0755, as a class may do at each mount): the
+next start gives the group all of it, 0600 → 0660, 0755 → 0775, 0700 → 2770. A file the init container
+keeps at 0600 shows it. `chmod -R g=o,g-s` on the volumes' folders, that file last, then gave back every
+mode of a clone and its state, 20,300 entries, but for files their owner could only read: 0444 (git's
+objects) came back 0644 and 0400 as 0600. `git status --porcelain` and `git diff-index HEAD` were empty,
+`git fsck` content, also after a second reset and one of the group. ✓ The start took 6.1 s against 4.0 s.
+Modes no umask of 022 or 077 makes are not kept: a group's own right is taken for the kubelet's.
 
 Seconds, both containers under `catatonit`, image on the node (least, median, most): create 6.1, 7.5, 9.5;
 stop 1.0, 1.7, 2.5; start 2.4, 2.6, 3.9; remove with the claim 1.7, 1.9, 2.7. A main process that ignores
@@ -129,7 +136,7 @@ All with `K get pod NAME-0 -o json` and `K get events --field-selector involvedO
 | Registry wants a login | the same, "authorization failed: no basic auth credentials" |
 | Cannot mount | only the event `FailedMount`; the containers say `PodInitializing` |
 | Out of memory, main process or one started by `exec` ✓ | `lastState.terminated`: `OOMKilled`, 137; `restartCount` up; the exec exits 137. The whole container goes |
-| Crash ✓ | `state` or `lastState.terminated`: `Error`, the exit code, `message` (see 5 above); event `BackOff` |
+| Crash ✓ | `state` or `lastState.terminated`: `Error`, the exit code, `message` (the last 2048 bytes); event `BackOff` |
 | Refused by the namespace's policy | no pod at all: only the StatefulSet's event `FailedCreate`; `create` itself exits 0 with a warning |
 
 ## Permissions and logins
@@ -148,17 +155,26 @@ All with `K get pod NAME-0 -o json` and `K get events --field-selector involvedO
 
 ## Network policy
 
-Ingress none; egress to `0.0.0.0/0` except 10/8, 172.16/12, 192.168/16, 100.64/10 and 169.254/16, and port
-53 to `k8s-app=kube-dns` in `kube-system`; chosen by `app.kubernetes.io/managed-by=vendetta`. In force
-within 1.2 s, by k3s's own controller.
+On two dual-stack nodes, by k3s's own controller, the same on both runtimes. ✓ Ingress none; egress to
+`0.0.0.0/0` except 10/8, 172.16/12, 192.168/16, 100.64/10 and 169.254/16, to `2000::/3`, and port 53 to
+`k8s-app=kube-dns` in `kube-system`; chosen by `app.kubernetes.io/managed-by=vendetta`. On IPv4 alone it was
+in force within 1.2 s.
 
-| From | Pods on both nodes | Nodes' :10250, API service | 169.254.169.254, 100.64.0.1 | Internet, DNS | Into it |
-| --- | --- | --- | --- | --- | --- |
-| Before, either | open | open | open | open | open |
-| A sandbox | no | no | no | open | no; exec works |
-| A bystander | open | open | open | open | open |
+| Opened, IPv4 / IPv6 | No policy | A sandbox | A bystander |
+| --- | --- | --- | --- |
+| Pods on both nodes, a service | yes / yes | no / no | yes / yes |
+| Both nodes' :10250 | yes / yes | no / no | yes / yes |
+| 100.64.0.1 / fd99::1 | yes / yes | no / no | yes / yes |
+| 169.254.169.254, held by the node | yes | no | yes |
+| Public addresses kept for documentation, held by the node | yes / yes | yes / yes | yes / yes |
+| 1.1.1.1 / a public IPv6 host | yes / not to be had here | yes / – | yes / – |
+| Names, A and AAAA | yes | yes | yes |
+| Into it, by its pod addresses | yes / yes | no / no | yes / yes |
 
-IPv6 was not measured.
+- **IPv6 is written `2000::/3`,** all that is public. `::/0` except `fc00::/7` and `fe80::/10` left pods,
+  nodes, services and private addresses open: this controller makes `::/0` into `2000::/3` and `fd00::/8`,
+  and the narrower range wins over the exception.
+- Exec works under it.
 
 ## Growing a claim
 
