@@ -126,7 +126,7 @@ export function stateProblem(value: unknown): string | undefined {
   return undefined;
 }
 
-const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
+const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'";
 
 /**
  * The script every page runs first. It offers `vendetta.send(text)` and
@@ -137,9 +137,9 @@ const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src '
  * that opened the channel is gone too. A send counts only within five
  * seconds of the owner's own click or key press on the page. It reports the
  * page's height once the frame has a width: a frame not yet laid out is 0 px
- * wide, and the page would measure every word on a line of its own. What the
- * page's code scrolls stays inside the page (`PAGE_SCROLL`), but for a moment
- * after the owner's press, so a `#id` link they press moves the chat to it.
+ * wide, and the page would measure every word on a line of its own. It
+ * says when the page's code may scroll the chat around it (`PAGE_SCROLL`), which
+ * only the owner's press lets it do, as on a `#id` link.
  */
 export function pageScript(token: string): string {
   return `(function(){

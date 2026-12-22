@@ -45,6 +45,9 @@ export function scrolledItself(el: Element, by: number) {
   moves.set(el, (moves.get(el) ?? 0) + by);
 }
 
+/** How far `el` has moved so far without the reader. */
+export const movedOurselves = (el: Element): number => moves.get(el) ?? 0;
+
 /** Scrolls `el` by `run`, as the app's own move and not the reader's. */
 export function scrollOurselves(el: Element, run: () => void, smooth = false) {
   const before = el.scrollTop;

@@ -14,6 +14,7 @@ import { Button, Dialog, Menu, type MenuItem, Spinner, cx, useBlobUrl, useMenu }
 import { Markdown, ToolLine } from "./Markdown";
 import { DeliveryMark } from "./MessageRow";
 import { AnsweredCard } from "./QuestionCard";
+import { usePageStays } from "./pageStays";
 
 /** A page by its blob: the one a message carries, or the one a pin names. */
 export interface PageRef {
@@ -74,48 +75,6 @@ export function download(url: string, name: string) {
   link.click();
 }
 
-/** The nearest ancestor that scrolls, else the window (null). */
-export function scroller(element: HTMLElement): HTMLElement | null {
-  for (let at = element.parentElement; at; at = at.parentElement) {
-    const overflow = getComputedStyle(at).overflowY;
-    if (overflow === "auto" || overflow === "scroll") return at;
-  }
-  return null;
-}
-
-/** A page's word of its jump and the jump itself, either first, come at most this far apart, in ms. */
-const JUMP_NEAR = 100;
-
-/** Puts the box a frame is shown in back where it stood before the page's own jump moved it. */
-export function usePlaceBefore(frame: React.RefObject<HTMLElement | null>): () => void {
-  const back = useRef<() => void>(() => undefined);
-  useEffect(() => {
-    const box = frame.current && scroller(frame.current);
-    if (!box) return;
-    /** Where it stood, the newest last, from the last place older than a jump's word. */
-    let places = [{ at: -Infinity, top: box.scrollTop }];
-    let owed: { until: number; top: number } | undefined;
-    const moved = () => {
-      const now = performance.now();
-      // The jump came after its word.
-      if (owed && now < owed.until && box.scrollTop !== owed.top) box.scrollTop = owed.top;
-      places = [...places.slice(places.findLastIndex((p) => p.at < now - JUMP_NEAR)), { at: now, top: box.scrollTop }];
-    };
-    box.addEventListener("scroll", moved, { passive: true });
-    back.current = () => {
-      const now = performance.now();
-      const { top } = places.findLast((p) => p.at < now - JUMP_NEAR)!;
-      owed = { until: now + JUMP_NEAR, top };
-      box.scrollTop = top;
-    };
-    return () => {
-      box.removeEventListener("scroll", moved);
-      back.current = () => undefined;
-    };
-  }, [frame]);
-  return useCallback(() => back.current(), []);
-}
-
 const answer = (port: MessagePort, id: unknown, outcome: RequestOutcome) =>
   port.postMessage(outcome.kind === "done" ? { id, ok: true, value: outcome.value ?? null } : { id, ok: false, message: outcome.message });
 
@@ -135,7 +94,7 @@ export function PageFrame({ html, page, topic, full, mode, preview, onSent }: { 
   const srcDoc = useMemo(() => pageDocument(html, token), [html, token]);
   const title = useMemo(() => pageTitle(html, page.fileName), [html, page.fileName]);
   const portRef = useRef<MessagePort>(undefined);
-  const placeBefore = usePlaceBefore(ref);
+  const pageStays = usePageStays(ref);
   /** This frame's ear for its page's state: the agent's rewrites and other devices' saves reach the page's `onchange`. */
   const heard = useRef<(value: unknown) => void>((value) => portRef.current?.postMessage({ method: "state", value }));
   const name = pageName(page);
@@ -160,8 +119,9 @@ export function PageFrame({ html, page, topic, full, mode, preview, onSent }: { 
           if (value > 0) setHeight(Math.max(120, Math.min(value, 20_000)));
           return;
         }
-        case "jumped":
-          return placeBefore();
+        case "moves":
+        case "held":
+          return pageStays(data.method);
         case "send": {
           if (preview) return answer(from, data.id, { kind: "failed", message: "This is a preview: sending is off" });
           if (topic === null) return answer(from, data.id, { kind: "failed", message: "This page was opened from a link without its chat, so it cannot send to an agent" });
@@ -200,14 +160,14 @@ export function PageFrame({ html, page, topic, full, mode, preview, onSent }: { 
       window.removeEventListener("message", listen);
       port?.close();
     };
-  }, [token, placeBefore]);
+  }, [token, pageStays]);
   return (
     <>
       <iframe
         ref={ref}
         className={cx("page-frame", full && "page-frame--full")}
         title={title}
-        sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"
+        sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
         srcDoc={srcDoc}
         style={{ height: full ? undefined : Math.min(height ?? 360, 520), ...(height === undefined && { opacity: 0, pointerEvents: "none" }), colorScheme: mode }}

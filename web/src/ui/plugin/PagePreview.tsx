@@ -8,7 +8,8 @@ import { pageDocument, parseOpened } from "../../kit/pages";
 import type { PreviewNode } from "../../kit/ui";
 import { store, useApp } from "../../model/store";
 import { cx } from "../common";
-import { scroller, useMode, usePage, usePlaceBefore } from "../Pages";
+import { useMode, usePage } from "../Pages";
+import { scroller, usePageStays } from "../pageStays";
 
 /** The phone a preview's page is laid out on, the kit's width: a box wider than the
  * phone's shows the top of the screen, so a page's fixed footer stays out of it. */
@@ -158,7 +159,7 @@ const STILL =
 function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blob: string; mode: "light" | "dark"; scale: number; height: number; onShown: () => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const token = useMemo(() => crypto.randomUUID(), []);
-  const placeBefore = usePlaceBefore(ref);
+  const pageStays = usePageStays(ref);
   const srcDoc = useMemo(() => pageDocument(html.replace(/<\/head>/i, (m) => STILL + m), token), [html, token]);
   useLayoutEffect(() => {
     let port: MessagePort | undefined;
@@ -173,8 +174,8 @@ function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blo
         if (data.method === "load") {
           const outcome = await store.loadPageState(blob);
           reply(outcome.kind === "done" ? { ok: true, value: outcome.value ?? null } : { ok: false, message: outcome.message });
-        } else if (data.method === "jumped") {
-          placeBefore();
+        } else if (data.method === "moves" || data.method === "held") {
+          pageStays(data.method);
         } else if (data.method === "send" || data.method === "save") {
           reply({ ok: false, message: "This is a preview" });
         }
@@ -185,7 +186,7 @@ function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blo
       window.removeEventListener("message", listen);
       port?.close();
     };
-  }, [token, blob, placeBefore]);
+  }, [token, blob, pageStays]);
   return (
     <iframe
       ref={ref}
