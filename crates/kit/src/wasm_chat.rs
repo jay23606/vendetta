@@ -695,8 +695,9 @@ impl WebChatEngine {
     }
 
     /// When a chat was last active (`Chat::activity`); none for one not held.
-    pub fn activity(&self, topic: Option<String>) -> Option<f64> {
-        self.chat.activity(topic.as_deref()).map(|ms| ms as f64)
+    pub fn activity(&self, topic: &str) -> Option<f64> {
+        let topic = self.chat.state.topics.get(topic)?;
+        Some(self.chat.activity(topic) as f64)
     }
 
     /// What a chat waits on the owner for while its agent is in `state`, as JSON

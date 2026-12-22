@@ -271,7 +271,7 @@ mod tests {
             ]}));
         assert_eq!(chat.unread(Some("t")), 1);
         assert_eq!(chat.unread_upto(Some("t")), Some(1));
-        assert_eq!(chat.activity(Some("t")), Some(20));
+        assert_eq!(chat.activity(&chat.state.topics["t"]), 20);
         chat.mark_all_read(Some("t"));
         assert_eq!(chat.unread(Some("t")), 0);
         assert!(chat.markable(None).is_empty());
@@ -307,13 +307,13 @@ mod tests {
         let mut chat = Chat::new();
         chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
             "root_read": "0", "queues": [], "topics": [topic], "messages": [earlier, card, work, reply]}));
-        assert_eq!(chat.activity(Some("t")), Some(100));
+        assert_eq!(chat.activity(&chat.state.topics["t"]), 100);
         let preview = chat.row_preview(Some("t"), AgentState::Idle).unwrap();
         assert!(preview.contains("Earlier answer"), "{preview}");
     }
 
     #[test]
-    fn a_chat_holding_only_routine_updates_was_last_active_before_them() {
+    fn a_chat_holding_only_routine_updates_counts_from_the_oldest_held() {
         let topic = |id: &str| {
             json!({"id": id, "title": id, "state": "idle", "master": false, "manager": true,
             "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false})
@@ -324,9 +324,8 @@ mod tests {
         let mut chat = Chat::new();
         chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
             "root_read": "0", "queues": [], "topics": [topic("t"), topic("new")], "messages": [card, reply]}));
-        assert_eq!(chat.activity(Some("t")), Some(500));
-        assert_eq!(chat.activity(Some("new")), Some(1));
-        assert_eq!(chat.activity(Some("gone")), None);
+        assert_eq!(chat.activity(&chat.state.topics["t"]), 500);
+        assert_eq!(chat.activity(&chat.state.topics["new"]), 1);
     }
 
     #[test]
