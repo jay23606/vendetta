@@ -1366,6 +1366,55 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(ids, ids.sorted())
     }
 
+    /// Nothing scrolls in a chat without a row: it asks as it opens, and never reads as empty meanwhile.
+    func testAChatHoldingNoneOfItsMessagesAsksForThemAsItOpens() async throws {
+        defer {
+            MockSocket.unsent = []
+            MockSocket.olderHeld = [:]
+            MockSocket.olderRequests = []
+            MockSocket.holdsOlder = false
+            MockSocket.olderWaiting = []
+        }
+        MockSocket.unsent = ["t-pantry"]
+        MockSocket.olderRequests = []
+        MockSocket.holdsOlder = true
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        XCTAssertNil(model.state.messages["t-pantry"])
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 800)
+        window.rootViewController = UIHostingController(
+            rootView: NavigationStack { ChatView(topic: "t-pantry") }.environment(model).environment(AudioPlayback()))
+        window.makeKeyAndVisible()
+        defer {
+            window.rootViewController = nil
+            window.isHidden = true
+        }
+        func list(_ view: UIView) -> ChatCollectionView? {
+            view as? ChatCollectionView ?? view.subviews.lazy.compactMap(list).first
+        }
+        /// The chat's entries, by ID, with what those that are no message show.
+        func shown() -> [String: String] {
+            window.layoutIfNeeded()
+            let items = list(window)?.scroll?.items ?? []
+            return Dictionary(items.map { item in
+                if case .line(let line) = item.look { return (item.id, line) }
+                return (item.id, "")
+            }) { a, _ in a }
+        }
+        let asked = await wait { !shown().isEmpty && !MockSocket.olderWaiting.isEmpty }
+        XCTAssertTrue(asked, "asked with no scroll: \(shown())")
+        XCTAssertEqual(MockSocket.olderRequests.map { $0["before"].string }, [""])
+        XCTAssertEqual(shown(), ["~empty": "loading"])
+        MockSocket.holdsOlder = false
+        MockSocket.olderWaiting.forEach { $0() }
+        let read = await wait { shown().values.filter(\.isEmpty).count == 2 }
+        XCTAssertTrue(read, "its two messages: \(shown())")
+        XCTAssertNil(shown()["~empty"])
+        XCTAssertEqual(MockSocket.olderRequests.count, 1)
+    }
+
     func testAReconnectFillsTheGapASnapshotLeft() async throws {
         defer {
             MockSocket.olderHeld = [:]
