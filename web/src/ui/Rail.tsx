@@ -13,7 +13,8 @@ import { usePhone } from "./viewport";
 
 /** One place to go: its icon over its name, a count or what is new beside the icon, its key in the tooltip and as a chip while Alt is held. */
 function RailItem({ id, label, icon, count, dot, detail, title, current, asks = false, onClick }: {
-  id: BindingId;
+  /** The action it runs, whose key it shows; none for what has no key. */
+  id?: BindingId;
   label: string;
   icon: ReactNode;
   count?: string;
@@ -73,7 +74,7 @@ function UsageItem({ screen }: { screen?: Screen }) {
   return (
     <>
       <RailItem
-        id={screen?.id ?? "overview"}
+        id={screen?.id}
         label={percent === undefined ? "Usage" : `${percent}% used`}
         icon={percent === undefined ? screen!.icon(18) : <UsageRing percent={percent} />}
         detail={percent === undefined ? undefined : "plan usage"}

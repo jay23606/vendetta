@@ -12,6 +12,7 @@ import { QueueDialog, queueSummary } from "../Bars";
 import { Button, StateGlyph, cx } from "../common";
 import { CANCEL_WAITING, SEND_NOW } from "../MessageRow";
 import { ProgressList } from "../Progress";
+import { StartCard } from "../Start";
 import { SubagentList } from "../Subagents";
 import { Since, useStrip } from "./strip";
 
@@ -146,11 +147,15 @@ function Details({ topic, info, progress, waiting, lost }: { topic: string; info
 /** The strip on the card's top edge, and what is still to be sent beneath it. */
 function Strip({ topic, info }: { topic: string; info: Topic }) {
   const running = info.state === "running";
-  const said = useStrip(topic, true);
+  // A new agent's start says itself on its own card.
+  const at = useStrip(topic, true);
+  const said = info.start ? null : at;
   const progress = useApp((s) => s.state.progress[topic]);
   const queue = useApp((s) => s.state.queues[topic]);
   const lost = useApp((s) => s.state.droppedQueues[topic]?.length ?? 0);
-  const waiting = useWaiting(topic, running);
+  const all = useWaiting(topic, running);
+  // The message an agent starts with stands in the chat already; only what waits behind it is queued.
+  const waiting = info.start ? { ...all, cards: all.cards.filter((c) => c.waits === "queue") } : all;
   const [open, setOpen] = useState<boolean>(() => readLocal("progressExpanded", false));
   // The plan as one line, as the kit counts it.
   const plan = useMemo(() => (progress ? chat.planBar(store.state, topic) : undefined), [topic, progress]);
@@ -241,7 +246,8 @@ function TerminalAnswer({ topic, info }: { topic: string; info: Topic }) {
 export function MessageBox({ topic, info, away, answerable, children }: { topic?: string; info?: Topic; away: boolean; /** A card in the chat takes the approval it waits for. */ answerable: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
   return (
     <div className="box">
-      {topic && info && !info.start && <Strip key={topic} topic={topic} info={info} />}
+      {topic && info?.start && <StartCard topic={topic} start={info.start} />}
+      {topic && info && <Strip key={topic} topic={topic} info={info} />}
       {topic && info?.state === "approval" && !away && !answerable && <TerminalAnswer topic={topic} info={info} />}
       {children}
     </div>

@@ -675,10 +675,22 @@ span.row__delete {
 
 .sidebar--rows-compact .row {
   --row-pad: 3px;
+  --row-line: 1.125rem;
+  --row-line-2: 1rem;
 }
 .sidebar--rows-large .row {
   --row-pad: 8px;
   --line-gap: 2px;
+}
+@media (min-width: 641px) {
+  .sidebar--rows-compact :is(.project__open, .project__fold) {
+    min-height: 26px;
+    height: 26px;
+  }
+  .sidebar--rows-large :is(.project__open, .project__fold) {
+    min-height: 34px;
+    height: 34px;
+  }
 }
 @media (pointer: coarse) {
   .sidebar--rows-compact .row__link {
@@ -760,6 +772,9 @@ span.row__delete {
   .project__open {
     min-height: 40px;
     height: 40px;
+  }
+  .project__fold::after {
+    inset: -2px -4px;
   }
   .project__open {
     font-size: var(--text-row);

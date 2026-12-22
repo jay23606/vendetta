@@ -141,11 +141,11 @@ export function useHintsShown(): boolean {
 }
 
 /** An action's first binding as the keyboard names it, shown whether or not Alt is held; none on a touch screen or unbound. */
-export function useActionKey(id: BindingId): string | undefined {
+export function useActionKey(id: BindingId | undefined): string | undefined {
   const keyboard = useSyncExternalStore(onKeyboardChange, keyboardAtHand, () => false);
   const first = useApp((s) => {
     void s.shortcuts;
-    return currentKeys().get(id)?.[0];
+    return id ? currentKeys().get(id)?.[0] : undefined;
   });
   return keyboard && first ? hint(first, MAC) : undefined;
 }
