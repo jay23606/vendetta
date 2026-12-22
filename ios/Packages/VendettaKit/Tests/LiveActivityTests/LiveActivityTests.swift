@@ -147,4 +147,23 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(failure, "t/m/d")
         LiveAnswer.handler = nil
     }
+
+    /// An answer that didn't go through is said however little room there is; Allow stands only by all it allows.
+    func testEveryLayoutOfOneAgentSaysAnAnswerFailed() {
+        for approval in [true, false] {
+            let ask = LiveContent.Ask(
+                kind: approval ? "approval" : "question", topic: "t", message: "m", agent: "Checkout", host: "desk", text: "Wants to run make",
+                since: 0, options: [.init(label: "Allow", data: "a")])
+            for high in [true, false] {
+                let failed = LiveSingleLayout.all(ask, failed: true, high: high)
+                XCTAssertTrue(failed.allSatisfy(\.foot))
+                XCTAssertEqual(failed.last?.words, LiveAskWords.none)
+                let fine = LiveSingleLayout.all(ask, failed: false, high: high)
+                XCTAssertEqual(fine.last, .init(words: .cut(1), foot: false))
+                for layout in failed + fine where layout.words != .whole {
+                    XCTAssertEqual(layout.words.answers(ask).isEmpty, approval)
+                }
+            }
+        }
+    }
 }
