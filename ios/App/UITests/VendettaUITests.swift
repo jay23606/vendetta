@@ -505,7 +505,9 @@ final class VendettaUITests: XCTestCase {
         let row = app.buttons["topic-t-media"]
         XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
         app.buttons["home-grouping"].tap()
-        app.buttons["home-select-agents"].tap()
+        let select = app.buttons["Select agents"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
         XCTAssertTrue(scroll(app) { onScreen(app, row) && row.isHittable })
         row.tap()
         app.buttons["selection-new-manager"].tap()
