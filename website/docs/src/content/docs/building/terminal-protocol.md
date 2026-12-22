@@ -1,7 +1,7 @@
 ---
 title: "Terminal protocol"
 description: "A terminal plugin gives Vendetta a terminal or multiplexer."
-lastUpdated: 2026-12-17
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -67,7 +67,7 @@ you can, so an error means nothing happened.
 | Location | `{server, target}` |
 | Pane | `{server, session, session_name, managed_project, attached, activity, window, window_index, window_name, window_active, id, index, active, pid, command, title, cwd, dead}`. `managed_project` names the project when the pane sits in the Agents tab the plugin keeps for it, else `null`; `pid` is the pane's root process; `activity` grows with use. Plugins send `agents` as `[]` or leave it out. A plugin that sees OSC 7501 adds `program`, the pane's most urgent record: `{state, kind?, progress?, app, title, msg, pid, start, updated_ms}`, `state` one of `idle`, `working`, `done`, `blocked`, `error`, `kind` one of `permission`, `question`, `auth`, and `pid`/`start` the process in front when the record last changed. |
 | Session | `{server, id, name, cwd, attached_clients, activity}`; `server` may be empty, as callers fill it in. |
-| Viewport | `{id, pid, pane, session, session_name, window, activity, width, height, terminal, pane_tty, zoomed, hidden?}`. `pid` is the terminal process behind it, which places it inside another terminal's window; `pane` is the pane it shows; `pane_tty` that pane's terminal; `hidden` that its terminal shows another tab now, as a Kitty window in a tab its OS window does not show. |
+| Viewport | `{id, pid, pane, session, session_name, window, activity, width, height, terminal, pane_tty, zoomed, hidden?}`. `pid` is the terminal process behind it, which places it inside another terminal's window; `pane` is the pane it shows; `pane_tty` that pane's terminal; `hidden` that its terminal shows something else in its place now, as for a Kitty window in a tab its OS window does not show, or behind another in a stacked tab (the chooser over it hides nothing). |
 | Screen | `{text, width, height, cursor_x, cursor_y, cursor_visible}`; `text` is the visible screen, lines joined by `\n`, with SGR escapes for colors and attributes. |
 | Root | `{target, server, pane_pid, pane_start}` |
 | Pin | `{location, pid, start}`: a pane pinned to the process it started with. |
@@ -82,7 +82,7 @@ you can, so an error means nothing happened.
 
 | Method and params | Answer |
 |---|---|
-| `hello` | `{kind, persistent}`: `persistent` when panes outlive the terminal the owner closes, so a launch with no viewport makes sense. |
+| `hello` | `{kind, persistent}`: `persistent` when panes outlive the terminal the owner closes, so a launch with no viewport makes sense. Its viewports are then clients, each drawing in the terminal on its `pid`'s standard input, and show what they show only [while that terminal shows](/building/protocol/#who-may-call); otherwise they are windows it draws itself. |
 | `server_key` | The current server identity. |
 | `panes` | Every pane. |
 | `hosts` | The server identity of every host process the plugin knows, such as each Kitty it reaches, whether or not its panes could be listed just now. |

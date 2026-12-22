@@ -108,6 +108,21 @@ pub struct Terminals {
     settings: Arc<Settings>,
 }
 
+/// One terminal's panes and viewports as it lists them, for who sees what.
+pub struct Listing {
+    pub kind: String,
+    /// Whether it answered; one that did not has the panes it listed last.
+    pub answers: bool,
+    /// Whether its panes outlive the terminal the owner closes (tmux). Its
+    /// viewports are then clients, each drawing in a terminal of its own, not
+    /// windows it draws itself (Kitty).
+    pub persistent: bool,
+    /// Among them a window showing another terminal's client, which
+    /// [`Terminals::panes`] leaves out.
+    pub panes: Vec<crate::Pane>,
+    pub viewports: Vec<Viewport>,
+}
+
 /// What the process holding the terminals decides for them.
 pub struct Settings {
     /// The kind a launch with no place to follow goes to: `[launch] terminal`.
@@ -757,6 +772,50 @@ impl Terminals {
         inventory.server_key = Some((Instant::now(), key.clone()));
         Ok(key)
     }
+
+    /// The panes a terminal of `kind` `listed`, or while it does not answer,
+    /// those it had last.
+    fn or_last(&self, kind: &str, listed: Result<Vec<crate::Pane>>) -> Vec<crate::Pane> {
+        match listed {
+            Ok(found) => {
+                self.remember_panes(kind, &found);
+                found
+            }
+            Err(_) => self.last_panes(kind),
+        }
+    }
+
+    /// What every terminal lists, each asked once. Its viewports are read
+    /// before its panes, so a pane of its own that one of its clients draws in
+    /// is among them.
+    pub fn listings(&self) -> Vec<Listing> {
+        let backends = self.backends();
+        let mut listings: Vec<Listing> = backends
+            .iter()
+            .map(|backend| {
+                let kind = backend.kind();
+                let viewports = backend.viewports();
+                let panes = backend.panes();
+                Listing {
+                    answers: viewports.is_ok() && panes.is_ok(),
+                    persistent: backend.persistent(),
+                    panes: self.or_last(&kind, panes),
+                    viewports: viewports.unwrap_or_default(),
+                    kind,
+                }
+            })
+            .collect();
+        let gone = self.gone_hosts(&backends);
+        listings.extend(gone.into_iter().map(|(kind, panes)| Listing {
+            answers: false,
+            persistent: kind == crate::TMUX,
+            panes,
+            viewports: Vec::new(),
+            kind,
+        }));
+        listings
+    }
+
     /// Every pane of every terminal, without agents placed in them.
     pub fn panes<A>(&self) -> Result<Vec<Pane<A>>> {
         let backends = self.backends();
@@ -764,13 +823,7 @@ impl Terminals {
         let mut viewports = Vec::new();
         for backend in &backends {
             let kind = backend.kind();
-            let found = match backend.panes() {
-                Ok(found) => {
-                    self.remember_panes(&kind, &found);
-                    found
-                }
-                Err(_) => self.last_panes(&kind),
-            };
+            let found = self.or_last(&kind, backend.panes());
             if backends.len() > 1 {
                 viewports.extend(
                     backend
