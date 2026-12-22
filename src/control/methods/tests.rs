@@ -2212,6 +2212,29 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
     let (said, did) = Asking::new(9, "").takes("/status", leaves);
     assert!(said.starts_with("Not sent"), "{said}");
     assert_eq!(did, ["/status"]);
+    // Shown again, its prompt holds the paste alone: taken back, nothing went,
+    // and the message can be sent again.
+    let asked = std::cell::Cell::new(0);
+    let returns = || asked.replace(asked.get() + 1) != 1;
+    let (said, did) = Asking::new(99, "").takes("/status", returns);
+    assert_eq!(said, format!("{:?}", InputBlockReason::TerminalUnknown));
+    assert!(
+        did[1..].iter().all(|key| key == "u" || key == "k"),
+        "{did:?}"
+    );
+    // The path of an image would be taken for the image.
+    for (text, first, rest) in [
+        ("/tmp/shot.png", "/tmp/shot.pn", "g"),
+        ("shot.png", "shot.pn", "g "),
+        ("'/tmp/a shot.png'", "'/tmp/a shot.png", "' "),
+        ("/tmp/a\\ shot.png", "/tmp/a\\ shot.pn", "g "),
+    ] {
+        let (said, did) = Asking::new(9, "").takes(text, shows);
+        assert_eq!(said, "sent", "{text}");
+        assert_eq!(did, [first, rest, "enter"], "{text}");
+    }
+    let (_, did) = Asking::new(9, "").takes("read a/b.png, please", shows);
+    assert_eq!(did[0], "read a/b.png, please ");
     // A space ends what a list under the prompt would complete.
     for text in ["see @src", "@src", "/review it", "over\\"] {
         let (said, did) = Asking::new(9, "").takes(text, shows);

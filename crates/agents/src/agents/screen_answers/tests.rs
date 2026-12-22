@@ -8,6 +8,8 @@ use vendetta_harness::native::DialogOption;
 #[derive(Clone, Copy, PartialEq)]
 enum Does {
     Close,
+    /// It takes the answer and asks the same again.
+    Again,
     /// Enter opens a field for the owner's own words; its digit closes.
     Notes,
     /// It is itself the field.
@@ -26,6 +28,8 @@ struct Codex {
     takes: fn(&str) -> bool,
     error: Option<String>,
     open: bool,
+    /// Its field asks the same again once it took one.
+    again: bool,
     /// Keys no longer reach it.
     stuck: bool,
     picked: Vec<usize>,
@@ -44,6 +48,7 @@ impl Shared {
             takes: |_| true,
             error: None,
             open: true,
+            again: false,
             stuck: false,
             picked: Vec::new(),
             said: Vec::new(),
@@ -103,6 +108,7 @@ impl Shared {
             input: self,
             ended: &|| false,
             closes_within: Duration::from_millis(200),
+            until: Instant::now() + Duration::from_secs(10),
         };
         let given = answering.give(&open, &choice).unwrap();
         (given, self.0.lock().unwrap().clone())
@@ -137,14 +143,18 @@ impl Input for Shared {
             "enter" => match &codex.field {
                 Some(said) if (codex.takes)(said) => {
                     codex.said.push(said.clone());
-                    codex.open = false;
+                    codex.open = codex.again;
+                    codex.field = codex.again.then(String::new);
                 }
                 Some(_) => codex.error = Some("Enter a number.".into()),
                 None => match codex.options[codex.at] {
                     Does::Notes => codex.field = Some(String::new()),
                     does => {
                         codex.picked.push(codex.at);
-                        codex.open = does == Does::Stay;
+                        codex.open = matches!(does, Does::Stay | Does::Again);
+                        if does == Does::Again {
+                            codex.at = 0;
+                        }
                     }
                 },
             },
@@ -179,6 +189,43 @@ fn an_option_is_entered_once_with_the_cursor_seen_on_it() {
     let list = [Does::Close, Does::Notes];
     let (given, codex) = Shared::list(&list, 0).give(DialogChoice::Option(1));
     assert_eq!((given, codex.picked), (Given::Taken, vec![1]));
+}
+
+#[test]
+fn the_same_asked_again_is_an_answer_taken() {
+    let (given, codex) = Shared::list(&[Does::Again; 3], 0).give(DialogChoice::Option(2));
+    assert_eq!((given, codex.picked), (Given::Taken, vec![2]));
+    let field = Shared::field("", |_| true);
+    field.0.lock().unwrap().again = true;
+    let (given, codex) = field.give(DialogChoice::Text("7".into()));
+    assert_eq!((given, codex.said), (Given::Taken, vec!["7".to_owned()]));
+}
+
+/// The chat waits only so long for an answer, whatever each key takes to show.
+#[test]
+fn nothing_is_typed_once_an_answer_took_too_long() {
+    let late = |shared: Shared, choice| {
+        let Holds::View(open) = shared.shown("") else {
+            panic!("nothing asks");
+        };
+        let answering = Answering {
+            read: &|text| Ok(Some(shared.shown(text))),
+            input: &shared,
+            ended: &|| false,
+            closes_within: Duration::from_secs(60),
+            until: Instant::now(),
+        };
+        let given = answering.give(&open, &choice).unwrap();
+        let codex = shared.0.lock().unwrap();
+        assert!(codex.said.is_empty() && codex.picked.is_empty());
+        given
+    };
+    let field = Shared::field("50", |_| true);
+    let words = DialogChoice::Text("7".into());
+    assert_eq!(late(field, words), Given::NotShown);
+    let list = Shared::list(&[Does::Close; 3], 0);
+    list.0.lock().unwrap().stuck = true;
+    assert_eq!(late(list, DialogChoice::Option(2)), Given::NotShown);
 }
 
 /// Nothing it shows says that it took the key, so nothing more is typed.

@@ -994,20 +994,24 @@ impl Dialog {
             {
                 Vec::new()
             }
-            (
-                DialogAnswer::Text | DialogAnswer::Screen { words: true, .. },
-                DialogChoice::Text(text),
-            ) => {
+            (DialogAnswer::Text, DialogChoice::Text(text)) => {
                 ensure!(
                     !text.trim().is_empty()
                         && text.chars().count() <= MAX_DIALOG_TEXT
                         && !text.chars().any(char::is_control),
                     "This field takes one line of text"
                 );
-                let mut keys = vec![Text(text.clone()), Enter];
                 // Claude's form moves to its Accept first.
-                keys.extend((answer == DialogAnswer::Text).then_some(Enter));
-                keys
+                vec![Text(text.clone()), Enter, Enter]
+            }
+            (DialogAnswer::Screen { words: true, .. }, DialogChoice::Text(text)) => {
+                ensure!(
+                    !text.trim().is_empty()
+                        && text.len() <= crate::questions::MAX_ANSWER_TEXT
+                        && !text.chars().any(|c| c.is_control() && !"\n\t".contains(c)),
+                    "This field takes text of up to 16 KiB"
+                );
+                vec![Text(text.clone()), Enter]
             }
             _ => bail!("This dialog does not take that answer"),
         };
@@ -1377,6 +1381,13 @@ mod dialog_tests {
         );
         assert_eq!(nine.keys(&own).unwrap(), vec![Text("teal".into()), Enter]);
         assert!(screen.keys(&own).is_err());
+        let long = "a line\n".repeat(500);
+        let long = DialogChoice::Text(long.trim_end().into());
+        assert_eq!(nine.keys(&long).unwrap().len(), 2);
+        for bad in ["", " \n", "\u{1b}[A", &"x".repeat(16 * 1024 + 1)] {
+            let bad = DialogChoice::Text(bad.to_owned());
+            assert!(nine.keys(&bad).is_err());
+        }
         let field = Blocker::Field {
             question: Some("Name?".into()),
             text: FieldText::Other,

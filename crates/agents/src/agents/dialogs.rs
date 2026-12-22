@@ -15,6 +15,9 @@ use vendetta_protocol::InputBlockReason;
 /// How long a dialog may take to close once its answer is typed: its Mod
 /// looks every half second and closes it after two looks without it.
 const CLOSE_WAIT: Duration = Duration::from_secs(6);
+/// How long an answer may take to type where each key is seen first, well
+/// below what the chats' router waits for it.
+const ANSWER_WAIT: Duration = Duration::from_secs(30);
 /// Between keys, so the terminal reads each as one; after Enter, long enough
 /// for Claude's form to move to its next row (60 ms lost the second Enter).
 const KEY_GAP: Duration = Duration::from_millis(60);
@@ -25,7 +28,15 @@ const OPENING_GRACE: Duration = Duration::from_millis(300);
 /// Dialogs that stayed open after an answer was typed, never typed into again.
 const MAX_UNCLOSED: usize = 32;
 vendetta_instance::instance_local! {
-    static UNCLOSED: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+    static UNCLOSED: Mutex<VecDeque<Unclosed>> = Mutex::new(VecDeque::new());
+}
+
+struct Unclosed {
+    id: String,
+    /// The agent's process, by PID and start time.
+    whose: (u32, String),
+    /// The last reading of its screen was without it.
+    missed: bool,
 }
 
 /// What came of the owner's answer.
@@ -46,15 +57,34 @@ pub enum Outcome {
 }
 
 fn unclosed(id: &str) -> bool {
-    UNCLOSED.lock().unwrap().iter().any(|known| known == id)
+    UNCLOSED.lock().unwrap().iter().any(|known| known.id == id)
 }
 
-fn remember_unclosed(id: &str) {
+fn remember_unclosed(agent: &Agent, start: &str, id: &str) {
     let mut known = UNCLOSED.lock().unwrap();
-    known.push_back(id.to_owned());
+    known.push_back(Unclosed {
+        id: id.to_owned(),
+        whose: (agent.pid, start.to_owned()),
+        missed: false,
+    });
     while known.len() > MAX_UNCLOSED {
         known.pop_front();
     }
+}
+
+/// Forgets what the agent's screen no longer shows, now that it shows `open`:
+/// asked again, it is another one. A reading that is not `certain` may have
+/// been of a screen being drawn, so it takes a second one.
+fn forget_closed(agent: &Agent, start: &str, open: Option<&str>, certain: bool) {
+    UNCLOSED.lock().unwrap().retain_mut(|known| {
+        if known.whose.0 != agent.pid || known.whose.1 != start {
+            return true;
+        }
+        let gone = open != Some(known.id.as_str());
+        let forgotten = gone && (certain || known.missed);
+        known.missed = gone;
+        !forgotten
+    });
 }
 
 /// `pane` while it is live, whichever terminal it is of: screens are read and
@@ -109,15 +139,39 @@ pub fn pane_blocker(
     let Some(pane) = live(pane) else {
         return Ok(None);
     };
+    Ok(on_screen_now(agent, pane, host)?.blocker)
+}
+
+/// One reading of an agent's screen.
+#[derive(Default)]
+struct Reading {
+    blocker: Option<Blocker>,
+    /// Why nothing may be typed there.
+    held: Option<InputBlockReason>,
+    /// It is known what the screen shows, a dialog or not.
+    certain: bool,
+}
+
+fn on_screen_now(agent: &Agent, pane: &Pane, host: &dyn Terminal) -> Result<Reading> {
     if !reads_holds(agent) {
-        return blocker(agent.provider.as_str(), &screen_of(pane, host)?);
+        let blocker = blocker(agent.provider.as_str(), &screen_of(pane, host)?)?;
+        return Ok(Reading {
+            held: blocker.as_ref().map(|_| InputBlockReason::TerminalPrompt),
+            blocker,
+            certain: false,
+        });
     }
-    Ok(
-        match crate::agents::screen_input::holds(agent, Some(pane), host, "")? {
+    use crate::agents::screen_input;
+    let holds = screen_input::holds(agent, Some(pane), host, "")?;
+    let ours = screen_input::holds_unsent(agent, pane, host, holds.as_ref());
+    Ok(Reading {
+        held: screen_input::blocks(holds.as_ref()).filter(|_| !ours),
+        certain: holds.is_some(),
+        blocker: match holds {
             Some(Holds::View(blocker)) => Some(blocker),
             _ => None,
         },
-    )
+    })
 }
 
 /// Why nothing may be typed into the agent's pane now; an error when that is
@@ -127,12 +181,10 @@ pub fn held(
     pane: Option<&Pane>,
     host: &dyn Terminal,
 ) -> Result<Option<InputBlockReason>> {
-    if live(pane).is_none() || !reads_holds(agent) {
-        let blocker = pane_blocker(agent, pane, host)?;
-        return Ok(blocker.map(|_| InputBlockReason::TerminalPrompt));
+    match live(pane) {
+        Some(pane) => Ok(on_screen_now(agent, pane, host)?.held),
+        None => Ok(None),
     }
-    let holds = crate::agents::screen_input::holds(agent, pane, host, "")?;
-    Ok(crate::agents::screen_input::blocks(holds.as_ref()))
 }
 
 /// Why nothing may be typed into the agent's terminal once its screen has
@@ -327,16 +379,24 @@ pub fn open_dialog(
     if asks_natively(agent) {
         return Ok(None);
     }
-    let Some(read) = pane_blocker(agent, pane, host)? else {
-        return Ok(None);
-    };
-    // Its questions may follow one another with the same options.
-    let asked = match &read {
+    let read = pane_blocker(agent, pane, host)?;
+    Ok(read.map(|read| screen_dialog(agent, start, &read)))
+}
+
+/// What `read` shows, as a dialog still to be filled in from it; its id tells
+/// it from the next one with the same options, or none.
+fn screen_dialog(agent: &Agent, start: &str, read: &Blocker) -> Dialog {
+    let asked = match read {
         Blocker::Choice { question, .. } if reads_holds(agent) => question.clone(),
         Blocker::Field {
             question, error, ..
         } => Some(format!("{question:?}{error:?}")),
-        _ => None,
+        // Its title: the rest changes as it is used, as may a count there.
+        Blocker::Panel { name: text } | Blocker::Unknown { text } => {
+            let title = text.lines().map(str::trim).find(|line| !line.is_empty());
+            title.map(|title| title.replace(|c: char| c.is_ascii_digit(), ""))
+        }
+        Blocker::Choice { .. } => None,
     };
     let asked = asked.unwrap_or_default();
     let base = Dialog {
@@ -347,10 +407,60 @@ pub fn open_dialog(
         answer: None,
         asks: false,
     };
-    Ok(Some(Dialog {
+    Dialog {
         id: screen_id(&base),
         ..base
-    }))
+    }
+}
+
+/// The dialog open now as the owner sees it, and what the very reading it was
+/// filled in from showed; an error in its place when the screen of one its
+/// bridge tells of could not be read.
+struct Look {
+    dialog: Dialog,
+    read: Result<Option<Blocker>>,
+}
+
+/// What is open now, or why nothing may be typed though nothing is.
+fn look(
+    agent: &Agent,
+    start: &str,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Result<std::result::Result<Look, Option<InputBlockReason>>> {
+    if bridged(agent) {
+        let Some(dialog) = open_dialog(agent, start, pane, host)? else {
+            return Ok(Err(None));
+        };
+        let read = if dialog.answer.is_none() {
+            pane_blocker(agent, pane, host)
+        } else {
+            Ok(None)
+        };
+        let shown = read.as_ref().ok().and_then(Option::as_ref);
+        let dialog = filled(dialog, shown);
+        return Ok(Ok(Look { dialog, read }));
+    }
+    let Some(pane) = live(pane) else {
+        return Ok(Err(None));
+    };
+    if asks_natively(agent) {
+        return Ok(Err(None));
+    }
+    let now = on_screen_now(agent, pane, host)?;
+    let dialog = now
+        .blocker
+        .as_ref()
+        .map(|read| filled(screen_dialog(agent, start, read), Some(read)));
+    let id = dialog.as_ref().map(|dialog| dialog.id.as_str());
+    forget_closed(agent, start, id, now.certain);
+    Ok(match dialog {
+        Some(dialog) => Ok(Look {
+            dialog,
+            read: Ok(now.blocker),
+        }),
+        None => Err(now.held),
+    })
 }
 
 /// The open dialog of a bridged agent, by what its bridge just said of it. An
@@ -428,7 +538,7 @@ pub struct Open {
 }
 
 pub fn shown(agent: &Agent, start: &str, pane: Option<&Pane>, host: &dyn Terminal) -> Result<Open> {
-    let open = match open_dialog(agent, start, pane, host) {
+    let open = match look(agent, start, pane, host) {
         // Only the screen tells of one, and it could not be read.
         Err(error) if unread(&error) => {
             return Ok(Open {
@@ -438,33 +548,21 @@ pub fn shown(agent: &Agent, start: &str, pane: Option<&Pane>, host: &dyn Termina
         }
         open => open?,
     };
-    let Some(dialog) = open else {
-        let held = match live(pane) {
-            Some(_) if reads_holds(agent) => held(agent, pane, host),
-            _ => Ok(None),
-        };
-        return Ok(Open {
-            unread: held.is_err(),
-            // One just opened is read next time.
-            held: held
-                .unwrap_or_default()
-                .filter(|why| *why != InputBlockReason::TerminalPrompt),
-            dialog: None,
-        });
+    let Look { mut dialog, read } = match open {
+        Ok(look) => look,
+        Err(held) => {
+            return Ok(Open {
+                held,
+                ..Open::default()
+            });
+        }
     };
-    let blocker = if dialog.answer.is_none() {
-        pane_blocker(agent, pane, host)
-    } else {
-        Ok(None)
-    };
-    let unread = blocker.is_err();
-    let mut dialog = filled(dialog, blocker.ok().flatten().as_ref());
     if !answerable(&dialog.id, pane) || dialog.validate().is_err() {
         dialog.answer = None;
     }
     Ok(Open {
         dialog: Some(dialog),
-        unread,
+        unread: read.is_err(),
         held: None,
     })
 }
@@ -556,22 +654,18 @@ pub fn answer(
         },
         None => None,
     };
-    // The dialog open now, filled in from the screen as the owner saw it; an
-    // error when that is not known.
-    let current = || -> Result<Option<Dialog>> {
-        let open = open_dialog(agent, start, pane, host)?;
-        let Some(dialog) = open.filter(|dialog| dialog.validate().is_ok()) else {
+    // The dialog open now, as the owner saw it, and what showed it; an error
+    // when that is not known.
+    let current = || -> Result<Option<(Dialog, Option<Blocker>)>> {
+        let Ok(look) = look(agent, start, pane, host)? else {
             return Ok(None);
         };
-        let read = if dialog.answer.is_none() {
-            pane_blocker(agent, pane, host)?
-        } else {
-            None
-        };
-        Ok(Some(filled(dialog, read.as_ref())))
+        let valid = look.dialog.validate().is_ok();
+        let read = look.read?;
+        Ok(valid.then_some((look.dialog, read)))
     };
     let dialog = match current() {
-        Ok(Some(dialog)) if dialog.id == dialog_id => dialog,
+        Ok(Some((dialog, _))) if dialog.id == dialog_id => dialog,
         Ok(_) => return Ok(Outcome::Refused("closed")),
         Err(error) => return Ok(Outcome::Refused(not_known(&error))),
     };
@@ -587,9 +681,15 @@ pub fn answer(
     let Some(pane) = live(pane) else {
         return Ok(Outcome::Refused("no_terminal"));
     };
+    // Nothing comes between the last look at it and its first key.
+    let input = host.pin(pane)?;
+    let last = std::cell::RefCell::new(None);
     let shown = || {
         if matches!(dialog.answer, Some(DialogAnswer::Screen { .. })) {
-            return Ok(current()?.is_some_and(|open| open.id == dialog.id));
+            let now = current()?.filter(|(open, _)| open.id == dialog.id);
+            let same = now.is_some();
+            last.replace(now.and_then(|(_, read)| read));
+            return Ok(same);
         }
         Ok(on_screen(&dialog, choice, &screen_of(pane, host)?))
     };
@@ -598,19 +698,22 @@ pub fn answer(
         Ok(false) => return Ok(Outcome::Refused("not_on_screen")),
         Err(error) => return Ok(Outcome::Refused(not_known(&error))),
     }
-    let input = host.pin(pane)?;
-    if reads_holds(agent)
-        && let Ok(Some(open)) = pane_blocker(agent, Some(pane), host)
-        && screen_answers::gives(&open, choice)
-    {
+    // Esc closes the very view just seen; whatever else answers one looks at
+    // the screen for each key.
+    if reads_holds(agent) && keys != [DialogKey::Escape] {
+        let read = last.take();
+        let Some(open) = read.filter(|open| screen_answers::gives(open, choice)) else {
+            return Ok(Outcome::Refused("not_on_screen"));
+        };
         let answering = Answering {
             read: &|text| crate::agents::screen_input::holds(agent, Some(pane), host, text),
             input: &*input,
             ended: &|| crate::agents::discovery::process_start(agent.pid) != start,
             closes_within: vendetta_protocol::deadline("DIALOG_CLOSE", CLOSE_WAIT),
+            until: Instant::now() + vendetta_protocol::deadline("DIALOG_ANSWER", ANSWER_WAIT),
         };
         let mut given = Given::Stayed;
-        remember_unclosed_on_failure(&dialog.id, || {
+        remember_unclosed_on_failure(agent, start, &dialog.id, || {
             given = answering.give(&open, choice)?;
             Ok(())
         })?;
@@ -619,14 +722,14 @@ pub fn answer(
             Given::NotShown => Outcome::Refused("not_on_screen"),
             Given::Refused => Outcome::NotTaken,
             Given::Stayed => {
-                remember_unclosed(&dialog.id);
+                remember_unclosed(agent, start, &dialog.id);
                 Outcome::NotClosed
             }
         });
     }
     // Once a key is typed the answer is given: any failure after it is the
     // terminal's to settle, never typed again.
-    remember_unclosed_on_failure(&dialog.id, || {
+    remember_unclosed_on_failure(agent, start, &dialog.id, || {
         for (index, key) in keys.iter().enumerate() {
             if index > 0 {
                 std::thread::sleep(if keys[index - 1] == DialogKey::Enter {
@@ -650,12 +753,12 @@ pub fn answer(
     // Closed once a reading shows it gone, or its process ended with it
     // (Codex's "No, quit"), when there may be no screen left to read.
     if closes(|| match current() {
-        Ok(open) => open.is_none_or(|open| open.id != dialog.id),
+        Ok(open) => open.is_none_or(|(open, _)| open.id != dialog.id),
         Err(_) => crate::agents::discovery::process_start(agent.pid) != start,
     }) {
         return Ok(Outcome::Answered);
     }
-    remember_unclosed(&dialog.id);
+    remember_unclosed(agent, start, &dialog.id);
     Ok(Outcome::NotClosed)
 }
 
@@ -733,10 +836,15 @@ fn not_known(error: &anyhow::Error) -> &'static str {
     }
 }
 
-fn remember_unclosed_on_failure(id: &str, typing: impl FnOnce() -> Result<()>) -> Result<()> {
+fn remember_unclosed_on_failure(
+    agent: &Agent,
+    start: &str,
+    id: &str,
+    typing: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let typed = typing();
     if typed.is_err() {
-        remember_unclosed(id);
+        remember_unclosed(agent, start, id);
     }
     typed
 }
@@ -922,17 +1030,48 @@ mod tests {
         assert_eq!(slept.get(), Duration::ZERO, "not drawn: refused at once");
     }
 
+    fn agent() -> Agent {
+        serde_json::from_value(serde_json::json!({
+            "provider": "agy", "title": "", "pid": 1, "session_id": "", "state": "input",
+            "question_pending": false, "detail": "", "updated_ms": 1, "source": "hook", "cwd": "/tmp"
+        }))
+        .unwrap()
+    }
+
+    /// Asked again once it had closed, the same question is a new one.
+    #[test]
+    fn what_stayed_open_is_forgotten_once_the_screen_is_without_it() {
+        let agent = agent();
+        let id = |c: &str| c.repeat(32);
+        let stays = |open: Option<&str>, certain| {
+            forget_closed(&agent, "1", open, certain);
+            unclosed(&id("1"))
+        };
+        remember_unclosed(&agent, "1", &id("1"));
+        remember_unclosed(&agent, "2", &id("2"));
+        assert!(stays(Some(&id("1")), true), "still open");
+        assert!(stays(None, false), "perhaps being drawn");
+        assert!(stays(Some(&id("1")), false), "it was");
+        assert!(stays(None, false));
+        assert!(!stays(None, false), "gone twice in a row");
+        remember_unclosed(&agent, "1", &id("1"));
+        assert!(!stays(Some(&id("3")), true), "another in its place");
+        assert!(unclosed(&id("2")), "of another process");
+    }
+
     #[test]
     fn a_dialog_typed_into_once_that_stayed_open_is_the_terminals() {
         let mut open = dialog(DialogAnswer::Confirm, &["Accept", "Decline"]);
         open.id = "b".repeat(32);
         assert!(!answerable(&open.id, None), "no pane");
-        remember_unclosed(&open.id);
+        let agent = agent();
+        remember_unclosed(&agent, "1", &open.id);
         assert!(unclosed(&open.id));
-        let failed = remember_unclosed_on_failure(&"c".repeat(32), || anyhow::bail!("gone"));
+        let failed =
+            remember_unclosed_on_failure(&agent, "1", &"c".repeat(32), || anyhow::bail!("gone"));
         assert!(failed.is_err() && unclosed(&"c".repeat(32)));
         for i in 0..MAX_UNCLOSED {
-            remember_unclosed(&format!("{i:032}"));
+            remember_unclosed(&agent, "1", &format!("{i:032}"));
         }
         assert!(!unclosed(&open.id), "only the newest are kept");
     }
@@ -1067,11 +1206,7 @@ mod tests {
                 unreachable!()
             }
         }
-        let agent: Agent = serde_json::from_value(serde_json::json!({
-            "provider": "agy", "title": "", "pid": 1, "session_id": "", "state": "input",
-            "question_pending": false, "detail": "", "updated_ms": 1, "source": "hook", "cwd": "/tmp"
-        }))
-        .unwrap();
+        let agent = agent();
         let pane = Pane {
             server: "/tmp/t.sock,1,1,boot".into(),
             session: "$0".into(),

@@ -59,12 +59,13 @@ pub(super) fn read_agent_approval(
     })?)
 }
 
-/// A dialog a Mod-bridged agent waits on in its terminal that its bridge did
-/// not raise (Claude's own confirmations, an MCP server's request), for the
+/// A dialog an agent waits on in its terminal that no bridge raised (Claude's
+/// own confirmations, an MCP server's request, all that Codex shows), for the
 /// owner to read: `{id, dialog}`, `dialog` null when none is open, `unread`
-/// when that is not known. Its
-/// `answer` says how the owner can answer it from an app, absent where only
-/// the terminal can: an agent in no pane, or a dialog typed into once.
+/// when that is not known, and `held` why nothing may be typed there though
+/// none is. Its `answer` says how the owner can answer it from an app, absent
+/// where only the terminal can: an agent in no pane, or a dialog typed into
+/// that stayed open.
 pub(super) fn read_agent_dialog(
     control: &mut Control,
     _name: &str,

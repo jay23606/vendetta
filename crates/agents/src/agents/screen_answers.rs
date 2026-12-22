@@ -15,8 +15,6 @@ const POLL: Duration = Duration::from_millis(50);
 /// How many readings in a row that tell nothing are a screen without it, not
 /// one being drawn.
 const BLANK: u32 = 4;
-/// The most keys that clear a field.
-const CLEARS: usize = 40;
 
 /// What came of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +36,8 @@ pub(crate) struct Answering<'a> {
     /// Whether the agent's process ended, its screen with it.
     pub(crate) ended: &'a dyn Fn() -> bool,
     pub(crate) closes_within: Duration,
+    /// The answer is given by then, or not at all.
+    pub(crate) until: Instant,
 }
 
 /// The list or the field asked, whatever its cursor is on and it holds.
@@ -88,13 +88,14 @@ impl Answering<'_> {
                 DialogChoice::Option(at),
             ) if at == words => {
                 let digit = char::from(b'1' + *at as u8);
-                self.enter(&Asked::of(blocker), &digit.to_string())
+                self.enter(&Asked::of(blocker), None, &digit.to_string())
             }
             (Blocker::Choice { .. }, DialogChoice::Option(at)) => {
-                if self.moved_to(blocker, *at)?.is_none() {
+                // A field there would be submitted as it is.
+                if !matches!(self.moved_to(blocker, *at)?, Some(Blocker::Choice { .. })) {
                     return Ok(Given::NotShown);
                 }
-                self.enter(&Asked::of(blocker), "enter")
+                self.enter(&Asked::of(blocker), Some(*at), "enter")
             }
             (Blocker::Choice { words, .. }, DialogChoice::Text(text)) => {
                 let Some(field) = self.opened(blocker, words.unwrap_or_default())? else {
@@ -107,14 +108,13 @@ impl Answering<'_> {
         }
     }
 
-    /// What `wanted` finds in what is read within `wait`.
+    /// What `wanted` finds in what is read before `deadline`.
     fn seen<T>(
         &self,
-        wait: Duration,
+        deadline: Instant,
         text: &str,
         wanted: impl Fn(Option<&Holds>) -> Option<T>,
     ) -> Result<Option<T>> {
-        let deadline = Instant::now() + wait;
         loop {
             // One unread is looked at again.
             let read = (self.read)(text);
@@ -130,8 +130,14 @@ impl Answering<'_> {
         }
     }
 
-    fn step() -> Duration {
-        vendetta_protocol::deadline("DIALOG_STEP", STEP)
+    /// When a key typed now would have shown.
+    fn step(&self) -> Instant {
+        (Instant::now() + vendetta_protocol::deadline("DIALOG_STEP", STEP)).min(self.until)
+    }
+
+    /// When an answer given now would have closed what asked.
+    fn closing(&self) -> Instant {
+        Instant::now() + self.closes_within
     }
 
     /// Moves the cursor of the list `blocker` to its option `to`: the list as
@@ -155,7 +161,7 @@ impl Answering<'_> {
             }
             let key = if at < to { "down" } else { "up" };
             self.input.key(KeyPress::plain(key))?;
-            let next = self.seen(Self::step(), "", |holds| match holds {
+            let next = self.seen(self.step(), "", |holds| match holds {
                 Some(Holds::View(next @ Blocker::Choice { cursor, .. }))
                     if Asked::of(next) == asked =>
                 {
@@ -180,7 +186,7 @@ impl Answering<'_> {
             return Ok(shown);
         }
         self.input.key(KeyPress::plain("enter"))?;
-        self.seen(Self::step(), "", |holds| match holds {
+        self.seen(self.step(), "", |holds| match holds {
             Some(Holds::View(next)) if field_of(next, &asked) => Some(next.clone()),
             _ => None,
         })
@@ -193,7 +199,7 @@ impl Answering<'_> {
             return Ok(Given::NotShown);
         }
         self.input.paste(text)?;
-        let error = self.seen(Self::step(), text, |holds| {
+        let error = self.seen(self.step(), text, |holds| {
             error_of(holds, &asked, FieldText::Same)
         })?;
         let Some(error) = error else {
@@ -202,11 +208,19 @@ impl Answering<'_> {
         };
         self.input.key(KeyPress::plain("enter"))?;
         let gone = Self::gone(&asked);
-        let came = self.seen(self.closes_within, text, |holds| {
+        // Without the words it took, it asks the same again.
+        let without = Cell::new(0);
+        let again = |holds: Option<&Holds>| {
+            let left = matches!(holds, Some(Holds::View(now @ Blocker::Field { text, .. }))
+                if *text != FieldText::Same && Asked::of(now) == asked);
+            without.set(if left { without.get() + 1 } else { 0 });
+            without.get() >= BLANK
+        };
+        let came = self.seen(self.closing(), text, |holds| {
             match error_of(holds, &asked, FieldText::Same) {
                 Some(now) if now == error => None,
                 Some(_) => Some(Given::Refused),
-                None => gone(holds).then_some(Given::Taken),
+                None => (gone(holds) || again(holds)).then_some(Given::Taken),
             }
         });
         Ok(match came {
@@ -219,8 +233,8 @@ impl Answering<'_> {
 
     /// Whether the field `asked` is empty now, cleared of what was in it.
     fn cleared(&self, asked: &Asked) -> Result<bool> {
-        for nth in 0..CLEARS {
-            let empty = self.seen(Self::step(), "", |holds| match holds {
+        for nth in 0.. {
+            let empty = self.seen(self.step(), "", |holds| match holds {
                 Some(Holds::View(now @ Blocker::Field { text, .. }))
                     if Asked::of(now) == *asked =>
                 {
@@ -233,6 +247,9 @@ impl Answering<'_> {
                 None => return Ok(false),
                 Some(false) => {}
             }
+            if Instant::now() >= self.until {
+                break;
+            }
             // Before the cursor, a line at a time, then after it.
             let key = if nth % 4 == 3 { 'k' } else { 'u' };
             self.input.key(KeyPress::ctrl(key))?;
@@ -241,11 +258,18 @@ impl Answering<'_> {
         Ok(false)
     }
 
-    /// Types `key`, which answers what is `asked`, and sees it gone.
-    fn enter(&self, asked: &Asked, key: &str) -> Result<Given> {
+    /// Types `key`, which answers what is `asked`, and sees it gone: a list
+    /// whose cursor left the option it was `at` is the same asked again.
+    fn enter(&self, asked: &Asked, at: Option<usize>, key: &str) -> Result<Given> {
         self.input.key(KeyPress::plain(key))?;
         let gone = Self::gone(asked);
-        let came = self.seen(self.closes_within, "", |holds| gone(holds).then_some(()));
+        let again = |holds: Option<&Holds>| match holds {
+            Some(Holds::View(Blocker::Choice { cursor, .. })) => at.is_some() && *cursor != at,
+            _ => false,
+        };
+        let came = self.seen(self.closing(), "", |holds| {
+            (gone(holds) || again(holds)).then_some(())
+        });
         Ok(match came {
             Ok(Some(())) => Given::Taken,
             Err(_) if (self.ended)() => Given::Taken,

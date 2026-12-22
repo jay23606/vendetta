@@ -50,7 +50,8 @@ pub const SCREENED: &str = "screened";
 
 /// The harness the tests of what the worker does for a harness that reads what
 /// has its terminal's keys (`terminal_holds`, as Codex) reach: `> ` is its
-/// prompt and what is in it, numbered options are a question, `approve` is an
+/// prompt and what is in it, numbered options are a question
+/// whose cursor is at the `›` or on the first, `approve` is an
 /// approval, and a title with `ASKS` asks for the owner.
 pub const KEYED: &str = "keyed";
 
@@ -321,7 +322,7 @@ impl Plugin for Keyed {
         screen: &vendetta_harness::native::Drawn,
         text: &str,
     ) -> Option<vendetta_harness::native::Holds> {
-        use vendetta_harness::native::Holds;
+        use vendetta_harness::native::{Blocker, Holds};
         let line = |row: &Vec<vendetta_harness::native::Run>| {
             let runs = row.iter().map(|run| run.text.as_str());
             runs.collect::<String>().trim_end().to_owned()
@@ -335,7 +336,18 @@ impl Plugin for Keyed {
                 command: own.starts_with('/'),
             },
             None if shown.starts_with("approve") => Holds::Approval,
-            None => Holds::View(Screened.blocker(&shown)?),
+            None => {
+                let mut view = Screened.blocker(&shown.replace("\u{203a} ", ""))?;
+                if let Blocker::Choice {
+                    options, cursor, ..
+                } = &mut view
+                {
+                    let listed = &lines[lines.len().saturating_sub(options.len())..];
+                    let at = listed.iter().position(|line| line.starts_with('\u{203a}'));
+                    *cursor = Some(at.unwrap_or(0));
+                }
+                Holds::View(view)
+            }
         })
     }
 }

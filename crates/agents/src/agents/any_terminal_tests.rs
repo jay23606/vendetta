@@ -23,6 +23,8 @@ struct Stub(Arc<Mutex<Shown>>);
 struct Shown {
     screen: Option<&'static str>,
     then: Option<&'static str>,
+    /// What it shows from its nth reading on.
+    turns: Option<(usize, &'static str)>,
     captures: usize,
     typed: Vec<String>,
 }
@@ -32,6 +34,7 @@ impl Stub {
         Self(Arc::new(Mutex::new(Shown {
             screen,
             then: Some(PROMPT),
+            turns: None,
             captures: 0,
             typed: Vec::new(),
         })))
@@ -81,6 +84,9 @@ impl Terminal for Stub {
         assert_eq!(lines, 0, "the screen alone");
         let mut shown = self.0.lock().unwrap();
         shown.captures += 1;
+        if let Some((_, turned)) = shown.turns.filter(|(nth, _)| shown.captures >= *nth) {
+            shown.screen = Some(turned);
+        }
         shown.screen.map(str::to_owned).context("cannot be read")
     }
     fn screen(&self, pane: &Pane) -> Result<Screen> {
@@ -272,6 +278,26 @@ fn only_an_empty_prompt_takes_input_where_its_harness_can_tell() {
     );
 }
 
+/// What Vendetta itself left unsent holds no message; a draft of the owner's
+/// that starts so does.
+#[test]
+fn an_unsent_paste_is_no_draft_until_the_prompt_was_empty() {
+    let pane = shown_of(vendetta_layers_testing::KEYED, "unsent", "idle");
+    let held = |screen| {
+        let host = Stub::new(Some(screen));
+        dialogs::held(&pane.agents[0], Some(&pane), &host).unwrap()
+    };
+    let draft = Some(InputBlockReason::TerminalDraft);
+    assert_eq!(held("> sent by us\n"), draft);
+    screen_input::left_unsent(&pane, "sent by us".into());
+    assert_eq!(held("> sent by us\n"), None);
+    assert_eq!(held("> sent by us, and more\n"), draft);
+    assert_eq!(held(DIALOG), Some(InputBlockReason::TerminalPrompt));
+    assert_eq!(held("> sent by us\n"), None);
+    assert_eq!(held(">\n"), None);
+    assert_eq!(held("> sent by us\n"), draft, "typed since");
+}
+
 /// Ctrl+C would close a menu and leave the turn running, and clear a draft.
 #[test]
 fn a_stop_is_typed_only_where_it_stops_the_turn() {
@@ -316,7 +342,7 @@ fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
     let pick = DialogChoice::Option(0);
     let outcome = dialogs::answer(agent, "1", Some(&pane), &host, &shown.id, &pick).unwrap();
     assert_eq!(outcome, dialogs::Outcome::Answered);
-    assert_eq!(host.typed(), ["1"]);
+    assert_eq!(host.typed(), ["enter"]);
 
     // The next one, though it offers the same, is not what they saw.
     let host = Stub::new(Some("Trust that folder?\n1. Yes\n2. No\n"));
@@ -349,6 +375,36 @@ fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
     let mut starts = keyed("starts", "idle", "app");
     starts.agents[0].session_id.clear();
     assert_eq!(read(&mut starts, &quiet), (State::Input, true));
+}
+
+/// The answer is to the question the owner saw, whenever the terminal puts
+/// another in its place.
+#[test]
+fn an_answer_never_goes_to_a_question_that_came_meanwhile() {
+    for harness in [
+        vendetta_layers_testing::KEYED,
+        vendetta_layers_testing::SCREENED,
+    ] {
+        let pane = shown_of(harness, "race", "idle");
+        let agent = &pane.agents[0];
+        // Its first option, and the Esc that closes it.
+        for pick in [DialogChoice::Option(0), DialogChoice::Option(2)] {
+            for other in ["Delete everything?\n1. Now\n2. Later\n", PROMPT, ">\n"] {
+                let id = asked(agent, "1", &pane, &Stub::new(Some(DIALOG))).id;
+                for nth in 1..=3 {
+                    let host = Stub::new(Some(DIALOG));
+                    host.0.lock().unwrap().turns = Some((nth, other));
+                    let outcome =
+                        dialogs::answer(agent, "1", Some(&pane), &host, &id, &pick).unwrap();
+                    assert!(
+                        matches!(outcome, dialogs::Outcome::Refused(_)),
+                        "{harness} {nth} {other}: {outcome:?}"
+                    );
+                    assert!(host.typed().is_empty(), "{harness} {nth} {other}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

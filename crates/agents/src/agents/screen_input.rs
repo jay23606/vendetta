@@ -1,7 +1,9 @@
-//! Typed control of a harness that tells of its input only on its screen
-//! (agy): an interrupt typed step by step as its harness reads the screen
-//! after each key, and a typed prompt confirmed on the screen, so neither is
-//! reported done when the agent never took it.
+//! Typed control of an agent's terminal by what its screen shows, so nothing is
+//! reported done that the agent never took. For a harness that tells of its
+//! input only there (agy): an interrupt typed step by step, read after each
+//! key, and a typed prompt confirmed. For one that tells what has its
+//! terminal's keys (`terminal_holds`, Codex): what holds them, the key that
+//! stops its turn, and a paste of Vendetta's own that stayed unsent, taken back.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Input, Pane, Terminal};
@@ -571,9 +573,80 @@ pub fn blocks(holds: Option<&Holds>) -> Option<InputBlockReason> {
     }
 }
 
+vendetta_instance::instance_local! {
+    /// What Vendetta pasted into a pane's prompt and left there unsent, by its
+    /// terminal and id, until that prompt is seen empty. Never written down.
+    static UNSENT: Mutex<HashMap<(String, String), String>> = Mutex::new(HashMap::new());
+}
+
+/// `text`, pasted into `pane`, may stand unsent in its prompt.
+pub fn left_unsent(pane: &Pane, text: String) {
+    UNSENT.lock().unwrap().insert(pane_key(pane), text);
+}
+
+/// The paste that may stand unsent in `pane`'s prompt.
+pub fn unsent(pane: &Pane) -> Option<String> {
+    UNSENT.lock().unwrap().get(&pane_key(pane)).cloned()
+}
+
+/// Whether all that `agent`'s prompt holds, by `holds` just read, is such a
+/// paste, which the next send takes back: no draft of the owner's.
+pub(crate) fn holds_unsent(
+    agent: &Agent,
+    pane: &Pane,
+    host: &dyn Terminal,
+    holds: Option<&Holds>,
+) -> bool {
+    match holds {
+        Some(Holds::Empty) => {
+            UNSENT.lock().unwrap().remove(&pane_key(pane));
+            false
+        }
+        Some(Holds::Draft { .. }) => unsent(pane).is_some_and(|text| {
+            let held = self::holds(agent, Some(pane), host, &text);
+            matches!(held, Ok(Some(Holds::Text)))
+        }),
+        _ => false,
+    }
+}
+
+/// How long a paste may take to take back, and the keys between two looks.
+const TAKE_BACK: Duration = Duration::from_secs(5);
+const KILLS: usize = 8;
+
+/// Clears the prompt where it holds just `text`, a paste of Vendetta's own, by
+/// keys that do nothing in a view that opens meanwhile. Whether it is empty.
+pub fn take_back(
+    target: &dyn Input,
+    holds: impl Fn(&str) -> Result<Option<Holds>>,
+    text: &str,
+) -> bool {
+    if !matches!(holds(text), Ok(Some(Holds::Text))) {
+        return false;
+    }
+    let deadline = Instant::now() + TAKE_BACK;
+    while Instant::now() < deadline {
+        // Before the cursor, a line at a time, then after it.
+        for kill in std::iter::repeat_n('u', KILLS).chain(['k']) {
+            if target.key(KeyPress::ctrl(kill)).is_err() {
+                return false;
+            }
+        }
+        std::thread::sleep(POLL / 2);
+        match holds(text) {
+            Ok(Some(Holds::Empty)) => return true,
+            Ok(Some(Holds::Text | Holds::Draft { .. })) => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// The key that stops the turn in `agent`'s pane where its harness names no
 /// step of its own, or why none does: with something open there it would only
-/// close that, and Ctrl+C would only clear a draft in its prompt.
+/// close that, and Ctrl+C would only clear a draft in its prompt. Esc over a
+/// draft may only close a list under it, or leave an insert mode: what it did
+/// is to be seen.
 pub fn stop_key(
     agent: &Agent,
     pane: &Pane,
