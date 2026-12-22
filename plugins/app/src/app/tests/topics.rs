@@ -362,6 +362,12 @@ fn a_shared_project_is_its_own_group_with_its_sharer_and_its_chats_say_who_share
     let topic = state.wire_topic(state.topic(&chat).unwrap());
     assert_eq!(topic.shared, Some(shared));
     assert_eq!(topic.title, "Pantry");
+    // A notice and a mention name it as every list does.
+    assert_eq!(
+        state.group_title(&group).as_deref(),
+        Some("groceries · Georgi")
+    );
+    assert_eq!(state.group_title(&own).as_deref(), Some("groceries"));
     assert_eq!(
         state.wire_topic(state.topic(&mine).unwrap()).shares,
         [given]
