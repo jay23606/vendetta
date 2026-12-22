@@ -796,7 +796,7 @@ pub const KEPT: &str = "the value waits 10 minutes in the worker's memory as req
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretSaveArgs {
-    /// Absent: the one provider with that vault.
+    // Absent: the one provider with that vault.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheme: Option<String>,
     /// A vault name or id.
@@ -815,13 +815,12 @@ pub struct SecretSaveArgs {
     pub wait_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
-    /// Only keep the values, as after a failed save.
+    // Only keep the values, as after a failed save.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hold: bool,
 }
 
-/// `secret_save_check {vault, title, fields, ...}`: `secret_save`'s, with the
-/// fields' names alone.
+/// `secret_save`'s, with the fields' names alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretSaveCheckArgs {
@@ -838,7 +837,7 @@ pub struct SecretSaveCheckArgs {
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// Ask the owner now if the save needs it.
+    // Ask the owner now if the save needs it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ask: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -852,7 +851,7 @@ pub struct SecretSaveCheckArgs {
 pub struct SecretSaveCheckAnswer {
     pub scheme: String,
     pub vault: VaultName,
-    /// The worker holds `request`'s values already.
+    // The worker holds `request`'s values already.
     pub held: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
