@@ -1,8 +1,8 @@
 // The new chat screen: a big composer, its project and ephemeral at the top, chips for
 // what the agent runs on, Send to start it, and To Master. Where its buttons sit, a voice
 // note, and a pasted photo: e2e/new-chat.spec.ts.
-import { describe, expect, test } from "vitest";
-import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
+import { describe, expect, test, vi } from "vitest";
+import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, startSelecting, waitFor, within } from "../test/app";
 
 const chat = () => newChatScreen();
 
@@ -107,4 +107,30 @@ test("opened from a project, it starts there; a manager takes the text as its re
   expect(await launched()).toEqual([]);
   await user.keyboard("{Enter}");
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("homelab"), manager: true, task: "Upgrade the cluster\ntoday" })]), 15_000);
+});
+
+test("asks for the launch options on every opening, so a new model shows the next time", async () => {
+  const { user, store } = await openApp();
+  const options = store as unknown as { call: (tool: string, command: string) => Promise<unknown>; launchOptionsPending?: Promise<void> };
+  const call = vi.spyOn(options, "call");
+  // The request is answered before the dialog closes: an opening meanwhile shares it.
+  const asked = async (times: number) => {
+    await waitFor(() => expect(call.mock.calls.filter(([, command]) => command === "options")).toHaveLength(times));
+    await options.launchOptionsPending;
+  };
+  for (const opening of [1, 2]) {
+    await newChat(user);
+    await asked(opening);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  }
+  await startSelecting(user);
+  await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
+  for (const opening of [3, 4]) {
+    await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
+    const dialog = await screen.findByRole("dialog", { name: "New manager" });
+    await asked(opening);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New manager" })).toBeNull());
+  }
 });
