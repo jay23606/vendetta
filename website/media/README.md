@@ -13,6 +13,7 @@ one manifest per asset to `media/manifest/`. Rules and slugs: [CONTRACT.md](../C
 | Web stills at phone size, the phone takes of desktop captures | `bun media/capture/web/phone.ts [part of a slug]` |
 | One focused still per capability the site lists | `bun media/capture/web/caps.ts [part of a slug]` |
 | Secret requests, forges, and the model switcher, desktop and phone | `bun media/capture/web/latest.ts [part of a slug]` |
+| The web and iPhone pictures in the home page's hero map, dark and light | `bun media/capture/web/hero.ts [part of a name]`, after the iPhone stills are published |
 | Terminal stills and clips | `python3 media/capture/terminal/run.py [--only slug,slug]` |
 | The chooser's per-capability stills (`tui-*`) | `python3 media/capture/terminal/stills.py [--only slug,slug] [--draft]` |
 | Films | `cd media/films && bun install && bun run render [slug ...]` |
@@ -34,6 +35,8 @@ and its dev server, drive the client with Playwright in the system's Chrome, and
 - Ports 8851 (mock) and 5251 (dev server); `MEDIA_MOCK_PORT` and `MEDIA_WEB_PORT` change them,
   so two runs can go at once.
 - Chrome shows the client at `workstation.example.ts.net:8743`, mapped to the dev server.
+- Between 18:00 and 10:00 in Berlin the mock's and the page's clocks start at 15:10, so a take shows a
+  working day (`daytime.ts`).
 - Clips are frame-exact: the page's clock is paused and stepped 1/30 s a frame, CSS animations
   with it, one screenshot per frame, encoded with ffmpeg to stay under 2.4 MB. The pointer is
   an element the script moves.

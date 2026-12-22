@@ -1,18 +1,19 @@
 # iPhone captures
 
-Stills of the iPhone app against the app's in-process mock showing a demo world. The published
-stills are shot on the Mac's Simulator (`mac/`), which draws the app as an iPhone does: its fonts,
-SF Symbols, keyboard, and pages. The Linux simulator (`isim`) runs the same shot lists as
-rehearsal captures and still makes the clips.
+Stills and clips of the iPhone app against the app's in-process mock showing a demo world. The
+published ones are shot on the Mac's Simulator (`mac/`), which draws the app as an iPhone does: its
+fonts, SF Symbols, keyboard, and pages. The Linux simulator (`isim`) runs the same scripts as
+rehearsals, and takes `voice-note`, which needs a microphone.
 
 ## Taking them again
 
-On a Mac, the published stills:
+On a Mac, the published stills and clips:
 
 ```sh
 python3 worlds.py              # writes worlds/*.json
 python3 mac/mac.py build --kit # Rust kit, then the scratch app and its UI tests; plain build after app changes
 python3 shots.py --all         # every still, dark and light, into ~/.cache/vendetta-site-ios/shots
+python3 clip.py NAME...        # a clip, into ~/.cache/vendetta-site-ios/clips
 python3 publish.py --all --still  # stills into site/public/media, media/manifest, docs/images, and the README's
 ```
 
@@ -23,7 +24,7 @@ and quantizes it under the 500 KiB a tracked file may have), and `worlds/assets`
 pull media/` in `website/`, or `make_assets.sh` where ffmpeg has `drawtext`). `tree` in a script prints the
 screen's elements.
 
-On Linux, in isim, the clips and any still's rehearsal (from the repository's root):
+On Linux, in isim, any rehearsal and `voice-note` (from the repository's root):
 
 ```sh
 website/media/capture/ios/worlds/make_assets.sh        # voice notes, the teaser video, photos (ffmpeg, espeak-ng, magick)

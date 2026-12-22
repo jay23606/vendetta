@@ -83,11 +83,15 @@ const takes: Take[] = [
   { slug: "custom-answer-focus", world: "showcase", route: "#/topic/pm", view: MAIN, alt: "Answering a question in your own words: Other / custom opens the message box for the answer",
     arrange: async (page) => { await page.getByRole("button", { name: /Other \/ custom/ }).last().click(); await sleep(500); await page.keyboard.type("Everyone at renewal, but give annual customers a month free."); await sleep(3500); } },
   { slug: "terminal-prompt-focus", world: "showcase", route: "#/topic/ef", view: MAIN, alt: "Claude's own confirmation from its terminal as a card in the chat: make this edit to the invoice template, allow all edits this session, or tell Claude what to do instead" },
-  { slug: "waiting-message-focus", world: "showcase", route: "#/topic/pm", view: MAIN, alt: "A message sent while a question is open waits behind it, marked Waiting, with Cancel",
-    arrange: async (page) => { await field(page).click(); await page.keyboard.type("Also check what the annual plan does to the Stripe tax settings."); await page.keyboard.press("Enter"); await sleep(1200); } },
+  { slug: "waiting-message-focus", world: "showcase", route: "#/topic/pm", view: MAIN, alt: "A message sent while a question is open waits behind it, marked Queued, with Cancel",
+    arrange: async (page) => {
+      // The mock keeps the message from the other theme's take.
+      const cancel = page.getByRole("button", { name: "Cancel", exact: true }).last();
+      if (await page.getByText("Also check what the annual plan").count()) { await cancel.click(); await sleep(800); }
+      await field(page).click(); await page.keyboard.type("Also check what the annual plan does to the Stripe tax settings."); await page.keyboard.press("Enter"); await sleep(1200); } },
 
   // The chat.
-  { slug: "chat-menu-focus", world: "showcase", route: "#/topic/e1", view: TALL, alt: "A chat's menu: Interrupt, voice mode, search, rename, picture, mute, keep or make ephemeral, the terminal and changes, restart, stop, and delete",
+  { slug: "chat-menu-focus", world: "showcase", route: "#/topic/e1", view: TALL, alt: "A chat's menu: Interrupt, voice mode, the terminal, search, usage, pin, snooze, settle, unmute, changes, keep or make ephemeral, rename, managers, picture, restart, and stop",
     arrange: async (page) => { await menu(page); } },
   { slug: "slash-focus", world: "showcase", route: "#/topic/s2", view: MAIN, alt: "Typing / in the message box lists the agent's slash commands and Vendetta's own, each with what it does",
     arrange: async (page) => { await field(page).click(); await page.keyboard.type("/"); await sleep(600); } },
@@ -95,9 +99,9 @@ const takes: Take[] = [
     arrange: async (page) => { await field(page).click(); await page.keyboard.type("Ask @"); await sleep(600); } },
   { slug: "quote-focus", world: "showcase", route: "#/topic/s2", view: MAIN, alt: "Replying to one message: the agent's reply quoted above the message box, and the answer typed under it",
     arrange: async (page) => { const m = lastMessage(page, "Move a booking"); await m.hover(); await m.getByRole("button", { name: "Reply" }).click(); await sleep(300); await page.keyboard.type("Add a screenshot of the button too."); await page.mouse.move(700, 120); } },
-  { slug: "find-focus", world: "showcase", route: "#/topic/chief", view: MAIN, alt: "Search in a chat: the word refund typed, 2 of 2 matches, the current one outlined",
+  { slug: "find-focus", world: "showcase", route: "#/topic/chief", view: MAIN, alt: "Search in a chat: the word refund typed, 3 of 3 matches, the current one outlined",
     arrange: async (page) => { await page.getByRole("button", { name: "Search in chat" }).click(); await sleep(300); await page.keyboard.type("refund"); await sleep(600); } },
-  { slug: "chat-picture-focus", world: "showcase", route: "#/topic/s2", view: DIALOG, alt: "Choosing a chat's picture: its initials now, emoji to pick from, any other emoji, or an uploaded image",
+  { slug: "chat-picture-focus", world: "showcase", route: "#/topic/s2", view: DIALOG, alt: "Choosing a chat's picture: none yet, emoji to pick from, any other emoji, or an uploaded image",
     arrange: async (page) => { await menu(page); await item(page, /Change picture/); } },
   { slug: "managers-focus", world: "showcase", route: "#/topic/s2", view: DIALOG, alt: "Choosing the managers an agent reports to",
     arrange: async (page) => { await menu(page); await item(page, /^Managers/); } },
@@ -108,7 +112,7 @@ const takes: Take[] = [
   // Voice.
   { slug: "voice-note-focus", world: "showcase", route: "#/topic/s2", view: MAIN, alt: "A voice note sent to an agent with its waveform, length, and transcript, marked accepted, and the agent's reply" },
   { slug: "listen-focus", world: "showcase", route: "#/topic/s2", view: MAIN, alt: "Listening to a reply: the player bar reads it aloud, with a scrubber, skip back and forward, pause, and speed",
-    arrange: async (page) => { const m = lastMessage(page, "Move a booking"); await m.hover(); await m.getByRole("button", { name: "Listen" }).click(); await sleep(2200); await page.mouse.move(700, 120); } },
+    arrange: async (page) => { const m = lastMessage(page, "Move a booking"); await m.hover(); await m.getByRole("button", { name: "Listen" }).click(); await sleep(2200); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.mouse.move(700, 20); } },
   { slug: "voice-mode-focus", world: "showcase", route: "#/topic/s2", view: MAIN, alt: "Voice mode in a chat: a sheet with the microphone, Speak now, and Send now",
     arrange: async (page) => { await page.getByRole("button", { name: /Voice mode/ }).first().click(); await sleep(1500); } },
   { slug: "command-mode-focus", world: "showcase", route: "#/command", view: SMALL, alt: "Command mode: the Master listens, with the last question and its answer in large type, and Mute, Repeat, and End" },

@@ -52,7 +52,7 @@ def record(name):
     for old in glob.glob(os.path.join(frames, "*.png")):
         os.remove(old)
     base, script, holds, marks = plan(name)
-    env = dict(os.environ, TZ=morning(), MUX_BASE=str(base), MUX_PICTURES="1", WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
+    env = dict(os.environ, TZ=morning(), MUX_BASE=str(base), WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
     out, bad = perform(script, env, "dark" if spec["dark"] else "light")
     missing = sorted(set(re.findall(r"SF Symbol '([^']+)' has no substitute", out)))
     with open(os.path.join(S, "placeholders.log"), "a") as f:

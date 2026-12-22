@@ -40,7 +40,7 @@ def expand(lines, theme, base):
 def run(name, theme):
     spec = SHOTS[name]
     base = int(time.time() * 1000) - 600_000
-    env = dict(os.environ, TZ=morning(), MUX_BASE=str(base), MUX_PICTURES="1", WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
+    env = dict(os.environ, TZ=morning(), MUX_BASE=str(base), WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
     script = expand(spec["script"], theme, base)
     out, bad = perform(script, env, theme)
     saved = re.findall(r"screenshot (\S+) \((\d+x\d+) px\)", out)
