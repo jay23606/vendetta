@@ -47,12 +47,15 @@ pub(super) fn named<'a>(
             _ => reference,
         });
     };
-    // A sandbox knows no worker's id, its host's either: a session lists in
-    // it or does not.
-    let elsewhere = worker_identity(reference).map(|(_, key)| key);
+    // A sandbox knows no worker's id, its host's either, nor by what name a
+    // person it is shared with knows its owner: a session lists in it or
+    // does not.
+    let elsewhere = worker_identity(reference)
+        .or_else(|| peer_identity(reference))
+        .map(|(_, key)| key);
     match sandbox_identity(elsewhere.unwrap_or(reference)) {
         Some((name, key)) if name == sandbox => Ok(key),
-        None if elsewhere.is_none() && peer_identity(reference).is_none() => Ok(reference),
+        None if elsewhere.is_none() => Ok(reference),
         _ => bail!("That agent runs outside this sandbox, whose agents reach only one another"),
     }
 }
@@ -331,6 +334,14 @@ pub(super) fn in_team(teams: &Value, key: &str) -> bool {
                 .as_array()
                 .is_some_and(|members| members.iter().any(|member| member == key))
     })
+}
+
+/// [`listed_key`] of each, for a call whose worker finds the agents itself.
+pub(super) fn listed_keys(references: &[String]) -> Result<Vec<String>> {
+    references
+        .iter()
+        .map(|reference| listed_key(reference).map(str::to_owned))
+        .collect()
 }
 
 pub(super) fn conversations(client: &Client, references: &[String]) -> Result<Vec<String>> {

@@ -525,14 +525,11 @@ impl Router<'_> {
             );
         }
         let mutes = vendetta_agents::agents::mutes::current();
-        let muted = happened.muted
-            || vendetta_agents::agents::mutes::muted(&mutes, &happened.key, &happened.process);
+        let keys = vendetta_agents::agents::joining::keys(&happened.key, &happened.process);
+        let muted = happened.muted || keys.iter().any(|key| mutes.contains(key));
         let managers: Vec<String> = if muted {
             let teams = vendetta_agents::agents::teams::current();
-            let mut managers = teams.managers_of(&happened.key);
-            if managers.is_empty() {
-                managers = teams.managers_of(&happened.process);
-            }
+            let managers = teams.managers_of_any(&keys);
             managers.into_iter().map(str::to_owned).collect()
         } else {
             Vec::new()
@@ -549,10 +546,9 @@ impl Router<'_> {
         let devices = vendetta_agents::agents::command_feed::devices() > 0;
         let scope = (activity.is_some() || devices).then(|| {
             let teams = vendetta_agents::agents::teams::current();
-            let keys = [happened.key.as_str(), happened.process.as_str()];
             vendetta_agents::agents::command_feed::Scope {
                 master,
-                member: keys.iter().any(|key| !teams.managers_of(key).is_empty()),
+                member: !teams.managers_of_any(&keys).is_empty(),
                 manager: keys.iter().any(|key| teams.is_manager(key)),
                 muted,
             }

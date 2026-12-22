@@ -118,10 +118,17 @@ vendetta_instance::instance_local! {
 /// Past this many, the conversations of processes long gone are dropped.
 const MAX_NAMED: usize = 4096;
 
-/// The conversation a listing already named for the agent `process`, for a
-/// listing whose scan is older: its team and mute are saved under that.
-pub fn named(process: &str) -> Option<String> {
-    NAMED.lock().unwrap().get(process).cloned()
+/// The keys the team and mute of the agent listed as `conversation` and
+/// `process` may be saved under, its conversation's first: a listing whose
+/// scan is older knows only its process while a newer one named its
+/// conversation, and the saved key follows a moment after that.
+pub fn keys(conversation: &str, process: &str) -> Vec<String> {
+    let mut keys = vec![conversation.to_owned()];
+    keys.extend(NAMED.lock().unwrap().get(process).cloned());
+    keys.push(process.to_owned());
+    keys.retain(|key| !key.is_empty());
+    keys.dedup();
+    keys
 }
 
 /// A joining agent's process key follows it to the conversation its

@@ -593,8 +593,10 @@ pub(super) fn alert(
 }
 
 /// The conversation of the agent among the peer and its ancestors.
-pub(super) fn agent_key(control: &mut Control, params: Value) -> Result<Value> {
+pub(crate) fn agent_key(control: &mut Control, params: Value) -> Result<Value> {
     let _: vendetta_protocol::rpc::alerts::AgentKey = serde_json::from_value(params)?;
+    // A listing that fails is no sign that no agent calls.
+    control.call("list_agents", json!({}))?;
     let conversation_key = control
         .calling_agent()
         .and_then(|agent| agent["conversation_key"].as_str().map(str::to_owned))

@@ -6,7 +6,8 @@ use super::format::{
 };
 use super::resolve::{
     RESUME_READY, Scope, Target, checkout_here, conversation, conversations, default_provider,
-    handle, listed_key, live_or_exited, resolve, resolve_entry, resolve_id, resume_for_input,
+    handle, listed_key, listed_keys, live_or_exited, resolve, resolve_entry, resolve_id,
+    resume_for_input,
 };
 use super::{Command, CreateArgs, PlanAction, ServiceCommand};
 use anyhow::{Context, Result, bail, ensure};
@@ -551,25 +552,33 @@ fn run(client: &Client, command: Command) -> Result<Value> {
             agents: conversations(client, &agents)?,
             muted: false,
         })?,
-        Command::Keep { agents } => typed(KeepAgents { agents, kept: true })?,
+        Command::Keep { agents } => typed(KeepAgents {
+            agents: listed_keys(&agents)?,
+            kept: true,
+        })?,
         Command::Unkeep { agents } => typed(KeepAgents {
-            agents,
+            agents: listed_keys(&agents)?,
             kept: false,
         })?,
         Command::Ephemeral { agents, off } => typed(EphemeralAgents {
-            agents,
+            agents: listed_keys(&agents)?,
             ephemeral: !off,
         })?,
         Command::AutoDelete { dry_run: _ } => typed(AutoDeletePlan {})?,
-        Command::Delete { agent } => typed(DeleteAgent {
-            agent: match conversation(client, &agent) {
-                Ok(conversation) => conversation,
-                // One no listing knows may still have chats: the worker looks.
-                Err(_) if vendetta_protocol::conversation_identity(&agent).is_some() => agent,
-                Err(error) => return Err(error),
-            },
-            caller: super::named_agent(),
-        })?,
+        Command::Delete { agent } => {
+            let agent = listed_key(&agent)?;
+            typed(DeleteAgent {
+                agent: match conversation(client, agent) {
+                    Ok(conversation) => conversation,
+                    // One no listing knows may still have chats: the worker looks.
+                    Err(_) if vendetta_protocol::conversation_identity(agent).is_some() => {
+                        agent.to_owned()
+                    }
+                    Err(error) => return Err(error),
+                },
+                caller: super::named_agent(),
+            })?
+        }
         Command::Options => typed(LaunchOptions {})?,
         Command::Resume { conversation } => typed(ResumeAgent {
             id: resolve_id(client, &conversation, Scope::Exited)?,

@@ -472,14 +472,16 @@ impl Link {
 
     /// Takes the newest numbers of its activity and notes before anything
     /// else is read on its first link: what happened before is not news, and a
-    /// turn that ends while its listings are still read is.
-    fn read_baselines(&self) {
+    /// turn that ends while its listings are still read is. Whether it has
+    /// them.
+    fn read_baselines(&self) -> bool {
         if self.activity_seq.lock().unwrap().is_none() {
             self.read_activity();
         }
         if self.notes_seen.lock().unwrap().is_none() {
             self.read_notes();
         }
+        self.activity_seq.lock().unwrap().is_some() && self.notes_seen.lock().unwrap().is_some()
     }
 
     fn activity_after(&self, after: u64) -> Result<ActivityRead> {

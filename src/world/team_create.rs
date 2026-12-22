@@ -164,10 +164,22 @@ struct Script {
 
 impl Script {
     fn start(world: &World) -> Self {
-        let process = std::process::Command::new("sleep")
+        let mut command = std::process::Command::new("sleep");
+        command
             .arg("600")
-            .spawn()
-            .unwrap();
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        // SAFETY: setsid only leaves this test's terminal, where the script
+        // would be the owner; nothing else runs before exec.
+        unsafe {
+            use std::os::unix::process::CommandExt;
+            command.pre_exec(|| match libc::setsid() {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let process = command.spawn().unwrap();
         let control = Control::new(world.terminals.clone())
             .owner(Owner::Gate(Arc::new(Gate::new(process.id()))))
             .peer(process.id());

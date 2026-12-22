@@ -150,6 +150,9 @@ fn linked_as(answers: &[(&str, Answer)], attached: bool) -> Linked {
     answers
         .entry("list_projects".into())
         .or_insert_with(|| Err("not here".into()));
+    answers
+        .entry("agent_notes".into())
+        .or_insert_with(|| Ok(json!({"notes": []})));
     let scripted = Arc::new(Sandboxed {
         up: Mutex::new(far.try_clone().unwrap()),
         asked: Mutex::default(),
@@ -343,6 +346,25 @@ fn a_sandboxes_activity_is_queued_under_its_keys_and_what_came_before_the_link_i
     });
     assert_eq!(taken.len(), 2, "{taken:?}");
     assert_eq!(from_start(), before + 1);
+}
+
+#[test]
+fn a_new_link_reads_nothing_else_until_it_has_its_activitys_number() {
+    let linked = linked(&[("activity", Err("busy".into()))]);
+    wait("a first read that fails", || {
+        !linked.sandbox.asked("activity").is_empty()
+    });
+    // An event has it try again at once.
+    linked.sandbox.event(Event::Agents);
+    wait("the read tried again", || {
+        linked.sandbox.asked("activity").len() > 1
+    });
+    assert!(linked.sandbox.asked("list_agents").is_empty());
+    linked
+        .sandbox
+        .answer("activity", Ok(json!({"seq": 3, "events": []})));
+    linked.sandbox.event(Event::Agents);
+    running(&linked);
 }
 
 #[test]

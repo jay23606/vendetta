@@ -288,9 +288,10 @@ fn a_key_read_elsewhere_names_the_agent_as_its_own_worker_lists_it() {
         assert_eq!(&host(as_listed), as_listed);
     }
 
-    // In a sandbox: what its host, or a coordinator, names its own agents.
+    // In a sandbox: what its host, a coordinator, or a person it is shared
+    // with names its own agents.
     let inside = |key: &str| named(key, None, Some("shop")).map(str::to_owned);
-    for key in [own, boxed, &far(boxed)] {
+    for key in [own, boxed, &far(boxed), &peer_key("ana", boxed).unwrap()] {
         assert_eq!(&inside(key).unwrap(), own, "{key}");
     }
     let other = sandbox_key("other", own).unwrap();

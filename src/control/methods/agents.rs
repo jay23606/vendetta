@@ -1405,12 +1405,18 @@ mod tests {
         .unwrap();
         let named = json!({"process_key": process, "conversation_key": "named"});
         let unnamed = json!({"process_key": process, "conversation_key": process});
-        for (listed, scan) in [(&unnamed, "first"), (&named, "newer"), (&unnamed, "older")] {
+        let listed = |listed: &serde_json::Value, scan: &str| {
             let mut agents = [listed.clone()];
             place_in_teams(&mut agents);
-            assert_eq!(agents[0]["managers"], json!(["lead"]), "the {scan} scan");
-            assert_eq!(agents[0]["muted"], true, "the {scan} scan");
-        }
+            assert_eq!(agents[0]["managers"], json!(["lead"]), "{scan}");
+            assert_eq!(agents[0]["muted"], true, "{scan}");
+        };
+        listed(&unnamed, "the first scan");
+        // Named by a newer listing that has not saved its team's change yet.
+        vendetta_agents::agents::joining::rename(&[(process.clone(), "named".to_owned())]);
+        listed(&unnamed, "an older scan, the team not saved");
+        listed(&named, "the newer scan");
+        listed(&unnamed, "an older scan, the team saved");
     }
 
     fn pair(name: &str, folder: &str) -> (String, String) {
