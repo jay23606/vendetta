@@ -2,7 +2,7 @@
 //! writes, which kitty.conf includes and every running Kitty reloads whenever the
 //! table changes.
 use crate::{Settings, kitty::Kitty, load, rc, write_kitten};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use std::{
     fs,
@@ -61,7 +61,7 @@ impl Shortcuts {
             let (kitty, explicit, program) = (&self.kitty, &self.explicit, &self.program);
             let outcome = self.applied.refresh(
                 again,
-                || keys(&load(explicit.as_deref())?, program),
+                || keys(&load(explicit.as_deref(), check)?, program),
                 |_, _| {
                     reload(kitty);
                     Ok(())
@@ -186,8 +186,22 @@ fn reload(kitty: &Kitty) {
     }
 }
 
+/// Refuses a key kitty.conf would not read as one word, which breaks the lines
+/// around it. A word that is no key is Kitty's to say: it skips that line alone.
+fn check(settings: &Settings) -> Result<()> {
+    for (action, key) in settings.keys.bindings() {
+        ensure!(
+            !key.starts_with("--")
+                && !key.contains(|letter: char| letter.is_whitespace() || letter.is_control()),
+            "plugins.terminal-kitty.keys.{action}: Kitty has no key {key:?}"
+        );
+    }
+    Ok(())
+}
+
 /// The kitty.conf lines for every key of the table, each running `program`.
-pub fn keys(settings: &Settings, program: &[String]) -> Result<String> {
+fn keys(settings: &Settings, program: &[String]) -> Result<String> {
+    check(settings)?;
     let kitten = write_kitten()?;
     let kitten = kitten.to_str().context("Non-UTF8 state directory")?;
     let style = settings.popup.as_str();
@@ -264,6 +278,32 @@ mod tests {
         assert_eq!(named(conf, "includes x"), None);
         assert_eq!(named(conf, "# include x"), None);
         assert_eq!(named(conf, "include ~/x.conf"), Some(home().join("x.conf")));
+    }
+
+    #[test]
+    fn a_shared_key_kitty_cannot_read_costs_no_other() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.toml");
+        fs::write(
+            &config,
+            "[coordinator]\nurl = 'https://c.example'\n[plugins.terminal-kitty.keys]\nagents = 'alt+a'\n",
+        )
+        .unwrap();
+        fs::write(
+            directory.path().join("shared.toml"),
+            "[plugins.terminal-kitty]\ntab_labels = true\n[plugins.terminal-kitty.keys]\n\
+             chooser = 'alt+s and more'\nhistory = 'alt+d'\nagents = 'x y'\n",
+        )
+        .unwrap();
+        let settings = load(Some(&config), check).unwrap();
+        assert!(settings.tab_labels);
+        assert_eq!(
+            settings.keys.bindings(),
+            [("history", "alt+d"), ("agents", "alt+a")]
+        );
+        // This worker's own bad key is its own error.
+        fs::write(&config, "[plugins.terminal-kitty.keys]\nagents = 'x y'\n").unwrap();
+        assert!(load(Some(&config), check).is_err());
     }
 
     #[test]

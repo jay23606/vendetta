@@ -492,7 +492,11 @@ credential takes a `pass://` reference, never its value. `vendetta config check`
 coordinator refuses any other (for a plugin it doesn't ship, only the never-list's); a
 worker ignores one and logs it. A worker also leaves out,
 and logs, a value it can't take, such as a plugin or default harness not installed there,
-also when its own `config.toml` changes after the layer arrived; the rest applies.
+also when its own `config.toml` changes after the layer arrived; the rest applies. A plugin
+does the same with a shared value its own rules refuse, such as a key tmux doesn't have or
+`voice.provider` without `voice.brain`: it runs with the others and names the one it left
+out in the worker's log, while `config show` still lists it. A plugin you installed checks
+its own ([Write a plugin](/building/plugin-reference/)).
 
 `[[placement]]` in `coordinator.toml` is enforced: a joined worker takes it instead of
 its own.

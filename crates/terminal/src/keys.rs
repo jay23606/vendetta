@@ -59,11 +59,13 @@ fn stamp(path: &Path) -> Stamp {
 }
 
 /// A terminal's bindings file, kept as the config says: rendered again when the
-/// config file changes, and loaded into the terminal until it has them.
+/// config file or the shared layer beside it changes, and loaded into the
+/// terminal until it has them.
 pub struct Applied {
     path: PathBuf,
     config: PathBuf,
-    checked: Option<Stamp>,
+    /// The config file and the coordinator's shared layer beside it.
+    checked: Option<[Stamp; 2]>,
     /// The bindings the config asks for.
     wanted: Option<String>,
     /// What the terminal was last given; first, what the file already held,
@@ -105,7 +107,8 @@ impl Applied {
         render: impl FnOnce() -> Result<String>,
         load: impl FnOnce(Option<&str>, &str) -> Result<()>,
     ) -> Result<()> {
-        let now = stamp(&self.config);
+        let shared = vendetta_protocol::config::shared_path(&self.config);
+        let now = [stamp(&self.config), stamp(&shared)];
         if self.checked != Some(now) {
             self.checked = Some(now);
             let text = render()?;
@@ -137,6 +140,23 @@ fn write(path: &Path, text: &str) -> Result<()> {
     fs::rename(&temporary, path).with_context(|| format!("Write {}", path.display()))
 }
 
+/// The keys tmux names, in lowercase; it reads them in any case.
+const TMUX_KEYS: &[&str] = &[
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "ic", "insert",
+    "dc", "delete", "home", "end", "npage", "pagedown", "pgdn", "ppage", "pageup", "pgup", "btab",
+    "tab", "space", "bspace", "enter", "escape", "up", "down", "left", "right", "kp/", "kp*",
+    "kp-", "kp7", "kp8", "kp9", "kp4", "kp5", "kp6", "kp1", "kp2", "kp3", "kpenter", "kp0", "kp.",
+];
+
+/// Whether tmux reads `character` in a config line as the key itself: these end
+/// or quote the word they are in; the second set only does when it starts it.
+fn tmux_character(character: char, first: bool) -> bool {
+    !character.is_whitespace()
+        && !character.is_control()
+        && !matches!(character, ';' | '\'' | '"' | '\\' | '}')
+        && !(first && matches!(character, '#' | '~' | '{'))
+}
+
 /// `alt+shift+a` as tmux writes it: `M-A`. `None` when tmux has no such key.
 pub fn tmux_key(key: &str) -> Option<String> {
     let mut parts: Vec<&str> = key.split('+').collect();
@@ -159,8 +179,10 @@ pub fn tmux_key(key: &str) -> Option<String> {
     }
     let mut characters = name.chars();
     match (characters.next(), characters.next()) {
+        (Some(character), None) if !tmux_character(character, out.is_empty()) => return None,
         (Some(character), None) if shift => out.extend(character.to_uppercase()),
         (Some(character), None) => out.push(character),
+        _ if !TMUX_KEYS.contains(&name.to_ascii_lowercase().as_str()) => return None,
         _ => {
             if shift {
                 out.push_str("S-");
@@ -298,6 +320,30 @@ mod tests {
         assert_eq!(ChooserView::of_action("master"), None);
     }
 
+    /// The coordinator's shared layer changes a key as an edit of the config does.
+    #[test]
+    fn bindings_follow_the_shared_layer_beside_the_config() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.toml");
+        fs::write(&config, "").unwrap();
+        let mut applied = Applied::new(directory.path().join("keys.conf"), config);
+        let mut rendered = 0;
+        for shared in [None, None, Some("alt+s"), Some("alt+s"), Some("alt+long")] {
+            if let Some(shared) = shared {
+                let path = directory.path().join("shared.toml");
+                if fs::read_to_string(&path).ok().as_deref() != Some(shared) {
+                    fs::write(&path, shared).unwrap();
+                }
+            }
+            let render = || {
+                rendered += 1;
+                Ok(String::new())
+            };
+            applied.refresh(false, render, |_, _| Ok(())).unwrap();
+        }
+        assert_eq!(rendered, 3);
+    }
+
     #[test]
     fn bindings_already_in_the_file_load_only_when_asked_again() {
         let directory = tempfile::tempdir().unwrap();
@@ -380,7 +426,23 @@ mod tests {
         assert_eq!(tmux_key("alt+s").as_deref(), Some("M-s"));
         assert_eq!(tmux_key("alt+shift+a").as_deref(), Some("M-A"));
         assert_eq!(tmux_key("ctrl+alt+x").as_deref(), Some("C-M-x"));
-        assert_eq!(tmux_key("super+s"), None);
+        assert_eq!(tmux_key("ctrl+f12").as_deref(), Some("C-f12"));
+        assert_eq!(tmux_key("alt+shift+Up").as_deref(), Some("M-S-Up"));
+        assert_eq!(tmux_key("alt+#").as_deref(), Some("M-#"));
+        for bad in [
+            "super+s",
+            "nonsense",
+            "alt+nonsense",
+            "alt+",
+            "alt+;",
+            "alt+'",
+            "#",
+            "f13",
+            "alt+a b",
+            "a\nb",
+        ] {
+            assert_eq!(tmux_key(bad), None, "{bad}");
+        }
     }
 
     #[test]

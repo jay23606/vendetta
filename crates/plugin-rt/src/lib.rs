@@ -35,14 +35,26 @@ pub fn config_flag(
         .remove_one("config")
 }
 
-/// Parse the shared config file. A missing default file reads as empty. Each
-/// `[plugins.NAME]` table lacks the keys only the core reads
-/// ([`vendetta_protocol::config::hidden_from_plugin`]).
-pub fn load_config<T: DeserializeOwned>(explicit: Option<&Path>) -> Result<T> {
-    load_with(explicit, |raw| match plugin_view(raw, None)? {
-        None => toml::from_str(raw),
-        Some(file) => toml::Value::Table(file).try_into(),
-    })
+/// Parse the shared config file for plugin `name`, which takes it when `check`
+/// does. A missing default file reads as empty. Each `[plugins.NAME]` table
+/// lacks the keys only the core reads
+/// ([`vendetta_protocol::config::hidden_from_plugin`]). A coordinator's shared
+/// value of the plugin's that does not parse, or that `check` refuses, is left
+/// out and logged ([`vendetta_protocol_rt::config::read_plugin`]).
+pub fn load_config<T: DeserializeOwned>(
+    explicit: Option<&Path>,
+    name: &str,
+    check: impl Fn(&T) -> Result<()>,
+) -> Result<T> {
+    load_with(
+        explicit,
+        name,
+        |raw| match plugin_view(raw, None)? {
+            None => toml::from_str(raw),
+            Some(file) => toml::Value::Table(file).try_into(),
+        },
+        check,
+    )
 }
 
 /// A plugin's own `[plugins.NAME]` table from the shared config file, and
@@ -60,7 +72,24 @@ pub fn plugin_table<T: DeserializeOwned>(
     explicit: Option<&Path>,
     name: &str,
 ) -> Result<PluginTable<T>> {
-    load_with(explicit, |raw| parse_plugin_table(raw, name))
+    checked_table(explicit, name, |_| Ok(()))
+}
+
+/// [`plugin_table`] of a plugin whose settings have rules of their own, which
+/// `check` holds: every plugin with a shareable key (`x-shared`) and such a rule
+/// reads its table with this, so a shared value that breaks one is left out and
+/// logged ([`vendetta_protocol_rt::config::read_plugin`]) instead of stopping it.
+pub fn checked_table<T: DeserializeOwned>(
+    explicit: Option<&Path>,
+    name: &str,
+    check: impl Fn(&T) -> Result<()>,
+) -> Result<PluginTable<T>> {
+    load_with(
+        explicit,
+        name,
+        |raw| parse_plugin_table(raw, name),
+        |table: &PluginTable<T>| table.settings.as_ref().map_or(Ok(()), &check),
+    )
 }
 
 /// [`plugin_table`] from a config file's text.
@@ -76,17 +105,23 @@ pub fn parse_plugin_table<T: DeserializeOwned>(
 
 fn load_with<T>(
     explicit: Option<&Path>,
+    name: &str,
     parse: impl Fn(&str) -> Result<T, toml::de::Error>,
+    check: impl Fn(&T) -> Result<()>,
 ) -> Result<T> {
     let (path, explicit) = config_path(explicit.map(Path::to_path_buf));
+    let read = |raw: &str| {
+        let read = parse(raw)
+            .map_err(|error| vendetta_protocol_rt::config::unread(&error, raw))
+            .with_context(|| format!("Parse {}", path.display()))?;
+        check(&read)?;
+        Ok(read)
+    };
     if !explicit && !path.exists() {
-        return Ok(parse("")?);
+        return read("");
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-    let raw = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
-    parse(&raw)
-        .map_err(|error| vendetta_protocol_rt::config::unread(&error, &raw))
-        .with_context(|| format!("Parse {}", path.display()))
+    vendetta_protocol_rt::config::read_plugin(&path, &raw, name, read)
 }
 
 /// The config file, read for one plugin's table.
@@ -343,7 +378,7 @@ mod tests {
              [plugins.other]\ncommand = ['x']\n",
         )
         .unwrap();
-        let whole: Whole = load_config(Some(&path)).unwrap();
+        let whole: Whole = load_config(Some(&path), "mine", |_| Ok(())).unwrap();
         assert_eq!(whole.plugins.mine.unwrap().name, "b");
     }
 }

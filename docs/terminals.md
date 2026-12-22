@@ -34,7 +34,8 @@ From another tab of the project it shows the Agents tab side by side. tmux zooms
 unzooms the pane; Kitty switches the tab between its stack layout and the one before.
 
 Each terminal plugin binds the keys its `keys` table names in its terminal, and binds them again
-whenever you change it, with no restart:
+whenever you or your coordinator's [shared settings](coordinator.md#shared-settings) change it,
+with no restart:
 
 ```toml
 [plugins.terminal-tmux.keys]

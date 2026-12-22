@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 use vendetta_plugin_rt::{load_config, terminating};
-use vendetta_protocol_rt::Heartbeat;
+use vendetta_protocol_rt::{Heartbeat, TERMINAL_TMUX};
 use vendetta_terminal::keys::{Applied, GlobalKeys, tmux_key};
 use vendetta_tmux::Tmux;
 use vendetta_ui_common::icons::{IconSet, Icons};
@@ -106,14 +106,30 @@ fn main() {
     vendetta_protocol_rt::run_main("Error", run);
 }
 
-fn run() -> Result<()> {
-    let cli = Cli::parse();
-    let config: Config = load_config(cli.config.as_deref())?;
-    let settings = config.plugins.tmux;
+/// What the plugin needs to start. Its keys are checked where they are bound:
+/// a bad one of this worker's own costs the keys, not the terminal.
+fn check(config: &Config) -> Result<()> {
     ensure!(
-        (8..=200).contains(&settings.tab_label_width),
+        (8..=200).contains(&config.plugins.tmux.tab_label_width),
         "plugins.terminal-tmux.tab_label_width must be 8..200"
     );
+    Ok(())
+}
+
+/// The bindings the config at `explicit` asks for, each running `program`.
+fn wanted(explicit: Option<&Path>, program: &[String]) -> Result<String> {
+    let render = |config: &Config| {
+        check(config)?;
+        keys(&config.plugins.tmux.keys, program)
+    };
+    let config = load_config(explicit, TERMINAL_TMUX, |config| render(config).map(drop))?;
+    render(&config)
+}
+
+fn run() -> Result<()> {
+    let cli = Cli::parse();
+    let config: Config = load_config(cli.config.as_deref(), TERMINAL_TMUX, check)?;
+    let settings = config.plugins.tmux;
     vendetta_protocol_rt::supervise()?;
     let client = vendetta_protocol_rt::Client::from_env("terminal-tmux")?;
     // The worker's server, so every Vendetta process agrees on it.
@@ -211,10 +227,7 @@ impl Shortcuts {
             );
             let outcome = self.applied.refresh(
                 again,
-                || {
-                    let config: Config = load_config(explicit.as_deref())?;
-                    keys(&config.plugins.tmux.keys, program)
-                },
+                || wanted(explicit.as_deref(), program),
                 |previous, text| load(tmux, &path, previous, text),
             );
             let message = outcome
@@ -394,6 +407,33 @@ mod tests {
         assert!(
             toml::from_str::<Config>("[plugins.terminal-tmux.keys]\nchoser = 'alt+x'\n").is_err()
         );
+    }
+
+    #[test]
+    fn a_shared_key_tmux_does_not_have_costs_no_other() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.toml");
+        std::fs::write(
+            &config,
+            "[coordinator]\nurl = 'https://c.example'\n[plugins.terminal-tmux.keys]\nagents = 'alt+a'\n",
+        )
+        .unwrap();
+        std::fs::write(
+            directory.path().join("shared.toml"),
+            "[plugins.terminal-tmux]\ntab_labels = true\n[plugins.terminal-tmux.keys]\n\
+             chooser = 'nonsense'\nhistory = 'alt+d'\nmaster = 'super+a'\n",
+        )
+        .unwrap();
+        let text = wanted(Some(&config), &program()).unwrap();
+        assert_eq!(bound(&text).into_iter().collect::<Vec<_>>(), ["M-a", "M-d"]);
+        // This worker's own bad key is its own error, and stops no terminal.
+        std::fs::write(
+            &config,
+            "[plugins.terminal-tmux.keys]\nagents = 'nonsense'\n",
+        )
+        .unwrap();
+        assert!(wanted(Some(&config), &program()).is_err());
+        assert!(load_config(Some(&config), TERMINAL_TMUX, check).is_ok());
     }
 
     #[test]

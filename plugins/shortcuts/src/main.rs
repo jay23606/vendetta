@@ -17,7 +17,7 @@ use std::{
     path::Path,
     time::Duration,
 };
-use vendetta_plugin_rt::{plugin_table, terminating};
+use vendetta_plugin_rt::{checked_table, plugin_table, terminating};
 use vendetta_protocol::{
     Action, Event, KEY, ServiceCall, Topic,
     rpc::desktop::{FOCUS_WINDOW, FOCUSED_WINDOW},
@@ -326,19 +326,10 @@ fn offered(client: &Client) -> Result<Vec<Offered>> {
     Ok(serde_json::from_value(listed["actions"].clone())?)
 }
 
-/// A key for each action the config names, while it is offered. A key set for
-/// two names is refused, keeping the keys as they were. A name offered twice
-/// goes to the first that offers it; the log says so, and names what nothing
-/// has offered yet, once each in `absent`.
-fn render(
-    config: Option<&Path>,
-    offered: &[Offered],
-    absent: &mut BTreeSet<String>,
-) -> Result<Vec<Bind>> {
-    let config = plugin_table::<Settings>(config, "shortcuts")?;
-    let keys = &config.settings.unwrap_or_default().keys;
-    let mut binds = Vec::new();
-    let mut missing = Vec::new();
+/// The `keys` table's rules: an action's name and a key each, and no key set for
+/// two names.
+fn check(settings: &Settings) -> Result<()> {
+    let keys = &settings.keys;
     for (name, key) in keys {
         ensure!(
             vendetta_protocol::valid_name(name),
@@ -354,6 +345,24 @@ fn render(
         {
             anyhow::bail!("plugins.shortcuts.keys sets {key} for both {other} and {name}");
         }
+    }
+    Ok(())
+}
+
+/// A key for each action the config names, while it is offered. A table
+/// [`check`] refuses keeps the keys as they were. A name offered twice
+/// goes to the first that offers it; the log says so, and names what nothing
+/// has offered yet, once each in `absent`.
+fn render(
+    config: Option<&Path>,
+    offered: &[Offered],
+    absent: &mut BTreeSet<String>,
+) -> Result<Vec<Bind>> {
+    let config = checked_table(config, "shortcuts", check)?;
+    let keys = &config.settings.unwrap_or_default().keys;
+    let mut binds = Vec::new();
+    let mut missing = Vec::new();
+    for (name, key) in keys {
         let mut offering = offered.iter().filter(|offer| offer.action.name == *name);
         let Some(offer) = offering.next() else {
             if absent.insert(name.clone()) {
@@ -474,6 +483,30 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_shared_key_that_breaks_a_rule_costs_no_other() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.toml");
+        std::fs::write(
+            &config,
+            "[coordinator]\nurl = 'https://c.example'\n[plugins.shortcuts.keys]\n\"mine:go\" = 'alt+g'\n",
+        )
+        .unwrap();
+        // A bad key, a bad name, one this worker's own has, and a good one.
+        std::fs::write(
+            directory.path().join("shared.toml"),
+            "[plugins.shortcuts.keys]\n\"a:bad\" = 'Alt+S'\nchooser = 'alt+c'\n\
+             \"a:taken\" = 'alt+g'\n\"a:good\" = 'alt+s'\n",
+        )
+        .unwrap();
+        let settings = checked_table(Some(&config), "shortcuts", check)
+            .unwrap()
+            .settings
+            .unwrap();
+        let keys: Vec<_> = settings.keys.iter().map(|(a, k)| (&**a, &**k)).collect();
+        assert_eq!(keys, [("a:good", "alt+s"), ("mine:go", "alt+g")]);
     }
 
     #[test]
