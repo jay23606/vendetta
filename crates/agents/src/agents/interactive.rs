@@ -34,7 +34,6 @@ const MAX_REQUEST_BYTES: usize = 24 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Inspection {
     pub question: Option<Question>,
     pub images_supported: bool,
@@ -66,7 +65,6 @@ pub use vendetta_protocol::plan::TodoSnapshot;
 use vendetta_protocol::plan::TodoStatus;
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 struct Identity {
     provider: String,
     pid: u32,
@@ -74,8 +72,10 @@ struct Identity {
     session_id: String,
 }
 
+/// What a bridge replies. A deploy leaves helpers of the release before or
+/// after this one running, so a field this build does not know is ignored; what
+/// it reads is checked as ever.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Response {
     v: u8,
     identity: Identity,
@@ -132,7 +132,6 @@ struct Response {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Fate {
     pub(super) id: String,
     pub(super) state: Delivery,
