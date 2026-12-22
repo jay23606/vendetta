@@ -43,10 +43,14 @@ use vendetta_protocol::{
 };
 use vendetta_telegram_bot::api::BotClient;
 
-static TEST_LOCK: Mutex<()> = Mutex::new(());
+/// The registry of services is the process's: a harness declares its own in its turn.
+static SERVICES: Mutex<()> = Mutex::new(());
 static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 
-const TEST_TIMEOUT: Duration = Duration::from_secs(4);
+const TEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// So long that a test ends before it.
+const NEVER: Duration = Duration::from_secs(600);
 
 fn fast_poll_config() -> PollConfig {
     PollConfig {
@@ -54,6 +58,7 @@ fn fast_poll_config() -> PollConfig {
         event_wait: Duration::from_millis(10),
         typing_interval: Duration::from_secs(60),
         finishing_turn_grace: Duration::from_millis(120),
+        turn_reply_ttl: NEVER,
         read_retry: Duration::from_millis(20),
         poll_error_backoff: Duration::from_millis(20),
         album_quiet: Duration::from_millis(25),
@@ -617,7 +622,6 @@ struct FakeWorkerState {
     agents: Vec<AgentInfo>,
     history: Vec<Value>,
     transcripts: HashMap<String, Vec<Value>>,
-    finals: HashMap<String, String>,
     read_agent_input_ready: HashMap<String, bool>,
     resume_plan: Option<ResumePlan>,
     resume_calls: Vec<String>,
@@ -633,6 +637,25 @@ struct FakeWorkerState {
     events: VecDeque<Event>,
     /// Each `alert` the plugin set: what it told the owner.
     alerts: Vec<Value>,
+    /// While set, a transcript can't be read; how often it was tried.
+    unreadable: bool,
+    failed_reads: usize,
+    /// While set, a history can't be read.
+    no_history: bool,
+    /// The next read starts at the transcript's end, as when its cursor is no longer good.
+    reset: bool,
+    /// While set, the worker that has a conversation asked for by name can't be asked.
+    unreachable: bool,
+    /// While set, agents that are not listed still run.
+    unseen: bool,
+    /// How often a conversation was read or asked for by name.
+    asked: usize,
+    /// Each conversation's history as the worker lists it.
+    shown: HashMap<String, Vec<Value>>,
+    /// While set, the worker takes no alert.
+    refuse_alerts: bool,
+    /// What `coordinator_status` answers.
+    coordinator: Value,
     /// Calls of this method wait while it is named here.
     hold: Option<&'static str>,
     held: usize,
@@ -645,7 +668,6 @@ impl FakeWorkerState {
             agents: Vec::new(),
             history: Vec::new(),
             transcripts: HashMap::new(),
-            finals: HashMap::new(),
             read_agent_input_ready: HashMap::new(),
             resume_plan: None,
             resume_calls: Vec::new(),
@@ -660,9 +682,45 @@ impl FakeWorkerState {
             service_replies: HashMap::new(),
             events: VecDeque::new(),
             alerts: Vec::new(),
+            unreadable: false,
+            failed_reads: 0,
+            no_history: false,
+            reset: false,
+            unreachable: false,
+            unseen: false,
+            asked: 0,
+            shown: HashMap::new(),
+            refuse_alerts: false,
+            coordinator: json!({}),
             hold: None,
             held: 0,
         }
+    }
+}
+
+impl FakeWorkerState {
+    /// Adds a prompt or a final reply to the history of `key`.
+    fn show(&mut self, key: &str, owner: bool, text: &str) {
+        let shown = self.shown.entry(key.to_owned()).or_default();
+        let mut entry = json!({
+            "owner": owner, "text": text, "key": shown.len() + 1,
+            "ts_ms": vendetta_protocol::now_ms()
+        });
+        if !owner {
+            entry["anchor"] = json!(vendetta_protocol::reference::reply_anchor(text));
+        }
+        shown.push(entry);
+    }
+
+    /// The conversation an agent's or a history entry's `id` names.
+    fn key_of(&self, id: &str) -> String {
+        let live = self.agents.iter().find(|agent| agent.id == id);
+        live.map(|agent| agent.conversation_key.clone())
+            .or_else(|| {
+                let left = self.history.iter().find(|entry| entry["id"] == id)?;
+                left["conversation_key"].as_str().map(str::to_owned)
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -716,7 +774,8 @@ impl FakeWorker {
         cv.notify_all();
     }
 
-    fn move_agent_to_history(&self, agent_id: &str, cwd: &Path) {
+    /// How often the agents had been listed when it left.
+    fn move_agent_to_history(&self, agent_id: &str, cwd: &Path) -> usize {
         let (lock, cv) = &*self.shared;
         let mut g = lock.lock();
         if let Some(pos) = g.agents.iter().position(|a| a.id == agent_id) {
@@ -727,6 +786,7 @@ impl FakeWorker {
         g.events.push_back(Event::Agents);
         g.events.push_back(Event::History);
         cv.notify_all();
+        g.agents_list_polls
     }
 
     /// Makes calls of `method` wait, until `None` or the loop's stop.
@@ -747,6 +807,7 @@ impl FakeWorker {
                 "text": text,
                 "schedule_run": null,
             }));
+        g.show(conversation_key, false, text);
         if emit_transcript {
             let process_key = g
                 .agents
@@ -856,7 +917,11 @@ impl WorkerClient for FakeWorkerClient {
                 let conn_id = lock.lock().conn_id;
                 let decls: Vec<ServiceDeclaration> =
                     serde_json::from_value(params["services"].clone())?;
-                vendetta_plugins::services::set(conn_id, PLUGIN, &decls)?;
+                {
+                    let _turn = SERVICES.lock();
+                    vendetta_plugins::services::set(conn_id, PLUGIN, &decls)?;
+                    vendetta_plugins::services::forget(conn_id);
+                }
                 let mut g = lock.lock();
                 g.services_registered = true;
                 cv.notify_all();
@@ -880,6 +945,9 @@ impl WorkerClient for FakeWorkerClient {
             }
             "alert" => {
                 let mut g = lock.lock();
+                if g.refuse_alerts {
+                    bail!("Control connection is closed");
+                }
                 g.alerts.push(params);
                 cv.notify_all();
                 Ok(json!({"id": 1}))
@@ -891,8 +959,15 @@ impl WorkerClient for FakeWorkerClient {
                 Ok(json!({ "agents": g.agents }))
             }
             "list_history" => {
-                let g = lock.lock();
+                let mut g = lock.lock();
                 let key_filter = params.get("conversation_key").and_then(Value::as_str);
+                if key_filter.is_some() {
+                    g.asked += 1;
+                    cv.notify_all();
+                    if g.unreachable {
+                        bail!("worker_unreachable: asking worker w1 for its history");
+                    }
+                }
                 let entries: Vec<Value> = if let Some(filter) = key_filter {
                     g.history
                         .iter()
@@ -995,20 +1070,17 @@ impl WorkerClient for FakeWorkerClient {
                 }))
             }
             "read_agent_messages" => {
-                let g = lock.lock();
+                let mut g = lock.lock();
+                g.asked += 1;
+                cv.notify_all();
+                if g.unreadable {
+                    g.failed_reads += 1;
+                    cv.notify_all();
+                    bail!("not written yet");
+                }
                 let id = params["id"].as_str().unwrap_or("");
-                let key = g
-                    .agents
-                    .iter()
-                    .find(|a| a.id == id)
-                    .map(|a| a.conversation_key.clone())
-                    .or_else(|| {
-                        g.history
-                            .iter()
-                            .find(|h| h["id"].as_str() == Some(id))
-                            .and_then(|h| h["conversation_key"].as_str().map(str::to_owned))
-                    })
-                    .unwrap_or_default();
+                let key = g.key_of(id);
+                let reset = !params["cursor"].is_null() && std::mem::take(&mut g.reset);
                 let list = g.transcripts.get(&key).map(Vec::as_slice).unwrap_or(&[]);
                 let cursor: usize = params["cursor"]
                     .as_str()
@@ -1019,27 +1091,24 @@ impl WorkerClient for FakeWorkerClient {
                 } else {
                     &list[cursor..]
                 };
+                let slice = if reset { &[] } else { slice };
                 Ok(json!({
                     "id": id,
                     "supported": true,
                     "messages": slice,
                     "cursor": list.len().to_string(),
-                    "reset": false,
+                    "reset": reset,
                     "has_more": false,
                     "untrusted": false,
                     "local_root": null,
                 }))
             }
-            "read_final" => {
-                let g = lock.lock();
-                let ref_str = params["reference"].as_str().unwrap_or("");
-                let text = g.finals.get(ref_str).cloned().unwrap_or_default();
-                Ok(json!({ "text": text }))
-            }
             "plugin_prompt" => {
                 let mut g = lock.lock();
                 g.prompts.push(params.clone());
                 let id = params["id"].as_str().unwrap_or("").to_owned();
+                let key = g.key_of(&id);
+                let text = params["text"].as_str().unwrap_or("").to_owned();
                 if let Some(plan) = g.resume_plan.as_mut()
                     && plan.target_agent.id == id
                     && plan.unknown_state_once
@@ -1054,19 +1123,20 @@ impl WorkerClient for FakeWorkerClient {
                     }));
                 }
                 if let Some(script) = g.scripted_prompts.pop_front() {
-                    if let Ok(ref val) = script.result
-                        && val["submitted"].as_bool() == Some(true)
-                        && let Some((new_state, opt_reply)) = script.on_submit
-                    {
+                    let taken = matches!(&script.result, Ok(val) if val["submitted"] == true);
+                    if taken {
+                        g.show(&key, true, &text);
+                    }
+                    if taken && let Some((new_state, opt_reply)) = script.on_submit {
                         let state_enum: State =
                             serde_json::from_value(json!(new_state)).unwrap_or(State::Running);
-                        let key = g.agents.iter_mut().find(|a| a.id == id).map(|a| {
-                            a.state = state_enum;
-                            a.conversation_key.clone()
-                        });
-                        if let (Some(key), Some(reply)) = (key, opt_reply) {
+                        if let Some(agent) = g.agents.iter_mut().find(|a| a.id == id) {
+                            agent.state = state_enum;
+                        }
+                        if let Some(reply) = opt_reply {
                             let msg_id = format!("auto-{}", g.prompts.len());
-                            g.transcripts.entry(key.clone()).or_default().push(json!({
+                            g.show(&key, false, &reply);
+                            g.transcripts.entry(key).or_default().push(json!({
                                 "id": msg_id,
                                 "text": reply,
                                 "schedule_run": null,
@@ -1082,7 +1152,10 @@ impl WorkerClient for FakeWorkerClient {
                     .find(|a| a.id == id)
                     .map(|a| (a.state, a.question_pending));
                 let out = match live_state {
-                    Some((State::Input, false)) => Ok(json!({ "id": id, "submitted": true })),
+                    Some((State::Input, false)) => {
+                        g.show(&key, true, &text);
+                        Ok(json!({ "id": id, "submitted": true }))
+                    }
                     Some((State::Approval, _)) => Ok(json!({
                         "id": id,
                         "submitted": false,
@@ -1111,7 +1184,17 @@ impl WorkerClient for FakeWorkerClient {
                 cv.notify_all();
                 out
             }
-            "read_agent_history" => Ok(json!({"supported": false, "messages": []})),
+            "process_gone" => Ok(json!({"gone": !lock.lock().unseen, "project_removed": false})),
+            "read_agent_history" => {
+                let g = lock.lock();
+                if g.no_history {
+                    bail!("Exact transcript is temporarily unavailable");
+                }
+                let key = g.key_of(params["id"].as_str().unwrap_or(""));
+                let shown = g.shown.get(&key).cloned().unwrap_or_default();
+                Ok(json!({"supported": true, "messages": shown}))
+            }
+            "coordinator_status" => Ok(lock.lock().coordinator.clone()),
             "prompts" => Ok(json!({"prompts": []})),
             other => bail!("unexpected RPC in FakeWorker: {other}"),
         }
@@ -1119,7 +1202,6 @@ impl WorkerClient for FakeWorkerClient {
 }
 
 struct TestHarness {
-    _guard: parking_lot::MutexGuard<'static, ()>,
     _tmp: tempfile::TempDir,
     state_dir: PathBuf,
     worker: FakeWorker,
@@ -1150,11 +1232,9 @@ impl TestHarness {
         config: PollConfig,
         bot_timeout: Duration,
     ) -> Self {
-        let guard = TEST_LOCK.lock();
         let tmp = tempfile::tempdir().unwrap();
         let state_dir = tmp.path().join("state");
         Self::spawn_in(
-            guard,
             tmp,
             state_dir,
             SpawnTarget {
@@ -1167,12 +1247,7 @@ impl TestHarness {
         )
     }
 
-    fn spawn_in(
-        guard: parking_lot::MutexGuard<'static, ()>,
-        tmp: tempfile::TempDir,
-        state_dir: PathBuf,
-        target: SpawnTarget,
-    ) -> Self {
+    fn spawn_in(tmp: tempfile::TempDir, state_dir: PathBuf, target: SpawnTarget) -> Self {
         let SpawnTarget {
             worker,
             bot_init,
@@ -1194,7 +1269,6 @@ impl TestHarness {
             stop.clone(),
         );
         Self {
-            _guard: guard,
             _tmp: tmp,
             state_dir,
             worker,
@@ -1245,7 +1319,6 @@ impl TestHarness {
     fn restart(&mut self) {
         self.stop_loop();
         let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
-        vendetta_plugins::services::forget(self.worker.shared.0.lock().conn_id);
         {
             let mut g = self.worker.shared.0.lock();
             g.conn_id = conn_id;
@@ -1319,8 +1392,6 @@ impl Drop for TestHarness {
         self.bot_stop.store(true, Ordering::Release);
         let (_, bcv) = &*self.bot.shared;
         bcv.notify_all();
-        let conn_id = self.worker.shared.0.lock().conn_id;
-        vendetta_plugins::services::forget(conn_id);
     }
 }
 
@@ -1990,7 +2061,7 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
     }));
     harness
         .worker
-        .wait_until("resumed prompt delivered", |w| !w.prompts.is_empty());
+        .wait_until("resumed prompt delivered", |w| w.prompts.len() == 2);
     harness
         .worker
         .append_reply("conv-hist", "r-1", "Back online!", true);
@@ -2123,9 +2194,12 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
 
     // 4) Agent returns to history and becomes `working` mid-resume: refused, the message waits
     // (👀) and goes once the agent is free.
-    harness
+    let lists = harness
         .worker
         .move_agent_to_history("ag-resumed", tmp.path());
+    harness
+        .worker
+        .wait_until("its exit observed", |w| w.agents_list_polls > lists);
     {
         let mut w = harness.worker.shared.0.lock();
         w.resume_plan = Some(ResumePlan {
@@ -2271,22 +2345,13 @@ fn e2e_late_transcript_within_grace_and_owner_or_other_agent_turn_isolation() {
     harness.bot.wait_until("turn 2 reaction", |b| {
         b.reactions.iter().any(|r| r["message_id"] == 51)
     });
-    harness.wait_saved("turn 2 seen running", |s| {
-        s["active_turns"]["conv-1"]["seen_busy"] == true
-    });
+    let turn = Turn(harness);
+    turn.idle();
 
-    harness.worker.set_agent_state("ag-1", State::Input, false);
-    harness.wait_saved("turn 2's idle grace started", |s| {
-        s["active_turns"]["conv-1"]["idle_since_ms"].is_u64()
-    });
-
-    // Start owner's private turn quickly before grace expires -> retires group turn.
-    harness
-        .worker
-        .set_agent_state("ag-1", State::Running, false);
-    harness.wait_saved("turn 2 retired by the private turn", |s| {
-        !s.is_null() && s["active_turns"]["conv-1"].is_null()
-    });
+    // Start owner's private turn quickly before grace expires.
+    turn.owner_prompts();
+    turn.state(State::Running);
+    let harness = turn.0;
     // Also wait out grace by sending a /status probe and verifying owner's reply isn't delivered.
     harness
         .worker
@@ -2679,6 +2744,18 @@ fn e2e_telegram_errors_502_timeout_429_retry_and_get_file_failure() {
     harness
         .worker
         .append_reply("conv-1", "m-502", "Uncertain 502 text", true);
+    harness
+        .bot
+        .wait_until("the reply refused with the 502", |b| {
+            b.send_scripted_errors.is_empty()
+        });
+    harness.worker.wait_until("the owner told of it", |w| {
+        w.alerts.iter().any(|a| {
+            a["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("may not have been posted"))
+        })
+    });
     harness.bot.push_update(json!({
         "update_id": 4,
         "message": {
@@ -3132,8 +3209,8 @@ fn working(harness: &TestHarness, nth: usize) {
     harness
         .worker
         .set_agent_state("ag-1", State::Running, false);
-    harness.wait_saved("the agent seen at work", |s| {
-        s["active_turns"]["conv-1"]["seen_busy"] == true
+    harness.wait_saved("the request given", |s| {
+        s["active_turns"]["conv-1"]["reply_to_message_id"].is_u64()
     });
 }
 
@@ -3258,6 +3335,38 @@ fn e2e_a_reply_to_any_message_of_ones_own_album_reaches_the_agent() {
     assert!(given[1].contains(".png"), "with its photo: {given:?}");
 }
 
+/// [`one_group`] after its first request, `101`, whose agent is done but wrote no answer yet.
+fn answer_to_come(config: PollConfig) -> (TestHarness, Value) {
+    let harness = one_group(config);
+    let request = message(1, CHATS[0], "first request", None);
+    harness.bot.push_update(request.clone());
+    working(&harness, 1);
+    let turn = Turn(harness);
+    turn.idle();
+    (turn.0, request)
+}
+
+#[test]
+fn e2e_a_message_just_after_a_turn_waits_for_that_turns_answer() {
+    let (harness, request) = answer_to_come(PollConfig {
+        finishing_turn_grace: Duration::from_secs(60),
+        ..fast_poll_config()
+    });
+    harness
+        .bot
+        .push_update(said(2, 42, "and a second thing", Some(&request)));
+    assert_eq!(
+        given(&harness, 90).len(),
+        1,
+        "the first is not answered yet"
+    );
+    harness
+        .worker
+        .append_reply("conv-1", "m1", "first answer", true);
+    posted(&harness, "first answer", 101);
+    answers(&harness, 2, "second answer", 102);
+}
+
 #[test]
 fn e2e_the_answer_to_a_message_deleted_meanwhile_is_still_posted() {
     let harness = one_group(fast_poll_config());
@@ -3267,4 +3376,689 @@ fn e2e_the_answer_to_a_message_deleted_meanwhile_is_still_posted() {
     working(&harness, 1);
     harness.bot.snapshot().deleted.push(101);
     answers(&harness, 1, "first answer", 101);
+}
+
+#[test]
+fn e2e_what_the_agent_writes_before_a_members_message_reaches_it_stays_out_of_the_group() {
+    let harness = one_group(fast_poll_config());
+    harness.bot.snapshot().hold_get_file = true;
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "look at this", Some("p1")));
+    harness
+        .bot
+        .wait_until("its photo being fetched", |b| b.held_files == 1);
+    harness
+        .worker
+        .append_reply("conv-1", "m1", "the owner's answer", true);
+    given(&harness, 90);
+    given(&harness, 91);
+    let bot = harness.bot.snapshot();
+    let leaked = bot
+        .sent_messages
+        .iter()
+        .any(|m| m["text"] == "the owner's answer");
+    assert!(!leaked);
+}
+
+/// How often the owner was told that an answer may not have been posted.
+fn told_unposted(worker: &FakeWorkerState) -> usize {
+    let alerts = worker.alerts.iter();
+    alerts
+        .filter(|alert| {
+            alert["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("may not have been posted"))
+        })
+        .count()
+}
+
+/// Waits for the alerts the owner got to be `count`, each in the chat of `conv-1`.
+fn alerted(harness: &TestHarness, count: usize) {
+    harness
+        .worker
+        .wait_until("the owner alerted", |w| w.alerts.len() == count);
+    let worker = harness.worker.shared.0.lock();
+    assert!(
+        worker.alerts.iter().all(|a| a["agent"] == "conv-1"),
+        "{:?}",
+        worker.alerts
+    );
+}
+
+fn posts(harness: &TestHarness, text: &str) -> usize {
+    let bot = harness.bot.snapshot();
+    let sent = bot.sent_messages.iter();
+    sent.filter(|m| m["text"] == text).count()
+}
+
+/// `conv-1`'s final answer: `text`, and an image the worker gives with it.
+fn answer_with_image(harness: &TestHarness, id: &str, text: &str) {
+    let mut worker = harness.worker.shared.0.lock();
+    let image = json!({
+        "mime_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    });
+    let answer = json!({
+        "id": id, "text": text, "schedule_run": null, "images": [image],
+        "final_reference": {
+            "provider": "claude", "session_id": "s", "conversation": "c", "path": "/t",
+            "record_id": id, "digest": "d", "offset": 0, "device": 0, "inode": 0
+        }
+    });
+    let transcript = worker.transcripts.entry("conv-1".into()).or_default();
+    transcript.push(answer);
+    // The worker's history leaves out an answer without text.
+    if !text.is_empty() {
+        worker.show("conv-1", false, text);
+    }
+}
+
+#[test]
+fn e2e_an_answer_of_images_alone_is_never_posted_and_the_groups_own_alerts_the_owner() {
+    let harness = one_group(fast_poll_config());
+    {
+        let mut bot = harness.bot.snapshot();
+        bot.files
+            .insert("p1".into(), ("photos/p1.png".into(), tiny_png_bytes()));
+        bot.hold_get_file = true;
+    }
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "look at this", Some("p1")));
+    harness
+        .bot
+        .wait_until("its photo being fetched", |b| b.held_files == 1);
+    answer_with_image(&harness, "owners", "");
+    harness.bot.snapshot().hold_get_file = false;
+    answers(&harness, 1, "the group's answer", 101);
+    assert!(harness.worker.shared.0.lock().alerts.is_empty());
+
+    harness
+        .bot
+        .push_update(message(2, CHATS[0], "draw it", None));
+    working(&harness, 2);
+    answer_with_image(&harness, "groups", "");
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    alerted(&harness, 1);
+    assert!(harness.bot.snapshot().uploads.is_empty());
+}
+
+#[test]
+fn e2e_a_sandboxed_agents_image_stays_out_of_the_group_as_the_note_says() {
+    let harness = one_group(fast_poll_config());
+    harness.worker.shared.0.lock().agents[0].sandbox = Some(
+        serde_json::from_value(json!({
+            "name": "sbx-1",
+            "state": "running",
+            "pid": 1,
+            "pane": "%1",
+            "window": "@1",
+            "session": "$1",
+            "host_pane": null
+        }))
+        .unwrap(),
+    );
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "chart it", None));
+    working(&harness, 1);
+    answer_with_image(&harness, "m1", "Here: ![chart](/work/chart.png)");
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    harness.bot.wait_until("the note posted", |b| {
+        b.sent_messages.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("were not attached"))
+        })
+    });
+    given(&harness, 90);
+    assert!(harness.bot.snapshot().uploads.is_empty());
+}
+
+#[test]
+fn e2e_an_answer_telegram_puts_off_past_a_stop_alerts_the_owner_then_or_at_the_next_start() {
+    for worker_gone in [false, true] {
+        let mut harness = one_group(PollConfig {
+            retry_max: Duration::from_secs(60),
+            ..fast_poll_config()
+        });
+        harness.bot.snapshot().send_scripted_errors = VecDeque::from([(
+            429,
+            json!({"ok": false, "error_code": 429, "parameters": {"retry_after": 30}}),
+        )]);
+        harness
+            .bot
+            .push_update(message(1, CHATS[0], "first request", None));
+        working(&harness, 1);
+        harness
+            .worker
+            .append_reply("conv-1", "m1", "first answer", true);
+        harness.worker.set_agent_state("ag-1", State::Input, false);
+        harness
+            .bot
+            .wait_until("the answer put off", |b| b.send_scripted_errors.is_empty());
+        harness.worker.shared.0.lock().refuse_alerts = worker_gone;
+        harness.stop_loop();
+        let told = |harness: &TestHarness| told_unposted(&harness.worker.shared.0.lock());
+        assert_eq!(told(&harness), usize::from(!worker_gone));
+        harness.worker.shared.0.lock().refuse_alerts = false;
+        harness.restart();
+        given(&harness, 90);
+        assert_eq!(told(&harness), 1, "told once");
+    }
+}
+
+#[test]
+fn e2e_a_message_the_agent_refused_alerts_the_owner_though_the_worker_was_away() {
+    const REFUSALS: usize = 3;
+    let mut harness = one_group(fast_poll_config());
+    {
+        let mut worker = harness.worker.shared.0.lock();
+        worker.refuse_alerts = true;
+        for _ in 0..=REFUSALS {
+            worker.scripted_prompts.push_back(PendingPromptScript {
+                result: Ok(json!({"id": "ag-1", "submitted": false, "reason": "busy"})),
+                on_submit: None,
+            });
+        }
+    }
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "first request", None));
+    let reacted = |emoji: &'static str, times: usize| {
+        harness.bot.wait_until("the message's reaction", |b| {
+            let reactions = b.reactions.iter();
+            reactions
+                .filter(|r| r["reaction"][0]["emoji"] == emoji)
+                .count()
+                >= times
+        });
+    };
+    for refusal in 1..=REFUSALS {
+        reacted("👀", refusal);
+        harness.worker.set_agent_state("ag-1", State::Input, false);
+    }
+    reacted("👎", 1);
+    harness.stop_loop();
+    assert!(harness.worker.shared.0.lock().alerts.is_empty());
+    harness.worker.shared.0.lock().refuse_alerts = false;
+    harness.restart();
+    harness.worker.wait_until("the owner alerted", |w| {
+        w.alerts.iter().any(|a| {
+            a["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("may not have reached the agent"))
+        })
+    });
+}
+
+/// What `conv-1`'s agent, its owner and its worker do, from the request it works on.
+struct Turn(TestHarness);
+
+impl Turn {
+    fn worker<T>(&self, change: impl FnOnce(&mut FakeWorkerState) -> T) -> T {
+        change(&mut self.0.worker.shared.0.lock())
+    }
+
+    /// Waits until the loop has listed the agents as they are now.
+    fn seen(&self) {
+        let listed = self.worker(|w| {
+            w.events.push_back(Event::Agents);
+            w.agents_list_polls
+        });
+        self.0
+            .worker
+            .wait_until("the agents listed", |w| w.agents_list_polls > listed);
+    }
+
+    /// Waits until the request, still open, was read again for longer than the grace.
+    fn outlasts_grace(&self) {
+        let start = Instant::now();
+        while start.elapsed() < 2 * fast_poll_config().finishing_turn_grace {
+            let asked = self.worker(|w| w.asked);
+            self.0
+                .worker
+                .wait_until("the request read again", |w| w.asked > asked + 1);
+        }
+    }
+
+    fn state(&self, state: State) {
+        self.0.worker.set_agent_state("ag-1", state, false);
+    }
+
+    /// The agent stops, and that is seen before anything it wrote is.
+    fn idle(&self) {
+        self.state(State::Input);
+        self.seen();
+    }
+
+    /// The agent writes a final reply. The worker's reads give it, and its history shows it.
+    fn writes(&self, text: &str) {
+        self.0.worker.append_reply("conv-1", text, text, true);
+    }
+
+    fn owner_prompts(&self) {
+        self.worker(|w| w.show("conv-1", true, "the owner's"));
+    }
+
+    fn interrupted(&self) {
+        self.worker(|w| {
+            w.show("conv-1", true, "");
+            let entry = w.shown.get_mut("conv-1").unwrap().last_mut().unwrap();
+            entry["hidden"] = json!(true);
+            entry["interrupted"] = json!(true);
+        });
+    }
+
+    /// An error the worker holds back from the reads while the agent may go on after it.
+    fn error_shown(&self) {
+        self.worker(|w| w.show("conv-1", false, "API Error: 529"));
+    }
+
+    /// The agent goes on by itself: the error is shown no more.
+    fn goes_on(&self) {
+        self.worker(|w| w.shown.get_mut("conv-1").unwrap().pop());
+        self.state(State::Running);
+    }
+
+    fn leaves(&self) {
+        self.0
+            .worker
+            .move_agent_to_history("ag-1", Path::new("/nonexistent"));
+    }
+
+    /// Takes the agent out of every listing.
+    fn unlisted(&self) -> AgentInfo {
+        self.worker(|w| {
+            w.events.push_back(Event::Agents);
+            w.agents.remove(0)
+        })
+    }
+}
+
+/// The group's own answer, and what must never reach it.
+const ANSWER: &str = "the group's answer";
+const OWNERS: &str = "for the owner";
+
+/// One way a request given to its agent can end: whether the group gets the answer, and how many
+/// alerts the owner does.
+struct Ending {
+    name: &'static str,
+    answered: bool,
+    alerts: usize,
+    acts: fn(&mut Turn),
+}
+
+const fn ending(name: &'static str, answered: bool, alerts: usize, acts: fn(&mut Turn)) -> Ending {
+    Ending {
+        name,
+        answered,
+        alerts,
+        acts,
+    }
+}
+
+/// These end whether or not a later message waits for the agent.
+const ENDINGS: &[Ending] = &[
+    ending("answered", true, 0, |t| {
+        t.writes(ANSWER);
+        t.idle();
+    }),
+    ending(
+        "answered, the owner prompting before it is read",
+        true,
+        0,
+        |t| {
+            t.worker(|w| w.unreadable = true);
+            t.writes(ANSWER);
+            t.idle();
+            t.owner_prompts();
+            t.state(State::Running);
+            t.writes(OWNERS);
+            t.worker(|w| w.unreadable = false);
+            t.idle();
+        },
+    ),
+    ending("answered as the agent exits", true, 0, |t| {
+        t.worker(|w| w.unreadable = true);
+        t.writes(ANSWER);
+        t.leaves();
+        t.worker(|w| w.unreadable = false);
+    }),
+    ending("answered over a restart", true, 0, |t| {
+        t.0.stop_loop();
+        t.writes(ANSWER);
+        t.state(State::Input);
+        t.0.restart();
+    }),
+    ending("interrupted", false, 0, |t| {
+        t.interrupted();
+        t.idle();
+    }),
+    ending("interrupted, then prompted", false, 0, |t| {
+        t.interrupted();
+        t.owner_prompts();
+        t.writes(OWNERS);
+        t.idle();
+    }),
+    ending("steered, then interrupted", false, 0, |t| {
+        t.owner_prompts();
+        t.interrupted();
+        t.idle();
+    }),
+    ending("closed", false, 0, |t| t.leaves()),
+    ending("cleared", false, 0, |t| {
+        t.worker(|w| {
+            w.agents[0].conversation_key = "conv-2".into();
+            w.agents[0].state = State::Input;
+            w.events.push_back(Event::Agents);
+        });
+    }),
+    ending("deleted", false, 0, |t| drop(t.unlisted())),
+    ending("deleted, its transcript unreadable", false, 0, |t| {
+        t.worker(|w| w.unreadable = true);
+        t.writes("half");
+        t.seen();
+        t.unlisted();
+    }),
+    ending("a usage limit", false, 1, |t| t.state(State::Limited)),
+    ending("a usage limit, then going on when told to", false, 1, |t| {
+        t.state(State::Limited);
+        t.seen();
+        t.owner_prompts();
+        t.state(State::Running);
+        t.writes(OWNERS);
+        t.idle();
+    }),
+    ending("an error the harness does not show", false, 1, |t| t.idle()),
+    ending("one answer to it and to the owner", false, 1, |t| {
+        t.owner_prompts();
+        t.writes(OWNERS);
+        t.idle();
+    }),
+    ending("the same, before the owner prompts again", false, 1, |t| {
+        t.worker(|w| w.unreadable = true);
+        t.owner_prompts();
+        t.writes(OWNERS);
+        t.idle();
+        t.owner_prompts();
+        t.state(State::Running);
+        t.seen();
+        t.writes("more for the owner");
+        t.worker(|w| w.unreadable = false);
+        t.idle();
+    }),
+    ending("images alone", false, 1, |t| {
+        answer_with_image(&t.0, "m1", "");
+        t.idle();
+    }),
+    ending("images alone, then closed", false, 1, |t| {
+        answer_with_image(&t.0, "m1", "");
+        t.worker(|w| {
+            let process_key = w.agents[0].process_key.clone();
+            w.events.push_back(Event::Transcript { process_key });
+        });
+        t.seen();
+        t.leaves();
+    }),
+    ending("its answer skipped by a cursor reset", false, 1, |t| {
+        t.worker(|w| w.reset = true);
+        t.writes(ANSWER);
+        t.idle();
+    }),
+    ending("the same, the owner going on", false, 1, |t| {
+        t.worker(|w| w.reset = true);
+        t.writes(ANSWER);
+        t.idle();
+        t.owner_prompts();
+        t.state(State::Running);
+        t.writes(OWNERS);
+        t.idle();
+    }),
+    ending("a transcript never readable", false, 1, |t| {
+        t.worker(|w| w.unreadable = true);
+        t.writes(ANSWER);
+        t.idle();
+    }),
+    ending("a history never readable", false, 1, |t| {
+        t.worker(|w| w.no_history = true);
+        t.writes(ANSWER);
+        t.idle();
+    }),
+    ending("out of sight for good", false, 1, |t| {
+        t.worker(|w| w.unreachable = true);
+        t.unlisted();
+    }),
+    ending("still running, yet listed nowhere", false, 1, |t| {
+        t.worker(|w| w.unseen = true);
+        t.unlisted();
+    }),
+];
+
+/// These settle once something comes back, within the limit.
+const LATE: &[Ending] = &[
+    ending("written after the agent stops", true, 0, |t| {
+        t.idle();
+        t.outlasts_grace();
+        t.writes(ANSWER);
+    }),
+    ending("after an error shown late", true, 0, |t| {
+        t.idle();
+        t.outlasts_grace();
+        t.error_shown();
+        t.outlasts_grace();
+        t.goes_on();
+        t.writes(ANSWER);
+        t.idle();
+    }),
+    ending("after an error, answered with the owner's", false, 1, |t| {
+        t.error_shown();
+        t.idle();
+        t.outlasts_grace();
+        t.goes_on();
+        t.seen();
+        t.owner_prompts();
+        t.writes(OWNERS);
+        t.idle();
+    }),
+    ending(
+        "one answer to it and to the owner, over a restart",
+        false,
+        1,
+        |t| {
+            t.worker(|w| w.unreadable = true);
+            t.owner_prompts();
+            t.writes(OWNERS);
+            t.idle();
+            t.outlasts_grace();
+            t.0.stop_loop();
+            t.worker(|w| w.unreadable = false);
+            t.0.restart();
+        },
+    ),
+    ending("after a failing transcript", true, 0, |t| {
+        t.worker(|w| w.unreadable = true);
+        t.writes(ANSWER);
+        t.idle();
+        t.outlasts_grace();
+        t.worker(|w| w.unreadable = false);
+    }),
+    ending(
+        "after a failing transcript, the agent then asking",
+        true,
+        0,
+        |t| {
+            t.worker(|w| w.unreadable = true);
+            t.writes(ANSWER);
+            t.0.worker.set_agent_state("ag-1", State::Input, true);
+            t.outlasts_grace();
+            t.worker(|w| w.unreadable = false);
+            posted(&t.0, ANSWER, 101);
+            t.idle();
+        },
+    ),
+    ending("after a failing history", true, 0, |t| {
+        t.worker(|w| w.no_history = true);
+        t.writes(ANSWER);
+        t.idle();
+        t.outlasts_grace();
+        t.worker(|w| w.no_history = false);
+    }),
+    ending("its prompt shown late", true, 0, |t| {
+        let shown = t.worker(|w| w.shown.remove("conv-1").unwrap());
+        t.idle();
+        t.outlasts_grace();
+        t.worker(|w| w.shown.insert("conv-1".into(), shown));
+        t.writes(ANSWER);
+    }),
+    ending("after its worker was away", true, 0, |t| {
+        t.worker(|w| w.unreachable = true);
+        let agent = t.unlisted();
+        t.outlasts_grace();
+        t.worker(|w| {
+            w.unreachable = false;
+            w.agents.push(agent);
+        });
+        t.seen();
+        t.writes(ANSWER);
+        t.idle();
+    }),
+];
+
+/// Runs the endings side by side. One that alerts the owner has `limit` to settle.
+fn all_end(endings: &[Ending], waits: bool, limit: Duration) {
+    thread::scope(|scope| {
+        for ending in endings {
+            thread::Builder::new()
+                .name(format!("{}, a later message waiting: {waits}", ending.name))
+                .spawn_scoped(scope, move || ends(ending, waits, limit))
+                .unwrap();
+        }
+    });
+}
+
+/// Runs an ending from an agent at work on the group's request.
+fn ends(ending: &Ending, waits: bool, limit: Duration) {
+    // Only what an ending needs is short, so a slow machine changes none.
+    let mut config = fast_poll_config();
+    if ending.answered && waits {
+        config.finishing_turn_grace = NEVER;
+    }
+    if ending.alerts > 0 {
+        config.turn_reply_ttl = limit;
+    }
+    let mut turn = Turn(one_group(config));
+    turn.0
+        .bot
+        .push_update(message(1, CHATS[0], "first request", None));
+    working(&turn.0, 1);
+    if waits {
+        turn.0
+            .bot
+            .push_update(message(2, CHATS[0], "second request", None));
+        turn.0.bot.wait_until("it marked as waiting", |b| {
+            b.reactions
+                .iter()
+                .any(|r| r["message_id"] == 102 && r["reaction"][0]["emoji"] == "👀")
+        });
+    }
+    (ending.acts)(&mut turn);
+    let harness = &turn.0;
+    harness.wait_saved("the turn over", |s| {
+        let first = &s["active_turns"]["conv-1"];
+        !s.is_null() && (first.is_null() || first["reply_to_message_id"] == 102)
+    });
+    // A restart asks for it again instead, and an agent that is gone may take no more.
+    if waits && turn.worker(|w| w.agents.iter().any(|a| a.state == State::Input)) {
+        harness.bot.wait_until("the later message handled", |b| {
+            let asked_again = b.sent_messages.iter().any(|m| {
+                m["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Please send it again"))
+            });
+            asked_again
+                || b.reactions
+                    .iter()
+                    .any(|r| r["message_id"] == 102 && r["reaction"][0]["emoji"] != "👀")
+        });
+    }
+    if ending.alerts > 0 {
+        harness
+            .worker
+            .wait_until("the owner alerted", |w| told_unposted(w) > 0);
+    }
+    if ending.answered {
+        posted(harness, ANSWER, 101);
+    }
+    given(harness, 90);
+    assert_eq!(posts(harness, ANSWER), usize::from(ending.answered));
+    assert_eq!(posts(harness, OWNERS), 0);
+    let worker = harness.worker.shared.0.lock();
+    assert_eq!(told_unposted(&worker), ending.alerts, "{:?}", worker.alerts);
+}
+
+#[test]
+fn e2e_a_request_ends_answered_or_known_to_have_none_or_the_owner_hears_of_it_once() {
+    all_end(ENDINGS, false, Duration::from_millis(250));
+}
+
+#[test]
+fn e2e_a_later_message_waits_for_a_request_no_longer_than_its_grace() {
+    all_end(ENDINGS, true, NEVER);
+}
+
+#[test]
+fn e2e_an_answer_that_comes_late_is_still_posted() {
+    all_end(LATE, false, NEVER);
+}
+
+#[test]
+fn e2e_an_unreadable_transcript_does_not_rewrite_the_state_each_time_it_is_tried() {
+    let harness = one_group(fast_poll_config());
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "first request", None));
+    working(&harness, 1);
+    harness.worker.shared.0.lock().unreadable = true;
+    harness
+        .worker
+        .append_reply("conv-1", "m1", "first answer", true);
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    harness
+        .worker
+        .wait_until("a read put off", |w| w.failed_reads >= 2);
+    let file = harness.state_dir.join("state.json");
+    // Written anew, it is another file.
+    let written = || {
+        use std::os::unix::fs::MetadataExt;
+        let file = std::fs::metadata(&file).unwrap();
+        (file.ino(), file.mtime_nsec())
+    };
+    let before = written();
+    harness
+        .worker
+        .wait_until("read again", |w| w.failed_reads >= 8);
+    assert_eq!(written(), before);
+}
+
+#[test]
+fn e2e_a_request_open_when_the_lease_moves_alerts_the_owner_and_a_restart_does_not() {
+    for moved in [true, false] {
+        let mut harness = one_group(fast_poll_config());
+        let lease = json!({"job": PLUGIN, "holder": "here", "epoch": 1, "expires_ms": 1});
+        let leases = if moved { vec![] } else { vec![lease] };
+        harness.worker.shared.0.lock().coordinator = json!({"state": "linked", "leases": leases});
+        harness
+            .bot
+            .push_update(message(1, CHATS[0], "first request", None));
+        working(&harness, 1);
+        harness.stop_loop();
+        let alerts = harness.worker.shared.0.lock().alerts.len();
+        assert_eq!(alerts, usize::from(moved));
+        if !moved {
+            harness.restart();
+            answers(&harness, 1, "first answer", 101);
+        }
+    }
 }

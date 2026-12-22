@@ -3,8 +3,8 @@
 use super::*;
 
 #[test]
-fn a_turn_starting_in_the_grace_ends_the_group_turn_before_its_replies_are_read() {
-    let harness = quiet_group_turn_in_grace(None);
+fn a_turn_starting_in_the_grace_ends_the_group_turn_and_its_replies_stay_out() {
+    let harness = quiet_group_turn_in_grace(Vec::new());
 
     // Hold the loop in a read during the grace, and write the agent list's change and the
     // transcript's before that read's answer: the loop takes them in one batch.
@@ -15,9 +15,7 @@ fn a_turn_starting_in_the_grace_ends_the_group_turn_before_its_replies_are_read(
     {
         let mut c = harness.ctrl_state.lock();
         c.agents = vec![sample_agent("running", false)];
-        c.messages.push(
-            json!({"id": "m-next", "text": "answer to another prompt", "schedule_run": null}),
-        );
+        owner_sends(&mut c, "another prompt", Some("answer to another prompt"));
     }
     harness.emit_event(3, Event::Agents);
     harness.emit_event(
@@ -45,7 +43,7 @@ fn a_turn_starting_in_the_grace_ends_the_group_turn_before_its_replies_are_read(
 
 #[test]
 fn replies_after_a_later_prompt_stay_out_of_the_group_though_its_turn_was_never_seen() {
-    let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+    let harness = quiet_group_turn_in_grace(Vec::new());
 
     // The agent wrote the group's late reply, then took another prompt and answered it,
     // all while it listed idle.
@@ -90,7 +88,7 @@ fn replies_after_a_later_prompt_stay_out_of_the_group_though_its_turn_was_never_
 
 #[test]
 fn a_later_prompt_with_the_group_prompts_words_still_ends_the_group_turn() {
-    let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+    let harness = quiet_group_turn_in_grace(Vec::new());
     {
         let mut c = harness.ctrl_state.lock();
         let same = c.prompts.last().unwrap()["text"].clone();
@@ -127,7 +125,7 @@ fn a_later_prompt_with_the_group_prompts_words_still_ends_the_group_turn() {
 
 #[test]
 fn replies_wait_out_an_unreadable_transcript_and_then_reach_the_group() {
-    let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+    let harness = quiet_group_turn_in_grace(Vec::new());
     harness.ctrl_state.lock().history_errors = 2;
     assert_eq!(late_reply_sent(harness), vec![json!("late group reply")]);
 }
@@ -251,7 +249,7 @@ fn earlier_reply_stays_out(messages: Vec<Value>) {
 
 #[test]
 fn a_command_taken_after_the_groups_prompt_ends_its_turn_before_the_transcript_shows_it() {
-    let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+    let harness = quiet_group_turn_in_grace(Vec::new());
     let reads_before = {
         let mut c = harness.ctrl_state.lock();
         let entry = listed(&c.listing, "/review", "owner");
@@ -413,7 +411,7 @@ fn after_the_groups_prompt(
 
 #[test]
 fn input_the_history_shows_no_prompt_for_ends_the_groups_replies() {
-    let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+    let harness = quiet_group_turn_in_grace(Vec::new());
     let (ended, sent) = after_the_groups_prompt(
         harness,
         vec![
@@ -470,7 +468,7 @@ fn a_later_prompt_not_yet_shown_holds_the_reply(harness: TestHarness, entry: Val
 
 #[test]
 fn a_later_prompt_still_waiting_holds_the_reply() {
-    let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+    let harness = quiet_group_turn_in_grace(Vec::new());
     let entry = {
         let c = harness.ctrl_state.lock();
         let mut entry = listed(&c.listing, "another prompt", "owner");

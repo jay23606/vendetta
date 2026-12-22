@@ -6,7 +6,7 @@ use crate::telegram_io::{
 };
 use anyhow::Result;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{BTreeSet, HashSet, VecDeque},
     path::Path,
     time::{Duration, Instant},
 };
@@ -401,6 +401,8 @@ pub(super) fn drain_outbound_queue(
     drain_outbound_queue_at(bot, tracker, queue, heartbeat, Instant::now());
 }
 
+/// Sends what is due. The chats a message to which was given up on, as sending it again could
+/// post it twice.
 pub(super) fn drain_outbound_queue_with_retry_bounds(
     bot: &BotClient,
     tracker: &mut RecentMessages,
@@ -408,7 +410,7 @@ pub(super) fn drain_outbound_queue_with_retry_bounds(
     heartbeat: &Heartbeat,
     retry_min: Duration,
     retry_max: Duration,
-) {
+) -> BTreeSet<i64> {
     drain_outbound_queue_with_retry_bounds_at(
         bot,
         tracker,
@@ -417,7 +419,7 @@ pub(super) fn drain_outbound_queue_with_retry_bounds(
         retry_min,
         retry_max,
         Instant::now(),
-    );
+    )
 }
 
 pub(super) fn send_outbound_payload(
@@ -539,7 +541,8 @@ fn drain_outbound_queue_with_retry_bounds_at(
     retry_min: Duration,
     retry_max: Duration,
     now: Instant,
-) {
+) -> BTreeSet<i64> {
+    let mut dropped = BTreeSet::new();
     while let Some(front) = queue.front_mut() {
         heartbeat.beat();
         if front.next_attempt_at > now {
@@ -575,8 +578,10 @@ fn drain_outbound_queue_with_retry_bounds_at(
                     "vendetta-telegram-group: dropping outbound chunk for chat {}: {err:#}",
                     front.chat_id
                 );
+                dropped.insert(front.chat_id);
                 queue.pop_front();
             }
         }
     }
+    dropped
 }

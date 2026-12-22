@@ -4,9 +4,7 @@ mod attribution;
 mod media_and_service;
 mod turns;
 
-use super::{
-    actions::prepare_prompt_with_media, outbound::*, prompts::*, turns::refresh_typing_at, *,
-};
+use super::{actions::prepare_prompt_with_media, outbound::*, prompts::*, *};
 use crate::state::StateStore;
 use crate::telegram_io::RecentMessages;
 use parking_lot::Mutex;
@@ -387,7 +385,19 @@ fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlS
                                             .collect();
                                         json!({"supported": true, "messages": shown})
                                     }
-                                    None => json!({"supported": false, "messages": []}),
+                                    // The prompts it was sent, and no reply yet.
+                                    None => {
+                                        let sent = guard.prompts.iter().enumerate();
+                                        let shown: Vec<Value> = sent
+                                            .map(|(at, prompt)| {
+                                                json!({
+                                                    "owner": true, "text": prompt["text"],
+                                                    "ts_ms": 0, "key": at + 1
+                                                })
+                                            })
+                                            .collect();
+                                        json!({"supported": true, "messages": shown})
+                                    }
                                 };
                                 if let Some((words, reply)) =
                                     guard.owner_copy_after_first_read.take()
@@ -1418,28 +1428,26 @@ fn a_reply_read_before_the_agent_lists_busy_keeps_the_turn_for_its_later_replies
     assert_eq!(texts, vec![json!("part one"), json!("part two")]);
 }
 
-/// The agent runs the group's turn, and the loop has seen it running.
-fn seen_running(harness: &TestHarness, seq: u64) {
-    harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+/// Lists the agent as `state`, and waits until the loop has seen it.
+fn seen_as(harness: &TestHarness, seq: u64, state: &str) {
+    let listed = {
+        let mut control = harness.ctrl_state.lock();
+        control.agents = vec![sample_agent(state, false)];
+        control.list_agents_calls
+    };
     harness.emit_event(seq, Event::Agents);
     let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline
-        && harness.persisted_state()["active_turns"]["conv-1"]["seen_busy"] != true
-    {
-        thread::sleep(Duration::from_millis(15));
+    while harness.ctrl_state.lock().list_agents_calls == listed {
+        assert!(Instant::now() < deadline, "the agents must be listed again");
+        thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(
-        harness.persisted_state()["active_turns"]["conv-1"]["seen_busy"],
-        true,
-        "the loop must see the agent running"
-    );
 }
 
 /// A group turn that ran and went idle without a reply, within its finishing grace.
-fn quiet_group_turn_in_grace(transcript: Option<Vec<Value>>) -> TestHarness {
+fn quiet_group_turn_in_grace(transcript: Vec<Value>) -> TestHarness {
     quiet_group_turn_in_grace_with(
         MockControlState {
-            transcript,
+            transcript: Some(transcript),
             ..Default::default()
         },
         "@grp_bot quiet task",
@@ -1496,19 +1504,8 @@ fn quiet_group_turn_in_grace_with(
     {
         thread::sleep(Duration::from_millis(15));
     }
-    seen_running(&harness, 1);
-    harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
-    harness.emit_event(2, Event::Agents);
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline
-        && harness.persisted_state()["active_turns"]["conv-1"]["idle_since_ms"].is_null()
-    {
-        thread::sleep(Duration::from_millis(15));
-    }
-    assert!(
-        harness.persisted_state()["active_turns"]["conv-1"]["idle_since_ms"].is_u64(),
-        "the group turn must be in its finishing grace"
-    );
+    seen_as(&harness, 1, "running");
+    seen_as(&harness, 2, "input");
     harness
 }
 

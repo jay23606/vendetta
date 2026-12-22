@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::resolve::resolve_all_bindings;
+use crate::runtime::turns::OpenTurns;
 use crate::telegram_io::{AlbumMember, InboundMedia};
 
 #[test]
@@ -154,7 +155,7 @@ fn limited_or_unknown_agent_holds_group_messages() {
         let agent: AgentInfo = serde_json::from_value(sample_agent(state, false)).unwrap();
         let resolved = resolve_all_bindings(&bindings, &[agent], &[]);
         assert_eq!(
-            binding_busy(&resolved.per_binding[0], &resolved, &HashMap::new()),
+            binding_busy(&resolved.per_binding[0], &resolved, &OpenTurns::default()),
             busy,
             "{state}"
         );
@@ -287,7 +288,7 @@ fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
     );
 
     let mut in_flight = HashSet::new();
-    let mut active_turns = HashMap::new();
+    let mut active_turns = OpenTurns::default();
     let mut outbound_queue = VecDeque::new();
     let (action_tx, action_rx) = mpsc::channel();
 
@@ -670,7 +671,7 @@ fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply
     let polls_before_direct = harness.ctrl_state.lock().list_agents_calls;
     harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
     harness.emit_event(1, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().list_agents_calls == polls_before_direct
     {
@@ -693,7 +694,7 @@ fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -711,7 +712,7 @@ fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && !harness
             .bot_state
@@ -727,7 +728,7 @@ fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply
     let polls_before_running = harness.ctrl_state.lock().list_agents_calls;
     harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
     harness.emit_event(4, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().list_agents_calls == polls_before_running
     {
@@ -737,7 +738,7 @@ fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply
     let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
     harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
     harness.emit_event(5, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().list_agents_calls == polls_before_idle
     {
@@ -757,7 +758,7 @@ fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply
         },
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -832,7 +833,7 @@ fn service_post_sends_markdown_and_local_files_to_bound_group_and_topic() {
         },
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().service_replies.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -917,7 +918,7 @@ fn service_post_rejects_unbound_chat_and_missing_files() {
         },
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().service_replies.len() < 2 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -948,6 +949,7 @@ fn service_post_rejects_unbound_chat_and_missing_files() {
 fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
     let harness = TestHarness::start(
         MockControlState {
+            transcript: Some(Vec::new()),
             agents: vec![sample_agent("input", false)],
             messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
             ..Default::default()
@@ -973,7 +975,7 @@ fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
         }),
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && !harness
             .bot_state
@@ -986,12 +988,12 @@ fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
     }
 
     // Group turn runs (`Running`), then finishes (`Input`) with no reply yet (enters FINISHING_TURN_GRACE).
-    seen_running(&harness, 1);
+    seen_as(&harness, 1, "running");
 
     let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
     harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
     harness.emit_event(2, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().list_agents_calls == polls_before_idle
     {
@@ -999,11 +1001,10 @@ fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
     }
 
     // Within FINISHING_TURN_GRACE, a new busy turn (owner's private prompt) starts.
-    // The group turn must retire at once rather than staying alive for the new turn's reply.
     let polls_before_owner_running = harness.ctrl_state.lock().list_agents_calls;
     harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
     harness.emit_event(3, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().list_agents_calls == polls_before_owner_running
     {
@@ -1013,11 +1014,7 @@ fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
     {
         let mut c = harness.ctrl_state.lock();
         c.agents = vec![sample_agent("input", false)];
-        c.messages.push(json!({
-            "id": "m-owner-private",
-            "text": "owner private reply",
-            "schedule_run": null
-        }));
+        owner_sends(&mut c, "a private prompt", Some("owner private reply"));
     }
     harness.emit_event(4, Event::Agents);
     harness.emit_event(
@@ -1027,7 +1024,7 @@ fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
         },
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
         thread::sleep(Duration::from_millis(15));
     }

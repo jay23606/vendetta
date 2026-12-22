@@ -345,7 +345,7 @@ title = "^backend-.*"                # regex matched against the agent's title
   Turn the bot's privacy mode off in BotFather (`/setprivacy` → Disable), then remove and
   re-add it to the group: with privacy on, Telegram may withhold `@bot` mentions. The
   plugin still acts only on mentions and replies from listed users. Only replies to turns started from the group are posted back to the
-  group (a prompt you send while a group turn is still running may be answered there too).
+  group.
 - **Waiting and failures.** While the agent is working, waiting on you or a usage limit's
   reset, or on another group turn, a message waits, marked 👀, and goes once the agent is
   free, oldest first, one turn at a time; up to 20 wait per group, in memory only, so a
@@ -353,7 +353,12 @@ title = "^backend-.*"                # regex matched against the agent's title
   to its agent gets a short reply asking to send it again; a crash, or Telegram not answering,
   leaves out that reply. The group never sees why a message waits or fails: a message no agent
   took gets 👎 (🤷 when delivery is uncertain), and the reason (delivery failed, binding
-  conflicting, ambiguous, or matching no agent) comes to you as an alert. Questions and
+  conflicting, ambiguous, or matching no agent) comes to you as an alert. You also get one when an
+  answer may not have reached the group: it was only images, it also answered a prompt of yours,
+  the agent stopped at a usage limit or an error, it or its transcript could not be reached, or
+  Telegram may not have posted it. That is decided ten minutes after the agent stops, or sooner
+  when another message waits. A message you ended yourself, by interrupting the agent or by
+  clearing, closing or deleting it, brings no alert. Questions and
   approvals reach you as usual and are not announced in the group.
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
