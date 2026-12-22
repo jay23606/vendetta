@@ -64,8 +64,9 @@ It passes the `restricted` Pod Security Standard, which the docs' namespace enfo
   `OnRootMismatch`; no capabilities, no privilege escalation, `RuntimeDefault` seccomp, no
   service account token, no service links.
 - **Init container `volumes`:** makes a folder per volume in the claim and per copied folder in
-  one `emptyDir`, as the image's user, without setgid, and checks that the user owns them and a
-  0600 file stays 0600. A class that cannot (squashed NFS, SMB) fails here, in words.
+  one `emptyDir`, as the image's user, without setgid, and checks that the user owns them. A
+  0600 file kept in the claim shows a mount that widened modes, which it then narrows again. A
+  class that cannot do this (squashed NFS, SMB) fails here, in words.
 - **`sandbox`:** the image under `catatonit`, those folders mounted by `subPath`, the copied ones
   read-only.
 - **`files`:** the same image, asleep under `catatonit`, the copied folders read-write. `exec` as
@@ -82,11 +83,12 @@ It passes the `restricted` Pod Security Standard, which the docs' namespace enfo
 ### 4. Contract
 
 - `Spec` gains `copied` (folders the core copies in, agents only read), `user`, `arch`.
-- `exec` as `root` means "as whoever may write `copied`". The copy script fills a new folder
-  beside the old and swaps its contents, changing owners only as root. It runs again when the
+- `exec` as `root` means "as whoever may write `copied`". The copy script stages
+  inside the folder, which may be a mount, and renames into place, changing owners only as root. It runs again when the
   container's id or the files changed, not at every relink.
 - `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`, and called
-  on a volume that exists, grows it where it can. A group's disk goes with its last volume.
+  on a volume that exists, grows it where it can. A group's disk goes with its last volume. The
+  claim records the image's user: another one is refused before anything is taken down.
 - `Description.pulls`: images come from a registry. The core then pushes instead of `save`/`load`,
   and never starts a throwaway run just for a listing.
 - `push_command`: the local runtimes push a reference with the owner's own login here.
@@ -100,8 +102,8 @@ down. The tag is the local one and 12 digits of the image's id, so it names its 
 `IfNotPresent` is right. One core function says what a host calls an image, and `run`,
 `runs_built`, listings and `heads` all use it.
 
-- `images` answers nothing and `image` the reference: nodes and the registry clean up their own.
-  Docs say to keep tags a sandbox still runs.
+- `images` answers nothing and `image` the reference. Nodes clean up their copies; a registry keeps
+  every tag, so the docs say to set its retention, and to keep what a sandbox still runs.
 - A private registry's pull secret is the cluster's own, on the namespace's default service
   account, with a read-only token. Vendetta never sees it.
 
@@ -112,8 +114,9 @@ one, and an install built here has none; a second path for some installs buys li
 
 `kubectl` can exit 1 for its own failure and 0 for a stream that was cut. So `exec` and
 `exec_command` go through the provisioner's own wrapper, except the link and terminals: the
-command's shell writes a one-time end mark with the exit code, and waits until the wrapper has
-read it. No mark is an error, "cut", never a result.
+command's shell ends stdout with a one-time mark and the exit code, which the wrapper takes off,
+keeping stdin open until it has it. No mark is an error, "cut", never a result. A command that
+reads its input to the end cannot wait so: each of those says little and is safe to repeat.
 
 Arguments reach the API server's audit log: no prompt or credential is ever one. The attach
 pane's shell takes the contract's name as `$0`, the argument the core finds panes by.
@@ -129,12 +132,13 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 - The reporter ends after 90 s without a line from the host, leaving sockets a newer one made.
   Pings keep their own 2 s timer.
 - Agents' own connections (Claude, MCP, git) end with the link and are made again by them.
+- A cut `sandbox shell` is reaped inside, as attach panes are.
 
 ### 8. States
 
 - `Container.reason`: the provisioner's words when it is not usable, and a typed flag that calls
   and starts are refused by, in place of looking for "paused" in the text. Reasons: no node has
-  the memory, the image cannot be pulled, the disk is not attached yet, out of memory, crashed
+  the memory, or none is linux/ARCH, the image cannot be pulled, the disk is not attached yet, out of memory, crashed
   (its last lines), its node stopped answering, the login to the cluster expired.
 - **A lost node:** the sandbox is unreachable until the node is back. Vendetta never forces a
   second pod. The reason says to turn the machine off first, then remove the node: removing the
@@ -160,14 +164,18 @@ stopped with it.
   for `--force`.
 - A running sandbox's branches are read by `exec`, on every runtime. A stopped one's, only when
   removing, by `run_once`: a pod that sleeps and is exec'd, with a deadline of its own, cleaned up
-  by the next call if the provisioner died.
-- `add` names the storage driver and warns when it keeps the disk on one node.
+  by the next call if the provisioner died. It mounts the whole claim: a missing `subPath` would be
+  made as root.
+- `add` names the storage driver and warns when it keeps the disk on one node or ignores its size.
+- A sandbox its cluster replaced (a drain, a crash) has no agent running: OWNER DECIDES whether the
+  conversations that were open are resumed, as after an update.
 
 ### 11. Logins
 
-Nothing of the owner's goes in. `vendetta sandbox login` and Claude's `own` login are refused on
-a cluster, naming the plugin or share that serves it over the link instead. A clone's `origin` is
-the URL without user info.
+Nothing of the owner's goes in. On a cluster every harness starts on a login served over the link
+or not at all, also when named: `vendetta sandbox login`, Claude's `own`, and a Codex, agy or omp
+without its share are refused, naming the plugin or share that serves it. A clone's `origin` is
+the URL without a password, and over http(s) without a user; `git@` is what the git proxy matches.
 
 ### 12. Permissions
 
@@ -184,10 +192,11 @@ A Role in one namespace; nothing cluster-wide:
 | `pods` in `metrics.k8s.io` | list | figures, when there are any |
 
 Deletes do not wait on a watch; the provisioner polls. The docs give one manifest: the namespace
-with its label, the Role, its binding, and a NetworkPolicy that lets nothing in and nothing out to
-private and link-local ranges but DNS (void on a network plugin that ignores policies). The Role
-binds to a client certificate's user, or on a managed cluster to the owner's own user there: no
-credential is stored in the cluster. OpenShift's default policy refuses a fixed user; docs name
+(Vendetta's own) with its label, the Role, its binding, and a NetworkPolicy for Vendetta's pods:
+nothing in, and out neither to private (100.64.0.0/10 too) nor link-local ranges but for DNS; void
+on a network plugin that ignores policies. The Role binds to a client certificate's user of its
+own, or on a managed cluster to the owner's user there: no credential is stored in the cluster.
+The docs give the certificate's lifetime and renewal, and that deleting the binding withdraws it. OpenShift's default policy refuses a fixed user; docs name
 the one that allows it.
 
 ## Changes, in order
