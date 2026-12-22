@@ -1073,7 +1073,7 @@ talk only to the host worker, with the methods above. Everything a sandbox repor
 untrusted input from that sandbox.
 
 Inside a sandbox, `plugin_call` for a plugin its worker does not run, such as `vendetta
-diff`'s, waits for the host (40 s): the sandbox's worker publishes `host_call {call}`
+diff`'s, waits for the host (100 s): the sandbox's worker publishes `host_call {call}`
 (topic `host_calls`), with the caller's work tree `top` and `branch` as its own git reads
 them, and the host's link reads it with `host_take {call}` and answers with `host_reply
 {call, result?, error?}`; with `host_calls {}`, `{calls}` the ones no host took, which a link
@@ -1586,7 +1586,7 @@ the worker checks only bounds and structure, so new kinds need no core change.
 | `plugin_prompt {id, text, label?, require_idle?}` | supervised plugins | Sends `text` to the listed agent `id` through `send_message`'s guards, recorded and shown as the plugin's (`origin {kind: "plugin", name}`), never the owner's: `name` is `label` (1 to 40 characters, one line), else the plugin's name. `send_message`'s answer. |
 | `agent_place {id}` | supervised plugins | `{top, branch}`: the listed agent's work tree and branch, from `rev-parse` in its working directory; a sandbox's agent's, read by its sandbox. Claims to check, not paths to open. |
 | `caller_identity {}` | any | `{conversation_key?, cwd?, owner}`: the caller as `plugin_call` names it. `owner_only`, saying to try again shortly, for a caller that is no agent and whose terminal's plugin does not answer; `plugin_call` and `ui_call` answer the same. |
-| `plugin_call {plugin, action, args?}` | any of this user's callers, agents included | A plugin's own command, such as `vendetta diff`, asking its plugin (one that publishes UI): it reads `{call, action, args, caller}` with `ui_take` (no `node`), `caller` `{conversation_key?, cwd?, owner}` from the socket's peer: the nearest agent among its ancestors and the peer's working directory; `owner` for supervised plugins and the owner; an agent this worker does not list has no `conversation_key` and is not the `owner`. 30 s; `args` at most 64 KiB. |
+| `plugin_call {plugin, action, args?}` | any of this user's callers, agents included | A plugin's own command, such as `vendetta diff`, asking its plugin (one that publishes UI): it reads `{call, action, args, caller}` with `ui_take` (no `node`), `caller` `{conversation_key?, cwd?, owner}` from the socket's peer: the nearest agent among its ancestors and the peer's working directory; `owner` for supervised plugins and the owner; an agent this worker does not list has no `conversation_key` and is not the `owner`. 90 s; `args` at most 64 KiB. |
 
 Everything a plugin published ends with its connection. Events: `ui {plugin}` (topic
 `ui`) when its contributions or a page changed, `ui_call {call, plugin}` (topic
