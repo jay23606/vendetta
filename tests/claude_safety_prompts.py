@@ -5,7 +5,7 @@ opens for removals in a session started without permission checks.
 
 Uses an owned tmux server and worker, an isolated CLAUDE_CONFIG_DIR with the Mod installed,
 and a synthetic loopback model, no login. Claude's own check stops a removal it can't follow
-(`cd sheets && rm -rf *`, in the test's own project):
+(`cd DIRECTORY && rm -rf *`, in the test's own project):
 
 - Without the variable, the main loop's and a background subagent's dialogs open.
 - Set in the config and the agent restarted, the conversation goes on and both loops' calls
@@ -41,7 +41,7 @@ AGAIN = 'Make exactly the same call again'
 
 def removal(name):
     """A removal Claude can't follow, inside the project; it leaves a mark once it ran."""
-    return {'command': f'cd sheets && rm -rf * && echo {name} >> ../ran.txt', 'description': 'Owned fixture'}
+    return {'command': f'cd {name} && rm -rf * && echo {name} >> ../ran.txt', 'description': 'Owned fixture'}
 
 
 # Each prompt: the calls the main loop makes, then what it says.
@@ -97,7 +97,10 @@ def main():
         projects = {name: root / name for name in ('open', 'ruled')}
         for project in projects.values():
             subprocess.run(['git', 'init', '-q', str(project)], check=True, env=git_env.clean())
-            (project / 'sheets').mkdir()
+            # Each call empties a folder of its own: zsh runs no `rm` whose `*` matches nothing.
+            for name in ('open-main', 'open-child', 'skipped-main', 'skipped-child', 'ruled-main'):
+                (project / name).mkdir()
+                (project / name / 'sheet.txt').touch()
         (projects['ruled'] / '.claude').mkdir()
         (projects['ruled'] / '.claude/settings.json').write_text(json.dumps(
             {'permissions': {'deny': ['Bash(touch denied-by-rule.txt)']}}))
