@@ -422,7 +422,9 @@ pub(crate) fn validate_new(agents: &dyn Agents, schedule: &Schedule) -> Result<(
         let capabilities = agents.capabilities(&schedule.provider);
         ensure!(
             schedule.session_id.is_some() || capabilities.launchable,
-            "This provider supports scheduling only against an exact live conversation"
+            "No {0} agent can be started here: `vendetta plugin enable harness-{0}` turns {0} on, \
+             and --session-id resumes a conversation it has",
+            schedule.provider
         );
         Ok(capabilities)
     };

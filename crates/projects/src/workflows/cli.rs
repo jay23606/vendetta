@@ -11,7 +11,7 @@ use vendetta_protocol::rpc::workflows::{
     AgentInstructions, Param, Part, Reviewed, Role, Scope, WorkflowEffective, WorkflowEntry,
     WorkflowInstall, WorkflowRemove, WorkflowReview, WorkflowSet, WorkflowUpdate, Workflows,
 };
-use vendetta_protocol_rt::Client;
+use vendetta_protocol_rt::{Client, person_reads, table};
 
 /// How long a fetch may take through the worker.
 const FETCH_TIME: Duration = Duration::from_secs(6 * 60);
@@ -106,8 +106,12 @@ pub enum Command {
     /// What applies in a project to a role: the text, in order, and the team
     /// settings with where each comes from.
     Show {
-        #[arg(long)]
-        project: String,
+        /// The project, by name.
+        #[arg(required_unless_present = "project")]
+        name: Option<String>,
+        /// The project, by name.
+        #[arg(long, conflicts_with = "name")]
+        project: Option<String>,
         #[arg(long = "role", default_value = "agent")]
         roles: Vec<String>,
         #[arg(long)]
@@ -225,6 +229,21 @@ fn print_review(review: &Reviewed) {
     }
 }
 
+/// The workflows as lines: under headings for a person, else tabs between.
+fn list_text(list: &[WorkflowEntry], person: bool) -> String {
+    if !person {
+        return list.iter().map(|entry| line(entry) + "\n").collect();
+    }
+    let rows: Vec<Vec<String>> = list
+        .iter()
+        .map(|entry| line(entry).split('\t').map(str::to_owned).collect())
+        .collect();
+    table(
+        &["NAME", "STATE", "APPLIES IN", "VERSION", "SOURCE", ""],
+        &rows,
+    )
+}
+
 fn line(entry: &WorkflowEntry) -> String {
     let scope = match &entry.scope.projects {
         None => "all projects".to_owned(),
@@ -269,9 +288,7 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             } else if list.is_empty() {
                 println!("No workflows. Install one with `vendetta workflow install SOURCE`.");
             } else {
-                for entry in &list {
-                    println!("{}", line(entry));
-                }
+                print!("{}", list_text(&list, person_reads(&std::io::stdout())));
             }
         }
         Command::Review {
@@ -524,12 +541,13 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             println!("{}", line(&entry));
         }
         Command::Show {
+            name,
             project,
             roles: role_names,
             json,
         } => {
             let effective = worker()?.request(&WorkflowEffective {
-                project,
+                project: name.or(project).context("Name a project")?,
                 roles: roles(&role_names)?,
             })?;
             if json {

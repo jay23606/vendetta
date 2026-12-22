@@ -1,7 +1,7 @@
 ---
 title: "Webhooks"
 description: "A webhook runs one of your schedules when a service calls its URL: a deploy that finished, a pull request, a form."
-lastUpdated: 2026-12-09
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -97,7 +97,7 @@ curl -X POST http://127.0.0.1:8787/hooks/deploy \
 - The plugin answers `202` with the run's ID as soon as the run is queued, and never
   waits for the agent. The run goes through the scheduler as **Run now** does, and its
   history entry's occurrence is `webhook:HOOK:RUN`:
-  `vendetta schedule history --id deploy-review` shows how it went, and the worker's log
+  `vendetta schedule history deploy-review` shows how it went, and the worker's log
   says it in a line.
 - Pausing the schedule pauses its hooks: their runs end as `disabled`. A failed or
   uncertain run stops the schedule until you check it, as any schedule's does, and the
