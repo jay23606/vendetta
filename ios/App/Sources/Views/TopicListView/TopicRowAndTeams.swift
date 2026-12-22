@@ -119,33 +119,37 @@ struct TopicRow: View, Equatable {
         }
     }
 
-    /// Where it runs, whole for its host; at the end who works with it, then what it changed.
+    /// Where it runs, whole for its host; at the end who works with it, then what it changed. Its manager's
+    /// name stands where all of it fits, else not at all: the branch goes before it.
     private func last(_ feed: ChatFeed) -> some View {
-        HStack(spacing: 8) {
+        let alone = feed.words.team == nil && feed.words.subagents == nil && !inProject
+        let manager = alone ? feed.place.first { $0.kind == .manager }?.text : nil
+        return HStack(spacing: 8) {
             PlaceLine(parts: feed.place, provider: provider, without: inProject ? [.project, .manager] : [.manager])
-            Spacer(minLength: 0)
-            HStack(spacing: 8) {
-                if let team = feed.words.team {
-                    HStack(spacing: 4) {
-                        Text(team.text).foregroundStyle(team.tone.ink)
-                        if let folded {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Quiet.faint)
-                                .rotationEffect(.degrees(folded ? -90 : 0))
-                        }
-                    }
-                    .fixedSize()
-                } else if let subagents = feed.words.subagents {
-                    Text(subagents).foregroundStyle(Quiet.ink2).fixedSize()
-                } else if !inProject, let manager = feed.place.first(where: { $0.kind == .manager }) {
-                    AtMost(width: 120) { Text(manager.text).foregroundStyle(Quiet.ink2) }
-                }
-                if let git = feed.right.git { Text(git).foregroundStyle(Quiet.muted).fixedSize() }
+                .layoutPriority(1)
+            ViewThatFits(in: .horizontal) {
+                if let manager { Text(manager).foregroundStyle(Quiet.muted).fixedSize() }
+                Color.clear.frame(width: 0, height: 0)
             }
-            .font(Quiet.Fonts.time)
-            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            if let team = feed.words.team {
+                HStack(spacing: 4) {
+                    Text(team.text).foregroundStyle(team.tone.ink)
+                    if let folded {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Quiet.faint)
+                            .rotationEffect(.degrees(folded ? -90 : 0))
+                    }
+                }
+                .fixedSize()
+            } else if let subagents = feed.words.subagents {
+                Text(subagents).foregroundStyle(Quiet.ink2).fixedSize()
+            }
+            if let git = feed.right.git { Text(git).foregroundStyle(Quiet.muted).fixedSize() }
         }
+        .font(Quiet.Fonts.time)
+        .lineLimit(1)
     }
 
     private func spoken(_ feed: ChatFeed, _ look: RowLook) -> String {

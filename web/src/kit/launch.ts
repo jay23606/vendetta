@@ -249,12 +249,14 @@ export function teamChoiceArgs(topic: string, provider: string, choice: Choice):
   return { topic, provider, ...choiceArgs(choice) };
 }
 
-/**
- * Whether a chat's agent takes another model or effort now: it runs here, not
- * on a sandbox or another person's share, and its provider changes them live.
- */
+/** Whether a chat's agent could take another model or effort: it runs here, not on a sandbox or another person's share. */
+export function choicePossible(topic: Pick<Topic, "state" | "shared" | "sandbox"> | undefined): boolean {
+  return !!topic && topic.state !== "exited" && !topic.shared && !topic.sandbox;
+}
+
+/** Whether it takes one now: its provider changes them live too. */
 export function choiceOffered(topic: Pick<Topic, "state" | "shared" | "sandbox"> | undefined, choices: LaunchProvider | undefined): boolean {
-  return !!topic && topic.state !== "exited" && !topic.shared && !topic.sandbox && choices?.live === true;
+  return choicePossible(topic) && choices?.live === true;
 }
 
 /** `agents set_choice`'s reply; nothing when it cannot be read. */

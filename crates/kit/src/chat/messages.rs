@@ -232,7 +232,7 @@ impl Chat {
             }
             for mut message in batch {
                 // Nothing to show; an edit that empties a message removes it.
-                if message.is_blank() {
+                if message.is_hidden() {
                     if let Some(index) = position(&list, &mut positions, hashed, &message.id) {
                         list.remove(index);
                         positions = None;
@@ -413,7 +413,7 @@ impl Chat {
         failed
     }
 
-    /// Removes these messages, such as a terminal snapshot the app showed in a sheet.
+    /// Removes these messages, such as the owner's copy of a send that goes again.
     pub fn remove(&mut self, topic: Option<&str>, ids: &[String]) {
         let k = key(topic);
         let Some(list) = self.state.messages.get_mut(&k) else {
@@ -558,6 +558,7 @@ impl Chat {
     pub fn load_chat(&mut self, k: &str, json: &str) -> bool {
         match serde_json::from_str::<Vec<Message>>(json) {
             Ok(mut list) if !list.is_empty() => {
+                list.retain(|message| !message.is_hidden());
                 list.iter_mut().for_each(Message::take_marks);
                 self.state.messages.insert(k.to_owned(), list);
                 true

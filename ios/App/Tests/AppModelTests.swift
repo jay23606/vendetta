@@ -903,7 +903,7 @@ final class AppModelTests: XCTestCase {
                     ) { _ in }
                 }
                 ForEach(model.history.prefix(12)) { entry in HistoryRow(entry: entry) }
-                ForEach(headers, id: \.id) { topic in ChatTitle(topic: topic.id, title: topic.title, width: 300) }
+                ForEach(headers, id: \.id) { topic in ChatTitle(topic: topic.id, title: topic.title, width: 300) {} }
             }
             let host = UIHostingController(rootView: NavigationStack { list }.environment(model).environment(AudioPlayback()))
             window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844 * 6))
@@ -2013,7 +2013,12 @@ final class AppModelTests: XCTestCase {
         model.inspect(topic: id)
         let read = await wait { model.inspection?.reply?.text.contains("Do you trust the files") == true }
         XCTAssertTrue(read, "\(String(describing: model.inspection))")
-        XCTAssertFalse(model.state.messages[id]?.contains { $0.text == "/read" } ?? false)
+        // Typed, it does the same; neither it nor the screen is ever in the chat.
+        model.inspection = nil
+        model.send(text: " /read ", topic: id)
+        let again = await wait { model.inspection?.reply != nil }
+        XCTAssertTrue(again)
+        XCTAssertFalse(model.state.messages[id]?.contains { $0.text.contains("/read") || $0.text.hasPrefix(AppModel.terminalPrefix) } ?? false)
         model.inspection = nil
         let ready = await wait(10) { model.state.topics[id]?.start == nil && model.state.topics[id]?.state == .running }
         XCTAssertTrue(ready)
@@ -2105,7 +2110,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.listing.projectName(topic), Kit.constants.chats)
     }
 
-    /// New Agent in Team: `in_team` names the manager's chat, and the new chat
+    /// New agent in team: `in_team` names the manager's chat, and the new chat
     /// is beneath it, muted, from its first frame.
     func testANewAgentInATeamNamesItsManagerAndStartsBeneathIt() async throws {
         let teams = MockSocket.teams, muted = MockSocket.muted

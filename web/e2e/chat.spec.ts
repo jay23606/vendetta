@@ -180,7 +180,7 @@ test("a project's page searches its agents and earlier conversations by name", a
   const titles = screen.locator(".row__title");
   await expect(titles.first()).toBeVisible();
   await expect(screen.getByRole("status", { name: "Loading earlier conversations" })).toHaveCount(0);
-  const resume = screen.getByRole("region", { name: "Resume" });
+  const resume = screen.getByRole("region", { name: "Ended" });
   await expect(resume.locator(".row__title", { hasText: "Flaky test triage" })).toBeVisible();
   const before = await titles.count();
   // An earlier conversation is found by its name too, in any case.

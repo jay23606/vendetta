@@ -5,12 +5,11 @@ import { type ReactNode, useRef } from "react";
 import { type LaunchOptions, type LaunchProject, type Login, CHATS_NOTE, defaultLabel, launchableProviders, sandboxOnlyWords, sandboxProviders, shortPath } from "../kit/launch";
 import type { RowLogin } from "../kit/placement";
 import type { Topic } from "../kit/models";
-import { HOST, placeName, placeView, placesOf, shownPlace, startsThere, statusThere } from "../kit/places";
+import { HOST, THIS_COMPUTER, placeName, placeView, placesOf, shownPlace, startsThere, statusThere } from "../kit/places";
 import { workerIcon } from "../kit/workers";
 import type * as Wire from "../kit/wire";
 import { useApp } from "../model/store";
-import { ChatPicture, Menu, type MenuItem, MutedMark, PlaceLine, ProviderIcon, StateGlyph, WorkerGlyph, colorStyle, colored, cx, providerName, useMenu, usePlace, useProjectColor } from "./common";
-import { THIS_COMPUTER } from "../kit/places";
+import { ChatPicture, Menu, type MenuItem, MutedMark, PlaceLine, ProviderIcon, TopicGlyph, WorkerGlyph, colorStyle, colored, cx, providerName, useMenu, usePlace, useProjectColor } from "./common";
 import { harnessVerdict, loginValue } from "./loginPick";
 import { highlight } from "./TopicRow";
 
@@ -225,7 +224,7 @@ export function AgentPick({ topic, title, end, says, className }: { topic: Topic
   return (
     <>
       <span className="item__lead">
-        <StateGlyph state={topic.state} size={16} />
+        <TopicGlyph topic={topic} />
       </span>
       <span className="item__body">
         <span className="item__line item__line--agent">

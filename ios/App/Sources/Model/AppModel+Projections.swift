@@ -247,6 +247,7 @@ extension AppModel {
             strip.jobs = Int(topic.background?.jobs ?? 0)
             strip.jobsSinceMs = topic.background?.since_ms
             strip.sinceMs = state == .running ? topic.turnStartedMs : feed.lines.sinceMs
+            strip.over = topic.ended != nil
             if state == .limited {
                 (words.resetsMs, words.nowMs) = (topic.limitResetsMs, minute)
                 (strip.resetsMs, strip.nowMs) = (topic.limitResetsMs, minute)

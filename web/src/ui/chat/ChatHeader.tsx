@@ -1,13 +1,13 @@
 // A chat's title bar. At its left the agent's state, name and where it runs: one button, which opens what there
 // is to know of the agent. At its right how much of the chat shows, search, the side panel and the chat's actions.
-import { ArrowUpRight, ChevronDown, Crown, MoreHorizontal, PanelRightClose, PanelRightOpen, Play, Search, TriangleAlert, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, MoreHorizontal, PanelRightClose, PanelRightOpen, Play, Search, TriangleAlert, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { type Topic, sandboxDown, startable } from "../../kit/models";
 import { rowLook } from "../../kit/rowLook";
 import { type ChatAction as ShareAction } from "../../kit/sharing";
 import { type HistoryEntry } from "../../kit/support";
 import { type ChatMode, store } from "../../model/store";
-import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, StateGlyph, type useMenu, usePlace } from "../common";
+import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, type useMenu, usePlace, TopicGlyph } from "../common";
 import { AgentInfoWindow } from "./AgentInfo";
 
 export function ChatHeader({
@@ -75,7 +75,7 @@ export function ChatHeader({
   return (
     <header className="chat__head">
       <div className="chat__title" ref={block}>
-        {look && <span className="chat__glyph">{info.master && look.state === "idle" ? <Crown size={16} className="row__crown" aria-label="Ready" /> : <StateGlyph state={look.state} size={16} />}</span>}
+        {look && <span className="chat__glyph"><TopicGlyph topic={info} state={look.state} /></span>}
         <div className="chat__lines">
           <div className="chat__name">
             {info ? (
@@ -83,7 +83,7 @@ export function ChatHeader({
                 <ChatPicture avatar={info.avatar} />
                 <h1>
                   {/* The button's own area is the whole block, its state and place included. */}
-                  <button ref={title} type="button" className="chat__about" aria-haspopup="dialog" aria-expanded={open} title={`${name}: host, model, usage, team`} onClick={() => (open ? close(false) : setAbout(topic))}>
+                  <button ref={title} type="button" className="chat__about" aria-haspopup="dialog" aria-expanded={open} title={`${name}: host, model, usage, team`} onPointerEnter={() => void (store.launchOptions || store.refreshLaunchOptions())} onClick={() => (open ? close(false) : setAbout(topic))}>
                     {name}
                   </button>
                 </h1>

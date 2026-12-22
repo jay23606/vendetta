@@ -50,13 +50,10 @@ for (const size of [
       expect(apps().getByRole("region", { name: "Sources" })).toHaveTextContent("The index did not load: 404 Not Found");
 
       if (narrow) {
-        await user.click(apps().getByRole("button", { name: "Filter" }));
-        const filter = () => within(screen.getByRole("dialog", { name: "Filter" }));
-        await user.click(await waitFor(() => filter().getByRole("button", { name: "ana" })));
-        await user.click(filter().getByRole("button", { name: "Close" }));
-      } else {
-        await user.click(within(apps().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "ana" }));
+        // The line on the page is all the filter there is.
+        expect(apps().queryByRole("button", { name: "Filter" })).toBeNull();
       }
+      await user.click(within(apps().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "ana" }));
       await waitFor(() => expect(tiles()).toHaveLength(2));
       expect(texts(".ui-text.is-kicker", market())).toEqual(["ana"]);
       await user.type(apps().getByRole("searchbox", { name: "Search apps" }), "cards");

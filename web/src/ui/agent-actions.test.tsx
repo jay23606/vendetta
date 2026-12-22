@@ -2,7 +2,7 @@
 // A link replaced after the page was hidden, deflated frames, Stopping's clock, and the menu's
 // place at each size: e2e/agent-actions.spec.ts.
 import { expect, test } from "vitest";
-import { type Opened, all, mock, openApp, openRow, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { type Opened, all, mock, openApp, openRow, reloadApp, row, screen, sentFrames, waitFor, within } from "../test/app";
 
 const rightClick = (user: Opened["user"], target: Element) => user.pointer({ keys: "[MouseRight]", target });
 const more = (user: Opened["user"], name: string) => user.click(within(screen.getByRole("main", { name })).getByRole("button", { name: "More" }));
@@ -58,14 +58,23 @@ test("previews a chat's end beside its menu", async () => {
   await waitFor(() => expect(document.querySelector(".preview")).toHaveTextContent("Almost yours"));
 });
 
-test("reads the terminal without posting in the chat; the inspector has no Status, its state already at its top", async () => {
+test("reads the terminal without posting in the chat, typed as /read too, or on another device; the inspector has no Status", async () => {
+  const reads = sentFrames(["send"]);
   const { user } = await openApp("#/topic/t4");
   const before = messageCount();
   const inspector = within(document.querySelector<HTMLElement>(".inspector")!);
   expect(inspector.queryByRole("button", { name: "Status" })).toBeNull();
   await user.click(inspector.getByRole("tab", { name: "Terminal" }));
   await waitFor(() => expect(document.querySelector(".inspector .terminal pre")).toHaveTextContent("33 pass"));
+  await user.type(document.querySelector<HTMLElement>(".composer__field")!, "/read{Enter}");
+  await waitFor(() => expect(reads.map((frame) => frame.text)).toEqual(["/read", "/read"]));
+  await waitFor(() => expect(document.querySelector(".inspector .terminal pre")).toHaveTextContent("33 pass"));
   expect(messageCount()).toBe(before);
+  // The server holds both looks; a device reading the chat anew lists none.
+  localStorage.removeItem("vendetta.inspectorView");
+  await reloadApp();
+  await waitFor(() => expect(messageCount()).toBe(before));
+  expect(document.body).not.toHaveTextContent("Terminal snapshot (untrusted");
 });
 
 test("stops an agent after confirming, without a message in its chat", async () => {

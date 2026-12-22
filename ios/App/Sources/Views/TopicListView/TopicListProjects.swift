@@ -165,7 +165,7 @@ struct SkeletonRow: View {
     }
 }
 
-/// A project's heading in the By Project list: its name, how many agents, those that need the owner by
+/// A project's heading in the By Project list: its name, how many live agents, those that need the owner by
 /// state, and what its project file or sandbox needs.
 struct ProjectHeader: View {
     var section: TreeSection
@@ -181,7 +181,7 @@ struct ProjectHeader: View {
             Text(section.title).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).lineLimit(1)
             if !section.topics.isEmpty {
                 HStack(spacing: 6) {
-                    Text("\(section.topics.count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
+                    Text("\(section.topics.count { $0.state != .exited })").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
                     ForEach(summary?.waiting.counts ?? [], id: \.state) { count in
                         HStack(spacing: 3) {
                             StateGlyph(state: count.state, size: 14)

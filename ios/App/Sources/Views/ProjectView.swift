@@ -78,7 +78,7 @@ struct ProjectView: View {
                                 .listRowInsets(TopicRow.insets)
                         }
                     } header: {
-                        ListLabel("Resume", count: resumable.count).modifier(QuietHeader())
+                        ListLabel("Ended", count: resumable.count).modifier(QuietHeader())
                     } footer: {
                         Text(model.speaksTerminal(project)
                             ? "Earlier conversations in this project. Resuming starts a new pane in its Agents window."

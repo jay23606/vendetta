@@ -24,7 +24,7 @@ await both("still-overview", "The overview: agents in four lanes, Needs you, Wor
 await both("still-chat", "A conversation with an agent that reviewed four pull requests and answered with a table of verdicts", "#/topic/t4", MAIN, false);
 await both("still-question", "An agent's question shown as a card with three options, the first marked Recommended", "#/topic/t2", MAIN, false);
 await both("still-approval", "An approval card with the command the agent wants to run, the reason it needs approval, and Allow once and Deny buttons", "#/topic/t3", MAIN, false);
-await both("still-schedules", "Schedules: a nightly audit, a weekly review, and a smoke test that failed this morning and stays paused until it is acknowledged, with its run history", "#/schedule/staging-smoke", MAIN, false);
+await both("still-schedules", "Schedules: a nightly audit, a weekly review, and a smoke test that failed this morning and stays paused until the owner checks it, with its run history", "#/schedule/staging-smoke", MAIN, false);
 await both("still-tasks", "Tasks grouped by project, with due dates, priorities, and a snoozed task", "#/tasks", MAIN, false);
 
 if (want("still-settings-people")) {

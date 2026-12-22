@@ -75,6 +75,7 @@ struct ComposerSettings: View {
                     }
                 }
                 .font(.footnote)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }

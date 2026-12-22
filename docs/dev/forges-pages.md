@@ -6,8 +6,8 @@ The `forges` page and each item's ([Forges](forges.md)), built in `plugins/forge
 
 - Contribution `forges` (`nav`, "Issues"), `badge` the owner's open items,
   `on_demand: ["item-"]`.
-- Facets: `project`, `kind`, `state`, `mine` (`assigned`, `authored`, `review`; logins
-  compared without case), `label` (the 30 most used).
+- Facets: `state` (chips), then menus: `project`, `kind`, `mine` (`assigned`, `authored`,
+  `review`; logins compared without case), `label` (the 30 most used).
 - `open` and `closed` lists name ≤ 15 KiB of keys each and drop their oldest rows past
   that, since a node is ≤ 16 KiB.
 - Each `item:KEY` row opens `item-HASH` and carries New agent, Send to agent, and Copy link

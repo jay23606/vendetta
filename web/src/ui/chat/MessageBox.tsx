@@ -1,6 +1,6 @@
 // The card at a chat's foot. On its top edge, whenever the agent isn't simply ready, what it is at: a tap opens its
 // plan, what waits to be sent and its subagents. Beneath it the newest message still waiting, then the message box.
-import { ChevronUp, ListChecks, ListOrdered, Pause, SquareTerminal, X } from "lucide-react";
+import { ChevronUp, ListChecks, ListOrdered, Pause, SquareTerminal } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import * as chat from "../../kit/chatState";
 import { type Topic, subagentsLabel, toolText } from "../../kit/models";
@@ -58,13 +58,13 @@ function useWaiting(topic: string, running: boolean) {
 
 type Waiting = ReturnType<typeof useWaiting>;
 
-/** Messages the agent has not read yet: Send now, Edit, and ✕ take one back. */
-function QueuedMessages({ cards, busy, act }: Pick<Waiting, "cards" | "busy" | "act">) {
+/** Messages the agent has not read yet, and what each can still do. `headed`: the list stands under its own "Queued". */
+function QueuedMessages({ cards, busy, act, headed = false }: Pick<Waiting, "cards" | "busy" | "act"> & { headed?: boolean }) {
   return (
     <ul className="queued" aria-label="Queued messages">
       {cards.map((card) => (
         <li key={card.id} className="queued__card">
-          <span className="queued__label">{card.sending ? "Sending" : card.waits === "queue" ? "Queued" : "Waiting"}</span>
+          {(card.sending || !headed) && <span className="queued__label">{card.sending ? "Sending" : "Queued"}</span>}
           <span className="queued__text">{card.text}</span>
           {card.actions.length > 0 && (
             <span className="queued__actions">
@@ -80,7 +80,7 @@ function QueuedMessages({ cards, busy, act }: Pick<Waiting, "cards" | "busy" | "
               )}
               {card.actions.includes("remove") && (
                 <button type="button" title={card.waits === "queue" ? "Remove it from the queue" : "Takes it back; it is never sent"} aria-label={card.waits === "queue" ? "Remove queued message" : "Cancel this message"} data-testid={card.waits === "queue" ? undefined : "cancel-waiting"} disabled={busy === card.id} onClick={() => void act(card, "remove")}>
-                  {card.waits === "queue" ? <X size={14} aria-hidden /> : "Cancel"}
+                  {card.waits === "queue" ? "Remove" : "Cancel"}
                 </button>
               )}
             </span>
@@ -132,7 +132,7 @@ function Details({ topic, info, progress, waiting, lost }: { topic: string; info
               </Button>
             </p>
           )}
-          {cards.length > 0 && <QueuedMessages {...waiting} />}
+          {cards.length > 0 && <QueuedMessages {...waiting} headed />}
         </Group>
       )}
       {!!info.subagents?.length && (

@@ -97,6 +97,11 @@ export function priorityCardsJson(state: ChatState): string {
   return engineReading(state)?.priorityCards() ?? "[]";
 }
 
+/** The same for every agent, a team's members too. */
+export function openCardsJson(state: ChatState): string {
+  return engineReading(state)?.openCards() ?? "[]";
+}
+
 /** What the server's voice reads of a message: a turn's responses without its thinking, else its text. */
 export function narrationText(state: ChatState, message: Message): string {
   const engine = engineReading(state);

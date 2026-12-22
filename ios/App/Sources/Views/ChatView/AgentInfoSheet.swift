@@ -107,7 +107,8 @@ struct AgentInfoSheet: View {
         } message: {
             Text("Any model \(reader.info?.providerName ?? "the agent") takes: one word, as its --model flag names it.")
         }
-        .task { if model.launchOptions == nil { await model.refreshLaunchOptions() } }
+        // Asked on every opening: a new model may have come since.
+        .task { await model.refreshLaunchOptions() }
         // At once, then every 10 seconds while the sheet shows and the app is
         // active; again on coming back to the app or back online.
         .task(id: scenePhase == .active && model.link == .online) {
@@ -177,7 +178,7 @@ struct AgentInfoSheet: View {
         TimelineView(.everyMinute) { context in
             if let from {
                 Text(Elapsed.text(max(0, context.date.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(from) / 1000)))))
-            } else if feed.strip == nil, last > 0 {
+            } else if feed.strip == nil || state == .exited, last > 0 {
                 Text("last active \(wordsRecordedAgo(atMs: last, nowMs: Int64(context.date.timeIntervalSince1970 * 1000)))")
             }
         }
@@ -334,7 +335,7 @@ struct AgentInfoSheet: View {
     }
 
     /// Its model and effort as menus that change it in place, a running turn finishing first; in words
-    /// where its harness takes no change.
+    /// where its harness takes no change. The menus stand still until what it takes was read.
     @ViewBuilder private func choices(_ figures: AgentInfo) -> some View {
         let name = figures.model?.name ?? figures.model?.id ?? "Not recorded"
         if let choices = model.launchOptions?.choices(for: figures.provider ?? ""),
@@ -371,6 +372,11 @@ struct AgentInfoSheet: View {
             .buttonStyle(.plain)
             .disabled(changing)
             .opacity(changing ? 0.6 : 1)
+        } else if model.launchOptions == nil, AgentChoice.possible(model.listing.topics[topic]) {
+            FlowLayout(spacing: 8, lineSpacing: 0) {
+                InfoPick { Text(name) }
+                if let effort = figures.model?.effort { InfoPick { Text(effort) } }
+            }
         } else {
             Text(name).lineLimit(1)
             if let effort = figures.model?.effort { Text(effort).foregroundStyle(Quiet.ink2) }
@@ -442,8 +448,16 @@ struct AgentInfoSheet: View {
         let last = model.listing.lastActive(agent)
         return Button { open(.topic(agent.id)) } label: {
             HStack(spacing: 10) {
-                StateGlyph(state: state, size: 18)
-                Text(agent.master ? "Master" : agent.title).lineLimit(1)
+                if agent.master, state == .idle {
+                    Image(systemName: "crown").font(.system(size: 14, weight: .medium)).foregroundStyle(Quiet.ink2)
+                        .frame(width: 18).accessibilityLabel(state.label)
+                } else {
+                    StateGlyph(state: state, size: 18)
+                }
+                HStack(spacing: 6) {
+                    if let picture = agent.picture { OwnPicture(picture: picture, size: 20) }
+                    Text(agent.master ? "Master" : agent.title).lineLimit(1)
+                }
                 Spacer(minLength: 8)
                 if last > 0 {
                     TimelineView(.everyMinute) { context in

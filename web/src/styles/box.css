@@ -194,14 +194,11 @@ button.strip:focus-visible {
 .queued__actions {
   flex: none;
   display: inline-flex;
-  align-items: center;
-  align-self: center;
+  align-items: baseline;
   gap: 2px;
-  margin-right: -6px;
+  margin: -3px -7px -3px 0;
 }
 .queued__actions button {
-  display: inline-grid;
-  place-items: center;
   min-height: 24px;
   padding: 0 7px;
   border: 0;

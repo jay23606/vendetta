@@ -727,8 +727,6 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
      */
     func referenceTopic(hash: String, linked: String?)  -> String?
     
-    func remove(topic: String?, ids: [String])  -> KitReport
-    
     /**
      * How many rows a chat's messages from `from` on draw.
      */
@@ -1161,15 +1159,6 @@ open func referenceTopic(hash: String, linked: String?) -> String?  {
     uniffi_vendetta_kit_fn_method_chatengine_reference_topic(self.uniffiClonePointer(),
         FfiConverterString.lower(hash),
         FfiConverterOptionString.lower(linked),$0
-    )
-})
-}
-    
-open func remove(topic: String?, ids: [String]) -> KitReport  {
-    return try!  FfiConverterTypeKitReport_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_method_chatengine_remove(self.uniffiClonePointer(),
-        FfiConverterOptionString.lower(topic),
-        FfiConverterSequenceString.lower(ids),$0
     )
 })
 }
@@ -30456,9 +30445,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_reference_topic() != 59005) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_method_chatengine_remove() != 60155) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_row_count() != 49583) {

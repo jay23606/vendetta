@@ -80,12 +80,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* Words and rows keep to the column a chat has; tiles and figures to a broader one; a change's files take it all. */
+/* It keeps to the column every list and form has; tables and a change's files take it all. */
 .ui-scroll.is-column {
-  padding-inline: max(var(--edge), calc((100% - var(--measure)) / 2));
-}
-.ui-scroll.is-broad {
-  padding-inline: max(var(--edge), calc((100% - 1080px) / 2));
+  padding-inline: max(var(--edge), calc((100% - var(--measure)) / 2 + var(--space-lg)));
 }
 .ui-scroll > * {
   flex: none;
@@ -690,7 +687,7 @@ button.ui-row--card:hover .page-preview__frame {
   align-items: center;
   gap: 2px;
   min-width: 0;
-  margin-inline: -25px -10px;
+  margin-left: -15px;
   /* The hairline of a group that starts a line. */
   clip-path: inset(-4px -4px -4px 10px);
 }
@@ -721,6 +718,29 @@ button.ui-row--card:hover .page-preview__frame {
   margin-inline: 0;
   padding-bottom: var(--space-sm);
   clip-path: none;
+}
+/* A phone's: one line that scrolls sideways, to the screen's edges. */
+.dash-filters.is-line {
+  flex-wrap: nowrap;
+  margin-inline: calc(-1 * var(--edge));
+  padding-inline: var(--edge);
+  overflow-x: auto;
+  scrollbar-width: none;
+  clip-path: none;
+}
+.dash-filters.is-line > :first-child {
+  margin-left: 0;
+}
+.dash-filters.is-line .dash-facet {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.dash-filters.is-line .dash-chip {
+  height: 36px;
+  font-size: var(--text-sm);
+}
+.dash-filters.is-line > * + *::before {
+  top: 10px;
 }
 /* Above a board: the choices wrap among themselves, the menus stay at the line's end. */
 .dash > .dash-filters {

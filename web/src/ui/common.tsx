@@ -10,6 +10,7 @@ export {
   RuledTable,
   SectionLabel,
   StateGlyph,
+  TopicGlyph,
   stateTone,
 } from "./common/quiet";
 export {

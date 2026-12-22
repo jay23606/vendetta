@@ -47,6 +47,7 @@ struct ChatStrip: View {
     /// When the running turn was first seen here, for a harness that doesn't say when it began.
     @State private var seen = Date()
     @State private var start: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let feed = model.feed(topic)
@@ -93,9 +94,6 @@ struct ChatStrip: View {
         if let strip = feed.strip { return strip }
         guard let info = feed.topic else { return nil }
         let state = model.shownState(info)
-        if state == .exited {
-            return StripLine(state: state, text: info.ended == nil ? "Ended, a message starts it again" : "Ended")
-        }
         if let plan = feed.plan { return StripLine(state: state, text: plan.step ?? "Plan done") }
         if feed.queued || feed.cards != nil { return StripLine(state: state, text: Self.queued(feed) ?? "Queued") }
         if let subagents = feed.words.subagents { return StripLine(state: state, text: "\(subagents) working") }
@@ -106,12 +104,14 @@ struct ChatStrip: View {
         let queued = Self.queued(feed).flatMap { $0 == head.text ? nil : $0 }
         let subagents = feed.words.subagents.flatMap { head.text.hasPrefix($0) ? nil : $0 }
         // Its subagents beside a queue or a plan take a line of their own: the words above stay whole.
-        let two = subagents != nil && (queued != nil || feed.plan != nil)
+        // So does anything beside it in large letters.
+        let large = typeSize.isAccessibilitySize
+        let two = subagents != nil && (queued != nil || feed.plan != nil) || large && (subagents != nil || queued != nil || feed.plan != nil)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 StateGlyph(state: head.state, size: 14)
                 HStack(spacing: 6) {
-                    Text(head.text).secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(1)
+                    Text(head.text).secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
                     if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) ?? (head.state == .running ? start : nil) {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(Elapsed.text(max(0, context.date.timeIntervalSince(since))))
@@ -128,7 +128,7 @@ struct ChatStrip: View {
             }
             if two { waiting(feed, subagents: subagents, queued: queued).padding(.leading, 22) }
         }
-        .padding(.vertical, two ? 8 : 0)
+        .padding(.vertical, two || large ? 8 : 0)
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
@@ -280,7 +280,7 @@ struct WorkSheet: View {
                     .secondFont().foregroundStyle(Quiet.ink2).modifier(WorkRow())
             }
             ForEach(cards) { card in
-                QueuedCardView(topic: topic, card: card, lines: 4) { editing = card }
+                QueuedCardView(topic: topic, card: card, lines: 4, headed: true) { editing = card }
                     .modifier(WorkRow())
                     .moveDisabled(!items.contains { $0.id == card.id } || items.count < 2)
             }
@@ -348,6 +348,8 @@ struct QueuedCardView: View {
     let topic: String
     let card: QueuedCard
     var lines = 2
+    /// Its list stands under its own "Queued".
+    var headed = false
     let edit: () -> Void
 
     var body: some View {
@@ -355,7 +357,9 @@ struct QueuedCardView: View {
             Text(card.text).secondFont().foregroundStyle(Quiet.ink).lineLimit(lines)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 20) {
-                Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                if card.sending || !headed {
+                    Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)
+                }
                 Spacer(minLength: 0)
                 ForEach(card.actions, id: \.self) { action in
                     Button(label(action)) { run(action) }
@@ -372,7 +376,8 @@ struct QueuedCardView: View {
         switch action {
         case .sendNow: "Send now"
         case .edit: "Edit"
-        case .remove: "Remove"
+        // A prompt its harness holds is cancelled, as its mark in the chat then says.
+        case .remove: card.waits == .harness ? "Cancel" : "Remove"
         }
     }
 

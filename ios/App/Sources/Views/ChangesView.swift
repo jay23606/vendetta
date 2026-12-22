@@ -545,7 +545,7 @@ private struct ChangesPager: View {
                 note: FileChange.word(node["status"].string), digits: digits)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .background(current ? Quiet.paper3 : .clear)
+                .background(current ? Quiet.paper3 : .clear, in: Rectangle())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -621,18 +621,38 @@ struct FileChange: View {
 
     static func name(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(spacing: 8) {
-            // The name whole; its folder gives way.
-            Text(Self.name(path)).fontWeight(weight).foregroundStyle(dimmed ? Quiet.ink2 : Quiet.ink)
-                .lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            Text(path.split(separator: "/").dropLast().joined(separator: "/"))
-                .foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
-            Spacer(minLength: 0)
-            if let note { Text(note.0).foregroundStyle(note.1).fixedSize() }
-            LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)), digits: digits)
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Large letters: the name on a line of its own.
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    HStack(spacing: 8) { folder; Spacer(minLength: 0); facts }
+                }
+                .padding(.vertical, 6)
+            } else {
+                // The name whole; its folder gives way.
+                HStack(spacing: 8) { name.layoutPriority(1); folder; Spacer(minLength: 0); facts }
+            }
         }
         .font(.footnote)
+    }
+
+    private var name: some View {
+        Text(Self.name(path)).fontWeight(weight).foregroundStyle(dimmed ? Quiet.ink2 : Quiet.ink)
+            .lineLimit(1).truncationMode(.middle)
+    }
+
+    private var folder: some View {
+        Text(path.split(separator: "/").dropLast().joined(separator: "/"))
+            .foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
+    }
+
+    @ViewBuilder private var facts: some View {
+        if let note { Text(note.0).foregroundStyle(note.1).fixedSize() }
+        LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)), digits: digits)
     }
 }
 

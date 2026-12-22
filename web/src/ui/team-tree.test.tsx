@@ -76,7 +76,8 @@ describe("desktop", () => {
     await waitFor(() => expect(disclosure("Docs lead")).toBeInTheDocument());
 
     // Clear keeps Show muted.
-    await user.click(dash().getByRole("button", { name: "docs-site" }));
+    await user.click(dash().getByRole("button", { name: "Any project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await user.click(await waitFor(() => within(dash().getByRole("group", { name: "Active filters" })).getByRole("button", { name: "Clear" })));
     await waitFor(() => expect(dash().queryByRole("group", { name: "Active filters" })).toBeNull());
     expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true");

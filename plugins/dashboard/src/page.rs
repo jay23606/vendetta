@@ -135,12 +135,14 @@ fn schedule_name(schedule: &Value) -> &str {
         .unwrap_or_else(|| text(&schedule["id"]))
 }
 
-fn problem(status: &str) -> Option<&'static str> {
-    match status {
-        "failed" => Some("Last run failed"),
-        "uncertain" => Some("Last run uncertain"),
-        "recovery" => Some("Needs recovery"),
-        _ => None,
+/// A schedule's notice: what it says ahead of the name, the name with what to do, and its tone.
+/// `recovery`: it does not run until the owner has checked its last run.
+fn problem(schedule: &Value) -> (&'static str, String, &'static str) {
+    let name = schedule_name(schedule).to_owned();
+    match text(&schedule["status"]) {
+        "recovery" => ("Paused", format!("{name}: check the last run"), "ask"),
+        "uncertain" => ("Last run: outcome unknown", name, "ask"),
+        _ => ("Last run failed", name, "alarm"),
     }
 }
 
@@ -310,6 +312,7 @@ pub fn build_with(
     let (asking, busy) = (seen(&shown.needs), seen(&shown.working));
     let mut lanes = Vec::new();
     let mut projects: Vec<(bool, String)> = Vec::new();
+    let mut live_projects = BTreeSet::new();
     let mut providers = BTreeSet::new();
     let mut leaders: Vec<(String, String)> = Vec::new();
     // Every card in lane order: its key, and whether it needs the owner.
@@ -331,6 +334,9 @@ pub fn build_with(
             let needs = id == "needs";
             let agent_project = text(&agent["project"]).to_owned();
             let provider = text(&agent["provider"]).to_owned();
+            if name != "ended" && !agent_project.is_empty() {
+                live_projects.insert(agent_project.clone());
+            }
             match projects.iter_mut().find(|(_, p)| *p == agent_project) {
                 Some(entry) => entry.0 |= needs,
                 None => projects.push((needs, agent_project.clone())),
@@ -421,8 +427,8 @@ pub fn build_with(
         json!({"kind": "filter_bar", "facets": [
             {"id": "muted", "label": "Hide muted", "style": "toggle",
                 "options": [{"value": "show", "label": "Show muted"}]},
-            {"id": "project", "label": "Project", "style": "chips", "options": project_options},
-            {"id": "provider", "label": "Provider", "style": "menu", "options": provider_options},
+            {"id": "project", "label": "Project", "style": "menu", "options": project_options},
+            {"id": "provider", "label": "Harness", "style": "menu", "options": provider_options},
             {"id": "team", "label": "Team", "style": "menu", "icon": {"symbol": "team"}, "options": team_options},
         ]}),
     );
@@ -461,15 +467,9 @@ pub fn build_with(
     }
     for schedule in list(&overview["schedules"], "problems") {
         let id = text(&schedule["id"]);
-        let kicker = problem(text(&schedule["status"])).unwrap_or("Last run failed");
-        let prompt = text(&schedule["prompt"]);
-        let mut notice = json!({"kind": "notice", "kicker": kicker, "tone": "alarm",
-            "text": if prompt.is_empty() { schedule_name(schedule) } else { prompt },
+        let (kicker, says, tone) = problem(schedule);
+        let notice = json!({"kind": "notice", "kicker": kicker, "tone": tone, "text": says,
             "on": {"navigate": {"schedule": {"id": id}}}});
-        let name = text(&schedule["project"]);
-        if !name.is_empty() {
-            notice["project"] = project(name);
-        }
         let key = node_key("notice:schedule", id);
         nodes.insert(key.clone(), notice);
         notices.push(key);
@@ -485,23 +485,20 @@ pub fn build_with(
     let tasks = &overview["tasks"];
     let zone = text(&tasks["timezone"]);
     let zone = (!zone.is_empty()).then_some(zone);
-    let next: Vec<&Value> = if schedules["available"] == true {
-        list(schedules, "next").iter().take(3).collect()
+    let next: &[Value] = if schedules["available"] == true {
+        list(schedules, "next")
     } else {
-        Vec::new()
+        &[]
     };
     let today: Vec<&Value> = if tasks["available"] == true {
         list(tasks, "items").iter().collect()
     } else {
         Vec::new()
     };
+    // A run's time is on the viewer's clock, a task's in the task list's zone.
     let run_time = |schedule: &Value| -> Option<Value> {
         let at = schedule["next_ms"].as_i64()?;
-        let mut span = json!({"time": at, "style": "run"});
-        if let Some(zone) = zone {
-            span["zone"] = json!(zone);
-        }
-        Some(span)
+        Some(json!({"time": at, "style": "run"}))
     };
     let due_time = |task: &Value| -> Option<Value> {
         let at = task["due_ms"].as_i64()?;
@@ -515,7 +512,7 @@ pub fn build_with(
         Some(span)
     };
     let mut coming = Vec::new();
-    for schedule in &next {
+    for schedule in next.iter().take(3) {
         let id = text(&schedule["id"]);
         let mut row = json!({"kind": "row", "title": schedule_name(schedule),
             "spans": run_time(schedule).into_iter().collect::<Vec<_>>(),
@@ -554,7 +551,7 @@ pub fn build_with(
         }
         seen.len()
     };
-    let active_projects = projects.iter().filter(|(_, p)| !p.is_empty()).count();
+    let active_projects = live_projects.len();
     let projects_text = if total_projects == 0 {
         "None yet".to_owned()
     } else if active_projects > 0 {
@@ -577,16 +574,20 @@ pub fn build_with(
     nodes.insert(
         "strip:projects".into(),
         json!({"kind": "row", "kicker": "Projects", "label": "Projects",
-            "spans": [{"text": projects_text, "faint": total_projects == 0}],
+            "spans": [{"text": projects_text, "faint": total_projects == 0, "mono": true}],
             "on": {"page": "projects"}}),
     );
 
+    // One thing a part and how many more there are: a name may be cut short, a time or a count not.
+    let more = |count: usize| {
+        (count > 1).then(|| json!({"text": format!("+{}", count - 1), "faint": true, "mono": true}))
+    };
     let mut next_spans = Vec::new();
-    for schedule in &next {
+    if let Some(schedule) = next.first() {
         next_spans.extend(run_time(schedule));
         next_spans.push(json!({"text": schedule_name(schedule)}));
-    }
-    if next.is_empty() {
+        next_spans.extend(more(next.len()));
+    } else {
         next_spans.push(json!({"text": "Nothing scheduled", "faint": true}));
     }
     nodes.insert(
@@ -595,16 +596,19 @@ pub fn build_with(
             "on": {"navigate": {"schedules": {}}}}),
     );
     let mut today_spans = Vec::new();
-    if today.is_empty() {
-        today_spans.push(json!({"text": if tasks["available"] == true { "Nothing due" } else { "Tasks are off" }, "faint": true}));
+    let overdue = today.iter().filter(|t| t["overdue"] == true).count();
+    if overdue > 0 {
+        today_spans.push(json!({"text": format!("{overdue} overdue"), "tone": "alarm"}));
+    }
+    let first = today
+        .iter()
+        .find(|t| t["overdue"] == true)
+        .or(today.first());
+    if let Some(task) = first {
+        today_spans.push(json!({"text": text(&task["title"])}));
+        today_spans.extend(more(today.len()));
     } else {
-        today_spans.push(json!({"text": today.len().to_string(), "mono": true}));
-        let overdue = today.iter().filter(|t| t["overdue"] == true).count();
-        if overdue > 0 {
-            today_spans.push(json!({"text": format!("{overdue} overdue"), "tone": "alarm"}));
-        }
-        let titles: Vec<&str> = today.iter().map(|task| text(&task["title"])).collect();
-        today_spans.push(json!({"text": titles.join(", ")}));
+        today_spans.push(json!({"text": if tasks["available"] == true { "Nothing due" } else { "Tasks are off" }, "faint": true}));
     }
     nodes.insert(
         "strip:today".into(),
@@ -817,7 +821,7 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
     } else {
         nodes.insert(
             "list".into(),
-            json!({"kind": "grid", "min_width": 36, "children": children}),
+            json!({"kind": "list", "title": "Projects", "children": children}),
         );
     }
     nodes.insert(
@@ -1247,7 +1251,7 @@ mod tests {
         );
         assert_eq!(
             nodes["notice:schedule:weekly"]["kicker"],
-            "Last run uncertain"
+            "Last run: outcome unknown"
         );
         assert_eq!(nodes["notice:schedule:weekly"]["text"], "weekly");
         assert_eq!(
@@ -1260,7 +1264,44 @@ mod tests {
         );
         assert_eq!(nodes["coming:projects"]["on"], json!({"page": "projects"}));
         assert_eq!(nodes["task:t1"]["spans"][0]["zone"], "Europe/Athens");
-        assert_eq!(nodes["strip:today"]["spans"][1]["text"], "1 overdue");
+        assert!(nodes["run:nightly"]["spans"][0]["zone"].is_null());
+        assert_eq!(
+            nodes["strip:today"]["spans"],
+            json!([{"text": "1 overdue", "tone": "alarm"}, {"text": "Pay"}])
+        );
+    }
+
+    #[test]
+    fn the_last_line_names_one_thing_a_part_and_counts_the_rest() {
+        let mut overview = overview();
+        overview["schedules"]["next"] = json!([
+            {"id": "nightly", "next_ms": 5}, {"id": "weekly", "next_ms": 9}]);
+        overview["tasks"]["items"] = json!([{"id": "a", "title": "Write"},
+            {"id": "b", "title": "Pay", "overdue": true}, {"id": "c", "title": "Read"}]);
+        let built = build(&overview, &HashMap::new());
+        let nodes = nodes(&built);
+        assert_eq!(
+            nodes["strip:next"]["spans"],
+            json!([{"time": 5, "style": "run"}, {"text": "nightly"},
+                {"text": "+1", "faint": true, "mono": true}])
+        );
+        assert_eq!(
+            nodes["strip:today"]["spans"],
+            json!([{"text": "1 overdue", "tone": "alarm"}, {"text": "Pay"},
+                {"text": "+2", "faint": true, "mono": true}])
+        );
+    }
+
+    #[test]
+    fn a_schedule_waiting_for_a_check_is_paused() {
+        let mut overview = overview();
+        overview["schedules"]["problems"] =
+            json!([{"id": "weekly", "prompt": "Sum up", "status": "recovery"}]);
+        let built = build(&overview, &HashMap::new());
+        let notice = &nodes(&built)["notice:schedule:weekly"];
+        assert_eq!(notice["kicker"], "Paused");
+        assert_eq!(notice["text"], "weekly: check the last run");
+        assert_eq!(notice["tone"], "ask");
     }
 
     #[test]

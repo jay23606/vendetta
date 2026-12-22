@@ -3,6 +3,7 @@
 import { CalendarDays, Clock, ListChecks } from "lucide-react";
 import type { ReactNode } from "react";
 import type { BindingId } from "../kit/keymap";
+import { scheduleOn } from "../kit/schedules";
 import type { UiStatus } from "../kit/ui";
 import { store, useApp } from "../model/store";
 import { navCurrent, navIcon, runContribution, useHome, useSlot } from "./plugin/slots";
@@ -49,7 +50,7 @@ export function useScreens(): Screen[] {
   const home = useHome();
   const personalHub = useApp((s) => !!s.state.personalHub);
   const tasks = useApp((s) => s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled").length ?? 0);
-  const schedules = useApp((s) => s.schedules?.schedules.length ?? 0);
+  const schedules = useApp((s) => s.schedules?.schedules.filter(scheduleOn).length ?? 0);
   return [
     ...nav.map(
       (c): Screen => ({

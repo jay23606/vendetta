@@ -3,7 +3,7 @@ import * as chat from "../../kit/chatState";
 import { draftAfter } from "../../kit/forward";
 import { type BindingId, MAC, rebind } from "../../kit/keymap";
 import type { SectionKind } from "../../kit/lists";
-import { type Message, fromWire, isBlank } from "../../kit/models";
+import { fromWire } from "../../kit/models";
 import * as kit from "../../kit/rust";
 import { type PinChange, withPin } from "../../kit/support";
 import { toggleFold } from "../../kit/teams";
@@ -26,12 +26,10 @@ import {
 export class PreferencesSlice {
   // MARK: Inspection
 
-  /** Reads the agent's terminal, its reply shown beside or over the chat. */
+  /** Reads the agent's terminal, its reply shown beside or over the chat; the kit keeps both out of the chat. */
   inspect(this: AppStore, topic?: string) {
     const request: Inspection = { token: nextInspectionId(), topic, clientId: crypto.randomUUID() };
     this.inspection = request;
-    // The request and its reply belong to the sheet, never the chat.
-    this.suppressed.add(request.clientId);
     this.changed();
     const sent = this.sendFrame({ type: "send", client_id: request.clientId, topic: topic ?? null, text: "/read" });
     if (!sent) {
@@ -146,20 +144,10 @@ export class PreferencesSlice {
     } else if (frame.type === "message" && request.command) {
       if (!frame.message) return;
       const message = fromWire(frame.message as Wire.Message);
-      if (!message || message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command || isBlank(message)) return;
+      if (!message || message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command) return;
       // Only the exact snapshot reply; anything else stays an ordinary message.
       if (!message.text.startsWith(TERMINAL_PREFIX)) return;
-      this.suppressed.add(message.id);
       this.inspection = { ...request, reply: message };
-    }
-  }
-
-  applySuppression(this: AppStore) {
-    if (!this.suppressed.size) return;
-    const hidden = this.suppressed;
-    const matches = (m: Message) => hidden.has(m.id) || (!!m.clientId && hidden.has(m.clientId));
-    for (const topic of [undefined, ...Object.keys(this.state.topics)]) {
-      this.state = chat.removeWhere(this.state, topic, matches);
     }
   }
 

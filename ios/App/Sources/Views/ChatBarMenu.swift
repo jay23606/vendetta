@@ -45,7 +45,8 @@ struct ChatBarMenuItems: View {
         .accessibilityIdentifier("chat-view-mode")
         if topic != nil {
             Section {
-                Button { changes = true } label: { Label("Changes", systemImage: "plusminus") }
+                // The diff plugin's own item below reads "Changes".
+                Button { changes = true } label: { Label("Edited Files", systemImage: "plusminus") }
                     .accessibilityIdentifier("chat-changes")
             }
         }

@@ -221,6 +221,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const [replyExpanded, setReplyExpanded] = useState(false);
   const [replying, setReplying] = useState(false);
   const [replyDraft, setReplyDraft] = useState("");
+  // Its age is its chat's, as the list counts it.
+  const active = useApp((s) => (topic ? chat.activity(s.state, topic) : 0));
   const state: AgentState = resuming ? "starting" : agent.state;
   const words = useRowWords(topic, state);
   const runsAt = usePlace(topic, UNDER);
@@ -365,7 +367,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
           {muted && <MutedMark />}
           <span className="dash-card__end">
             <UnreadBadge count={unread} muted={muted} />
-            <Age ms={agent.updated_ms} />
+            <Age ms={active || agent.updated_ms} />
           </span>
           {hasItems && (
             <button type="button" className="icon-button dash-card__more" onClick={menu.fromButton} aria-label={`Actions for ${agent.title}`} aria-haspopup="menu" aria-expanded={!!menu.at}>

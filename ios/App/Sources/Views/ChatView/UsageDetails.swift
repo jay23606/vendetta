@@ -97,7 +97,7 @@ struct UsageDetails: View {
                 Text(info.model?.name ?? info.model?.id ?? "Not recorded")
                 if let effort = info.model?.effort { Text(effort).foregroundStyle(Quiet.ink2) }
             }
-            FactRow(label: "Provider") {
+            FactRow(label: "Harness") {
                 ProviderIcon(provider: info.provider ?? "", size: 14).accessibilityHidden(true)
                 Text(info.modelProviderName)
             }

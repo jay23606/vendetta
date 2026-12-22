@@ -107,8 +107,13 @@
   line-height: 1.3;
 }
 .limits__title {
+  grid-column: span 2;
   color: var(--ink-2);
   font-weight: 600;
+}
+.limits__age {
+  color: var(--ink-3);
+  font-weight: 400;
 }
 .limits__name {
   padding-right: 10px;
@@ -116,7 +121,7 @@
 }
 .limits__used,
 .limits__reset,
-.limits__head > :nth-child(n + 3) {
+.limits__head > :nth-child(n + 2) {
   padding-left: 10px;
   text-align: right;
 }

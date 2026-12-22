@@ -66,6 +66,9 @@ export interface Schedule {
 /** What a schedule is called: a file's by its id there, any other by its own. */
 export const scheduleName = (schedule: Schedule): string => schedule.file?.id ?? schedule.id;
 
+/** Whether it runs by itself or when asked: not switched off, not over, and not paused until its last run is checked. */
+export const scheduleOn = (schedule: Schedule): boolean => schedule.enabled && !schedule.consumed && !schedule.recoveryNeeded;
+
 /** Where a file schedule is declared: its folder, its id in the file, and the declared agent it prompts. */
 export interface ScheduleFile {
   folder: string;

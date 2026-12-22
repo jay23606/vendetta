@@ -42,11 +42,17 @@ const FRESH_MS = 2 * 60_000;
 
 /** A plan's limits, a line each, wherever they show: how much of it is used, and when it starts again. */
 export function Limits({ title, limits, now }: { title: string; limits: UsageLimit[]; now: number }) {
+  const age = (limit: UsageLimit) => (limit.asOfMs && now - limit.asOfMs > FRESH_MS ? `as of ${recordedAgo(limit.asOfMs, now)}` : undefined);
+  // One age for all of them is said once, beside the plan's name.
+  const ages = new Set(limits.map(age));
+  const shared = ages.size === 1 ? [...ages][0] : undefined;
   return (
     <ul className="limits" aria-label={title}>
       <li className="limits__head" aria-hidden>
-        <span className="limits__title">{title}</span>
-        <span />
+        <span className="limits__title">
+          {title}
+          {shared && <span className="limits__age"> · {shared}</span>}
+        </span>
         <span>used</span>
         <span>resets in</span>
       </li>
@@ -54,14 +60,14 @@ export function Limits({ title, limits, now }: { title: string; limits: UsageLim
         const label = limitLabel(limit);
         const percent = Math.round(limit.usedPercent);
         const resets = limit.resetsAtMs ? resetsIn(limit.resetsAtMs, now) : undefined;
-        const read = limit.asOfMs && now - limit.asOfMs > FRESH_MS ? `as of ${recordedAgo(limit.asOfMs, now)}` : undefined;
+        const read = age(limit);
         return (
           <li key={`${limit.name}-${limit.scope ?? ""}-${index}`} title={[label, `${percent}% used`, resets, read].filter(Boolean).join(" · ")}>
             <span className="limits__name">{label}</span>
             <Meter percent={percent} label={label} text={`${percent}% used`} />
             <span className="limits__used num">{percent}%</span>
             <span className="limits__reset num">{resets?.replace(/^resets (in )?/, "")}</span>
-            {read && <span className="limits__read">{read}</span>}
+            {read && !shared && <span className="limits__read">{read}</span>}
           </li>
         );
       })}

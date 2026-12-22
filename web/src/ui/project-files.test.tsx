@@ -56,7 +56,7 @@ test("places a declared agent no chat shows among the project's agents, in its d
       "0Invoice export",
     ]),
   );
-  expect(within(main()).queryByRole("region", { name: "Ended" })).toBeNull();
+  await waitFor(() => expect(within(main()).queryByRole("region", { name: "Ended" })).toBeNull());
   expect($(".declared-row", card())).toBeNull();
   expect(card()).toHaveTextContent("2 to approve");
   await user.click(within(declaredRow(agents(), "docs")).getByRole("button", { name: "Approve" }));

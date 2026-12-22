@@ -44,9 +44,9 @@ test.describe("a short phone screen", () => {
   });
 });
 
-test("a project page's Resume rows: on a phone nothing sits over the row's words; swiping offers Delete", async ({ page }) => {
+test("a project page's Ended rows: on a phone nothing sits over the row's words; swiping offers Delete", async ({ page }) => {
   await open(page, "#/project/vendetta");
-  const resume = page.getByRole("region", { name: "Resume" });
+  const resume = page.getByRole("region", { name: "Ended" });
   const row = resume.locator(".row").first();
   await row.scrollIntoViewIfNeeded();
   await expect(row).toBeVisible();

@@ -1,8 +1,8 @@
 // Vendetta's native schedules. Failed or uncertain runs block a schedule until
-// the owner checks the agent and acknowledges; nothing is retried.
+// the owner checks the agent and starts it again; nothing is retried.
 import { ChevronRight, Pencil, Play, Plus, RotateCw, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, scheduleName, target, targetLabel, targetProviders } from "../kit/schedules";
+import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, scheduleName, scheduleOn, target, targetLabel, targetProviders } from "../kit/schedules";
 import { dayString, formatDay, formatMoment, formatTime, localZone, stamp } from "../kit/time";
 import { shortPath } from "../kit/launch";
 import { routePath, store, useApp } from "../model/store";
@@ -176,7 +176,7 @@ function RunRow({ run }: { run: ScheduleRun }) {
         {facts.length > 0 && <span className="item__sub">{facts.join(" · ")}</span>}
         {run.replaced && (
           <span className="item__sub is-prose">
-            Started a new agent: the last one {run.replaced.reason === "deleted" ? "was deleted" : run.replaced.reason === "missing" ? "was gone from its provider" : `was replaced (${run.replaced.reason})`}
+            Started a new agent: the last one {run.replaced.reason === "deleted" ? "was deleted" : run.replaced.reason === "missing" ? "was gone from its harness" : `was replaced (${run.replaced.reason})`}
           </span>
         )}
         {run.error && <span className="item__sub is-prose run__error">{run.error}</span>}
@@ -261,6 +261,14 @@ function Detail({ id, project }: { id: string; project?: string }) {
       ? `The last run (${when(outcome.at)}) failed. Check the agent before you go on.`
       : `The last run (${when(outcome.at)}) may or may not have reached the agent. Check the agent’s conversation before you go on.`;
   };
+  // The owner looked at the last run: what turning it on again does, then that.
+  const startAgain = () =>
+    setConfirm({
+      title: schedule.consumed ? `Mark ${name} as checked?` : `Start ${name} again?`,
+      message: `${schedule.consumed ? "It already ran, so it stays off." : schedule.onDemand ? "It runs again when you or a webhook run it." : "It runs again at its next time."} The last prompt is not sent again.`,
+      confirm: schedule.consumed ? "Mark as checked" : "Start again",
+      onConfirm: () => perform("enable", { id, acknowledge_uncertain: true }, schedule.consumed ? "Checked" : "Started again", undefined, "start"),
+    });
   return (
     <div className="screen__col schedule-detail">
       <header className="schedule-detail__head">
@@ -268,13 +276,13 @@ function Detail({ id, project }: { id: string; project?: string }) {
         <span className="schedule-detail__actions">
           {(busy === "enable" || busy === "disable") && <Spinner size={14} label="Saving" />}
           <Switch
-            checked={schedule.enabled}
+            checked={schedule.enabled && !schedule.recoveryNeeded}
             label="Enabled"
-            disabled={!!busy || schedule.recoveryNeeded || schedule.consumed}
-            onChange={(on) => perform(on ? "enable" : "disable", { id }, on ? "Enabled" : "Disabled")}
+            disabled={!!busy || (schedule.consumed && !schedule.recoveryNeeded)}
+            onChange={(on) => (schedule.recoveryNeeded ? startAgain() : perform(on ? "enable" : "disable", { id }, on ? "Enabled" : "Disabled"))}
           />
           <span className="schedule-detail__on" aria-hidden>
-            {schedule.enabled ? "On" : "Off"}
+            {schedule.recoveryNeeded ? "Paused" : schedule.enabled ? "On" : "Off"}
           </span>
           {!schedule.file && (
             <>
@@ -302,7 +310,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
             icon={<Play size={15} />}
             busy={busy === "run"}
             disabled={!!busy || schedule.recoveryNeeded}
-            title={schedule.recoveryNeeded ? "Acknowledge the last run first" : undefined}
+            title={schedule.recoveryNeeded ? "Check the last run first" : undefined}
             onClick={() =>
               setConfirm({
                 title: `Run ${name} now?`,
@@ -322,27 +330,20 @@ function Detail({ id, project }: { id: string; project?: string }) {
         </p>
       )}
       {schedule.recoveryNeeded && (
-        <section className="card schedule-detail__check" aria-label="Paused for your check">
+        <section className="card schedule-detail__check" aria-label="Paused">
           <div className="card__head">
             <OutcomeSign status={schedule.lastOutcome?.status === "failed" ? "failed" : "uncertain"} />
-            <h3 className="card__title">Paused for your check</h3>
+            <h3 className="card__title">Paused: check the last run</h3>
           </div>
           <p>{recovery()} It does not run again until you do.</p>
           <div className="card__actions">
             <Button
               variant="primary"
               disabled={!!busy}
-              busy={busy === "acknowledge"}
-              onClick={() =>
-                setConfirm({
-                  title: "Did you check the last run?",
-                  message: "Only do this after checking the agent: did the last prompt arrive? Acknowledging never sends the old prompt again, and the current minute is skipped. A one-time schedule that already ran stays off.",
-                  confirm: "Acknowledge and enable",
-                  onConfirm: () => perform("enable", { id, acknowledge_uncertain: true }, "Acknowledged", undefined, "acknowledge"),
-                })
-              }
+              busy={busy === "start"}
+              onClick={startAgain}
             >
-              I checked. Acknowledge
+              I checked it
             </Button>
           </div>
         </section>
@@ -377,7 +378,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
               <RememberedAgent conversation={schedule.conversation} />
             </RuledRow>
           )}
-          <RuledRow label="Provider">
+          <RuledRow label="Harness">
             {schedule.provider ? (
               <span className="schedule-provider">
                 <ProviderIcon provider={schedule.provider} decorative /> {providerName(schedule.provider)}
@@ -646,9 +647,9 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
             />
             <div className="schedule-editor__fields is-pair">
               <label className="field">
-                <span className="field__label">Provider</span>
+                <span className="field__label">Harness</span>
                 <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-                  {isNew ? <option value="">Default provider</option> : <option value="">Choose a provider</option>}
+                  {isNew ? <option value="">Default harness</option> : <option value="">Choose a harness</option>}
                   {providers.map((p) => (
                     <option key={p} value={p}>
                       {providerName(p)}
@@ -687,9 +688,9 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
             </datalist>
             <span className="field__help">
               {pinned
-                ? "The agent is locked until the uncertain run is acknowledged, so it stays with the original conversation."
+                ? "The agent is locked until you check its last run, so it stays with the original conversation."
                 : mode === "reuse"
-                  ? `${terminal ? "The first run starts an agent in the project’s Agents window" : "The first run starts an agent"}; later runs prompt that same one, resuming it if it exited. ${original?.reuse && original.conversation ? "Changing the provider or folder starts a new one." : ""}`.trim()
+                  ? `${terminal ? "The first run starts an agent in the project’s Agents window" : "The first run starts an agent"}; later runs prompt that same one, resuming it if it exited. ${original?.reuse && original.conversation ? "Changing the harness or folder starts a new one." : ""}`.trim()
                   : terminal
                     ? "New and resumed agents open in the project’s Agents window. Approvals still need you at the terminal."
                     : "Each run starts an agent in the project, or resumes one."}
@@ -720,20 +721,20 @@ export function Schedules({ selected, project }: { selected?: string; project?: 
     if (online && !store.schedulesLoading) store.refreshSchedules();
   }, [online]);
   const schedules = status?.schedules.filter((s) => project === undefined || s.tmuxSession === project) ?? [];
-  const attention = schedules.filter((s) => s.recoveryNeeded);
-  const active = schedules.filter((s) => !s.recoveryNeeded && s.enabled && !s.consumed);
+  const paused = schedules.filter((s) => s.recoveryNeeded);
+  const active = schedules.filter(scheduleOn);
   const off = schedules.filter((s) => !s.recoveryNeeded && (!s.enabled || s.consumed));
   const narrow = useNarrow();
   const days = agenda(active);
   // Beside the list something is always open: what needs a check, else what runs next. Short of room, one or the other.
-  const shown = selected ?? (narrow ? undefined : (attention[0] ?? days[0]?.schedules[0] ?? off[0])?.id);
+  const shown = selected ?? (narrow ? undefined : (paused[0] ?? days[0]?.schedules[0] ?? off[0])?.id);
   const row = (s: Schedule) => <ScheduleRow key={s.id} schedule={s} selected={s.id === shown} project={project} />;
   return (
     <main className="screen screen--schedules" aria-label="Schedules">
       <header className="screen__head">
         {project !== undefined && <ProjectSquare project={project} />}
         <h1>{project ?? "Schedules"}</h1>
-        {schedules.length > 0 && <span className="screen__sub">{project !== undefined ? `${schedules.length} ${schedules.length === 1 ? "schedule" : "schedules"}` : `${active.length} on${off.length ? ` · ${off.length} off` : ""}`}</span>}
+        {schedules.length > 0 && <span className="screen__sub">{project !== undefined ? `${schedules.length} ${schedules.length === 1 ? "schedule" : "schedules"}` : [`${active.length} on`, paused.length && `${paused.length} paused`, off.length && `${off.length} off`].filter(Boolean).join(" · ")}</span>}
         {project !== undefined && (
           <Button variant="ghost" size="sm" onClick={() => store.show({ kind: "schedules" })}>
             All schedules
@@ -777,9 +778,9 @@ export function Schedules({ selected, project }: { selected?: string; project?: 
                   </section>
                 )}
                 {!schedules.length && <Empty title="No schedules">A schedule prompts an agent at set times. New schedule adds one{project !== undefined ? ` in ${project}` : ""}.</Empty>}
-                {attention.length > 0 && (
-                  <ScheduleSection title="Needs attention" count={attention.length} note="Paused until you check the last run.">
-                    {attention.map(row)}
+                {paused.length > 0 && (
+                  <ScheduleSection title="Paused" count={paused.length} note="Check the last run, then start it again.">
+                    {paused.map(row)}
                   </ScheduleSection>
                 )}
                 {days.map((group) => (

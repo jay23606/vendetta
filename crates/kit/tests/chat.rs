@@ -577,3 +577,40 @@ fn the_engine_holds_the_servers_list_as_given() {
     assert!(chat.take_changes().list);
     assert_eq!(chat.state.list.master.as_deref(), Some("t0"));
 }
+
+#[test]
+fn a_look_at_the_terminal_is_no_part_of_the_chat() {
+    let mut chat = Chat::new();
+    chat.apply(&snapshot("e1", 380..382, true));
+    let look = |id: u64, from: &str, text: &str| {
+        let mut wire = message(id);
+        wire["from"] = json!(from);
+        wire["text"] = json!(text);
+        wire
+    };
+    // The snapshot's event was the first; the messages that come after it, and whether each rings.
+    let say = |chat: &mut Chat, id: u64, from: &str, text: &str| {
+        let frame = json!({"type": "message", "seq": id, "message": look(id, from, text)});
+        let effects = chat.apply(&frame);
+        effects.iter().any(|e| matches!(e, Effect::Incoming { .. }))
+    };
+    let screen = "Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n$ ls";
+    assert!(!say(&mut chat, 382, "owner", "/read"));
+    assert!(!say(&mut chat, 383, "agent", screen));
+    assert_eq!(ids(&chat), [380, 381]);
+    // What the owner or the agent says about one stays.
+    assert!(!say(&mut chat, 384, "owner", "/read the docs"));
+    assert!(say(&mut chat, 385, "agent", "Terminal snapshot taken."));
+    assert_eq!(ids(&chat), [380, 381, 384, 385]);
+    // A page of nothing but looks is passed, not asked for again.
+    assert_eq!(chat.load_older(Some("t1")).as_deref(), Some("380"));
+    let page = [look(330, "owner", "/read"), look(331, "agent", screen)];
+    chat.apply(
+        &json!({"type": "older_result", "request": "r", "topic": "t1", "before": "380",
+        "messages": page, "more": true}),
+    );
+    assert_eq!(ids(&chat), [380, 381, 384, 385]);
+    assert_eq!(chat.load_older(Some("t1")).as_deref(), Some("330"));
+    chat.apply(&older("330", 300..330, false));
+    assert_eq!(ids(&chat).first(), Some(&300));
+}

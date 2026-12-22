@@ -171,6 +171,8 @@ export interface StripFacts {
   jobsSinceMs?: number;
   resetsMs?: number;
   sinceMs?: number;
+  /** An ended conversation that a message can't start again. */
+  over?: boolean;
   nowMs: number;
 }
 

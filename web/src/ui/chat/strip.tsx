@@ -48,6 +48,7 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
     jobsSinceMs: info.backgroundSinceMs,
     resetsMs: info.state === "limited" ? info.limitResetsMs : undefined,
     sinceMs: running ? since : waited || undefined,
+    over: !!info.ended,
     nowMs: info.state === "limited" ? minute * 60_000 : 0,
   });
 }

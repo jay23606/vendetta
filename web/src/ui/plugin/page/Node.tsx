@@ -6,7 +6,7 @@ import { store } from "../../../model/store";
 import { Empty, cx } from "../../common";
 import { DiffFileNode, DiffHostProvider, type DiffHost, FileTreeNode, OpenFilesProvider, PageMarks, ThreadNode } from "../Diff";
 import { MeterView, SparklineView, TableView } from "../Figures";
-import { FilterBar } from "../filters";
+import { FilterBar, barOnPhone } from "../filters";
 import { PagePreview } from "../PagePreview";
 import { UsagePart } from "../UsagePart";
 import { Place, shown, shownChildren, text, toneClass, readPreview, usePage } from "./context";
@@ -66,11 +66,10 @@ export function DiffHost({ split, children }: { split: boolean; children: React.
   );
 }
 
-/** How wide a page's content runs: a change's files take all there is, figures and tiles a broad column, words and rows the column a chat has. */
+/** How wide a page's content runs: tables and a change's files take all there is, everything else the column a chat has. */
 function widthOf(page: UiPage): string | undefined {
   const kinds = new Set(Object.values(page.nodes).map((node) => node.kind));
-  if (kinds.has("diff_file") || kinds.has("file_tree")) return undefined;
-  return ["grid", "table", "meter", "sparkline"].some((kind) => kinds.has(kind)) ? "is-broad" : "is-column";
+  return ["diff_file", "file_tree", "table"].some((kind) => kinds.has(kind)) ? undefined : "is-column";
 }
 
 /**
@@ -183,8 +182,8 @@ export function Node({ k }: { k: string }) {
     case "notice":
       return <NoticeNode k={k} node={node} />;
     case "filter_bar":
-      // Narrow, the header's Filter button opens it in a sheet.
-      return c.narrow ? null : <FilterBar facets={c.facets} filter={c.filter} onChange={c.setFilter} />;
+      // Narrow, menus alone open in a sheet from the header's Filter button.
+      return c.narrow && !barOnPhone(c.facets) ? null : <FilterBar facets={c.facets} filter={c.filter} onChange={c.setFilter} line={c.narrow} />;
     case "empty":
       return <Empty title={text(node.title)}>{text(node.text) || undefined}</Empty>;
     case "agent":
