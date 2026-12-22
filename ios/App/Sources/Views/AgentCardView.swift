@@ -238,6 +238,7 @@ struct AnswerGuard<Answers: View>: View {
     var answers: Answers
     @Environment(\.cardsTop) private var top
     @Environment(\.answerStands) private var stands
+    @Environment(\.chatRowID) private var row
     /// Where they stand in their list, whatever it is scrolled to.
     @State private var place: CGFloat?
     /// What stood long enough to take a press.
@@ -258,19 +259,22 @@ struct AnswerGuard<Answers: View>: View {
             .overlay { if held { Color.clear.contentShape(Rectangle()).padding(.top, -4).padding(.bottom, -12).onTapGesture {} } }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(CardSpace.name)).minY.rounded() } action: { place = $0 }
             .task(id: stand) {
-                guard let stand, !stood(stand) else { return }
-                ready = nil
-                stands?.ready[stand.request] = nil
+                // Asking nothing now, they wait again once they ask, wherever that is.
+                guard stand != nil || request == nil, stand == nil || !stood(stand) else { return }
+                keep(nil)
+                guard let stand else { return }
                 try? await Task.sleep(for: .milliseconds(Kit.constants.answerGuardMs))
-                if !Task.isCancelled {
-                    ready = stand
-                    stands?.ready[stand.request] = stand
-                }
+                if !Task.isCancelled { keep(stand) }
             }
     }
 
+    private func keep(_ stand: Stand?) {
+        ready = stand
+        if let row { stands?.ready[row] = stand }
+    }
+
     private func stood(_ stand: Stand?) -> Bool {
-        ready == stand || stand.map { stands?.ready[$0.request] == $0 } ?? false
+        ready == stand || stand != nil && row.flatMap { stands?.ready[$0] } == stand
     }
 }
 
@@ -285,6 +289,7 @@ extension AnswerGuard {
         var place: CGFloat
     }
 
+    /// By row, the last alone: a request that comes back to its row waits again.
     var ready: [String: Stand] = [:]
 }
 

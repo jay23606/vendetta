@@ -37,7 +37,7 @@ struct ChatAnswers<Answers: View>: View {
         // One that stops asking is forgotten, and where the answers stood with it: asked again, they wait again.
         if shifts.keys.contains(where: { !rows.contains($0) }) {
             shifts = shifts.filter { rows.contains($0.key) }
-            stands.ready = [:]
+            stands.ready = stands.ready.filter { rows.contains($0.key) }
         }
         var now: [String: CGFloat] = [:]
         for row in rows {

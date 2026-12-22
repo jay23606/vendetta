@@ -197,6 +197,20 @@ extension ChatScroll {
     /// Where a chat that follows rests: its end, short of what grew below a request in sight.
     var rest: CGFloat { max(end - layout.grown, top) }
 
+    /// Whether it stands where a chat that follows rests, or at the very end.
+    private var atRest: Bool {
+        guard let offset = view?.contentOffset.y else { return false }
+        return abs(offset - rest) <= Self.pinned || offset >= end - Self.pinned
+    }
+
+    /// Follows on once the chat stands at its rest again, after what the reader opened took it off.
+    private func resume() {
+        guard resumes, !held, Date.now >= heldUntil, let view, !view.isDragging, !view.isDecelerating, !scrollAnimating, !animatingToEnd,
+            atRest
+        else { return }
+        (following, resumes) = (true, false)
+    }
+
     /// The list placed its cells, as its size, insets, offset, or content changed. Whether
     /// it places them again in this pass: for heights its cells measured (not on the `last`
     /// pass, which leaves them to the next), or for an offset this moved to keep the end or
@@ -210,6 +224,7 @@ extension ChatScroll {
         premeasureSoon()
         guard let view else { return false }
         let offset = view.contentOffset.y
+        resume()
         if pinsEnd {
             pin()
         } else if let centering, Date.now < centering.until, !scrollAnimating, !view.isDragging, !view.isDecelerating,
@@ -278,12 +293,12 @@ extension ChatScroll {
     }
 
     /// Scrolled to something above the end on purpose, as a search match.
-    func release() { following = false }
+    func release() { (following, resumes) = (false, false) }
 
     /// Scrolls to an entry: its middle at the screen's, or its top at the top.
     /// One not in the list yet is scrolled to once it is.
     func scroll(to id: String, center: Bool, animated: Bool) {
-        following = false
+        release()
         guard let view, layout.index[id] != nil else {
             pending = (id, center, animated)
             return
@@ -316,7 +331,8 @@ extension ChatScroll {
     }
 
     /// The row the reader opens or closes grows or shrinks below what shows;
-    /// they follow the newest message after it only if it still shows.
+    /// a chat that followed goes on only where it still stands at its rest, then or once
+    /// it does again (`resume`).
     func holdPlace() {
         heldUntil = .now.addingTimeInterval(1)
         holds += 1
@@ -329,7 +345,10 @@ extension ChatScroll {
                 self.measure(fresh: true)
                 let last = delay == 1.05 && hold == self.holds
                 guard last || Date.now >= self.heldUntil, let view = self.view else { return }
-                if !view.isDragging, !view.isDecelerating { self.following = view.contentOffset.y >= self.rest - Self.pinned }
+                if !view.isDragging, !view.isDecelerating, self.following || self.resumes {
+                    self.following = self.atRest
+                    self.resumes = !self.following
+                }
                 if last { self.held = false }
             }
         }
@@ -371,6 +390,7 @@ extension ChatScroll {
         if userMoving || (!inLayout && !resizing && !animatingToEnd && !scrollAnimating) {
             let followed = following
             following = beyond > -Self.pinned
+            resumes = false
             // The reader's own drag comes to rest first (`rested`).
             if following, !userMoving, !followed || kept != nil { reachedEnd() }
         }
@@ -400,6 +420,7 @@ extension ChatScroll {
     private func rested() {
         guard let view else { return }
         following = view.contentOffset.y >= end - Self.pinned
+        resumes = false
         measure()
         if following {
             reachedEnd()
