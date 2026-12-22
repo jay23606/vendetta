@@ -132,16 +132,13 @@ private struct ChatTitleWords: View {
                         .accessibilityHidden(true)
                 }
             }
-            if feed.place.contains(where: { !Self.elsewhere.contains($0.kind) }) {
+            if feed.place.contains(where: { $0.kind != .manager }) {
                 PlaceLine(
                     parts: feed.place, provider: feed.topic?.provider ?? topic.flatMap { model.historyProvider(for: $0) },
-                    without: Self.elsewhere, font: .system(size: place), logo: 12)
+                    without: [.manager], font: .system(size: place), logo: 12)
             }
         }
     }
-
-    /// Said in the info sheet, where there is room for them.
-    private static let elsewhere: Set<PlacePart.Kind> = [.branch, .manager]
 }
 
 /// Words a usage limit's countdown again as each minute passes, while its chat or its info sheet shows;

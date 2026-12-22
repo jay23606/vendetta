@@ -309,8 +309,6 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                     if step.reply, let tap = taps.next() {
                         if quoted.count == replies.count {
                             let button = ReachButton(type: .custom)
-                            button.reach = UIEdgeInsets(
-                                top: ProgressItemRow.reach.above, left: 6, bottom: ProgressItemRow.reach.below, right: 6)
                             button.setImage(
                                 UIImage(systemName: "arrowshape.turn.up.left", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)),
                                 for: .normal)
@@ -323,6 +321,8 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                         button.tag = quoted.count
                         button.isHidden = false
                         button.frame = tap
+                        let reach = ProgressItemRow.reach
+                        button.reach = UIEdgeInsets(top: reach.above, left: 6, bottom: reach.below, right: 6)
                         button.accessibilityLabel = "Reply to \(step.text.string)"
                         button.accessibilityIdentifier = "progress-reply-\(step.id)"
                         quoted.append(ProgressReply(plan: step.plan, item: step.id, text: step.text.string))

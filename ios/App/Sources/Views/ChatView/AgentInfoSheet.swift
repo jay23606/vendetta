@@ -178,7 +178,12 @@ struct AgentInfoSheet: View {
                 Spacer(minLength: 8)
                 if away == nil, start == nil { since(info, state) }
             }
-            if let detail, detail != words { Text(detail).secondLine().lineLimit(3) }
+            if let detail, detail != words {
+                Text(detail).secondLine().lineLimit(3)
+            } else if state == .unknown, feed.headline == nil, let stale = info.staleMs {
+                // Nothing else says why it is unknown: its reports stopped.
+                TimelineView(.everyMinute) { context in Text(staleFor(stale, now: context.date) ?? "").secondLine() }
+            }
         }
         .padding(.horizontal, Quiet.Metrics.side)
         .padding(.top, 12)
@@ -522,7 +527,7 @@ struct AgentInfoSheet: View {
                     }
                     .accessibilityIdentifier("agent-info-restart")
                     let control = stopControl(info, now: stopNow)
-                    SheetButton(title: control.label, destructive: control.phase != "stop") {
+                    SheetButton(title: control.phase == "stop" ? StopDialogs.button(info) : control.label, destructive: control.phase != "stop") {
                         if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
                     }
                     .disabled(control.phase != "stop" && control.action == nil)
@@ -666,12 +671,15 @@ struct StopDialogs: ViewModifier {
     @Binding var confirmStop: Bool
     @Binding var confirmForceStop: Bool
 
+    /// An agent its project declares pauses; any other stops.
+    static func button(_ info: Topic?) -> String { info?.declared != nil ? "Pause agent" : "Stop agent" }
+
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
                 info?.declared != nil ? "Pause this agent?" : "Stop this agent?", isPresented: $confirmStop, titleVisibility: .visible
             ) {
-                Button(info?.declared != nil ? "Pause agent" : "Stop agent", role: .destructive) {
+                Button(Self.button(info), role: .destructive) {
                     if let topic { Task { await model.stop(topic: topic) } }
                 }
             } message: {

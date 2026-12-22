@@ -246,6 +246,9 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["answer-receipt"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["option-1"].exists)
         screenshot(app, "question-answered")
+        app.buttons["answer-receipt"].tap()
+        XCTAssertTrue(app.buttons["answered-questions"].waitForExistence(timeout: 5))
+        screenshot(app, "question-answered-opened")
     }
 
     func testAnApprovalIsSaidOnceByItsCard() {
@@ -256,6 +259,14 @@ final class VendettaUITests: XCTestCase {
         let approve = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'approve'"))
         XCTAssertEqual(approve.count, 0)
         screenshot(app, "approval")
+        // One that is over opens to its call, whose fold says how much it hides.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'List all call/request sites'")).firstMatch.tap()
+        let fold = app.buttons["approval-fold"].firstMatch
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        XCTAssertEqual(fold.label, "Show 5 more lines")
+        screenshot(app, "approval-opened")
+        fold.tap()
+        XCTAssertTrue(app.buttons["Show less"].waitForExistence(timeout: 5))
     }
 
     func testAStoppedSandboxsCardsTakeNoAnswer() {
@@ -367,7 +378,7 @@ final class VendettaUITests: XCTestCase {
         let state = app.descendants(matching: .any).matching(identifier: "agent-info-state").firstMatch
         XCTAssertTrue(state.waitForExistence(timeout: 5))
         XCTAssertTrue(state.label.contains("Working"), state.label)
-        XCTAssertTrue(app.buttons["agent-info-stop"].label == "Stop")
+        XCTAssertTrue(app.buttons["agent-info-stop"].label == "Stop agent")
         app.buttons["agent-info-host"].tap()
         let new = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New shop agent on desk'")).firstMatch
         XCTAssertTrue(new.waitForExistence(timeout: 5))

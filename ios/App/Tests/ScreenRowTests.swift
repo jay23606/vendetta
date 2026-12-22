@@ -145,6 +145,15 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(ScheduleText.rule(nightly, now: winter, viewer: zone("Europe/London")), "Daily at 07:30, Europe/Athens")
     }
 
+    /// Level with its step's first line, 44 points to press, and never over the next step's, whatever the letters' size.
+    func testAStepsReplyButtonIsLevelWithItsTextAndClearOfTheNext() {
+        for line in stride(from: CGFloat(14), through: 60, by: 1) {
+            let reach = ProgressItemRow.reach(line: line)
+            XCTAssertGreaterThanOrEqual(reach.above + reach.line + reach.below, 44)
+            XCTAssertLessThanOrEqual(reach.line + reach.below, reach.row + 4 - reach.above, "\(line)")
+        }
+    }
+
     func testTheTabBarHasNoRuleAndNumbersThatRead() {
         let bar = Quiet.tabBar()
         XCTAssertEqual(bar.shadowColor ?? .clear, .clear)

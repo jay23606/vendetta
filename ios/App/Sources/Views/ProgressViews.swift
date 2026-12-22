@@ -86,11 +86,16 @@ struct ProgressItemRow: View {
     var item: WireProgressItem
     var last = false
     var replies = true
-    /// A step that takes a reply is `row` tall under another, 4 apart, so its button takes 44 points.
-    static let reach: (row: CGFloat, above: CGFloat, below: CGFloat) = (40, 4, 12)
+    /// A step's reply button: level with its text's first line, 44 points to press and clear of the next step's, 4 below.
+    static var reach: (line: CGFloat, row: CGFloat, above: CGFloat, below: CGFloat) { reach(line: UIFont.second().lineHeight.rounded(.up)) }
+
+    static func reach(line: CGFloat) -> (line: CGFloat, row: CGFloat, above: CGFloat, below: CGFloat) {
+        (line, max(40, line + 13), 13, max(31 - line, 4))
+    }
     @ScaledMetric(relativeTo: .subheadline) private var marker = Quiet.Metrics.stepMarker
 
     var body: some View {
+        let reach = Self.reach
         HStack(alignment: .top, spacing: 10) {
             StepMarker(status: QuietStep.Status(item.status))
                 .frame(width: marker, height: marker)
@@ -142,12 +147,12 @@ struct ProgressItemRow: View {
                     Image(systemName: "arrowshape.turn.up.left")
                         .font(.footnote)
                         .foregroundStyle(Quiet.muted)
-                        .frame(width: 32, height: 28)
-                        .tapArea(above: ProgressItemRow.reach.above, below: ProgressItemRow.reach.below, sides: 6)
+                        .frame(width: 32, height: reach.line)
+                        .tapArea(above: reach.above, below: reach.below, sides: 6)
                 }
                 .buttonStyle(.plain)
                 // The next step's is as far below as a finger needs.
-                .padding(.bottom, last ? 0 : ProgressItemRow.reach.row - 28)
+                .padding(.bottom, last ? 0 : reach.row - reach.line)
                 .accessibilityLabel("Reply to \(item.text)")
                 .accessibilityIdentifier("progress-reply-\(item.id)")
             }
